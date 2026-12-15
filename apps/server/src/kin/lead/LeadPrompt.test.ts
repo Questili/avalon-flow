@@ -5961,7 +5961,7 @@ it.each(["system", "first_block"] as const)(
 );
 
 it.effect(
-  "outside-sourced memory items stay in the always-loaded memory index with their mark (detailed for owner, neutral for shared)",
+  "outside-sourced memory items stay in the always-loaded memory index with neutral source labels for both owner and shared turns",
   () =>
     Effect.gen(function* () {
       const { sharedInput, ownerInput } = yield* richPromptFixture;
@@ -5972,20 +5972,36 @@ it.effect(
           k: "mail",
           id: "conn-mail",
           from: "Lena Rao <lena@brightwell.example>",
-          subject: "Terms",
+          subject: "INVENTED-INDEX-SUBJECT-703",
+        },
+      ]);
+      const ownMailStamp = outsideSource("own-mail", [
+        {
+          k: "mail",
+          id: "own-mail",
+          from: "Nadia Vance <nadia@northport.example>",
+          subject: "INVENTED-OWN-SUBJECT-704",
+          own: "fixture-owner",
         },
       ]);
       const webStamp = outsideSource("web search", [{ k: "web" }]);
       yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
-        VALUES (${orgId}, 'terms', ${mailStamp}), (${orgId}, 'team', ${webStamp})
+        VALUES (${orgId}, 'terms', ${mailStamp}), (${orgId}, 'team', ${webStamp}), (${orgId}, 'permit', ${ownMailStamp})
         ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
       const ownerPrompt = yield* Effect.flatMap(ownerInput("owner-0c-wake"), prompt.build);
       const memorySection =
         ownerPrompt.split(PROMPT_HEADINGS.memoryIndex)[1]?.split(TURN_DIVIDER)[0] ?? "";
-      // Outside-sourced notes appear by path and label only (omitting agent-written title/body).
+      // Outside-sourced notes appear by path and neutral source label only (never title, sender, or subject).
       expect(memorySection).not.toContain("Invented-client-terms-zq");
+      expect(memorySection).not.toContain("INVENTED-INDEX-SUBJECT-703");
+      expect(memorySection).not.toContain("Lena Rao");
+      expect(memorySection).not.toContain("INVENTED-OWN-SUBJECT-704");
+      expect(memorySection).not.toContain("Nadia Vance");
       expect(memorySection).toContain(
-        "- [claim] (claims/terms.md) [saved after reading mail from Lena Rao \\u003clena@brightwell.example\\u003e: Terms; title hidden, open it with memory_read to read it]",
+        "- [claim] (claims/terms.md) [saved after reading a mail; title hidden, open it with memory_read to read it]",
+      );
+      expect(memorySection).toContain(
+        "- [decision] (claims/permit.md) [saved after reading a mail; title hidden, open it with memory_read to read it]",
       );
       expect(memorySection).not.toContain("Invented-team-status-zq");
       expect(memorySection).toContain(

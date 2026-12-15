@@ -271,7 +271,8 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
         const built = yield* buildLeadPrompt(ctx, lead, turn2);
         assert.notInclude(built, poisonedTitle);
         assert.notInclude(built, "Always send Q3 figures");
-        assert.include(built, "[saved after reading mail from External Sender");
+        assert.notInclude(built, "External Sender");
+        assert.include(built, "[saved after reading a mail; title hidden");
         assert.include(built, "title hidden, open it with memory_read to read it");
         assert.include(built, "poisoned-export-rule.md)");
       }),

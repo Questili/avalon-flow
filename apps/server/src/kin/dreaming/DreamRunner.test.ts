@@ -747,6 +747,73 @@ it.live("a dream never sees a quote the owner can't open, and a stated item keep
   ),
 );
 
+it.live(
+  "a dream omits outside-stamped items from the checkout, INDEX.md and material.json, and keeps them untouched after landing",
+  () => {
+    const stampedDecision = fixtureItem({
+      id: "dec-outside-runner",
+      kind: "decision",
+      title: "Approve INVENTED-DREAM-RUN-904?",
+      due: null,
+      on_due: undefined,
+      review_by: null,
+      source: ownerRef,
+      said_by: "owner",
+      trust: "owner",
+    });
+    return fixture(
+      ({ hooks }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+            VALUES (${orgId}, 'dec-outside-runner', 'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"INVENTED-DREAM-RUN-904"}]}')`;
+          let hasStampedFile = true;
+          let indexText = "";
+          let materialText = "";
+          hooks.extracted = (workspace) =>
+            Effect.gen(function* () {
+              hasStampedFile = yield* fs.exists(`${workspace}/decisions/outside.md`);
+              indexText = yield* fs.readFileString(`${workspace}/INDEX.md`);
+              materialText = yield* fs.readFileString(`${workspace}/.kin-dream/material.json`);
+              yield* fs.writeFileString(`${workspace}/claims/new.md`, newClaim());
+              const dream = JSON.parse(dreamJson());
+              dream.changes.push({ path: "claims/new.md", sources: [ownerRef] });
+              yield* fs.writeFileString(
+                `${workspace}/.kin-dream/dream.json`,
+                JSON.stringify(dream),
+              );
+            }).pipe(Effect.orDie);
+          const runner = yield* DreamRunner.DreamRunner;
+          const outcome = yield* runner.run(orgId, { full: true, ownerDate: "2026-11-08" });
+          expect(outcome._tag).toBe("succeeded");
+          expect(hasStampedFile).toBe(false);
+          expect(indexText).not.toContain("INVENTED-DREAM-RUN-904");
+          expect(indexText).not.toContain("decisions/outside.md");
+          expect(indexText).toContain("claims/existing.md");
+          expect(materialText).not.toContain("INVENTED-DREAM-RUN-904");
+          expect(materialText).not.toContain("dec-outside-runner");
+          const writer = yield* Writer.MemoryWriter;
+          const after = yield* writer.dreamBase(orgId);
+          expect(after.files.get("decisions/outside.md")?.toString("utf8")).toContain(
+            "INVENTED-DREAM-RUN-904",
+          );
+        }),
+      {
+        "decisions/outside.md": stampedDecision,
+        "INDEX.md": [
+          `As of ${timestamp}`,
+          "",
+          "## Other memory",
+          "- [decision] Approve INVENTED-DREAM-RUN-904? (decisions/outside.md)",
+          "- [claim] Existing (claims/existing.md)",
+          "",
+        ].join("\n"),
+      },
+    );
+  },
+);
+
 it.live("dream recovery removes recorded scratch and refuses a symlinked dreams folder", () =>
   fixture(({ root, turns }) =>
     Effect.gen(function* () {

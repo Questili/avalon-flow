@@ -568,15 +568,16 @@ it.effect(
           });
           yield* shareForTeam(poisonedItem!.head.id);
 
-          // Both owner index and team index hide both question title and chosen label.
+          // Both owner index and team index hide question title, chosen label, and mail sender/subject.
           const ownerIdx = yield* ownerIndex(prompt, memory, "idx-owner-1");
           assert.notInclude(ownerIdx, "INVENTED-VEX-4918");
           assert.notInclude(ownerIdx, "INVENTED-LBL-7741");
+          assert.notInclude(ownerIdx, "Supplier note");
+          assert.notInclude(ownerIdx, "Nadia Vance");
           assert.include(
             ownerIdx,
-            `- [decision] (${poisonedItem!.head.path}) [saved after reading `,
+            `- [decision] (${poisonedItem!.head.path}) [saved after reading a mail; title hidden, open it with memory_read to read it]`,
           );
-          assert.include(ownerIdx, "; title hidden, open it with memory_read to read it]");
 
           const teamIdx = yield* teamIndex(prompt, memory, "idx-team-1");
           assert.notInclude(teamIdx, "INVENTED-VEX-4918");
@@ -611,6 +612,7 @@ it.effect(
             { id: poisonedItem!.head.id },
           );
           assert.include(readBack.afterReading ?? "", "Nadia Vance");
+          assert.include(readBack.afterReading ?? "", "Supplier note");
           assert.strictEqual(yield* outsideStamp(readerTurn), mailStamp);
           yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed'
             WHERE run_id = ${`run-${readerTurn.wakeupId}`}`;

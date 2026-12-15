@@ -2179,8 +2179,10 @@ export class KinLeadPrompt extends Context.Service<
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.orElseSucceed(() => null),
             )) ?? undefined;
+          // Indexes always use neutral source labels (never sender or mail subject, even for
+          // own-mailbox reads); detailed labels belong to `memory_read` and the Memory page.
           const renderMemoryMark = (stamp: string, detailed: boolean) =>
-            renderSource(stamp, detailed, memoryReader);
+            detailed ? renderSource(stamp, true, memoryReader) : renderSource(stamp, false);
           const omitIndexPaths = (index: string, hidden: ReadonlySet<string>): string => {
             if (hidden.size === 0) return index;
             const kept = index
@@ -2233,7 +2235,7 @@ export class KinLeadPrompt extends Context.Service<
                   : afterReadingIndexLine(
                       match.kind,
                       match.path,
-                      renderMemoryMark(match.stamp, true),
+                      renderMemoryMark(match.stamp, false),
                     );
               })
               .join("\n");

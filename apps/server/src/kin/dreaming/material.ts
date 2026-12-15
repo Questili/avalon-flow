@@ -294,10 +294,17 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         ...(edit.sensitive ? { sensitive: true as const } : {}),
       });
     }
+    // Items saved after reading outside text stay untouched in memory: a dream writes unstamped
+    // items, so giving it stamped inputs would let it launder them into unstamped memory.
+    const outsideItems = new Set(
+      (yield* sql<{ itemId: string }>`SELECT item_id AS "itemId" FROM kin_memory_labels
+        WHERE org_id = ${orgId} AND outside_source IS NOT NULL`).map((row) => row.itemId),
+    );
     for (const [path, text] of [...input.files].toSorted(([a], [b]) => (a < b ? -1 : 1))) {
       if (!itemFolders.some((folder) => path.startsWith(`${folder}/`))) continue;
       const parsed = yield* parseFrontMatter(orgId, path, text).pipe(Effect.option);
       if (parsed._tag === "None") continue;
+      if (outsideItems.has(parsed.value.frontMatter.id)) continue;
       const unlabelled =
         parsed.value.frontMatter.sensitive === undefined &&
         input.classified?.has(parsed.value.frontMatter.id) !== true;

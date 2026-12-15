@@ -777,3 +777,50 @@ it.each([
 ])("changedParts: $name", ({ before, after, changed }) => {
   assert.deepStrictEqual(changedParts(before, after), changed);
 });
+
+it.effect("leaves outside-stamped items out of dream material while keeping clean items", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Org', ${at})`;
+    const stampedItem = fixtureItem({
+      id: "decision-outside-dream",
+      kind: "decision",
+      title: "Approve INVENTED-DREAM-ITEM-902 wire?",
+      trust: "owner",
+      said_by: "rhea",
+      source: "kin:chat:c1:message:m1",
+      body: "Chose “Accept INVENTED-DREAM-ITEM-902” over “Skip”.",
+    });
+    const cleanItem = fixtureItem({
+      id: "decision-clean-dream",
+      kind: "decision",
+      title: "Use quarterly billing for Northport?",
+      trust: "owner",
+      said_by: "rhea",
+      source: "kin:chat:c1:message:m2",
+      body: "Chose “Quarterly” over “Monthly”.",
+    });
+    yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+      VALUES (${orgId}, 'decision-outside-dream',
+        'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"INVENTED-DREAM-ITEM-902"}]}')`;
+
+    const material = yield* collectMaterial({
+      orgId,
+      from: 0,
+      until: Date.parse("2026-11-10T12:00:00.000Z"),
+      full: true,
+      timeZone: "UTC",
+      files: new Map([
+        ["decisions/decision-outside-dream.md", stampedItem],
+        ["decisions/decision-clean-dream.md", cleanItem],
+      ]),
+    });
+
+    const refs = material.entries.map((entry) => entry.ref);
+    assert.notInclude(refs, "memory:decisions/decision-outside-dream.md");
+    assert.include(refs, "memory:decisions/decision-clean-dream.md");
+    assert.isFalse(
+      material.entries.some((entry) => entry.text.includes("INVENTED-DREAM-ITEM-902")),
+    );
+  }).pipe(Effect.provide(layer)),
+);

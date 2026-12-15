@@ -32,7 +32,13 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { effectiveAudience, turnAsker, turnChat } from "../lead/Audience.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import * as Reach from "../lead/Reach.ts";
-import { questionOutsideStamp, stampEvent } from "../lead/OutsideContent.ts";
+import {
+  messageOutsideStamp,
+  outsideStamp,
+  questionOutsideStamp,
+  renderSource,
+  stampEvent,
+} from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
 import { holdFor, validZone } from "../triggers/quietHold.ts";
@@ -415,6 +421,22 @@ export const recordAsk = Effect.fn("KinQuestions.recordAsk")(function* (
 /** A question asked in words, by the turn that asked it: its message carries the same turn. */
 export const textQuestionId = (wakeupId: string) => `q-${hash(`text:${wakeupId}`).slice(0, 12)}`;
 
+/** Outside-read stamp of an open question: its stored stamp, else its message's or card's turn. */
+const openQuestionOutsideStamp = Effect.fn("KinQuestions.openQuestionOutsideStamp")(function* (
+  orgId: KinOrgId,
+  row: Pick<QuestionRow, "questionId" | "messageId">,
+) {
+  const fromQuestion = yield* questionOutsideStamp(orgId, row.questionId);
+  if (fromQuestion !== undefined) return fromQuestion;
+  return row.messageId === null ? undefined : yield* messageOutsideStamp(orgId, row.messageId);
+});
+
+const hiddenQuestionText = (stamp: string) =>
+  `[asked after reading ${renderSource(stamp, false)
+    .replace(/[\r\n\u2028\u2029()[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()}; wording hidden, read the chat to see it]`;
+
 /**
  * A reply that ended on a question to the one person in a direct chat, with no card: stored
  * with no default, so every agent sees it is open. Their next message in that chat answers it,
@@ -444,6 +466,11 @@ export const recordTextQuestion = Effect.fn("KinQuestions.recordText")(function*
       ${cutLine(input.question, 240)}, NULL, 0, ${input.now}, ${dueAt}, ${dueAt}, 'open',
       ${input.messageId ?? null})
     ON CONFLICT (question_id) DO NOTHING`;
+  const outside =
+    input.messageId !== undefined
+      ? yield* messageOutsideStamp(input.orgId, input.messageId)
+      : yield* outsideStamp({ orgId: input.orgId, wakeupId: input.wakeupId });
+  yield* stampEvent(input.orgId, questionId, outside);
   return questionId;
 });
 
@@ -2373,12 +2400,16 @@ export const openQuestionsSection = Effect.fn("KinQuestions.section")(function* 
     }
   const lapsing = open.some((row) => row.forChatId !== null && row.draft === null);
   const signed = lapsing && (yield* signedIn(input.orgId, personId));
-  const lines = open.slice(-QUESTION_LINES).map((row) => {
+  const lines: Array<string> = [];
+  for (const row of open.slice(-QUESTION_LINES)) {
+    const outside = yield* openQuestionOutsideStamp(input.orgId, row);
     const tail =
       row.kind === "text"
         ? "asked in text: their next message in that chat answers it"
         : row.defaultLabel !== null && row.safe
-          ? `default “${row.defaultLabel}” ${dayWord(row.dueAt, input.now, clock.zone)}`
+          ? outside === undefined
+            ? `default “${row.defaultLabel}” ${dayWord(row.dueAt, input.now, clock.zone)}`
+            : `default set ${dayWord(row.dueAt, input.now, clock.zone)}`
           : row.forChatId !== null && row.draft === null
             ? row.raisedAt === null && signed
               ? `no safe default: raised once more ${dayWord(row.actAt, input.now, clock.zone)}, then it lapses`
@@ -2386,10 +2417,16 @@ export const openQuestionsSection = Effect.fn("KinQuestions.section")(function* 
             : row.raisedAt === null
               ? `no safe default: raised once more ${dayWord(row.actAt, input.now, clock.zone)}, then it waits for them`
               : "no safe default: waits for them";
-    const about = input.ownerOnly && row.about.length > 0 ? ` (about ${row.about.join(", ")})` : "";
+    const about =
+      outside === undefined && input.ownerOnly && row.about.length > 0
+        ? ` (about ${row.about.join(", ")})`
+        : "";
     const asker = row.forChatId === null ? "" : ` for ${forWhom.get(row.forChatId)}`;
-    return `- ${row.questionId}, ${row.agentName}${asker}, ${dayWord(row.askedAt, input.now, clock.zone).replace(/^on /, "")}: “${row.question}”${about}; ${tail}`;
-  });
+    const shown = outside === undefined ? `“${row.question}”` : hiddenQuestionText(outside);
+    lines.push(
+      `- ${row.questionId}, ${row.agentName}${asker}, ${dayWord(row.askedAt, input.now, clock.zone).replace(/^on /, "")}: ${shown}${about}; ${tail}`,
+    );
+  }
   return {
     heading: openQuestionsHeading(who),
     body: [
@@ -2422,14 +2459,17 @@ export const askedForSection = Effect.fn("KinQuestions.askedForSection")(functio
   if (open.length === 0) return undefined;
   const zone = yield* ownerZone(input.orgId);
   const lines: Array<string> = [];
-  for (const row of open.toReversed())
+  for (const row of open.toReversed()) {
+    const outside = yield* openQuestionOutsideStamp(input.orgId, row);
+    const shown = outside === undefined ? `“${row.question}”` : hiddenQuestionText(outside);
     lines.push(
-      `- ${row.questionId}, to ${yield* personName(input.orgId, row.personId)}, ${dayWord(row.askedAt, input.now, zone).replace(/^on /, "")}: “${row.question}”; ${
+      `- ${row.questionId}, to ${yield* personName(input.orgId, row.personId)}, ${dayWord(row.askedAt, input.now, zone).replace(/^on /, "")}: ${shown}; ${
         row.widgetId === null
           ? "held for their quiet hours or away days: Avalon Flow posts it when they're free"
           : "waiting on their answer in their chat with you"
       }`,
     );
+  }
   return {
     heading: OPEN_QUESTION_HEADINGS.askedHere,
     body: [

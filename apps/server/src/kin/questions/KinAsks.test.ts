@@ -5,7 +5,13 @@ import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { flagTextQuestion, openQuestionsSection } from "./openQuestions.ts";
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
-import { markOutside, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
+import {
+  markOutside,
+  outsideSource,
+  outsideStamp,
+  stampEvent,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -4651,5 +4657,74 @@ it.effect(
       });
       assert.deepStrictEqual(seen[1], { label: "Keep Friday" });
       assert.isUndefined(seen[1]?.outsideSource);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "hides a closing text question raised in an outside-read turn in openQuestionsSection while leaving clean turns and stored text unchanged",
+  () =>
+    Effect.gen(function* () {
+      const { sql, chat, direct } = yield* seed();
+      const mailStamp = outsideSource("conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Nadia Vance <nadia@northport.example>",
+          subject: "INVENTED-SUBJ-801",
+        },
+      ]);
+      const markedTurn = yield* askTurn("text-q-marked", direct.chatId, rhea);
+      yield* markOutside(markedTurn, mailStamp);
+      yield* chat.notice({
+        messageId: KinMessageId.make("msg-marked-q"),
+        orgId,
+        chatId: direct.chatId,
+        from: agentId,
+        audience: "chat",
+        body: "Should we adopt INVENTED-CLOSING-Q-801 right away?",
+        sourceWakeupId: markedTurn.wakeupId,
+      });
+      const markedId = yield* flagTextQuestion({ ...markedTurn, chatId: direct.chatId });
+      assert.isDefined(markedId);
+      // The person's stored question text stays unchanged.
+      const stored = yield* readQuestion(orgId, markedId!);
+      assert.strictEqual(stored?.question, "Should we adopt INVENTED-CLOSING-Q-801 right away?");
+      // The prompt section hides both the closing question words and the mail sender/subject.
+      const section = yield* openQuestionsSection({
+        orgId,
+        chatId: direct.chatId,
+        ownerOnly: true,
+        now: started,
+      });
+      assert.isDefined(section);
+      assert.notInclude(section!.body, "INVENTED-CLOSING-Q-801");
+      assert.notInclude(section!.body, "INVENTED-SUBJ-801");
+      assert.notInclude(section!.body, "Nadia Vance");
+      assert.include(section!.body, "[asked after reading a mail; wording hidden");
+
+      // A clean turn's closing question still appears verbatim.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedTurn.wakeupId}`;
+      yield* sql`UPDATE kin_events SET state = 'done'
+        WHERE org_id = ${orgId} AND wakeup_id = ${markedTurn.wakeupId}`;
+      const cleanTurn = yield* askTurn("text-q-clean", direct.chatId, rhea);
+      yield* chat.notice({
+        messageId: KinMessageId.make("msg-clean-q"),
+        orgId,
+        chatId: direct.chatId,
+        from: agentId,
+        audience: "chat",
+        body: "When should the quarterly review begin?",
+        sourceWakeupId: cleanTurn.wakeupId,
+      });
+      const cleanId = yield* flagTextQuestion({ ...cleanTurn, chatId: direct.chatId });
+      assert.isDefined(cleanId);
+      const cleanSection = yield* openQuestionsSection({
+        orgId,
+        chatId: direct.chatId,
+        ownerOnly: true,
+        now: started,
+      });
+      assert.include(cleanSection!.body, "When should the quarterly review begin?");
     }).pipe(Effect.provide(layer)),
 );

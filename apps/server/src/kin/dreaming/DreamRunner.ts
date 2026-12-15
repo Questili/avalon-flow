@@ -33,7 +33,11 @@ import { VcsProcess } from "../../vcs/VcsProcess.ts";
 import * as KinBudget from "../lead/KinBudget.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
-import { isAllowedMemoryPath as isCheckoutPath } from "../storage/ScopedMarkdownMemory.ts";
+import {
+  isAllowedMemoryPath as isCheckoutPath,
+  isMemoryItemPath as isItemPath,
+} from "../storage/ScopedMarkdownMemory.ts";
+import { parseFrontMatter } from "../memory/frontMatter.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   memoryWriteFailure,
@@ -499,11 +503,49 @@ const make = Effect.gen(function* () {
       claimed.owner,
       [...stored].map(([file, text]) => ({ path: file, text })),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    const shown = new Map([...stored].map(([file, text]) => [file, hidden.get(file) ?? text]));
+    // Stamped items stay out of both `material.json` and the checkout so the dream never reads,
+    // quotes, or launders them into unstamped items.
+    const outsideItems = new Set(
+      (yield* sql<{ itemId: string }>`SELECT item_id AS "itemId" FROM kin_memory_labels
+        WHERE org_id = ${orgId} AND outside_source IS NOT NULL`).map((row) => row.itemId),
+    );
+    const outsidePaths = new Set<string>();
+    if (outsideItems.size > 0) {
+      for (const [file, text] of stored) {
+        if (!isItemPath(file)) continue;
+        const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
+        if (parsed._tag === "Some" && outsideItems.has(parsed.value.frontMatter.id))
+          outsidePaths.add(file);
+      }
+    }
+    const filterIndex = (text: string) =>
+      outsidePaths.size === 0
+        ? text
+        : text
+            .split("\n")
+            .filter(
+              (line) =>
+                ![...outsidePaths].some(
+                  (file) => line.endsWith(`(${file})`) || line.includes(`(${file}) `),
+                ),
+            )
+            .join("\n");
+    const shown = new Map(
+      [...stored]
+        .filter(([file]) => !outsidePaths.has(file))
+        .map(([file, text]) => {
+          const visible = hidden.get(file) ?? text;
+          return [file, file === "INDEX.md" ? filterIndex(visible) : visible];
+        }),
+    );
     const files = new Map(
       [...base.files]
-        .filter(([file]) => isCheckoutPath(file))
+        .filter(([file]) => isCheckoutPath(file) && !outsidePaths.has(file))
         .map(([file, bytes]) => {
+          if (file === "INDEX.md") {
+            const visible = hidden.get(file) ?? bytes.toString("utf8");
+            return [file, Buffer.from(filterIndex(visible))];
+          }
           const text = hidden.get(file);
           return [file, text === undefined ? bytes : Buffer.from(text)];
         }),

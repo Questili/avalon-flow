@@ -100,6 +100,10 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
       failures.push(`${path} is outside item files and journal/`);
       continue;
     }
+    if (input.stored.has(path) && !input.base.has(path)) {
+      failures.push(`${path} is held back from this dream`);
+      continue;
+    }
     const cited = listed.get(path);
     if (report !== undefined && cited === undefined)
       failures.push(`${path} is not listed in dream.json`);
@@ -259,6 +263,11 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     return item._tag === "Some" ? item.value.frontMatter.id : undefined;
   });
   const holders = new Map<string, Array<{ readonly path: string; readonly kept: boolean }>>();
+  for (const [path, text] of input.stored) {
+    if (input.base.has(path)) continue;
+    const id = yield* idOf(path, text);
+    if (id !== undefined) holders.set(id, [{ path, kept: true }]);
+  }
   for (const [path, text] of input.tree) {
     const id = yield* idOf(path, text);
     if (id === undefined) continue;

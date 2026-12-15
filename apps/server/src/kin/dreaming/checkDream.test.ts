@@ -974,3 +974,59 @@ it.effect(
       assert.strictEqual(kept.frontMatter.quote, longSentence);
     }),
 );
+
+it.effect("refuses overwriting or reusing the id of a stamped file held back from the dream", () =>
+  Effect.gen(function* () {
+    const stamped = fixtureItem({
+      id: "dec-stamped-held",
+      kind: "decision",
+      title: "Approve INVENTED-HELD-903?",
+      trust: "owner",
+      said_by: "fixture-owner",
+      source: ownerRef,
+      body: "Chose “Yes” over “No”.",
+    });
+    const storedWithStamped = new Map([...base, ["decisions/dec-stamped-held.md", stamped]]);
+    const overwrite = yield* checkDream({
+      orgId,
+      base,
+      stored: storedWithStamped,
+      tree: new Map([
+        ...goodTree,
+        ["decisions/dec-stamped-held.md", newClaim({ id: "dec-other" })],
+      ]),
+      special: [],
+      dreamJson: json({
+        ...goodDream,
+        changes: [
+          ...goodDream.changes,
+          { path: "decisions/dec-stamped-held.md", sources: [ownerRef] },
+        ],
+      }),
+      material,
+      requireResolutions: true,
+    });
+    assert.include(
+      overwrite.failures,
+      "decisions/dec-stamped-held.md is held back from this dream",
+    );
+
+    const stealId = yield* checkDream({
+      orgId,
+      base,
+      stored: storedWithStamped,
+      tree: new Map([...goodTree, ["claims/steal.md", newClaim({ id: "dec-stamped-held" })]]),
+      special: [],
+      dreamJson: json({
+        ...goodDream,
+        changes: [...goodDream.changes, { path: "claims/steal.md", sources: [ownerRef] }],
+      }),
+      material,
+      requireResolutions: true,
+    });
+    assert.include(
+      stealId.failures,
+      "claims/steal.md takes the id of decisions/dec-stamped-held.md",
+    );
+  }),
+);
