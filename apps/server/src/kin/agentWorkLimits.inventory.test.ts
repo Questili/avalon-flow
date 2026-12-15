@@ -25,6 +25,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "connections/Google.ts": "UPLOAD_MAX",
   // SERIES_INSTANCE_MAX_PAGES bounds vendor /instances pagination on infinite series (fails closed to Confirm).
   "connections/MailProvider.ts": "SERIES_INSTANCE_MAX_PAGES",
+  // A scanned PDF's pages drawn in one read; the turn's allowance is the chat upload one.
+  "connections/mailAttachmentRead.ts": "PAGES_PER_READ",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
   "connections/limits.ts": "CONNECTION_LIMITS",
   // How often Kin itself tries a failed read again; the agent may always call again.

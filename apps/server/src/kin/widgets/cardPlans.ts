@@ -74,6 +74,7 @@ export const ASK_ACTIONS = {
   [MONEY_ACTIONS.owed_expense]: "owed_expense",
   [MONEY_ACTIONS.repay_partner]: "repay_partner",
   ...MAIL_ACTIONS,
+  "money.issue": "issue_invoice",
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
@@ -81,7 +82,10 @@ export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS,
 
 /** Plans that move or record company money: always asked privately of an owner-level decider. */
 export const isMoneyAskPlan = (plan: CardPlan) =>
-  isCompanyAskPlan(plan) || plan.kind === "undo_repaid" || plan.kind === "bill_duplicate";
+  isCompanyAskPlan(plan) ||
+  plan.kind === "undo_repaid" ||
+  plan.kind === "bill_duplicate" ||
+  plan.kind === "issue_invoice";
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -415,6 +419,19 @@ const RepayPartnerPlan = Schema.Struct({
 });
 export type RepayPartnerPlan = typeof RepayPartnerPlan.Type;
 /**
+ * A draft issued by this tap, as its card showed it: the entry at its revision and the number it
+ * takes. `kin_issue` draws it instead of issuing once its turn read outside text.
+ */
+const IssuePlan = Schema.Struct({
+  kind: Schema.Literal("issue_invoice"),
+  recordId: Schema.String,
+  key: Schema.String,
+  rev: Schema.Number,
+  number: Schema.String,
+  draw: CardDraw,
+});
+export type IssuePlan = typeof IssuePlan.Type;
+/**
  * What a connection's Confirm card does on a tap: send, or drop, the one proposal in
  * `kin_connection_asks` it names. Sealed by the host when it posts the card, never by an agent.
  */
@@ -694,7 +711,29 @@ const CharacterPlan = Schema.Struct({
 });
 export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
+const FilingPlan = Schema.Struct({
+  kind: Schema.Literal("filing"),
+  apply: Schema.Boolean,
+  wakeupId: Schema.String,
+  agentId: Schema.String,
+  people: Schema.Array(KinPersonId),
+  seal: Schema.String,
+  changes: Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        op: Schema.Literal("make"),
+        id: Schema.String,
+        parentId: Schema.String,
+        name: Schema.String,
+      }),
+      Schema.Struct({ op: Schema.Literal("rename"), id: Schema.String, name: Schema.String }),
+      Schema.Struct({ op: Schema.Literal("move"), id: Schema.String, toId: Schema.String }),
+    ]),
+  ),
+});
+export type FilingPlan = typeof FilingPlan.Type;
 export const CardPlan = Schema.Union([
+  FilingPlan,
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
@@ -733,6 +772,7 @@ export const CardPlan = Schema.Union([
   CharacterPlan,
   CorrectPlan,
   InvoiceAmountPlan,
+  IssuePlan,
   OwedExpensePlan,
   RepayPartnerPlan,
   MailPlan,
