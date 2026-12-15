@@ -25,6 +25,7 @@ import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { KinGroups } from "../chat/KinGroups.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { searchMessages } from "../chat/messageSearch.ts";
 import { announceRefreshes, subscribeRefreshes } from "../chat/refreshes.ts";
 import { KinServer } from "../KinServer.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
@@ -372,7 +373,13 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => Docs.startWhatWeSell(people, input));
       }),
       "kin.search": Effect.fn("KinDocs.rpc.search")(function* (input) {
-        return yield* call((people) => Docs.search(people, input));
+        return yield* call((people) =>
+          input.messages !== true
+            ? Docs.search(people, input)
+            : Effect.all([Docs.search(people, input), searchMessages(people, input)]).pipe(
+                Effect.map(([found, messages]) => ({ ...found, messages })),
+              ),
+        );
       }),
     }),
     ...finance.of({

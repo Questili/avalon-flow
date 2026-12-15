@@ -63,6 +63,7 @@ import * as Repository from "./KinChatRepository.ts";
 import * as Service from "./KinChatService.ts";
 import * as Groups from "./KinGroups.ts";
 import * as Identity from "./KinIdentity.ts";
+import { searchMessages } from "./messageSearch.ts";
 import {
   canChatAudienceReadWidget,
   canPersonReadChoiceWidget,
@@ -2677,6 +2678,161 @@ it.effect(
         priyaPage.messages.map((m) => m.messageId),
         postTapId,
       );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "message search finds only what each person's chat read shows them, and hidden matches change nothing",
+  () => {
+    const { layer } = makeHarness();
+    return Effect.gen(function* () {
+      const { sql, chats, groups, owner, orgId, tech, priya, sam, startWakeup, activeMemberId } =
+        yield* seed;
+      const find = (who: typeof priya | typeof owner, text: string) =>
+        searchMessages([who], { orgId, text, messages: true });
+
+      const launch = yield* groups.create([owner], {
+        orgId,
+        title: "Launch",
+        agentIds: [tech.agentId],
+        personIds: [priya.personId],
+      });
+      const far = `${"Opening words for the launch plan. ".repeat(8)}Zebra budget is ready. ${"Closing note that stays out. ".repeat(6)}HiddenTail`;
+      const said = yield* chats.send(owner, {
+        chatId: launch.chatId,
+        body: far,
+        clientMessageId: "search-own",
+      });
+
+      // Her own chat's message: named as her list names it, cut around the match.
+      const mine = yield* find(priya, "zebra BUDGET");
+      assert.deepStrictEqual(
+        mine.map(({ excerpt: _, at: _at, ...hit }) => hit),
+        [{ chatId: launch.chatId, messageId: said.messageId, chat: "Launch", author: "Owner" }],
+      );
+      const excerpt = mine[0]!.excerpt;
+      assert.include(excerpt, "Zebra budget is ready.");
+      assert.isAtMost(excerpt.length, 142);
+      assert.isTrue(far.includes(excerpt.replace(/^…|…$/g, "")));
+      assert.notInclude(JSON.stringify(mine), "HiddenTail");
+      assert.isTrue((yield* find(owner, "zebra"))[0]?.mine);
+      assert.deepStrictEqual(yield* find(priya, "z"), []);
+
+      // A chat she is not in.
+      const board = yield* groups.create([owner], {
+        orgId,
+        title: "Board",
+        agentIds: [],
+        personIds: [sam.personId],
+      });
+      yield* chats.send(owner, {
+        chatId: board.chatId,
+        body: "Zebra board numbers",
+        clientMessageId: "search-board",
+      });
+      assert.lengthOf(yield* find(sam, "zebra board"), 1);
+
+      // A chat she left, and its owner-only stretch once she is back.
+      const left = yield* groups.create([owner], {
+        orgId,
+        title: "Left",
+        agentIds: [tech.agentId],
+        personIds: [priya.personId],
+      });
+      yield* chats.send(owner, {
+        chatId: left.chatId,
+        body: "Zebra before she left",
+        clientMessageId: "search-left",
+      });
+      yield* groups.removeMember([owner], {
+        chatId: left.chatId,
+        memberId: yield* activeMemberId(left.chatId, priya.personId),
+      });
+      assert.deepStrictEqual(
+        (yield* find(priya, "zebra")).map((hit) => hit.messageId),
+        [said.messageId],
+      );
+      yield* chats.send(owner, {
+        chatId: left.chatId,
+        body: "Zebra owner-only margin",
+        clientMessageId: "search-away",
+      });
+      yield* groups.addMember([owner], {
+        chatId: left.chatId,
+        principal: { _tag: "person", personId: priya.personId },
+        showEarlier: true,
+      });
+
+      // A message taken back keeps its words stored; no one finds them, the owner included.
+      const taken = yield* chats.send(owner, {
+        chatId: launch.chatId,
+        body: "Zebra withdrawn words",
+        clientMessageId: "search-taken",
+      });
+      yield* sql`UPDATE kin_messages SET status = 'deleted',
+          withdrawn_json = json_object('why', 'Wrong chat', 'at', ${AT})
+        WHERE org_id = ${orgId} AND message_id = ${taken.messageId}`;
+
+      // Both stay stored and match; the owner finds the one the chat shows them.
+      const ownerSees = (yield* find(owner, "zebra")).map((hit) => hit.excerpt);
+      assert.include(ownerSees, "Zebra owner-only margin");
+      assert.notInclude(ownerSees, "Zebra withdrawn words");
+
+      // Cards for the owner level name a client she is shown nothing of.
+      const asked = yield* chats.send(priya, {
+        chatId: launch.chatId,
+        body: "Any cards?",
+        clientMessageId: "search-ask",
+      });
+      const turn = yield* startWakeup({
+        agentId: tech.agentId,
+        wakeupId: "wake-search-card",
+        chatId: launch.chatId,
+        messageId: asked.messageId,
+        authorPersonId: priya.personId,
+        authorMemberId: yield* activeMemberId(launch.chatId, priya.personId),
+        audience: "shared",
+      });
+      // More of them than one read of candidates holds, all newer than what she may find.
+      for (let card = 0; card < 55; card++)
+        yield* chats.postAsk(
+          {
+            _tag: "agent",
+            orgId,
+            agentId: tech.agentId,
+            ownerPersonId: owner.personId,
+            threadId: threadOf(tech.agentId),
+            wakeupId: turn.wakeupId,
+            hostPosted: true,
+          },
+          {
+            chatId: launch.chatId,
+            personId: owner.personId,
+            clientMessageId: `search-owner-card-${card}`,
+            forChat: true,
+            state: {
+              question: `Zebra Holdings retainer ${card}: approve?`,
+              detail: null,
+              addressedTo: { kind: "owner_level" },
+              options: [
+                { optionId: "option-1", label: "Yes", kind: "yes" },
+                { optionId: "option-2", label: "No", kind: "no" },
+              ],
+              answer: null,
+            },
+          },
+        );
+      // The agent's words on each card's message: the reader the card is withheld from gets a notice instead.
+      yield* sql`UPDATE kin_messages SET body = 'Zebra Holdings retainer: approve?'
+        WHERE org_id = ${orgId} AND chat_id = ${launch.chatId} AND widget_id IS NOT NULL`;
+      assert.lengthOf(yield* find(owner, "holdings"), 20);
+
+      const after = yield* find(priya, "zebra");
+      assert.deepStrictEqual(after, mine);
+      assert.notInclude(JSON.stringify(after), "Holdings");
+      assert.deepStrictEqual(yield* find(priya, "holdings"), []);
+      assert.deepStrictEqual(yield* find(priya, "zebra board"), []);
     }).pipe(Effect.provide(layer));
   },
 );
