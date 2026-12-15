@@ -37,7 +37,6 @@ import { sectionOnFor } from "../shell/KinShell.ts";
 import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
 import { holds } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
-import { holds } from "../people/handoverRows.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { readableFrom } from "../chat/sharing.ts";
