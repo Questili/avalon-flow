@@ -359,6 +359,9 @@ const TEAM_SOURCE = "sourceEventId must be the message, in this chat, of the per
 const OTHERS_REMINDER =
   "Another agent's reminder: use kin_cancel, which works on the owner's word in their own chat with you.";
 const TEAM_FILTERS = "From a chat other people read, search memory only by kind or linksTo.";
+/** What `memory_write` adds after outside text: the team learns it only from the owner's yes. */
+const AFTER_OUTSIDE =
+  "Saved, but not for the team yet: this turn read outside text, so others learn it only after the owner says yes in Memory.";
 /** What `memory_label` with sensitive false returns, for the lead to pass on as it is. */
 export const AWAITING_OWNER =
   "Not shared yet: these wait for your yes in Memory, then the team can know them.";
@@ -1546,6 +1549,8 @@ const make = Effect.gen(function* () {
     const written = yield* parseFrontMatter(ctx.orgId, path, text, true);
     const saved = fingerprint({ head: written.frontMatter, body: written.body });
     const turnStamp = yield* outsideStamp(ctx).pipe(provideSql);
+    // After outside text or someone's private mail, no one else's turn loads it until the owner's yes.
+    const ownerFirst = turnStamp !== undefined || (yield* privateTo(ctx).pipe(provideSql)) !== null;
     const turnTypedByPerson =
       turnStamp !== undefined
         ? false
@@ -1601,7 +1606,7 @@ const make = Effect.gen(function* () {
         // Who may know what was just written, from stored rows alone: the owner's own message
         // or a teammate's own words let the team know it; anything else only suggests it.
         if (sensitive) return;
-        if (shared || owner !== undefined)
+        if (!ownerFirst && (shared || owner !== undefined))
           yield* authorise(
             ctx.orgId,
             fields.id,
@@ -1623,7 +1628,8 @@ const make = Effect.gen(function* () {
       !quoteMatches(input.quote, cited.text);
     return {
       itemId: fields.id,
-      newSharedClaim: first && shared && fields.kind === "claim",
+      newSharedClaim: first && shared && !ownerFirst && fields.kind === "claim",
+      waitsForOwner: !sensitive && ownerFirst,
       savedAsOwn,
     };
   });
@@ -1842,7 +1848,7 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-      const { itemId, newSharedClaim, savedAsOwn } = yield* locked(
+      const { itemId, newSharedClaim, savedAsOwn, waitsForOwner } = yield* locked(
         ctx.orgId,
         ctx.agentId,
         Effect.gen(function* () {
@@ -1875,7 +1881,12 @@ const make = Effect.gen(function* () {
         }),
       );
       if (newSharedClaim) yield* note("memory.claim");
-      return savedAsOwn ? { itemId, note: SAVED_AS_OWN } : { itemId };
+      const notes = [
+        savedAsOwn ? SAVED_AS_OWN : undefined,
+        waitsForOwner ? AFTER_OUTSIDE : undefined,
+      ];
+      const told = notes.filter((one) => one !== undefined).join(" ");
+      return told === "" ? { itemId } : { itemId, note: told };
     }, Effect.mapError(writeFailure)),
     label: Effect.fn("LeadMemory.label")(function* (scope, input) {
       const ctx = yield* notes(scope);

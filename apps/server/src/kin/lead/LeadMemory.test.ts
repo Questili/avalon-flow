@@ -928,6 +928,18 @@ it.live(
         assert.deepStrictEqual(stampReads((yield* madeUnder(afterPage.itemId)) ?? ""), [
           { k: "web", host: "example.org" },
         ]);
+        // The owner's own message after a page: the note is his, and the team learns it only from
+        // his yes in Memory, never from that message.
+        const afterRead = yield* service.write(scope, {
+          ...input,
+          item: {
+            ...input.item,
+            id: KinMemoryItemId.make("page-claim"),
+            title: "Invented page claim",
+            body: "Invented page",
+          },
+        });
+        assert.include(afterRead.note ?? "", "after the owner says yes in Memory");
         yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'fixture-wakeup'`;
         // Every follow-up says what its due run does, whoever it is for.
         assert.strictEqual(first.scheduled, "due_card");
@@ -1960,7 +1972,7 @@ it.live(
           "status-claim",
           "todo-claim",
         ]);
-        for (const id of ["routine-claim", "private-item", "spare-item"])
+        for (const id of ["routine-claim", "private-item", "spare-item", "page-claim"])
           assert.strictEqual(
             visibility(
               yield* memory.readItemQuietly(orgId, KinMemoryItemId.make(id)),
