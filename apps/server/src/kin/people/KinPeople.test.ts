@@ -2409,7 +2409,8 @@ it.effect(
       const { shell: fallback, ...still } = yield* service.accessMe(raviSession, { orgId });
       const { shell: expectedShell, ...expectedMe } = original[1]!;
       assert.deepStrictEqual(still, expectedMe);
-      assert.deepStrictEqual(fallback, expectedShell);
+      // Defaults, at the stored row's rev so the owner's next Sections save can replace it.
+      assert.deepStrictEqual(fallback, { ...expectedShell, rev: 3 });
       yield* service.setPlaces(ownerSession, {
         orgId,
         personId: ravi.person.personId,

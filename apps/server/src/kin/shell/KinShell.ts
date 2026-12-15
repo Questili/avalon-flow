@@ -110,6 +110,8 @@ export const invalidate = Effect.fn("KinShell.invalidate")(function* (orgId: Kin
   cacheFor(sql).delete(orgId);
 });
 
+const INVALID_SHELL_MESSAGE = "Invalid company shell in storage.";
+
 const read = Effect.fn("KinShell.read")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ shellJson: string; rev: number }>`SELECT shell_json AS "shellJson", rev
@@ -120,7 +122,7 @@ const read = Effect.fn("KinShell.read")(function* (orgId: KinOrgId) {
       (cause) =>
         new SqlError({
           reason: new UnknownError({
-            message: "Invalid company shell in storage.",
+            message: INVALID_SHELL_MESSAGE,
             cause,
           }),
         }),
@@ -143,15 +145,27 @@ export const get = Effect.fn("KinShell.get")(function* (orgId: KinOrgId) {
   return shell;
 });
 
-export const getForDisplay = Effect.fn("KinShell.getForDisplay")((orgId: KinOrgId) =>
-  get(orgId).pipe(
-    Effect.catch(() =>
-      Effect.logWarning("Kin couldn't read the company shell; using defaults.", { orgId }).pipe(
-        Effect.as(defaultShell()),
-      ),
+export const getForDisplay = Effect.fn("KinShell.getForDisplay")(function* (orgId: KinOrgId) {
+  return yield* get(orgId).pipe(
+    Effect.catch(
+      Effect.fnUntraced(function* (error) {
+        yield* Effect.logWarning("Kin couldn't read the company shell; using defaults.", { orgId });
+        if (error.reason._tag !== "UnknownError" || error.reason.message !== INVALID_SHELL_MESSAGE)
+          return defaultShell();
+        const sql = yield* SqlClient.SqlClient;
+        const rev = yield* sql<{
+          rev: number;
+        }>`SELECT rev FROM kin_company_shell WHERE org_id = ${orgId}`.pipe(
+          Effect.map(([row]) =>
+            typeof row?.rev === "number" && Number.isInteger(row.rev) && row.rev >= 0 ? row.rev : 0,
+          ),
+          Effect.orElseSucceed(() => 0),
+        );
+        return { ...defaultShell(), rev };
+      }),
     ),
-  ),
-);
+  );
+});
 
 export const sectionOnFor = Effect.fn("KinShell.sectionOn")(function* (
   orgId: KinOrgId,
