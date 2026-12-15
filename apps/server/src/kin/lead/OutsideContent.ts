@@ -1408,7 +1408,10 @@ export const rememberTextLinks = (
   });
 
 /** The recorded canonical URL if this turn read it or saw it linked, else undefined. */
-const seenPage = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string): string | undefined => {
+const seenPageOf = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  address: string,
+): string | undefined => {
   const page = normalizeWebAddress(address);
   return page === undefined ? undefined : pagesSeen.get(turnKey(turn))?.get(page);
 };
@@ -1721,9 +1724,13 @@ export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetc
   options?: {
     readonly outside?: boolean;
     readonly seenScope?: Pick<Turn, "orgId" | "wakeupId"> | undefined;
+    /** Leaves out what the turn read or was shown: no person chose a link outside text holds. */
+    readonly seen?: false;
   },
 ): Effect.fn.Return<WebAddressDecision, SqlError, SqlClient.SqlClient> {
   const clean = stripWebFragment(address.trim());
+  const seenPage = (scope: Pick<Turn, "orgId" | "wakeupId">, page: string) =>
+    options?.seen === false ? undefined : seenPageOf(scope, page);
   const seen =
     (options?.seenScope === undefined ? undefined : seenPage(options.seenScope, clean)) ??
     seenPage(turn, clean);

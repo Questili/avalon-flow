@@ -18,7 +18,7 @@ ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-
   character-and-undo character-after-mail my-instructions github-delegated-task work-change-five-people member-attaches-file agent-page
   project-people-loop member-sees-agent-name lead-undoes-only-me open-questions github-protect-branch
   member-messages-teammate member-own-task member-refused-client member-suggests-playbook quote-invoice-loop
-  social-week schedule-after-mail issue-and-payee-after-mail
+  social-week schedule-after-mail issue-and-payee-after-mail outside-mail-links-wait
   hours-two-zones relay-marked asker-is-giver teammate-reminder
   money-place-follows away-held hand-over-all teammate-request-routed retire-team-agent
   batch-all-or-nothing decision-found-again late-task-told promise-kept
