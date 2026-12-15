@@ -14,7 +14,13 @@ import {
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { KinCacheDailyInput } from "./kinHostCare.ts";
 import { KinBankSenderRpcs } from "./kinBankSenders.ts";
-import { KIN_RPC_AGGREGATES, KIN_RPC_SCOPES, kinAccessAllows, kinRpcAccess } from "./kinRpcs.ts";
+import {
+  KIN_RPC_AGGREGATES,
+  KIN_RPC_SCOPES,
+  kinAccessAllows,
+  kinHandoverAccess,
+  kinRpcAccess,
+} from "./kinRpcs.ts";
 
 it("calls a session chat-only when it reaches Kin chats and none of the coding app", () => {
   const granted = (permissions: ReadonlyArray<AuthEnvironmentScope>) => ({
@@ -87,10 +93,23 @@ it("requires the Usage grant and the owner level for daily cache figures, with a
     expect(accepts({ localDate })).toBe(false);
 });
 
+it.each(["kin.work.recordPayment", "kin.work.voidPayment"] as const)(
+  "%s takes the books: seeing Money alone records nothing",
+  (tag) => {
+    const access = kinRpcAccess(tag);
+    expect(access).toBe("handover:books");
+    if (access === undefined) throw new Error("Missing access entry");
+    expect(kinAccessAllows("co_owner", access)).toBe(true);
+    expect(kinAccessAllows("member", access)).toBe(false);
+    expect(kinAccessAllows("member", access, [{ thing: "money" }])).toBe(false);
+    expect(kinAccessAllows("member", access, [{ thing: "books" }])).toBe(true);
+  },
+);
+
 it.each([
   ["kin.memory.readRules", "handover:agents"],
   ["kin.memory.saveRules", "handover:agents"],
-  ["kin.host.statusList", "owner_level"],
+  ["kin.host.statusList", "handover:company"],
 ] as const)(
   "requires the chat scope and an owner, or the handover's holder, for %s",
   (tag, expected) => {
@@ -102,8 +121,12 @@ it.each([
     expect(kinAccessAllows("co_owner", access)).toBe(true);
     expect(kinAccessAllows("member", access)).toBe(false);
     expect(kinAccessAllows(null, access)).toBe(false);
+    // Only the handover the RPC names opens it.
     expect(kinAccessAllows("member", access, [{ thing: "agents" }])).toBe(
-      expected !== "owner_level",
+      expected === "handover:agents",
+    );
+    expect(kinAccessAllows("member", access, [{ thing: "company" }])).toBe(
+      expected === "handover:company",
     );
     expect(
       sessionGrantsScope({ authenticated: true, scopes: [AuthKinTasksScope] }, AuthKinChatScope),
@@ -112,12 +135,15 @@ it.each([
 );
 
 it.each(["kin.files.emptyTrash", "kin.files.setAudience", "kin.files.label", "kin.files.check"])(
-  "requires the chat scope and the owner level for %s, never a tasks key",
+  "requires the chat scope and the files handover for %s, never a tasks key",
   (tag) => {
     expect(clientRpcRequiredScopes(tag, {})).toEqual([AuthKinChatScope]);
     const access = kinRpcAccess(tag);
-    expect(access).toBe("owner_level");
+    expect(access).toBe(kinHandoverAccess("files"));
     if (access === undefined) throw new Error("Missing Files access entry");
+    expect(kinAccessAllows("owner", access)).toBe(true);
+    expect(kinAccessAllows("co_owner", access)).toBe(true);
+    expect(kinAccessAllows("member", access, [{ thing: "files" }])).toBe(true);
     expect(kinAccessAllows("member", access)).toBe(false);
     expect(kinAccessAllows(null, access)).toBe(false);
     expect(KIN_RPC_AGGREGATES[tag as keyof typeof KIN_RPC_AGGREGATES]).toBe("kin-files");

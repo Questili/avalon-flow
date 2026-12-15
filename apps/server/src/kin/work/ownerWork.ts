@@ -189,6 +189,34 @@ export const ownerAtSave = Effect.fn("KinWork.ownerAtSave")(function* (
     return yield* ownerOnly;
 });
 
+/** The caller in this org when they keep the books (`books`); an owner holds every handover. */
+export const booksHolder = Effect.fn("KinWork.booksHolder")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const viewer = yield* viewerOf(people, orgId);
+  if (viewer.teammate && !(yield* holds(orgId, viewer.person.personId, "books").pipe(workFailure)))
+    return yield* ownerOnly;
+  return viewer.person;
+});
+
+/** As `asViewer`, with the books asked again inside the write: one taken back refuses it. */
+export const asBooks = Effect.fn("KinWork.asBooks")(function* <A, R>(
+  person: PersonIdentity,
+  write: Effect.Effect<A, { readonly _tag: string }, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const guard = Effect.gen(function* () {
+    const { owner } = yield* KinIdentity;
+    if (
+      person.orgId !== owner.orgId ||
+      !(yield* holds(person.orgId, person.personId, "books").pipe(workFailure))
+    )
+      return yield* ownerOnly;
+  });
+  return yield* guard.pipe(Effect.andThen(write), sql.withTransaction, workFailure);
+});
+
 /** The write and its answer run in one transaction; an owner-level caller is asked again inside it. */
 export const asViewer = Effect.fn("KinWork.asViewer")(function* <A, R>(
   viewer: Viewer | PersonIdentity,

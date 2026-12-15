@@ -56,6 +56,7 @@ import {
 import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { docFileActions } from "../work/docs.ts";
 import { fileOpen, KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
@@ -795,13 +796,31 @@ export function build(
     const stamp = yield* readOutsideStamp({ orgId, wakeupId: actor.wakeupId as never });
     if (stamp !== undefined) return yield* refused(OUTSIDE_FILES);
   });
-  /** Widening is a person's own tap, at the owner level; anyone else is told to ask the owner. */
-  const guardWiden = (actor: FilesActor, viewer: Viewer) =>
-    !isOwnTap(actor)
-      ? Effect.fail(refused(ASK_OWNER))
-      : !viewer.all
-        ? Effect.fail(refused(OWNERS_ONLY))
-        : Effect.void;
+  /** Whether `actor` is owner-level or holds the Files handover (never opens unseen items). */
+  const hasFiles = Effect.fn("KinFiles.hasFiles")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    viewer: Viewer,
+  ) {
+    if (viewer.all) return true;
+    if (actor._tag !== "person" || viewer.people.length === 0) return false;
+    return yield* holds(orgId, actor.personId, "files").pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.tapError((cause) => Effect.logWarning("KinFiles.hasFiles failed", { cause })),
+      Effect.mapError(
+        () => new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
+      ),
+    );
+  });
+  /** Widening is a person's own tap, at the owner level or holding Files; anyone else asks. */
+  const guardWiden = Effect.fn("KinFiles.guardWiden")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    viewer: Viewer,
+  ) {
+    if (!isOwnTap(actor)) return yield* refused(ASK_OWNER);
+    if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
+  });
   const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
 
   /**
@@ -945,7 +964,7 @@ export function build(
           return yield* invalid(`"${node.name}" can't be a name in Files.`);
     }
     if (proposal.label !== undefined && opens(proposal.label.before, proposal.label.after))
-      yield* guardWiden(actor, viewer);
+      yield* guardWiden(orgId, actor, viewer);
     const wider = new Set(
       proposal.outcomes.flatMap((outcome, n) =>
         exceeds(reachOf(outcome.after), outcome.before) ? [n] : [],
@@ -958,8 +977,8 @@ export function build(
       return yield* invalid(PRIVATE_MAIL);
     if (wider.size === 0 || proposal.whenWider === "keepNarrow")
       return { _tag: "go", narrow: wider } satisfies Verdict;
-    if (!(isOwnTap(actor) && viewer.all)) {
-      yield* guardWiden(actor, viewer);
+    if (!(isOwnTap(actor) && (yield* hasFiles(orgId, actor, viewer)))) {
+      yield* guardWiden(orgId, actor, viewer);
       return yield* refused(ASK_OWNER);
     }
     // Every route that widens (move, copy, Who can see, Undo) runs only from a plan this host
@@ -1042,11 +1061,12 @@ export function build(
           narrow: new Set<number>(),
           recheck: Effect.gen(function* () {
             const viewer = yield* viewerOf(orgId, actor);
+            const allowed = yield* hasFiles(orgId, actor, viewer);
             const now = yield* gainsPerItem(orgId, widening);
             const same = now.every(
               (people, n) => idsOf(people).join(",") === idsOf(perItem[n]!).join(","),
             );
-            if (!viewer.all || !same) return yield* replan;
+            if (!allowed || !same) return yield* replan;
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         } satisfies Verdict;
     }
@@ -2850,20 +2870,60 @@ export function build(
     orgId: KinOrgId,
     actor: FilesActor,
     rows: ReadonlyArray<Row>,
+    viewer?: Viewer,
   ) {
     const batchId = newBatch();
     const indexed = yield* rowsBy(sql`f.org_id = ${orgId} ORDER BY f.serial`);
     const byId = new Map(indexed.map((row) => [row.fileId, row]));
     const bySlot = new Map(rows.map((row) => [row.fileId, [row]]));
+    const descendants: Array<{
+      readonly row: Row;
+      readonly slot: Row;
+      readonly chain: ReadonlyArray<Row>;
+    }> = [];
     for (const row of indexed)
       if (row.trashedAt === null) {
-        const slot = chainIn(byId, row.fileId).findLast((node) => node.trashedAt !== null);
-        if (slot !== undefined) bySlot.get(slot.fileId)?.push(row);
+        const chain = chainIn(byId, row.fileId);
+        const slot = chain.findLast((node) => node.trashedAt !== null);
+        if (slot !== undefined && bySlot.has(slot.fileId)) descendants.push({ row, slot, chain });
       }
+    const shown =
+      viewer === undefined || viewer.all || descendants.length === 0
+        ? undefined
+        : yield* visible(
+            orgId,
+            viewer,
+            descendants.map((one) => one.row.fileId),
+          );
+    const hidden = new Set(
+      shown === undefined
+        ? []
+        : descendants.flatMap((one) => (shown.has(one.row.fileId) ? [] : [one.row.fileId])),
+    );
+    const keptHidden: Array<{ readonly row: Row; readonly slot: Row; readonly reach: string }> = [];
+    for (const one of descendants) {
+      if (!hidden.has(one.row.fileId)) {
+        bySlot.get(one.slot.fileId)!.push(one.row);
+        continue;
+      }
+      if (!hidden.has(one.row.parentId ?? ""))
+        keptHidden.push({
+          row: one.row,
+          slot: one.slot,
+          reach: yield* encodeReach(reachOf(one.chain)),
+        });
+    }
     const root = indexed.find((one) => one.parentId === null);
     yield* run([
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
+        if (root !== undefined)
+          for (const { row, slot, reach } of keptHidden)
+            yield* sql`UPDATE kin_files SET parent_id = ${root.fileId},
+                trashed_at = ${slot.trashedAt}, trashed_by_kind = ${slot.trashedByKind},
+                trashed_by_id = ${slot.trashedById}, trashed_by_key = ${slot.trashedByKey},
+                trashed_reach_json = ${reach}
+              WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         for (const purged of [...bySlot.values()].flat()) {
           yield* record(
             orgId,
@@ -2898,7 +2958,7 @@ export function build(
     yield* dropUnusedCopies(orgId);
     return rows.length;
   });
-  /** Only the owner's or a co-owner's own tap, for the Trash page their confirm named. */
+  /** Owner level or Files holder's own tap, for the Trash page their confirm named. */
   const emptyTrash = Effect.fn("KinFiles.emptyTrash")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
@@ -2906,7 +2966,8 @@ export function build(
     revision: string | undefined,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
-    if (!isOwnTap(actor) || !viewer.all) return yield* refused(OWNERS_ONLY);
+    if (!isOwnTap(actor) || !(yield* hasFiles(orgId, actor, viewer)))
+      return yield* refused(OWNERS_ONLY);
     if (revision === undefined)
       return yield* invalid("Update Avalon Flow and open Trash again before emptying it.");
     yield* ensureTree(orgId);
@@ -2919,7 +2980,7 @@ export function build(
           );
         if (trashRevision(rows) !== revision)
           return yield* invalid("Trash changed. Review the items before emptying it.");
-        return { removed: yield* purge(orgId, actor, rows) };
+        return { removed: yield* purge(orgId, actor, rows, viewer) };
       }),
     );
   });
@@ -3260,7 +3321,7 @@ export function build(
                       destinations.size
                   )
                     return yield* notFound;
-                  yield* guardWiden(actor, liveViewer);
+                  yield* guardWiden(orgId, actor, liveViewer);
                   return yield* bindPlan(
                     orgId,
                     actor,
@@ -3915,22 +3976,31 @@ export function build(
 
   /** Files whose bytes Files no longer holds; it changes nothing, and says what it found. */
   const check = Effect.fn("KinFiles.check")(function* (orgId: KinOrgId, actor: FilesActor) {
-    if (!(yield* viewerOf(orgId, actor)).all) return yield* refused(OWNERS_ONLY);
+    const viewer = yield* viewerOf(orgId, actor);
+    if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
     yield* rootOf(orgId);
     const rows = yield* rowsBy(sql`f.org_id = ${orgId}`);
+    const shown = viewer.all
+      ? undefined
+      : yield* visible(
+          orgId,
+          viewer,
+          rows.filter((row) => row.kind === "file" && row.sha256 !== null).map((row) => row.fileId),
+        );
     const byId = new Map(rows.map((row) => [row.fileId, row]));
     const problems: Array<KinFilesProblem> = [];
     for (const row of rows) {
       if (row.kind !== "file" || row.sha256 === null) continue;
+      if (shown !== undefined && !shown.has(row.fileId)) continue;
       if ((yield* storedOf(orgId, row)) !== undefined) continue;
-      const shown =
+      const shownPath =
         row.trashedAt !== null
           ? `Trash › ${row.name}`
           : chainIn(byId, row.fileId)
               .slice(1)
               .map((node) => node.name)
               .join(" › ");
-      problems.push({ id: row.fileId, path: shown, problem: "missing" });
+      problems.push({ id: row.fileId, path: shownPath, problem: "missing" });
     }
     return { checkedAt: iso(yield* Clock.currentTimeMillis), problems };
   });

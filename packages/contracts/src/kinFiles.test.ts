@@ -20,15 +20,15 @@ import {
   KinFilesUndoInput,
   KinFilesRpcs,
 } from "./kinFiles.ts";
-import { KIN_RPC_AGGREGATES, kinAccessAllows, kinRpcAccess } from "./kinRpcs.ts";
+import { KIN_RPC_AGGREGATES, kinAccessAllows, kinHandoverAccess, kinRpcAccess } from "./kinRpcs.ts";
 
 const accepts = <S extends Schema.Top>(schema: S) =>
   Schema.is(Schema.toType(schema as unknown as Schema.Codec<unknown>));
 const decode = <S extends Schema.Top>(schema: S) =>
   Schema.decodeUnknownSync(Schema.toCodecJson(schema as unknown as Schema.Codec<unknown, unknown>));
 
-// The owner level's own taps: deleting for good, and who may open a folder or a file.
-const OWNER_LEVEL = [
+// Deleting for good and who may open a folder or a file: owner level or Files handover.
+const FILES_HANDOVER = [
   "kin.files.emptyTrash",
   "kin.files.setAudience",
   "kin.files.label",
@@ -163,7 +163,7 @@ describe("Files contracts", () => {
     expect(encode(decode(KinMessage)(message) as KinMessage)).toEqual(message);
   });
 
-  it("guards every Files method with the chat grant, and only the owner level's taps by level", () => {
+  it("guards every Files method with the chat grant, and gated actions with the files handover", () => {
     const tags = KinFilesRpcs.map((rpc) => rpc._tag);
     expect(tags).toHaveLength(20);
     for (const tag of tags) {
@@ -171,11 +171,14 @@ describe("Files contracts", () => {
       expect(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, tag), tag).toBe(AuthKinChatScope);
       expect(Reflect.get(KIN_RPC_AGGREGATES, tag), tag).toBe("kin-files");
       const access = kinRpcAccess(tag);
-      expect(access, tag).toBe(OWNER_LEVEL.includes(tag) ? "owner_level" : "person");
+      expect(access, tag).toBe(
+        FILES_HANDOVER.includes(tag) ? kinHandoverAccess("files") : "person",
+      );
       if (access === undefined) throw new Error(`no access row for ${tag}`);
       expect(kinAccessAllows("owner", access)).toBe(true);
       expect(kinAccessAllows("co_owner", access)).toBe(true);
-      expect(kinAccessAllows("member", access)).toBe(!OWNER_LEVEL.includes(tag));
+      expect(kinAccessAllows("member", access, [{ thing: "files" }])).toBe(true);
+      expect(kinAccessAllows("member", access)).toBe(!FILES_HANDOVER.includes(tag));
     }
     // A coding agent's key holds the tasks grant only: no Files method is in reach of it.
     expect(

@@ -330,6 +330,20 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           VALUES (${orgId}, 'meera', 'agents', 'kin-default-owner', 0)`;
         assert.isTrue(yield* allowed("meera", defaults));
         yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        // Recording money in takes the books: seeing Money alone records nothing.
+        for (const method of ["kin.work.recordPayment", "kin.work.voidPayment"]) {
+          assert.strictEqual(kinRpcAccess(method), "handover:books", method);
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
+        yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'meera'`;
+        assert.isFalse(yield* allowed("meera", "kin.work.recordPayment"));
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'books', 'kin-default-owner', 0)`;
+        for (const method of ["kin.work.recordPayment", "kin.work.voidPayment"])
+          assert.isTrue(yield* allowed("meera", method), method);
+        assert.isFalse(yield* allowed("meera", "kin.work.issue"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'meera'`;
         const daily = "kin.host.cacheDaily";
         assert.include(table.owner, daily);
         assert.notInclude(table.member, daily);
@@ -463,16 +477,26 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
         assert.strictEqual(KIN_RPC_AGGREGATES["kin.mailRules.setLimit"], "kin-connections");
-        // Files: deleting for good, who may open a folder or a file, and the disk check are the
-        // owner level's own; no API key without a person, no tasks key, no teammate reaches them.
-        const filesOwnerLevel = [
+        // Files and doc labels: owner level or a Files holder; no API key without a person,
+        // no tasks key, no plain teammate reaches them. Document templates stay owner level.
+        const filesHandover = [
           "kin.files.emptyTrash",
           "kin.files.setAudience",
           "kin.files.label",
           "kin.files.check",
         ] as const;
-        for (const method of filesOwnerLevel) {
-          assert.strictEqual(kinRpcAccess(method), "owner_level");
+        const docsHandover = ["kin.docs.label"] as const;
+        const docsOwnerOnly = [
+          "kin.docs.recipes",
+          "kin.docs.render",
+          "kin.docs.undoRecipe",
+          "kin.docs.clearRecipeLabel",
+          "kin.docs.labelRecipe",
+          "kin.docs.setDefaultRecipe",
+          "kin.docs.startWhatWeSell",
+        ] as const;
+        for (const method of [...filesHandover, ...docsHandover]) {
+          assert.strictEqual(kinRpcAccess(method), "handover:files");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
           assert.include(table.owner, method);
           assert.include(table.coOwner, method);
@@ -490,6 +514,16 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
               method,
             );
         }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'files', 'kin-default-owner', 0)`;
+        for (const method of [...filesHandover, ...docsHandover])
+          assert.isTrue(yield* allowed("meera", method), method);
+        for (const method of docsOwnerOnly) {
+          assert.strictEqual(kinRpcAccess(method), "owner_level");
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
+        assert.isFalse(yield* allowed("meera", "kin.work.cash"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         const filesMethods = methods.filter((method) => method.startsWith("kin.files."));
         assert.lengthOf(filesMethods, 20);
         for (const method of filesMethods) {
@@ -505,7 +539,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           );
         }
         assert.deepStrictEqual(
-          filesMethods.filter((method) => !filesOwnerLevel.includes(method as never)),
+          filesMethods.filter((method) => !filesHandover.includes(method as never)),
           MEMBER.filter((method) => method.startsWith("kin.files.")),
         );
         // Bills become the company's expenses: the owner level's, never a member's.

@@ -29,6 +29,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinAvatar } from "./KinAvatar";
 import { KinConfirm } from "./KinConfirm";
 import { kinClient } from "./kinClient";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { kinHookApp } from "./kinHookApp";
 import { kinProfileRequestAtom } from "./kinTeamForm";
 import {
@@ -290,6 +291,7 @@ export function KinPersonReach(props: {
 
 function PersonReachBody(props: Parameters<typeof KinPersonReach>[0]) {
   const state = useKinReach(props);
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
   const view = state.input === null ? null : kinPersonReach(state.input, props.personId);
   // Someone no longer here has nothing to restrict.
   if (state.input !== null && view === null) return null;
@@ -314,38 +316,41 @@ function PersonReachBody(props: Parameters<typeof KinPersonReach>[0]) {
   );
   return (
     <>
-      <KinSettingsSection title={KIN_REACH_COPY.agentsTitle} problem={problem}>
-        {view === null ? (
-          <ReachWaiting state={state} />
-        ) : view.agents.length === 0 ? (
-          <KinSettingsEmpty>{KIN_AGENTS_COPY.none}</KinSettingsEmpty>
-        ) : (
-          view.agents.map((agent) => {
-            const pair = pairWith(agent);
-            return (
-              <AgentRow
-                key={agent.agentId}
-                environmentId={props.environmentId}
-                orgId={props.orgId}
-                agentId={agent.agentId}
-                name={agent.name}
-                detail={
-                  agent.restricted && state.input !== null
-                    ? kinReachShared(state.input, self, agent.party)
-                    : null
-                }
-                restricted={agent.restricted}
-                onOpen={props.onOpenAgent}
-                control={
-                  agent.restricted
-                    ? quietButton(KIN_REACH_COPY.lift, pair, () => state.lift(pair))
-                    : quietButton(KIN_REACH_COPY.restrict, pair, () => state.restrict(pair))
-                }
-              />
-            );
-          })
-        )}
-      </KinSettingsSection>
+      {/* A teammate handed People gets no company agents from `kin.leads.list`; "none" would be untrue. */}
+      {!ownerLevel && view !== null && view.agents.length === 0 ? null : (
+        <KinSettingsSection title={KIN_REACH_COPY.agentsTitle} problem={problem}>
+          {view === null ? (
+            <ReachWaiting state={state} />
+          ) : view.agents.length === 0 ? (
+            <KinSettingsEmpty>{KIN_AGENTS_COPY.none}</KinSettingsEmpty>
+          ) : (
+            view.agents.map((agent) => {
+              const pair = pairWith(agent);
+              return (
+                <AgentRow
+                  key={agent.agentId}
+                  environmentId={props.environmentId}
+                  orgId={props.orgId}
+                  agentId={agent.agentId}
+                  name={agent.name}
+                  detail={
+                    agent.restricted && state.input !== null
+                      ? kinReachShared(state.input, self, agent.party)
+                      : null
+                  }
+                  restricted={agent.restricted}
+                  onOpen={props.onOpenAgent}
+                  control={
+                    agent.restricted
+                      ? quietButton(KIN_REACH_COPY.lift, pair, () => state.lift(pair))
+                      : quietButton(KIN_REACH_COPY.restrict, pair, () => state.restrict(pair))
+                  }
+                />
+              );
+            })
+          )}
+        </KinSettingsSection>
+      )}
       {view === null ? null : (
         <KinSettingsSection
           title={KIN_REACH_COPY.peopleTitle}

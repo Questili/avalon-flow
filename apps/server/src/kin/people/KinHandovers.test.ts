@@ -123,3 +123,32 @@ it.effect("only an owner gives and takes back, and the one store answers who hol
     assert.deepStrictEqual(yield* Handovers.heldBy(orgId, KinPersonId.make("nobody")), []);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("keeping the books includes seeing Money; Money taken back takes the books too", () =>
+  Effect.gen(function* () {
+    const { orgId, person } = yield* seedCompany("books", [
+      { id: "owner", access: "owner" },
+      { id: "zoya", access: "member" },
+    ]);
+    const service = yield* Handovers.KinHandovers;
+    const owner = { orgId, personId: person("owner"), via: "rpc" as const };
+    const zoya = (thing: "books" | "money") => ({ orgId, personId: person("zoya"), thing });
+    const held = Effect.map(Handovers.heldBy(orgId, person("zoya")), (rows) =>
+      rows.map(({ thing }) => thing),
+    );
+
+    yield* service.give(owner, zoya("books"));
+    assert.deepStrictEqual(yield* held, ["money", "books"]);
+    // Seeing Money alone records nothing: books taken back leaves Money on.
+    yield* service.takeBack(owner, zoya("books"));
+    assert.deepStrictEqual(yield* held, ["money"]);
+    yield* service.give(owner, zoya("books"));
+    yield* service.takeBack(owner, zoya("money"));
+    assert.deepStrictEqual(yield* held, []);
+    assert.isFalse(yield* Handovers.holds(orgId, person("zoya"), "books"));
+    // The Team page's older places switch takes the books with Money too.
+    yield* service.give(owner, zoya("books"));
+    yield* Handovers.switchPlaces(orgId, person("zoya"), { money: false });
+    assert.deepStrictEqual(yield* held, []);
+  }).pipe(Effect.provide(layer)),
+);

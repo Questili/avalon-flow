@@ -28,6 +28,7 @@ import { isSqlError } from "effect/sql/SqlError";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinDocFiling } from "../files/docFiling.ts";
 import { ownerLevel as isOwner, ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import {
   applyOperations,
   DOC_BODY_MAX,
@@ -1020,6 +1021,9 @@ const sectionMoved = new KinChatError({
     "This section changed since you opened it, so your change wasn't saved. Copy what you wrote, then open the doc again.",
 });
 
+const hasFiles = (orgId: KinOrgId, personId: KinPersonId) =>
+  holds(orgId, personId, "files").pipe(Effect.mapError(() => unavailable));
+
 /** Who may change a doc by hand (D3): owner level, or anyone on its project for non-playbooks. */
 const handAuthorRefusal = Effect.fn("KinDocs.handAuthorRefusal")(function* (
   orgId: KinOrgId,
@@ -1139,7 +1143,8 @@ export const retitleByHand = Effect.fn("KinDocs.retitleByHand")(function* (
       );
       const current = yield* versionOf(orgId, row.recordId);
       if (current === undefined) return yield* unavailable;
-      const refused = yield* handAuthorRefusal(orgId, personId, ownerLevel, row);
+      const canOrganise = ownerLevel || (yield* hasFiles(orgId, personId));
+      const refused = yield* handAuthorRefusal(orgId, personId, canOrganise, row);
       if (refused !== undefined) return yield* refused;
       const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
@@ -1147,7 +1152,7 @@ export const retitleByHand = Effect.fn("KinDocs.retitleByHand")(function* (
         actor: { _tag: "person", personId },
         via: "owner",
         askedBy: personId,
-        ...(ownerLevel ? {} : { teammate: true }),
+        ...(canOrganise ? {} : { teammate: true }),
       };
       if (current.bodyKind === "file") {
         const file =
@@ -1440,6 +1445,11 @@ export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
     for (const row of rows) result.set(row.recordId, { rename: false, move: false, trash: false });
     return result;
   }
+  if (yield* hasFiles(orgId, one)) {
+    for (const row of rows)
+      if (special(row)) result.set(row.recordId, { rename: true, move: true, trash: false });
+    return result;
+  }
   const on = yield* projectsOn(orgId, one);
   const filing = yield* projectFilingOf(orgId, one);
   for (const row of rows) {
@@ -1464,8 +1474,11 @@ export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
   const ownerLevel = viewer._tag === "ownerLevel";
   const [one, ...more] = ownerLevel ? [] : viewer.people;
   if (!ownerLevel && (one === undefined || more.length > 0)) return new Set<string>();
-  const on = one === undefined ? [] : yield* projectsOn(orgId, one);
-  return new Set(rows.filter((row) => deletableBy(row, ownerLevel, on)).map((row) => row.recordId));
+  const canOrganise = ownerLevel || (one !== undefined && (yield* hasFiles(orgId, one)));
+  const on = canOrganise || one === undefined ? [] : yield* projectsOn(orgId, one);
+  return new Set(
+    rows.filter((row) => deletableBy(row, canOrganise, on)).map((row) => row.recordId),
+  );
 });
 
 /**
@@ -1502,14 +1515,15 @@ export const deleteByHand = Effect.fn("KinDocs.deleteByHand")(function* (
         ref,
         ownerLevel ? KIN_OWNER_LEVEL : viewerOfPeople([personId]),
       );
-      const refused = yield* deleteRefusal(orgId, personId, ownerLevel, row);
+      const canOrganise = ownerLevel || (yield* hasFiles(orgId, personId));
+      const refused = yield* deleteRefusal(orgId, personId, canOrganise, row);
       if (refused !== undefined) return yield* refused;
       if ((row.state === "dropped") === deleted) return yield* settle(orgId, row.recordId);
       const writer: Writer = {
         actor: { _tag: "person", personId },
         via: "owner",
         askedBy: personId,
-        ...(ownerLevel ? {} : { teammate: true }),
+        ...(canOrganise ? {} : { teammate: true }),
       };
       return yield* move(orgId, writer, { key: row.key }, { archived: deleted });
     }),
@@ -1536,7 +1550,7 @@ export const fileRefusal = Effect.fn("KinDocs.fileRefusal")(function* (
 ) {
   const ownerLevel = yield* isOwner(orgId, personId);
   const row = yield* docRow(orgId, ref, ownerLevel ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
-  if (ownerLevel) return undefined;
+  if (ownerLevel || (yield* hasFiles(orgId, personId))) return undefined;
   return filing._tag === "project" &&
     projectFilingAllowed(row, yield* projectFilingOf(orgId, personId), filing.projectId)
     ? undefined

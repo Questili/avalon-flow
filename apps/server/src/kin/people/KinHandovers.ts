@@ -40,7 +40,6 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 
 const isSqlError = Schema.is(PersistenceSqlError);
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
-
 /**
  * What teammates hold, one row per handover, for the Team page: each active member's switches and
  * rows; the owner level is left out (it holds all). One person's when `personId` is given.
@@ -94,6 +93,10 @@ export const switchPlaces = Effect.fn("KinHandovers.switchPlaces")(
       WHERE org_id = ${orgId} AND person_id = ${personId}
       RETURNING person_id`;
     if (changed.length === 0) return false;
+    // Keeping the books includes seeing Money (`give`): Money taken back takes the books too.
+    if (places.money === false)
+      yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = ${personId}
+        AND thing = 'books'`;
     yield* liveScopes(sql).syncMemberships(orgId);
     if (places.money === false) yield* pruneTaskChatsForLostAccess(orgId, [personId], "all");
     if (Option.isSome(records)) yield* records.value.peopleMoved(orgId, [personId]);
@@ -194,6 +197,9 @@ export const make = Effect.gen(function* () {
             yield* switchPlaces(input.orgId, input.personId, { [input.thing]: on });
             return;
           }
+          // Keeping the books includes seeing Money: you can't record what you can't see.
+          if (input.thing === "books" && on)
+            yield* switchPlaces(input.orgId, input.personId, { money: true });
           const scope = input.scope ?? "";
           if (on)
             yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)

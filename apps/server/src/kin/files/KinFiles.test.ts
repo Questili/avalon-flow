@@ -736,11 +736,17 @@ describe("KinFiles", () => {
       );
       assert.isUndefined(yield* textAt("Unfiled/Finance.md"), "characters stay out");
       const shared = yield* files.get(orgId, member, { path: "Company/Launch plan.md" });
-      assert.deepStrictEqual(shared.item.doc, { key: "D-1" });
+      assert.deepStrictEqual(shared.item.doc, {
+        key: "D-1",
+        can: { rename: false, move: false, trash: false },
+      });
       assert.deepStrictEqual(shared.item.changedBy, { _tag: "agent", agentId: finance });
       // A client's doc opens to the team whether or not Docs shared it; the company's mail doesn't.
       const pricing = yield* files.get(orgId, member, { path: "Clients/Harbourline/Pricing.md" });
-      assert.deepStrictEqual(pricing.item.doc, { key: "D-2" });
+      assert.deepStrictEqual(pricing.item.doc, {
+        key: "D-2",
+        can: { rename: false, move: false, trash: false },
+      });
       assert.strictEqual(
         (yield* failure(files.get(orgId, member, { path: "From mail/Statement Nov.pdf" }))).reason,
         "not_found",

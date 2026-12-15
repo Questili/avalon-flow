@@ -76,6 +76,7 @@ import { KinConfirm } from "./KinConfirm";
 import { useNowMinuteMs } from "./useKinClock";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import { useKinProfiles } from "./kinPictures";
+import { KIN_BRIEFS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { KIN_HAND_OVER } from "@t3tools/client-runtime/kin/kinHandOver";
 import { KIN_PERSON_TASKS, kinTaskLine } from "@t3tools/client-runtime/kin/kinTasksList";
 import { kinClient } from "./kinClient";
@@ -407,7 +408,8 @@ function KinTeammatePage(props: {
 }) {
   const { teammate, actions } = props;
   const target = { environmentId: props.environmentId, orgId: props.orgId };
-  const offered = kinTeammateActions(teammate, props.viewer);
+  const mayManagePeople = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
+  const offered = kinTeammateActions(teammate, props.viewer, mayManagePeople);
   const [kindAsked, setKindAsked] = useState<KinPeopleSetAccessInput["access"] | null>(null);
   const kind = kinTeammateKind(teammate);
   const shell = useKinShell(props.environmentId);
@@ -744,6 +746,7 @@ function KinTeammatePlaces(props: {
   const m = useMessages();
   const { places, personId, environmentId, orgId } = props;
   const named = useKinSectionNamed(environmentId);
+  const maySetPlaces = useAtomValue(kinClient.personSetPlaces.permissionAtom(environmentId));
   const setPlaces = useAtomCommand(kinClient.personSetPlaces, { reportFailure: false });
   const give = useAtomCommand(kinClient.handoverGive, { reportFailure: false });
   const takeBack = useAtomCommand(kinClient.handoverTakeBack, { reportFailure: false });
@@ -806,36 +809,54 @@ function KinTeammatePlaces(props: {
   );
   return (
     <KinSettingsSection
-      title={m(KIN_HANDOVER_COPY.title)}
-      description={m(KIN_HANDOVER_COPY.description)}
+      title={maySetPlaces ? m(KIN_HANDOVER_COPY.title) : KIN_TEAM_COPY.canSee}
+      description={maySetPlaces ? m(KIN_HANDOVER_COPY.description) : KIN_TEAM_COPY.sharedAlwaysLine}
       problem={problem}
     >
-      {KIN_PLACE_SWITCHES.map((entry) =>
-        row(
-          entry.place,
-          named(entry.label),
-          named(entry.detail),
-          places[entry.place],
-          (on) => void place(entry.place, on),
-        ),
-      )}
-      {KIN_HANDOVER_SWITCHES.map((entry) =>
-        row(
-          entry.thing,
-          m(entry.label),
-          m(entry.detail),
-          held.some((one) => one.thing === entry.thing),
-          (on) => void hand(entry.thing, on),
-        ),
-      )}
-      {mailboxes.map((one) =>
-        row(
-          `mailbox:${one.scope}`,
-          m(KIN_HANDOVER_COPY.mailbox(connections?.get(one.scope ?? "") ?? one.scope ?? "")),
-          m(KIN_HANDOVER_COPY.mailboxDetail),
-          true,
-          (on) => void hand("mailbox", on, one.scope),
-        ),
+      {maySetPlaces ? (
+        <>
+          {KIN_PLACE_SWITCHES.map((entry) =>
+            row(
+              entry.place,
+              named(entry.label),
+              named(entry.detail),
+              places[entry.place],
+              (on) => void place(entry.place, on),
+            ),
+          )}
+          {KIN_HANDOVER_SWITCHES.map((entry) =>
+            row(
+              entry.thing,
+              m(entry.label),
+              m(entry.detail),
+              held.some((one) => one.thing === entry.thing),
+              (on) => void hand(entry.thing, on),
+            ),
+          )}
+          {mailboxes.map((one) =>
+            row(
+              `mailbox:${one.scope}`,
+              m(KIN_HANDOVER_COPY.mailbox(connections?.get(one.scope ?? "") ?? one.scope ?? "")),
+              m(KIN_HANDOVER_COPY.mailboxDetail),
+              true,
+              (on) => void hand("mailbox", on, one.scope),
+            ),
+          )}
+        </>
+      ) : (
+        KIN_PLACE_SWITCHES.map((entry) => (
+          <KinSettingsRow
+            key={entry.place}
+            title={named(entry.label)}
+            wrap
+            detail={named(entry.detail)}
+            status={
+              <KinSettingsStatus tone="quiet">
+                {places[entry.place] ? KIN_BRIEFS.on : KIN_BRIEFS.off}
+              </KinSettingsStatus>
+            }
+          />
+        ))
       )}
     </KinSettingsSection>
   );

@@ -74,7 +74,7 @@ export const accessOf = Effect.fn("KinAccess.accessOf")(
 );
 
 /** Role only: the caller must already be authenticated as this person. */
-export const mayDo = Effect.fn("KinAccess.mayDo")(function* (
+const mayDo = Effect.fn("KinAccess.mayDo")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   level: KinRpcAccess,

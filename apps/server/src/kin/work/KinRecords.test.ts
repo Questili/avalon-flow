@@ -9401,8 +9401,9 @@ it.effect(
             "Only an owner issues, sends or marks a quote or invoice paid; someone on the project with Money keeps it a draft (state open).",
         },
       );
-      for (const method of ["kin.work.issue", "kin.work.recordPayment", "kin.work.void"])
+      for (const method of ["kin.work.issue", "kin.work.void"])
         assert.strictEqual(kinRpcAccess(method), "owner_level", method);
+      assert.strictEqual(kinRpcAccess("kin.work.recordPayment"), "handover:books");
 
       // Their agent works at the same level in their chat with it, and no further.
       yield* turn("mate", "shared");

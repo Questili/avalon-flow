@@ -202,7 +202,9 @@ export const KIN_HANDOVER_SWITCHES = [
   {
     thing: "books",
     label: msg("Keeps the books"),
-    detail: msg("Records and confirms money."),
+    detail: msg(
+      "Sees Money, and records payments, bills and repayments. Only owners issue invoices or send money.",
+    ),
   },
   {
     thing: "people",
@@ -726,13 +728,17 @@ function kinCancelInviteCopy(teammate: KinTeammate) {
 export function kinTeammateActions(
   teammate: KinTeammate,
   viewer: KinPersonAccess = "owner",
+  managesPeople = false,
 ): {
   /** The button that makes a link, and what it says underneath. */
   readonly link: { readonly label: string; readonly hint: string } | null;
   readonly cancel: ReturnType<typeof kinCancelInviteCopy> | null;
   readonly remove: boolean;
 } {
-  if (teammate.state === "you" || teammate.state === "owner" || !kinOwnerLevel(viewer))
+  const isOwner = kinOwnerLevel(viewer);
+  if (teammate.state === "you" || teammate.state === "owner" || (!isOwner && !managesPeople))
+    return { link: null, cancel: null, remove: false };
+  if (!isOwner && (kinOwnerLevel(teammate.access) || kinOwnerLevel(teammate.backAs ?? undefined)))
     return { link: null, cancel: null, remove: false };
   const replaces = teammate.inviteId !== null;
   return {
