@@ -1,0 +1,28 @@
+import type { HttpClient } from "effect/http";
+import type { Atom } from "effect/reactivity";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { executeConnectedEnvironmentHttpRequest } from "../state/environmentHttpAuth.ts";
+import { createEnvironmentCommand } from "../state/runtime.ts";
+
+const SIGN_OUT_TIMEOUT_MS = 8_000;
+
+/**
+ * Ends this device's own session on the host, the call the web's Sign out makes
+ * (`POST /api/auth/sign-out`). The host signs out only the session that asks.
+ */
+export function createKinSignOutHereCommand<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
+) {
+  return createEnvironmentCommand(runtime, {
+    label: "kin:sign-out-here",
+    execute: (_input: null) =>
+      executeConnectedEnvironmentHttpRequest({
+        group: "auth",
+        method: "POST",
+        url: (urls) => urls.signOut(),
+        timeoutMs: SIGN_OUT_TIMEOUT_MS,
+        request: ({ client, headers }) => client.signOut({ headers }),
+      }),
+  });
+}

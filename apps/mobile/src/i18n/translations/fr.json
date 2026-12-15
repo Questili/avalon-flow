@@ -8444,7 +8444,6 @@
   "3c8b8a0ab4e7e7b0": "Redémarré.",
   "cef27156e9cebf5a": "Demandez au propriétaire de votre équipe de retirer ce téléphone de la liste de vos appareils.",
   "424e888c1b5a1b6a": "Sur un autre appareil, ouvrez « Vos appareils » et retirez ce téléphone.",
-  "b28628419a90e34c": "Sur votre ordinateur, ouvrez Paramètres → Partage et accès → Clients autorisés et retirez ce téléphone.",
   "4c7d7d771fb9696c": "Ce téléphone peut encore recevoir des alertes.",
   "cf03d4b858160098": [["team"], " peut encore envoyer des alertes à ce téléphone"],
   "a624722960d1fb36": [
@@ -8499,6 +8498,10 @@
   "1eff1b3f7992256f": "Se connecter plutôt avec ce lien",
   "76d455336ce548ad": "Impossible de charger les appareils",
   "7bf658f8048ebff7": "Vos appareils",
+  "7d2fe5108855ec62": "Ce téléphone est toujours listé",
+  "84d8bb49371e486f": "Ce téléphone n'a pas pu joindre l'Avalon Flow de votre équipe pour s'y déconnecter. Il reste dans Vos appareils, et peut encore recevoir des alertes, jusqu'à ce que vous le retiriez depuis un autre appareil.",
+  "6221a2f7ff08c5a6": "Ce téléphone n'a pas pu joindre l'Avalon Flow de votre équipe pour s'y déconnecter. Il reste dans vos appareils, et peut encore recevoir des alertes, jusqu'à ce que le propriétaire de votre équipe le retire.",
+  "8f99b68f7599ba93": "Vous pouvez relier à nouveau ce téléphone depuis l'un d'eux.",
   "63d18a156d3f56c8": "Se déconnecter de ce navigateur",
   "e78bdb5d05357f3a": "Se déconnecter de ce téléphone",
   "733d526d1cd6ac2c": "Se déconnecter de ce navigateur ?",

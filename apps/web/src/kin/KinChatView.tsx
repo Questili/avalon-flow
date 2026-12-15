@@ -173,6 +173,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip"
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { cn } from "../lib/utils";
+import { KIN_TOUCH_HIT } from "./kinTouchHit";
 import { useKinChatCovered } from "./kinChatCovered";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -789,7 +790,7 @@ function KinChatHeader(props: {
               <button
                 type="button"
                 aria-label={`${props.title ?? "Chat"}: open details`}
-                className="flex min-w-0 items-center gap-3 rounded-md px-1.5 py-1 outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                className={`${KIN_TOUCH_HIT} flex min-w-0 items-center gap-3 rounded-md px-1.5 py-1 outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset`}
                 onClick={open}
               >
                 {face}

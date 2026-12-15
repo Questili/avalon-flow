@@ -20,8 +20,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: kin-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to main replaces the run for the commit before it (ci.yml does the same):
+  # a burst of merges otherwise queues a full run per commit. Nightly and manual runs stand alone.
+  group: kin-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   kin:

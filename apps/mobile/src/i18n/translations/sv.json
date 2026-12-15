@@ -8332,7 +8332,6 @@
   "3c8b8a0ab4e7e7b0": "Startad igen.",
   "cef27156e9cebf5a": "Be teamets ägare att ta bort den här telefonen från din enhetslista.",
   "424e888c1b5a1b6a": "Öppna ”Dina enheter” på en annan enhet och ta bort den här telefonen.",
-  "b28628419a90e34c": "Öppna Inställningar → Delning och åtkomst → Auktoriserade klienter på datorn och ta bort den här telefonen.",
   "4c7d7d771fb9696c": "Den här telefonen kan fortfarande få aviseringar.",
   "cf03d4b858160098": [["team"], " kan fortfarande skicka aviseringar till den här telefonen"],
   "a624722960d1fb36": [
@@ -8379,6 +8378,10 @@
   "1eff1b3f7992256f": "Logga in med den här länken istället",
   "76d455336ce548ad": "Det gick inte att läsa in enheterna",
   "7bf658f8048ebff7": "Dina enheter",
+  "7d2fe5108855ec62": "Den här telefonen finns kvar i listan",
+  "84d8bb49371e486f": "Den här telefonen kunde inte nå ditt teams Avalon Flow för att logga ut där. Den finns kvar under Dina enheter, och kan fortsätta få aviseringar, tills du tar bort den där från en annan enhet.",
+  "6221a2f7ff08c5a6": "Den här telefonen kunde inte nå ditt teams Avalon Flow för att logga ut där. Den finns kvar bland dina enheter, och kan fortsätta få aviseringar, tills teamets ägare tar bort den.",
+  "8f99b68f7599ba93": "Du kan länka den här telefonen igen från en av dem.",
   "63d18a156d3f56c8": "Logga ut från den här webbläsaren",
   "e78bdb5d05357f3a": "Logga ut från den här telefonen",
   "733d526d1cd6ac2c": "Logga ut från den här webbläsaren?",

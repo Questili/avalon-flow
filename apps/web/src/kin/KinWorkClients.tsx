@@ -114,6 +114,7 @@ import {
 } from "../components/ui/sheet";
 import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/utils";
+import { KIN_TOUCH_HIT } from "./kinTouchHit";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
@@ -859,7 +860,7 @@ function KinWorkProjectRow(props: {
       {risk === null ? null : (
         <button
           type="button"
-          className="max-w-full rounded-md px-2 py-1 text-start text-xs text-primary underline-offset-4 outline-none hover:underline dark:text-info-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className={`${KIN_TOUCH_HIT} max-w-full rounded-md px-2 py-1 text-start text-xs text-primary underline-offset-4 outline-none hover:underline dark:text-info-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
           onClick={() => (risk.opensClient ? props.onOpenClient : props.onOpenTask)(risk.key)}
         >
           {risk.label}
