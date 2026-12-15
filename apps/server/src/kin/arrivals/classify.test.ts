@@ -301,6 +301,23 @@ describe("classify", () => {
     );
   });
 
+  it("keeps bare code and PIN subjects in sign_in while leaving postal PINs alone", () => {
+    for (const subject of ["Code 482913", "Acme code: 482913", "PIN 4829", "Passcode 482913"]) {
+      assert.strictEqual(
+        classify(mail("no-reply@else.example", { subject }), rows).class,
+        "sign_in",
+        subject,
+      );
+    }
+    for (const subject of ["PIN 560001 delivery update", "ZIP code: 94107", "code 4829.pdf"]) {
+      assert.notStrictEqual(
+        classify(mail("courier@else.example", { subject, to: [] }), rows).class,
+        "sign_in",
+        subject,
+      );
+    }
+  });
+
   it.each([
     [
       "a pass in the bounce address before the receiver's failure",

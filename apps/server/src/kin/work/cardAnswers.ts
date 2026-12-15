@@ -10,6 +10,7 @@ import {
   KinWidgetId,
   mentionsKinMoney,
 } from "@t3tools/contracts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { answerNumbersChange } from "../numbers/answer.ts";
 import { shellDecision } from "../shell/changes.ts";
 import * as Clock from "effect/Clock";
@@ -51,6 +52,30 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   scope: Scope.Scope,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (input.plan?.kind === "filing") {
+    const { orgId, personId, plan } = input;
+    if (input.via !== "tap" || !(yield* ownerLevel(orgId, personId)))
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Ask an owner to review the Files card.",
+      });
+    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+    const { agentId, wakeupId, people } = plan;
+    const files = yield* Effect.serviceOption(KinFiles);
+    if (Option.isNone(files))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Open Files to make this change.",
+      });
+    yield* files.value.filing(
+      orgId,
+      { _tag: "agent", agentId, wakeupId, people },
+      personId,
+      plan.changes,
+      plan.seal,
+    );
+    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+  }
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;
     if (input.via !== "tap" || input.personId !== shown.personId)

@@ -63,6 +63,9 @@ export type OutsideToolPolicy = "allowed" | "refused" | Condition;
 export const OUTSIDE_REFUSAL =
   "This turn read text from a connected service, so it can't do this now. Finish what you can here and say what you'd do; a later turn can, if the person's own message asks for it. Next time, start the work before you read it.";
 
+export const OUTSIDE_FILES =
+  "I read outside text. Ask me in a new message to make this change, or do it in Files.";
+
 export const OUTSIDE_HTML_REFUSAL =
   "Not shown: after reading outside text, rendered HTML could load web addresses you wrote, which the address rule doesn't allow. Give the figures as text, a doc or kin_chart instead.";
 
@@ -70,11 +73,13 @@ export const OUTSIDE_VOID_REFUSAL =
   "This turn read a mail or other outside text, so it takes back no payment. Ask the owner to take it back in a turn that has read no mail, or on the invoice in Money.";
 
 export const outsideToolRefusal = (tool: string) =>
-  tool === "html_render" || tool === "html_preview"
-    ? OUTSIDE_HTML_REFUSAL
-    : tool === "payment_record"
-      ? OUTSIDE_VOID_REFUSAL
-      : OUTSIDE_REFUSAL;
+  tool.startsWith("files_")
+    ? OUTSIDE_FILES
+    : tool === "html_render" || tool === "html_preview"
+      ? OUTSIDE_HTML_REFUSAL
+      : tool === "payment_record"
+        ? OUTSIDE_VOID_REFUSAL
+        : OUTSIDE_REFUSAL;
 
 /** What every tool but reading and answering here gets, once a shared turn read a repo. */
 export const REPO_READ_REFUSAL = (name: string | undefined) =>
@@ -109,6 +114,8 @@ const recipeOnly: Condition = (_turn, args) =>
   Effect.succeed(
     typeof field(args, "recipe") === "string" && field(args, "writeRecipe") === undefined,
   );
+
+const personFiling: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
 
 const notAfterCodingAgent: Condition = (turn) =>
   Effect.map(followsCodingAgent(turn), (follows) => !follows);
@@ -233,9 +240,9 @@ export const OUTSIDE_TOOLS = {
   files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
-  files_make_folder: "refused",
-  files_rename: "refused",
-  files_move: "refused",
+  files_make_folder: personFiling,
+  files_rename: personFiling,
+  files_move: personFiling,
   files_trash: "refused",
   files_restore: "refused",
   // Kept inside the company, marked untrusted and carrying the turn's outside-read mark.
@@ -1615,6 +1622,33 @@ export const splitTypedText = (body: string) => {
   };
 };
 
+// Fixed-width tests on whitespace-split tokens keep this linear on any input.
+const OWN_SPLIT = /[\s,;:()<>"'[\]]+/u;
+const OWN_MARK = /@|[\p{L}\p{N}]\.[\p{L}\p{N}]|\d{3}/u;
+const OWN_WORD = /[\p{L}\p{N}]{4,}/gu;
+const stem = (word: string) => word.slice(0, 5);
+/**
+ * Whether wording an agent wrote is the person's own ask, not an idea from text it read: every
+ * address, host and number in it is one they typed, and at least half its words are theirs
+ * (by their first five letters, so "summary" covers "summarise").
+ */
+export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => {
+  const said = typed.toLowerCase();
+  const asked = texts.join("\n").toLowerCase();
+  const marks = asked
+    .split(OWN_SPLIT)
+    .map((token) => {
+      let end = token.length;
+      while (end > 0 && ".!?-".includes(token[end - 1]!)) end -= 1;
+      return token.slice(0, end);
+    })
+    .filter((token) => OWN_MARK.test(token));
+  if (marks.some((mark) => !said.includes(mark))) return false;
+  const theirs = new Set((said.match(OWN_WORD) ?? []).map(stem));
+  const words = (asked.match(OWN_WORD) ?? []).map(stem);
+  return words.filter((word) => theirs.has(word)).length * 2 >= words.length;
+};
+
 const PASTED_MAIL_SOURCE = "pasted-mail";
 /** Whether a chat message among `eventIds` holds pasted mail (`splitTypedText`). */
 const pastedMailIn = Effect.fnUntraced(function* (
@@ -2201,15 +2235,18 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
 export const turnAllTypedByPerson = Effect.fn("KinOutsideContent.turnAllTypedByPerson")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   sourceEventId?: string,
+  allowTap = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const ownTyped = `${typedSql("m")} AND m.kind = 'text' AND m.status = 'posted' AND m.relay_json IS NULL`;
+  const ownTyped = `${typedSql("m")} AND m.status = 'posted' AND m.relay_json IS NULL`;
   const events = yield* sql<{ eventId: string; typed: number }>`SELECT
       e.event_id AS "eventId",
-      (e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL AND EXISTS (
+      (json_extract(e.json, '$.origin') IS NULL AND EXISTS (
         SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
           AND m.chat_id = json_extract(e.json, '$.chatId')
           AND m.message_id = json_extract(e.json, '$.messageId')
+          AND ((e.tag = 'chat.message' AND m.kind = 'text')
+            OR (${allowTap ? 1 : 0} AND e.tag = 'widget.action' AND m.kind = 'widget_action'))
           AND ${sql.literal(ownTyped)}
       )) AS typed
     FROM kin_events e

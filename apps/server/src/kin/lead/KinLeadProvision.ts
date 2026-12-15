@@ -51,6 +51,7 @@ import {
   ownerLevelSql,
   ownsAgent,
 } from "../people/KinAccess.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { closeDirect, setPeoplePair } from "./directClose.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import * as KinLevels from "./KinLevels.ts";
@@ -940,7 +941,15 @@ export const agentDefaults = Effect.fn("KinLeadProvision.agentDefaults")(functio
   orgId: KinOrgId,
 ) {
   const person: PersonIdentity = yield* creatorFor(editor);
-  yield* mayCreate(person);
+  const { owner } = yield* KinIdentity;
+  if (
+    person.orgId !== owner.orgId ||
+    !(yield* holds(person.orgId, person.personId, "agents").pipe(Effect.orElseSucceed(() => false)))
+  )
+    return yield* refuse(
+      "not_owner",
+      `Person ${person.personId} doesn't hold Agents in Avalon Flow org ${owner.orgId}.`,
+    );
   if (person.orgId !== orgId) return yield* refuse("not_found", `No org ${orgId}.`);
   const model = yield* companyDefaultModel(orgId).pipe(
     Effect.mapError(toPersistenceSqlError("KinLeadProvision.agentDefaults")),

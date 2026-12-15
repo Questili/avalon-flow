@@ -1,20 +1,16 @@
 import {
   EnvironmentAuthorizationError,
-  KIN_HANDOVERS,
   KIN_SCOPED_HANDOVERS,
   KinChatError,
   KinHandoverThing,
   type KinChatId,
-  type KinHandover,
   type KinHandoverChangeInput,
   type KinHandoverChangeResult,
   type KinOrgId,
-  type KinPersonHandover,
   KinPersonId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,6 +27,7 @@ import { Operations } from "../operations/Operations.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { isOwnerLevelSql, ownerLevel, ownerLevelSql } from "./KinAccess.ts";
+import { handoverRows, heldHandovers } from "./handoverRows.ts";
 
 // The one question for the owner's things a teammate may be handed (`KIN_HANDOVERS`): who holds
 // one. The owner level holds every one; a removed person none. Money and Clients are stored as the
@@ -94,58 +91,23 @@ export const holders = Effect.fn("KinHandovers.holders")(
   Effect.mapError(toPersistenceSqlError("KinHandovers.holders")),
 );
 
-const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
-
 /**
  * What teammates hold, one row per handover, for the Team page: each active member's switches and
  * rows; the owner level is left out (it holds all). One person's when `personId` is given.
  */
-export const list = Effect.fn("KinHandovers.list")(
-  function* (orgId: KinOrgId, personId?: KinPersonId) {
-    const sql = yield* SqlClient.SqlClient;
-    const only = personId === undefined ? sql`1 = 1` : sql`p.person_id = ${personId}`;
-    const rows = yield* sql<{
-      personId: string;
-      thing: string;
-      scope: string;
-      givenBy: string | null;
-      givenAt: number | null;
-    }>`SELECT p.person_id AS "personId", s.thing, '' AS scope,
-        NULL AS "givenBy", NULL AS "givenAt"
-      FROM kin_people p
-      JOIN (SELECT 'money' AS thing UNION ALL SELECT 'clients') s
-        ON (s.thing = 'money' AND p.sees_money = 1) OR (s.thing = 'clients' AND p.sees_clients = 1)
-      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND ${only}
-        AND NOT ${sql.literal(isOwnerLevelSql("p"))}
-      UNION ALL
-      SELECT h.person_id, h.thing, h.scope, h.given_by, h.given_at
-      FROM kin_handovers h JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
-      WHERE h.org_id = ${orgId} AND p.removed_at IS NULL AND ${only}
-        AND NOT ${sql.literal(isOwnerLevelSql("p"))}
-      ORDER BY 1, 2, 3`;
-    const order = (thing: string) => KIN_HANDOVERS.indexOf(thing as KinHandoverThing);
-    return rows
-      .filter((row) => isThing(row.thing))
-      .toSorted((a, b) => a.personId.localeCompare(b.personId) || order(a.thing) - order(b.thing))
-      .map((row): KinPersonHandover => ({
-        personId: KinPersonId.make(row.personId),
-        thing: row.thing as KinHandoverThing,
-        ...(row.scope === "" ? {} : { scope: row.scope }),
-        ...(row.givenBy === null ? {} : { givenBy: KinPersonId.make(row.givenBy) }),
-        ...(row.givenAt === null ? {} : { givenAt: iso(row.givenAt) }),
-      }));
-  },
-  Effect.mapError(toPersistenceSqlError("KinHandovers.list")),
-);
+export const list = Effect.fn("KinHandovers.list")(function* (
+  orgId: KinOrgId,
+  personId?: KinPersonId,
+) {
+  return yield* handoverRows(orgId, personId);
+});
 
 /** What this person holds by hand, for their own screens: none for the owner level, who holds all. */
 export const heldBy = Effect.fn("KinHandovers.heldBy")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
-  return (yield* list(orgId, personId)).map(({ thing, scope }): KinHandover =>
-    scope === undefined ? { thing } : { thing, scope },
-  );
+  return yield* heldHandovers(orgId, personId);
 });
 
 /**

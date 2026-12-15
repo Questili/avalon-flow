@@ -350,7 +350,7 @@ function turnEvents(prompt: string) {
         checkIn.slot.endsWith(":manual") &&
         "scheduleId" in checkIn &&
         typeof checkIn.scheduleId === "string" &&
-        /^checkin-[a-zA-Z0-9_-]+$/.test(checkIn.scheduleId)
+        /^(?:checkin|sch)-[a-zA-Z0-9_-]+$/.test(checkIn.scheduleId)
       )
         return { pulse: { scheduleId: checkIn.scheduleId }, marker, ruled: undefined };
     } catch {

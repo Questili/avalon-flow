@@ -1,0 +1,71 @@
+import {
+  KIN_HANDOVERS,
+  KinHandoverThing,
+  KinPersonId,
+  type KinHandover,
+  type KinOrgId,
+  type KinPersonHandover,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { toPersistenceSqlError } from "../../persistence/Errors.ts";
+import { isOwnerLevelSql } from "./KinAccess.ts";
+
+// The handover store's read, apart from `KinHandovers.ts` so the gates that ask it (the RPC gate,
+// Operations, `KinAccess.mayDo`) import no chat or work service and form no import cycle.
+
+const isThing = Schema.is(KinHandoverThing);
+const order = (thing: string) => KIN_HANDOVERS.indexOf(thing as KinHandoverThing);
+
+/** Teammates' handovers, one row each, from the Money and Clients switches and `kin_handovers`. */
+export const handoverRows = Effect.fn("KinHandovers.rows")(
+  function* (orgId: KinOrgId, personId?: KinPersonId) {
+    const sql = yield* SqlClient.SqlClient;
+    const only = personId === undefined ? sql`1 = 1` : sql`p.person_id = ${personId}`;
+    const rows = yield* sql<{
+      personId: string;
+      thing: string;
+      scope: string;
+      givenBy: string | null;
+      givenAt: number | null;
+    }>`SELECT p.person_id AS "personId", s.thing, '' AS scope,
+        NULL AS "givenBy", NULL AS "givenAt"
+      FROM kin_people p
+      JOIN (SELECT 'money' AS thing UNION ALL SELECT 'clients') s
+        ON (s.thing = 'money' AND p.sees_money = 1) OR (s.thing = 'clients' AND p.sees_clients = 1)
+      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND ${only}
+        AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+      UNION ALL
+      SELECT h.person_id, h.thing, h.scope, h.given_by, h.given_at
+      FROM kin_handovers h JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
+      WHERE h.org_id = ${orgId} AND p.removed_at IS NULL AND ${only}
+        AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+      ORDER BY 1, 2, 3`;
+    return rows
+      .filter((row) => isThing(row.thing))
+      .toSorted((a, b) => a.personId.localeCompare(b.personId) || order(a.thing) - order(b.thing))
+      .map((row): KinPersonHandover => ({
+        personId: KinPersonId.make(row.personId),
+        thing: row.thing as KinHandoverThing,
+        ...(row.scope === "" ? {} : { scope: row.scope }),
+        ...(row.givenBy === null ? {} : { givenBy: KinPersonId.make(row.givenBy) }),
+        ...(row.givenAt === null
+          ? {}
+          : { givenAt: DateTime.formatIso(DateTime.makeUnsafe(row.givenAt)) }),
+      }));
+  },
+  Effect.mapError(toPersistenceSqlError("KinHandovers.rows")),
+);
+
+/** One person's handovers as `KinHandover`s: none for the owner level, who holds all. */
+export const heldHandovers = Effect.fn("KinHandovers.held")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  return (yield* handoverRows(orgId, personId)).map(({ thing, scope }): KinHandover =>
+    scope === undefined ? { thing } : { thing, scope },
+  );
+});
