@@ -29,6 +29,7 @@ import * as KinFilesReadMcp from "../files/mcp/readHandlers.ts";
 import * as KinFilesSaveMcp from "../files/mcp/saveHandler.ts";
 import * as DevClock from "../DevClock.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
+import { SecretRequests } from "../../secrets/SecretRequests.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
@@ -276,6 +277,15 @@ export const transport = (base: typeof McpHttpServer.layer) =>
       // never scheduling or thread-launch tools, which would start work outside Kin's chats.
       const host = yield* KinToolGate.helperModelHost;
       const boot = yield* KinBoot;
+      const devClock = Context.get(kin.services.value, DevClock.KinDevClock);
+      // Agents' turns and MCP handlers run on Kin's clock; T3's services keep the real clock their
+      // workers and RPCs read, including when a tool resolves them from the HTTP request context.
+      const realT3Services = Layer.mergeAll(
+        DevClock.realClockFor(OrchestratorV2),
+        DevClock.realClockFor(SecretRequests),
+        DevClock.realClockFor(ThreadLaunchService),
+        DevClock.realClockFor(ThreadManagementService),
+      ).pipe(Layer.provide(Layer.succeed(DevClock.KinDevClock, devClock)));
       return Layer.merge(
         base.pipe(
           fenceT3Schedules,
@@ -292,19 +302,11 @@ export const transport = (base: typeof McpHttpServer.layer) =>
               // kin_connection_key asks on T3's own secret card, through T3's own service.
               Layer.provide(OrchestratorMcpService.layer),
               Layer.provide(Layer.succeed(KinBoot, boot)),
-              // Agents' turns run on Kin's clock; T3's orchestration keeps the one its worker reads.
-              Layer.provide(
-                Layer.mergeAll(
-                  DevClock.realClockFor(OrchestratorV2),
-                  DevClock.realClockFor(ThreadLaunchService),
-                  DevClock.realClockFor(ThreadManagementService),
-                ),
-              ),
               Layer.provide(Layer.succeedContext(kin.services.value)),
               Layer.provide(SqlitePersistence.layerConfig),
             ),
           ),
-        ),
+        ).pipe(HttpRouter.provideRequest(realT3Services), Layer.provide(realT3Services)),
       );
     }),
   );

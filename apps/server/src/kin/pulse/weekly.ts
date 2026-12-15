@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { proposalWaits } from "../connections/ConnectionRows.ts";
+import { MAIL_TOOL } from "../connections/MailProvider.ts";
 import { sentMail } from "../connections/Sending.ts";
 import { goalLine, goalsNow } from "../work/goals.ts";
 import { billedParty } from "../work/billTo.ts";
@@ -178,16 +179,39 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
   // What went out about an overdue invoice, and what waits on a Confirm, as recorded now.
   const recent = owed.some(isOverdue) ? yield* sentMail({ orgId, limit: 50 }) : [];
   const mailState = Effect.fnUntraced(function* (one: (typeof owed)[number]) {
-    const [first] = yield* sentMail({ orgId, recordIds: [one.recordId], limit: 1 });
-    if (first === undefined) return "no mail with it on record";
-    const thread = first.threadId;
-    const later = recent.find((mail) => mail.threadId === thread && mail.at > first.at);
-    const waiting =
+    const mails = yield* sentMail({ orgId, recordIds: [one.recordId], limit: 50 });
+    const first = mails.at(-1);
+    const thread = first?.threadId ?? null;
+    const waiting = yield* sql`SELECT 1 FROM kin_connection_asks k
+      JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+      WHERE k.org_id = ${orgId} AND c.person_id IS NULL
+        AND k.tool_name IN ${sql.in([MAIL_TOOL.send, MAIL_TOOL.reply])}
+        AND ${proposalWaits(sql, "k", now)}
+        AND (k.entry_record_id = ${one.recordId}
+          ${thread === null ? sql`` : sql`OR json_extract(k.payload_json, '$.threadId') = ${thread}`})
+      LIMIT 1`;
+    if (first === undefined)
+      return waiting.length > 0
+        ? "no mail with it on record, a reminder waits on the owner's Confirm"
+        : "no mail with it on record";
+    if (first.documents.length === 0 && one.dueAt !== null && Date.parse(first.at) > one.dueAt) {
+      const latest = mails[0]!;
+      return [
+        `reminder sent ${dayIn(Date.parse(latest.at), zone)} from ${latest.from}`,
+        ...(waiting.length > 0 ? ["a reminder waits on the owner's Confirm"] : []),
+      ].join(", ");
+    }
+    const laterInRecord = mails.length > 1 && mails[0]!.at > first.at ? mails[0] : undefined;
+    const laterInThread =
       thread === null
-        ? []
-        : yield* sql`SELECT 1 FROM kin_connection_asks k WHERE k.org_id = ${orgId}
-            AND ${proposalWaits(sql, "k", now)}
-            AND json_extract(k.payload_json, '$.threadId') = ${thread} LIMIT 1`;
+        ? undefined
+        : recent.find((mail) => mail.threadId === thread && mail.at > first.at);
+    const later =
+      laterInRecord === undefined
+        ? laterInThread
+        : laterInThread === undefined || laterInRecord.at >= laterInThread.at
+          ? laterInRecord
+          : laterInThread;
     return [
       `sent ${dayIn(Date.parse(first.at), zone)} from ${first.from}`,
       later === undefined

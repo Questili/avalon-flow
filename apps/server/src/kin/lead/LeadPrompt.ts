@@ -110,7 +110,7 @@ import {
   openQuestionsHeading,
   undoneTurnText,
 } from "../questions/openQuestions.ts";
-import { askTurnText, inheritAskPrivacy } from "../questions/KinAsks.ts";
+import { askTurn, inheritAskPrivacy } from "../questions/KinAsks.ts";
 import { heldResultShown, LATE_NOTICE_PREFIX, lateNoticeId } from "./cardTapDeliveries.ts";
 /** A lead with no finished wake-up yet reads the last day's reactions. */
 import { DAY_MS as FEEDBACK_FIRST_WINDOW_MS } from "../durations.ts";
@@ -931,7 +931,7 @@ export class KinLeadPrompt extends Context.Service<
             }
             if (event._tag === "deferral.due" && event.subject.type === "ask") {
               if (event.chatId === undefined || event.chatId !== input.laneChatId) continue;
-              const text = yield* askTurnText({
+              const told = yield* askTurn({
                 orgId,
                 agentId,
                 chatId: event.chatId,
@@ -941,7 +941,7 @@ export class KinLeadPrompt extends Context.Service<
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.orElseSucceed(() => undefined),
               );
-              if (text !== undefined) {
+              if (told !== undefined) {
                 fromOwner = false;
                 // A teammate's held call's result is shown here as a read of it would be, and
                 // marks the turn by the stamp stored with it, whichever event shows it.
@@ -963,9 +963,13 @@ export class KinLeadPrompt extends Context.Service<
                       new KinLeadPromptError({ orgId, reason: "Could not read the turn", cause }),
                   ),
                 );
-                events.push(
-                  quote(QUOTE_LABELS.eventData, { event: event.eventId, ask: text }, true),
+                // The server's own record of a send goes unquoted; what the turn wrote stays quoted.
+                const data = quote(
+                  QUOTE_LABELS.eventData,
+                  { event: event.eventId, ask: told.text },
+                  true,
                 );
+                events.push(told.fact === undefined ? data : `${told.fact}\n\n${data}`);
               }
               continue;
             }
@@ -2546,7 +2550,9 @@ const FOLLOWS_OUTSIDE =
 
 /**
  * The lead-in of a turn that follows an outside read it did not make itself (`inheritOutside`),
- * unless the server counts the turn as someone's own ask in person, such as their tap on a card.
+ * unless the server counts the turn as someone's own ask in person, such as their tap on a card
+ * that reaches the agent as their action. An ask's card is told by the server instead, with the
+ * asking turn's stamp, so it gets this lead-in; its record of a send stays apart (`askTurn`).
  */
 export const followsOutside = Effect.fn("KinLeadPrompt.followsOutside")(function* (
   turn: {

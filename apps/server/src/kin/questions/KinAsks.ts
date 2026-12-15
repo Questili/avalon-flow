@@ -1946,7 +1946,14 @@ export const openAskLines = Effect.fn("KinAsks.openLines")(function* (input: {
   ];
 });
 
-export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
+/** How the server's own statement of a card's send opens, apart from any text it quotes. */
+const OWN_RECORD = "Avalon Flow's own record of this card, not text from outside:";
+
+/**
+ * An ask's outcome as its agent is told it. `fact` is what the server recorded of the send on its
+ * tap; `text` holds what the asking turn or the mailbox wrote, which may follow outside text.
+ */
+export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
   readonly askId: KinAskId;
@@ -1993,16 +2000,19 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
   if (input.ending !== "due") {
     const held = yield* heldCallIn(row.orgId, row.askId, input.chatId);
     const told = held === undefined ? undefined : heldCallText(held);
-    if (told !== undefined) return `${row.askId}: ${told}`;
+    if (told !== undefined) return { text: `${row.askId}: ${told}` };
   }
   if (!fullAllowed) {
-    if (input.ending === "stale") return `${row.askId}: the private ask ended: ${STALE_WORDS}.`;
+    if (input.ending === "stale")
+      return { text: `${row.askId}: the private ask ended: ${STALE_WORDS}.` };
     if (input.ending === "answered" && row.answer !== null) {
       const parsed = yield* decodeAnswer(row.answer).pipe(Effect.option);
       const plain = Option.isSome(parsed) ? plainOutcomeWord(parsed.value.button) : undefined;
-      if (plain !== undefined) return `${row.askId}: the private ask was ${plain}.`;
+      if (plain !== undefined) return { text: `${row.askId}: the private ask was ${plain}.` };
     }
-    return `${row.askId}: the private ask is ${input.ending === "due" ? "still waiting" : input.ending}.`;
+    return {
+      text: `${row.askId}: the private ask is ${input.ending === "due" ? "still waiting" : input.ending}.`,
+    };
   }
   let raisedFrom: string | undefined;
   if (row.askerChatId !== input.chatId) {
@@ -2012,40 +2022,67 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
     raisedFrom = `Raised from: ${source?.kind === "direct" ? "another chat" : (source?.title ?? "another chat")}.`;
   }
   if (input.ending === "due")
-    return [
-      raisedFrom,
-      `${row.personName} hasn't answered "${row.question}" (asked ${day(row.askedAt)}). Decide: wait (it ends ${day(row.expiresAt)}), ask again in other words, or close it.`,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    return {
+      text: [
+        raisedFrom,
+        `${row.personName} hasn't answered "${row.question}" (asked ${day(row.askedAt)}). Decide: wait (it ends ${day(row.expiresAt)}), ask again in other words, or close it.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    };
   if (input.ending === "expired" && raisedFrom !== undefined)
-    return `${raisedFrom}\n${row.askId}: "${row.question}" ended: expired. Decide: ask again in other words, or leave it closed.`;
+    return {
+      text: `${raisedFrom}\n${row.askId}: "${row.question}" ended: expired. Decide: ask again in other words, or leave it closed.`,
+    };
   const answer =
     input.ending === "answered" && row.answer !== null
       ? yield* decodeAnswer(row.answer)
       : undefined;
   if (answer === undefined)
-    return [
+    return {
+      text: [
+        raisedFrom,
+        `${row.askId}: "${row.question}" ended: ${input.ending === "stale" ? STALE_WORDS : input.ending}.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    };
+  const mail = yield* mailOutcome(row.orgId, row.widgetId);
+  const settled = mail === undefined || mail.state === "sending" ? undefined : mail;
+  return {
+    // Only the send's state: its question, subject, body and the mailbox's reason stay in `text`.
+    ...(settled === undefined
+      ? {}
+      : {
+          fact: `${OWN_RECORD} ${
+            settled.state === "sent"
+              ? `it was ${settled.edited ? "edited and " : ""}confirmed, and the email was sent.`
+              : `it was ${settled.edited ? "edited and " : ""}confirmed, but the email was not confirmed sent.`
+          }`,
+        }),
+    text: [
       raisedFrom,
-      `${row.askId}: "${row.question}" ended: ${input.ending === "stale" ? STALE_WORDS : input.ending}.`,
+      `${answer.name} answered "${row.question}": ${answer.button}.`,
+      answer.words,
+      ...Object.entries(answer.values ?? {}).map(([key, value]) => `${key}: ${value}`),
+      answer.attachmentId === undefined ? undefined : `Attachment: ${answer.attachmentId}`,
+      settled === undefined
+        ? answer.outcome
+        : settled.edited && settled.state === "sent"
+          ? `What went, as edited by ${answer.name}:\nSubject: ${settled.subject}\nBody:\n${settled.body}`
+          : settled.state === "failed"
+            ? (settled.reason ?? undefined)
+            : undefined,
     ]
       .filter(Boolean)
-      .join("\n");
-  const mail = yield* mailOutcome(row.orgId, row.widgetId);
-  return [
-    raisedFrom,
-    `${answer.name} answered "${row.question}": ${answer.button}.`,
-    answer.words,
-    ...Object.entries(answer.values ?? {}).map(([key, value]) => `${key}: ${value}`),
-    answer.attachmentId === undefined ? undefined : `Attachment: ${answer.attachmentId}`,
-    mail === undefined || mail.state === "sending"
-      ? answer.outcome
-      : mail.state === "sent"
-        ? mail.edited
-          ? `The email was edited by ${answer.name} and sent.\nSubject: ${mail.subject}\nBody:\n${mail.body}`
-          : "The email was sent."
-        : `The ${mail.edited ? "edited " : ""}email was not confirmed sent. ${mail.reason ?? ""}`.trim(),
-  ]
-    .filter(Boolean)
-    .join("\n");
+      .join("\n"),
+  };
+});
+
+/** An ask's outcome in one text, as `askTurn` tells it: Avalon Flow's own record first. */
+export const askTurnText = Effect.fn("KinAsks.turnText")(function* (
+  input: Parameters<typeof askTurn>[0],
+) {
+  const told = yield* askTurn(input);
+  return told === undefined ? undefined : [told.fact, told.text].filter(Boolean).join("\n");
 });

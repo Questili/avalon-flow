@@ -147,7 +147,26 @@ import {
 import * as NetAddress from "effect/net/NetAddress";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
-import { OrchestratorMcpFailure, ScheduledTaskError, ScheduledTaskId } from "@t3tools/contracts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import {
+  KIN_SECRET_REQUEST_CARD,
+  NodeId,
+  ProjectId,
+  RunId,
+  TurnItemId,
+  type KinSecretRequestCardState,
+  type OrchestrationV2TurnItem,
+  OrchestratorMcpFailure,
+  ScheduledTaskError,
+  ScheduledTaskId,
+} from "@t3tools/contracts";
+import * as Path from "effect/Path";
+import * as DevClock from "../DevClock.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { postCard } from "../chat/ownerCards.ts";
+import * as SecretRequestsModule from "../../secrets/SecretRequests.ts";
+import * as ServerSecretStoreModule from "../../auth/ServerSecretStore.ts";
 import * as McpSessions from "../../mcp/McpSessionRegistry.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
@@ -439,6 +458,14 @@ const toolHandlerServices = Layer.mergeAll(
   HandoffTestkit.layerUnused,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
+const httpServerAt = (port: number) =>
+  Layer.mock(HttpServer.HttpServer)({
+    address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", port),
+  });
+const emptyCodexAdapter = Layer.mock(CodexAdapter.CodexAppServerClientFactory)({});
+const claudeAdapter = (impl: Partial<ClaudeAdapter.ClaudeAgentSdkQueryRunner["Service"]> = {}) =>
+  Layer.mock(ClaudeAdapter.ClaudeAgentSdkQueryRunner)(impl);
+
 it.effect.each(["enabled", "disabled", "run-now"] as const)(
   "production composition shares identity and gates the endpoint (%s)",
   (mode) =>
@@ -469,7 +496,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const ready = yield* Deferred.make<Context.Context<Composed>>();
         const offered: ClaudeAdapter.ClaudeAgentSdkQueryOptions[] = [];
         const adapters = kinAdapters(
-          Layer.mock(ClaudeAdapter.ClaudeAgentSdkQueryRunner)({
+          claudeAdapter({
             open: ({ options }) =>
               Effect.sync(() => offered.push(options)).pipe(
                 Effect.andThen(
@@ -480,7 +507,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
                 ),
               ),
           }),
-          Layer.mock(CodexAdapter.CodexAppServerClientFactory)({}),
+          emptyCodexAdapter,
         );
         let tokenLookups = 0;
         let tokenClock = 0;
@@ -526,11 +553,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           ),
           Layer.provide(knownProjects(projects)),
           Layer.provide(toolHandlerServices),
-          Layer.provide(
-            Layer.mock(HttpServer.HttpServer)({
-              address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 43123),
-            }),
-          ),
+          Layer.provide(httpServerAt(43123)),
           Layer.provide(
             Layer.succeed(
               ServerActivation,
@@ -3889,4 +3912,334 @@ it.effect("measures the combined agent tool list separately from ordinary thread
       ),
     ),
   ),
+);
+
+it.live(
+  "kin_connection_key consumes a secret ref on the real clock when the dev clock is days ahead",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const realClock = yield* Clock.Clock;
+        const baseTime = yield* Clock.currentTimeMillis;
+        const offsetMs = 48 * 3_600_000;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const devServerConfig = Layer.effect(
+          ServerConfig,
+          Effect.gen(function* () {
+            const base = yield* ServerConfig;
+            yield* fs.makeDirectory(base.stateDir, { recursive: true });
+            // 48 h ahead of real time (> SECRET_REF_TTL_MS = 24 h), as after open-questions.sh.
+            yield* fs.writeFileString(
+              path.join(base.stateDir, DevClock.DEV_CLOCK_FILE),
+              JSON.stringify({ offsetMs }),
+            );
+            return { ...base, devUrl: new URL("http://127.0.0.1:5733") };
+          }),
+        ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "kin-mcp-secret-" })));
+
+        const threadId = ThreadId.make("kin-devclock-secret-thread");
+        const projectId = ProjectId.make("proj-kin-secret");
+        let activeRunId = RunId.make("run:kin-secret:1");
+        const nodeId = NodeId.make("node-kin-secret-1");
+        const providerInstanceId = ProviderInstanceId.make("codex");
+        const secretValue = "phx-INVENTED-dev-clock-key-48h";
+        const connectionId = "conn-shipbob-devclock";
+        const turnItems: Array<OrchestrationV2TurnItem> = [];
+        let answerOnPending: ((turnItemId: TurnItemId) => Effect.Effect<void>) | undefined;
+
+        const threadManagement = Layer.succeed(ThreadManagementService, {
+          getThreadShell: (id: ThreadId) =>
+            Effect.succeed({
+              ...liveThreadShell(id),
+              projectId,
+            }),
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: { ...liveThreadShell(threadId), projectId },
+              runs: [
+                {
+                  id: activeRunId,
+                  threadId,
+                  rootNodeId: nodeId,
+                  status: "running",
+                  providerInstanceId,
+                },
+              ],
+              turnItems: [...turnItems],
+            }),
+          dispatch: (command: {
+            readonly type: string;
+            readonly threadId?: ThreadId;
+            readonly runId?: RunId;
+            readonly nodeId?: NodeId;
+            readonly turnItemId?: TurnItemId;
+            readonly label?: string;
+            readonly reason?: string;
+            readonly secretStatus?: string;
+            readonly delivery?: string;
+            readonly fields?: ReadonlyArray<unknown>;
+          }) =>
+            Effect.gen(function* () {
+              if (command.type === "secret_request.record" && command.turnItemId !== undefined) {
+                const existing = turnItems.findIndex((item) => item.id === command.turnItemId);
+                const next = {
+                  id: command.turnItemId,
+                  threadId: command.threadId,
+                  runId: command.runId,
+                  nodeId: command.nodeId,
+                  type: "secret_request" as const,
+                  label: command.label,
+                  reason: command.reason,
+                  secretStatus: command.secretStatus,
+                  ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
+                  ...(command.fields === undefined ? {} : { fields: command.fields }),
+                } as unknown as OrchestrationV2TurnItem;
+                if (existing >= 0) turnItems[existing] = next;
+                else turnItems.push(next);
+                if (command.secretStatus === "pending" && answerOnPending !== undefined) {
+                  // Answering via RPC runs on the host's real clock, not Kin's shifted dev clock.
+                  yield* answerOnPending(command.turnItemId).pipe(
+                    Effect.provideService(Clock.Clock, realClock),
+                  );
+                }
+              }
+              return { sequence: 1 };
+            }),
+        } as unknown as ThreadManagementService["Service"]);
+
+        type Composed =
+          | Kin.KinServer
+          | McpSessions.McpSessionRegistry
+          | SqlClient.SqlClient
+          | OrchestratorV2
+          | SecretRequests
+          | ServerSecretStore;
+        const ready = yield* Deferred.make<Context.Context<Composed>>();
+        const baseRegistry = Layer.effect(
+          McpSessions.McpSessionRegistry,
+          McpSessions.__testing.make({ livenessWindowMs: 100, now: () => 0 }),
+        );
+        const secretStoreLayer = ServerSecretStoreModule.layer.pipe(Layer.provide(devServerConfig));
+        const secretRequestsLayer = SecretRequestsModule.layer.pipe(
+          Layer.provide(secretStoreLayer),
+          Layer.provide(threadManagement),
+          Layer.provide(SecretResolver.layer({ drivers: [], secretProviders: Effect.succeed({}) })),
+        );
+        const routes = Layer.merge(
+          Kin.mcpLayer(t3Composition),
+          Layer.effectDiscard(
+            Effect.context<Composed>().pipe(
+              Effect.flatMap((context) => Deferred.succeed(ready, context)),
+            ),
+          ),
+        ).pipe(
+          Layer.provideMerge(kinAdapters(claudeAdapter(), emptyCodexAdapter)),
+          Layer.provide(scheduledTasks),
+          Layer.provideMerge(Kin.mcpRegistryLayer(baseRegistry, serverSettings)),
+          Layer.provideMerge(
+            authorityLayerWithDatabase(
+              KinPersistence.layer.pipe(
+                Layer.provideMerge(Sqlite.layerConfig.pipe(Layer.orDie)),
+                Layer.provide(devServerConfig),
+                Layer.provide(NodeServices.layer),
+              ),
+            ),
+          ),
+          Layer.provide(knownProjects(new Set<string>())),
+          Layer.provideMerge(secretRequestsLayer),
+          Layer.provideMerge(secretStoreLayer),
+          Layer.provide(threadManagement),
+          Layer.provide(devServerConfig),
+          Layer.provide(toolHandlerServices),
+          Layer.provide(httpServerAt(43124)),
+          Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                KIN_ENABLED: "true",
+                KIN_DEV_CLOCK: "true",
+              }),
+            ),
+          ),
+          Layer.provide(NodeServices.layer),
+          Layer.provide(NodeCrypto.layer),
+        );
+        const http = yield* HttpRouter.toHttpEffect(routes);
+        const services = yield* Deferred.await(ready);
+        const kin = Context.get(services, Kin.KinServer);
+        if (Option.isNone(kin.services)) return assert.fail("expected Kin services");
+        const kinServices = kin.services.value;
+        assert.isAtLeast(
+          (yield* Context.get(kinServices, Clock.Clock).currentTimeMillis) - baseTime,
+          offsetMs,
+        );
+        const identity = Context.get(kinServices, KinIdentity);
+        const chatService = Context.get(kinServices, KinChatService);
+        const chatRepo = Context.get(kinServices, KinChatRepository);
+        const chatHub = Context.get(kinServices, KinChatHub);
+        const sql = Context.get(services, SqlClient.SqlClient);
+        const secrets = Context.get(services, SecretRequests);
+        const store = Context.get(services, ServerSecretStore);
+        const registry = Context.get(services, McpSessions.McpSessionRegistry);
+        const { orgId, personId: ownerId } = identity.owner;
+        const agentId = KinAgentId.make("lead-finance-devclock");
+
+        // Seed the agent, owner direct chat, running owner turn and key connection.
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${agentId}, ${orgId}, 'Finance', 'lead', ${ownerId}, '2026-11-20T00:00:00.000Z')`;
+        yield* identity.registerAgentThread({
+          orgId,
+          agentId,
+          threadId,
+        });
+        const chat = yield* chatService.createDirect(identity.owner, { orgId, agentId });
+        const chatId = chat.chatId;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, models_json, worker_projects_json, owner_chat_id, domain)
+          VALUES (${agentId}, ${orgId}, 'Finance', 'L1', 0, '{}', '[]', ${chatId}, 'finance')`;
+        const sentMessage = yield* chatService.send(identity.owner, {
+          chatId,
+          body: "Replace ShipBob key",
+          clientMessageId: "msg-shipbob-key",
+        });
+        const wakeupId = yield* startAgentWakeup({
+          orgId,
+          agentId,
+          threadId,
+          message: sentMessage,
+        }).pipe(Effect.provide(services), Effect.provide(TestClock.layer()));
+        const [runRow] = yield* sql<{ runId: RunId }>`SELECT run_id AS "runId" FROM kin_wakeups
+          WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+        assert.isDefined(runRow?.runId);
+        activeRunId = runRow!.runId;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host, auth, reach, state, created_at, updated_at, person_id)
+          VALUES (${orgId}, ${connectionId}, NULL, 'ShipBob', 'remote', 'https://tools.fake-vendor.example/mcp', 'tools.fake-vendor.example', 'key', 'closed', 'active', ${baseTime}, ${baseTime}, NULL)`;
+
+        answerOnPending = (turnItemId) =>
+          Effect.gen(function* () {
+            const state: KinSecretRequestCardState = {
+              type: "secret_request",
+              threadId,
+              id: turnItemId,
+              label: "ShipBob key",
+              reason: "Expired key.",
+              secretStatus: "saved",
+              use: { kind: "connection_key", label: "ShipBob", connectionId },
+            };
+            yield* postCard({
+              orgId,
+              chatId,
+              agentId,
+              widgetId: `kin-secret-request:${turnItemId}`,
+              type: KIN_SECRET_REQUEST_CARD,
+              text: "Asked for: ShipBob key",
+              state,
+              sourceWakeupId: wakeupId,
+            }).pipe(
+              Effect.provideService(KinChatRepository, chatRepo),
+              Effect.provideService(KinChatHub, chatHub),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+            yield* secrets.answer({
+              threadId,
+              turnItemId,
+              answer: { type: "save", secret: secretValue },
+            });
+          }).pipe(Effect.orDie);
+
+        const issued = yield* registry.issue({
+          threadId,
+          providerInstanceId,
+        });
+        yield* registry.touch(threadId);
+        const token = issued.config.authorizationHeader;
+        const post = (method: string, params: unknown, session?: string) =>
+          Effect.gen(function* () {
+            const sent = yield* Deferred.make<HttpServerResponse.HttpServerResponse>();
+            // Match server.ts: HttpRouter.serve carries the top-level unwrapped SecretRequests
+            // on incoming HTTP requests, while tool registration carries Kin's shifted DevClock.
+            yield* HttpEffect.toHandled(http, (_req, res) =>
+              (res.body._tag === "Stream"
+                ? Effect.promise(() => HttpServerResponse.toWeb(res).text()).pipe(
+                    Effect.map((body) =>
+                      HttpServerResponse.text(
+                        body.split("\n").find((line) => line.includes('"id":1')) ?? body,
+                        { status: res.status, headers: res.headers },
+                      ),
+                    ),
+                  )
+                : Effect.succeed(res)
+              ).pipe(Effect.flatMap((answer) => Deferred.succeed(sent, answer))),
+            ).pipe(
+              Effect.provideService(SecretRequests, secrets),
+              Effect.provideService(
+                HttpServerRequest.HttpServerRequest,
+                HttpServerRequest.fromWeb(
+                  new Request("http://localhost/kin/mcp", {
+                    method: "POST",
+                    headers: {
+                      authorization: token,
+                      "content-type": "application/json",
+                      accept: "application/json, text/event-stream",
+                      ...(session ? { "mcp-session-id": session } : {}),
+                    },
+                    body: JSON.stringify({
+                      jsonrpc: "2.0",
+                      ...(method.startsWith("notifications/") ? {} : { id: 1 }),
+                      method,
+                      params,
+                    }),
+                  }),
+                ),
+              ),
+              Effect.exit,
+            );
+            return yield* Deferred.await(sent);
+          });
+        const init = yield* post("initialize", {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "test", version: "1" },
+        });
+        assert.strictEqual(
+          init.status,
+          200,
+          yield* Effect.promise(() => HttpServerResponse.toWeb(init).text()),
+        );
+        const session = init.headers["mcp-session-id"];
+        yield* post("notifications/initialized", {}, session);
+        const call = yield* post(
+          "tools/call",
+          {
+            name: "kin_connection_key",
+            arguments: { connection: "ShipBob", reason: "Expired key." },
+          },
+          session,
+        );
+        const text = (yield* Effect.promise(() => HttpServerResponse.toWeb(call).text())).replace(
+          /^data: /u,
+          "",
+        );
+        const parsed = JSON.parse(text) as {
+          result?: {
+            isError?: boolean;
+            structuredContent?: { status?: string; connection?: string };
+          };
+        };
+        assert.isNotTrue(parsed.result?.isError, text);
+        assert.deepStrictEqual(parsed.result?.structuredContent, {
+          status: "saved",
+          connection: "ShipBob",
+        });
+        const stored = yield* store.get(`kin-connection-${connectionId}`);
+        assert.deepStrictEqual(
+          JSON.parse(
+            Option.map(stored, (bytes) => new TextDecoder().decode(bytes)).pipe(
+              Option.getOrElse(() => ""),
+            ),
+          ),
+          { header: "authorization", key: secretValue },
+        );
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
 );

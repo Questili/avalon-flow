@@ -367,7 +367,7 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
   input: typeof SpaceShapeInput.Type,
   action: NonNullable<typeof SpaceShapeInput.Type.bar>,
 ) {
-  if (Object.keys(input).some((key) => key !== "space" && key !== "bar"))
+  if (Object.keys(input).some((key) => key !== "space" && key !== "bar" && key !== "why"))
     return yield* invalid("Change your bottom bar separately from the layout.");
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
