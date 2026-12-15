@@ -62,6 +62,7 @@ import { KinTabContext, kinTabFoot } from "./components/KinTab";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinAccessEnded, useKinAppShell, useKinRevoked } from "./state/kinChatOnly";
 import { CONNECT_TO_TEAM, KIN_JOIN_TEAM, KIN_SIGNED_OUT } from "./kinOnlyCopy";
+import { KIN_RECOVERY_COPY } from "@t3tools/client-runtime/kin/kinRecovery";
 import { kinClient, kinCachedDockAtom, saveKinDockAtom } from "./state/kinClient";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
@@ -490,6 +491,12 @@ function KinWelcome() {
                 {gt`Get a pairing code from Sharing & access on your computer.`}
               </Text>
             </View>
+            <Button
+              tone="text"
+              fullWidth
+              label={m(KIN_RECOVERY_COPY.entry)}
+              onPress={() => navigation.navigate("KinRecover")}
+            />
           </View>
         </KinScrollView>
       </ScreenContent>

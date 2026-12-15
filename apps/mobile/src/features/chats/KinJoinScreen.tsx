@@ -274,13 +274,12 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
                 onScan={onScan}
                 onScanPress={() => void startScanning()}
               />
-              <View className="items-center">
-                <Button
-                  tone="text"
-                  label={m(KIN_RECOVERY_COPY.entry)}
-                  onPress={() => navigation.dispatch(StackActions.replace("KinRecover"))}
-                />
-              </View>
+              <Button
+                tone="text"
+                fullWidth
+                label={m(KIN_RECOVERY_COPY.entry)}
+                onPress={() => navigation.dispatch(StackActions.replace("KinRecover"))}
+              />
             </>
           )}
         </KinScrollView>
