@@ -3860,7 +3860,16 @@
   "fef9ac44fe7506f6": "Sua equipe e as conversas dela continuam como estão.",
   "505a2a9deaa8fa0e": "Sair",
   "7be83f8f805ae534": "Não foi possível sair. Nada mudou.",
-  "ee2674463233e681": "Você continua conectado nos seus outros dispositivos.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você continua conectado em ", ["count"], " outro dispositivo."],
+        "other": ["Você continua conectado em ", ["count"], " outros dispositivos."]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "Este é o último dispositivo conectado com a sua conta. Para voltar, use seu código de recuperação ou um novo link de acesso do computador onde seu Avalon Flow roda.",
   "92959ef4b18eb5c0": "Este é o último dispositivo conectado com a sua conta. Para voltar, você vai precisar de um novo link de acesso do computador onde seu Avalon Flow roda, ou de um código de recuperação criado antes.",
   "3faca3e42e26a2dc": "Este link expirou. Crie um novo para o dispositivo.",

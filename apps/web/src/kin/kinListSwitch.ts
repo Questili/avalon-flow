@@ -54,6 +54,14 @@ const readListBehindModal = (): KinList => {
   }
 };
 let listBehindModal: KinList = readListBehindModal();
+
+/** A signed-out browser keeps no note of which list sat behind Settings. */
+export function forgetKinListBehindModal(): void {
+  listBehindModal = "threads";
+  try {
+    window.sessionStorage.removeItem(BEHIND_MODAL_KEY);
+  } catch {}
+}
 // The chat last open, for Chats on a wide window; null before one has been.
 // With its host: every host uses the same org id, so a chat id means nothing on another one.
 let lastKinChat: { readonly environmentId: string; readonly chatId: string } | null = null;

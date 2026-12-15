@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useLocation } from "@tanstack/react-router";
 import type { settingsNavGroups, SettingsSearchItem } from "../components/settings/settingsSearch";
 import { kinClient } from "./kinClient";
 import { kinDeveloperOnAtom } from "./kinDeveloperState";
@@ -23,7 +24,16 @@ export function useKinSettingsNavGroups(groups: SettingsNavGroups, pathname: str
 export function useKinSettingsSearchHidden() {
   const kinHost = useKinHost();
   const dealsOn = useKinSectionOn(kinHostKeptTarget(kinHost)?.environmentId ?? null, "deals");
-  const hidden = kinSettingsSearchHidden({ host: kinHost._tag === "host", dealsOn });
+  // Search finds no page the sidebar leaves out over Kin.
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const developer = useAtomValue(kinDeveloperOnAtom);
+  const codingPagesHidden =
+    kinHost._tag === "host" && kinListShownAt(pathname) === "kin" && !developer;
+  const hidden = kinSettingsSearchHidden({
+    host: kinHost._tag === "host",
+    dealsOn,
+    codingPagesHidden,
+  });
   // Connections is personal too; each company mail row needs its own owner-level list grant.
   const environmentId = kinHostTarget(kinHost)?.environmentId ?? null;
   const bank = useAtomValue(kinClient.bankSendersList.permissionAtom(environmentId));

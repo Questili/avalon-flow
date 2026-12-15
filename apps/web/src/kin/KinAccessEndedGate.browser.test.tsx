@@ -12,7 +12,7 @@ import "~/index.css";
 
 import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
-import { KinLiveAccessEndedGate } from "./KinAccessEndedGate";
+import { KinLiveAccessEndedGate, KinOwnerSessionGate } from "./KinAccessEndedGate";
 import "./kinClient";
 
 const fixture = vi.hoisted(() => ({ inbox: undefined as unknown }));
@@ -96,4 +96,109 @@ it("ends a rejected secondary session once without ending the primary or a trans
   rejected();
   expect(session(secondary)).toBe(ended);
   expect(session(primary)).toBe(primarySession);
+});
+
+it("closes the owner's open company and opens pairing once another tab signs this browser out", async () => {
+  const primary = EnvironmentId.make("invented-host");
+  const state = appAtomRegistry.ensureNode(environmentCatalog.stateAtom(primary));
+  appAtomRegistry.set(
+    fixture.inbox as Atom.Writable<AsyncResult.AsyncResult<{ readonly access?: "ended" }>>,
+    AsyncResult.success({}),
+  );
+  state.setInitialValue(AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE }));
+  const ended = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <KinOwnerSessionGate onEnded={ended}>
+        <main>Invented invoice INV-1 for Orbit Dental</main>
+      </KinOwnerSessionGate>
+    </AppAtomRegistryProvider>,
+  );
+  await expect.element(screen.getByText(/Invented invoice INV-1/)).toBeVisible();
+  expect(ended).not.toHaveBeenCalled();
+
+  // The other tab's sign-out revoked the session this one shares: the host refuses its credential.
+  await act(() =>
+    state.setInitialValue(
+      AsyncResult.success({
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "blocked" as const,
+        lastFailure: new ConnectionBlockedError({
+          reason: "authentication",
+          detail: "refused",
+          hop: "server",
+          sessionCredentialRejected: true,
+        }),
+      }),
+    ),
+  );
+  await expect.element(screen.getByText(/Invented invoice INV-1/)).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("Orbit Dental");
+  expect(ended).toHaveBeenCalledTimes(1);
+});
+
+it("closes the owner's company in this tab once another tab of the browser signs out", async () => {
+  appAtomRegistry.set(
+    fixture.inbox as Atom.Writable<AsyncResult.AsyncResult<{ readonly access?: "ended" }>>,
+    AsyncResult.success({}),
+  );
+  appAtomRegistry
+    .ensureNode(environmentCatalog.stateAtom(EnvironmentId.make("invented-host")))
+    .setInitialValue(AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE }));
+  const ended = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <KinOwnerSessionGate onEnded={ended}>
+        <main>Invented invoice INV-2 for Harbourline</main>
+      </KinOwnerSessionGate>
+    </AppAtomRegistryProvider>,
+  );
+  await expect.element(screen.getByText(/Invented invoice INV-2/)).toBeVisible();
+  // What the other tab's Sign out leaves this one: its storage note, and no cookie to send.
+  await act(() =>
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "t3code:kin:signed-out-at", newValue: "1" }),
+    ),
+  );
+  await expect.element(screen.getByText(/Invented invoice INV-2/)).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("Harbourline");
+  expect(ended).toHaveBeenCalledTimes(1);
+});
+
+it("asks the host when the owner's connection drops, and closes the company only if it says signed out", async () => {
+  const primary = EnvironmentId.make("invented-host");
+  const state = appAtomRegistry.ensureNode(environmentCatalog.stateAtom(primary));
+  appAtomRegistry.set(
+    fixture.inbox as Atom.Writable<AsyncResult.AsyncResult<{ readonly access?: "ended" }>>,
+    AsyncResult.success({}),
+  );
+  state.setInitialValue(AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }));
+  const ended = vi.fn();
+  const answers: Array<boolean> = [true, false];
+  const signedIn = vi.fn(async () => answers.shift() ?? false);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <KinOwnerSessionGate onEnded={ended} signedIn={signedIn}>
+        <main>Invented quote QT-9 for Orbit Dental</main>
+      </KinOwnerSessionGate>
+    </AppAtomRegistryProvider>,
+  );
+  expect(signedIn).not.toHaveBeenCalled();
+  // A network blip: the host still has this browser, so the company stays.
+  await act(() =>
+    state.setInitialValue(AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "backoff" })),
+  );
+  await expect.poll(() => signedIn.mock.calls.length).toBe(1);
+  await expect.element(screen.getByText(/Invented quote QT-9/)).toBeVisible();
+  await act(() =>
+    state.setInitialValue(
+      AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
+    ),
+  );
+  // Removed from another device: the next drop finds this browser signed out.
+  await act(() =>
+    state.setInitialValue(AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "offline" })),
+  );
+  await expect.element(screen.getByText(/Invented quote QT-9/)).not.toBeInTheDocument();
+  expect(ended).toHaveBeenCalledTimes(1);
 });

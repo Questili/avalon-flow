@@ -8452,7 +8452,16 @@
   "462c401f9a008d79": "Von diesem Telefon abmelden?",
   "fef9ac44fe7506f6": "Dein Team und seine Chats bleiben, wie sie sind.",
   "7be83f8f805ae534": "Abmelden fehlgeschlagen. Es wurde nichts geändert.",
-  "ee2674463233e681": "Auf deinen anderen Geräten bleibst du angemeldet.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Auf ", ["count"], " anderen Gerät bleibst du angemeldet."],
+        "other": ["Auf ", ["count"], " anderen Geräten bleibst du angemeldet."]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, nutze deinen Wiederherstellungscode oder einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft.",
   "92959ef4b18eb5c0": "Das ist das letzte Gerät, auf dem du angemeldet bist. Um zurückzukommen, brauchst du einen neuen Anmeldelink von dem Computer, auf dem dein Avalon Flow läuft, oder einen vorher erstellten Wiederherstellungscode.",
   "3faca3e42e26a2dc": "Dieser Link ist abgelaufen. Erstelle einen neuen für das Gerät.",

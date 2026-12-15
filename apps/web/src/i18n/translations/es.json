@@ -3896,7 +3896,16 @@
   "fef9ac44fe7506f6": "Tu equipo y sus chats se quedan como están.",
   "505a2a9deaa8fa0e": "Cerrar sesión",
   "7be83f8f805ae534": "No se pudo cerrar la sesión. No ha cambiado nada.",
-  "ee2674463233e681": "Sigues con la sesión iniciada en tus otros dispositivos.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sigues con la sesión iniciada en ", ["count"], " dispositivo más."],
+        "other": ["Sigues con la sesión iniciada en ", ["count"], " dispositivos más."]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "Este es el último dispositivo con tu sesión iniciada. Para volver, usa tu código de recuperación o un nuevo enlace de inicio de sesión desde el ordenador donde se ejecuta tu Avalon Flow.",
   "92959ef4b18eb5c0": "Este es el último dispositivo con tu sesión iniciada. Para volver, necesitarás un nuevo enlace de inicio de sesión desde el ordenador donde se ejecuta tu Avalon Flow, o un código de recuperación creado antes.",
   "3faca3e42e26a2dc": "Este enlace ha caducado. Crea uno nuevo para el dispositivo.",

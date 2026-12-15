@@ -103,7 +103,7 @@ kv push tap last --to zoya                             # the phone app's own tap
 kv prompt wait "Edited words" --timeout 60             # the agent prompt lines that hold the text
 kv device add phone2                                   # the owner's next device via the host's `t3 pair`
 kv device add chat1 --scope kin:chat                   # a narrower pairing; then `kv as chat1 rpc …`
-kv as phone2 web open "/kin?settings=profile"          # that device's own browser, paired as the owner's
+kv device add web2 --web                               # another browser of the owner's: `kv as web2 web …`
 ```
 
 - `vendor` is a connected service's tool server, answered inside the dev server at one invented

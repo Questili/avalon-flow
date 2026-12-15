@@ -4520,7 +4520,18 @@
   "fef9ac44fe7506f6": "Twój zespół i jego czaty pozostają bez zmian.",
   "505a2a9deaa8fa0e": "Wyloguj się",
   "7be83f8f805ae534": "Nie udało się wylogować. Nic się nie zmieniło.",
-  "ee2674463233e681": "Na pozostałych urządzeniach nadal jesteś zalogowany.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Na ", ["count"], " innym urządzeniu nadal jesteś zalogowany."],
+        "few": ["Na ", ["count"], " innych urządzeniach nadal jesteś zalogowany."],
+        "many": ["Na ", ["count"], " innych urządzeniach nadal jesteś zalogowany."],
+        "other": ["Na ", ["count"], " innego urządzenia nadal jesteś zalogowany."]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, użyj kodu odzyskiwania albo nowego linku logowania z komputera, na którym działa Twój Avalon Flow.",
   "92959ef4b18eb5c0": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, potrzebny będzie nowy link logowania z komputera, na którym działa Twój Avalon Flow, albo wcześniej utworzony kod odzyskiwania.",
   "3faca3e42e26a2dc": "Ten link wygasł. Utwórz nowy dla urządzenia.",

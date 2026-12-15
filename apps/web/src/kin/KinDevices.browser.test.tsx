@@ -25,6 +25,10 @@ const host = vi.hoisted(() => ({
   pairings: [] as Array<ReadonlyArray<string> | undefined>,
   /** The owner's recovery code, as the host reads it. */
   code: null as { readonly madeAt: string; readonly usedAt: string | null } | null,
+  /** Whether the session holds every scope a pairing link hands out, besides access:write. */
+  fullGrant: true,
+  /** How long the host's pairing link lives. */
+  linkLifeMs: 5 * 60_000,
 }));
 
 vi.mock("../state/session", async (importOriginal) => {
@@ -32,6 +36,16 @@ vi.mock("../state/session", async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import("../state/session")>()),
     useEnvironmentScope: () => host.scope,
+    useEnvironmentSessionState: () => ({
+      data: {
+        authenticated: true,
+        scopes: host.fullGrant
+          ? [...(host.scope ? ["access:write"] : []), ...AuthStandardClientScopes]
+          : ["orchestration:read", ...(host.scope ? ["access:write"] : [])],
+      },
+      hasError: false,
+      isPending: false,
+    }),
     usePreparedConnection: () => Option.some({ httpBaseUrl: "http://192.168.1.20:3773" }),
   };
 });
@@ -58,7 +72,7 @@ vi.mock("../state/use-atom-command", async () => {
           return AsyncResult.success({
             id: "pairing-1",
             credential: "invented-pairing-token",
-            expiresAt: DateTime.makeUnsafe(Date.now() + 5 * 60_000),
+            expiresAt: DateTime.makeUnsafe(Date.now() + host.linkLifeMs),
           });
         }
         if (command.label === "kin:device:let-back-in") {
@@ -126,7 +140,8 @@ vi.mock("./kinClient", async (importOriginal) => {
 });
 
 import { render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { kinClient } from "./kinClient";
 import { KinMyDevices, KinOwnerSignOut } from "./KinDevices";
 
 const target = {
@@ -163,6 +178,8 @@ function setup(over: Partial<typeof host>) {
     letInAnswer: "lifted",
     pairings: [],
     code: null,
+    fullGrant: true,
+    linkLifeMs: 5 * 60_000,
     ...over,
   });
 }
@@ -199,13 +216,51 @@ describe("the owner's own devices", () => {
       [...AuthStandardClientScopes].toSorted(),
     );
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText(/^Works once, until /)).toBeVisible();
+    // The owner's link lives five minutes: a fresh one never reads six.
+    await expect
+      .element(dialog.getByText(/^Works once, until .*\(5 minutes left\)\.$/))
+      .toBeVisible();
     // A pairing link replaces no earlier one, so the dialog doesn't say it does.
     await expect.element(dialog.getByText(/cancels this one/)).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Copy link" }));
     expect(write).toHaveBeenCalledWith(
       "http://192.168.1.20:3773/pair#token=invented-pairing-token",
     );
+  });
+
+  it("says a link ran out when it does, not at the next minute", async () => {
+    setup({ scope: true, linkLifeMs: 1_200 });
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Link a device" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText(/1 minute left/)).toBeVisible();
+    await expect
+      .element(dialog.getByText("This link has run out. Make a new one for the device."), {
+        timeout: 3_000,
+      })
+      .toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+  });
+
+  it("names the owner's device that joined with the link once the list shows it", async () => {
+    setup({ scope: true });
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Link a device" }));
+    await expect.element(page.getByRole("dialog").getByText(/^Works once/)).toBeVisible();
+    host.devices = [...(host.devices as Array<unknown>), device("s-new", "New invented laptop")];
+    appAtomRegistry.refresh(kinClient.devices({} as never));
+    await expect
+      .element(page.getByText("New invented laptop is linked and signed in as you."))
+      .toBeVisible();
+  });
+
+  it("offers no link to a session that couldn't hand out the owner's grant", async () => {
+    setup({ scope: true, fullGrant: false });
+    await using _screen = await render(screen());
+    await expect.element(page.getByText(/^This browser · /)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Link a device" }))
+      .not.toBeInTheDocument();
   });
 
   it("without the scope, lists them read-only and says where they are managed", async () => {
@@ -409,7 +464,7 @@ describe("the owner's Sign out of this browser", () => {
     {
       await using _screen = await render(signOut(true));
       await expect
-        .element((await ask()).getByText("You stay signed in on your other devices."))
+        .element((await ask()).getByText("You stay signed in on 1 other device."))
         .toBeVisible();
     }
     setup({

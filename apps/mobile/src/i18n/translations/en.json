@@ -8304,7 +8304,16 @@
   "462c401f9a008d79": "Sign out of this phone?",
   "fef9ac44fe7506f6": "Your team and its chats stay as they are.",
   "7be83f8f805ae534": "Couldn't sign out. Nothing changed.",
-  "ee2674463233e681": "You stay signed in on your other devices.",
+  "b4dd0d8067ac875f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You stay signed in on ", ["count"], " other device."],
+        "other": ["You stay signed in on ", ["count"], " other devices."]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "This is the last device signed in as you. To come back, use your recovery code, or a new sign-in link from the computer your Avalon Flow runs on.",
   "92959ef4b18eb5c0": "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
   "3faca3e42e26a2dc": "This link has run out. Make a new one for the device.",
