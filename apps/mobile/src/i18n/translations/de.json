@@ -8615,7 +8615,16 @@
   "4b67394f3211c938": [["count"], " Einträge nach ", ["folder"], " kopiert"],
   "7533ad3bccabda9f": [["name"], " in den Papierkorb verschoben"],
   "83a3c98711e702bc": [["count"], " Einträge in den Papierkorb verschoben"],
-  "b442b47cd14814b9": [["count"], " Einträge wiederhergestellt"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Eintrag wiederhergestellt"],
+        "other": [["count"], " Einträge wiederhergestellt"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     ["name"],
     " in ",
@@ -16623,7 +16632,7 @@
   "55e610d2f80c25a5": "Verwaltet Dateien",
   "f20df530196a0269": "Ordnet Firmendateien, wer sie liest, und den Papierkorb.",
   "614325e35c3ac5a2": "Verwaltet Firmeneinstellungen",
-  "b70b3960f7b10cfc": "Firmendaten, Check-ins, Updates und Limits.",
+  "aa2e38413c9b0ded": "Legt Firmendaten, Zeitzone, Limits, Ziele und zu beobachtende Kennzahlen fest. Kann den Betrieb des Unternehmens pausieren und fortsetzen sowie den Status von Host und Backups einsehen.",
   "87bbc9c3606103d9": "Was sie sehen und tun können",
   "c1130c03d2e967e4": "Sie sehen immer Aufgaben, die mit dem Team geteilt sind. Jedes bleibt, bis du es ausschaltest.",
   "b64f8b362fc11a3b": ["Sendet von ", ["name"]],

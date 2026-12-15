@@ -58,7 +58,7 @@ export const markPrivate = Effect.fn("KinPrivateTurn.markPrivate")(function* (
   const now = yield* Clock.currentTimeMillis;
   yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
     VALUES (${turn.orgId}, ${turn.wakeupId}, ${personId}, ${now})
-    ON CONFLICT (org_id, wakeup_id) DO NOTHING`;
+    ON CONFLICT (org_id, wakeup_id) DO UPDATE SET from_history = 0`;
   yield* sql`UPDATE kin_operations SET private_to = ${personId}
     WHERE org_id = ${turn.orgId} AND via = ${`turn:${turn.wakeupId}`} AND private_to IS NULL`;
 });
@@ -79,6 +79,27 @@ export const inheritPrivacy = Effect.fn("KinPrivateTurn.inherit")(function* (
     WHERE e.org_id = ${turn.orgId} AND e.event_id IN ${sql.in(sourceEventIds)}
     ORDER BY e.event_id LIMIT 1`;
   if (from !== undefined) yield* markPrivate(turn, from.personId);
+});
+
+/**
+ * Who a memory view reads for: the person whose own mailbox the turn read, else the one person
+ * it is for alone (`mailboxPerson`). Only they see memory saved private to them (`private_to`).
+ */
+export const memoryReader = Effect.fn("KinPrivateTurn.memoryReader")(function* (turn: Turn) {
+  return (yield* privateTo(turn)) ?? (yield* mailboxPerson(turn));
+});
+
+/**
+ * Whom what this turn saves to memory is private to. A turn its person typed that is private only
+ * by its history (`privateCarry.ts`) saves as any turn of theirs, to company memory.
+ */
+export const memoryPrivateTo = Effect.fn("KinPrivateTurn.memoryPrivateTo")(function* (turn: Turn) {
+  const personId = yield* privateTo(turn);
+  if (personId === null) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const [mark] = yield* sql<{ fromHistory: number }>`SELECT from_history AS "fromHistory"
+    FROM kin_private_turns WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;
+  return mark?.fromHistory === 1 && (yield* startedBy(turn, personId)) ? null : personId;
 });
 
 /**
@@ -131,6 +152,8 @@ const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "doc_history",
   "memory_search",
   "memory_read",
+  // Saved private to them (`private_to`), as from their own ask.
+  "memory_write",
   "kin_chat_read",
   "kin_chat_post",
   "kin_widget_upsert",
@@ -147,16 +170,17 @@ const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "kin_defer",
   "kin_cancel",
 ]);
-/** Memory is the owner's or the team's: nothing read in someone's own mailbox goes there. */
-const MEMORY_WRITES: ReadonlySet<string> = new Set(["memory_write", "memory_label", "kin_journal"]);
+/** The owner's journal, and who may know an item: nothing read in someone's own mailbox goes there. */
+const MEMORY_WRITES: ReadonlySet<string> = new Set(["memory_label", "kin_journal"]);
 
 export const PRIVATE_WRITE = (name: string) =>
   `This came from ${name}'s own mailbox: put it to them in this chat; they can tell you to add it.`;
-export const PRIVATE_MEMORY = (name: string) =>
-  `This turn read ${name}'s own mailbox, so nothing is saved to memory in it: put it to them in this chat.`;
+export const PRIVATE_NOTES = (name: string) =>
+  `This turn read ${name}'s own mailbox, so nothing from it goes in your journal or to the team: save it with memory_write, which keeps it private to ${name}.`;
 
 /**
- * Why a private turn may not call `tool`, or undefined. Every turn: no memory. A turn nobody
+ * Why a private turn may not call `tool`, or undefined. Every turn: no journal or labels; memory
+ * it writes is private to the person (`LeadMemory`). A turn nobody
  * asked in person (a draft wake, a reminder, another agent): only `WOKEN_PRIVATE_TOOLS`. One the
  * person started themself writes where they may, as any turn of theirs.
  */
@@ -171,7 +195,8 @@ export const privateRefusal = Effect.fn("KinPrivateTurn.refusal")(function* (
   const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${turn.orgId} AND person_id = ${personId}`;
   const name = person?.name ?? "this person";
-  if (MEMORY_WRITES.has(tool)) return PRIVATE_MEMORY(name);
+  if (MEMORY_WRITES.has(tool) && (yield* memoryPrivateTo(turn)) !== null)
+    return PRIVATE_NOTES(name);
   if (yield* startedBy(turn, personId)) return undefined;
   if (!WOKEN_PRIVATE_TOOLS.has(tool)) return PRIVATE_WRITE(name);
   // A post or card names its chat: only the turn's own, which is theirs.

@@ -130,7 +130,7 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   const seesClients = useKinSeesClients(environmentId);
   const dealsOn = useKinSectionOn(environmentId, "deals");
   const deals = seesClients && dealsOn;
-  // The owner and co-owners, as the host gates `kin.recommendations.*`.
+  const company = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
   const recommendations = useAtomValue(
     kinClient.recommendationAskAgain.permissionAtom(environmentId),
   );
@@ -138,6 +138,7 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
   return kinSettingsGroups({
     ownerLevel,
+    company,
     computer: !isChatOnlySession(),
     notifications: true,
     recommendations,

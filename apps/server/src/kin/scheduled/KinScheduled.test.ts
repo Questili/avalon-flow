@@ -70,7 +70,7 @@ import * as Scheduled from "./KinScheduled.ts";
 import * as FollowUps from "../watches/followUps.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
-import { scheduledId } from "./rows.ts";
+import { PRIVATE_SCHEDULE_TITLE, scheduledId } from "./rows.ts";
 import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { GIVE_UP_MS } from "../handler/stale.ts";
@@ -2224,4 +2224,46 @@ it.effect(
       yield* Effect.flip(act("pause", nativeId));
       assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
     }).pipe(Effect.provide(layer)),
+);
+
+// Set in a turn that read the member's own mailbox: owners see that it exists, whose it is and
+// when it runs, never its title or words; she sees all of it.
+it.effect("a schedule set in a private turn shows its words only to its person", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const scheduleId = KinMemoryItemId.make("sch-private");
+    const id = scheduledId("native", scheduleId);
+    yield* (yield* Native.KinSchedules).save({
+      orgId,
+      agentId: KinAgentId.make("lead-a"),
+      scheduleId,
+      existing: false,
+      chatId: office,
+      sourceEvent: "member-source",
+      saidBy: member.personId,
+      title: "Chase the Lumen refund from my inbox",
+      prompt: "Look in my mail for the Lumen refund and tell me where it stands.",
+      every: hostTime(ownerTime),
+      ownerTime,
+      privateTo: member.personId,
+      now: at,
+    });
+    for (const reader of [owner, coOwner]) {
+      const { item, words } = yield* service.get(reader, key(id));
+      assert.deepInclude(item, {
+        title: PRIVATE_SCHEDULE_TITLE,
+        owner: { personId: member.personId, name: "Member" },
+      });
+      assert.strictEqual(words, "");
+      assert.include(
+        (yield* service.list(reader, { orgId, scope: "everyone" })).items.find(
+          (row) => row.id === id,
+        ),
+        { title: PRIVATE_SCHEDULE_TITLE },
+      );
+    }
+    const own = yield* service.get(member, key(id));
+    assert.strictEqual(own.item.title, "Chase the Lumen refund from my inbox");
+    assert.include(own.words, "Lumen refund");
+  }).pipe(Effect.provide(layer)),
 );

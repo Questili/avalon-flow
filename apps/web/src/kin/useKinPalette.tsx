@@ -116,6 +116,9 @@ export function useKinPalette(input: {
   const ownerLevel = useAtomValue(
     kinNewLead === null ? noKinLeadPermissionAtom : kinOwnerLevelHereAtom(kinNewLead.environmentId),
   );
+  const company = useAtomValue(
+    kinClient.companyRead.permissionAtom(kinNewLead?.environmentId ?? null),
+  );
   const canSeeKinRecommendations = useAtomValue(
     kinNewLead === null
       ? noKinLeadPermissionAtom
@@ -129,6 +132,7 @@ export function useKinPalette(input: {
   const settingsPages = new Set(
     kinSettingsGroups({
       ownerLevel,
+      company,
       computer: false,
       notifications: true,
       recommendations: canSeeKinRecommendations,
@@ -361,13 +365,18 @@ export function useKinPalette(input: {
             projectSearchItems: [],
             settingsSearchItems: settingsItems.flatMap((item) => {
               const found = kinSettingFound(item.value.slice(SETTING_VALUE.length));
-              if (found === null || !settingsPages.has(found.page)) return [];
+              if (found === null) return [];
+              if (found.target === "kin-stop" && !ownerLevel && !company) return [];
+              const page =
+                found.target === "kin-stop" && !settingsPages.has("agents")
+                  ? "company"
+                  : found.page;
+              if (!settingsPages.has(page)) return [];
               return [
                 {
                   ...item,
-                  description: gt`Settings · ${{ section: m(KIN_SETTINGS_PAGE_TITLES[found.page]) }}`,
-                  run: async () =>
-                    openKinSettings(router.history, found.page, undefined, found.target),
+                  description: gt`Settings · ${{ section: m(KIN_SETTINGS_PAGE_TITLES[page]) }}`,
+                  run: async () => openKinSettings(router.history, page, undefined, found.target),
                 },
               ];
             }),

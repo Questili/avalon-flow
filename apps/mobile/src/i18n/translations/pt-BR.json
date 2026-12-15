@@ -8592,7 +8592,16 @@
   "4b67394f3211c938": [["count"], " itens copiados para ", ["folder"]],
   "7533ad3bccabda9f": [["name"], " movido para a lixeira"],
   "83a3c98711e702bc": [["count"], " itens movidos para a lixeira"],
-  "b442b47cd14814b9": [["count"], " itens restaurados"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item restaurado"],
+        "other": [["count"], " itens restaurados"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     ["name"],
     " restaurado em ",
@@ -16525,7 +16534,7 @@
   "55e610d2f80c25a5": "Gerencia arquivos",
   "f20df530196a0269": "Organiza os arquivos da empresa, quem os lê e a lixeira.",
   "614325e35c3ac5a2": "Gerencia as configurações da empresa",
-  "b70b3960f7b10cfc": "Dados da empresa, check-ins, atualizações e limites.",
+  "aa2e38413c9b0ded": "Define os dados da empresa, o fuso horário, os limites, as metas e os números a acompanhar. Pode pausar e retomar as atividades da empresa e consultar o status do servidor e dos backups.",
   "87bbc9c3606103d9": "O que pode ver e fazer",
   "c1130c03d2e967e4": "Sempre vê as tarefas compartilhadas com a equipe. Cada item fica até você desativá-lo.",
   "b64f8b362fc11a3b": ["Envia de ", ["name"]],

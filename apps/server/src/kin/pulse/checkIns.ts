@@ -1,5 +1,5 @@
 import { paused } from "../scheduled/controls.ts";
-import { scheduleRows, scheduledId } from "../scheduled/rows.ts";
+import { PRIVATE_SCHEDULE_TITLE, scheduleRows, scheduledId } from "../scheduled/rows.ts";
 import { isSealed } from "../replay/sealed.ts";
 import {
   KinAgentId,
@@ -51,7 +51,7 @@ const leadsOf = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} ORDER BY a.created_at, l.agent_id`;
 
-const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId) {
+const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: string) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(orgId);
   const now = yield* Clock.currentTimeMillis;
@@ -74,10 +74,12 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId) {
       zone,
       now,
     });
+    // Set in a turn private to one person: anyone else reads only that it exists.
+    const hidden = row.privateTo !== null && row.privateTo !== viewer;
     checkIns.push({
       scheduleId: row.scheduleId,
-      title: task.title,
-      what: task.prompt,
+      title: hidden ? PRIVATE_SCHEDULE_TITLE : task.title,
+      what: hidden ? "" : task.prompt,
       agentId: row.agentId,
       agentName: leads.find((lead) => lead.agentId === row.agentId)?.name ?? "A retired agent",
       at: own.at,
@@ -113,8 +115,8 @@ export const list = Effect.fn("KinCheckIns.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
-  yield* manager(people, orgId);
-  return yield* read(orgId);
+  const viewer = yield* manager(people, orgId);
+  return yield* read(orgId, viewer.personId);
 }, unread);
 
 export const save = Effect.fn("KinCheckIns.save")(function* (
@@ -160,7 +162,7 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
     checkIn: true,
     now,
   });
-  return yield* read(input.orgId);
+  return yield* read(input.orgId, person.personId);
 }, unread);
 
 export const act = Effect.fn("KinCheckIns.act")(function* (
@@ -168,7 +170,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
   input: KinCheckInActInput,
 ) {
   if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
-  yield* manager(people, input.orgId);
+  const viewer = yield* manager(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const row = yield* KinSchedules.readSchedule(sql, input.orgId, input.scheduleId);
@@ -216,7 +218,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
       yield* setWeeklyPipeline(input.orgId, input.action === "numbers_on", now);
       break;
   }
-  return yield* read(input.orgId);
+  return yield* read(input.orgId, viewer.personId);
 }, unread);
 
 /** This person's own morning page, as Settings shows it, in their zone; none for who gets none. */

@@ -11,11 +11,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { shortHash } from "../shortHash.ts";
-import { accessSql, mayDo } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
+import { accessSql, ownerLevel } from "../people/KinAccess.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { RecommendChange } from "../widgets/cardPlans.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { type RuleContext } from "./rules.ts";
+import { DAILY_LIMIT, type RuleContext } from "./rules.ts";
 
 /*
  * The stored side of recommendations (`kin_recommendations`): what Kin asked and offered, what
@@ -140,11 +141,13 @@ export const currentOwner = Effect.fn("KinRecommendLedger.currentOwner")(functio
   return row;
 });
 
-export const onlyOwner = Effect.fn("KinRecommendLedger.onlyOwner")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-) {
-  if (yield* mayDo(orgId, personId, "owner_level")) return;
+export const requireRecommendationAccess = Effect.fn(
+  "KinRecommendLedger.requireRecommendationAccess",
+)(function* (orgId: KinOrgId, personId: KinPersonId, rule?: string) {
+  if (yield* ownerLevel(orgId, personId)) return {};
+  // Other suggestions cover bank alerts, agent access and connections.
+  if ((rule === undefined || rule === DAILY_LIMIT) && (yield* holds(orgId, personId, "company")))
+    return { rule: DAILY_LIMIT };
   return yield* new KinChatError({
     reason: "not_allowed",
     message: "Only an owner can answer this.",

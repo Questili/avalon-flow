@@ -10,7 +10,7 @@ const warning = {
   default: 80,
   floor: 50,
   ceiling: 95,
-  whoMayChange: "owner_level",
+  whoMayChange: "handover:company",
   agentMayPropose: "percent_only",
 } as const;
 
@@ -23,7 +23,7 @@ const scheduledRunCap = {
   type: "integer",
   floor: 1,
   ceiling: 120,
-  whoMayChange: "owner_level",
+  whoMayChange: "handover:company",
   agentMayPropose: "lower_only",
 } as const;
 
@@ -39,7 +39,7 @@ export const KIN_COMPANY_SETTINGS = {
   milestoneLinking: {
     type: "choice",
     default: "suggest",
-    whoMayChange: "owner_level",
+    whoMayChange: "handover:company",
     agentMayPropose: "never",
   },
 } as const;

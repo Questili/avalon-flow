@@ -356,9 +356,9 @@ export const SHARED_TOOLS = {
   space_catalogue: spaceAsker,
   bill_cut: "books",
   bill_read: "books",
-  // Company mailboxes stay owner-only and personal connections stay own-direct (`turnMailboxes`);
-  // company remote tools are authorized per tool by who asked (`ConnectionsService`), and a key
-  // only on their own connection's card (`keyFromCard`).
+  // Company mailboxes only where everyone behind the turn holds them, personal connections only
+  // own-direct (`turnMailboxes`); company remote tools are authorized per tool by who asked
+  // (`ConnectionsService`), and a key only on their own connection's card (`keyFromCard`).
   kin_connection_tools: connectionToolAllowed,
   kin_connection_call: connectionToolAllowed,
   kin_connection_key: ownDirectTurn,

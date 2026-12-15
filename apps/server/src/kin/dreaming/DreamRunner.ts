@@ -524,9 +524,14 @@ const make = Effect.gen(function* () {
     const heldBack = new Set<string>();
     const maskedJournals = new Map<string, string>();
     for (const [file, text] of stored) {
-      if (outsideItems.size > 0 && isItemPath(file)) {
+      if (isItemPath(file)) {
         const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
-        if (parsed._tag === "Some" && outsideItems.has(parsed.value.frontMatter.id)) {
+        // An item private to one person is held back the same way: the dream never reads it.
+        if (
+          parsed._tag === "Some" &&
+          (outsideItems.has(parsed.value.frontMatter.id) ||
+            parsed.value.frontMatter.private_to !== undefined)
+        ) {
           outsidePaths.add(file);
           heldBack.add(file);
         }

@@ -385,7 +385,8 @@ const make = Effect.gen(function* () {
     if (person === undefined) return yield* notFound;
     if (
       person.orgId !== owner.orgId ||
-      !(yield* holds(orgId, person.personId, "agents").pipe(
+      // What agents remember holds money and client facts, so it is no handover's: owners only.
+      !(yield* ownerLevel(orgId, person.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.orElseSucceed(() => false),
       ))

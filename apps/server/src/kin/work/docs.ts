@@ -48,6 +48,7 @@ import {
   iso,
   principal,
   type RecordRow,
+  selectRecords,
   toRecord,
   unavailable,
 } from "./recordRows.ts";
@@ -61,6 +62,7 @@ import {
   pictureVersionSeen,
   projectOpensFor,
   projectsOn,
+  seenBy,
   viewerOfPeople,
   viewVisible,
   type KinViewer,
@@ -1412,6 +1414,46 @@ const deletableBy = (
   !special(row) &&
   (ownerLevel ||
     (kindOf(row) !== "playbook" && on.some((project) => project.recordId === row.projectId)));
+
+/** Which Files actions this viewer may run on each doc (`retitleByHand`, `fileRefusal`, `deleteRefusal`). */
+export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  recordIds: ReadonlyArray<string>,
+) {
+  const result = new Map<
+    string,
+    { readonly rename: boolean; readonly move: boolean; readonly trash: boolean }
+  >();
+  if (recordIds.length === 0) return result;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<RecordRow>`${selectRecords(sql)}
+    WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.record_id IN ${sql.in(recordIds)}
+      AND ${seenBy(sql, viewer)}`;
+  if (viewer._tag === "ownerLevel") {
+    for (const row of rows)
+      if (special(row)) result.set(row.recordId, { rename: true, move: true, trash: false });
+    return result;
+  }
+  const [one, ...more] = viewer.people;
+  if (one === undefined || more.length > 0) {
+    for (const row of rows) result.set(row.recordId, { rename: false, move: false, trash: false });
+    return result;
+  }
+  const on = yield* projectsOn(orgId, one);
+  const filing = yield* projectFilingOf(orgId, one);
+  for (const row of rows) {
+    const rename =
+      !special(row) &&
+      row.projectId !== null &&
+      kindOf(row) !== "playbook" &&
+      on.some((project) => project.recordId === row.projectId);
+    const move = projectFilingAllowed(row, filing);
+    const trash = deletableBy(row, false, on);
+    if (!rename || !move || !trash) result.set(row.recordId, { rename, move, trash });
+  }
+  return result;
+});
 
 /** Which of these docs this viewer may delete or bring back (`deleteRefusal`'s rule). */
 export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (

@@ -2521,8 +2521,8 @@ it.effect(
       yield* seed;
       yield* turn("mate", "shared");
       const shared = { orgId, agentId: lead, wakeupId: "wake" };
-      // Read and changed at the teammate's view, and contact logged; defining lists, payments and
-      // the profile, how Kin is set up (company_sections) and watched numbers stay the owner's.
+      // Read and changed at the teammate's view, and contact logged; payments and the profile,
+      // how Kin is set up (company_sections) and watched numbers stay the owner's.
       // A space is one person's own page: its tools run for the one person who asked, in any chat.
       const view = new Set([
         "records_query",
@@ -2545,8 +2545,12 @@ it.effect(
         "space_catalogue",
         "space_read",
         "space_shape",
+        // Asking is free: giving or taking back is always a card for an owner's tap.
+        "handover",
+        // A team list is anyone's to start; its money, private and section parts are checked inside.
+        "list_define",
       ]);
-      assert.lengthOf(Object.keys(KinWorkToolkit.tools), 28);
+      assert.lengthOf(Object.keys(KinWorkToolkit.tools), 29);
       for (const tool of Object.keys(KinWorkToolkit.tools))
         assert.strictEqual(yield* sharedToolAllowed(shared, tool, {}), view.has(tool), tool);
       // G06: tasks made for the people there, whoever holds them, are shared with the team.
@@ -2673,6 +2677,10 @@ it.effect(
         "kin.work.marketing",
         "kin.work.contactList",
         "kin.work.exportContacts",
+        // A team list is anyone's; the service keeps its money, private and section parts with
+        // owners (`ownerMoney.ts`).
+        "kin.work.defineList",
+        "kin.work.updateList",
       ]);
       const methods = [
         ...Object.values(KIN_WORK_WS_METHODS),

@@ -36,6 +36,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { carryPrivacy } from "../connections/privateCarry.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { takenPrivateClientId, typedBy } from "../chat/keySent.ts";
 import {
@@ -55,6 +56,7 @@ import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
 import { outsideStamp, renderSource, stampEvent } from "./OutsideContent.ts";
 import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import { isHeld, type KinLevelGate } from "./LevelGate.ts";
@@ -1053,6 +1055,10 @@ const make = Effect.gen(function* () {
     // Words sent after the turn read outside text say so wherever they are drawn as someone's.
     // Each reader is named what they may see of it (`renderSource`): the recipient, and this turn.
     const read = yield* outsideStamp(ctx).pipe(access);
+    // After someone's own mailbox the words wait on that person's card, as after outside text,
+    // and never on a check-in that would deliver them later with no tap.
+    const privateFor = yield* privateTo(ctx).pipe(access);
+    const held = read !== undefined || (privateFor !== null && privateFor !== to.personId);
     const ownerTurn = (yield* effectiveAudience(ctx).pipe(access)) === "owner_only";
     const afterReading =
       read === undefined ? {} : { afterReading: renderSource(read, toOwnerSide) };
@@ -1073,7 +1079,7 @@ const make = Effect.gen(function* () {
                 ...afterReading,
               },
             };
-      if (next !== undefined) {
+      if (next !== undefined && privateFor === null) {
         yield* holdLine({
           orgId: ctx.orgId,
           chatId: direct.chatId,
@@ -1095,9 +1101,9 @@ const make = Effect.gen(function* () {
         };
       }
       // After outside text the words wait on a card for the person the turn acts for.
-      if (read !== undefined) {
+      if (held) {
         yield* holdRelay(ctx, {
-          asker: sender,
+          asker: privateFor ?? sender,
           to: { personId: to.personId, name: to.name },
           chatId: direct.chatId,
           messageId,
@@ -1220,7 +1226,7 @@ const make = Effect.gen(function* () {
       ...afterReading,
     };
     // After outside text the words wait on her card; a routed request is claimed for it now.
-    if (read !== undefined && next === undefined) {
+    if (held && (next === undefined || privateFor !== null)) {
       if (original !== undefined) {
         const claimed = yield* sql`UPDATE kin_handoffs SET asked_message_id = ${messageId}
           WHERE org_id = ${ctx.orgId} AND message_id = ${original.messageId}
@@ -1230,7 +1236,7 @@ const make = Effect.gen(function* () {
         if (claimed.length === 0) return yield* refuse(askedAlready);
       }
       yield* holdRelay(ctx, {
-        asker,
+        asker: privateFor ?? asker,
         to: { personId: to.personId, name: to.name },
         chatId,
         messageId,
@@ -1605,6 +1611,7 @@ const make = Effect.gen(function* () {
     });
     // A check-in that showed outside text passes it on marked, like any hand-off.
     yield* stampEvent(ctx.orgId, `handoff-${id}`, read).pipe(
+      Effect.andThen(carryPrivacy(ctx, `handoff-${id}`)),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     return {
@@ -1757,6 +1764,7 @@ const make = Effect.gen(function* () {
         });
         // Passed on after an outside read: the other lead's turn starts outside-read too.
         yield* stampEvent(ctx.orgId, `handoff-${id}`, read).pipe(
+          Effect.andThen(carryPrivacy(ctx, `handoff-${id}`)),
           Effect.provideService(SqlClient.SqlClient, sql),
         );
         return {
@@ -1900,6 +1908,7 @@ const make = Effect.gen(function* () {
               .pipe(
                 Effect.tap(() =>
                   stampEvent(input.orgId, `handoff-back-${id}`, read).pipe(
+                    Effect.andThen(carryPrivacy(input, `handoff-back-${id}`)),
                     Effect.provideService(SqlClient.SqlClient, sql),
                   ),
                 ),

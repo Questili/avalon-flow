@@ -2,7 +2,7 @@ import type { KinAgentId, KinOrgId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { effectiveAudience } from "../lead/Audience.ts";
+import { turnHolds } from "../lead/Audience.ts";
 import { isScopedOwnerWakeThread } from "../lead/sessionAudience.ts";
 
 /** A remit that includes social media: the agents that get Social's tools and section. */
@@ -40,7 +40,7 @@ export const socialSeatThread = Effect.fn("KinSocial.seatThread")(
     return (
       row.ownerThread === 1 ||
       (row.wakeupId !== null &&
-        (yield* effectiveAudience({ ...row, wakeupId: row.wakeupId })) === "owner_only")
+        (yield* turnHolds({ ...row, wakeupId: row.wakeupId }, "connections")))
     );
   },
   Effect.orElseSucceed(() => false),

@@ -66,10 +66,10 @@ const rowsOf = Effect.fn("KinNumbers.definitionRows")(function* (orgId: KinOrgId
     ORDER BY r.state = 'dropped', LENGTH(r.key), r.key`;
 });
 
-/** Every watched number with how it is set up, archived ones last: the owner level's alone. */
+/** Every watched number with how it is set up, archived ones last. */
 export const definitions = Effect.fn("KinNumbers.definitionsFor")(
   function* (people: ReadonlyArray<PersonIdentity>, orgId: KinOrgId) {
-    yield* theOwner(people, orgId);
+    yield* theOwner(people, orgId, "company");
     const rows = yield* rowsOf(orgId);
     return { numbers: rows.flatMap((row) => definitionOf(row) ?? []) };
   },
@@ -77,12 +77,12 @@ export const definitions = Effect.fn("KinNumbers.definitionsFor")(
 );
 
 /**
- * The owner level watches a number (a goals entry with no target), or changes, archives or
+ * A Company holder watches a number (a goals entry with no target), or changes, archives or
  * restores one. A computed number's spec stays as an agent set it.
  */
 export const save = Effect.fn("KinNumbers.save")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinNumberSaveInput) {
-    const person = yield* theOwner(people, input.orgId);
+    const person = yield* theOwner(people, input.orgId, "company");
     const records = yield* KinRecords;
     if (
       input.above != null &&

@@ -69,6 +69,7 @@ import { buildWorkSection, taskFacts, WITHDRAWN_WORK } from "../work/workPrompt.
 import { outsideText } from "../pulse/prompt.ts";
 import { cardTapText, DRAFT_NOTHING_NOW, draftWakeText, isDraftWake } from "../pulse/draftWake.ts";
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
+import { inheritCarried, readablePrivately } from "../connections/privateCarry.ts";
 import { isEveningCheckIn, isMorningCheckIn, wantsWeekly } from "../pulse/weekly.ts";
 import { issuedNumber } from "../work/recordRows.ts";
 import { billTurn } from "../work/billTurn.ts";
@@ -1808,7 +1809,8 @@ export class KinLeadPrompt extends Context.Service<
                 new KinLeadPromptError({ orgId, reason: "Could not read the turn", cause }),
             ),
           );
-          yield* inheritPrivacy(input, sources).pipe(
+          yield* inheritCarried(input).pipe(
+            Effect.andThen(inheritPrivacy(input, sources)),
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(
               (cause) =>
@@ -1986,17 +1988,20 @@ export class KinLeadPrompt extends Context.Service<
             // System rows are Kin's own bookkeeping; they taught leads to recite it. What came of a
             // request it passed on, or of a question it asked for this chat, is the exception: no
             // tool result tells the lead that afterwards.
-            const messages = page.messages.filter(
-              (message) =>
-                message.seq >= from &&
-                message.status === "posted" &&
-                (ownerOnly || !isAgentHandoff(message)) &&
-                (message.author._tag !== "system" ||
-                  isOutcomeLine(message.messageId) ||
-                  (continued && ownerOnly && message.messageId.startsWith("bills:"))) &&
-                (message.body.trim() !== "" || (message.attachments?.length ?? 0) > 0) &&
-                !quoted.has(message.messageId),
-            );
+            const messages = yield* readablePrivately(
+              input,
+              page.messages.filter(
+                (message) =>
+                  message.seq >= from &&
+                  message.status === "posted" &&
+                  (ownerOnly || !isAgentHandoff(message)) &&
+                  (message.author._tag !== "system" ||
+                    isOutcomeLine(message.messageId) ||
+                    (continued && ownerOnly && message.messageId.startsWith("bills:"))) &&
+                  (message.body.trim() !== "" || (message.attachments?.length ?? 0) > 0) &&
+                  !quoted.has(message.messageId),
+              ),
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             // Reactions are context: who reacted what, by role, never as instructions. "owner" is
             // an owner now, never whoever holds the group's stored `owner` role.
             const reactionOwners = yield* ownerLevelPeople(orgId).pipe(

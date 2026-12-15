@@ -4067,7 +4067,16 @@
   "4b67394f3211c938": ["Se copiaron ", ["count"], " elementos a ", ["folder"]],
   "7533ad3bccabda9f": ["Se movió ", ["name"], " a la papelera"],
   "83a3c98711e702bc": ["Se movieron ", ["count"], " elementos a la papelera"],
-  "b442b47cd14814b9": ["Se restauraron ", ["count"], " elementos"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se restauró ", ["count"], " elemento"],
+        "other": ["Se restauraron ", ["count"], " elementos"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     "Se restauró ",
     ["name"],
@@ -25772,7 +25781,7 @@
   "55e610d2f80c25a5": "Gestiona archivos",
   "f20df530196a0269": "Organiza los archivos de la empresa, quién los lee y la papelera.",
   "614325e35c3ac5a2": "Gestiona los ajustes de la empresa",
-  "b70b3960f7b10cfc": "Datos de la empresa, seguimientos, actualizaciones y límites.",
+  "aa2e38413c9b0ded": "Configura los datos de la empresa, la zona horaria, los límites, los objetivos y las cifras que se supervisan. Puede pausar y reanudar la actividad de la empresa y ver el estado del servidor y de las copias de seguridad.",
   "87bbc9c3606103d9": "Lo que puede ver y hacer",
   "c1130c03d2e967e4": "Siempre ve las tareas compartidas con el equipo. Cada una sigue hasta que la desactives.",
   "b64f8b362fc11a3b": ["Envía desde ", ["name"]],

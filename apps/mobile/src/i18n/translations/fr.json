@@ -8667,7 +8667,16 @@
   "4b67394f3211c938": [["count"], " éléments copiés vers ", ["folder"]],
   "7533ad3bccabda9f": [["name"], " mis à la corbeille"],
   "83a3c98711e702bc": [["count"], " éléments mis à la corbeille"],
-  "b442b47cd14814b9": [["count"], " éléments restaurés"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément restauré"],
+        "other": [["count"], " éléments restaurés"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     ["name"],
     " restauré dans ",
@@ -16644,7 +16653,7 @@
   "55e610d2f80c25a5": "Gère les fichiers",
   "f20df530196a0269": "Organise les fichiers de l'entreprise, qui les lit, et la corbeille.",
   "614325e35c3ac5a2": "Gère les réglages de l'entreprise",
-  "b70b3960f7b10cfc": "Coordonnées de l'entreprise, points réguliers, mises à jour et limites.",
+  "aa2e38413c9b0ded": "Définit les informations de l’entreprise, le fuseau horaire, les limites, les objectifs et les indicateurs à suivre. Peut suspendre et reprendre l’activité de l’entreprise et consulter l’état du serveur et des sauvegardes.",
   "87bbc9c3606103d9": "Ce qu'il peut voir et faire",
   "c1130c03d2e967e4": "Il voit toujours les tâches partagées avec l'équipe. Chaque accès reste jusqu'à ce que vous le désactiviez.",
   "b64f8b362fc11a3b": ["Envoie depuis ", ["name"]],
