@@ -200,7 +200,10 @@ type Stored = {
   readonly body: string;
   readonly version: number;
 };
-/** Live agents' character docs as they stand, archived ones left out; one agent's with `agentId`. */
+/**
+ * Live agents' character docs as they stand, archived ones left out; one agent's with `agentId`.
+ * A version an agent wrote after outside text waits for the owner's tap, so it is skipped here.
+ */
 const stored = (orgId: KinOrgId, agentId?: string) =>
   Effect.flatMap(
     SqlClient.SqlClient,
@@ -210,7 +213,8 @@ const stored = (orgId: KinOrgId, agentId?: string) =>
       AND r.origin_key = ${ORIGIN} || l.agent_id AND r.state <> 'dropped'
     JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
       AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
-        WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
+        WHERE w.org_id = v.org_id AND w.record_id = v.record_id
+          AND NOT ${sql.literal(Docs.agentAfterOutsideSql("w"))})
     WHERE l.org_id = ${orgId} AND a.role = 'lead' AND a.retired_at IS NULL
       AND (${agentId ?? null} IS NULL OR l.agent_id = ${agentId ?? null})
     ORDER BY a.created_at, l.agent_id`,
