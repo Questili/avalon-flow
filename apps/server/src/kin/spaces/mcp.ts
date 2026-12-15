@@ -318,7 +318,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   const spaceId = input.space;
   if (input.team && input.behind) return yield* invalid("Read records from your personal view.");
   const viewer = yield* readViewerOf(lead, people);
-  const { view, hasSensitive } = yield* KinSpaces.viewWithMeta(
+  const { view, hasSensitive, archived } = yield* KinSpaces.viewWithMeta(
     people,
     { orgId, space: spaceId },
     viewer,
@@ -346,11 +346,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
           before: input.historyBefore,
         });
   const removed =
-    chief &&
-    viewer._tag === "ownerLevel" &&
-    !viewer.keyed &&
-    !view.team?.archived &&
-    !view.privateArchived
+    chief && !archived && (yield* KinSpaces.seesWorkflows(viewer, person))
       ? yield* removedProcesses({ orgId, personId, space: spaceId })
       : [];
   const chosenWorkflow =
