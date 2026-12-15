@@ -21,7 +21,7 @@ import { triageToolAllowed } from "./outsideTriage.ts";
 import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
-import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
+import { scheduledRunValid } from "../scheduled/personalTools.ts";
 import { closedToTeammates, mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
@@ -156,7 +156,7 @@ const t3ToolsRefused = Object.fromEntries(
 ) as Record<(typeof LEAD_T3_TOOLS)[number], "refused">;
 
 export const MONEY_IN_CHECK_REFUSAL =
-  "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
+  "Only an owner can check money received against the bank, in their own chat with you.";
 
 export const SPACE_ASKER_REFUSAL =
   "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
@@ -402,7 +402,7 @@ export { secretAddressee };
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
-    if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
+    if (!(yield* scheduledRunValid(turn))) return SHARED_REFUSAL;
     if (confined) return undefined;
     const refusal =
       name === "money_in_check"

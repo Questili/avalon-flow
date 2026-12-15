@@ -974,7 +974,7 @@ export const placesOffNote = Effect.fn("KinTeamView.placesOffNote")(function* (
   const said = off.map(
     (one, at) => `${one.place} ${at === 0 ? "is off for " : "for "}${listed(one.people)}`,
   );
-  return `${said.join(" and ")}: only the owner or a co-owner can turn ${off.length === 1 ? "it" : "them"} on, in Settings → Team.`;
+  return `${said.join(" and ")}: only an owner can turn ${off.length === 1 ? "it" : "them"} on, in Settings → Team.`;
 });
 
 /** What every one of these people sees: a turn's view (`turnPeople`). None sees nothing. */
@@ -1453,11 +1453,11 @@ export const VISIBLE_FIELDS_ONLY =
 
 export const TEAM_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner changes that.",
+  message: "Only an owner changes that.",
 });
 const REPEAT_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner, a co-owner or whoever gave the task changes how it repeats.",
+  message: "Only an owner or whoever gave the task changes how it repeats.",
 });
 const noLongerTeam = new KinChatError({
   reason: "not_allowed",
@@ -1498,7 +1498,7 @@ const LEADS_REFUSED = ["confirmed", "repeat", "partyId", "source", "links"] as c
 const DRAFTS_ONLY = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner or a co-owner issues, sends or marks a quote or invoice paid; a project's lead keeps it a draft (state open).",
+    "Only an owner issues, sends or marks a quote or invoice paid; a project's lead keeps it a draft (state open).",
 });
 
 type TeamWrite = {
@@ -1591,7 +1591,7 @@ type TeamFacts = ReturnType<Effect.Success<ReturnType<typeof teamFactsOf>>>;
 
 const TEAM_LIST_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can do that on this list.",
+  message: "Only an owner can do that on this list.",
 });
 const TEAM_LIST_EDITS: ReadonlySet<string> = new Set([
   "state",
@@ -1743,7 +1743,7 @@ const leavesProject = (facts: TeamFacts, changes: boolean, input: TeamWrite["inp
 const keepsProject = (key: string) =>
   new KinChatError({
     reason: "not_allowed",
-    message: `${key} is part of a project for another client, so it keeps that client. The owner or a co-owner can take it out of the project first.`,
+    message: `${key} is part of a project for another client, so it keeps that client. An owner can take it out of the project first.`,
   });
 
 /**

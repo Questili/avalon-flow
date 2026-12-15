@@ -294,7 +294,7 @@ export const answerShellChange = Effect.fn("KinShellChanges.answer")(function* (
   if (!(yield* ownerLevel(input.orgId, personId).pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner changes how Avalon Flow is set up for the company.",
+      message: "Only an owner changes how Avalon Flow is set up for the company.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({

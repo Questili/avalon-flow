@@ -21,7 +21,7 @@ export const KIN_PEOPLE_CHAT = {
   people: "People",
   agents: "Agents",
   noOne: "Nobody else is on the team yet.",
-  noOneDetail: "The owner or a co-owner adds teammates from Settings.",
+  noOneDetail: "An owner adds teammates from Settings.",
   loadFailed: KIN_CHECK_CONNECTION,
   /** At the chat's top, beside the other person's name: the host's rule, not a promise of ours. */
   privacy: "Only you two can read this.",

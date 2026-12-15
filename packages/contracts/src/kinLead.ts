@@ -400,7 +400,7 @@ export const KinLeadAccessResult = Schema.Struct({
       personId: KinPersonId,
       displayName: TrimmedNonEmptyString,
       since: Schema.toEncoded(CanonicalUtcTimestamp),
-      /** Owner or co-owner: they message every agent, row or not. An older server leaves it out. */
+      /** Owners: they message every agent, row or not. An older server leaves it out. */
       ownerLevel: Schema.optional(Schema.Boolean),
     }),
   ),
@@ -551,10 +551,10 @@ export const KIN_AGENT_PAUSED_REFUSAL_END = " is paused. Resume it, then start t
 export const kinAgentPausedRefusal = (agent: string) => `${agent}${KIN_AGENT_PAUSED_REFUSAL_END}`;
 /** What a tap on a shared chat's reminder or routine by anyone else is refused with. */
 export const KIN_ASKER_ONLY_REFUSAL =
-  "Only the person who asked for it, the owner or a co-owner can change this.";
+  "Only the person who asked for it or an owner can change this.";
 /** The host's refusal of Start again to anyone but its setter, its stopper, or the owner level in its chat. */
 export const KIN_START_AGAIN_REFUSAL =
-  "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
+  "Only the person who set it or stopped it, or an owner in its chat, can start it again.";
 /** Start again refused because its setter has left the company: it can't run for them. */
 export const KIN_SETTER_LEFT_REFUSAL =
   "The person who set this has left, so no one can start it again.";

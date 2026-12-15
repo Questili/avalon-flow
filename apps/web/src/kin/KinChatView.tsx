@@ -2633,6 +2633,7 @@ function KinComposerStop(props: {
   const name = (agentId: string) => stop.agentNames.get(agentId) ?? "the agent";
   const [only] = targets;
   const stopping = props.action.stopping || only === undefined;
+  const menu = !stopping && several && props.onAsk === null;
   const copy = kinStopDialogCopy(useMessages());
   const label = stopping
     ? copy.stopping
@@ -2648,6 +2649,9 @@ function KinComposerStop(props: {
       aria-label={label}
       // Stays focusable while stopping, so a keyboard user's place is kept.
       aria-disabled={stopping || undefined}
+      // A tap keeps the box focused: on a phone the box's focus hides the bottom bar, and the bar
+      // coming back mid-tap moved Stop out from under the finger.
+      onPointerDown={menu ? undefined : (event) => event.preventDefault()}
       onClick={() => {
         if (stopping) return;
         if (props.onAsk !== null) return props.onAsk();
@@ -2658,7 +2662,7 @@ function KinComposerStop(props: {
     />
   );
   const glyph = <SquareIcon className="size-3 fill-current" aria-hidden="true" />;
-  if (!stopping && several && props.onAsk === null)
+  if (menu)
     return (
       <Menu>
         <MenuTrigger render={button}>{glyph}</MenuTrigger>

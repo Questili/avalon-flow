@@ -39,7 +39,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { requireOwnerLevel } from "../people/KinAccess.ts";
 import { sectionOnFor as sectionOn } from "../shell/KinShell.ts";
 import { DEALS_OFF } from "../shell/sections.ts";
@@ -69,7 +69,7 @@ const CLIENTS_CHANGED = invalid(
 const isKinError = Schema.is(KinChatError);
 const OWNERS_ONLY = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner brings a file in.",
+  message: "Only an owner brings a file in.",
 });
 const MB = 1024 * 1024;
 export const TOO_BIG = `The file is over ${KIN_IMPORT_MAX_FILE_BYTES / MB} MB; Avalon Flow takes up to ${KIN_IMPORT_MAX_FILE_BYTES / MB} MB at a time. Split it into smaller files and import each.`;
@@ -1350,9 +1350,8 @@ const importer = Effect.fn("KinImportFile.ownerLevel")(function* (
 ) {
   const viewer = yield* viewerOf(people, orgId);
   if (viewer.teammate) return yield* OWNERS_ONLY;
-  const { owner } = yield* KinIdentity;
   const personId = viewer.person.personId;
-  const guard = requireOwnerLevel(orgId, personId, owner, OWNERS_ONLY).pipe(workFailure);
+  const guard = requireOwnerLevel(orgId, personId, OWNERS_ONLY).pipe(workFailure);
   return { personId, guard };
 });
 

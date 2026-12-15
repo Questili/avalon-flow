@@ -922,7 +922,7 @@ it.effect(
         });
         assert.strictEqual(
           yield* refusal(tap(ctx, ctx.owner.personId, owners!, "Give them to Arjun")),
-          "Arjun can't take them: Clients is off for Arjun. Give them to the owner, a co-owner or someone with Clients on.",
+          "Arjun can't take them: Clients is off for Arjun. Give them to an owner or someone with Clients on.",
         );
         // Meera is a member now, still let message the Chief of staff: the owner level's card is no
         // longer hers to find.

@@ -23,7 +23,7 @@ import { SessionStore } from "../../auth/SessionStore.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { publicAddress } from "../publicAddress.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { isOwnerHimself, ownerLevel } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { isTasksKey, TasksKeyAudience } from "./audience.ts";
 import { iso } from "../dayText.ts";
@@ -112,20 +112,13 @@ const liveKeys = Effect.fn("KinTasksKeys.liveKeys")(function* (
   return rows.map(({ subject, ...row }) => ({ ...row, reach: reachOf(subject) }));
 });
 
-/** Who may end a key: its holder, the owner for anyone, or a co-owner for a member's. */
+/** Who may end a key: its holder or any owner. */
 const mayRevoke = Effect.fn("KinTasksKeys.mayRevoke")(function* (
   orgId: KinOrgId,
   by: KinPersonId,
   holder: KinPersonId,
 ) {
-  const { owner } = yield* KinIdentity;
-  return (
-    holder === by ||
-    isOwnerHimself(owner, by) ||
-    ((yield* ownerLevel(orgId, by)) &&
-      !isOwnerHimself(owner, holder) &&
-      !(yield* ownerLevel(orgId, holder)))
-  );
+  return holder === by || (yield* ownerLevel(orgId, by));
 });
 
 /** The person signed in on this app session, never a key: who a key is made for and by. */

@@ -479,7 +479,7 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
             if (!people.some((person) => person.orgId === input.orgId))
               return yield* new KinChatError({
                 reason: "not_allowed",
-                message: "Only the owner or a co-owner can create agents.",
+                message: "Only an owner can create agents.",
               });
             const provision = LeadProvision.create({
               creator: { _tag: "session", session },

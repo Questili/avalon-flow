@@ -10,7 +10,7 @@ kv as arjun web open "clients?client=C-2" >/dev/null
 # The Clients Space answers for the place: it isn't on for him, and who decides.
 kv as arjun web wait "Clients isn't on for you" >/dev/null || fail "Arjun's refusal doesn't say Clients isn't his"
 seen="$(kv as arjun web snapshot --full)"
-expect_in "$seen" "The owner or a co-owner decides who sees Clients." "Arjun isn't told who can switch Clients on"
+expect_in "$seen" "An owner decides who sees Clients." "Arjun isn't told who can switch Clients on"
 expect_not_in "$seen" "Couldn't load" "a refusal reads as a load failure"
 expect_not_in "$seen" "Check your connection" "a refusal reads as a connection problem"
 expect_not_in "$seen" "Retry" "a refusal offers Retry"

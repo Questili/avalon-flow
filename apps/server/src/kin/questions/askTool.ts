@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { privateTo } from "../connections/privateTurn.ts";
+import { confinedAsker, privateTo } from "../connections/privateTurn.ts";
 import { mayReadChat, SHARED_REFUSAL, turnAsker } from "../lead/Audience.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
@@ -121,10 +121,10 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
   to: string | undefined,
   company: boolean,
 ) {
-  const asker = yield* turnAsker(lead);
   const direct = yield* personOfChat(lead.orgId, chatId);
   const source = yield* outsideStamp(lead);
   const privatePerson = yield* privateTo(lead);
+  const asker = yield* confinedAsker(lead, direct);
   const confined = source !== undefined || privatePerson !== null;
 
   let target: Target;

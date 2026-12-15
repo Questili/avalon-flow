@@ -223,10 +223,7 @@ const refused = (reason: KinChatError["reason"], message: string) =>
   new KinChatError({ reason, message });
 const notFound = refused("not_found", "Avalon Flow record not found.");
 const notAllowed = refused("not_allowed", "Only the agent's owner can undo its memory changes.");
-const rulesNotAllowed = refused(
-  "not_allowed",
-  "Only the owner or a co-owner can see or change standing rules.",
-);
+const rulesNotAllowed = refused("not_allowed", "Only an owner can see or change standing rules.");
 const ownerOnly = refused("not_allowed", "Only the owner can see or change this.");
 const unavailable = refused("unavailable", "Avalon Flow memory is unavailable. Try again.");
 const stale = refused("conflict", "This changed again since, so it wasn't undone.");

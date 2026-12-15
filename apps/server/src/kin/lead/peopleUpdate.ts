@@ -32,8 +32,7 @@ export const PeopleUpdateResult = Schema.Struct({ saved: Schema.String });
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 /**
- * Saves a profile for the one person who asked, with their own rights: anyone their own, the
- * owner anyone's, a co-owner a member's. A change no single person asked for is never saved.
+ * Use the rights of the single person who asked. A group or an agent cannot supply consent.
  */
 export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
   lead: Effect.Success<ReturnType<typeof resolveLead>>,
@@ -69,14 +68,8 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
           );
   if (target.personId !== asker && input.talkStyle !== undefined)
     return yield* refused("Only they can say how they like to be spoken to.");
-  if (target.personId !== asker) {
-    const level = (person: KinPersonId) => ownerLevel(lead.orgId, person);
-    if (!(yield* level(asker))) return yield* refused("A teammate changes only their own profile.");
-    if (target.personId === ownerId && asker !== ownerId)
-      return yield* refused("Only the owner changes the owner's profile.");
-    if (asker !== ownerId && (yield* level(target.personId)))
-      return yield* refused("Only the owner changes a co-owner's profile.");
-  }
+  if (target.personId !== asker && !(yield* ownerLevel(lead.orgId, asker)))
+    return yield* refused("A teammate changes only their own profile.");
   const now = (yield* DateTime.now).epochMilliseconds;
   const set = yield* profileSets(input, now);
   if (set.length === 1) return yield* refused("Say what to change: nothing was given to save.");
