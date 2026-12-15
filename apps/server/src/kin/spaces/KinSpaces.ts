@@ -118,6 +118,7 @@ import {
   teamGuard,
   teamLists,
   viewerOfPeople,
+  viewerSeesClients,
   KIN_OWNER_LEVEL,
   type KinViewer,
 } from "../work/teamView.ts";
@@ -662,17 +663,14 @@ const clientsAccess = Effect.fn("KinSpaces.clientsAccess")(function* (
   owner: KinWorkPrincipal | undefined,
 ) {
   const ownerLevel = viewer._tag === "ownerLevel";
-  let works = ownerLevel;
   if (viewer._tag === "people") {
     if (viewer.people.length === 0) return null;
-    works = true;
-    for (const personId of viewer.people) {
+    for (const personId of viewer.people)
       yield* Clients.reader([{ _tag: "person", orgId, personId }], orgId);
-      if (!(yield* placesOf(orgId, personId)).clients) works = false;
-    }
   }
+  const works = yield* viewerSeesClients(orgId, viewer);
   if (owner !== undefined && !works) return null;
-  return { full: works, ownerLevel, add: ownerLevel || works };
+  return { full: works, ownerLevel, add: works };
 });
 
 /** Clients as `viewer` may read them, through Clients' own scoping. */
@@ -751,12 +749,7 @@ const dealsAccess = Effect.fn("KinSpaces.dealsAccess")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
 ) {
-  if (viewer._tag === "people") {
-    if (viewer.people.length === 0) return null;
-    for (const personId of viewer.people) {
-      if (!(yield* placesOf(orgId, personId)).clients) return null;
-    }
-  }
+  if (!(yield* viewerSeesClients(orgId, viewer))) return null;
   return yield* dealValuesSeen(orgId, viewer);
 });
 
@@ -2408,18 +2401,6 @@ function visibleRegisterBody(body: KinSpaceBody, lists: ReadonlyArray<LoadedList
   });
 }
 
-const fullClients = Effect.fn("KinSpaces.fullClients")(function* (
-  orgId: KinOrgId,
-  viewer: KinViewer,
-) {
-  if (!(yield* sectionOnFor(orgId, "clients"))) return false;
-  if (viewer._tag === "ownerLevel") return true;
-  for (const reader of viewer.people) {
-    if (!(yield* placesOf(orgId, reader)).clients) return false;
-  }
-  return viewer.people.length > 0;
-});
-
 // Detail pages need a key from elsewhere. A hidden container hides every child.
 function homeParts(space: string, body: KinSpaceBody) {
   return composeHome(space, body).pages.flatMap((page) =>
@@ -2497,7 +2478,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     ? yield* homeOpenTo(orgId, viewer, input.space)
     : yield* spaceOpenTo(person, viewer, now$);
   if (!open) return yield* unknownSpace;
-  if (input.homeOnly && input.space === "prospects" && !(yield* fullClients(orgId, viewer)))
+  if (input.homeOnly && input.space === "prospects" && !(yield* viewerSeesClients(orgId, viewer)))
     return yield* unknownSpace;
   const openedPage =
     input.openPage !== undefined && input.openKey !== undefined
@@ -2956,18 +2937,12 @@ const prospectsWait = Effect.fn("KinSpaces.prospectsWait")(function* (
   viewer: KinViewer,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (viewer._tag === "people") {
-    if (viewer.people.length === 0) return true;
-    for (const personId of viewer.people)
-      if (!(yield* placesOf(orgId, personId)).clients) return true;
-  }
-  if (yield* sectionOnFor(orgId, "clients")) {
-    const where = yield* partiesWhere(orgId, { prospect: true }, viewer);
-    const [one] = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_records c
-      WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}
-      LIMIT 1`;
-    if (one !== undefined) return false;
-  }
+  if (!(yield* viewerSeesClients(orgId, viewer))) return true;
+  const where = yield* partiesWhere(orgId, { prospect: true }, viewer);
+  const [prospect] = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_records c
+    WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}
+    LIMIT 1`;
+  if (prospect !== undefined) return false;
   if (yield* sectionOnFor(orgId, "deals")) {
     const [one] = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.register_id = 'deals' AND ${crmSeenBy(sql, viewer)}
@@ -3016,7 +2991,7 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
         AND p.status = 'active' AND r.status = 'review' GROUP BY p.space_id`;
     for (const { space, n } of pending) needsYou.set(space, n);
   }
-  const clientsAllowed = yield* fullClients(orgId, viewer);
+  const clientsAllowed = yield* viewerSeesClients(orgId, viewer);
   const candidates = [];
   for (const id of yield* spaceIds(orgId, person.personId)) {
     if (id === "prospects" && !clientsAllowed) continue;
