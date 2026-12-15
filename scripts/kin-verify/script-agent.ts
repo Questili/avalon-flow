@@ -4,7 +4,7 @@
  * A Kin lead with no model: `[kv:<id>]` runs `<verify dir>/turns/<id>.json` and posts its `reply`.
  * Calls run through Kin MCP or, for shell and files, ACP permission requests. A T3 task notice
  * runs `turns/notice.json` ("$task" names it), an unanswered ask's day `turns/due.json`, and the
- * manual check-in its schedule's script, once.
+ * manual check-in its schedule's script, once. A mail rule's words may carry `[kv:<id>]` too.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -153,7 +153,9 @@ const answerOf = (response: unknown): unknown => {
 
 /** "$event" and "$chat" become the event the turn answers and the chat it replies to. */
 function filler(before: string, prompt: string) {
-  const eventId = [...before.matchAll(/"event"\s*:\s*"([^"]+)"/g)].at(-1)?.[1];
+  const events = (text: string) => [...text.matchAll(/"event"\s*:\s*"([^"]+)"/g)].at(-1)?.[1];
+  // A mail rule's marker is in its quoted words, which may come before the event it woke on.
+  const eventId = events(before) ?? events(prompt);
   const chatId = /(?:Your reply goes to chat|in the Team room, chat) "([^"]+)"/.exec(prompt)?.[1];
   const fill = (value: unknown): unknown =>
     value === "$event"
@@ -350,12 +352,16 @@ function turnEvents(prompt: string) {
         typeof checkIn.scheduleId === "string" &&
         /^checkin-[a-zA-Z0-9_-]+$/.test(checkIn.scheduleId)
       )
-        return { pulse: { scheduleId: checkIn.scheduleId }, marker };
+        return { pulse: { scheduleId: checkIn.scheduleId }, marker, ruled: undefined };
     } catch {
       continue;
     }
   }
-  return { pulse, marker };
+  // A mail rule's own words may carry the marker, so the turn its mail wakes runs that script.
+  const rule = /^> BEGIN QUOTE: mail rule, as turned on\n> ("[^\n]*")\n> END QUOTE$/m.exec(prompt);
+  const ruled =
+    pulse === undefined || rule === null ? undefined : [...rule[1]!.matchAll(MARKER)].at(-1)?.[1];
+  return { pulse, marker, ruled };
 }
 
 /** Tells Kin a Kin tool call started or finished, as a real agent's ACP updates do, so the chat's line reads it. */
@@ -373,15 +379,16 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
   if (signal?.aborted) return { reply: "" };
   if (team !== undefined) return team;
   const trigger = /^This turn was started by .+, not by a person[.,]/m.test(prompt);
-  const { pulse, marker } = turnEvents(prompt);
+  const { pulse, marker, ruled } = turnEvents(prompt);
   const checkIn = pulse?.scheduleId;
   const due = pulse === undefined && DUE.test(prompt);
   const marked =
-    due || trigger
+    ruled ??
+    (due || trigger
       ? undefined
       : pulse === undefined
         ? [...prompt.matchAll(MARKER)].at(-1)?.[1]
-        : marker;
+        : marker);
   const notice = marked === undefined && !due && pulse === undefined ? NOTICE.exec(prompt) : null;
   const id = checkIn ?? (due ? "due" : (marked ?? (notice === null ? undefined : "notice")));
   const idle = async () => {
