@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
@@ -136,6 +137,11 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
   const holds = yield* liveHolds(orgId, at).pipe(NodeSqliteClient.readOnly);
   const ownerLevel = yield* ownerLevelPeople(orgId).pipe(NodeSqliteClient.readOnly);
   const heldZone = yield* ownerZone(orgId).pipe(NodeSqliteClient.readOnly);
+  // Space per-viewer synchronous SQLite work across event-loop ticks so subscribers waking together
+  // from a shared `Effect.cached` Deferred do not run back-to-back in one libuv `check` phase.
+  const viewerTurn = yield* Semaphore.make(1);
+  const spaced = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    viewerTurn.withPermits(1)(KinPulse.yieldToLoop.pipe(Effect.andThen(effect)));
 
   const eligibleWorkIdsOf = Effect.fn("KinPulse.sharedBasis.eligibleWorkIds")(function* (
     sensed: ReadonlyArray<SensedFact>,
@@ -219,24 +225,26 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
           provideReadOnly(
             Effect.gen(function* () {
               const { sensed, stored, eligibleWorkIds } = yield* sense(req.reusedTick);
-              return yield* KinPulse.read({
-                orgId,
-                at: req.reusedTick?.at ?? at,
-                holds,
-                viewer: req.ownerLevel
-                  ? { _tag: "owner" }
-                  : { _tag: "people", people: [req.personId] },
-                sensed,
-                shell,
-                onDeals,
-                ownerLevel,
-                stored,
-                eligibleWorkIds,
-                personId: req.personId,
-                includeHandled: req.includeHandled,
-                excludeOverflow: req.excludeOverflow,
-                limit: req.limit,
-              });
+              return yield* spaced(
+                KinPulse.read({
+                  orgId,
+                  at: req.reusedTick?.at ?? at,
+                  holds,
+                  viewer: req.ownerLevel
+                    ? { _tag: "owner" }
+                    : { _tag: "people", people: [req.personId] },
+                  sensed,
+                  shell,
+                  onDeals,
+                  ownerLevel,
+                  stored,
+                  eligibleWorkIds,
+                  personId: req.personId,
+                  includeHandled: req.includeHandled,
+                  excludeOverflow: req.excludeOverflow,
+                  limit: req.limit,
+                }),
+              );
             }),
           ),
         );
@@ -268,10 +276,12 @@ const buildBasis = Effect.fn("KinPulse.sharedBasis")(function* (input: {
         provideReadOnly(
           Effect.gen(function* () {
             const moveRows = isOwnerLevel ? yield* ownerMoveRowsOnce : undefined;
-            return yield* computeAttentionTasks(orgId, personId, isOwnerLevel, at, holds, {
-              moveRows,
-              heldZone,
-            });
+            return yield* spaced(
+              computeAttentionTasks(orgId, personId, isOwnerLevel, at, holds, {
+                moveRows,
+                heldZone,
+              }),
+            );
           }),
         ),
       );
