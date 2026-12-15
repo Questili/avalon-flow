@@ -8,6 +8,7 @@ import {
   type KinPulseListInput,
   type KinPulseScreenRead,
   type KinPulseSubscribeInput,
+  type KinRefreshes,
   kinPulseApply,
   kinPulseDiff,
   kinPulsePage,
@@ -22,12 +23,17 @@ import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { placeMoves } from "../work/workMoves.ts";
 import { mayActAsOwner } from "../people/KinAccess.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
-import { asideRecords, holdsFor, liveHolds, type Hold } from "./holds.ts";
+import { holdsFor, liveHolds } from "./holds.ts";
 import type { SensedFact } from "./senses/shared.ts";
+import {
+  basisKeyOf,
+  computeAttentionTasks,
+  getSharedPulseBasis,
+  type SharedPulseBasis,
+} from "./sharedBasis.ts";
 
 /** "Needs attention" on people's screens: the same read and handling agents use, as that person. */
 
@@ -104,22 +110,51 @@ const readFor = Effect.fn("KinPulsePeople.read")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPulseListInput,
   sensed?: ReadonlyArray<SensedFact>,
+  basis?: SharedPulseBasis,
+  reusedTick?: { readonly at: number; readonly facts: ReadonlyArray<SensedFact> },
+  teamSeq?: number,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
-  const at = yield* Clock.currentTimeMillis;
-  const holds = yield* liveHolds(input.orgId, at).pipe(Effect.catch(unavailableOn));
-  const read = yield* KinPulse.read({
-    orgId: input.orgId,
-    at,
-    holds,
-    viewer,
-    sensed,
-    personId: person.personId,
-    includeHandled: input.includeHandled,
-    scope: input.scope,
-    excludeOverflow: !input.acceptSenses?.includes("sense_overflow"),
-    limit: SCREEN_CAP,
-  }).pipe(Effect.catchTags({ SqlError: unavailableOn }));
+  const at = reusedTick?.at ?? basis?.at ?? (yield* Clock.currentTimeMillis);
+  const holds =
+    basis?.holds ?? (yield* liveHolds(input.orgId, at).pipe(Effect.catch(unavailableOn)));
+  const excludeOverflow = !input.acceptSenses?.includes("sense_overflow");
+  let read: Effect.Success<ReturnType<typeof KinPulse.read>>;
+  if (basis !== undefined && sensed === undefined && input.scope === undefined) {
+    read = yield* basis
+      .pulseRead({
+        personId: person.personId,
+        ownerLevel: viewer._tag === "owner",
+        includeHandled: input.includeHandled ?? false,
+        excludeOverflow,
+        limit: SCREEN_CAP,
+        teamSeq,
+        reusedTick,
+      })
+      .pipe(Effect.catchTags({ SqlError: unavailableOn }));
+  } else {
+    const sensedFromBasis =
+      basis === undefined || sensed !== undefined
+        ? undefined
+        : yield* basis.sense(reusedTick).pipe(Effect.catch(unavailableOn));
+    read = yield* KinPulse.read({
+      orgId: input.orgId,
+      at,
+      holds,
+      viewer,
+      sensed: sensed ?? sensedFromBasis?.sensed,
+      shell: basis?.shell,
+      onDeals: basis?.onDeals,
+      ownerLevel: basis?.ownerLevel,
+      stored: sensedFromBasis?.stored,
+      eligibleWorkIds: sensedFromBasis?.eligibleWorkIds,
+      personId: person.personId,
+      includeHandled: input.includeHandled,
+      scope: input.scope,
+      excludeOverflow,
+      limit: SCREEN_CAP,
+    }).pipe(Effect.catchTags({ SqlError: unavailableOn }));
+  }
   const facts = screenFacts(read.facts, input.acceptSenses);
   const page: KinPulseScreenRead =
     input.limit === undefined
@@ -147,32 +182,7 @@ const pulseHash = (read: KinPulseScreenRead) =>
   );
 
 /** The reminder count and open rows omit snoozed work. A separate waiting card still counts. */
-export const attentionTasks = Effect.fn("KinPulsePeople.attentionTasks")(function* (
-  orgId: KinOrgId,
-  personId: PersonIdentity["personId"],
-  ownerLevel: boolean,
-  at: number,
-  holds: ReadonlyArray<Hold>,
-) {
-  const { placed, cards } = yield* placeMoves({
-    orgId,
-    personId,
-    ownerLevel,
-    filter: { at, ...(ownerLevel ? {} : { team: personId }) },
-    at,
-  });
-  const needs = placed.filter((one) => one.group === "needsYou" && one.under === null);
-  const aside = yield* asideRecords({
-    orgId,
-    personId,
-    holds,
-    recordIds: needs.map((one) => one.row.recordId),
-  });
-  return {
-    counted: needs.filter(({ row }) => !aside.has(row.recordId) || cards.has(row.recordId)),
-    cards,
-  };
-});
+export const attentionTasks = computeAttentionTasks;
 
 /** What a Work change asks of a pulse stream: its page sensed afresh, only Tasks' count, or immediate access check. */
 const RESENSE = -1;
@@ -189,14 +199,35 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
     Effect.gen(function* () {
       const { person, viewer } = yield* viewerIn(people, input.orgId);
       const { held, tasksNeedsYou: counting, ...listInput } = input;
+      let topics: KinRefreshes | null = null;
       const pulse = (yield* KinRefreshHub).changes(input.orgId).pipe(
+        Stream.tap((now) =>
+          Effect.sync(() => {
+            topics = now;
+          }),
+        ),
         Stream.map((now) => now.pulse ?? 0),
         Stream.changes,
       );
       let member = viewer._tag !== "owner";
+      let workSeq = 0;
+      let workTickId = 0;
+      let teamSeq = 0;
       const work = (yield* KinRecords).changes(input.orgId).pipe(
+        Stream.tap((tick) =>
+          Effect.sync(() => {
+            workSeq = Math.max(workSeq, tick.seq);
+            const mine = tick.team?.get(person.personId);
+            if (mine !== undefined) teamSeq = Math.max(teamSeq, mine);
+          }),
+        ),
         // The first is where Work stands, not a change.
         Stream.drop(1),
+        Stream.tap((tick) =>
+          Effect.sync(() => {
+            if (tick.id !== undefined) workTickId = tick.id;
+          }),
+        ),
         Stream.mapEffect((tick) => {
           // Their level or places moved: what their page shows may have, whatever they were.
           if (tick.people?.includes(person.personId) === true)
@@ -229,9 +260,11 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
         apply: kinPulseApply,
       });
       // Moved by the pulse, it shows what the last tick sensed, if no older than what it shows; a
-      // member's Work change is sensed afresh, so it shows at once.
+      // member's Work change is sensed afresh, shared across subscribers on the same tick.
       let started = false;
       let shownAt: number | undefined;
+      let shownTickAt: number | undefined;
+      let lastPage: KinPulseScreenRead | undefined;
       let count: number | undefined;
       let asides: string | undefined;
       return coalesced(
@@ -246,13 +279,53 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
               shownAt !== undefined &&
               tick !== undefined &&
               tick.at >= shownAt;
-            shownAt = reuse ? tick.at : yield* Clock.currentTimeMillis;
-            const { page, at, holds, ownerLevel } = yield* readFor(
+            const at = yield* Clock.currentTimeMillis;
+            const basisKey = basisKeyOf(workSeq, topics, workTickId);
+            const basis = yield* getSharedPulseBasis({
+              orgId: input.orgId,
+              key: basisKey,
+              at,
+            }).pipe(Effect.catch(unavailableOn));
+            // Owner-level Work edit reusing the same tick only moves Tasks' count, not pulse facts.
+            const heldPage = lastPage;
+            const recountOnly =
+              started &&
+              reuse &&
+              tick !== undefined &&
+              shownTickAt === tick.at &&
+              heldPage !== undefined &&
+              counting === true &&
+              asked.every((one) => one === RECOUNT);
+            if (recountOnly && heldPage !== undefined) {
+              const nowViewer = yield* viewerIn(people, input.orgId);
+              const ownerLevel = nowViewer.viewer._tag === "owner";
+              const nextAsides = holdsFor(basis.holds, {
+                _tag: "people",
+                people: [person.personId],
+              })
+                .map((one) => one.holdId)
+                .join(",");
+              if (ownerLevel && !member && asides === nextAsides) {
+                count = (yield* basis
+                  .attention(person.personId, true, teamSeq)
+                  .pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
+                  .counted.length;
+                return live.next({ ...heldPage, tasksNeedsYou: count });
+              }
+            }
+            const reusedTick = reuse ? tick : undefined;
+            const { page, holds, ownerLevel } = yield* readFor(
               people,
               listInput,
-              reuse ? tick.facts : undefined,
+              undefined,
+              basis,
+              reusedTick,
+              teamSeq,
             );
             started = true;
+            shownAt = reusedTick?.at ?? basis.at;
+            shownTickAt = reusedTick?.at;
+            lastPage = page;
             if (counting !== true) return live.next(page);
             const nextAsides = holdsFor(holds, { _tag: "people", people: [person.personId] })
               .map((one) => one.holdId)
@@ -266,13 +339,9 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
               asked.includes(PEOPLE_MOVED)
             ) {
               member = !ownerLevel;
-              count = (yield* attentionTasks(
-                input.orgId,
-                person.personId,
-                ownerLevel,
-                at,
-                holds,
-              ).pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
+              count = (yield* basis
+                .attention(person.personId, ownerLevel, teamSeq)
+                .pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
                 .counted.length;
               asides = nextAsides;
             }

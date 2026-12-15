@@ -566,6 +566,8 @@ const NON_CONTENT_FIELDS = new Set([
 ]);
 export type Tick = {
   readonly seq: number;
+  /** Stable id for one published tick so subscribers waking on it share a basis key. */
+  readonly id?: number;
   readonly key?: string;
   readonly registerId?: string;
   /** The change made the entry. */
@@ -1117,6 +1119,15 @@ const make = Effect.gen(function* () {
   const queue = yield* KinEventQueue;
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const ticks = yield* PubSub.unbounded<Tick & { readonly orgId: KinOrgId }>();
+  const tickIds = new WeakMap<object, number>();
+  let nextTickId = 0;
+  const tickIdOf = (published: object) => {
+    const existing = tickIds.get(published);
+    if (existing !== undefined) return existing;
+    const assigned = ++nextTickId;
+    tickIds.set(published, assigned);
+    return assigned;
+  };
   const refreshes = yield* KinRefreshObserver;
   const chatRepoOpt = yield* Effect.serviceOption(KinChatRepository);
   const chatHubOpt = yield* Effect.serviceOption(KinChatHub);
@@ -4991,7 +5002,10 @@ const make = Effect.gen(function* () {
             Stream.make(first),
             Stream.fromEffectRepeat(PubSub.take(subscription)).pipe(
               Stream.filter((tick) => tick.orgId === orgId),
-              Stream.map(({ orgId: _orgId, ...tick }): Tick => tick),
+              Stream.map((published): Tick => {
+                const { orgId: _orgId, ...tick } = published;
+                return { ...tick, id: tickIdOf(published) };
+              }),
             ),
           );
         }),

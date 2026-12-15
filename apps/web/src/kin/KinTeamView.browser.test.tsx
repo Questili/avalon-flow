@@ -5,10 +5,11 @@ import {
   type KinPeopleListResult,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../test/render";
+import { Dialog, DialogPopup, DialogTitle } from "../components/ui/dialog";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinTeamView } from "./KinTeamView";
 
@@ -188,5 +189,32 @@ describe("Settings → Team says what it offers", () => {
     await expect
       .element(page.getByRole("button", { name: "Give all open tasks to…" }))
       .toBeVisible();
+  });
+
+  it("gives focus back to Add teammate inside Settings when its dialog closes", async () => {
+    setup({
+      people: {
+        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
+        joined: ["rhea", "zoya"],
+      },
+    });
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Dialog open>
+          <DialogPopup>
+            <DialogTitle>Settings</DialogTitle>
+            <KinTeamView environmentId={environmentId} orgId={orgId} />
+          </DialogPopup>
+        </Dialog>
+      </AppAtomRegistryProvider>,
+    );
+    const add = page.getByRole("button", { name: "Add teammate" });
+    await add.click();
+    const adding = page.getByRole("dialog", { name: "Add a teammate" });
+    await expect.element(adding).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(adding).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await expect.element(add).toHaveFocus();
   });
 });

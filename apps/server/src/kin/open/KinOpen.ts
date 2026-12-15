@@ -20,6 +20,11 @@ import { carriesEntry } from "../connections/ConnectionRows.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { asideRecords, liveHolds, type Hold } from "../pulse/holds.ts";
 import { attentionTasks, screenFacts } from "../pulse/people.ts";
+import type {
+  AttentionTasksResult,
+  PulseReadResult,
+  SharedPulseBasis,
+} from "../pulse/sharedBasis.ts";
 import { iso, type SensedFact } from "../pulse/senses/shared.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { dayIn } from "../work/money.ts";
@@ -76,15 +81,12 @@ const needsTasks = Effect.fn("KinOpen.needsTasks")(function* (
   viewer: OpenViewer,
   at: number,
   holds: ReadonlyArray<Hold>,
+  preloadedAttention?: AttentionTasksResult,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { counted, cards } = yield* attentionTasks(
-    orgId,
-    viewer.personId,
-    viewer.ownerLevel,
-    at,
-    holds,
-  );
+  const { counted, cards } =
+    preloadedAttention ??
+    (yield* attentionTasks(orgId, viewer.personId, viewer.ownerLevel, at, holds));
   const byKey = new Map<string, Omit<NeedsTask, "card">>();
   for (let start = 0; start < counted.length; start += CHUNK)
     for (const row of yield* sql<{
@@ -178,6 +180,7 @@ const overdueFor = Effect.fn("KinOpen.overdue")(function* (
   viewer: OpenViewer,
   at: number,
   holds: ReadonlyArray<Hold>,
+  preloadedOwnerOwed?: Effect.Success<ReturnType<typeof owedInvoices>>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const teammate = viewer.ownerLevel
@@ -190,11 +193,14 @@ const overdueFor = Effect.fn("KinOpen.overdue")(function* (
         ),
       );
   if (teammate === null) return null;
-  const owed = yield* owedInvoices({
-    orgId,
-    now: at,
-    ...(teammate?.person === undefined ? {} : { seen: viewSees(sql, [teammate.person]) }),
-  });
+  const owed =
+    viewer.ownerLevel && preloadedOwnerOwed !== undefined
+      ? preloadedOwnerOwed
+      : yield* owedInvoices({
+          orgId,
+          now: at,
+          ...(teammate?.person === undefined ? {} : { seen: viewSees(sql, [teammate.person]) }),
+        });
   const overdue = owed.filter((invoice) => invoice.overdue);
   const aside = yield* asideRecords({
     orgId,
@@ -225,6 +231,13 @@ export const openWaiting = Effect.fn("KinOpen.openWaiting")(function* (
   return waiting.filter((item) => !settled.has(item.waitingId));
 });
 
+type PreloadedOpenSources = {
+  readonly basis: SharedPulseBasis;
+  readonly pulse: PulseReadResult;
+  readonly attention: AttentionTasksResult;
+  readonly ownerOwed?: Effect.Success<ReturnType<typeof owedInvoices>> | undefined;
+};
+
 /**
  * Each source as read for this viewer, before it becomes rows: what the list is built from, and
  * what the shadow compares against today's client composition.
@@ -236,20 +249,29 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   readonly acceptSenses?: ReadonlyArray<string> | undefined;
   /** What a tick already sensed (`KinPulse.lastTick`), instead of sensing again. */
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
+  readonly preloaded?: PreloadedOpenSources | undefined;
 }) {
-  const { orgId, viewer, at } = input;
-  const holds = yield* liveHolds(orgId, at);
-  const pulse = yield* KinPulse.read({
-    personId: viewer.personId,
-    holds,
-    orgId,
-    at,
-    sensed: input.sensed,
-    viewer: viewer.ownerLevel ? { _tag: "owner" } : { _tag: "people", people: [viewer.personId] },
-    includeHandled: true,
-    excludeOverflow: !input.acceptSenses?.includes("sense_overflow"),
-    limit: FACT_CAP,
-  });
+  const { orgId, viewer, at, preloaded } = input;
+  const holds = preloaded?.basis.holds ?? (yield* liveHolds(orgId, at));
+  const pulse =
+    preloaded !== undefined && input.sensed === undefined
+      ? preloaded.pulse
+      : yield* KinPulse.read({
+          personId: viewer.personId,
+          holds,
+          orgId,
+          at,
+          sensed: input.sensed,
+          shell: preloaded?.basis.shell,
+          onDeals: preloaded?.basis.onDeals,
+          ownerLevel: preloaded?.basis.ownerLevel,
+          viewer: viewer.ownerLevel
+            ? { _tag: "owner" }
+            : { _tag: "people", people: [viewer.personId] },
+          includeHandled: true,
+          excludeOverflow: !input.acceptSenses?.includes("sense_overflow"),
+          limit: FACT_CAP,
+        });
   const facts = screenFacts(pulse.facts, input.acceptSenses);
   // A fact on a record stands for its task, handled or not, as Needs you shows it today.
   const covered = new Set(facts.flatMap((fact) => kinPulseFactRecord(fact) ?? []));
@@ -259,8 +281,8 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
     covered,
     invoiceFact: facts.some((fact) => fact.key.startsWith("invoice_overdue:")),
     ...waiting,
-    tasks: yield* needsTasks(orgId, viewer, at, holds),
-    overdue: yield* overdueFor(orgId, viewer, at, holds),
+    tasks: yield* needsTasks(orgId, viewer, at, holds, preloaded?.attention),
+    overdue: yield* overdueFor(orgId, viewer, at, holds, preloaded?.ownerOwed),
   };
 });
 export type OpenSources = Effect.Success<ReturnType<typeof sources>>;
@@ -340,8 +362,39 @@ export const compute = Effect.fn("KinOpen.compute")(function* (input: {
   readonly rowCap?: number | undefined;
   readonly acceptSenses?: ReadonlyArray<string> | undefined;
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
+  readonly basis?: SharedPulseBasis | undefined;
+  readonly teamSeq?: number | undefined;
+  readonly reusedTick?:
+    | { readonly at: number; readonly facts: ReadonlyArray<SensedFact> }
+    | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const from = yield* sql.withTransaction(sources(input)).pipe(NodeSqliteClient.readOnly);
-  return rowsOf(from, input.at, input.rowCap);
+  const { basis, reusedTick } = input;
+  // Resolve shared org-wide work outside the per-viewer transaction so cooperative yields never hold one.
+  const preloaded: PreloadedOpenSources | undefined =
+    basis === undefined
+      ? undefined
+      : {
+          basis,
+          pulse: yield* basis.pulseRead({
+            personId: input.viewer.personId,
+            ownerLevel: input.viewer.ownerLevel,
+            includeHandled: true,
+            excludeOverflow: !input.acceptSenses?.includes("sense_overflow"),
+            limit: FACT_CAP,
+            teamSeq: input.teamSeq,
+            reusedTick,
+          }),
+          attention: yield* basis.attention(
+            input.viewer.personId,
+            input.viewer.ownerLevel,
+            input.teamSeq,
+          ),
+          ownerOwed: input.viewer.ownerLevel ? yield* basis.ownerOwed() : undefined,
+        };
+  const at = reusedTick?.at ?? basis?.at ?? input.at;
+  const from = yield* sql
+    .withTransaction(sources({ ...input, at, preloaded }))
+    .pipe(NodeSqliteClient.readOnly);
+  return rowsOf(from, at, input.rowCap);
 });
