@@ -537,6 +537,7 @@
     "apps/web/src/components/ui/combobox.tsx",
     "apps/web/src/components/ui/dialog-styles.ts",
     "apps/web/src/components/ui/dialog.tsx",
+    "apps/web/src/components/ui/sidebar.tsx",
     "apps/web/src/components/ui/switch.tsx",
     "apps/web/src/components/ui/textarea.tsx",
     "apps/web/src/components/ui/toggle.tsx",

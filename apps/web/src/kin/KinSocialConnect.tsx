@@ -370,7 +370,7 @@ function ConnectDialog(props: {
                   <p className="text-xs text-muted-foreground">
                     {view.service.setup}{" "}
                     <a
-                      className="font-medium text-primary underline-offset-2 hover:underline"
+                      className="font-medium text-primary underline-offset-2 hover:underline dark:text-info-foreground"
                       href={view.service.keyUrl}
                       target="_blank"
                       rel="noopener noreferrer"

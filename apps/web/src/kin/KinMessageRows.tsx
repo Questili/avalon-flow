@@ -844,7 +844,7 @@ export function KinRelayRow(props: {
           chatId: props.teamRoomId,
         }}
         search={{ message: row.discussionId }}
-        className="self-start rounded-sm text-xs text-foreground underline underline-offset-2 outline-none ring-ring hover:text-primary focus-visible:ring-2 focus-visible:ring-inset"
+        className="self-start rounded-sm text-xs text-foreground underline underline-offset-2 outline-none ring-ring hover:text-primary focus-visible:ring-2 focus-visible:ring-inset dark:hover:text-info-foreground"
       >
         {KIN_CARD_COPY.seeHow}
       </Link>

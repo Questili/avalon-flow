@@ -131,7 +131,7 @@ function KinDeveloperChat(props: {
     <Link
       to="/kin/$environmentId/$orgId/$chatId"
       params={{ environmentId: props.environmentId, orgId: props.orgId, chatId: chat.chatId }}
-      className="text-foreground underline underline-offset-2 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="text-foreground underline underline-offset-2 outline-none hover:text-primary dark:hover:text-info-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       {chat.title ?? PANEL.directChat}
     </Link>
