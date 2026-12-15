@@ -339,6 +339,7 @@ export const teamMay = Effect.fn("KinActionCatalogue.teamMay")(function* (
 export const drawHolds = Effect.fn("KinActionCatalogue.drawHolds")(function* (
   orgId: KinOrgId,
   d: CardDraw,
+  thing?: KinHandoverThing,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [lead] = yield* sql<{ name: string }>`SELECT COALESCE(l.name, a.display_name) AS name
@@ -346,9 +347,14 @@ export const drawHolds = Effect.fn("KinActionCatalogue.drawHolds")(function* (
     WHERE a.org_id = ${orgId} AND a.agent_id = ${d.agentId} AND a.retired_at IS NULL`;
   if (lead === undefined) return "the agent that offered it is retired";
   if (d.ceiling === "owner")
-    for (const person of d.people)
-      if (!(yield* ownerLevel(orgId, KinPersonId.make(person))))
-        return "someone it was offered for is no longer an owner";
+    for (const person of d.people) {
+      const personId = KinPersonId.make(person);
+      const allowed =
+        thing === undefined
+          ? yield* ownerLevel(orgId, personId)
+          : yield* Handovers.holds(orgId, personId, thing);
+      if (!allowed) return "someone it was offered for is no longer an owner";
+    }
   return undefined;
 });
 
@@ -356,9 +362,10 @@ export const drawHolds = Effect.fn("KinActionCatalogue.drawHolds")(function* (
 export const drawsHold = Effect.fn("KinActionCatalogue.drawsHold")(function* (
   orgId: KinOrgId,
   draws: ReadonlyArray<CardDraw>,
+  thing?: KinHandoverThing,
 ) {
   for (const one of draws) {
-    const why = yield* drawHolds(orgId, one);
+    const why = yield* drawHolds(orgId, one, thing);
     if (why !== undefined) return why;
   }
   return undefined;
@@ -416,7 +423,7 @@ const holds = Effect.fn("KinActionCatalogue.holds")(function* (
   changed: string,
   fact?: string,
 ) {
-  const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+  const why = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
   if (why !== undefined) return yield* stale(why);
   for (const one of revs) {
     if (one.rev === undefined) continue;
@@ -603,7 +610,7 @@ const listCreate = define({
     if (!(yield* canTap(ctx, plan))) return yield* notAllowed("Only an owner can create a list.");
     const made = proposedList(plan.definition);
     if (made !== undefined) yield* refuseOff(ctx.tap.orgId, made);
-    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws, CARD_HANDOVERS.create_list);
     if (why !== undefined) return yield* stale(why);
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT
@@ -850,7 +857,7 @@ const recordBillEntry = define({
   check: Effect.fn("KinActionCatalogue.checkBill")(function* (plan: BillPlan, ctx: TapCtx) {
     if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BILL_REFUSAL);
     yield* refuseOff(ctx.tap.orgId, "expenses");
-    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
     if (held !== undefined) return yield* stale(held);
     const outcome = yield* billNotRecorded(ctx.tap.orgId, plan, ctx.records);
     if (outcome !== undefined) return yield* new CardStale({ why: outcome.text, outcome });
@@ -1310,7 +1317,7 @@ const correctPaymentEntry = define({
     if (!(yield* canTap(ctx, plan))) return yield* notAllowed(REFUSAL_WORDS.confirmPayment);
     yield* refuseSectionOff(ctx.tap.orgId, "money");
     yield* refuseOff(ctx.tap.orgId, "invoices");
-    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
     if (held !== undefined) return yield* stale(held);
     // Never tapped on figures it didn't state: drawn afresh, it states them.
     if (plan.was === undefined || plan.now === undefined)
@@ -1543,7 +1550,7 @@ const invoiceAmountEntry = define({
     if (!(yield* canTap(ctx, plan)))
       return yield* notAllowed("Only the owner or a co-owner changes an issued invoice's amount.");
     yield* refuseOff(ctx.tap.orgId, "invoices");
-    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
     if (held !== undefined) return yield* stale(held);
     const row = yield* ctx.records.get(ctx.tap.orgId, plan.key);
     if (row === undefined || row.recordId !== plan.recordId)

@@ -855,7 +855,7 @@ export class KinChatRepository extends Context.Service<
     readonly listOpenWaitingRelayedBy: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
-    /** What waits on the owner that this viewer, a co-owner, may see (`ownersWaiting`). */
+    /** What waits on the owner that this viewer may see (`ownersWaiting`). */
     readonly listOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
@@ -863,7 +863,7 @@ export class KinChatRepository extends Context.Service<
     readonly getOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId; readonly waitingId: KinWaitingId },
     ) => Effect.Effect<Option.Option<KinWaitingItem>, RepositoryError>;
-    /** Whether `ownersWaiting` gives this viewer any row at all: a co-owner, not removed. */
+    /** Whether `ownersWaiting` gives this viewer any row at all: a live co-owner or handover holder. */
     readonly seesOwnersWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<boolean, RepositoryError>;

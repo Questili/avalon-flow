@@ -823,6 +823,7 @@ it.effect("a books holder can confirm a sealed payment at the catalogue", () =>
     const tap = runTap(entry, plan, {
       ...ctx,
       owner: false,
+      draws: ctx.draws.map((draw) => ({ ...draw, people: [zoya.personId] })),
       tap: { ...ctx.tap, personId: zoya.personId },
     });
     assert.propertyVal(yield* Effect.flip(tap), "reason", "not_allowed");

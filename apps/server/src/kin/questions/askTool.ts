@@ -131,7 +131,11 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
   if (to === undefined) {
     if (company) {
       target =
-        asker !== null && (yield* holds(lead.orgId, asker, "books")) ? asker : { holders: "books" };
+        asker === null
+          ? { level: "owner" }
+          : (yield* holds(lead.orgId, asker, "books"))
+            ? asker
+            : { holders: "books" };
     } else if (asker !== null || direct !== undefined) {
       target = (asker ?? direct)!;
     } else {
