@@ -168,14 +168,23 @@ const KIN_SEARCH_IDS: ReadonlySet<string> = new Set(
 
 /**
  * What the app's settings search leaves out for Kin: Kin's own settings without a host running
- * Kin, Deal stages while Deals is off, and in the Kin web app the coding settings.
+ * Kin, Deal stages while Deals is off, in the Kin web app the coding settings, and over Kin the
+ * coding pages the sidebar leaves out until Developer mode (`codingPagesHidden`).
  */
 export const kinSettingsSearchHidden =
-  (kin: { readonly host: boolean; readonly dealsOn: boolean }, kinOnly = KIN_WEB_ONLY) =>
+  (
+    kin: {
+      readonly host: boolean;
+      readonly dealsOn: boolean;
+      readonly codingPagesHidden?: boolean;
+    },
+    kinOnly = KIN_WEB_ONLY,
+  ) =>
   (item: SettingsSearchItem): boolean =>
     (KIN_SEARCH_IDS.has(item.id) && !kin.host) ||
     (item.id === "kin-deals" && !kin.dealsOn) ||
-    (kinOnly && codingSetting(item));
+    (kinOnly && codingSetting(item)) ||
+    (kin.codingPagesHidden === true && KIN_CODING_SETTINGS.has(item.to));
 
 // T3 Code's two-part addresses that aren't a thread's `/<environmentId>/<threadId>`.
 const NOT_A_THREAD = new Set(["draft", "projects", "settings", "kin"]);

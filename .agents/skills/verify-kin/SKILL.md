@@ -36,7 +36,7 @@ what the agent was told (`prompt wait`) and what the database holds (`expect_row
 | `edited-mail-reaches-agent` | the owner edits a mail card and sends it: the edited body goes out and the agent's next turn quotes it                                                             |
 | `dismiss-all-mine`          | dismiss all closes the caller's questions live on their open page; the agent isn't woken and reads them on its next turn; a teammate's stays; a repeat clears none |
 | `question-in-own-words`     | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                                                               |
-| `owner-devices`             | the owner's own device is current and kept; another is removed and cut off; chat-only and teammate sessions are refused                                            |
+| `owner-devices`             | own device current and kept; another removed and cut off; chat-only and teammates refused; a second browser signs out from Profile, the first stays in             |
 | `task-chat-push-lands`      | a message in a task's chat rings Zoya's phone once with it; the phone's own tap handler opens the chat at that message                                             |
 
 ## Start, check, stop
@@ -103,6 +103,7 @@ kv push tap last --to zoya                             # the phone app's own tap
 kv prompt wait "Edited words" --timeout 60             # the agent prompt lines that hold the text
 kv device add phone2                                   # the owner's next device via the host's `t3 pair`
 kv device add chat1 --scope kin:chat                   # a narrower pairing; then `kv as chat1 rpc …`
+kv device add web2 --web                               # another browser of the owner's: `kv as web2 web …`
 ```
 
 - `vendor` is a connected service's tool server, answered inside the dev server at one invented
