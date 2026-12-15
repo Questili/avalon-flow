@@ -26,7 +26,7 @@ const encodeDocument = Schema.encodeEffect(
 );
 const notAllowed = new KinChatError({
   reason: "not_allowed",
-  message: "You need the Company handover to manage company settings.",
+  message: "Only owners and teammates who manage company settings can change them.",
 });
 const invalid = new KinChatError({
   reason: "invalid_state",

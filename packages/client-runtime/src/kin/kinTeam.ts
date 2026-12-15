@@ -214,7 +214,7 @@ export const KIN_HANDOVER_SWITCHES = [
   {
     thing: "agents",
     label: msg("Manages agents"),
-    detail: msg("Creates agents and sets their instructions and team rules."),
+    detail: msg("Creates agents and sets their instructions, check-ins and team rules."),
   },
   {
     thing: "connections",
@@ -230,7 +230,7 @@ export const KIN_HANDOVER_SWITCHES = [
     thing: "company",
     label: msg("Manages company settings"),
     detail: msg(
-      "Sets company details, time zone, limits, goals and numbers to watch. Can pause and resume the company and view host and backup status.",
+      "Sets company details, time zone, AI limits, goals and numbers to watch. Can pause and resume the company.",
     ),
   },
 ] as const;
