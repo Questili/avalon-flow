@@ -21,7 +21,6 @@ import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  AuthAccessWriteScope,
   AuthStandardClientScopes,
   EnvironmentId,
   KinOrgId,
@@ -50,10 +49,10 @@ import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentSession, useEnvironmentScope } from "../../state/session";
+import { environmentSession } from "../../state/session";
 import { KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinQrCode } from "./components/KinQrCode";
-import { useChatOnlyEnvironments, useKinPublicUrl } from "./state/kinChatOnly";
+import { useChatOnlyEnvironments, useKinOwnerMayLink, useKinPublicUrl } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { KinRecoveryCodeSection } from "./KinRecoveryCode";
 
@@ -104,7 +103,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
   // The owner's devices pair with the host: their link is the one Sharing & access makes.
   const teammateIds = useChatOnlyEnvironments();
   const owner = environmentId !== null && !teammateIds.includes(environmentId);
-  const managesAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const mayLink = useKinOwnerMayLink(environmentId);
   // Held here and nowhere else; leaving the page drops it.
   const [made, setMade] = useState<KinDeviceLinkMade | null>(null);
   const [linking, setLinking] = useState(false);
@@ -173,7 +172,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
           ) : (
             <>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              {owner && !managesAccess ? null : (
+              {owner && !mayLink ? null : (
                 <ListSection {...(owner ? {} : { footer: KIN_DEVICES_COPY.linkDetail })}>
                   <ListActionRow
                     icon="plus"

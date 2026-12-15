@@ -42,7 +42,10 @@ export const KIN_THIS_PHONE_COPY = {
   about: "About",
   signOut: (team: string) => `Sign out of ${team}`,
   signOutTitle: (team: string) => `Sign out of ${team}?`,
-  /** `teammate` came in with a join link, so only a new one brings them back. */
+  /**
+   * The host signs this phone's session out, which keeps its key out until someone lets it back in;
+   * `teammate` came in with a join link, so they also need a new one.
+   */
   signOutDetail: (input: {
     readonly team: string;
     /** Every computer this phone holds for the team, the pressed one first. */
@@ -58,8 +61,8 @@ export const KIN_THIS_PHONE_COPY = {
     } ${
       input.comeBack ??
       (input.teammate
-        ? "To come back, ask your team for a new join link: it brings back your chats and tasks."
-        : `To come back, connect this phone again from ${input.computers[0]}.`)
+        ? "This phone is then kept out: to come back, ask your team owner to let it back in from your page in Team and send you a new join link, which brings back your chats and tasks."
+        : `This phone is then kept out: to come back, let it back in under Your devices on another device, then connect it again from ${input.computers[0]}.`)
     }`,
   offlineWarning: (leaver: KinPhoneLeaver, resolve: M = mFallback) =>
     `${resolve(msg("This phone may still get alerts."))} ${resolve(stopPhoneAlerts[leaver])}`,
@@ -76,6 +79,19 @@ export const KIN_THIS_PHONE_COPY = {
       msg`You're signed out on this phone. ${{ names }} didn't confirm that alerts stopped.`,
     );
     return `${status} ${resolve(stopPhoneAlerts[input.leaver])}`;
+  },
+  /** The host couldn't be reached to sign this phone out there. */
+  stillListedTitle: msg("This phone is still listed"),
+  stillListed: {
+    owner: msg(
+      "This phone couldn't reach your team's Avalon Flow to sign out there. It stays under Your devices, and may still get alerts, until you remove it there from another device.",
+    ),
+    coOwner: msg(
+      "This phone couldn't reach your team's Avalon Flow to sign out there. It stays under Your devices, and may still get alerts, until you remove it there from another device.",
+    ),
+    teammate: msg(
+      "This phone couldn't reach your team's Avalon Flow to sign out there. It stays under your devices, and may still get alerts, until your team owner removes it.",
+    ),
   },
   forget: "Forget",
   forgetTitle: (computer: string) => `Forget ${computer}?`,

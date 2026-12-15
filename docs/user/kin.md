@@ -95,11 +95,15 @@ A linked device stays signed in while you use it; one left unused for 30 days si
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
 keys made on it, without signing out your other devices. An owner's device is the exception: a link it
-made stays usable until it runs out a few minutes later. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
-phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
-notifications there; for the owner, it says first how you get back in, as the web does. If a computer doesn't confirm, alerts may keep coming. Remove it under **Your devices** on
-another device, or, if you joined with an invitation, ask your team
-owner to remove the phone. The phone stays in your list until it is removed. Any signed-in device of yours
+made stays usable until it runs out a few minutes later. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
+team's Avalon Flow, asks it to stop that team's notifications there, and forgets the team on every
+computer the phone holds for it. It asks first; for the owner it says how many other devices stay
+signed in, or how you get back in. A phone signed out this way is kept out until it is let back in,
+like a device signed out from **Your devices**: the owner lets their own phone back in from another
+device, and a teammate's from that teammate's page in **Team**, which the teammate then joins again
+with a new link. If the phone can't reach your team's Avalon Flow, it still forgets the team but stays
+listed, and may still get alerts, until it is removed under **Your devices** on another device (a
+teammate asks the team owner). Any signed-in device of yours
 can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
 
 ### If you lose your devices

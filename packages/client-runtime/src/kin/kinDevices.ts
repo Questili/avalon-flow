@@ -212,6 +212,13 @@ export const KIN_OWNER_DEVICE_COPY = {
     "This is the last device signed in as you. To come back, you'll need a new sign-in link from the computer your Avalon Flow runs on, or a recovery code made first.",
   ),
   linkExpired: msg("This link has run out. Make a new one for the device."),
+  /** A phone's own sign-out keeps its key out (the host blocks it) until it is let back in. */
+  phoneKeptOut: msg(
+    "This phone is then kept out until you let it back in from one of them, under Your devices.",
+  ),
+  phoneLast: msg(
+    "This is the last device signed in as you, and this phone is kept out once it signs out. To come back, use your recovery code or a new sign-in link on another phone or browser, then let this phone back in from there.",
+  ),
 } as const;
 
 /**
@@ -224,24 +231,32 @@ export function kinOwnerSignOutDetail(
     readonly devices: ReadonlyArray<KinPersonDevice> | null;
     readonly recoveryCode: { readonly usedAt: string | null } | null;
     readonly nowMs: number;
+    /** A phone signs out on the host, which keeps it out; a browser's cookie session holds no key. */
+    readonly device?: KinDevice;
   },
   resolve: M = mFallback,
 ): string {
+  const phone = input.device === "phone";
   // Until the list has loaded, say the careful thing.
   const others =
     input.devices === null
       ? 0
       : kinActiveDevices(input.devices, input.nowMs).filter((device) => device.current !== true)
           .length;
+  if (phone && others === 0) return resolve(KIN_OWNER_DEVICE_COPY.phoneLast);
+  const stay = (line: string) =>
+    phone ? `${line} ${resolve(KIN_OWNER_DEVICE_COPY.phoneKeptOut)}` : line;
   if (others > 0)
-    return resolve(
-      msg`${plural(
-        { count: others },
-        {
-          one: part`You stay signed in on ${{ count: others }} other device.`,
-          other: part`You stay signed in on ${{ count: others }} other devices.`,
-        },
-      )}`,
+    return stay(
+      resolve(
+        msg`${plural(
+          { count: others },
+          {
+            one: part`You stay signed in on ${{ count: others }} other device.`,
+            other: part`You stay signed in on ${{ count: others }} other devices.`,
+          },
+        )}`,
+      ),
     );
   return resolve(
     input.recoveryCode !== null && input.recoveryCode.usedAt === null

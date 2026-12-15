@@ -243,7 +243,11 @@ describe("KIN_THIS_PHONE_COPY.signOutDetail", () => {
   it("says the owner's own way back in, in place of reconnecting from the computer", () => {
     const owner = { team: "Ambermill", computers: ["Studio"], teammate: false } as const;
     expect(KIN_THIS_PHONE_COPY.signOutDetail(owner)).toBe(
-      "This phone signs out of Ambermill on Studio and removes the chats it holds. To come back, connect this phone again from Studio.",
+      "This phone signs out of Ambermill on Studio and removes the chats it holds. This phone is then kept out: to come back, let it back in under Your devices on another device, then connect it again from Studio.",
+    );
+    // A teammate's phone is kept out too: only the owner lets it in, and a new join link brings it back.
+    expect(KIN_THIS_PHONE_COPY.signOutDetail({ ...owner, teammate: true })).toBe(
+      "This phone signs out of Ambermill on Studio and removes the chats it holds. This phone is then kept out: to come back, ask your team owner to let it back in from your page in Team and send you a new join link, which brings back your chats and tasks.",
     );
     expect(
       KIN_THIS_PHONE_COPY.signOutDetail({

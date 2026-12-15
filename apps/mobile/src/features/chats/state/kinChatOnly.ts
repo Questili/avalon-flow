@@ -9,6 +9,7 @@ import {
   kinSeesClients,
   type KinClientsFilter,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { kinOwnerMayLink } from "@t3tools/client-runtime/kin/kinDevices";
 import { kinPlaceReach, type KinPlaceReach } from "@t3tools/client-runtime/kin/kinJoin";
 import { makeKinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import { kinViewerScope, type KinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
@@ -36,6 +37,7 @@ import { environmentCatalog } from "../../../connection/catalog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
 import { kinNewlyEnded } from "../kinHomeTabs";
 import { kinClient, refreshKinAccessMe } from "./kinClient";
@@ -305,4 +307,22 @@ export function useKinPublicUrl(environmentId: EnvironmentId): string | undefine
 export function useKinListViewer(environmentId: EnvironmentId, orgId: KinOrgId) {
   const result = useAtomValue(kinTeamAccessAtom(connectionAtomRuntime, environmentId, orgId));
   return result._tag === "Success" ? result.value : null;
+}
+
+const noOwnerLinkAtom = Atom.make(null);
+
+/**
+ * Whether this phone may make the owner's link for a new device, as Sharing & access's Create
+ * link may: every scope the link hands out, and managed policy allowing remote clients.
+ */
+export function useKinOwnerMayLink(environmentId: EnvironmentId | null): boolean {
+  const session = useAtomValue(
+    environmentId === null
+      ? noOwnerLinkAtom
+      : environmentSession.sessionStateValueAtom(environmentId),
+  );
+  const config = useAtomValue(
+    environmentId === null ? noOwnerLinkAtom : serverEnvironment.configValueAtom(environmentId),
+  );
+  return kinOwnerMayLink(session, config?.managedPolicy);
 }

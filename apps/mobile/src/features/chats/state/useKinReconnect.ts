@@ -12,7 +12,7 @@ import {
   kinReconnectStep,
   type KinReconnectStatus,
 } from "@t3tools/client-runtime/kin/kinScreenState";
-import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
+import { createRuntimeCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -30,7 +30,8 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { useConnectionController } from "../../connection/useConnectionController";
 import type { KinPushLeave } from "../notifications/kinPushRegistration";
 import { kinEndSessions } from "./kinCompanyDrop";
-import { kinLeavingAtom, kinLetGo } from "./kinLeaving";
+import { kinLeavingAtom, kinLetGo, kinSignOutThenEnd } from "./kinLeaving";
+import { kinSignOutHere } from "./kinSignOutHere";
 import { kinCachedOrgsAtom, kinClient } from "./kinClient";
 import { useKinHostAt } from "./useKinHost";
 
@@ -192,24 +193,41 @@ export function useForgetReplacedComputers(enabled: boolean): void {
  */
 export function useKinLeaving(): {
   readonly leaving: ReadonlyArray<EnvironmentId>;
-  readonly letGo: (
-    environmentIds: ReadonlyArray<EnvironmentId>,
-  ) => Promise<ReadonlyMap<EnvironmentId, KinPushLeave>>;
+  readonly letGo: (environmentIds: ReadonlyArray<EnvironmentId>) => Promise<{
+    readonly outcomes: ReadonlyMap<EnvironmentId, KinPushLeave>;
+    /** Computers that couldn't be reached to sign out: the phone stays listed there. */
+    readonly unreached: ReadonlyArray<EnvironmentId>;
+  }>;
 } {
   const leaving = useAtomValue(kinLeavingAtom);
   const { removeEnvironment } = useConnectionController();
   const letGo = async (environmentIds: ReadonlyArray<EnvironmentId>) => {
     const outcomes = new Map<EnvironmentId, KinPushLeave>();
-    // Signed out: what the phone held of each goes before the removal's own clean-up, so the
-    // cache that notices the next person never goes ahead of the outbox.
+    const unreached: Array<EnvironmentId> = [];
+    // Signed out on the host, then what the phone held of each goes before the removal's own
+    // clean-up, so the cache that notices the next person never goes ahead of the outbox.
     await kinLetGo(environmentIds, (id) =>
       removeEnvironment(
         id,
         (outcome) => outcomes.set(id, outcome),
-        () => kinEndSessions([id], "sign_out").then(() => undefined),
+        async () => {
+          const signedOut = await kinSignOutThenEnd(
+            async () =>
+              AsyncResult.isSuccess(
+                await runAtomCommand(
+                  appAtomRegistry,
+                  kinSignOutHere,
+                  { environmentId: id, input: null },
+                  { reportFailure: false, reportDefect: false },
+                ),
+              ),
+            () => kinEndSessions([id], "sign_out").then(() => undefined),
+          );
+          if (!signedOut) unreached.push(id);
+        },
       ),
     );
-    return outcomes;
+    return { outcomes, unreached };
   };
   return { leaving, letGo };
 }

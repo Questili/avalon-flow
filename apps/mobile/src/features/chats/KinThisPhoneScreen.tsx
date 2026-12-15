@@ -190,7 +190,7 @@ export function KinThisPhoneScreen() {
     leaver: KinPhoneLeaver,
   ) => {
     const ids = group.map((one) => one.environmentId);
-    const outcomes = await letGo(ids);
+    const { outcomes, unreached } = await letGo(ids);
     // Nothing left to show here: back to the first screen, which is Welcome again. A stack that
     // already rebuilt itself around Welcome has taken this screen away.
     const held = shown.map((one) => one.environmentId);
@@ -205,7 +205,13 @@ export function KinThisPhoneScreen() {
         return outcome === undefined ? [] : [{ computer: nameOf(one), outcome }];
       }),
     });
-    if (notice !== null) Dialog.alert(notice.title, notice.detail);
+    // A computer that couldn't sign this phone out keeps it listed and may still alert it.
+    if (unreached.length > 0)
+      Dialog.alert(
+        m(KIN_THIS_PHONE_COPY.stillListedTitle),
+        m(KIN_THIS_PHONE_COPY.stillListed[leaver]),
+      );
+    else if (notice !== null) Dialog.alert(notice.title, notice.detail);
   };
 
   const leaveDetail = (
@@ -251,6 +257,7 @@ export function KinThisPhoneScreen() {
                     devices: ownerDevices?.devices ?? null,
                     recoveryCode: ownerCode?.code ?? null,
                     nowMs,
+                    device: "phone",
                   },
                   m,
                 ),
