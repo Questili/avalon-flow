@@ -15,7 +15,7 @@ QUEUE=
 ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-to-member
   member-request-to-owner private-task-hidden member-no-money send-card-once overdue-invoice-reminder
   checkin-new-agent lead-adds-milestone owner-money-forms private-client-unnamed team-room-discussion
-  character-and-undo github-delegated-task work-change-five-people member-attaches-file agent-page
+  character-and-undo character-after-mail github-delegated-task work-change-five-people member-attaches-file agent-page
   project-people-loop member-sees-agent-name lead-undoes-only-me open-questions github-protect-branch
   member-messages-teammate member-own-task member-refused-client member-suggests-playbook quote-invoice-loop
   social-week
