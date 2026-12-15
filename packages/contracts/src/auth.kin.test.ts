@@ -90,7 +90,7 @@ it("requires the Usage grant and the owner level for daily cache figures, with a
 it.each([
   ["kin.memory.readRules", "handover:agents"],
   ["kin.memory.saveRules", "handover:agents"],
-  ["kin.host.statusList", "owner_level"],
+  ["kin.host.statusList", "handover:company"],
 ] as const)(
   "requires the chat scope and an owner, or the handover's holder, for %s",
   (tag, expected) => {
@@ -102,8 +102,12 @@ it.each([
     expect(kinAccessAllows("co_owner", access)).toBe(true);
     expect(kinAccessAllows("member", access)).toBe(false);
     expect(kinAccessAllows(null, access)).toBe(false);
+    // Only the handover the RPC names opens it.
     expect(kinAccessAllows("member", access, [{ thing: "agents" }])).toBe(
-      expected !== "owner_level",
+      expected === "handover:agents",
+    );
+    expect(kinAccessAllows("member", access, [{ thing: "company" }])).toBe(
+      expected === "handover:company",
     );
     expect(
       sessionGrantsScope({ authenticated: true, scopes: [AuthKinTasksScope] }, AuthKinChatScope),
