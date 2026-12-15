@@ -1,6 +1,7 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
+  type KinHandoverThing,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
@@ -73,6 +74,31 @@ export const ASK_ACTIONS = {
   ...MAIL_ACTIONS,
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
+
+export const CARD_HANDOVERS = {
+  record_payment: "books",
+  apply_credit: "books",
+  record_bill: "books",
+  mark_repaid: "books",
+  undo_repaid: "books",
+  mark_bill_paid: "books",
+  correct_payment: "books",
+  invoice_amount: "books",
+  bill_duplicate: "books",
+  bill_sender: "books",
+  create_list: "company",
+  recommend: "company",
+  leaver: "people",
+} as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
+
+/** Only a card whose sealed actions all require the same handover can go to its holders. */
+export const cardHandover = (plans: ReadonlyArray<CardPlan>) => {
+  const first = plans[0];
+  if (first === undefined || !Object.hasOwn(CARD_HANDOVERS, first.kind)) return undefined;
+  const byKind: Partial<Record<CardPlan["kind"], KinHandoverThing>> = CARD_HANDOVERS;
+  const thing = byKind[first.kind];
+  return plans.every((plan) => byKind[plan.kind] === thing) ? thing : undefined;
+};
 
 export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS, plan.kind);
 
