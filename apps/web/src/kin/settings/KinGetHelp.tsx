@@ -22,6 +22,7 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { isElectron } from "../../env";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { kinClient } from "../kinClient";
+import { KinLegalLinks } from "../KinLegalLinks";
 import type { KinSettingsTarget } from "./kinSettingsTarget";
 
 const noStatus: ReturnType<typeof kinClient.hostStatusList> = Atom.make(AsyncResult.initial());
@@ -94,34 +95,41 @@ function KinGetHelpDialog(props: {
             {m(contact === null ? KIN_HELP_COPY.noContact : KIN_HELP_COPY.withContact)}
           </DialogDescription>
         </DialogHeader>
-        {contact === null ? null : (
-          <DialogPanel>
-            <div className="flex flex-col items-start gap-2">
-              {contact.email === null || contact.mailto === null ? null : isElectron ? (
-                // The desktop shell opens web links only, so the address is there to copy.
-                <p className="flex items-center gap-2 text-sm select-text">
-                  <MailIcon className="size-4 text-muted-foreground" aria-hidden />
-                  {contact.email}
-                </p>
-              ) : (
-                <Button variant="link" className="h-auto px-0" render={<a href={contact.mailto} />}>
-                  <MailIcon />
-                  {contact.email}
-                </Button>
-              )}
-              {contact.url === null ? null : (
-                <Button
-                  variant="link"
-                  className="h-auto px-0"
-                  render={<a href={contact.url} target="_blank" rel="noreferrer noopener" />}
-                >
-                  <ExternalLinkIcon />
-                  {m(KIN_HELP_COPY.openPage)}
-                </Button>
-              )}
-            </div>
-          </DialogPanel>
-        )}
+        <DialogPanel>
+          <div className="flex flex-col items-start gap-2">
+            {contact === null ? null : (
+              <>
+                {contact.email === null || contact.mailto === null ? null : isElectron ? (
+                  // The desktop shell opens web links only, so the address is there to copy.
+                  <p className="flex items-center gap-2 text-sm select-text">
+                    <MailIcon className="size-4 text-muted-foreground" aria-hidden />
+                    {contact.email}
+                  </p>
+                ) : (
+                  <Button
+                    variant="link"
+                    className="h-auto px-0"
+                    render={<a href={contact.mailto} />}
+                  >
+                    <MailIcon />
+                    {contact.email}
+                  </Button>
+                )}
+                {contact.url === null ? null : (
+                  <Button
+                    variant="link"
+                    className="h-auto px-0"
+                    render={<a href={contact.url} target="_blank" rel="noreferrer noopener" />}
+                  >
+                    <ExternalLinkIcon />
+                    {m(KIN_HELP_COPY.openPage)}
+                  </Button>
+                )}
+              </>
+            )}
+            <KinLegalLinks />
+          </div>
+        </DialogPanel>
         <DialogFooter>
           {failed ? (
             <p role="alert" className="me-auto self-center text-sm text-destructive-foreground">

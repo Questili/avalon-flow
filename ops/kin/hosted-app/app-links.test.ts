@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- reads the static page and routing table, runs the page's script.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the static pages, routing table and publish script, and runs the phone link page's script.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeVM from "node:vm";
@@ -153,4 +153,79 @@ describe("the hosted phone link page", () => {
     ])
       expect(openInvite(link).shown, link).toBe(false);
   });
+});
+
+describe("Avalon Flow hosted legal pages", () => {
+  const here = new URL(".", import.meta.url);
+  const legalDir = new URL("legal/", here);
+  const config = JSON.parse(NodeFS.readFileSync(new URL("vercel-output.json", here), "utf8")) as {
+    routes: Array<
+      | { handle: string }
+      | { src: string; dest?: string; status?: number; headers?: Record<string, string> }
+    >;
+  };
+  const legalFiles = NodeFS.readdirSync(legalDir).map((name) => `/legal/${name}`);
+  const files = new Set([
+    "/index.html",
+    "/.well-known/apple-app-site-association.json",
+    ...legalFiles,
+  ]);
+
+  // Vercel's routing for a prebuilt output: routes in order, then the filesystem, then the rest.
+  const serve = (pathname: string) => {
+    for (const route of config.routes) {
+      if ("handle" in route) {
+        if (files.has(pathname)) return { file: pathname };
+        continue;
+      }
+      const match = new RegExp(`^${route.src.replace(/^\^|\$$/g, "")}$`).exec(pathname);
+      if (!match) continue;
+      if (route.status) return { status: route.status, location: route.headers?.Location };
+      const dest = route.dest!.replace(/\$(\d)/g, (_, index: string) => match[Number(index)]!);
+      return files.has(dest) ? { file: dest } : { missing: dest };
+    }
+    return { missing: pathname };
+  };
+
+  it("serves both documents and the legal index ahead of the app's client routing", () => {
+    for (const [path, file] of [
+      ["/privacy-policy", "/legal/privacy-policy.html"],
+      ["/privacy-policy/", "/legal/privacy-policy.html"],
+      ["/terms-of-service", "/legal/terms-of-service.html"],
+      ["/terms-of-service/", "/legal/terms-of-service.html"],
+      ["/legal", "/legal/index.html"],
+      ["/legal/", "/legal/index.html"],
+      ["/legal/legal.css", "/legal/legal.css"],
+      ["/threads/abc", "/index.html"],
+      ["/.well-known/apple-app-site-association", "/.well-known/apple-app-site-association.json"],
+    ]) {
+      expect(serve(path!), path).toEqual({ file });
+    }
+    expect(serve("/security-policy")).toEqual({
+      status: 308,
+      location: "https://github.com/Questili/avalon-flow/security/policy",
+    });
+  });
+
+  it("publishes the pages into the static output", () => {
+    expect(NodeFS.readFileSync(new URL("publish.sh", here), "utf8")).toContain(
+      'cp -R "$repo/ops/kin/hosted-app/legal" "$scratch/deploy/.vercel/output/static/legal"',
+    );
+  });
+
+  it.each(legalFiles.filter((file) => file.endsWith(".html")))(
+    "%s is dated, script-free, and links only to pages that exist",
+    (file) => {
+      const html = NodeFS.readFileSync(new URL(file.slice("/legal/".length), legalDir), "utf8");
+      expect(html).toContain("Last updated 15 December 2026");
+      expect(html).not.toMatch(/<script|t3\.codes|\[[A-Z]/);
+      const localLinks = [...html.matchAll(/(?:href)="(\/[^"#]*)/g)].map((match) => match[1]!);
+      expect(localLinks.length).toBeGreaterThan(0);
+      for (const link of localLinks) {
+        if (link === "/favicon.ico") continue;
+        expect(serve(link), link).toHaveProperty("file");
+        expect(serve(link), link).not.toEqual({ file: "/index.html" });
+      }
+    },
+  );
 });

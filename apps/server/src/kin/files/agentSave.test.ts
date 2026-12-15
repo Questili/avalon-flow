@@ -1953,3 +1953,115 @@ test("a shared turn cannot organise a hidden file, its enclosing folder or anoth
       Effect.provide(turn.identity),
     );
   }));
+
+test("saving a file after reading a team list entry's amount confines it to owners, while team-visible fields leave it shared", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    const parentId = yield* clientFolder(files, sql);
+    const turn = yield* seedFilesTurn(false);
+    const bookingDef = {
+      noun: "booking",
+      states: ["open", "done", "dropped"],
+      stateLabels: {},
+      defaultState: "open",
+      categories: [],
+      fields: [{ key: "note", label: "Note", type: "text", sensitive: false }],
+      sensitive: false,
+      amount: true,
+      currency: "INR",
+      team: true,
+      teamSince: 0,
+    };
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+      VALUES
+        (${orgId}, 'work', 'Tasks', 'W', 1, 1, '{}'),
+        (${orgId}, 'contacts', 'Contacts', 'CT', 1, 1, '{}'),
+        (${orgId}, 'bookings', 'Bookings', 'BK', 0, 1, ${JSON.stringify(bookingDef)})`;
+    yield* sql`UPDATE kin_records SET fields_json = '{"terms":"Net 30"}' WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+        created_by_kind, origin_key, created_at, updated_at, state, party_id, amount_minor, currency, fields_json)
+      VALUES
+        (${orgId}, 'w-amt', 'work', 'W-1', 'Priced task', 'person', ${rhea}, 'person', 'seed:w1', 1, 1, 'open', NULL, 5000, 'INR', '{}'),
+        (${orgId}, 'ct-email', 'contacts', 'CT-1', 'Arjun Rao', 'person', ${rhea}, 'person', 'seed:ct1', 1, 1, 'open', 'c1', NULL, NULL, '{"email":"arjun@ambermill.example"}'),
+        (${orgId}, 'bk-plain', 'bookings', 'BK-1', 'Plain booking', 'person', ${rhea}, 'person', 'seed:bk1', 1, 1, 'open', NULL, NULL, NULL, '{"note":"Front desk"}'),
+        (${orgId}, 'bk-amount', 'bookings', 'BK-2', 'Priced booking', 'person', ${rhea}, 'person', 'seed:bk2', 1, 1, 'open', NULL, 70000, 'INR', '{"note":"Front desk"}')`;
+
+    const marked = sql`SELECT 1 FROM kin_wakeup_sensitive_reads
+      WHERE org_id = ${orgId} AND wakeup_id = 'files-test-wakeup'`;
+    yield* Effect.gen(function* () {
+      // Built-in list reads (contact with email, client with terms, task with amount) leave the turn unmarked and saved files shared.
+      for (const read of [
+        LeadWork.get(turn.scope, { key: "CT-1" }),
+        LeadWork.query(turn.scope, { list: "contacts", keys: ["CT-1"] }),
+        LeadWork.get(turn.scope, { key: "C-1" }),
+        LeadWork.query(turn.scope, { list: "clients", keys: ["C-1"] }),
+        LeadWork.get(turn.scope, { key: "W-1" }),
+        LeadWork.query(turn.scope, { keys: ["W-1"] }),
+      ]) {
+        yield* read;
+      }
+      assert.lengthOf(yield* marked, 0);
+      const notesSaved = yield* save(turn.scope, {
+        target: { parentId, name: "Meeting notes.txt" },
+        text: "Met with Arjun",
+      });
+      assert.strictEqual(
+        (yield* files.get(orgId, owner, { id: notesSaved.id })).item.audience,
+        "team",
+      );
+      assert.strictEqual(
+        (yield* files.get(orgId, member, { id: notesSaved.id })).item.id,
+        notesSaved.id,
+      );
+
+      // Reading only team-visible fields leaves the turn unmarked and the saved file shared.
+      yield* LeadWork.get(turn.scope, { key: "BK-1" });
+      assert.lengthOf(yield* marked, 0);
+      const plainSaved = yield* save(turn.scope, {
+        target: { parentId, name: "Plain summary.txt" },
+        text: "Front desk booking",
+      });
+      assert.strictEqual(
+        (yield* files.get(orgId, owner, { id: plainSaved.id })).item.audience,
+        "team",
+      );
+      assert.strictEqual(
+        (yield* files.get(orgId, member, { id: plainSaved.id })).item.id,
+        plainSaved.id,
+      );
+
+      // Reading the entry with an amount marks the turn sensitive and confines the saved file to owners.
+      yield* LeadWork.get(turn.scope, { key: "BK-2" });
+      assert.lengthOf(yield* marked, 1);
+      const pricedSaved = yield* save(turn.scope, {
+        target: { parentId, name: "Priced summary.txt" },
+        text: "Booking summary",
+      });
+      assert.strictEqual(
+        (yield* files.get(orgId, owner, { id: pricedSaved.id })).item.audience,
+        "owners",
+      );
+      assert.strictEqual(
+        (yield* failure(files.get(orgId, member, { id: pricedSaved.id }))).reason,
+        "not_found",
+      );
+      assert.strictEqual(
+        (yield* files.get(orgId, coOwner, { id: pricedSaved.id })).item.id,
+        pricedSaved.id,
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          recordsForFiles,
+          Layer.succeed(KinDocRenderer, {
+            render: () => Effect.die("unused"),
+            drawable: () => Effect.undefined,
+            store: () => Effect.die("unused"),
+            sheet: () => Effect.die("unused"),
+          }),
+          Layer.succeed(KinFiles, files),
+          turn.identity,
+        ),
+      ),
+    );
+  }));

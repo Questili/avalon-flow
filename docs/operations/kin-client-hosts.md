@@ -103,7 +103,7 @@ If the owner later turns on the agent fence (`KIN_AGENT_FENCE=on`), fenced agent
 - Phone notifications: set up the keys as in [Phone notifications](../../ops/kin/host/README.md#phone-notifications).
 - Run `health.sh` once more. Exit 0, every line `OK`.
 - Add the host to your hosts file. Its line in `fleet-health.sh` ends in `OK`.
-- Support contact: set `KIN_SUPPORT_EMAIL` and/or `KIN_SUPPORT_URL` (an `https://` page) in `~kin/.t3/service.env` and restart `kin-server`, so **Settings → Get help** shows how to reach you. Unset or malformed values show nothing.
+- Support contact: set `KIN_SUPPORT_EMAIL=support@avalonflow.com` in `~kin/.t3/service.env` (add `KIN_SUPPORT_URL`, an `https://` page, if you have one) and restart `kin-server`, so **Settings → Get help** shows how to reach us. It is the address the privacy policy and terms give for support, privacy and deletion requests. Unset or malformed values show nothing.
 
 ## 2. Routine
 
@@ -241,6 +241,15 @@ The owner or a co-owner downloads **Settings → Company details → Download ev
 It is not a full backup. It leaves out credentials, sessions and full bank account details from company profile (four-digit bank alert endings appear in `mail-rules.*`); personal-mailbox mail rules, even the downloader's own; archived chats; private chats, private memory, private mail docs and other people's chat promises; personal mailbox contents; other people's Space layouts, personal bar pins and personal workflow summaries; the Files Bin; chat pins and background watches; and operational logs, queues, caches and usage counters.
 
 Wait until the owner confirms they opened the ZIP.
+
+### Hand over a full backup (only if the owner asks)
+
+The legal pages promise one full backup, once, with our notification keys taken out. Do this before the wipe.
+
+1. Copy the newest `kin-<date>` folder from the backup destination to a private folder on your own machine over SSH.
+2. In the copy's `service.env`, delete every `KIN_APNS_*` line and the `KIN_FCM_SERVICE_ACCOUNT_FILE` line. They belong to the Avalon Flow app, not the client. The Android key file itself is never in the backup.
+3. Check the copy: `grep -E '^(KIN_APNS_|KIN_FCM_)' <copy>/service.env` prints nothing, and `<copy>/userdata/statev2.sqlite` is there.
+4. Tell the owner what it holds before sending it: the whole database and files, including teammates' private chats and private memory, and the keys and mailbox sign-ins stored on the host, all unencrypted. Send it by a secure transfer, then delete your copy.
 
 ### Remove the company
 
