@@ -1740,9 +1740,7 @@ const make = Effect.gen(function* () {
     const message = yield* repo.insertMessage({
       orgId: identity.orgId,
       audience:
-        input.serverMailRule === true
-          ? "owner"
-          : input.forChat === true
+        input.serverMailRule === true || input.forChat === true
             ? "chat"
             : yield* authorAudience(identity),
       caller: identity._tag === "agent" ? identity.caller : undefined,
@@ -2266,8 +2264,8 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const updated = yield* repo.updateWidget({
           ...widget,
-          // Social's cards quote drafts that only owner-level readers may see.
-          audience: ownerCard ? "owner" : "chat",
+          // Social checked every reader in this tap's transaction.
+          audience: "chat",
           state: applied.state,
           ...(socialTap?.action !== "confirm" ? {} : { awaiting: [] }),
           expectedRevision: widget.revision,
@@ -2498,7 +2496,7 @@ const make = Effect.gen(function* () {
     const at = yield* now;
     const updated = yield* repo.updateWidget({
       ...widget,
-      audience: "owner",
+      audience: "chat",
       expectedRevision: widget.revision,
       state,
       closedAt: at,
@@ -3515,9 +3513,7 @@ const make = Effect.gen(function* () {
     };
     yield* repo.insertWidget({
       ...widget,
-      audience: mailRule
-        ? "owner"
-        : input.forChat === true
+      audience: mailRule || input.forChat === true
           ? "chat"
           : yield* authorAudience(identity),
     });
@@ -6194,7 +6190,7 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const closed = yield* repo.updateWidget({
           ...older,
-          audience: "owner",
+          audience: "chat",
           state: { ...state, decision: { status: "replaced" } } satisfies KinMailRuleCardState,
           expectedRevision: older.revision,
           closedAt: at,

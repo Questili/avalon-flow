@@ -206,7 +206,7 @@ const notice = Effect.fn("KinMailRules.notice")(function* (
     orgId: rule.orgId,
     chatId: rule.chatId,
     messageId,
-    audience: "owner",
+    audience: "chat",
     author: { _tag: "system" },
     kind: "system",
     body,

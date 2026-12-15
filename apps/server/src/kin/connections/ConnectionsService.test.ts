@@ -1259,7 +1259,7 @@ describe("KinConnections", () => {
       ),
   );
 
-  it.effect("lets only the owner manage connections", () =>
+  it.effect("a connections holder can manage company connections but cannot replace keys", () =>
     withFake(BASE, () =>
       Effect.gen(function* () {
         const connections = yield* KinConnections;
@@ -1289,6 +1289,17 @@ describe("KinConnections", () => {
         for (const attempt of attempts(stranger))
           assert.strictEqual((yield* attempt.pipe(Effect.asVoid, Effect.flip)).reason, "not_found");
         assert.strictEqual((yield* connections.list(owner, { orgId })).connections.length, 1);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, ${mateId}, 'connections', ${ownerId}, 1)`;
+        const renamed = yield* connections.update(mate, { ...ref, label: "Analytics" });
+        assert.strictEqual(renamed.connection.label, "Analytics");
+        assert.strictEqual((yield* connections.list(mate, { orgId })).connections.length, 1);
+        yield* connections.refreshTools(mate, ref);
+        assert.strictEqual((yield* connections.setKey(mate, { ...ref, key: Redacted.make("other") }).pipe(Effect.flip)).reason, "not_allowed");
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = ${mateId}`;
+        assert.strictEqual((yield* connections.remove(mate, ref).pipe(Effect.flip)).reason, "not_allowed");
+        assert.isEmpty((yield* connections.remove(owner, ref)).connections);
       }),
     ),
   );

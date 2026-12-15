@@ -1001,7 +1001,7 @@ it.effect(
   },
 );
 
-it.effect("Social's full seat and confirmation follow the asking owner-level person's chat", () => {
+it.effect.each(["co_owner", "holder"] as const)("Social’s full seat and confirmation follow the %s in their own chat", (role) => {
   const { fake, run } = harness();
   return run(
     Effect.gen(function* () {
@@ -1012,7 +1012,9 @@ it.effect("Social's full seat and confirmation follow the asking owner-level per
       yield* connectGroup(fake, { kind: "own" }, OWN);
       const mate = KinPersonId.make("mate");
       const member = KinPersonId.make("social-member");
-      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
+      if (role === "co_owner") yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mate}`;
+      else yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${mate}, 'connections', ${owner}, ${NOW})`;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${member}, ${orgId}, 'beryl', 'Beryl', ${iso(NOW)}, 'member')`;
       const threadId = scope.thread!.threadId;

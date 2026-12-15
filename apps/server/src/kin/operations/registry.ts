@@ -1,4 +1,4 @@
-import { kinRpcAccess, type KinRpcAccess } from "@t3tools/contracts";
+import { kinHandoverAccess, kinRpcAccess, type KinRpcAccess } from "@t3tools/contracts";
 
 export type OperationMark =
   | "read"
@@ -53,7 +53,8 @@ export const OPERATION_REGISTRY = {
   "connection.call": {
     name: "connection.call",
     rpcTag: "kin.connections.list",
-    access: accessFromRpc("kin.connections.list"),
+    // Calling a tool has its own marks and mailbox checks. Managing connections grants neither.
+    access: "owner_level",
     mark: "read",
     transactional: false,
   },
@@ -188,7 +189,7 @@ export const OPERATION_REGISTRY = {
   "social.confirm": {
     name: "social.confirm",
     rpcTag: "kin.widgets.act",
-    access: "owner_level",
+    access: kinHandoverAccess("connections"),
     mark: "change",
     transactional: true,
     humanOnly: true,

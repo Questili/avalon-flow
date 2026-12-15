@@ -448,10 +448,10 @@ describe("kinMailRulePageView: one rule's page", () => {
   });
 });
 
-describe("mail rule permissions: owner level sees and acts, a teammate sees nothing", () => {
-  it("guards every RPC Settings calls at owner level, New rule's create too", () => {
+describe("mail rule permissions follow connections access", () => {
+  it("guards every RPC Settings calls with the connections handover", () => {
     for (const method of Object.values(KIN_MAIL_RULE_METHODS))
-      expect(kinRpcAccess(method), method).toBe("owner_level");
+      expect(kinRpcAccess(method), method).toBe("handover:connections");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.create");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.setLimit");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.update");

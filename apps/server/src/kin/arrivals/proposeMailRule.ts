@@ -20,7 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { typedSql } from "../chat/keySent.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { effectiveAudience, SHARED_THREAD_PREFIX, turnChat } from "../lead/Audience.ts";
+import { turnHolds, turnChat } from "../lead/Audience.ts";
 import { agentsNamed, describeAgents } from "../lead/Handoff.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
 import { sealPlans, type MailRulePlan } from "../widgets/cardPlans.ts";
@@ -91,10 +91,7 @@ const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
   yield* mailRuleDirectLead(turn.orgId, source.personId, turn.agentId, source.chatId).pipe(
     Effect.catchTags({ KinChatError: () => directChatOnly }),
   );
-  if (
-    turn.threadId.startsWith(SHARED_THREAD_PREFIX) ||
-    (yield* effectiveAudience(turn)) !== "owner_only"
-  )
+  if (!(yield* turnHolds(turn, "connections")))
     return yield* directChatOnly;
   return { _tag: "person" as const, orgId: turn.orgId, personId: source.personId };
 });

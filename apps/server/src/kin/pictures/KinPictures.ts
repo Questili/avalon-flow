@@ -7,6 +7,7 @@ import {
   KIN_PICTURES_PROPOSED_LIMIT,
   formatKinPicturesDay,
   KinChatError,
+  kinHandoverAccess,
   KinChatId,
   KinMessageId,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -36,7 +37,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinConnectionSecrets } from "../connections/ConnectionSecrets.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { mayActAsOwner, mayDo } from "../people/KinAccess.ts";
 import { dayIn, monthOf, shiftMonth } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { ImageVendorError, type KinImageVendor, type PixelSize } from "./ImageVendor.ts";
@@ -290,13 +291,14 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
   const ownerOf = Effect.fn("KinPictures.ownerOf")(function* (
     people: ReadonlyArray<PersonIdentity>,
     orgId: KinOrgId,
+    takesKey = false,
   ) {
     const person = people.find((one) => one.orgId === orgId);
     if (person === undefined) return yield* notAllowed;
     const allowed = yield* db(mayActAsOwner(orgId, person.personId, identity.owner)).pipe(
       Effect.mapError(() => unavailable),
     );
-    if (!allowed) return yield* notAllowed;
+    if (!allowed && (takesKey || !(yield* db(mayDo(orgId, person.personId, kinHandoverAccess("connections"))).pipe(Effect.mapError(() => unavailable))))) return yield* notAllowed;
     return person;
   });
 
@@ -356,7 +358,7 @@ const make = Effect.fn("KinPictures.make")(function* (vendor: KinImageVendor) {
 
   const set = Effect.fn("KinPictures.set")(
     function* (people: ReadonlyArray<PersonIdentity>, input: KinPicturesSetInput) {
-      const person = yield* ownerOf(people, input.orgId);
+      const person = yield* ownerOf(people, input.orgId, input.key !== undefined);
       if (input.disconnect === true && input.key !== undefined)
         return yield* invalid("Save a key or disconnect, not both at once.");
       const now = yield* Clock.currentTimeMillis;
