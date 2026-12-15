@@ -12,6 +12,7 @@ import {
   inAskTurn,
   refuseAsk,
 } from "../questions/askTool.ts";
+import { endCarry } from "../lead/sessionCarry.ts";
 import { sensitiveShown } from "./sensitiveReads.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { prepareForCall } from "../widgets/actionCatalogue.ts";
@@ -103,6 +104,7 @@ export const proposeMoney = (
       const previous = yield* asks.retry(request);
       if (previous !== undefined) {
         yield* sensitiveShown(lead);
+        yield* endCarry(lead, "sensitive_read");
         return askReceipt(previous);
       }
       const prepared = yield* prepareForCall(
@@ -173,6 +175,7 @@ export const proposeMoney = (
         blocks,
       });
       yield* sensitiveShown(lead);
+      yield* endCarry(lead, "sensitive_read");
       return askReceipt(opened);
     }),
   );

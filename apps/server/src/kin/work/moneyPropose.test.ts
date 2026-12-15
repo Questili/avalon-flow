@@ -84,6 +84,10 @@ it.effect("a bank payment proposal is protected, Kin-written, and only records o
     assert.include(blocks.buttons[0]!.line!, credit.key);
     assert.deepInclude(blocks.buttons[1], { label: "Not now", does: "answer" });
     assert.isTrue(yield* turnSensitive(orgId, lead.wakeupId));
+    // The figures it showed aren't followed by the session's change notes: the next turn starts fresh.
+    const [carry] = yield* sql<{ ends: string | null }>`SELECT
+        json_extract(carry_json, '$.endsCarry') AS ends FROM kin_wakeups WHERE wakeup_id = ${lead.wakeupId}`;
+    assert.strictEqual(carry?.ends, "sensitive_read");
     const tap = {
       widgetId: widget.widgetId,
       revision: widget.revision,
