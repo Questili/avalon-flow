@@ -968,8 +968,9 @@ async function main() {
   }
 }
 
+// A pipe takes stdout asynchronously: exiting at once cuts output (`push sent --json`) at 64 KiB.
 main().then(
-  () => process.exit(process.exitCode ?? 0),
+  () => process.stdout.write("", () => process.exit(process.exitCode ?? 0)),
   (error: unknown) => {
     const message =
       error instanceof VerifyError || error instanceof RpcFailure
