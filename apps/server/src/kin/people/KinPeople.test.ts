@@ -35,6 +35,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -2585,12 +2586,15 @@ it.effect(
         capacity: "unbounded",
       });
       assert.strictEqual((yield* Queue.take(tomasList))._tag, "snapshot");
-      const pairRow = Effect.gen(function* () {
-        for (;;) {
-          const event = yield* Queue.take(tomasList);
-          if (event._tag === "chat" && event.chat.chatId === pair.chatId) return event.chat;
-        }
-      });
+      const pairRow = Stream.fromQueue(tomasList).pipe(
+        Stream.filterMap((event) =>
+          event._tag === "chat" && event.chat.chatId === pair.chatId
+            ? Result.succeed(event.chat)
+            : Result.failVoid,
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
 
       // A caller on another clock (a request's, under a moved dev clock) still leaves her chats
       // after what was said in them.
