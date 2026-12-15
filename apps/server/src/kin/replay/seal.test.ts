@@ -102,6 +102,8 @@ const seed = Effect.gen(function* () {
     VALUES (${org}, 'send-interrupted', 'invented-mail', 'send', 'fixture-hash', '{}', 'lead', 'old', 'chat', 'sending', ${old}, ${old})`;
   yield* sql`INSERT INTO kin_connection_calls (org_id,call_id,tool_name,agent_id,wakeup_id,status,created_at)
     VALUES (${org}, 'old-connection-call', 'fixture', 'lead', 'old', 'ok', ${old})`;
+  yield* sql`INSERT INTO kin_connection_turn_spend (org_id,wakeup_id,calls,chars,last_reserved,updated_at)
+    VALUES (${org}, 'old', 1, 1, 0, ${old})`;
   yield* sql`INSERT INTO kin_files (org_id,file_id,serial,kind,parent_id,name,name_key,disk_name,disk_key,created_at,changed_at,changed_by_kind,trashed_at,trashed_by_kind)
     VALUES (${org}, 'trash-file',1,'file','root','old.txt','old.txt','old.txt','old.txt',${old},${old},'system',${old},'system')`;
   yield* sql`INSERT INTO kin_social_posts (org_id,post_id,kind,caption,at_ms,state,agent_id,created_at,updated_at)
@@ -154,6 +156,7 @@ const evidence = Effect.gen(function* () {
       "kin_connection_asks",
       "kin_connection_calls",
       "orchestration_v2_projection_runs",
+      "kin_connection_turn_spend",
     ],
     (table) => sql.unsafe(`SELECT * FROM ${table} ORDER BY rowid`),
   );
@@ -212,6 +215,7 @@ it.effect("keeps overdue work, queued turns and expired history after eight days
       const before = yield* evidence;
       assert.strictEqual(before[0]?.length, 2);
       assert.strictEqual(before[2]?.length, 1, "retention was already scheduled during start");
+      assert.strictEqual(before.at(-1)?.length, 1, "the connection prune ran during start");
       const services = kin.services.value;
       const orgId = KinOrgId.make(org);
       const people = [{ _tag: "person" as const, orgId, personId: KinPersonId.make(owner) }];
