@@ -1844,7 +1844,7 @@ it.effect(
         });
         assert.include(
           preview.workflow.summary!,
-          "It watches a private list: only owners and co-owners see this workflow, and each task it makes is marked Only me.\nInvented Zoya will see only the tasks given to them: the plain title and notes written here, and nothing from the list.\nChecks eligible private entries",
+          'It watches a private list: only owners and co-owners see this workflow, and each task it makes is marked Only me.\n"Invented Zoya" will see only the tasks given to them: the plain title and notes written here, and nothing from the list.\nChecks eligible private entries',
         );
         assert.include(
           preview.workflow.summary!,
@@ -1899,6 +1899,56 @@ it.effect(
         );
         const found = yield* OwnerDocs.search([zoya], { orgId, text: "Lumen", closed: true });
         assert.deepStrictEqual(found.hits, []);
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect(
+  "a co-owner's private-list workflow messages her in her own Chief chat, and no one else",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { create } = yield* calendar(ctx);
+        const { orgId, sql } = ctx;
+        yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES ('meera', ${orgId}, 'meera', 'Invented Meera', 'co_owner', ${at})`;
+        const chats = yield* KinChatService;
+        const meeraChat = yield* chats.createDirect(
+          { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+          { orgId, agentId: chief },
+        );
+        const vendors = yield* proposalFor(orgId, {
+          name: "Vendor contracts",
+          amount: true,
+          fields: [{ label: "Renewal", type: "date" }],
+        });
+        yield* defineList(orgId, vendors, 0);
+        yield* create("Lumen Cloud", "2026-11-01", vendors.id);
+        const meera = { orgId, personId: KinPersonId.make("meera"), space: "tasks" };
+        const draft = yield* propose({ ...meera, agentId: chief }, "wake-meera", {
+          draft: {
+            name: "Renewal heads-up",
+            start: { when: "date", list: `list:${vendors.id}`, field: "renewal", days: 1 },
+            steps: [
+              { action: "sendMessage", with: { text: "Invented: a vendor renewal is due." } },
+            ],
+          },
+        });
+        const id = draft.workflow.id!;
+        yield* control(meera, { id, rev: draft.rev, action: "activate", requestId: "on-meera" });
+        yield* tick(orgId);
+        yield* drain(orgId);
+        assert.deepInclude((yield* runs(ctx, id))[0], { status: "done" });
+        const bodies = (chatId: string) =>
+          sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${chatId} AND body LIKE 'Invented: a vendor%'`.pipe(
+            Effect.map((rows) => rows.map((row) => row.body)),
+          );
+        assert.deepStrictEqual(yield* bodies(meeraChat.chatId), [
+          "Invented: a vendor renewal is due.",
+        ]);
+        assert.deepStrictEqual(yield* bodies(ctx.chat), []);
       }).pipe(Effect.provide(TestClock.layer())),
     ),
 );

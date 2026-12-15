@@ -19,6 +19,8 @@ import { CHIEF_OF_STAFF_DOMAIN } from "../../lead/orgLeads.ts";
 import { turnThreadSql } from "../../lead/turnThread.ts";
 import { isOwnerLevelSql, ownerLevelSql } from "../../people/KinAccess.ts";
 import { sha256Hex } from "../../shortHash.ts";
+import { KIN_SPACE_PRESETS } from "../presets.ts";
+import { escape } from "./describe.ts";
 
 const notPrivate = new KinChatError({
   reason: "not_allowed",
@@ -33,8 +35,9 @@ const keyTaken = new KinChatError({
 const retryKey = (token: string) => `kin-program:${sha256Hex(token)}`;
 
 /**
- * A process's message to whoever started it, posted by Kin as their Chief of staff in their own
- * private chat with it, outside any turn. The same `token` posts once and returns that message.
+ * A process's message to an owner-level person, posted by Kin as the Chief of staff in that
+ * person's own private chat with it, outside any turn. The same `token` posts once and returns
+ * that message.
  */
 export const sendPrivate = Effect.fn("KinPrograms.sendPrivate")(function* (input: {
   readonly orgId: KinOrgId;
@@ -67,14 +70,21 @@ export const sendPrivate = Effect.fn("KinPrograms.sendPrivate")(function* (input
         if (earlier.postingWakeupId !== null) return yield* keyTaken;
         return earlier.messageId;
       }
-      // Checked in the send's own transaction: the owner's unshared direct chat with their
-      // live Chief, with nobody else in it, and the Chief's live thread to post under.
-      const [chat] = yield* sql<{ chatId: string; threadId: string; domain: string }>`
-        SELECT l.domain, c.chat_id AS "chatId", t.thread_id AS "threadId"
+      // Checked in the send's own transaction: this owner-level person's own unshared direct
+      // chat with the live Chief (a co-owner's too), with nobody else in it, and the Chief's
+      // live thread for that chat to post under.
+      const [chat] = yield* sql<{
+        chatId: string;
+        threadId: string;
+        domain: string;
+        agentOwner: KinPersonId;
+      }>`
+        SELECT l.domain, c.chat_id AS "chatId", t.thread_id AS "threadId",
+          a.owner_person_id AS "agentOwner"
         FROM kin_leads l
         JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-          AND a.role = 'lead' AND a.retired_at IS NULL AND a.owner_person_id = ${personId}
-        JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id
+          AND a.role = 'lead' AND a.retired_at IS NULL
+        JOIN kin_chats c ON c.org_id = l.org_id
           AND c.kind = 'direct' AND c.archived_at IS NULL
           AND c.direct_key = ${directKey(personId, agentId)}
           AND NOT ${sql.literal(chatSharedSql("c"))}
@@ -100,7 +110,7 @@ export const sendPrivate = Effect.fn("KinPrograms.sendPrivate")(function* (input
           hostPosted: true,
           orgId,
           agentId,
-          ownerPersonId: personId,
+          ownerPersonId: chat.agentOwner,
           threadId: ThreadId.make(chat.threadId),
         },
         {
@@ -117,37 +127,63 @@ export const sendPrivate = Effect.fn("KinPrograms.sendPrivate")(function* (input
 });
 
 /**
- * Someone's owner level was just taken, and with it the rights their workflows ran with (the
- * K300 trigger pauses them). Each owner-level person still here is told, once per workflow.
+ * The workflows another owner can see that `personId` has on, read just before a change takes
+ * their owner level (the K300 trigger then pauses them). A personal Space stays theirs alone.
+ */
+export const activeSharedWorkflows = Effect.fn("KinPrograms.activeSharedWorkflows")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string; rev: number; space: string; name: string }>`
+    SELECT p.process_id AS id, p.rev, p.space_id AS space, json_extract(v.body, '$.name') AS name
+    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
+    WHERE p.org_id = ${orgId} AND p.person_id = ${personId} AND p.status = 'active'
+    ORDER BY p.process_id`;
+  return rows.filter(
+    (row) => row.space.startsWith("team-") || Object.hasOwn(KIN_SPACE_PRESETS, row.space),
+  );
+});
+
+/**
+ * Tells each owner-level person still here, once, in their own chat with the Chief of staff,
+ * that `flows` paused because their maker lost owner level. The chat is opened as the app opens
+ * it; a line that still can't be posted is logged, not retried.
  */
 export const tellOwnersOrphaned = Effect.fn("KinPrograms.tellOwnersOrphaned")(function* (
   orgId: KinOrgId,
   maker: { readonly personId: KinPersonId; readonly displayName: string },
+  flows: ReadonlyArray<{ readonly id: string; readonly rev: number; readonly name: string }>,
 ) {
+  if (!flows.length) return;
   const sql = yield* SqlClient.SqlClient;
-  const made = yield* sql<{ id: string; rev: number; name: string }>`
-    SELECT p.process_id AS id, p.rev, json_extract(v.body, '$.name') AS name
-    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
-    WHERE p.org_id = ${orgId} AND p.person_id = ${maker.personId} AND p.status = 'paused'
-    ORDER BY p.process_id`;
-  if (!made.length) return;
-  const chiefs = yield* sql<{ personId: KinPersonId; agentId: KinAgentId; domain: string }>`
-    SELECT a.owner_person_id AS "personId", a.agent_id AS "agentId", l.domain
+  const chats = yield* KinChatService;
+  const chiefs = (yield* sql<{ agentId: KinAgentId; owner: KinPersonId; domain: string }>`
+    SELECT a.agent_id AS "agentId", a.owner_person_id AS owner, l.domain
     FROM kin_agents a JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
-    JOIN kin_people o ON o.org_id = a.org_id AND o.person_id = a.owner_person_id
-    WHERE a.org_id = ${orgId} AND a.role = 'lead' AND a.retired_at IS NULL
-      AND o.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("o"))}
-    ORDER BY a.owner_person_id, a.agent_id`;
-  for (const flow of made)
-    for (const chief of chiefs) {
-      if (kinCharacterSeat(chief.domain) !== CHIEF_OF_STAFF_DOMAIN) continue;
-      // The change stands even if someone's Chief chat can't take the line.
+    WHERE a.org_id = ${orgId} AND a.role = 'lead' AND a.retired_at IS NULL AND a.paused_at IS NULL
+    ORDER BY a.agent_id`).filter((row) => kinCharacterSeat(row.domain) === CHIEF_OF_STAFF_DOMAIN);
+  const owners = yield* sql<{ personId: KinPersonId }>`SELECT o.person_id AS "personId"
+    FROM kin_people o WHERE o.org_id = ${orgId} AND o.removed_at IS NULL
+      AND o.person_id <> ${maker.personId} AND ${sql.literal(isOwnerLevelSql("o"))}
+    ORDER BY o.person_id`;
+  for (const { personId } of owners) {
+    const chief = chiefs.find((row) => row.owner === personId) ?? chiefs[0];
+    if (chief === undefined) return;
+    yield* chats
+      .createDirect({ _tag: "person", orgId, personId }, { orgId, agentId: chief.agentId })
+      .pipe(Effect.ignore);
+    for (const flow of flows)
       yield* sendPrivate({
         orgId,
-        personId: chief.personId,
+        personId,
         agentId: chief.agentId,
         token: `orphaned:${flow.id}:${flow.rev}`,
-        text: `“${flow.name}” is paused: ${maker.displayName} is no longer an owner or co-owner, so it can’t run for them. You can remove it from its Space.`,
-      }).pipe(Effect.ignore);
-    }
+        text: `“${escape(flow.name, "”")}” is paused: ${maker.displayName} is no longer an owner or co-owner, so it can’t run for them. You can remove it from its Space.`,
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't tell an owner a workflow paused", { cause }),
+        ),
+      );
+  }
 });
