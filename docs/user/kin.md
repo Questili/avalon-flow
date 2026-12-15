@@ -213,6 +213,10 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 - **Charts and pages an agent builds.** A chart made after the agent read something from outside
   waits until you tap **Load outside content**. That tap opens it for you alone, not for anyone
   else in the chat. See [Charts](#charts) for keeping charts off the internet.
+- **Messages it passes on after reading outside text.** When an agent has read a mail, a web page
+  or a service's answer and then wants to message someone for you, the message waits on a card in
+  your chat with it, showing the exact words and who they go to. It goes only when you tap
+  **Send**, marked as following that text.
 - **It asks with cards.** A question with choices, a chart, or something to confirm comes as a card
   in the chat. Tapping an answer answers the agent; it is never an approval. An answer with a line
   under it, such as Mark W-4 “Set up the API” done, does exactly that when you tap it, with no

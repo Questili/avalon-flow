@@ -184,7 +184,7 @@ export const OUTSIDE_TOOLS = {
   team_say: "allowed",
   // Carries only the person's stored message, never what the turn read.
   kin_take_private: "allowed",
-  // Words to one person of the company, checked for what they may read.
+  // Words to one person of the company: after outside text they wait on the asker's card.
   kin_relay: "allowed",
   kin_defer: defersHere,
   // Stored with `snapshotSource`; every wake it triggers starts marked (`inheritOutside`).

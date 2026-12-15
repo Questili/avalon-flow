@@ -9,6 +9,7 @@ import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as TaskCard from "../widgets/taskCard.ts";
 import {
+  type KinAskBlocks,
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_CARD_ACTION,
   KIN_MESSAGE_BODY_MAX_LENGTH,
@@ -926,6 +927,8 @@ type HostAsk = {
   /** The chat an agent asked from; without one Kin asks for itself and wakes no agent. */
   readonly askerChatId?: KinChatId;
   readonly render: () => Pick<ChoiceCard.AskInput, "question" | "detail" | "options"> & {
+    /** What the card shows and its buttons, where the default blocks would leave words out. */
+    readonly blocks?: KinAskBlocks;
     readonly plans?: ReadonlyArray<
       | { readonly plan: CardPlans.CardPlan; readonly label: string; readonly line: string }
       | undefined

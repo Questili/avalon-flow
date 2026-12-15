@@ -181,6 +181,7 @@ import { KinConnectionsToolkit } from "../../apps/server/src/kin/connections/mcp
 import { diffGoesOn, postedResult } from "../../apps/server/src/kin/github/GitHubWatch.ts";
 import { DIFF_REFUSAL } from "../../apps/server/src/kin/github/reviewAsk.ts";
 import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/kin/github/repoRead.ts";
+import { RELAY_WAITING } from "../../apps/server/src/kin/lead/relayCard.ts";
 import {
   OUTSIDE_REFUSAL,
   OUTSIDE_VOID_REFUSAL,
@@ -1857,6 +1858,13 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     asOwner?: boolean;
   }) =>
     postedResult({ _tag: "posted", url: input.url, asOwner: input.asOwner ?? false }, input.review),
+  // kin_relay's answer when its words wait on a card after outside text (`relayCard.ts`).
+  relayWaiting: (input: { to: string; source: string }) => ({
+    to: input.to,
+    sent: false,
+    note: RELAY_WAITING(input.to, false),
+    source: input.source,
+  }),
   // bills_add's and bill_read's answers, as Kin words them (`leadBills.ts`, `bills.ts`).
   billsAdd: (input: { added: number; alreadyAdded: number; notBills: number }) => addAnswer(input),
   billRead: (input: { bill: string; outcome: "read" | "duplicate" | "unreadable" }) =>
