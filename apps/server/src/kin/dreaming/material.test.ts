@@ -881,6 +881,16 @@ it.effect(
         afterReadIso,
       );
       yield* seedAgentMsg("m-clean", 3, "Clean turn update for Northport.", "w-clean", cleanIso);
+      // A turn private to the owner (his own mailbox): what it posted and noted is his alone.
+      yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
+        VALUES (${orgId}, 'w-private', 'owner-1', ${tRead})`;
+      yield* seedAgentMsg(
+        "m-private",
+        5,
+        "Own-mail summary INVENTED-PRIVATE-POST-924.",
+        "w-private",
+        cleanIso,
+      );
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_person_id, author_member_id, author_role, kind, body, intent, mentions_json,
           status, created_at)
@@ -901,7 +911,8 @@ it.effect(
           [
             "journal/2026/11-10.md",
             entry("w-marked", "Marked journal note INVENTED-JOURNAL-921") +
-              entry("w-clean", "Clean journal note for Northport"),
+              entry("w-clean", "Clean journal note for Northport") +
+              entry("w-private", "Private journal note INVENTED-PRIVATE-JOURNAL-925"),
           ],
         ]),
       });
@@ -909,6 +920,8 @@ it.effect(
       const joined = material.entries.map((e) => e.text).join("\n");
       assert.notInclude(joined, "INVENTED-JOURNAL-921");
       assert.notInclude(joined, "INVENTED-CHAT-AFTER-922");
+      assert.notInclude(joined, "INVENTED-PRIVATE-POST-924");
+      assert.notInclude(joined, "INVENTED-PRIVATE-JOURNAL-925");
       assert.include(joined, "INVENTED-CHAT-BEFORE-923");
       assert.include(joined, "Clean journal note for Northport");
       assert.include(joined, "Clean turn update for Northport.");

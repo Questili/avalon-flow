@@ -115,6 +115,8 @@ export interface KinSchedule {
   readonly checkIn: number;
   /** Set in Settings: `OwnerTime` as JSON. */
   readonly ownerTime: string | null;
+  /** Set in a turn private to this person: anyone else reads only that it exists. */
+  readonly privateTo: string | null;
 }
 
 const COLUMNS = `task_id AS "taskId", org_id AS "orgId", schedule_id AS "scheduleId",
@@ -122,7 +124,7 @@ const COLUMNS = `task_id AS "taskId", org_id AS "orgId", schedule_id AS "schedul
   audience, content_sha256 AS "contentSha256", inbox_thread_id AS "inboxThreadId",
   asked_sha256 AS "askedSha256", pending_enabled AS "pendingEnabled", run_now_at AS "runNowAt",
   deleted_at AS "deletedAt", loose_at AS "looseAt", check_in AS "checkIn",
-  owner_time_json AS "ownerTime"`;
+  owner_time_json AS "ownerTime", private_to AS "privateTo"`;
 
 const directSource = (orgId: KinOrgId, itemId: string) =>
   `kin-settings:scheduled:${orgId}:${itemId}`;

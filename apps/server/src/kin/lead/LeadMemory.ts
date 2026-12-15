@@ -120,7 +120,7 @@ import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
 import { holdUntilResumed } from "../scheduled/controls.ts";
 import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
-import { personAccess } from "../scheduled/rows.ts";
+import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
 
 const text = Schema.String.check(Schema.isMaxLength(100_000));
@@ -2344,6 +2344,13 @@ const make = Effect.gen(function* () {
           const source = (yield* writerAuthority.resolve(ctx.orgId, ctx.wakeupId)).sources.get(
             input.sourceEventId,
           );
+          // Set in a turn private to one person: its words stay out of the stored receipt, and
+          // reach this turn only when it is private to that same person.
+          const turnPrivateTo = yield* privateTo(ctx).pipe(provideSql);
+          const stored = (title: string) =>
+            schedule.privateTo === null ? title : PRIVATE_SCHEDULE_TITLE;
+          const shown = (title: string) =>
+            schedule.privateTo === turnPrivateTo ? title : stored(title);
           // Its receipt: a cancelled item this lead set, in its chat, so a cancel after the row is
           // gone is still `cancelOwn`'s idempotent success, and only for this lead.
           if (task !== undefined && source !== undefined) {
@@ -2351,7 +2358,7 @@ const make = Effect.gen(function* () {
             const fields = {
               id: schedule.scheduleId,
               kind: "deferral" as const,
-              title: task.title,
+              title: stored(task.title),
               status: "cancelled" as const,
               due: null,
               recorded_at: recorded,
@@ -2372,7 +2379,7 @@ const make = Effect.gen(function* () {
               { cancel: schedule.scheduleId, sourceEventId: input.sourceEventId },
               writer.stage(ctx.orgId, ctx.wakeupId, {
                 path: `deferrals/${schedule.scheduleId}.md`,
-                content: `---\n${stringify(fields)}---\n${task.title}\n`,
+                content: `---\n${stringify(fields)}---\n${stored(task.title)}\n`,
                 sourceEventId: input.sourceEventId,
                 ...(cancelledStamp === undefined ? {} : { outsideSource: cancelledStamp }),
               }),
@@ -2381,7 +2388,7 @@ const make = Effect.gen(function* () {
           return {
             itemId: input.itemId,
             outcome: "stopped" as const,
-            ...(task === undefined ? {} : { title: task.title }),
+            ...(task === undefined ? {} : { title: shown(task.title) }),
             note: REPEAT_STOPPED,
           };
         }),

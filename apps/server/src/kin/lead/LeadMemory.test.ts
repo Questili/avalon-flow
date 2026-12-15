@@ -72,6 +72,7 @@ import {
 import * as Lead from "./LeadMemory.ts";
 import { KinLeadPrompt, PROMPT_HEADINGS, TURN_DIVIDER } from "./LeadPrompt.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
+import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 import * as Registry from "./KinLeadRegistry.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
@@ -1533,6 +1534,27 @@ it.live(
         // Still the same once Kin's tick has removed the cancelled schedule's row.
         yield* sql`DELETE FROM kin_schedules WHERE schedule_id = ${recurring.itemId}`;
         assert.deepStrictEqual(yield* service.defer(scope, oneOff), fromSchedule);
+        // One set in a turn private to the member: the owner's turn and the stored receipt get only
+        // the placeholder, never its title.
+        const secret = yield* service.schedule(scope, {
+          ...scheduleInput,
+          what: "Invented private routine",
+        });
+        yield* sql`UPDATE kin_schedules SET private_to = 'fixture-member'
+          WHERE schedule_id = ${secret.itemId}`;
+        yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+            project_id, workspace_strategy_json, model_selection_json, runtime_mode,
+            interaction_mode, created_by, creation_source, created_at, updated_at,
+            last_run_status, run_count)
+          VALUES (${KinSchedules.scheduleTaskId(orgId, secret.itemId)}, 'INVENTED-PRIVATE-CANCEL-906',
+            'Invented private routine', 1, '{"type":"fixed_time","timeOfDay":"08:00"}', 'project',
+            '{}', '{}', 'approval-required', 'plan', 'system', 'server', '2026-11-08T00:00:00.000Z',
+            '2026-11-08T00:00:00.000Z', 'never', 0)`;
+        assert.strictEqual(
+          (yield* service.cancel(scope, { itemId: secret.itemId, sourceEventId: "fixture-event" }))
+            .title,
+          PRIVATE_SCHEDULE_TITLE,
+        );
         yield* service.journal(scope, {
           saw: ["Invented request"],
           did: ["Wrote memory"],
@@ -1591,7 +1613,13 @@ it.live(
           ownerTime: { at: "08:00", days: [1, 5] },
           sourceEvent: "fixture-event",
         });
-        assert.deepStrictEqual(nativeCancels, [scheduled.itemId, recurring.itemId]);
+        assert.deepStrictEqual(nativeCancels, [scheduled.itemId, recurring.itemId, secret.itemId]);
+        const privateReceipt = yield* git(remote, [
+          "show",
+          `${committed.commit}:deferrals/${secret.itemId}.md`,
+        ]);
+        assert.include(privateReceipt, PRIVATE_SCHEDULE_TITLE);
+        assert.notInclude(privateReceipt, "INVENTED-PRIVATE-CANCEL-906");
         assert.include(files, `deferrals/${fromSchedule.itemId}.md`);
         const saved = (id: string) => git(remote, ["show", `${committed.commit}:claims/${id}.md`]);
         const metadata = (id: string) =>
