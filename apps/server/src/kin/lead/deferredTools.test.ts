@@ -29,6 +29,7 @@ import {
 import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
+import { renderInstructions } from "./instructions.ts";
 
 const kinTools = [
   KinChatToolkit,
@@ -205,4 +206,24 @@ it("omits the retired known_biller class from the advertised mail_rule schema", 
   const advertised = advertisedJsonSchema(KinLeadToolkit.tools.mail_rule, { kin: true });
   assert.notInclude(JSON.stringify(advertised), "known_biller");
   assert.include(JSON.stringify(advertised), "client");
+});
+
+it("tells leads to post the list_define card for an owner or co-owner and limits records_query side to tasks and promises", () => {
+  const listDefine = Tool.getDescription(KinWorkToolkit.tools.list_define) ?? "";
+  assert.include(listDefine, "posts the card in this chat, for the owner or a co-owner to tap");
+  assert.notInclude(listDefine, "asking the owner");
+  assert.strictEqual(leadToolSummaries.list_define, "Call as soon as asked to track something new");
+
+  for (const placement of ["system", "leadingBlock"] as const) {
+    const text = renderInstructions(placement);
+    assert.include(text, "call list_define at once; the card is the asking");
+    assert.notInclude(text, "New lists need later consent");
+  }
+
+  const recordsQuery = Tool.getDescription(KinWorkToolkit.tools.records_query) ?? "";
+  assert.include(
+    recordsQuery,
+    "side (tasks and promises only; ours: we owe it, theirs: they owe us)",
+  );
+  assert.strictEqual(summarizeToolDescription(recordsQuery), "Find tasks and list rows");
 });

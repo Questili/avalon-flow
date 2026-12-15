@@ -2608,7 +2608,8 @@ describe("invoices", () => {
         assert.include(made.records[0], {
           key: "INV-1",
           state: "open",
-          stateLabel: "Draft: waits for the owner or a co-owner to issue it",
+          stateLabel:
+            "Draft: waits for the owner or a co-owner to issue it in Money → Invoices → Drafts",
         });
         const owed = Effect.gen(function* () {
           const summary = yield* OwnerMoney.money(people, { orgId });
@@ -2650,7 +2651,11 @@ describe("invoices", () => {
         for (const state of ["waiting", "done"] as const)
           assert.include(
             yield* LeadWork.update(scope, { sourceEventId: asked, key: "INV-1", state }),
-            { state: "open", stateLabel: "Draft: waits for the owner or a co-owner to issue it" },
+            {
+              state: "open",
+              stateLabel:
+                "Draft: waits for the owner or a co-owner to issue it in Money → Invoices → Drafts",
+            },
           );
         assert.deepStrictEqual(yield* owed, nothingOwed);
         // Issued by the owner, it has its number and counts.

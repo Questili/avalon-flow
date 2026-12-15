@@ -1874,6 +1874,12 @@ describe("Prospects for a company with a fixed list of clients", () => {
         // A second ask changes nothing more.
         const again = yield* shape("zoya", { ops: [{ op: "dock", show: true }] });
         assert.deepInclude(again, { ok: true, receipt: "No change" });
+        const out = yield* shape("zoya", { rev: view.rev, ops: [{ op: "dock", show: false }] });
+        assert.deepInclude(out, {
+          ok: true,
+          receipt: "prospects show in Clients; the bottom bar is unchanged",
+        });
+        assert.isFalse(yield* docked("zoya"));
       }).pipe(Effect.provide(layer)),
   );
 });

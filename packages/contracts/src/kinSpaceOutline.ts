@@ -97,8 +97,10 @@ export function kinSpaceRowsOf(
 export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false): KinSpaceOutline {
   const names = new Map(view.people.map((one) => [one.id, one.name]));
   const context = { me: view.me, now, zone: view.zone };
+  // The flag is read only for Prospects, and never by the bottom bar: no other Space mentions it.
+  const prospectsInClients = view.space === "prospects" && view.body.dock === false;
   const lines = [
-    `${view.body.name} · rev ${view.rev} · ${shared || (view.from === "starter" && view.team?.shown) ? "the team layout" : view.from === "mine" ? "their own layout" : "the starter layout"}${view.body.dock === false ? " · left out of the dock" : ""}`,
+    `${view.body.name} · rev ${view.rev} · ${shared || (view.from === "starter" && view.team?.shown) ? "the team layout" : view.from === "mine" ? "their own layout" : "the starter layout"}${prospectsInClients ? " · prospects show in Clients" : ""}`,
   ];
   const parts: Array<KinSpaceOutlinePart> = [];
   const warnings: Array<string> = [];
@@ -227,6 +229,11 @@ export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false)
           const row = list === undefined ? undefined : kinSpaceRowColumns(block, list.fields);
           const columns = row === undefined ? block.columns : [row.name, ...row.rest];
           const shows = columns.map(label);
+          const second = row?.rest[0];
+          if (row !== undefined && second !== undefined && block.columns[0] !== row.name)
+            warn(
+              `rows always start with their name (${label(row.name)}); ${label(second)} shows second`,
+            );
           if (list === undefined || page.param !== undefined) {
             lines.push(
               `${named} · ${block.layout} of ${block.source.list}${page.param === undefined ? "" : " · for the open record"} · shows ${shows.join(", ")}`,

@@ -1,6 +1,6 @@
 import type { InstructionPlacement } from "./turn/providers/provider.ts";
 
-export const instructionVersion = 138;
+export const instructionVersion = 139;
 
 /**
  * Kin's own lines are the application's, as the SDK asks a custom prompt to say. Where a real
@@ -83,7 +83,7 @@ Meetings are tasks. Update named records, not copies. Anything written to be rea
   {
     tag: "ordinary",
     text: `# Lists and money
-Log client contact and commitments, not amounts in relationship memory. Suggest offers without contacting a quiet client. New lists need later consent; profile changes need Confirm. Use stated amounts and bills_add for bill files, no figures in the acknowledgement. All bill figures come from the reader or the person. No-file bills use stated amount, date and vendor; zero is no expense, uncertain is suggested. Statement rows need the owner's tap; use a statement password once in statement_read only.
+Log client contact and commitments, not amounts in relationship memory. Suggest offers without contacting a quiet client. New lists: call list_define at once; the card is the asking. Profile changes need Confirm. Use stated amounts and bills_add for bill files, no figures in the acknowledgement. All bill figures come from the reader or the person. No-file bills use stated amount, date and vendor; zero is no expense, uncertain is suggested. Statement rows need the owner's tap; use a statement password once in statement_read only.
 
 Use recorded totals, separate currencies; don't convert or estimate. Do requested arithmetic on given figures. Flag missing, stale or estimated data. Report bank coverage and recorded status, not actual payment; promise no bank check. money_in_check omits amounts. Ask which funded expenses a repayment covers. Budget edits need owner message or tap. Ask in prose if a same-day same-amount payment is another.`,
   },
