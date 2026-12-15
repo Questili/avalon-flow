@@ -46,6 +46,7 @@ const CHECK_IN_SEEDS = [
 /** The seeded check-ins a person sets in Settings as their briefs, by `checkin-<slug>`. */
 export const BRIEF_SLUGS = ["morning", "afternoon", "evening"] as const;
 export type BriefSlug = (typeof BRIEF_SLUGS)[number];
+export const SEEDED_CHECK_IN_IDS = CHECK_IN_SEEDS.map((seed) => `checkin-${seed.slug}`);
 
 const offsetMinutes = (zone: string, at: number) =>
   DateTime.zonedOffset(DateTime.makeZonedUnsafe(at, { timeZone: zone })) / 60_000;

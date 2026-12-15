@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { findPlaces } from "./placeTool.ts";
+import { findPlaces, matchPlaceEntries, placeWords } from "./placeTool.ts";
+import { KIN_PLACES } from "./places.ts";
 
 describe("kin_place", () => {
   const settingsGear = "On the phone, Settings is the gear on Chats.";
@@ -286,5 +287,276 @@ describe("kin_place", () => {
     "How do I approve this card?",
   ])("keeps the card-button guidance (%s)", (about) => {
     expect(findPlaces(about, "owner")).toEqual(cardButton);
+  });
+
+  // Guard rail (1): compare every YAML phrase and existing test phrasing against main's matcher.
+  const LEGACY_SYNONYMS: Readonly<Record<string, string>> = {
+    email: "mailbox",
+    gmail: "mailbox",
+    outlook: "mailbox",
+    mail: "mailbox",
+    person: "teammate",
+    someone: "teammate",
+    change: "set",
+    make: "add",
+    create: "add",
+    new: "add",
+    delete: "remove",
+    pair: "link",
+    stripe: "service",
+  };
+  const LEGACY_ARTICLES = new Set(["a", "an", "the", "my", "our", "your"]);
+  const legacyIntentOf = (text: string) => {
+    const words = (
+      text
+        .trim()
+        .toLowerCase()
+        .replace(/^(?:please\s+|(?:how|where)(?: (?:do|can|should) i| to)?\s+)+/, "")
+        .replace(/\bget rid of\b/g, "remove")
+        .replace(/\b(?:switch|turn) off\b/g, "pause")
+        .replace(/^turn (.+) off[?!.]*$/, "pause $1")
+        .replace(/\bcheck-ins?\b/g, "checkin")
+        .replace(/['’]s\b/g, "")
+        .match(/[\p{L}\p{N}]+/gu) ?? []
+    )
+      .filter((word) => !LEGACY_ARTICLES.has(word))
+      .map((word) => word.replace(/(.{3}[^su])s$/, "$1"))
+      .map((word) => (Object.hasOwn(LEGACY_SYNONYMS, word) ? LEGACY_SYNONYMS[word]! : word));
+    return words.filter((word, index) => word !== words[index - 1]).join(" ");
+  };
+  const legacyByIntent = new Map<string, (typeof KIN_PLACES)[number][]>();
+  for (const place of KIN_PLACES) {
+    const synonyms = "synonyms" in place ? place.synonyms : [];
+    for (const intent of new Set([place.name, ...synonyms].map(legacyIntentOf))) {
+      const existing = legacyByIntent.get(intent);
+      if (existing === undefined) legacyByIntent.set(intent, [place]);
+      else existing.push(place);
+    }
+  }
+  const LEGACY_GENERIC_PATHS = new Set([
+    "",
+    "Chats",
+    "a chat",
+    "a client",
+    "a task",
+    "a list",
+    "a doc",
+    "a folder",
+    "a file",
+    "a project",
+  ]);
+  const legacyMatchIds = (about: string, role: "owner" | "co_owner" | "lead" | "member") => {
+    if (
+      /\bdismiss(?:ed|ing)?\b/i.test(about) ||
+      (/\b(?:cards?|buttons?)\b/i.test(about) &&
+        /\b(?:cancel(?:l?ed|l?ing)?|confirm(?:ed|ing)?|approv(?:e|ed|ing))\b/i.test(about))
+    )
+      return [];
+    const candidates = (legacyByIntent.get(legacyIntentOf(about)) ?? []).filter((place) => {
+      const ownerOnly = place.roles[role] === "none";
+      const reach = ownerOnly ? place.roles.owner : place.roles[role];
+      return (
+        (reach === "both" || reach === "web") && !LEGACY_GENERIC_PATHS.has(placeWords(place.web))
+      );
+    });
+    const own = candidates.some((place) => place.roles[role] !== "none");
+    return candidates
+      .filter((place) => !own || place.roles[role] !== "none")
+      .slice(0, 3)
+      .map((place) => place.id);
+  };
+
+  it("preserves every phrasing that matched on main across the YAML and existing test table", () => {
+    const yamlPhrases = KIN_PLACES.flatMap((place) => [
+      place.name,
+      ...("synonyms" in place ? place.synonyms : []),
+    ]);
+    const existingPhrases = [
+      "connect a mailbox",
+      "connect my email",
+      "connect gmail",
+      "connect outlook",
+      "connect mail",
+      "add a person",
+      "invite someone",
+      "make a new agent",
+      "get rid of the Sales section",
+      "change my name",
+      "turn on github reviews",
+      "remove a section",
+      "rename a section",
+      "turn off the Money section",
+      "set the country",
+      "change the country",
+      "connect stripe",
+      "add bills",
+      "change who can see a list",
+      "turn a check-in off",
+      "pause the afternoon check-in",
+      "change the check-in",
+      "add a check-in",
+      "create a check-in",
+      "set the daily limit",
+      "connect our company mailbox",
+      "pair my phone",
+      "standing rules",
+      "export my data",
+      "remove a teammate",
+      "take someone off the team",
+      "delete a teammate",
+      "link my phone",
+      "add a device",
+      "remove a device",
+      "download everything",
+      "back up our data",
+      "export a copy of all company data",
+      "copy of all our data",
+      "copy of our data",
+      "backup",
+      "take our data with us",
+      "leave avalon flow",
+      "offboard",
+      "remove a coding agent key",
+      "remove a teammate's coding agent key",
+      "pin",
+      "pin space",
+      "unpin",
+      "reorder bar",
+      "archive space",
+      "restore space",
+      "workflows",
+      "add an agent",
+    ];
+    const roles = ["owner", "co_owner", "lead", "member"] as const;
+    for (const phrase of new Set([...yamlPhrases, ...existingPhrases])) {
+      for (const role of roles) {
+        const before = legacyMatchIds(phrase, role);
+        const after = findPlaces(phrase, role).matches.map((match) => match.id);
+        if (before.length > 0) {
+          expect(after, `${role}: ${phrase}`).toEqual(before);
+        }
+      }
+    }
+  });
+
+  // Guard rail (2): ties return all equally fitting places rather than guessing one.
+  it("returns both places when the words fit two places equally", () => {
+    for (const about of ["where do I connect all my mailboxes?", "mailbox connect please"]) {
+      expect(findPlaces(about, "owner").matches.map(({ id }) => id)).toEqual([
+        "own-mailbox",
+        "connection-add",
+      ]);
+    }
+    const tied = matchPlaceEntries("how do I export all our invoices?", [
+      { id: "first", name: "Export invoices" },
+      { id: "second", name: "Invoice export" },
+      { id: "other", name: "Export company data" },
+    ]);
+    expect(tied.map(({ id }) => id)).toEqual(["first", "second"]);
+  });
+
+  // Guard rail (3): unrelated requests return nothing (no closest-match guessing).
+  it.each([
+    "the weather",
+    "delete my account",
+    "export to Tally",
+    "book a flight",
+    "reset my password",
+    "connect Slack",
+    "connect QuickBooks",
+    "cancel my subscription",
+    "change the language",
+    "how do I call support",
+    "print a report",
+    "dark mode on web",
+  ])("returns no place for unrelated request (%s)", (about) => {
+    expect(findPlaces(about, "owner")).toEqual(noPlace);
+    expect(findPlaces(about, "member")).toEqual(noPlace);
+  });
+
+  // Guard rail (4): everyday phrasings not in feature-map.yaml now find the right place.
+  it.each([
+    [
+      "export all of our data",
+      "company-export",
+      "Settings › Company details › Download everything",
+    ],
+    ["data export please", "company-export", "Settings › Company details › Download everything"],
+    [
+      "where can I download all of our company's data?",
+      "company-export",
+      "Settings › Company details › Download everything",
+    ],
+    [
+      "how do I get a copy of all of our data?",
+      "company-export",
+      "Settings › Company details › Download everything",
+    ],
+    [
+      "please back up all our data",
+      "company-export",
+      "Settings › Company details › Download everything",
+    ],
+    ["where are our standing rules?", "standing-rules", "Settings › Standing rules"],
+    [
+      "where are the bank alert addresses?",
+      "bank-alert-addresses",
+      "Settings › Connections › What agents do with company mail",
+    ],
+    ["where are our exchange rates?", "rates", "Money"],
+    [
+      "where are our billing senders?",
+      "billing-senders",
+      "Settings › Connections › What agents do with company mail",
+    ],
+    [
+      "where are our mail rules?",
+      "mail-rules",
+      "Settings › Connections › What agents do with company mail › Mail rules",
+    ],
+    [
+      "where are our social accounts?",
+      "social-accounts",
+      "Settings › Connections › Social accounts",
+    ],
+    ["where is developer mode?", "developer-panel", "Settings › Developer"],
+    ["how do I stop all agents?", "stop-switch", "Settings › Agents › All agents"],
+    [
+      "where is my github username?",
+      "github-username",
+      "Profile › GitHub username › GitHub username",
+    ],
+    ["where are company details?", "company", "Settings › Company details"],
+    ["how do I delete a doc?", "doc-delete", "Files › View"],
+    ["where are a doc's versions?", "doc-history", "Files › a doc › History"],
+    ["where is the recovery code?", "recovery-code", "Settings › Profile › Your devices"],
+    [
+      "a space restore please",
+      "space-archive",
+      "Spaces › Archived › the Space › Restore space (under Team layout for a team Space, for owners and co-owners)",
+    ],
+    [
+      "check-in edit",
+      "check-ins",
+      "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
+    ],
+    ["workflow pause please", "space-workflows", "Spaces › Workflows"],
+    ["remove my coding agent keys", "coding-agent-keys", "Profile › Coding agent keys"],
+    ["daily limit set", "daily-limit", "Settings › Company details › Daily limit"],
+    [
+      "turn github reviews on please",
+      "github-review-settings",
+      "Settings › Connections › GitHub › Repos Avalon Flow watches",
+    ],
+  ])("finds the right place for everyday phrasing not in the yaml (%s)", (about, id, say) => {
+    const yamlPhrases = new Set(
+      KIN_PLACES.flatMap((place) => [
+        place.name.toLowerCase(),
+        ...("synonyms" in place ? place.synonyms.map((s) => s.toLowerCase()) : []),
+      ]),
+    );
+    expect(yamlPhrases.has(about.toLowerCase())).toBe(false);
+    expect(legacyMatchIds(about, "owner")).toEqual([]);
+    expect(findPlaces(about, "owner").matches[0]).toMatchObject({ id, say });
   });
 });

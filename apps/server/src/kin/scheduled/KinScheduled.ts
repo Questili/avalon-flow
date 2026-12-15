@@ -144,6 +144,8 @@ export class KinScheduled extends Context.Service<
         itemId: string;
         name: string;
         by: string;
+        createdAt: number;
+        seeded: boolean;
         checkIn: boolean;
         paused: boolean;
         canResume: boolean;
@@ -219,6 +221,8 @@ const make = Effect.gen(function* () {
         itemId: row.itemId,
         name: row.title,
         by: row.ownerName,
+        createdAt: row.createdAt,
+        seeded: row.seeded === 1,
         checkIn: row.checkIn === 1,
         paused: paused(row),
         canResume: canResume(viewer, row),
