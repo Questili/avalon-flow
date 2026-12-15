@@ -1796,3 +1796,68 @@ it.effect("a teammate's Stop on a wake-up holding a Team-room turn is refused", 
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
+
+it.effect("carries the deciding turn's outside stamp onto Team-room discussion decisions", () =>
+  Effect.andThen(
+    TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+    Effect.gen(function* () {
+      const { sql, chats, owner, orgId, chatOf, wake } = yield* ambermill;
+      const decisions: Array<KinDecision> = [];
+      const saved = yield* Deferred.make<void>();
+      yield* Context.get(
+        Option.getOrThrow((yield* Kin.KinServer).services),
+        KinMemoryChanges,
+      ).attachWriter({
+        undo: () => Effect.die("unused"),
+        relabel: () => Effect.die("unused"),
+        retire: () => Effect.die("unused"),
+        restore: () => Effect.die("unused"),
+        items: () => Effect.succeed([]),
+        recordDecision: (_org, decision) =>
+          Effect.sync(() => decisions.push(decision)).pipe(
+            Effect.andThen(Deferred.succeed(saved, undefined)),
+            Effect.as({ recorded: true }),
+          ),
+      });
+      const ask = yield* chats.send(owner, {
+        chatId: chatOf("social"),
+        body: "Check vendor terms with Finance.",
+        clientMessageId: "ask-outside-team",
+      });
+      const socialWake = yield* wake("social", ask);
+      const mailStamp = 'conn-mail\t{"r":[{"k":"mail","id":"conn-mail","subject":"Vendor"}]}';
+      yield* markOutside({ orgId, wakeupId: socialWake }, mailStamp).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      const opened = yield* callAs("social", "team_open", {
+        topic: "INVENTED-TEAM-612 terms",
+        question: "Accept INVENTED-TEAM-612 vendor terms?",
+        decider: "Finance",
+        text: "Supplier asked for INVENTED-TEAM-612 terms.",
+      });
+      assert.isTrue(opened.ok, JSON.stringify(opened.value));
+      const financeWake = yield* wake("finance");
+      // Finance's turn inherits the outside stamp from social's wake event.
+      yield* markOutside({ orgId, wakeupId: financeWake }, mailStamp).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      const decided = yield* callAs("finance", "team_say", {
+        text: "Accepting INVENTED-TEAM-612 terms.",
+        intent: "answer",
+        end: "decide",
+        outcome: "Accept INVENTED-TEAM-612 terms.",
+      });
+      assert.isTrue(decided.ok, JSON.stringify(decided.value));
+      // Social gets an objection turn and passes, finalizing the decision.
+      const socialObjWake = yield* passedTurn(sql, orgId, "social", yield* wake("social"));
+      yield* (yield* Team.KinTeam).wakeupEnded({
+        orgId,
+        agentId: KinAgentId.make("social"),
+        wakeupId: socialObjWake,
+      });
+      yield* Deferred.await(saved);
+      assert.lengthOf(decisions, 1);
+      assert.strictEqual(decisions[0]?.outsideSource, mailStamp);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);

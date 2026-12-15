@@ -807,6 +807,36 @@ export const storedStamp = Effect.fn("KinOutsideContent.storedStamp")(function* 
   return row?.source;
 });
 
+/** The outside-read stamp of the turn that posted `messageId`, if any. */
+export const messageOutsideStamp = Effect.fn("KinOutsideContent.messageOutsideStamp")(function* (
+  orgId: KinOrgId,
+  messageId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    postingWakeupId: string | null;
+    sourceWakeupId: string | null;
+  }>`SELECT posting_wakeup_id AS "postingWakeupId", source_wakeup_id AS "sourceWakeupId"
+    FROM kin_messages WHERE org_id = ${orgId} AND message_id = ${messageId}`;
+  const wakeupId = row?.postingWakeupId ?? row?.sourceWakeupId;
+  return wakeupId == null ? undefined : yield* outsideStamp({ orgId, wakeupId });
+});
+
+/** The outside-read stamp of a legacy `kin_questions` row: its own stamp, else its card's turn. */
+export const questionOutsideStamp = Effect.fn("KinOutsideContent.questionOutsideStamp")(function* (
+  orgId: KinOrgId,
+  questionId: string,
+) {
+  const stamped = yield* storedStamp(orgId, questionId);
+  if (stamped !== undefined) return stamped;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ messageId: string | null }>`SELECT w.message_id AS "messageId"
+    FROM kin_questions q
+    JOIN kin_widgets w ON w.org_id = q.org_id AND w.widget_id = q.widget_id
+    WHERE q.org_id = ${orgId} AND q.question_id = ${questionId} LIMIT 1`;
+  return row?.messageId == null ? undefined : yield* messageOutsideStamp(orgId, row.messageId);
+});
+
 /** Where a schedule or deferral keeps the stamp that applied when it was made. */
 const itemSourceKey = (itemId: string) => `memory-item:${itemId}`;
 

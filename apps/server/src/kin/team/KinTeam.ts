@@ -43,7 +43,12 @@ import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
 import { KinStop, type KinStopChatEnd } from "../lead/KinStop.ts";
-import { outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
+import {
+  messageOutsideStamp,
+  outsideStamp,
+  stampEvent,
+  storedStamp,
+} from "../lead/OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
@@ -543,6 +548,10 @@ const make = Effect.gen(function* () {
     if (d.final && d.state === "decided" && outcome !== null && Option.isSome(memory)) {
       const last = yield* latest(orgId, next);
       if (last !== undefined) {
+        const outsideSource =
+          changes.outside ??
+          (row.turn === null ? undefined : yield* turnStamp(orgId, row.turn)) ??
+          (yield* messageOutsideStamp(orgId, last.messageId).pipe(access));
         const decision = discussionDecision({
           orgId,
           discussionId: row.discussionId,
@@ -552,6 +561,7 @@ const make = Effect.gen(function* () {
           decider: KinAgentId.make(d.decider),
           chatId: row.chatId,
           messageId: last.messageId,
+          ...(outsideSource === undefined ? {} : { outsideSource }),
         });
         // Saving it is a git commit; the turn that ended the discussion doesn't wait for it.
         yield* sql.afterCommit(

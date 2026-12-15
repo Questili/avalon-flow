@@ -32,7 +32,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { effectiveAudience, turnAsker, turnChat } from "../lead/Audience.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import * as Reach from "../lead/Reach.ts";
-import { stampEvent, storedStamp } from "../lead/OutsideContent.ts";
+import { questionOutsideStamp, stampEvent } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
 import { holdFor, validZone } from "../triggers/quietHold.ts";
@@ -707,7 +707,7 @@ const approveDraft = Effect.fn("KinQuestions.approveDraft")(function* (
     }),
   );
   // Shaped on a turn that read outside text, the draft's turn has read it too.
-  yield* stampEvent(orgId, event.eventId, yield* storedStamp(orgId, row.questionId));
+  yield* stampEvent(orgId, event.eventId, yield* questionOutsideStamp(orgId, row.questionId));
   return { _tag: "queued" as const };
 });
 
@@ -968,7 +968,7 @@ const wakeAsker = Effect.fn("KinQuestions.wakeAsker")(function* (
       KinEventQueueUnknownEvent: () => Effect.fail(turn.notNow),
     }),
   );
-  yield* stampEvent(orgId, event.eventId, yield* storedStamp(orgId, row.questionId));
+  yield* stampEvent(orgId, event.eventId, yield* questionOutsideStamp(orgId, row.questionId));
 });
 const notSentBack = new KinChatError({
   reason: "conflict",
@@ -1335,6 +1335,7 @@ const tellAnswerUndone = Effect.fn("KinQuestions.tellAnswerUndone")(function* (
       KinEventQueueUnknownEvent: () => Effect.fail(undoNotNow),
     }),
   );
+  yield* stampEvent(orgId, event.eventId, yield* questionOutsideStamp(orgId, row.questionId));
 });
 const undoNotNow = new KinChatError({
   reason: "conflict",
