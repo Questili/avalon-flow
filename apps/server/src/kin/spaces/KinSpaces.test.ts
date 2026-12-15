@@ -786,6 +786,55 @@ it.effect("a space shows nothing of a section the company switched off, and stay
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a space changes no client while Clients is switched off, and does once it's back", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const shell = yield* KinShell.KinShell;
+    const space = { orgId, space: "prospects" };
+    const clients = sql<{ key: string; rev: number; title: string; state: string }>`SELECT key,
+        rev, title, state FROM kin_records WHERE org_id = ${orgId} AND register_id = 'clients'
+      ORDER BY key`;
+    const { key, rev } = (yield* KinSpaces.view(who("rhea"), space)).lists.find(
+      (one) => one.list === "clients",
+    )!.rows[0]!;
+    const changes = [
+      {
+        _tag: "add",
+        list: "clients",
+        values: { title: "Invented Harbour Cafe", kind: "prospect" },
+        clientRequestId: "harbour",
+      },
+      { _tag: "edit", list: "clients", key, rev, values: { title: "Invented Kestrel Pilates" } },
+      { _tag: "remove", list: "clients", key, rev },
+    ] as const;
+    const before = yield* clients;
+    const shellRev = (yield* shell.get(orgId)).rev;
+    yield* shell.set(orgId, id("rhea"), shellRev, [{ id: "clients", on: false }]);
+    for (const name of ["rhea", "zoya"])
+      for (const change of changes) {
+        const error = yield* Effect.flip(KinSpaces.change(caller(name), { ...space, change }));
+        assert.strictEqual(
+          isChatError(error) ? error.message : String(error),
+          "This space doesn't show clients.",
+          `${name} ${change._tag}`,
+        );
+      }
+    assert.deepStrictEqual(yield* clients, before);
+    yield* shell.set(orgId, id("rhea"), shellRev + 1, [{ id: "clients", on: true }]);
+    const edited = yield* KinSpaces.change(caller("rhea"), { ...space, change: changes[1] });
+    assert.strictEqual(edited.rev, rev + 1);
+    yield* KinSpaces.change(caller("rhea"), { ...space, change: changes[0] });
+    assert.sameMembers(
+      (yield* clients).map((row) => row.title),
+      [
+        ...before.map((row) => (row.key === key ? "Invented Kestrel Pilates" : row.title)),
+        "Invented Harbour Cafe",
+      ],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 describe("one rule for deal values", () => {
   it.effect(
     "a teammate without Money reads values and totals only on the deals he looks after, everywhere",

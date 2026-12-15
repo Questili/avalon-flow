@@ -931,6 +931,15 @@ export const allSeeClients = Effect.fn("KinTeamView.allSeeClients")(function* (
   return true;
 });
 
+/** `allSeeClients` for a reader: the owner level needs only the company's Clients section. */
+export const viewerSeesClients = Effect.fn("KinTeamView.viewerSeesClients")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  if (viewer._tag === "people") return yield* allSeeClients(orgId, viewer.people);
+  return yield* sectionOnFor(orgId, "clients");
+});
+
 /** What every one of these people sees: a turn's view (`turnPeople`). None sees nothing. */
 export const viewSees = (sql: SqlClient.SqlClient, people: ReadonlyArray<KinPersonId>) =>
   people.length === 0
