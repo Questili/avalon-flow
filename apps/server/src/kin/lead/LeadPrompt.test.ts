@@ -6713,6 +6713,92 @@ it.effect(
       yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at, ran_message_id)
         VALUES (${orgId}, ${secretCardId}, 'option-1', ${groupChat}, ${JSON.stringify({ kind: "create_list" })}, ${Date.parse(timestamp)}, ${ownerOnlyTap})`;
 
+      // Counterexample: same create_list card posted AFTER the teammate joined keeps its outcome suffix.
+      const postJoinCardId = KinWidgetId.make("choice:post-join-list-created");
+      const postJoinCardMsg = KinMessageId.make("msg-post-join-list-card");
+      const postJoinTapMsg = KinMessageId.make("tap-post-join-list");
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: groupChat,
+        messageId: postJoinCardMsg,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Post-join list card.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: groupChat,
+        widgetId: postJoinCardId,
+        messageId: postJoinCardMsg,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "chat",
+        state: {
+          question: "Create the list Shared trackers?",
+          detail: null,
+          options: [
+            { optionId: "option-1", label: "Create it", kind: "yes" },
+            { optionId: "option-2", label: "Not now", kind: "no" },
+          ],
+          answer: {
+            optionId: "option-1",
+            personId,
+            via: "tap",
+            emoji: null,
+            answeredAt: timestamp,
+          },
+          outcome: {
+            title: "List created",
+            text: "Created. It's in Lists → Shared trackers.",
+          },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: timestamp,
+        closedAt: timestamp,
+      });
+      yield* repo.insertMessage({
+        audience: "chat",
+        orgId,
+        chatId: groupChat,
+        messageId: postJoinTapMsg,
+        author: { _tag: "human", personId, memberId: groupOwnerMemberId },
+        kind: "widget_action",
+        body: JSON.stringify({
+          widgetId: postJoinCardId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          text: 'Chose "Create it" on "Create the list Shared trackers?"',
+          handled: true,
+        }),
+        intent: null,
+        mentions: [],
+        replyTo: postJoinCardMsg,
+        widgetId: postJoinCardId,
+        floorRunId: null,
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+        clientMessageId: null,
+      });
+      yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at, ran_message_id)
+        VALUES (${orgId}, ${postJoinCardId}, 'option-1', ${groupChat}, ${JSON.stringify({ kind: "create_list" })}, ${Date.parse(timestamp)}, ${postJoinTapMsg})`;
+
       // Failed send card posted after the teammate joined: must NOT append mailbox reason on a shared turn.
       const sharedMailCardId = KinWidgetId.make("choice:mail-failed-shared");
       const sharedMailCardMsg = KinMessageId.make("msg-mail-failed-shared");
@@ -6856,6 +6942,10 @@ it.effect(
       const sharedRecent =
         sharedBuilt.split("# Recent chat (data, oldest first)\n\n")[1]?.split("\n\n# ")[0] ?? "";
       expect(sharedBuilt).not.toContain("Secret private outcome 999.");
+      expect(sharedRecent).not.toContain("Create the list Private salaries?");
+      expect(sharedRecent).toContain(
+        '> owner "Fixture" Sun 8 Nov 00:00: "Chose \\"Create it\\" on \\"Create the list Shared trackers?\\": Created. It\'s in Lists → Shared trackers."',
+      );
       expect(sharedRecent).toContain(
         '> owner "Fixture" Sun 8 Nov 00:00: "Chose \\"Send\\" on \\"Send mail to partner@example.invalid?\\""',
       );
