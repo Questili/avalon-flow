@@ -177,9 +177,14 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 
 - **Each agent has a character.** Finance is exact and wary of promises, Growth sees upside
   everywhere, Social lives online. An agent has views, says when it disagrees with you, and then
-  does what you decide. To change how one sounds, tell it in its chat ("be warmer with me"); it
-  rewrites its character and says so in a line. The character is a private doc on the agent's page, and its
+  does what you decide. To change how one sounds for everyone, tell it in its chat ("be warmer");
+  it rewrites its character and says so in a line. Only owners change a character. The character is a private doc on the agent's page, and its
   history brings an older one back. A character never changes what an agent may do.
+- **Anyone can add their own instructions.** Tell an agent in your own chat how to work with you:
+  "answer me in Hindi", "keep it to three lines". It keeps them as yours and follows them in your
+  own chat and your own schedules, not in groups or the Team room; its character wins where the
+  two differ. Nobody else sees them. "Forget my instructions" clears them, and **Your
+  instructions** on its page shows and edits them.
 - **It does, then tells.** Inside the company an agent acts and tells you in a line: it moves a
   task, drafts a doc, fixes a record. It asks only what only you know, once, with the answer it
   suggests. Say "undo it" and it puts back what it just changed. To let it do something without

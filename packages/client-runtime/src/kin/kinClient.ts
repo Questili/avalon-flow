@@ -224,6 +224,12 @@ export function makeKinClient<R, ER>(
   });
   const readAgentPage = kinGuardedRead(agentPageRead);
 
+  const instructionsRead = createKinRpcCommand(runtime, {
+    label: "kin:agent-instructions:read",
+    tag: "kin.lead.instructions",
+  });
+  const readInstructions = kinGuardedRead(instructionsRead);
+
   const agentDefaultsRead = createKinRpcCommand(runtime, {
     label: "kin:agent-defaults:read",
     tag: "kin.agents.defaults",
@@ -929,6 +935,20 @@ export function makeKinClient<R, ER>(
       label: "kin:agent-defaults:set",
       tag: "kin.agents.defaults.set",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
+    }),
+    /** The signed-in person's own instructions for one agent; nobody reads another's. */
+    instructions: createKinQueryAtomFamily(runtime, {
+      label: "kin:agent-instructions",
+      execute: Effect.fn("KinClient.instructions")(function* (input: KinAgentPageInput) {
+        return yield* readInstructions(input);
+      }),
+      staleTimeMs: 30_000,
+      refreshTrigger: kinRefreshOn("people"),
+    }),
+    instructionsSet: createKinRpcCommand(runtime, {
+      label: "kin:lead:instructions",
+      tag: "kin.lead.instructions.set",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.agentId },
     }),
     characterSet: createKinRpcCommand(runtime, {
       label: "kin:lead:character",

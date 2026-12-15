@@ -339,8 +339,8 @@
       "schema": 46
     },
     "people_update": {
-      "desc": 292,
-      "schema": 647
+      "desc": 339,
+      "schema": 866
     },
     "pipeline_read": {
       "desc": 723,

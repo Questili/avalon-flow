@@ -11,6 +11,8 @@ import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
 import {
   KinAgentCharacterSetInput,
+  KinAgentInstructions,
+  KinAgentInstructionsSetInput,
   KinAgentDefaults,
   KinAgentDefaultsInput,
   KinAgentDefaultsSetInput,
@@ -163,6 +165,17 @@ const KinLeadRpcs = [
   Rpc.make("kin.lead.character.set", {
     payload: KinAgentCharacterSetInput,
     success: KinAgentPage,
+    error: KinError,
+  }),
+  // A person's own instructions for an agent: each person reads and writes only theirs.
+  Rpc.make("kin.lead.instructions", {
+    payload: KinAgentPageInput,
+    success: KinAgentInstructions,
+    error: KinError,
+  }),
+  Rpc.make("kin.lead.instructions.set", {
+    payload: KinAgentInstructionsSetInput,
+    success: KinAgentInstructions,
     error: KinError,
   }),
   Rpc.make("kin.lead.pause", {
@@ -340,6 +353,8 @@ export const KIN_RPC_SCOPES = {
   "kin.lead.page": AuthKinChatScope,
   "kin.lead.undoChange": AuthKinChatScope,
   "kin.lead.character.set": AuthKinChatScope,
+  "kin.lead.instructions": AuthKinChatScope,
+  "kin.lead.instructions.set": AuthKinChatScope,
   "kin.lead.pause": AuthKinChatScope,
   "kin.lead.resume": AuthKinChatScope,
   "kin.agents.defaults": AuthKinChatScope,
@@ -422,6 +437,8 @@ const KIN_RPC_ACCESS = {
   "kin.lead.page": "owner_level",
   "kin.lead.undoChange": "owner_level",
   "kin.lead.character.set": "owner_level",
+  "kin.lead.instructions": "person",
+  "kin.lead.instructions.set": "person",
   "kin.lead.pause": "owner_level",
   "kin.lead.resume": "owner_level",
   "kin.agents.defaults": "owner_level",
@@ -891,6 +908,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.lead.page": "kin-chat",
   "kin.lead.undoChange": "kin-chat",
   "kin.lead.character.set": "kin-chat",
+  "kin.lead.instructions": "kin-chat",
+  "kin.lead.instructions.set": "kin-chat",
   "kin.lead.pause": "kin-chat",
   "kin.lead.resume": "kin-chat",
   "kin.agents.defaults": "kin-chat",

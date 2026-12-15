@@ -700,6 +700,8 @@ export const isQuiet = Schema.is(QuietPlan);
 /**
  * An agent's change to a character, held because its turn read outside text (`docs.ts`): Apply
  * writes `body` as the tapper's own change while the doc is still at `baseVersion`. Never drawn.
+ * With `forPerson`, it is that person's own instructions for agent `recordId` instead
+ * (`agentInstructions.ts`), `baseVersion` their `updatedAt` (0 for none), and only they apply it.
  */
 const CharacterPlan = Schema.Struct({
   kind: Schema.Literals(["character_apply", "character_keep"]),
@@ -708,6 +710,7 @@ const CharacterPlan = Schema.Struct({
   name: Schema.String,
   baseVersion: Schema.Number,
   body: Schema.String,
+  forPerson: Schema.optional(Schema.String),
 });
 export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
