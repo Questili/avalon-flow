@@ -78,6 +78,7 @@ export function KinSignedOutHost(props: {
   readonly inList?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const wide = useMediaQuery("md");
   const full = props.inList !== true || !wide;
   const { name, address } = props.host;
@@ -88,7 +89,7 @@ export function KinSignedOutHost(props: {
       </EmptyHeader>
       {full ? (
         <EmptyContent>
-          <KinConnectServerButton label={gt`Sign in again`} />
+          <KinConnectServerButton label={m(COPY.signInAgain)} />
         </EmptyContent>
       ) : null}
       {full && isHostedStaticApp() ? (
