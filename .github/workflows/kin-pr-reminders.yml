@@ -11,12 +11,10 @@ permissions:
 
 jobs:
   reminders:
-    # Unrelated label events skip under a separate check name so they never emit a
-    # skipped "PR reminders" check run that would satisfy the required check and mask a failure.
-    name: >-
-      ${{ ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-      github.event.label.name == 'reminders-acknowledged' ||
-      github.event.label.name == 'no-visual-change') && 'PR reminders' || 'PR reminders (ignored label)' }}
+    # Expression-wrapped name: evaluates to "PR reminders" when the job runs (matching the
+    # required check), and stays unevaluated ("'PR reminders'") when `if` skips an unrelated
+    # label event so the skipped run cannot satisfy the required check or mask an earlier failure.
+    name: ${{ 'PR reminders' }}
     if: >-
       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
       github.event.label.name == 'reminders-acknowledged' ||
