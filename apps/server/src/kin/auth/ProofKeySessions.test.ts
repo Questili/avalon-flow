@@ -39,6 +39,7 @@ import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { SessionHooks } from "./sessionHooks.ts";
 import { seedMigratedSqliteFile } from "../persistence/migratedSqlite.testkit.ts";
 import * as ProofKeySessions from "./ProofKeySessions.ts";
+import { signOutOwnSession } from "./signOut.ts";
 
 class AuthRoutes extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
 
@@ -158,7 +159,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
         });
         const other = yield* auth.issueSession();
         const services = yield* Effect.context<
-          EnvironmentAuth.EnvironmentAuth | SessionStore.SessionStore | Digest.Digest
+          | EnvironmentAuth.EnvironmentAuth
+          | SessionStore.SessionStore
+          | Digest.Digest
+          | SqlClient.SqlClient
         >();
         const routes = HttpApiBuilder.layer(AuthRoutes).pipe(
           Layer.provide(AuthHttp.layer),
@@ -869,6 +873,68 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
         expect((yield* exchange((yield* mint()).credential).pipe(Effect.flip))._tag).toBe(
           "ServerAuthInvalidCredentialError",
         );
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "a device that signs itself out pairs again with a new link; one removed elsewhere stays out",
+    () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const pair = (thumbprint: string) =>
+          Effect.gen(function* () {
+            const link = yield* auth.createPairingLink();
+            const issued = yield* auth.exchangeBootstrapCredentialForAccessToken(
+              link.credential,
+              undefined,
+              metadata,
+              { proofKeyThumbprint: thumbprint },
+            );
+            return yield* sessions.verify(issued.access_token);
+          });
+        const refused = (thumbprint: string) =>
+          pair(thumbprint).pipe(
+            Effect.exit,
+            Effect.map((exit) => Exit.isFailure(exit)),
+          );
+
+        // (1) Signing itself out ends the session, and a new link works on the same key at once.
+        const phone = yield* pair("phone");
+        expect(yield* signOutOwnSession(auth, phone.sessionId)).toBe(true);
+        expect(Exit.isFailure(yield* sessions.verify(phone.sessionId).pipe(Effect.exit))).toBe(
+          true,
+        );
+        expect((yield* ProofKeySessions.deviceBlockState(phone.sessionId)).state).not.toBe(
+          "blocked",
+        );
+        const again = yield* pair("phone");
+
+        // (2) Removed from another session, the same device is still kept out.
+        const desk = yield* pair("desk");
+        yield* auth.revokeClientSession(desk.sessionId, again.sessionId);
+        expect(yield* refused("phone")).toBe(true);
+
+        // (3) A key already kept out by another sign-out stays out after one of its sessions
+        // signs itself out (made directly: the host never leaves a session live on such a key).
+        const tablet = yield* pair("tablet");
+        const older = yield* pair("tablet");
+        yield* sql`UPDATE auth_sessions SET revoked_at = ${"1970-01-01T00:00:00.000Z"}
+          WHERE session_id = ${older.sessionId}`;
+        yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = 2, marked_at = 1
+          WHERE session_id = ${older.sessionId}`;
+        expect(yield* signOutOwnSession(auth, tablet.sessionId)).toBe(true);
+        expect(yield* refused("tablet")).toBe(true);
+
+        // (5) A browser's cookie session has no key: it signs out as before and marks nothing.
+        const browser = yield* sessions.issue({
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        expect(yield* signOutOwnSession(auth, browser.sessionId)).toBe(true);
+        expect(
+          yield* sql`SELECT 1 FROM kin_auth_session_keys WHERE session_id = ${browser.sessionId}`,
+        ).toEqual([]);
       }).pipe(Effect.provide(layer)),
   );
 });
