@@ -592,6 +592,9 @@ it.effect(
         kin_hand_off: "write-only",
         kin_take_private: "write-only",
         kin_relay: "write-only",
+        handover: {
+          uncovered: "who holds what is read fresh on each call; giving or taking back is a card",
+        },
         team_open: "write-only",
         team_say: "write-only",
         kin_ask: "write-only",

@@ -122,7 +122,7 @@ const reasons = {
   not_found: ["kin/chat/KinGroups.ts", "Avalon Flow record not found."],
   not_allowed: [
     "kin/chat/KinGroups.ts",
-    "Only the person who runs this group, or the owner or a co-owner in it, can change it.",
+    "Only the person who runs this group or an owner in it can change it.",
   ],
   widget_changed: ["kin/questions/KinAsks.ts", "This card changed. Look again."],
   use_approvals: ["kin/chat/KinChatService.ts", "Use the signed approvals service."],
@@ -163,7 +163,7 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
   ],
   "kin.asks.get": [["kin/questions/KinAsks.ts", "Avalon Flow record not found."]],
   "kin.people.linkDevice": [
-    ["kin/people/KinPeople.ts", "The owner links devices from Settings, Sharing & access."],
+    ["kin/people/KinPeople.ts", "Link devices for this account from Settings, Sharing & access."],
   ],
   "kin.budget.set": [["kin/lead/KinBudget.ts", "Avalon Flow budget operation not allowed."]],
   "kin.work.lists": [[recordRows, ownerOnlyWork]],
@@ -173,16 +173,14 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
   "kin.work.dates": [[recordRows, ownerOnlyWork]],
   "kin.work.list": [[recordRows, ownerOnlyWork]],
   "kin.work.files": [[recordRows, ownerOnlyWork]],
-  "kin.work.deals": [
-    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
-  ],
+  "kin.work.deals": [["kin/work/ownerClients.ts", "Only an owner can open Clients for you."]],
   "kin.work.parties": [
     workUnavailable,
-    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
+    ["kin/work/ownerClients.ts", "Only an owner can open Clients for you."],
   ],
   "kin.work.projects": [
     workUnavailable,
-    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
+    ["kin/work/ownerClients.ts", "Only an owner can open Clients for you."],
   ],
   "kin.work.project": [workUnavailable, [recordRows, ownerOnlyWork]],
   "kin.chat.subscribe": [chatMissing],
@@ -227,7 +225,7 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
   ],
   "kin.work.party": [
     workUnavailable,
-    ["kin/work/ownerClients.ts", "Only the owner or a co-owner can open Clients for you."],
+    ["kin/work/ownerClients.ts", "Only an owner can open Clients for you."],
   ],
   "kin.docs.editSection": [
     [
@@ -235,18 +233,10 @@ const specific: Readonly<Record<string, ReadonlyArray<readonly [string, string, 
       "This section changed since you opened it, so your change wasn't saved. Copy what you wrote, then open the doc again.",
     ],
   ],
-  "kin.docs.get": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
-  ],
-  "kin.docs.history": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
-  ],
-  "kin.docs.list": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
-  ],
-  "kin.docs.subscribe": [
-    ["kin/work/ownerDocs.ts", "Only the owner or a co-owner can open Files for you."],
-  ],
+  "kin.docs.get": [["kin/work/ownerDocs.ts", "Only an owner can open Files for you."]],
+  "kin.docs.history": [["kin/work/ownerDocs.ts", "Only an owner can open Files for you."]],
+  "kin.docs.list": [["kin/work/ownerDocs.ts", "Only an owner can open Files for you."]],
+  "kin.docs.subscribe": [["kin/work/ownerDocs.ts", "Only an owner can open Files for you."]],
   "kin.files.get": [["kin/files/core.ts", "Avalon Flow couldn't find that file."]],
   "kin.files.list": [
     ["kin/files/rpcHandlers.ts", "Avalon Flow is unavailable."],
@@ -327,15 +317,15 @@ const wrappers = [
 const serviceHelpers = {
   "kin.work.deal": [
     "kin/work/deals.ts",
-    'refused("Deals are for the owner, co-owners and teammates with Clients on.")',
+    'refused("Deals are for owners and teammates with Clients on.")',
     "not_allowed",
-    "Deals are for the owner, co-owners and teammates with Clients on.",
+    "Deals are for owners and teammates with Clients on.",
   ],
   "kin.work.deals": [
     "kin/work/deals.ts",
-    'refused("Deals are for the owner, co-owners and teammates with Clients on.")',
+    'refused("Deals are for owners and teammates with Clients on.")',
     "not_allowed",
-    "Deals are for the owner, co-owners and teammates with Clients on.",
+    "Deals are for owners and teammates with Clients on.",
   ],
   "kin.memory.list": [
     "kin/memory/MemoryChanges.ts",
