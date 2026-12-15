@@ -1906,6 +1906,14 @@ describe("KinPulse", () => {
         yield* scopesNamed(orgId);
         const fresh = NOON_LA - 2 * DAY;
         yield* insert({ id: "DL-3", list: "deals", partyId: "r-C-2", createdAt: fresh });
+        // His own late task for a client: a mail wake.
+        yield* insert({
+          id: "W-70",
+          dueAt: B + 2 * DAY,
+          ownerKind: "person",
+          ownerId: owner,
+          partyId: "r-C-1",
+        });
         yield* TestClock.setTime(NOON_LA);
         const drafted = (yield* KinPulse.tick(orgId, NOON_LA)).drafted
           .filter(
@@ -1923,6 +1931,20 @@ describe("KinPulse", () => {
         yield* KinShell.invalidate(orgId);
         const read = yield* Effect.exit(draftWakeText(orgId, made));
         assert.isTrue(read._tag === "Failure");
+        // A doc head start never asks a section: a doc made in a mail wake still files.
+        const mailWakes = (yield* draftEvents).filter((one) =>
+          /^(deal_no_next_step:|task_late:W-70:)/.test(one.factKeys[0] ?? ""),
+        );
+        assert.lengthOf(mailWakes, 2);
+        for (const wake of mailWakes) {
+          const wakeupId = `w-${wake.eventId}`;
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+              started_at, status, event_ids)
+            VALUES (${wakeupId}, ${orgId}, ${wake.agentId}, ${`t-${wakeupId}`}, 'test', 0,
+              'completed', '[]')`;
+          yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId} WHERE event_id = ${wake.eventId}`;
+          assert.isUndefined(yield* docHeadStart(orgId, wake.agentId, wakeupId));
+        }
       }).pipe(Effect.provide(chatLayer)),
   );
 
