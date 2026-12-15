@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { personReads } from "../chat/sharing.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 
 export const computerNotice = (
   sql: SqlClient.SqlClient,
@@ -27,7 +27,7 @@ export const recentComputerNotices = Effect.fn("KinHostCare.recentComputerNotice
   personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (!(yield* ownerLevel(orgId, personId))) return [];
+  if (!(yield* holds(orgId, personId, "company"))) return [];
   const rows = yield* sql<Omit<KinComputerNotice, "waiting"> & { waiting: number }>`
     SELECT message_id AS "messageId", created_at AS "createdAt", body,
       EXISTS (SELECT 1 FROM kin_waiting w WHERE w.org_id = kin_messages.org_id

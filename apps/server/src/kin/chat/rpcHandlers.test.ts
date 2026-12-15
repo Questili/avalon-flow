@@ -186,13 +186,15 @@ it.effect("the directory shows members the public company name after each save",
     const listed = yield* directory;
     assert.strictEqual(listed.orgs[0]?.name, "North Mill Ltd");
     assert.notInclude(JSON.stringify(listed), "Private address");
-    yield* owner["kin.work.setCompanyProfile"]({ orgId, rev: saved.rev, tradeName: "Mill" });
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, ${personId}, 'company', ${person.personId}, 0)`;
+    yield* member["kin.work.setCompanyProfile"]({ orgId, rev: saved.rev, tradeName: "Mill" });
     assert.strictEqual((yield* directory).orgs[0]?.name, "Mill");
     assert.strictEqual((yield* owner["kin.orgs.list"]()).orgs[0]?.name, "Mill");
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
-it.effect("serves revision-checked company settings only to the owner level", () =>
+it.effect("serves revision-checked company settings to owners and current Company holders", () =>
   Effect.gen(function* () {
     const getTag = "kin.companySettings.get";
     const setTag = "kin.companySettings.set";
@@ -279,6 +281,13 @@ it.effect("serves revision-checked company settings only to the owner level", ()
       rev: 2,
       values: { planWarnAtPercent: 50, dailyLimitWarnAtPercent: "off" },
     });
+    const holder = yield* asPerson("zoya");
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, 'zoya', 'company', ${person.personId}, 0)`;
+    assert.deepStrictEqual(yield* holder[getTag]({ orgId }), yield* owner[getTag]({ orgId }));
+    assert.strictEqual((yield* callSet(holder, { ...change, rev: 2, value: 65 })).rev, 3);
+    yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = 'zoya'`;
+    assert.instanceOf(yield* Effect.flip(holder[getTag]({ orgId })), EnvironmentAuthorizationError);
     assert.deepStrictEqual(yield* coOwner[getTag]({ orgId }), yield* owner[getTag]({ orgId }));
     assert.deepStrictEqual(
       yield* sql`SELECT json_extract(settings_json, '$.futureSetting') AS future

@@ -19,7 +19,7 @@ import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { armEnding } from "../work/statements/endingReplay.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
 import { RecommendChange as Change, type RecommendPlan } from "../widgets/cardPlans.ts";
-import { onlyOwner, ruleContext, storedRows } from "./ledger.ts";
+import { requireRecommendationAccess, ruleContext, storedRows } from "./ledger.ts";
 import { accountList } from "./bankSenderCopy.ts";
 import { type RecommendChange, agentNow, connectionNow, limitNow, ruleFor } from "./rules.ts";
 
@@ -228,10 +228,8 @@ const make = Effect.fn("KinRecommendCard.make")(function* (
 });
 
 /**
- * The owner's tap on a suggestion, in the tap's transaction (`cardActions.ts` `run`). Only the
- * owner alone answers it, and only while it still means what it said. Do it asks the rule again
- * for its subject and, if it still holds, makes the same change the agent's page makes, as the
- * owner; otherwise nothing changes and no Not now is counted.
+ * Do it checks the rule again in the tap's transaction and makes the change as the person
+ * who tapped. A stale suggestion changes nothing and does not count as Not now.
  */
 export const runRecommend = Effect.fn("KinRecommendCard.run")(function* (
   tap: {
@@ -244,7 +242,7 @@ export const runRecommend = Effect.fn("KinRecommendCard.run")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, now } = tap;
-  yield* onlyOwner(orgId, tap.personId);
+  yield* requireRecommendationAccess(orgId, tap.personId, plan.rule);
   const [row] = yield* storedRows(orgId, { recId: plan.recId }, 1);
   if (
     row === undefined ||

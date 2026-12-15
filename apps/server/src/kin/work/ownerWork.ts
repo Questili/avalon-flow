@@ -1,6 +1,7 @@
 import {
   KIN_RECORD_CHANGES_CAP,
   KinChatError,
+  type KinHandoverThing,
   type KinOrgId,
   type KinRecord,
   type KinRecordCan,
@@ -34,6 +35,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -140,10 +142,12 @@ const notTheirProject = new KinChatError({
 export const theOwner = Effect.fn("KinWork.owner")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
+  handover?: KinHandoverThing,
 ) {
-  const viewer = yield* viewerOf(people, orgId);
-  if (viewer.teammate) return yield* ownerOnly;
-  return viewer.person;
+  const person = people.find((candidate) => candidate.orgId === orgId);
+  if (person === undefined) return yield* ownerOnly;
+  yield* ownerAtSave(person, (yield* KinIdentity).owner, handover);
+  return person;
 });
 
 /** The caller in this org, and whether they are a teammate rather than owner-level. */
@@ -182,22 +186,27 @@ export const writerOf = (viewer: Viewer): Writer =>
 export const ownerAtSave = Effect.fn("KinWork.ownerAtSave")(function* (
   person: PersonIdentity,
   owner: PersonIdentity,
+  handover?: KinHandoverThing,
 ) {
   if (person.orgId !== owner.orgId) return yield* ownerOnly;
-  yield* requireOwnerLevel(person.orgId, person.personId, ownerOnly).pipe(workFailure);
+  if (handover === undefined)
+    return yield* requireOwnerLevel(person.orgId, person.personId, ownerOnly).pipe(workFailure);
+  if (!(yield* holds(person.orgId, person.personId, handover).pipe(workFailure)))
+    return yield* ownerOnly;
 });
 
 /** The write and its answer run in one transaction; an owner-level caller is asked again inside it. */
 export const asViewer = Effect.fn("KinWork.asViewer")(function* <A, R>(
   viewer: Viewer | PersonIdentity,
   write: Effect.Effect<A, { readonly _tag: string }, R>,
+  handover?: KinHandoverThing,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const person = "person" in viewer ? viewer.person : viewer;
   const guard =
     "teammate" in viewer && viewer.teammate
       ? Effect.void
-      : Effect.flatMap(KinIdentity, ({ owner }) => ownerAtSave(person, owner));
+      : Effect.flatMap(KinIdentity, ({ owner }) => ownerAtSave(person, owner, handover));
   return yield* guard.pipe(Effect.andThen(write), sql.withTransaction, workFailure);
 });
 
