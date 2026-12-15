@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   KIN_MONEY_SECTION,
+  kinAsPage,
   kinPageGist,
   kinPageShape,
   kinPageWithLines,
@@ -93,4 +94,72 @@ it.each([
 it("keeps indentation on the opening line of a reply", () => {
   const body = "    vp test run\n\nThen push.";
   expect(kinReplyBubbles(body)).toEqual([body]);
+});
+
+const EVENING = (opening: string) =>
+  `${opening}Nothing was finished today.\n\nSlipped\nThe reminder about Orbit's invoices no longer applies.\n\nTomorrow\nNothing is due.`;
+
+it.each<{
+  readonly name: string;
+  readonly body: string;
+  readonly page: string;
+  readonly underToday?: false;
+}>([
+  {
+    name: "the evening summary's bare labels, opening with Today",
+    body: EVENING("Today\n"),
+    page: "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit's invoices no longer applies.\n\n## Tomorrow\nNothing is due.",
+  },
+  {
+    name: "the evening summary's bare labels after an opening line",
+    body: EVENING("Done today:\n"),
+    page: "## Done today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit's invoices no longer applies.\n\n## Tomorrow\nNothing is due.",
+  },
+  {
+    name: "a check-in's inline labels",
+    body: "Money: Orbit owes €1,200.\n\nWork: Two reviews wait.",
+    page: "## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait.",
+    underToday: false,
+  },
+  {
+    name: "a page already headed",
+    body: "## Done\nThe invoice went out.\n\nStill open\nThe call.",
+    page: "## Done\nThe invoice went out.\n\nStill open\nThe call.",
+  },
+  {
+    name: "one line, a seeded brief",
+    body: "Nothing moved today.",
+    page: "## Today\n\nNothing moved today.",
+  },
+  {
+    name: "one line, any other check-in",
+    body: "Nothing needs you.",
+    page: "Nothing needs you.",
+    underToday: false,
+  },
+  {
+    name: "one label, any other check-in",
+    body: "Slipped\nThe reminder no longer applies.",
+    page: "Slipped\nThe reminder no longer applies.",
+    underToday: false,
+  },
+  {
+    name: "one inline label",
+    body: "Note: nothing moved today.",
+    page: "## Today\n\nNote: nothing moved today.",
+  },
+  {
+    name: "a short sentence, a list item, a fenced line, a greeting and a lone short line",
+    body: "Two things moved.\nThe rest waits.\n\n- Done\nThe invoice.\n\n```\nStill open\nthe build\n```\n\nGood evening\nHere is the day.\n\nTomorrow\n\nNothing is due.",
+    page: "## Today\n\nTwo things moved.\nThe rest waits.\n\n- Done\nThe invoice.\n\n```\nStill open\nthe build\n```\n\nGood evening\nHere is the day.\n\nTomorrow\n\nNothing is due.",
+  },
+  {
+    name: "a mail quote",
+    body: "Mira wrote:\n> Can you send the invoice?\n\nOn Mon, 14 Dec at 10:02, Mira <mira@orbit.example> wrote:\n> Thanks.",
+    page: "Mira wrote:\n> Can you send the invoice?\n\nOn Mon, 14 Dec at 10:02, Mira <mira@orbit.example> wrote:\n> Thanks.",
+    underToday: false,
+  },
+])("stores a check-in as a page: $name", ({ body, page, underToday }) => {
+  expect(kinAsPage(body, underToday)).toBe(page);
+  expect(kinAsPage(page, underToday)).toBe(page);
 });

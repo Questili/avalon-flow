@@ -529,7 +529,7 @@ function KinBillBatchReview(
     return <KinLoadFailed what={KIN_BILLS.loadFailed} cause={state.cause} onRetry={refresh} />;
   const previewKey = `kin-bills:${environmentId}:${props.batchId}`;
   const counts = kinBillReviewCounts(batch?.states ?? null, rows);
-  const canKeepAll = actions.allowed && kinBillsCanKeepAll(counts);
+  const canKeepAll = actions.allowed && kinBillsCanKeepAll(counts, rows);
   const unread = kinBillsUnreadAgain(views);
   const run = (view: KinBillRowView, action: KinBillAction) => {
     switch (action) {

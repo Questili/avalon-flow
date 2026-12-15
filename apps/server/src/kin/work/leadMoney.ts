@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { outsideRead } from "../lead/OutsideContent.ts";
 import { KinToolText } from "./leadSchemas.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -217,10 +218,12 @@ export const proposeMoney = Effect.fn("KinOwnerCards.proposeMoney")(function* (
     untilAnswered: number | null;
     detail: string | null;
     noBankEvidence: number | null;
+    outsideText: number | null;
   }>`SELECT p.state, p.snapshot_json AS snapshot, w.closed_at IS NOT NULL AS closed,
       w.updated_at AS "updatedAt", json_extract(w.state_json, '$.untilAnswered') AS "untilAnswered",
       json_extract(w.state_json, '$.detail') AS detail,
-      json_extract(p.request_json, '$.noBankEvidence') AS "noBankEvidence"
+      json_extract(p.request_json, '$.noBankEvidence') AS "noBankEvidence",
+      json_extract(p.request_json, '$.outsideText') AS "outsideText"
     FROM kin_receipt_proposals p
     LEFT JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
     WHERE p.org_id = ${lead.orgId} AND p.proposal_id = ${proposal}`;
@@ -272,12 +275,17 @@ export const proposeMoney = Effect.fn("KinOwnerCards.proposeMoney")(function* (
         "The figures changed while Avalon Flow was asking the owner, so no card was shown and nothing changed. Ask them to do this themselves in Money.",
     });
   const noBankEvidence = row?.noBankEvidence === 1;
-  const { noBankEvidence: _computedEvidence, ...firstAsk } = asked;
+  const outsideText = row?.outsideText === 1;
+  const { noBankEvidence: _computedEvidence, outsideText: _computedOutside, ...firstAsk } = asked;
   const shown =
     row?.detail == null
       ? cardLines(
           snapshot,
-          { ...firstAsk, ...(noBankEvidence ? { noBankEvidence: true } : {}) },
+          {
+            ...firstAsk,
+            ...(noBankEvidence ? { noBankEvidence: true } : {}),
+            ...(outsideText ? { outsideText: true } : {}),
+          },
           firstAsk.correct === undefined
             ? ""
             : dayIn(now, yield* ownerZone(lead.orgId)).slice(0, 7),
@@ -979,20 +987,47 @@ const proposePaymentChange = Effect.fn("KinWorkTools.proposePaymentChange")(func
   };
 });
 
+const OUTSIDE_CARDS_PER_TURN = 5;
+
+/** Outside text could ask for many cards; past one per invoice and five a turn, it's told in words. */
+const outsideCardsFull = Effect.fnUntraced(function* (
+  lead: Lead,
+  received: NonNullable<ReceiptRequest["received"]>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const asks = yield* sql<{ json: string; state: string }>`SELECT request_json AS json, state
+    FROM kin_receipt_proposals
+    WHERE org_id = ${lead.orgId} AND wakeup_id = ${lead.wakeupId} AND agent_id = ${lead.agentId}
+      AND json_extract(request_json, '$.received') IS NOT NULL`;
+  const theirs = asks.map((ask) => ({
+    ...ask,
+    received: (JSON.parse(ask.json) as Pick<ReceiptRequest, "received">).received,
+  }));
+  const same = stableStringify(received);
+  if (theirs.some((ask) => stableStringify(ask.received) === same)) return undefined;
+  if (theirs.some((ask) => ask.state === "open" && ask.received?.key === received.key))
+    return `A payment card for ${received.key} is already up in this turn. List any other payment on it in words for the owner to check. Nothing was recorded.`;
+  if (theirs.length >= OUTSIDE_CARDS_PER_TURN)
+    return `${OUTSIDE_CARDS_PER_TURN} payment cards are already up in this turn; list the rest in words for the owner to check. Nothing was recorded.`;
+  return undefined;
+});
+
 const runPayment = Effect.fnUntraced(function* (lead: Lead, input: typeof PaymentInput.Type) {
   yield* admitted(lead, "payment_record", input);
   yield* sourceOf(lead, input.sourceEventId);
   if (input.void === undefined) {
     const records = yield* KinRecords;
-    const writer = yield* writerFor(lead);
     const before = yield* records.get(lead.orgId, input.key);
     if (before === undefined) return yield* notFound(input.key);
+    const outside = yield* outsideRead(lead);
     // A suggestion's refusal says who keeps it, which comes before issuing it.
     if (!isSuggestion(before) && (yield* isUnissuedDraft(lead.orgId, before)))
       return yield* invalid(
-        `${before.key} is a draft, so nothing is owed on it yet. Issue it first with kin_issue, which takes its date as the issue day (else today; set date with record_update first if the owner gave another), then record the payment.`,
+        outside
+          ? `${before.key} is still a draft, so nothing is owed on it yet. The owner must issue it before a payment on it can be recorded; tell them so. Nothing was recorded.`
+          : `${before.key} is a draft, so nothing is owed on it yet. Issue it first with kin_issue, which takes its date as the issue day (else today; set date with record_update first if the owner gave another), then record the payment.`,
       );
-    yield* refuseKinOwn(lead.orgId, writer, KIN_OWN_REFUSAL.payment);
+    // A new payment is only a card, so a turn nobody started (a bank mail's) may put one up.
     const paidOn = input.paidOn;
     if ((input.amount === undefined && input.withheld === undefined) || paidOn === undefined)
       return yield* invalid(
@@ -1065,19 +1100,25 @@ const runPayment = Effect.fnUntraced(function* (lead: Lead, input: typeof Paymen
       cash !== undefined &&
       came === undefined &&
       (yield* bankShowsPayment(lead.orgId, before.recordId, cash));
+    const received = {
+      key: before.key,
+      ...(cash === undefined ? {} : { amount: cash }),
+      ...(tds === undefined ? {} : { withheld: tds }),
+      paidOn,
+      ...(came === undefined ? {} : { receivedAs: came }),
+      ...(input.note === undefined ? {} : { note: input.note }),
+      ...(input.another === true ? { another: true as const } : {}),
+    };
+    if (outside) {
+      const full = yield* outsideCardsFull(lead, received);
+      if (full !== undefined) return yield* invalid(full);
+    }
     const asked = yield* proposeMoney(
       lead,
       {
         ...(bankShowsIt ? {} : { noBankEvidence: true }),
-        received: {
-          key: before.key,
-          ...(cash === undefined ? {} : { amount: cash }),
-          ...(tds === undefined ? {} : { withheld: tds }),
-          paidOn,
-          ...(came === undefined ? {} : { receivedAs: came }),
-          ...(input.note === undefined ? {} : { note: input.note }),
-          ...(input.another === true ? { another: true as const } : {}),
-        },
+        ...(outside ? { outsideText: true } : {}),
+        received,
       },
       `Record this payment on ${name}?`,
     );
