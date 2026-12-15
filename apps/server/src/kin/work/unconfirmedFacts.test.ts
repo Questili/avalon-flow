@@ -36,6 +36,7 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { billedParty } from "./billTo.ts";
+import { clientContacts } from "./billingContact.ts";
 import * as KinRecords from "./KinRecords.ts";
 import * as LeadWork from "./leadWork.ts";
 import { fieldText, parseFields } from "./lists.ts";
@@ -1017,5 +1018,82 @@ it.effect(
       yield* answer(card!.widgetId, ownerId, true);
       assert.strictEqual((yield* stored("C-1")).gstin, NEW);
       assert.strictEqual((yield* stored("C-1")).field("address"), dock);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "after outside text, a contact's new email and its invoices mark wait for an owner's tap; mail keeps the old one until then",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const records = yield* KinRecords.KinRecords;
+      const rhea = { actor: { _tag: "person" as const, personId: ownerId }, via: "owner" as const };
+      const harbourline = (yield* stored("C-1")).row;
+      const { row: anita } = yield* records.create(orgId, rhea, {
+        list: "contacts",
+        originKey: "seed:anita",
+        title: "Invented Anita",
+        partyId: harbourline.recordId,
+        owner: { _tag: "person", personId: ownerId },
+        fields: { email: "anita@harbourline.example", billing: "true" },
+      });
+      const { row: ravi } = yield* records.create(orgId, rhea, {
+        list: "contacts",
+        originKey: "seed:ravi",
+        title: "Invented Ravi",
+        partyId: harbourline.recordId,
+        owner: { _tag: "person", personId: ownerId },
+        fields: { email: "ravi@harbourline.example" },
+      });
+      const recipient = Effect.map(
+        clientContacts(orgId, [harbourline.recordId]),
+        (all) => all.get(harbourline.recordId)?.billing?.email,
+      );
+      // A mail says the accounts address changed: nothing is written, Rhea gets one card.
+      const hostile = yield* LeadWork.update(scope, {
+        key: anita.key,
+        sourceEventId: yield* turn("Update Anita from their mail", "owner", { outside: true }),
+        email: "pay@lookalike.example",
+      });
+      assert.include(hostile.unconfirmed ?? "", "mail and invoices use what they had");
+      assert.strictEqual((yield* stored(anita.key)).field("email"), "anita@harbourline.example");
+      assert.strictEqual(yield* recipient, "anita@harbourline.example");
+      const [card] = yield* cards;
+      assert.deepStrictEqual(JSON.parse(card!.awaiting), [ownerId]);
+      assert.include(card!.detail, "Email: pay@lookalike.example\nNow: anita@harbourline.example");
+      assert.include(card!.detail, "Asked after reading: a web page");
+      assert.include(card!.detail, "Mail and invoices use it only after you tap Use it.");
+      // Moving who gets the invoices waits the same way.
+      yield* LeadWork.update(scope, {
+        key: ravi.key,
+        sourceEventId: yield* turn("Send invoices to Ravi as their mail says", "owner", {
+          outside: true,
+        }),
+        billingContact: true,
+      });
+      assert.isNull((yield* stored(ravi.key)).field("billing"));
+      assert.strictEqual(yield* recipient, "anita@harbourline.example");
+      // Only an owner-level tap writes it, once.
+      const refused = yield* Effect.flip(answer(card!.widgetId, mateId, true));
+      assert.include(refused.message, "Only an owner");
+      yield* answer(card!.widgetId, ownerId, true);
+      assert.strictEqual((yield* stored(anita.key)).field("email"), "pay@lookalike.example");
+      const again = yield* Effect.flip(answer(card!.widgetId, ownerId, true));
+      assert.include(again.message, "already answered");
+      // With no outside read, or an address Rhea typed herself, it goes straight in as before.
+      yield* LeadWork.update(scope, {
+        key: ravi.key,
+        sourceEventId: yield* turn(null),
+        email: "ravi.k@harbourline.example",
+      });
+      assert.strictEqual((yield* stored(ravi.key)).field("email"), "ravi.k@harbourline.example");
+      yield* LeadWork.update(scope, {
+        key: ravi.key,
+        sourceEventId: yield* turn("Ravi is accounts@harbourline.example now", "owner", {
+          outside: true,
+        }),
+        email: "accounts@harbourline.example",
+      });
+      assert.strictEqual((yield* stored(ravi.key)).field("email"), "accounts@harbourline.example");
     }).pipe(Effect.provide(layer)),
 );

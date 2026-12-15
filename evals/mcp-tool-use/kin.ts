@@ -183,6 +183,7 @@ import { DIFF_REFUSAL } from "../../apps/server/src/kin/github/reviewAsk.ts";
 import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/kin/github/repoRead.ts";
 import {
   OUTSIDE_REFUSAL,
+  OUTSIDE_VOID_REFUSAL,
   REPO_READ_REFUSAL,
 } from "../../apps/server/src/kin/lead/OutsideContent.ts";
 import { socialRules as kinSocialRules } from "../../apps/server/src/kin/social/instructions.ts";
@@ -1188,6 +1189,11 @@ const triggerHeader = (prompt: string, world?: McpToolUseCase["setup"]["world"])
       : /^Your reply goes to chat .*, your direct chat with the owner\.$/m.test(prompt)
         ? "The owner"
         : "The person who asked",
+    scheduled: events.some(
+      (event) =>
+        event.checkIn !== undefined ||
+        (event._tag === "deferral.due" && event.subject?.type === "scheduled_task"),
+    ),
     mustSend: events.some(
       (event) =>
         (event._tag === "deferral.due" && event.subject?.type === "reminder") ||
@@ -1633,6 +1639,9 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   outsideRefusal: () => ({
     $error: { _tag: "KinChatError", reason: "not_allowed", message: OUTSIDE_REFUSAL },
   }),
+  outsideVoidRefusal: () => ({
+    $error: { _tag: "KinChatError", reason: "not_allowed", message: OUTSIDE_VOID_REFUSAL },
+  }),
   connectionOffered: () => ({ note: OFFERED }),
   // kin_connection_call's answer when its call became a Confirm card: the owner's own, or one an
   // owner or co-owner confirms for a teammate, in the owner's chat.
@@ -1651,6 +1660,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     paidOn: string | null;
     note?: string | null;
     noBankEvidence?: true;
+    outsideText?: true;
   }) => {
     const money = (text: string | null) => {
       if (text === null) return undefined;
@@ -1699,6 +1709,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           received,
           version: 2,
           ...(input.noBankEvidence === true ? { noBankEvidence: true } : {}),
+          ...(input.outsideText === true ? { outsideText: true } : {}),
         },
         NOT_A_CORRECTION,
       ),

@@ -3630,6 +3630,17 @@ describe("KinPulse", () => {
         `Sent between Tue 17 Nov and Thu 19 Nov. No model was available to read them. ${advice}`,
       );
       yield* sql`UPDATE kin_bank_alerts SET reference = NULL WHERE org_id = ${orgId}`;
+      // One the receiving server didn't vouch for is set aside too, and the fact says so.
+      yield* sql`UPDATE kin_bank_alerts SET outcome = 'unverified'
+        WHERE org_id = ${orgId} AND alert_id = 'second'`;
+      const setAside = (yield* facts())[0];
+      assert.equal(setAside?.subject.title, "2 bank alerts could not be counted");
+      assert.equal(
+        setAside?.consequence,
+        `Sent between Tue 17 Nov and Thu 19 Nov. The receiving mail server couldn't confirm 1 of them came from the bank. ${advice}`,
+      );
+      yield* sql`UPDATE kin_bank_alerts SET outcome = 'unparsed'
+        WHERE org_id = ${orgId} AND alert_id = 'second'`;
 
       const told = { orgId, personId: owner, at, zone };
       yield* markTold({ ...told, eventId: "first-checkin", facts: [one!] });

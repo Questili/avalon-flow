@@ -1388,7 +1388,10 @@ describe("KinConnections", () => {
           assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
-          assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
+          // A payment the text told of goes to the owner on a card that says what it rests on;
+          // taking one back waits for a turn that read no outside text.
+          assert.isTrue(yield* outsideToolAllowed(turn, "payment_record", {}));
+          assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", { void: "pay_1" }));
           assert.isFalse(yield* outsideToolAllowed(turn, "not_a_listed_tool", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_chat_post", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_document", { recipe: "invoice" }));
@@ -1859,7 +1862,7 @@ describe("KinConnections", () => {
         assert.isTrue(yield* outsideRead(turn));
         assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
         assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
-        assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", {}));
+        assert.isTrue(yield* outsideToolAllowed(turn, "payment_record", {}));
         // The gate leaves connection calls to the service, which knows no tool x.
         assert.strictEqual((yield* call("posthog", "x").pipe(Effect.flip)).reason, "not_found");
       }),
@@ -5003,11 +5006,11 @@ describe("Mail attachment to Docs", () => {
           if (service === "google") {
             assert.strictEqual(
               (yield* askSave("part:g-large").pipe(Effect.flip)).message,
-              "'Large.txt' exceeds the 50 MB attachment limit.",
+              "That attachment exceeds the 50 MB attachment limit.",
             );
             assert.strictEqual(
               (yield* askSave("part:g-type").pipe(Effect.flip)).message,
-              "'Odd.jxl' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images.",
+              "That attachment is not a supported image type. Ask for it as GIF, HEIC, HEIF, JPEG, PNG, or WebP.",
             );
           }
           const [saved, again] = yield* Effect.all([askSave(attachmentId), askSave(attachmentId)], {

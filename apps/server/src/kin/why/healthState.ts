@@ -11,6 +11,8 @@ interface State {
   guard: Guard | undefined;
   handlerErrors: Map<KinOrgId, number>;
   pulseErrors: Map<KinOrgId, PulseFailure>;
+  /** Scheduled turns that posted text without their page (`KinReplyBridge.notePageMiss`). */
+  pageMisses: Map<KinOrgId, PulseFailure>;
 }
 const states = new WeakMap<SqlClient, State>();
 export function whyHealthState(sql: SqlClient) {
@@ -21,6 +23,7 @@ export function whyHealthState(sql: SqlClient) {
     guard: undefined,
     handlerErrors: new Map(),
     pulseErrors: new Map(),
+    pageMisses: new Map(),
   };
   states.set(sql, state);
   return state;
