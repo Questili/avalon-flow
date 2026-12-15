@@ -12,6 +12,7 @@ import * as Docs from "../work/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
 import { filedByCaller } from "./docFiling.ts";
 import { KinFiles } from "./KinFiles.ts";
+import { checkName } from "./names.ts";
 import { type FilesActor, filingRole, roleRecord, viewerOf, visible } from "./visibility.ts";
 
 /**
@@ -94,7 +95,9 @@ export const rename = Effect.fn("KinFiles.docs.rename")(function* (
 ) {
   const doc = yield* docItem(orgId, actor, [id]);
   if (doc === undefined) return yield* (yield* KinFiles).rename(orgId, actor, id, name);
-  const title = name.replace(/\.md$/i, "").trim() || name;
+  const checked = checkName(name);
+  if (typeof checked !== "string") return yield* invalid(checked.refused);
+  const title = checked.replace(/\.md$/i, "").trim() || checked;
   // The version it renames, so naming it back and forth is a new rename each time.
   const [at] = yield* doc.files.own.sql<{ version: number }>`SELECT MAX(version) AS version
     FROM kin_doc_versions WHERE org_id = ${orgId} AND record_id = ${doc.recordId}`;
@@ -105,7 +108,8 @@ export const rename = Effect.fn("KinFiles.docs.rename")(function* (
       { key: doc.key },
       {
         title,
-        originKey: `files-rename:${personId}:${doc.recordId}:${at?.version ?? 0}:${title}`,
+        fileName: checked,
+        originKey: `files-rename:${personId}:${doc.recordId}:${at?.version ?? 0}:${checked}`,
       },
     ),
   );

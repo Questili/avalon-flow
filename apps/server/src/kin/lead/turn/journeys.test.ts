@@ -342,7 +342,8 @@ journey(
       ]);
       assert.include(JSON.stringify(list), "kin_ask");
       assert.notInclude(JSON.stringify(list), '"name":"bills_add"');
-      assert.strictEqual(add?.response?.error?.message, "Tool 'bills_add' not found");
+      // A direct call still checks this turn’s books handover, even for a tool not listed above.
+      assert.strictEqual(add?.response?.error?.message, REFUSAL_WORDS.ownerOnly);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES (${sessionId}, ${orgId}, ${zoya.personId}, 0)`;
       const rpc = yield* admits(

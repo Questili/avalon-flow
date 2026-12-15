@@ -93,7 +93,6 @@ export const CARD_HANDOVERS = {
   repay_partner: "books",
   bill_duplicate: "books",
   bill_sender: "books",
-  create_list: "company",
   recommend: "company",
   leaver: "people",
 } as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;

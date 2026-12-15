@@ -70,8 +70,10 @@ import {
   isBankRegister,
   listDef,
   listPlace,
+  proposalNeedsOwner,
   proposalToCreate,
   proposedList,
+  proposedNeedsOwner,
   isInvoiceDraft,
   settledState,
 } from "../work/registers.ts";
@@ -617,12 +619,15 @@ const listCreate = define({
   name: "list.create",
   kind: "create_list",
   protected: false,
-  tapper: CARD_HANDOVERS.create_list,
+  tapper: "turn_people",
   sealedBy: "agent",
   input: Target,
   shown: listShown,
   prepare: Effect.fn("KinActionCatalogue.prepareList")(function* (input: Target, ctx: AgentCtx) {
-    yield* mayDraw(ctx, "list_define", { kind: "create_list", target: input.target });
+    if (
+      !(yield* toolAdmitted(ctx.lead, "list_define", { kind: "create_list", target: input.target }))
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT
         definition_json AS json, defined_at AS "definedAt" FROM kin_list_proposals
@@ -633,6 +638,8 @@ const listCreate = define({
     const proposal = yield* proposalToCreate(ctx.lead.orgId, row.json);
     if (typeof proposal === "string")
       return yield* refuse(`Not offered: ${proposal}. A card only creates a new list.`);
+    if (ctx.turn.drawn.ceiling !== "owner" && proposalNeedsOwner(proposal))
+      return yield* notAllowed(SHARED_REFUSAL);
     const plan = {
       kind: "create_list" as const,
       proposalId: input.target,
@@ -646,10 +653,14 @@ const listCreate = define({
     plan: PlanOf<"create_list">,
     ctx: TapCtx,
   ) {
-    if (!(yield* canTap(ctx, plan))) return yield* notAllowed("Only an owner can create a list.");
+    if (proposedNeedsOwner(plan.definition)) {
+      if (!ctx.owner) return yield* notAllowed("Only an owner can create a list.");
+    } else if (!ctx.owner && !ctx.draws.some((draw) => draw.askers.includes(ctx.tap.personId))) {
+      return yield* notAllowed("Only the person who asked or an owner can create this list.");
+    }
     const made = proposedList(plan.definition);
     if (made !== undefined) yield* refuseOff(ctx.tap.orgId, made);
-    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws, CARD_HANDOVERS.create_list);
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
     if (why !== undefined) return yield* stale(why);
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT

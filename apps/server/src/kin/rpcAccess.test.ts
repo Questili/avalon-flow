@@ -233,6 +233,7 @@ const MEMBER = [
   "kin.work.dealStages",
   "kin.work.dealStep",
   "kin.work.deals",
+  "kin.work.defineList",
   "kin.work.discuss",
   "kin.work.exportContacts",
   "kin.work.get",
@@ -263,6 +264,7 @@ const MEMBER = [
   "kin.work.update",
   "kin.work.updateContact",
   "kin.work.updateDeal",
+  "kin.work.updateList",
   "kin.work.updateParty",
   "kin.work.updateProject",
 ];

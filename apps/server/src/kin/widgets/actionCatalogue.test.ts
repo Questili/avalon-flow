@@ -1067,7 +1067,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "recommend.suggestion": ["company", true],
       "task.done": ["turn_people", false],
       "task.drop": ["turn_people", false],
-      "list.create": ["company", false],
+      "list.create": ["turn_people", false],
       "money.record_payment": ["books", true],
       "money.apply_credit": ["books", true],
       "money.mark_repaid": ["books", true],
