@@ -1023,9 +1023,12 @@ export const answerUnconfirmed = Effect.fn("KinUnconfirmed.answer")(function* (i
           },
         );
       }
+      const contact = entries.some((one) => one.items.some((item) => isContact(item.field)));
       return {
         title: "Saved",
-        text: "Saved. Invoices and quotes made from now on print it.",
+        text: contact
+          ? "Saved. Mail and invoices use it from now on."
+          : "Saved. Invoices and quotes made from now on print it.",
         alone: true,
       } as const;
     }),
