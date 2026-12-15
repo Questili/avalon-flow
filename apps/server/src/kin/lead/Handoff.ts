@@ -55,6 +55,7 @@ import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
 import { outsideStamp, renderSource, stampEvent } from "./OutsideContent.ts";
+import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import { isHeld, type KinLevelGate } from "./LevelGate.ts";
@@ -181,7 +182,8 @@ export const RelayInput = Schema.Struct({
 });
 export const RelayResult = Schema.Struct({
   to: Schema.String,
-  sent: Schema.Literal(true),
+  // false: it waits on a card for the person this turn acts for (after outside text).
+  sent: Schema.Boolean,
   note: Schema.String,
   // The names of the files that went with it.
   files: Schema.optional(Schema.Array(Schema.String)),
@@ -1093,6 +1095,28 @@ const make = Effect.gen(function* () {
           ...named,
         };
       }
+      // After outside text the words wait on a card for the person the turn acts for.
+      if (read !== undefined) {
+        yield* holdRelay(ctx, {
+          asker: sender,
+          to: { personId: to.personId, name: to.name },
+          chatId: direct.chatId,
+          messageId,
+          body: input.text,
+          relay: {
+            ...(sender === null ? {} : { personId: sender }),
+            ...(senderRow === undefined ? {} : { personName: senderRow.name }),
+            ...afterReading,
+          },
+          ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
+        }).pipe(Effect.provideService(KinChatService, chat));
+        return {
+          to: to.name,
+          sent: false,
+          note: RELAY_WAITING(to.name, fileIds.length > 0),
+          ...named,
+        };
+      }
       const { posted, names } = yield* attach(
         (attachments) =>
           postTo({ ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) }, to.personId, {
@@ -1196,6 +1220,37 @@ const make = Effect.gen(function* () {
       ...(who === undefined ? {} : { personName: who.name }),
       ...afterReading,
     };
+    // After outside text the words wait on her card; a routed request is claimed for it now.
+    if (read !== undefined && next === undefined) {
+      if (original !== undefined) {
+        const claimed = yield* sql`UPDATE kin_handoffs SET asked_message_id = ${messageId}
+          WHERE org_id = ${ctx.orgId} AND message_id = ${original.messageId}
+            AND route_state = 'passed'
+            AND (asked_message_id IS NULL OR asked_message_id = ${messageId})
+          RETURNING message_id`;
+        if (claimed.length === 0) return yield* refuse(askedAlready);
+      }
+      yield* holdRelay(ctx, {
+        asker,
+        to: { personId: to.personId, name: to.name },
+        chatId,
+        messageId,
+        body,
+        relay: {
+          personId: asker,
+          ...(who === undefined ? {} : { personName: who.name }),
+          ...afterReading,
+        },
+        ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
+        waits: true,
+      }).pipe(Effect.provideService(KinChatService, chat));
+      return {
+        to: to.name,
+        sent: false,
+        note: RELAY_WAITING(to.name, fileIds.length > 0),
+        ...named,
+      };
+    }
     // One step: the one ask about a routed request, and the message that carries it.
     const sent = sql.withTransaction(
       Effect.gen(function* () {

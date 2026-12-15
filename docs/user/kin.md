@@ -219,6 +219,10 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 - **Charts and pages an agent builds.** A chart made after the agent read something from outside
   waits until you tap **Load outside content**. That tap opens it for you alone, not for anyone
   else in the chat. See [Charts](#charts) for keeping charts off the internet.
+- **Messages it passes on after reading outside text.** When an agent has read a mail, a web page
+  or a service's answer and then wants to message someone for you, the message waits on a card in
+  your chat with it, showing the exact words and who they go to. It goes only when you tap
+  **Send**, marked as following that text.
 - **It asks with cards.** A question with choices, a chart, or something to confirm comes as a card
   in the chat. Tapping an answer answers the agent; it is never an approval. An answer with a line
   under it, such as Mark W-4 “Set up the API” done, does exactly that when you tap it, with no
@@ -831,9 +835,12 @@ see sign-in codes or security emails, and that includes what's attached to them.
 
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
-coming-up dates, to you alone. Agents read them only when working for that person
-alone: in their own direct chats, and when Avalon Flow prepares something for the person who set up the host. Never
-in a shared or group chat, and Avalon Flow never watches them for the company. Only they confirm what goes
+coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
+person alone: when they ask in their own direct chat with it (or with another agent that passes the
+ask on), and when Avalon Flow prepares something for the person who set up the host. Never in a
+shared or group chat or for someone else: asked there, the agent tells them to ask in their own chat,
+and tells the owners whose mailbox it is and that it stays private to them. Avalon Flow never watches
+them for the company. Only they confirm what goes
 from them. An owner can move a company mailbox to their own account without signing in again.
 Open the account and choose **Make this my own mailbox**. To share your own mailbox instead,
 choose **Make this the company's mailbox** under **Your mailboxes**. From then on Avalon Flow watches it, or stops

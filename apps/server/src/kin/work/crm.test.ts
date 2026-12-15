@@ -1,4 +1,5 @@
 import * as KinChatHub from "../chat/KinChatHub.ts";
+import { handoverList } from "../people/handoverTool.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import { moneyInCheck } from "./statements/moneyInCheck.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -3144,6 +3145,8 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
         false,
       ],
       space_catalogue: [Effect.exit(SpaceMcp.catalogue(scope, {})), false],
+      // Who holds what names people and things, never an entry.
+      handover: [Effect.exit(handoverList(scope, { action: "list" })), false],
       touch_log: [
         LeadClients.logTouch(scope, {
           sourceEventId: "ask-event",

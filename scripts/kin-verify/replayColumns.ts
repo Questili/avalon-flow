@@ -277,7 +277,7 @@ export const replayColumns = new Map([
     "agent_id decided_at number org_id post_id proposed_at repo review_json state url widget_id",
   ],
   ["kin_private_events", "event_id org_id person_id"],
-  ["kin_private_turns", "marked_at org_id person_id wakeup_id"],
+  ["kin_private_turns", "from_history marked_at org_id person_id wakeup_id"],
   [
     "kin_profile_changes",
     "agent_id applied_at base_rev change_id declined_at org_id patch_json proposed_at wakeup_id widget_id",

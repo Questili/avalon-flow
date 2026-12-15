@@ -81,7 +81,7 @@ import {
 } from "../work/sensitiveReads.ts";
 import { KIN_OWNER_LEVEL, listNumberSeenBy, personSees, viewerOfPeople } from "../work/teamView.ts";
 import { isOwnService, personConnections } from "../connections/ConnectionRows.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { readingPerson } from "../connections/turnMailbox.ts";
 import { companyRepo } from "../github/githubWatchStore.ts";
 import {
   inheritOutside,
@@ -151,6 +151,7 @@ import {
   readFailed,
   sharedPart,
   visible,
+  type LeadConnectionRow,
   type LeadContext,
   type LeadContextProvider,
   type LeadPromptSnapshot,
@@ -1871,6 +1872,8 @@ export class KinLeadPrompt extends Context.Service<
               memoryReader: undefined,
               ownLevel: false,
               ownRows: [],
+              ownLapsed: [],
+              ownElsewhere: false,
               sql,
               memory,
               chat,
@@ -2236,21 +2239,32 @@ export class KinLeadPrompt extends Context.Service<
 
           // A member's own turn, or an owner-level person's owner-only one: theirs alone.
           const ownLevel = directWith?.access === "owner" || directWith?.access === "co_owner";
-          const ownRows =
-            directWith == null ||
-            laneChat?.archivedAt !== null ||
-            (ownerOnly ? !ownLevel : directWith.access !== "member")
-              ? []
+          const ownMail =
+            directWith == null || laneChat?.archivedAt !== null
+              ? { rows: [], lapsed: [], elsewhere: false }
               : yield* Effect.gen(function* () {
-                  const person = yield* mailboxPerson(input);
-                  if (person !== directWith.personId) return [];
-                  return (yield* personConnections(orgId, person)).filter(
-                    (row) => row.state === "active" && row.pausedAt === null && !isOwnService(row),
+                  const all = (yield* personConnections(orgId, directWith.personId)).filter(
+                    (row) => !isOwnService(row),
                   );
+                  const alone =
+                    all.length > 0 &&
+                    (ownerOnly ? ownLevel : directWith.access === "member") &&
+                    (yield* readingPerson(input)) === directWith.personId;
+                  if (!alone) return { rows: [], lapsed: [], elsewhere: all.length > 0 };
+                  const live = (row: LeadConnectionRow) =>
+                    row.state === "active" && row.pausedAt === null;
+                  return {
+                    rows: all.filter(live),
+                    lapsed: all
+                      .filter((row) => !live(row))
+                      .map((row) => row.accountLabel ?? row.label),
+                    elsewhere: false,
+                  };
                 }).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
                   Effect.catch(readFailed("Kin own mailboxes unavailable")),
                 );
+          const ownRows = ownMail === null ? null : ownMail.rows;
 
           // The domain picks the seat's static rules in every turn; the charter is the owner's.
           const [stored] = yield* sql<{ domain: string; charter: string }>`
@@ -2416,6 +2430,8 @@ export class KinLeadPrompt extends Context.Service<
             memoryReader,
             ownLevel,
             ownRows,
+            ownLapsed: ownMail?.lapsed ?? [],
+            ownElsewhere: ownMail?.elsewhere ?? false,
             sql,
             memory,
             chat,

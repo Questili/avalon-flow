@@ -1,4 +1,5 @@
 import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -85,6 +86,12 @@ export const readablePrivately = Effect.fn("KinPrivateCarry.readable")(function*
     if (owner === alone) return (theirs = true);
     return readsIt(message.chatId);
   });
-  if (theirs && alone !== null) yield* markPrivate(turn, alone);
+  // Private by its history alone: a mailbox read of its own makes it a full private turn.
+  if (theirs && alone !== null) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at, from_history)
+      VALUES (${turn.orgId}, ${turn.wakeupId}, ${alone}, ${now}, 1)
+      ON CONFLICT (org_id, wakeup_id) DO NOTHING`;
+  }
   return kept;
 });
