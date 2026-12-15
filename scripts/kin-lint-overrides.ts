@@ -1,5 +1,18 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite loads this config before Effect runtime initialization.
+import * as NodeFS from "node:fs";
 import type { OxlintConfig } from "vite-plus/lint";
 import legacyMocks from "./kin-legacy-test-mocks.json" with { type: "json" };
+
+// Cached test runs never invoke oxlint; reading kin-t3-footprint.json here makes Vite Task's
+// auto-input tracker miss every server test cache entry whenever a file is registered.
+export const kinOwnedCopyExcludes: ReadonlyArray<string> =
+  process.env.T3_CACHED_TEST_INCLUDE === "1"
+    ? []
+    : (
+        JSON.parse(
+          NodeFS.readFileSync(new URL("./kin-t3-footprint.json", import.meta.url), "utf8"),
+        ) as { readonly kinOwned: ReadonlyArray<string> }
+      ).kinOwned;
 
 // Kin's own lint rules, spread into the root vite.config.ts overrides in place.
 export const kinLintOverrides = [

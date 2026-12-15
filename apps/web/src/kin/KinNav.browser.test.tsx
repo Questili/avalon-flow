@@ -164,6 +164,12 @@ const setup = (
   appAtomRegistry.set(kinHostAtom as Atom.Writable<KinHost>, hostWith(connected));
 };
 
+/** Puts back the viewport the test found once it ends, after its screen unmounts. */
+const keepViewport = () => {
+  const { innerWidth: width, innerHeight: height } = window;
+  return { [Symbol.asyncDispose]: () => page.viewport(width, height) };
+};
+
 const placesPath = (place: string) => `/kin/${target.environmentId}/${target.orgId}/${place}`;
 
 describe("KinNav in a narrow window", () => {
@@ -190,6 +196,7 @@ describe("KinNav in a narrow window", () => {
       setup(true, { spaces, bar, seesClients: owner, destinations });
       const directory = fixture.directory as Atom.Writable<unknown>;
       appAtomRegistry.set(directory, { spaces: [], bar: undefined, answered: false });
+      await using _viewport = keepViewport();
       await page.viewport(360, 740);
       await using screen = await render(
         <AppAtomRegistryProvider>
@@ -229,12 +236,12 @@ describe("KinNav in a narrow window", () => {
       await expect.element(files).toHaveAttribute("aria-current", "page");
       await page.viewport(1200, 844);
       await vi.waitFor(() => expect(screen.container.querySelector("[data-kin-tab]")).toBeNull());
-      await page.viewport(390, 844);
     },
   );
 
   it("is the sidebar sheet's places, and ⌘1 to ⌘5 reach them in the phone's order while it is closed", async () => {
     setup(true);
+    await using _viewport = keepViewport();
     await page.viewport(390, 844);
     await using screen = await render(
       <AppAtomRegistryProvider>
@@ -303,6 +310,7 @@ describe("KinNav in a narrow window", () => {
 
   it("falls back to place paths on an old host or for a CRM-limited project-only viewer", async () => {
     setup(true, { spaces: [] });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     {
       await using screen = await render(
@@ -405,6 +413,7 @@ describe("KinNav's Spaces", () => {
         personal: { rev: 0, tabs: null },
       },
     });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("space/tasks");
     await expect.element(spaces()).toBeVisible();
@@ -427,6 +436,7 @@ describe("KinNav's Spaces", () => {
         personal: { rev: 3, tabs: ["space:proof-studio", "space:money"] },
       },
     });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("space/proof-studio");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -490,6 +500,7 @@ describe("KinNav's Spaces", () => {
 
   it("keeps archived Spaces one quiet click away, and open while one is on screen", async () => {
     setup(true, { spaces: SPACES });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -526,6 +537,7 @@ describe("KinNav's Spaces", () => {
       ],
       bar: { team: { rev: 1, tabs: ["clients"] }, personal: { rev: 0, tabs: null } },
     });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("space/projects");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -570,6 +582,7 @@ describe("KinNav's Spaces", () => {
         { id: "clients", name: "Clients", dock: false, rev: 0, mine: false, archived: true },
       ],
     });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("space/clients");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -587,6 +600,7 @@ describe("KinNav's Spaces", () => {
 
   it("asks the person's Chief of staff for a new Space from the +, and has no + without one", async () => {
     setup(true, { chief: true });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     {
       await using screen = await draw("tasks");
@@ -603,6 +617,7 @@ describe("KinNav's Spaces", () => {
 
   it("pins a Space from More spaces and unpins one from its own menu, as the phone's bar", async () => {
     setup(true, { spaces: SPACES, bar: ROOMY });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -636,6 +651,7 @@ describe("KinNav's Spaces", () => {
       spaces: SPACES,
       bar: { team: { rev: 0, tabs: null }, personal: { rev: 0, tabs: null } },
     });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -666,6 +682,7 @@ describe("KinNav's Spaces", () => {
 
   it("shows a pin made on another device, and opens More spaces on an unpinned Space", async () => {
     setup(true, { spaces: SPACES, bar: ROOMY });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("space/studio-desk");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -696,6 +713,7 @@ describe("KinNav's Spaces", () => {
         personal: { rev: 2, tabs: ["tasks", "money", "space:studio-desk"] },
       },
     });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
@@ -737,6 +755,7 @@ describe("KinNav's Spaces", () => {
         personal: { rev: 0, tabs: ["space:studio-desk", "space:proof-studio", "money"] },
       },
     });
+    await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await draw("tasks");
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
