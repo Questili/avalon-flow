@@ -75,6 +75,7 @@ import {
 } from "./kinChat.ts";
 import { KinPushRpcs, KIN_PUSH_RPC_SCOPES } from "./kinPush.ts";
 import { KinPeopleRpcs, KIN_PEOPLE_RPC_SCOPES } from "./kinPeople.ts";
+import { kinHandoverHeld, type KinHandover, type KinHandoverThing } from "./kinHandovers.ts";
 import { KinTasksKeyRpcs, KIN_TASKS_KEY_RPC_SCOPES } from "./kinTasksKey.ts";
 import { KinVisualRpcs, KIN_VISUAL_RPC_SCOPES } from "./kinVisual.ts";
 import { KinConnectionRpcs, KIN_CONNECTION_RPC_SCOPES } from "./kinConnections.ts";
@@ -362,7 +363,16 @@ export const KIN_RPC_SCOPES = {
  * `org_owner` the owner alone, for changes to owners or co-owners. The server applies this
  * gate in addition to the method's scope; clients read it to offer a control.
  */
-export type KinRpcAccess = "person" | "owner_level" | "org_owner";
+export type KinRpcAccess = "person" | "owner_level" | "org_owner" | KinHandoverAccess;
+/**
+ * The owner level, or a teammate an owner handed this thing to (`KIN_HANDOVERS`). A scoped
+ * handover passes the gate when any of that thing is held; the service checks the item.
+ */
+export type KinHandoverAccess = `handover:${KinHandoverThing}`;
+export const kinHandoverAccess = (thing: KinHandoverThing): KinHandoverAccess =>
+  `handover:${thing}`;
+const handoverOf = (access: KinRpcAccess): KinHandoverThing | undefined =>
+  access.startsWith("handover:") ? (access.slice(9) as KinHandoverThing) : undefined;
 const KIN_RPC_ACCESS = {
   ...KIN_COMPANY_SETTINGS_RPC_ACCESS,
   "kin.orgs.list": "person",
@@ -639,6 +649,8 @@ const KIN_RPC_ACCESS = {
   "kin.people.setGithubLogin": "person",
   "kin.people.setAccess": "org_owner",
   "kin.people.setPlaces": "owner_level",
+  "kin.handovers.give": "owner_level",
+  "kin.handovers.takeBack": "owner_level",
   // Whoever runs the chat's scope: the owner level, or a project's lead (KinScopes checks which).
   "kin.scopes.transfer": "person",
   "kin.access.me": "person",
@@ -782,8 +794,21 @@ export const kinRpcAccess = (method: string): KinRpcAccess | undefined =>
   (KIN_RPC_ACCESS as Record<string, KinRpcAccess>)[method];
 
 /** What each level means, read the same by the host's gate and a client's controls. */
-export const kinAccessAllows = (kind: KinPersonAccess | null | undefined, access: KinRpcAccess) =>
-  access === "person" || kind === "owner" || (kind === "co_owner" && access === "owner_level");
+export const kinAccessAllows = (
+  kind: KinPersonAccess | null | undefined,
+  access: KinRpcAccess,
+  handovers?: ReadonlyArray<KinHandover>,
+) => {
+  if (access === "person" || kind === "owner") return true;
+  if (kind === "co_owner") return access !== "org_owner";
+  const thing = handoverOf(access);
+  return kind === "member" && thing !== undefined && kinHandoverHeld(handovers, thing);
+};
+/** The handover an RPC names in place of the owner level, if any. */
+export const kinRpcHandover = (method: string): KinHandoverThing | undefined => {
+  const access = kinRpcAccess(method);
+  return access === undefined ? undefined : handoverOf(access);
+};
 
 export const KIN_RPC_AGGREGATES = {
   "kin.people.listInvites": "kin-people",
@@ -804,6 +829,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.scopes.transfer": "kin-people",
   "kin.access.me": "kin-people",
   "kin.people.setOwnerName": "kin-people",
+  "kin.handovers.give": "kin-people",
+  "kin.handovers.takeBack": "kin-people",
   "kin.people.profiles": "kin-people",
   "kin.people.updateProfile": "kin-people",
   "kin.org.setTeamAgent": "kin-people",

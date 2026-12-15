@@ -132,6 +132,7 @@ import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
 import { activeSharedWorkflows, tellOwnersOrphaned } from "../spaces/programs/message.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
+import * as Handovers from "./KinHandovers.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { KinConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 
@@ -957,7 +958,16 @@ export const make = Effect.gen(function* () {
       personId,
       ...(ownerHimself && (access === "co_owner" || access === "member") ? { access } : {}),
     }));
-    return { people, joined: reachable, places, removed };
+    const handovers = yield* Handovers.list(orgId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    return {
+      people,
+      joined: reachable,
+      places,
+      removed,
+      ...(handovers.length === 0 ? {} : { handovers }),
+    };
   });
   const placesFor = Effect.fn("KinPeople.placesFor")(
     function* (orgId: KinOrgId, personId: KinPersonId) {
@@ -1633,6 +1643,9 @@ export const make = Effect.gen(function* () {
               Effect.mapError(toPersistenceSqlError("KinPeople.removeAccessReset")),
             );
             yield* scopesMoved(input.orgId, "KinPeople.removeAccessScopes");
+            yield* Handovers.forget(input.orgId, input.personId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
             if (Option.isSome(chats))
               yield* chats.value
                 .mootAsks({
@@ -1970,6 +1983,10 @@ export const make = Effect.gen(function* () {
             Effect.mapError(toPersistenceSqlError("KinPeople.setAccess")),
           );
           yield* scopesMoved(input.orgId, "KinPeople.setAccessScopes");
+          if (input.access === "co_owner")
+            yield* Handovers.forget(input.orgId, input.personId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
           yield* viewMoved(input.orgId, input.personId);
           if (before === "co_owner" && input.access === "member") {
             yield* closeStranded(input.orgId, was, paused);
@@ -2182,7 +2199,15 @@ export const make = Effect.gen(function* () {
         ? { countryNeeded: true }
         : {}),
       ...(publicUrl === undefined ? {} : { publicUrl }),
+      // Sent only when held: absent and empty read alike, and the owner level holds all.
+      ...(all ? {} : yield* handoversOf(input.orgId, caller.personId)),
     };
+  });
+  const handoversOf = Effect.fnUntraced(function* (orgId: KinOrgId, personId: KinPersonId) {
+    const handovers = yield* Handovers.heldBy(orgId, personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    return handovers.length === 0 ? {} : { handovers };
   });
   const setPlaces = Effect.fn("KinPeople.setPlaces")(function* (
     session: AuthenticatedSession,
@@ -2212,25 +2237,15 @@ export const make = Effect.gen(function* () {
             yield* refresh.touch(input.orgId, "people");
             return yield* placesFor(input.orgId, input.personId);
           }
-          const changed = yield* sql`UPDATE kin_people SET
-              sees_clients = COALESCE(${flag(input.clients)}, sees_clients),
-              sees_money = COALESCE(${flag(input.money)}, sees_money)
-            WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
-            RETURNING person_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("KinPeople.setPlaces")),
+          const changed = yield* Handovers.switchPlaces(input.orgId, input.personId, input).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(KinChatRepository, repo),
+            Effect.provideService(KinChatHub, hub),
+            Effect.provideService(KinRefreshObserver, refresh),
+            (e) =>
+              Option.isSome(records) ? Effect.provideService(e, KinRecords, records.value) : e,
           );
-          if (changed.length === 0) return yield* missing;
-          yield* scopesMoved(input.orgId, "KinPeople.setPlacesScopes");
-          if (input.money === false)
-            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId], "all").pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.provideService(KinChatRepository, repo),
-              Effect.provideService(KinChatHub, hub),
-            );
-          yield* viewMoved(input.orgId, input.personId);
-          yield* refresh.touch(input.orgId, "people");
-          // Their own screens read places from `kin.access.me`, which follows `leads`.
-          yield* refresh.touch(input.orgId, "leads");
+          if (!changed) return yield* missing;
           return yield* placesFor(input.orgId, input.personId);
         }),
       )

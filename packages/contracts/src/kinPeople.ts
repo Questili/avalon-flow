@@ -32,6 +32,12 @@ import { KinCountryCode, KinMonthNumber } from "./kinFinance.ts";
 import { KinCurrency, KinDay } from "./kinMoney.ts";
 import { TimeOfDay, TimeZone } from "./kinTime.ts";
 import { KinScopeTransferInput, KinScopeTransferResult } from "./kinScopes.ts";
+import {
+  KinHandover,
+  KinHandoverChangeInput,
+  KinHandoverChangeResult,
+  KinPersonHandover,
+} from "./kinHandovers.ts";
 import { KinRecordRef } from "./kinWork.ts";
 
 export const KinInviteId = kinEntityId("KinInviteId");
@@ -87,6 +93,8 @@ export const KinPeopleListResult = Schema.Struct({
       }),
     ),
   ),
+  // What each teammate holds, for the owner level only. Absent for a teammate and from an older host.
+  handovers: Schema.optional(Schema.Array(KinPersonHandover)),
 });
 export type KinPeopleListResult = typeof KinPeopleListResult.Type;
 
@@ -315,6 +323,8 @@ export const KinAccessMeResult = Schema.Struct({
   countryNeeded: Schema.optional(Schema.Boolean),
   /** The origin another device reaches this host at, for links and QR codes; absent when it has none or from an older host. */
   publicUrl: Schema.optional(Schema.String),
+  /** What owners handed the caller; empty for the owner level, who holds all. Absent from an older host. */
+  handovers: Schema.optional(Schema.Array(KinHandover)),
 });
 export type KinAccessMeResult = typeof KinAccessMeResult.Type;
 
@@ -498,6 +508,8 @@ export const KIN_PEOPLE_WS_METHODS = {
   peopleUpdateProfile: "kin.people.updateProfile",
   orgSetTeamAgent: "kin.org.setTeamAgent",
   peopleSetOwnerName: "kin.people.setOwnerName",
+  handoversGive: "kin.handovers.give",
+  handoversTakeBack: "kin.handovers.takeBack",
 } as const;
 
 const KinPeopleError = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
@@ -608,6 +620,16 @@ export const KinPeopleRpcs = [
     success: KinPerson,
     error: KinPeopleError,
   }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.handoversGive, {
+    payload: KinHandoverChangeInput,
+    success: KinHandoverChangeResult,
+    error: KinPeopleError,
+  }),
+  Rpc.make(KIN_PEOPLE_WS_METHODS.handoversTakeBack, {
+    payload: KinHandoverChangeInput,
+    success: KinHandoverChangeResult,
+    error: KinPeopleError,
+  }),
 ] as const;
 
 // Every Kin method takes a Kin session; who may call it is `KIN_RPC_ACCESS`, from stored kinds.
@@ -639,6 +661,9 @@ export const KIN_PEOPLE_RPC_SCOPES = {
   [KIN_PEOPLE_WS_METHODS.orgSetTeamAgent]: AuthKinChatScope,
   // The owner names themself from their phone's chat session; the service checks ownership.
   [KIN_PEOPLE_WS_METHODS.peopleSetOwnerName]: AuthKinChatScope,
+  // As for the place switches: who may is the owner level, by `KIN_RPC_ACCESS`.
+  [KIN_PEOPLE_WS_METHODS.handoversGive]: AuthKinChatScope,
+  [KIN_PEOPLE_WS_METHODS.handoversTakeBack]: AuthKinChatScope,
 } as const satisfies Record<
   (typeof KIN_PEOPLE_WS_METHODS)[keyof typeof KIN_PEOPLE_WS_METHODS],
   AuthEnvironmentScope

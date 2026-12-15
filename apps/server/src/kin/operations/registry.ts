@@ -118,6 +118,23 @@ export const OPERATION_REGISTRY = {
     mark: "changesAccess",
     transactional: true,
   },
+  // An owner hands a teammate one of the owner's things, or takes it back (`KinHandovers`).
+  "handovers.give": {
+    name: "handovers.give",
+    rpcTag: "kin.handovers.give",
+    access: accessFromRpc("kin.handovers.give"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
+  "handovers.takeBack": {
+    name: "handovers.takeBack",
+    rpcTag: "kin.handovers.takeBack",
+    access: accessFromRpc("kin.handovers.takeBack"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
   "schedule.fire": {
     name: "schedule.fire",
     rpcTag: undefined,
