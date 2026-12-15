@@ -536,12 +536,20 @@ const enabled = McpToolAccess.threadBoundGate(() => {
 });
 
 const PlaceText = Schema.String.check(Schema.isMaxLength(80));
+const About = PlaceText.annotate({
+  description: "What the person wants to find or do, in their own words (≤80 characters).",
+});
 export const PlaceInput = Schema.Struct({
-  about: Schema.optional(PlaceText).annotate({
-    description: "What the person wants to find or do, in their own words (≤80 characters).",
-  }),
+  about: Schema.optional(About),
   query: Schema.optional(PlaceText),
 });
+// Discovery requires about; an older call that sends only query still decodes.
+const advertised = Schema.toJsonSchemaDocument(
+  Schema.Struct({ about: About, query: PlaceInput.fields.query }),
+).schema;
+const PlaceParameters = Schema.Any.check(
+  Schema.makeFilter(() => undefined, { toJsonSchema: () => advertised }),
+).pipe(Schema.decodeTo(PlaceInput));
 
 export function placeQueryText(input: typeof PlaceInput.Type): string | undefined {
   const text = input.about?.trim() ? input.about : input.query;
@@ -552,7 +560,7 @@ export const KinPlaceToolkit = Toolkit.make(
   Tool.make("kin_place", {
     description:
       "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, copy of data, where is…): the place on web and phone as Avalon Flow's own map gives it. Ask here before saying something cannot be done here. Only for what no tool of yours does. about: their words. A near list is not an answer: if none fits, say you couldn't find it.",
-    parameters: PlaceInput,
+    parameters: PlaceParameters,
     success: PlaceResult,
     failure: KinChatError,
     failureMode: "return",
