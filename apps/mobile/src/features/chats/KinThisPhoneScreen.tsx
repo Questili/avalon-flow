@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { KIN_DEVICES_COPY } from "@t3tools/client-runtime/kin/kinDevices";
+import { KIN_DEVICES_COPY, kinOwnerSignOutDetail } from "@t3tools/client-runtime/kin/kinDevices";
 import {
   KIN_THIS_PHONE_COPY,
   kinForgetsAlone,
@@ -11,7 +11,8 @@ import {
 } from "@t3tools/client-runtime/kin/kinDevice";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
@@ -22,8 +23,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useNowMinuteMs } from "../../lib/clock";
 import { KinScrollView } from "./components/KinScrollView";
-import { KinBlockedDevices } from "./KinDevicesScreen";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import { environmentSession } from "../../state/session";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -31,6 +32,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { kinPushLeaveNotice } from "./notifications/kinPushRegistration";
 import { useKinIsHome } from "./state/kinHome";
 import { useChatOnlyEnvironments, useKinOwnerLevel } from "./state/kinChatOnly";
+import { kinClient } from "./state/kinClient";
 import { useKinInbox } from "./state/useKinInbox";
 import {
   kinHeldComputersAtom,
@@ -40,6 +42,7 @@ import {
 } from "./state/useKinReconnect";
 
 const noSessionAtom = Atom.make(null);
+const noResultAtom = Atom.make(AsyncResult.initial<never, never>());
 
 export const KIN_CONNECTION_LABEL: Record<EnvironmentPresentation["connection"]["phase"], string> =
   {
@@ -107,6 +110,36 @@ export function KinThisPhoneScreen() {
     hostId === null ? noSessionAtom : environmentSession.sessionStateValueAtom(hostId),
   );
   const ownerLevel = useKinOwnerLevel(hostId, session);
+  const nowMs = useNowMinuteMs();
+  // The owner's devices and recovery code, for what Sign out says about getting back in.
+  const ownerHere =
+    hostId !== null && orgId !== null && myPersonId !== null && !teammateIds.includes(hostId)
+      ? { environmentId: hostId, orgId, personId: myPersonId }
+      : null;
+  const ownerDevices = Option.getOrNull(
+    AsyncResult.value(
+      useAtomValue(
+        ownerHere === null
+          ? noResultAtom
+          : kinClient.devices({
+              environmentId: ownerHere.environmentId,
+              input: { orgId: ownerHere.orgId, personId: ownerHere.personId },
+            }),
+      ),
+    ),
+  );
+  const ownerCode = Option.getOrNull(
+    AsyncResult.value(
+      useAtomValue(
+        ownerHere === null
+          ? noResultAtom
+          : kinClient.recoveryCode({
+              environmentId: ownerHere.environmentId,
+              input: { orgId: ownerHere.orgId },
+            }),
+      ),
+    ),
+  );
 
   const shown = environments.filter((one) => !gone(one.environmentId));
   // Your Kin: the computer Kin opens on, and in the Kin app any other computer this phone runs.
@@ -211,6 +244,18 @@ export function KinThisPhoneScreen() {
           team,
           computers: group.map(nameOf),
           teammate: leaver !== "owner",
+          ...(leaver === "owner" && environment.environmentId === ownerHere?.environmentId
+            ? {
+                comeBack: kinOwnerSignOutDetail(
+                  {
+                    devices: ownerDevices?.devices ?? null,
+                    recoveryCode: ownerCode?.code ?? null,
+                    nowMs,
+                  },
+                  m,
+                ),
+              }
+            : {}),
         }),
         group,
         leaver,
@@ -250,11 +295,7 @@ export function KinThisPhoneScreen() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          {/* The owner links devices from T3 Code's Sharing & access settings. */}
-          {hostId !== null &&
-          orgId !== null &&
-          myPersonId !== null &&
-          teammateIds.includes(hostId) ? (
+          {hostId !== null && orgId !== null && myPersonId !== null ? (
             <SettingsSection>
               <SettingsRow
                 labelWholeWords
@@ -271,16 +312,6 @@ export function KinThisPhoneScreen() {
                 }
               />
             </SettingsSection>
-          ) : null}
-          {/* The owner's devices are paired in Sharing & access; one signed out on purpose comes back here. */}
-          {hostId !== null &&
-          orgId !== null &&
-          myPersonId !== null &&
-          !teammateIds.includes(hostId) ? (
-            <KinBlockedDevices
-              target={{ environmentId: hostId, orgId, personId: myPersonId }}
-              title={m(KIN_DEVICES_COPY.title)}
-            />
           ) : null}
           {yourKin.length === 0 ? null : (
             <SettingsSection

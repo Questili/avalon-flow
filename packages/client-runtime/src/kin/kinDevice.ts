@@ -30,9 +30,7 @@ const kinNameList = (names: ReadonlyArray<string>) =>
 const stopPhoneAlerts = {
   teammate: msg("Ask your team owner to remove this phone from your devices."),
   coOwner: msg("On another device, open Your devices and remove this phone."),
-  owner: msg(
-    "On your computer, go to Settings → Sharing & access → Authorized clients and remove this phone.",
-  ),
+  owner: msg("On another device, open Your devices and remove this phone."),
 } as const;
 
 /** What the phone's "This phone" page says about the computers and teams it holds. */
@@ -50,15 +48,18 @@ export const KIN_THIS_PHONE_COPY = {
     /** Every computer this phone holds for the team, the pressed one first. */
     readonly computers: ReadonlyArray<string>;
     readonly teammate: boolean;
+    /** The owner's way back in, said in place of the usual last line (`kinOwnerSignOutDetail`). */
+    readonly comeBack?: string;
   }) =>
     `${
       input.computers.length > 1
         ? `This phone signs out of ${input.team} on every computer it holds for it, ${kinNameList(input.computers)}, and removes the chats they hold.`
         : `This phone signs out of ${input.team} on ${input.computers[0]} and removes the chats it holds.`
     } ${
-      input.teammate
+      input.comeBack ??
+      (input.teammate
         ? "To come back, ask your team for a new join link: it brings back your chats and tasks."
-        : `To come back, connect this phone again from ${input.computers[0]}.`
+        : `To come back, connect this phone again from ${input.computers[0]}.`)
     }`,
   offlineWarning: (leaver: KinPhoneLeaver, resolve: M = mFallback) =>
     `${resolve(msg("This phone may still get alerts."))} ${resolve(stopPhoneAlerts[leaver])}`,
