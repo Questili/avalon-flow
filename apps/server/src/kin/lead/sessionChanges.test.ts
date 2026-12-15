@@ -567,6 +567,7 @@ it.effect(
         memory_read: "memory commit history and index",
         memory_search: "memory commit history and index",
         kin_chat_read: "chat message change sequences",
+        kin_chat_search: "ends carry: chat search",
         read_numbers: "number values and record changes",
         numbers_read: "number values and record changes",
         list_define: "ends carry: lists",

@@ -29,6 +29,22 @@ import {
   singleChatWake,
 } from "./sessionAudience.ts";
 
+/** Why a turn ends its session's carry itself: what it showed can't be kept true when carried. */
+const CARRY_ENDS = ["chat_search"] as const;
+export type CarryEnd = (typeof CARRY_ENDS)[number];
+const isCarryEnd = (value: unknown): value is CarryEnd =>
+  CARRY_ENDS.some((reason) => reason === value);
+
+/** Marks the turn so the next one starts a fresh session, for `reason`. */
+export const endCarry = Effect.fn("KinSessionCarry.endCarry")(function* (
+  turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
+  reason: CarryEnd,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_wakeups SET carry_json = json_set(COALESCE(carry_json, '{}'), '$.endsCarry', ${reason})
+    WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;
+});
+
 export interface CarryFacts {
   readonly enabled: boolean;
   readonly provider: string | undefined;
@@ -39,6 +55,8 @@ export interface CarryFacts {
   readonly sameChat: boolean;
   readonly previousCompleted: boolean;
   readonly marked: boolean;
+  /** A turn in the session ended its carry (`endCarry`). */
+  readonly endsCarry?: CarryEnd;
   readonly foreignRun: boolean;
   readonly gapMs: number | null;
   readonly companyGapMs: number | null;
@@ -79,37 +97,39 @@ export function decideCarry(facts: CarryFacts) {
           ? "chat"
           : facts.marked
             ? "marked"
-            : facts.audienceChanged
-              ? "members"
-              : facts.otherChatText
-                ? "other_chat"
-                : !facts.previousCompleted
-                  ? "ended"
-                  : facts.foreignRun
-                    ? "foreign_run"
-                    : facts.contextTokens != null &&
-                        facts.compactAtTokens !== undefined &&
-                        facts.contextTokens > facts.compactAtTokens
-                      ? "size"
-                      : !facts.sameModel
-                        ? "model"
-                        : !facts.sameInstructions
-                          ? "instructions"
-                          : !facts.sameToolList
-                            ? "tool_list"
-                            : !facts.sameLead
-                              ? "lead"
-                              : !facts.sameMembers
-                                ? "members"
-                                : facts.paused
-                                  ? "paused"
-                                  : facts.sameStanding === false
-                                    ? "standing"
-                                    : facts.missed
-                                      ? "missed"
-                                      : facts.sameStanding === undefined
-                                        ? "unseen"
-                                        : undefined;
+            : facts.endsCarry !== undefined
+              ? facts.endsCarry
+              : facts.audienceChanged
+                ? "members"
+                : facts.otherChatText
+                  ? "other_chat"
+                  : !facts.previousCompleted
+                    ? "ended"
+                    : facts.foreignRun
+                      ? "foreign_run"
+                      : facts.contextTokens != null &&
+                          facts.compactAtTokens !== undefined &&
+                          facts.contextTokens > facts.compactAtTokens
+                        ? "size"
+                        : !facts.sameModel
+                          ? "model"
+                          : !facts.sameInstructions
+                            ? "instructions"
+                            : !facts.sameToolList
+                              ? "tool_list"
+                              : !facts.sameLead
+                                ? "lead"
+                                : !facts.sameMembers
+                                  ? "members"
+                                  : facts.paused
+                                    ? "paused"
+                                    : facts.sameStanding === false
+                                      ? "standing"
+                                      : facts.missed
+                                        ? "missed"
+                                        : facts.sameStanding === undefined
+                                          ? "unseen"
+                                          : undefined;
   if (reason !== undefined) return { carry: false as const, reason };
   // Today that outside read would have marked the session; cold, it sends the fresh briefing.
   if (facts.copiedCold) return { carry: false as const, reason: "copied_cold" as const };
@@ -336,12 +356,14 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
           contextTokens: number | null;
           draft: number;
           outsideAtBuild: string | null;
+          endsCarry: string | null;
           compactedAfterPrevious: number;
         }>`
       SELECT w.wakeup_id AS "wakeupId", w.last_request_at AS "lastRequest",
         w.last_request_kin_at AS "lastRequestKin",
         w.context_tokens AS "contextTokens",
         json_type(w.carry_json, '$.outsideAtBuild') AS "outsideAtBuild",
+        json_extract(w.carry_json, '$.endsCarry') AS "endsCarry",
         CASE WHEN w.kind = 'upkeep' AND (w.started_at, w.wakeup_id) > (${previous.startedAt}, ${previous.wakeupId})
           AND json_extract(w.carry_json, '$.compacted') = 1 THEN 1 ELSE 0 END AS "compactedAfterPrevious",
         CASE WHEN json_extract(w.carry_json, '$.approvedDraft') = 1
@@ -370,6 +392,7 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
       break;
     }
   }
+  const endsCarry = history.map((member) => member.endsCarry).find(isCarryEnd);
   const [approved] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
     AND agent_id = ${agentId} AND wakeup_id = ${wakeupId}
     AND json_type(json, '$.subject.approved') IS NOT NULL LIMIT 1`;
@@ -509,6 +532,7 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
       previous.providerThreadId !== null &&
       sessionExists,
     marked: markSource !== undefined,
+    ...(endsCarry === undefined ? {} : { endsCarry }),
     foreignRun:
       foreign !== undefined ||
       history.length > SESSION_HISTORY_LIMIT ||
