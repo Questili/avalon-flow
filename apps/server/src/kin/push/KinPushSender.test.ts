@@ -3948,7 +3948,11 @@ describe("KinPushSender to Android phones", () => {
       const [pending] =
         yield* sql`SELECT withdrawn_at FROM kin_push_sent WHERE topic = 'c:chat_dm'`;
       assert.isNull(pending?.withdrawn_at);
-    }).pipe(Effect.provide(build(apns, fcm)), Effect.provideService(KinSealed, { takenAt: NOW }));
+    }).pipe(
+      // Loops on, so the seal alone is what stops recovery.
+      Effect.provide(buildOn(apns, makeMigratedSqliteLayer({ backgroundLoops: true }), fcm)),
+      Effect.provideService(KinSealed, { takenAt: NOW }),
+    );
   });
 
   it.effect("an Android phone gets each banner the iPhone gets, in its kind's channel", () => {
