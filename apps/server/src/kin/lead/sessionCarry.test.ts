@@ -38,6 +38,7 @@ describe("decides carry only when every condition holds", () => {
     ["chat", { sameChat: false, previousCompleted: false }],
     ["marked", { marked: true, previousCompleted: false }],
     ["chat_search", { endsCarry: "chat_search", audienceChanged: true }],
+    ["sensitive_read", { endsCarry: "sensitive_read", audienceChanged: true }],
     ["ended", { previousCompleted: false, foreignRun: true }],
     ["foreign_run", { foreignRun: true, gapMs: null }],
     ["model", { sameModel: false, sameInstructions: false }],
