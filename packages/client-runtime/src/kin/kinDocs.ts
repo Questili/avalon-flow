@@ -1392,6 +1392,10 @@ export function createKinSearch(options: {
       set({ hits: null, messages: [], answered: "", loading: false, failed: null });
     },
     dispose: stop,
+    // A box mounted again, as React does once in development, asks again for words left waiting.
+    resume: () => {
+      if (state.loading) queue(0);
+    },
   };
 }
 
