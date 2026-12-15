@@ -825,9 +825,10 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ clients: number; money: number }>`SELECT
       sees_clients AS clients, sees_money AS money
-    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}`;
+    FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   const leads = yield* ledProjects(orgId, personId);
-  const lead = leads.length > 0;
+  // Removed, they have no place, whatever project still names them.
+  const lead = row !== undefined && leads.length > 0;
   return {
     clients: row?.clients === 1,
     money: row?.money === 1,

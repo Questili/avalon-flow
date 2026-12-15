@@ -1788,8 +1788,12 @@ const nextShown = (
   ...(next.late ? { late: true as const } : {}),
 });
 
-/** Whether every teammate behind the turn has the Clients switch on, as their Clients list needs. */
+/**
+ * Whether the turn's teammates have a Clients list: the company's Clients section on, and each
+ * one's Clients switch.
+ */
 const clientsOn = Effect.fnUntraced(function* (lead: Lead, team: View) {
+  if (!(yield* KinShell.sectionOnFor(lead.orgId, "clients"))) return false;
   for (const person of team.people)
     if (!(yield* placesOf(lead.orgId, person)).clients) return false;
   return true;

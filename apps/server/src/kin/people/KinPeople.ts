@@ -933,23 +933,28 @@ export const make = Effect.gen(function* () {
     }));
     return { people, joined: reachable, places, removed };
   });
-  const placesFor = Effect.fn("KinPeople.placesFor")(function* (
-    orgId: KinOrgId,
-    personId: KinPersonId,
-  ) {
-    const places = yield* placesOf(orgId, personId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(toPersistenceSqlError("KinPeople.places")),
-    );
-    return {
-      personId,
-      clients: places.clients,
-      // Files is everyone's; kept on the wire for apps that still show the switch.
-      docs: true,
-      money: places.money,
-      leads: places.leads,
-    } satisfies KinPersonPlaces;
-  });
+  const placesFor = Effect.fn("KinPeople.placesFor")(
+    function* (orgId: KinOrgId, personId: KinPersonId) {
+      const places = yield* placesOf(orgId, personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      // Removed, their switches are the places a new link brings back.
+      const [kept] = yield* sql<{ clients: number | null; money: number | null }>`SELECT
+        json_extract(removed_access_json, '$.clients') AS clients,
+        json_extract(removed_access_json, '$.money') AS money
+      FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}
+        AND removed_at IS NOT NULL`;
+      return {
+        personId,
+        clients: kept === undefined ? places.clients : kept.clients === 1,
+        // Files is everyone's; kept on the wire for apps that still show the switch.
+        docs: true,
+        money: kept === undefined ? places.money : kept.money === 1,
+        leads: places.leads,
+      } satisfies KinPersonPlaces;
+    },
+    Effect.mapError(toPersistenceSqlError("KinPeople.places")),
+  );
   const listInvites = Effect.fn("KinPeople.listInvites")(function* (
     session: AuthenticatedSession,
     orgId: KinOrgId,

@@ -61,6 +61,7 @@ import { personClock } from "../questions/openQuestions.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as Records from "../work/KinRecords.ts";
+import * as TeamView from "../work/teamView.ts";
 import { money as moneySummary } from "../work/ownerMoney.ts";
 import { list as docsList } from "../work/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
@@ -1807,6 +1808,16 @@ it.effect(
       assert.include(
         list.people.map((held) => held.personId),
         personId,
+      );
+      // Gone, she has no place; her switches show the places a new link brings back.
+      const held = yield* TeamView.placesOf(orgId, personId);
+      assert.deepEqual(
+        [held.clients, held.money, held.reaches],
+        [false, false, { clients: false, money: false }],
+      );
+      assert.deepEqual(
+        list.places?.find((one) => one?.personId === personId),
+        { personId, clients: true, docs: true, money: true, leads: [] },
       );
       // The way back: a new link from the owner returns the same person, as she was.
       const returned = yield* service.accept({ secret: (yield* link()).secret });

@@ -61,6 +61,7 @@ import * as RecordReads from "./recordReads.ts";
 import { reversal } from "../lead/changeRows.ts";
 import { handlers as workHandlers } from "./mcp/handlers.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
+import { handlers as placeHandlers, KinPlaceToolkit } from "../featureMap/placeTool.ts";
 import * as Clients from "./ownerClients.ts";
 import * as Deals from "./deals.ts";
 import * as OwnerDocs from "./ownerDocs.ts";
@@ -5774,6 +5775,19 @@ it.effect(
       );
       assert.strictEqual(isChatError(unmade) ? unmade.message : String(unmade), asked.message);
 
+      // With the company's Clients section off, nobody on the team has a Clients list.
+      const followedUp = Effect.map(LeadWork.query(scope, { list: "clients" }), (page) =>
+        page.records.some((row) => row.followUp !== undefined),
+      );
+      assert.isTrue(yield* followedUp);
+      yield* sql`INSERT INTO kin_company_shell (org_id, rev, shell_json, set_by, set_at)
+        VALUES (${orgId}, 1, '[{"id":"clients","on":false}]', ${ownerId}, 0)`;
+      yield* KinShell.invalidate(orgId);
+      assert.isFalse(yield* followedUp);
+      yield* sql`DELETE FROM kin_company_shell WHERE org_id = ${orgId}`;
+      yield* KinShell.invalidate(orgId);
+      assert.isTrue(yield* followedUp);
+
       // Without the Clients switch: the same read wording, with no word of a clients list.
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
       yield* scopesNamed(orgId);
@@ -7777,5 +7791,38 @@ it.effect(
       );
       const unfiltered = yield* LeadWork.query(scope, { side: "theirs", open: true });
       assert.strictEqual(unfiltered.total, onWork.total);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "kin_place answers at the asker's role in a shared chat, and at the lowest reader's when no one asked",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const toolkit = yield* KinPlaceToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(placeHandlers)),
+      );
+      const reach = (about: string) =>
+        toolkit.handle("kin_place", { about }).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((chunk) => {
+            const answer = chunk.at(-1)!.encodedResult as {
+              readonly matches: ReadonlyArray<{ readonly id: string; readonly reach: string }>;
+            };
+            return answer.matches.map(({ id, reach }) => `${id}:${reach}`);
+          }),
+          Effect.provideService(McpInvocationContext, scope),
+        );
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('lead-chat-mate', ${orgId}, 'lead-chat', 'person', ${mateId}, 'member', ${at})`;
+      yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
+      // The owner asked, with a member reading along: the owner's answer.
+      assert.deepStrictEqual(yield* reach("Pause one agent"), ["agent-manage:yes"]);
+      // A background turn has no asker: the lowest reader's answer.
+      yield* sql`UPDATE kin_events SET json = json_set(json, '$.messageId', 'no-message')
+        WHERE wakeup_id = 'wake'`;
+      assert.deepStrictEqual(yield* reach("Pause one agent"), ["agent-manage:owner"]);
     }).pipe(Effect.provide(layer)),
 );

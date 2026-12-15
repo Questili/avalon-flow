@@ -236,7 +236,7 @@ const runCatalogue = Effect.fnUntraced(function* (
   const viewer = yield* readViewerOf(lead, people);
   const available = yield* KinSpaces.catalogueFor(people, orgId, viewer);
   if (input.space === "archived") {
-    if (!(yield* chiefRequest(lead, personId))) return yield* chiefOnly;
+    if (!(yield* chiefRequest(lead, personId))) return yield* chiefListsArchived;
     const { spaces } = yield* KinSpaces.list(people, orgId);
     return { ...available, spaces: spaces.filter((one) => one.archived) };
   }
@@ -272,6 +272,11 @@ const chiefReadsOnly = new KinChatError({
   reason: "not_allowed",
   message:
     "The team layout and a workflow's details are read by the Chief of Staff in a direct chat. Without team or workflow, space_read reads the asker's own view.",
+});
+const chiefListsArchived = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Archived Spaces are listed by the Chief of Staff in a direct chat. Without space, space_catalogue lists the Spaces the asker opens.",
 });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
