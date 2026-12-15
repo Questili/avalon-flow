@@ -106,6 +106,20 @@ export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (
   const found = yield* deviceBlockState(sessionId);
   if (found.state !== "blocked") return found.state;
   if (found.since !== since) return "stale" as const;
+  const now = yield* DateTime.now;
+  yield* clearDeviceTrust(found.thumbprint);
+  yield* repairKey(sql, found.thumbprint, now.epochMilliseconds);
+  return "lifted" as const;
+});
+
+/**
+ * What a device loses when it is let back in or signs itself out: its push rows (so alerts stop),
+ * its T3 Connect trust and that key's unspent Connect links (so Connect asks again).
+ */
+export const clearDeviceTrust = Effect.fn("ProofKeySessions.clearDeviceTrust")(function* (
+  thumbprint: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
   const tables = new Set(
     (yield* sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'table'
       AND name IN ('kin_push_devices', 'auth_connect_devices', 'auth_pairing_links')`).map(
@@ -116,21 +130,19 @@ export const letBackIn = Effect.fn("ProofKeySessions.letBackIn")(function* (
   // A signed-out phone's push row is cleared on the next send only while its key is kept out:
   // it goes now, so lifting the block never brings notifications back before it pairs again.
   if (tables.has("kin_push_devices"))
-    yield* sql`DELETE FROM kin_push_devices WHERE proof_key_thumbprint = ${found.thumbprint}
+    yield* sql`DELETE FROM kin_push_devices WHERE proof_key_thumbprint = ${thumbprint}
       OR session_id IN (SELECT session_id FROM kin_auth_session_keys
-        WHERE proof_key_thumbprint = ${found.thumbprint})`;
+        WHERE proof_key_thumbprint = ${thumbprint})`;
   // A kept-out key that retried T3 Connect was trusted again before it was refused: with Connect
   // device approval on, a device let back in waits for an approval like any new one.
   if (tables.has("auth_connect_devices"))
-    yield* sql`DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = ${found.thumbprint}`;
+    yield* sql`DELETE FROM auth_connect_devices WHERE proof_key_thumbprint = ${thumbprint}`;
   // A T3 Connect link handed out while the key was still trusted needs no approval: unspent, it
   // goes too, as T3's own Remove of a Connect device does.
   if (tables.has("auth_pairing_links"))
     yield* sql`UPDATE auth_pairing_links SET revoked_at = ${DateTime.formatIso(now)}
-      WHERE proof_key_thumbprint = ${found.thumbprint} AND subject = ${CLOUD_CONNECT_SUBJECT}
+      WHERE proof_key_thumbprint = ${thumbprint} AND subject = ${CLOUD_CONNECT_SUBJECT}
         AND revoked_at IS NULL AND consumed_at IS NULL`;
-  yield* repairKey(sql, found.thumbprint, now.epochMilliseconds);
-  return "lifted" as const;
 });
 
 /**
