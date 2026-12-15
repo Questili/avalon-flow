@@ -1188,6 +1188,11 @@ const triggerHeader = (prompt: string, world?: McpToolUseCase["setup"]["world"])
       : /^Your reply goes to chat .*, your direct chat with the owner\.$/m.test(prompt)
         ? "The owner"
         : "The person who asked",
+    scheduled: events.some(
+      (event) =>
+        event.checkIn !== undefined ||
+        (event._tag === "deferral.due" && event.subject?.type === "scheduled_task"),
+    ),
     mustSend: events.some(
       (event) =>
         (event._tag === "deferral.due" && event.subject?.type === "reminder") ||

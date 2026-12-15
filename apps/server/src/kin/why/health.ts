@@ -245,6 +245,13 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       at: pulseError.since,
     });
 
+  const pageMiss = runtime.pageMisses.get(orgId);
+  if (pageMiss !== undefined)
+    yield* add("background_errors", "scheduled_page", "background_error_count", {
+      used: pageMiss.count,
+      at: pageMiss.since,
+    });
+
   entries.sort((a, b) =>
     a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );

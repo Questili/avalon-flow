@@ -454,9 +454,9 @@
   "kinLeadPromptBytes": {
     "ownerReply": 1596,
     "setUp": 3199,
-    "checkIn": 3168,
-    "pulse": 3208,
-    "scheduled": 3456,
+    "checkIn": 3378,
+    "pulse": 3418,
+    "scheduled": 3666,
     "reminder": 3635,
     "groupReply": 3108,
     "teamRoom": 2761

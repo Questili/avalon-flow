@@ -1,3 +1,4 @@
+import { whyHealthState } from "../why/healthState.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -1621,6 +1622,10 @@ it.effect.each<{
   readonly day?: string;
   /** An invoice of the company's, 14 days past due. */
   readonly overdue?: true;
+  /** The turn made its page with kin_visual before it wrote. */
+  readonly page?: true;
+  /** Health counts the turn's text as standing in for its page. */
+  readonly missed?: true;
 }>([
   {
     name: "plain prose that says something needs the reader",
@@ -1761,6 +1766,17 @@ it.effect.each<{
     ],
   },
   {
+    name: "its own page, and an invoice overdue",
+    scheduleId: "checkin-morning",
+    overdue: true,
+    page: true,
+    written: ["Two things need you today."],
+    stored: [
+      "Two things need you today.\n\n```kin_visual Tuesday morning\nf_testpage01\n```",
+      "## Money\n\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.",
+    ],
+  },
+  {
     name: "an afternoon check-in",
     scheduleId: "checkin-afternoon",
     written: ["One client has gone quiet. A reminder is drafted."],
@@ -1793,6 +1809,7 @@ it.effect.each<{
       "Today\nNothing was finished today.\n\nSlipped\nThe reminder about Orbit no longer applies.\n\nTomorrow\nNothing is due.",
     ],
     day: "1970-01-01",
+    missed: true,
     stored: [
       "## Today\nNothing was finished today.\n\n## Slipped\nThe reminder about Orbit no longer applies.\n\n## Tomorrow\nNothing is due.",
     ],
@@ -1887,6 +1904,17 @@ it.effect.each<{
           ],
         },
       );
+    if (row.page === true) {
+      const lead = Option.getOrThrow(
+        yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+      );
+      // As `KinChatService.visual` stages a turn's page for the reply it goes under.
+      yield* sql`INSERT INTO kin_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+          kind, embed_json, client_message_id, attachment_id, created_at)
+        VALUES (${owner.orgId}, 'f_testpage01', ${wakeupId}, ${lead.agentId}, ${chatId}, 'visual',
+          ${JSON.stringify({ _tag: "visual", title: "Tuesday morning", attachmentId: "kin-page-1", height: 360 })},
+          'kin-visual:page', 'kin-page-1', 0)`;
+    }
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
     yield* row.failed === undefined
@@ -1908,9 +1936,14 @@ it.effect.each<{
       rows.map((one) => one.body),
       row.stored,
     );
+    if (row.missed === true || row.page === true)
+      assert.strictEqual(
+        whyHealthState(sql).pageMisses.get(owner.orgId)?.count,
+        row.missed === true ? 1 : undefined,
+      );
     // As the clients draw it: the first a page under the greeting, never a bubble; all after it
-    // ordinary messages under it.
-    if (row.scheduleId === "checkin-morning")
+    // ordinary messages under it. Beside its own page, the takeaway is no page of its own.
+    if (row.scheduleId === "checkin-morning" && row.page !== true)
       assert.deepStrictEqual(
         rows.map((one) => kinIsBrief(one.body, one.form)),
         rows.map((_, index) => index === 0),
@@ -1944,16 +1977,18 @@ it.effect("a teammate's check-in under a company brief's id never carries the we
           });
         }),
     });
-    fake.items = [
-      text("t0", 1, "Invented: two of your tasks are late.\n\nWork: one review waits.", runId),
-    ];
+    fake.items = [text("t0", 1, "Tasks: two of yours are late.\n\nWork: one review waits.", runId)];
     yield* complete;
     const bodies = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE author_kind = 'agent' ORDER BY seq`;
     assert.isAbove(bodies.length, 0);
     for (const { body } of bodies) assert.notInclude(body, WEEK_FIGURES_TITLE);
-    // Nor is it reshaped into the company's page: it stays as its owner's agent wrote it.
-    for (const { body } of bodies) assert.notInclude(body, "## ");
+    // Its labels become headings, as any schedule's text that stands in for its page; but it is
+    // never put under the company's "Today".
+    assert.deepStrictEqual(
+      bodies.map(({ body }) => body),
+      ["## Tasks\ntwo of yours are late.\n\n## Work\none review waits."],
+    );
   }).pipe(Effect.provide(layer)),
 );
 

@@ -264,6 +264,12 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                                   ctx.ownerOnly
                                 ? "The owner"
                                 : "The person who asked",
+                          scheduled: ctx.input.events.some(
+                            (event) =>
+                              (event._tag === "pulse" && event.checkIn !== undefined) ||
+                              (event._tag === "deferral.due" &&
+                                event.subject.type === "scheduled_task"),
+                          ),
                           mustSend:
                             ctx.briefDue ||
                             ctx.input.events.some(
