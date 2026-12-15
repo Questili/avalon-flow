@@ -25566,5 +25566,7 @@
   "c76c3a8105e439f3": "Visa alternativ",
   "2824efb5d344ebb9": "Vy",
   "338b2d08f8cf87d1": ["Nytt svar från ", ["name"]],
-  "2536ef25a1531f9a": [["name"], " vald"]
+  "2536ef25a1531f9a": [["name"], " vald"],
+  "7dc2b1e0aa9ec694": "Återställningskoder är för ägaren och delägare. Teammedlemmar: be ägaren om en ny inbjudningslänk.",
+  "fe30900a1ff861e2": ["Den här webbläsaren loggades ut från ", ["name"]]
 }

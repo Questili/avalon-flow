@@ -1595,7 +1595,8 @@ it.effect("answers kin_place without a mock in both layouts", () =>
         });
         for (const [about, expectedIds] of [
           ["add an agent", ["agent-create"]],
-          ["change my password", []],
+          ["change my password", ["recovery-code"]],
+          ["delete the company", []],
         ] as const) {
           const answer = yield* answerToolCall(sample, runConfig, {
             type: "tool_use",

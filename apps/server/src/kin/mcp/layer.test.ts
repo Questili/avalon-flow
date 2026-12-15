@@ -1471,8 +1471,29 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         for (const query of ["pin bottom bar", "unpin", "reorder bar"]) {
           const found = (yield* search(query)).find((tool) => tool.name === "space_shape");
           assert.include(found?.description ?? "", "bottom bar");
+          assert.include(found?.description ?? "", 'Call via tool_call {"name":"space_shape"');
+          assert.include(found?.description ?? "", "JSON object, not a string");
           assert.include(JSON.stringify(found?.inputSchema), "unpin");
         }
+        const pauseWorkflow = (yield* search("pause workflow")).find(
+          (tool) => tool.name === "space_shape",
+        );
+        assert.include(pauseWorkflow?.description ?? "", "Pause a workflow");
+        assert.include(
+          pauseWorkflow?.description ?? "",
+          'Call via tool_call {"name":"space_shape"',
+        );
+        const stringifiedArgs = JSON.parse(
+          yield* leadCall("tool_call", {
+            name: "space_shape",
+            arguments: '{"space":"tasks"}',
+          }),
+        ) as { error?: { message?: string } };
+        assert.include(stringifiedArgs.error?.message ?? "", "JSON object, not a string");
+        assert.include(
+          stringifiedArgs.error?.message ?? "",
+          'tool_call with {"name":"space_shape"',
+        );
         const shapeSchema = (yield* search("space_shape")).find(
           (tool) => tool.name === "space_shape",
         );

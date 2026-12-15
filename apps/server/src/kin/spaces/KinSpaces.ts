@@ -1,6 +1,7 @@
 import { chiefLayoutProblems } from "./layoutQuality.ts";
 import * as Processes from "./programs/store.ts";
 import { control, propose, onlyPreview } from "./programs/lifecycle.ts";
+import { tellMakerPaused } from "./programs/message.ts";
 import * as NodeUtil from "node:util";
 import { isSpaceRegister } from "./customRegisterSource.ts";
 import { customFor, customSpec, customValues, editFields } from "./customFields.ts";
@@ -1178,8 +1179,21 @@ export const workflow = Effect.fn("KinSpaces.workflow")(function* (
       }),
     },
   );
+  const id = outcome.value.workflow?.id;
+  if (id !== undefined) yield* pausedNotice(actor, id);
   return outcome.value;
 }, settled);
+
+/** After a pause commits, its maker hears who paused it when that was someone else. */
+const pausedNotice = (person: Processes.Person, id: string) =>
+  current(person.orgId, person.space, TEAM).pipe(
+    Effect.flatMap((now) =>
+      tellMakerPaused({ orgId: person.orgId, by: person.personId, id, space: now.body.name }),
+    ),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin couldn't name a paused workflow's Space", { cause }),
+    ),
+  );
 
 const viaOf = (via: string) =>
   via === "rpc"
@@ -1381,6 +1395,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         return result;
       }),
     });
+    if (button.action === "pause") yield* pausedNotice({ orgId, personId, space }, button.id);
     return outcome.value;
   }
   if (input.hiddenParts !== undefined && !screenPerson) return yield* notHere;
@@ -2657,6 +2672,7 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
       : [];
   return {
     hasSensitive,
+    archived: now$.archived,
     bodyHash: visible === body ? bodyHash : viewHash(yield* encodeBody(visible)),
     view: {
       space: input.space,

@@ -1,8 +1,11 @@
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqliteClient from "./nodeSqliteClient.ts";
@@ -67,4 +70,23 @@ it.effect("loads initialBytes into isolated in-memory databases without mutating
 
     assert.equal(Buffer.compare(snapshot, Buffer.from(bytes)), 0);
   }),
+);
+
+// A detached fiber can still read while a server stops; that read must not reopen the database.
+it.effect("a read after the client closed fails and opens no new reader", () =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    const sql = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const client = yield* Layer.build(
+          SqliteClient.layer({ filename, writerWorker: true, readerWorker: true }),
+        );
+        const sql = Context.get(client, SqlClient.SqlClient);
+        yield* sql`SELECT value FROM counters`.pipe(SqliteClient.readOnly);
+        return sql;
+      }),
+    );
+    const late = yield* Effect.exit(sql`SELECT value FROM counters`.pipe(SqliteClient.readOnly));
+    assert.isTrue(Exit.isFailure(late));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -19,13 +19,14 @@ import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { concernsLine, mineLine, PIPELINE_MINE_NOBODY, totalsLine } from "./text.ts";
 import { KinChatError } from "@t3tools/contracts";
 
+const PipelineView = Schema.Literals(["totals", "mine", "concerns"]);
 export const PipelineInput = Schema.Struct({
-  view: Schema.Literals(["totals", "mine", "concerns"]),
+  view: Schema.optional(PipelineView),
 });
 const Totals = Schema.Struct({ count: Schema.Number, values: Schema.Array(Schema.String) });
 export const PipelineResult = Schema.Struct({
   asOf: Schema.String,
-  view: PipelineInput.fields.view,
+  view: PipelineView,
   stages: Schema.optional(Schema.Array(Schema.Struct({ stage: Schema.String, ...Totals.fields }))),
   open: Schema.optional(Totals),
   won: Schema.optional(Totals),
@@ -173,13 +174,14 @@ const shownNumbers = (numbers: KinDealNumbers, nameOf: (owner: KinWorkPrincipal)
  * deals every one of them sees, and a member without Clients gets none. Kin counts every figure.
  */
 const runPipeline = Effect.fnUntraced(function* (lead: Lead, input: typeof PipelineInput.Type) {
+  const view = input.view ?? "totals";
   const team = yield* viewOf(lead);
   if (team !== undefined) yield* Deals.switchedOn(lead.orgId, team.people).pipe(workFailure);
   const viewer = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people);
   const who = team === undefined ? [] : yield* namesOf(lead, team.people);
-  const base = { asOf: iso(yield* Clock.currentTimeMillis), view: input.view };
+  const base = { asOf: iso(yield* Clock.currentTimeMillis), view };
   // Each view counts only its own figures, and its line says only those.
-  switch (input.view) {
+  switch (view) {
     case "totals": {
       const totals = yield* Deals.pipelineTotals(lead.orgId, viewer).pipe(workFailure);
       const numbers = yield* Deals.summary(lead.orgId, viewer).pipe(workFailure);

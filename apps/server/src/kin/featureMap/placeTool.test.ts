@@ -272,7 +272,6 @@ describe("kin_place", () => {
       "how do I stop kin emailing me",
       "remove a teammate from the billing list",
       "remove a teammate and export my data",
-      "change my password",
       "delete the company",
       "delete an agent",
     ])("does not offer an unrelated route for %s", (ask) => {
@@ -470,7 +469,6 @@ describe("kin_place", () => {
     "delete my account",
     "export to Tally",
     "book a flight",
-    "reset my password",
     "connect Slack",
     "connect QuickBooks",
     "cancel my subscription",
@@ -608,7 +606,6 @@ describe("kin_place", () => {
     "cancel my subscription",
     "change the language",
     "dark mode on web",
-    "reset my password",
     "how do I stop kin emailing me",
     "export to Tally",
   ])("an unrelated request finds nothing, or near places it says aren't exact (%s)", (about) => {
@@ -725,10 +722,91 @@ describe("kin_place", () => {
         }
   });
 
+  it("matches everyday data export, password, invite, and quiet-hours wordings per role", () => {
+    const roles = ["owner", "co_owner", "lead", "member"] as const;
+    const noPasswordSay =
+      "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Profile › Your devices (teammates without a linked device ask the owner or a co-owner for a new link).";
+
+    for (const role of roles) {
+      const ownerLevel = role === "owner" || role === "co_owner";
+      const ownerMatch = ownerLevel ? { reach: "yes" } : { reach: "owner", note: ownerOrCoOwner };
+
+      for (const about of [
+        "I want a copy of all our data",
+        "copy of our data",
+        "export our data",
+        "export a copy of our data",
+        "download our data",
+        "download a copy of our data",
+        "backup our data",
+        "back up our data",
+      ]) {
+        expect(findPlaces(about, role).matches, `${role}: ${about}`).toEqual([
+          expect.objectContaining({
+            id: "company-export",
+            say: "Settings › Company details › Download everything",
+            phone: settingsGear,
+            ...ownerMatch,
+          }),
+        ]);
+      }
+
+      for (const about of [
+        "where do I change my password",
+        "change my password",
+        "reset password",
+        "reset my password",
+        "forgot password",
+      ]) {
+        expect(findPlaces(about, role).matches, `${role}: ${about}`).toEqual([
+          expect.objectContaining({
+            id: "recovery-code",
+            say: noPasswordSay,
+            phone: settingsGear,
+            ...ownerMatch,
+          }),
+        ]);
+      }
+
+      for (const about of ["how do I add someone", "add a team member", "invite someone"]) {
+        expect(findPlaces(about, role).matches, `${role}: ${about}`).toEqual([
+          expect.objectContaining({
+            id: "invite",
+            say: "Settings › Team › Add teammate",
+            phone: settingsGear,
+            ...ownerMatch,
+          }),
+        ]);
+      }
+
+      for (const about of [
+        "quiet hours",
+        "stop notifications at night",
+        "stop phone notifications at night",
+      ]) {
+        expect(findPlaces(about, role).matches, `${role}: ${about}`).toEqual([
+          expect.objectContaining({
+            id: "profile",
+            say: "Settings › Profile",
+            phone: settingsGear,
+            reach: "yes",
+          }),
+        ]);
+      }
+    }
+  });
+
   it("describes about and accepts query as an unadvertised alias on the kin_place schema", () => {
     const tool = KinPlaceToolkit.tools.kin_place;
     const advertised = advertisedJsonSchema(tool, { kin: true });
     expect(advertised.properties).toHaveProperty("about.description");
+    expect(
+      (advertised.properties as { about: { description: string } }).about.description,
+    ).toContain("80 characters");
+    expect(tool.description).toContain("before saying something cannot be done here");
+    expect(tool.description).toContain("export");
+    expect(tool.description).toContain("download");
+    expect(tool.description).toContain("backup");
     expect(advertised.properties).not.toHaveProperty("query");
     const decode = Schema.decodeUnknownSync(tool.parametersSchema);
     expect(decode({ about: "export a copy of all company data" })).toEqual({
