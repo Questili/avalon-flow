@@ -19,6 +19,7 @@ import { KIN_WORK_DEFAULT_FILTER, type KinWorkFilter } from "@t3tools/client-run
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 // The host: what `kin.work.list` answers, and what the act and nudge calls were sent.
 const host = vi.hoisted(() => ({
@@ -305,6 +306,7 @@ describe("Tasks on the web, by whose move", () => {
     expect(host.acts).toEqual([
       expect.objectContaining({ widgetId: "card-1", revision: 2, value: "confirm" }),
     ]);
+    expectKinScreenAccessible();
   });
 
   it("puts the reader's own work first and folds what waits on others below it", async () => {

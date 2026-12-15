@@ -63,6 +63,8 @@ export const ReceiptRequest = Schema.Struct({
   /** An agent's payment_record: this payment on the invoice `key`, recorded by the tap alone. */
   received: Schema.optionalKey(Received),
   noBankEvidence: Schema.optionalKey(Schema.Literal(true)),
+  /** The turn that asked read outside text, such as a mail: the card says it rests on that. */
+  outsideText: Schema.optionalKey(Schema.Literal(true)),
   /** An agent's payment_record void: the payment `paymentId` on `key` taken back by the tap. */
   takeBack: Schema.optionalKey(TakeBack),
   correct: Schema.optionalKey(Schema.Struct({ from: TakeBack, to: Received })),
@@ -298,6 +300,10 @@ const payerOf = (snapshot: Snapshot) =>
 
 const NO_BANK_EVIDENCE =
   "No bank statement or alert shows this money yet. This rests on what Avalon Flow was told.";
+const OUTSIDE_EVIDENCE =
+  "No bank statement or alert shows this money yet. This rests on a mail or other outside text Avalon Flow couldn't confirm came from your bank.";
+const OUTSIDE_BANK_SHOWS =
+  "Your bank shows a credit of this amount. This card was asked for after a mail or other outside text Avalon Flow couldn't confirm came from your bank.";
 
 /** The card's lines: figures from the records, the agent's own words labelled as its note. */
 export const cardLines = (snapshot: Snapshot, request: ReceiptRequest, currentMonth: string) => {
@@ -308,7 +314,17 @@ export const cardLines = (snapshot: Snapshot, request: ReceiptRequest, currentMo
   ].filter((one) => one !== undefined);
   const against = snapshot.against;
   if (request.received !== undefined)
-    return paymentLines(snapshot, request.received, request.noBankEvidence === true);
+    return paymentLines(
+      snapshot,
+      request.received,
+      request.noBankEvidence === true
+        ? request.outsideText === true
+          ? OUTSIDE_EVIDENCE
+          : NO_BANK_EVIDENCE
+        : request.outsideText === true
+          ? OUTSIDE_BANK_SHOWS
+          : undefined,
+    );
   if (request.correct !== undefined)
     return correctLines(snapshot, request.correct.to, currentMonth);
   if (request.takeBack !== undefined) return takeBackLines(snapshot, request.takeBack.key);
@@ -341,7 +357,7 @@ const owedAfter = (snapshot: Snapshot, received: Received) => {
 };
 
 /** A payment's card: who paid, how much in which currency, the day and the invoice, from Kin. */
-const paymentLines = (snapshot: Snapshot, received: Received, noBankEvidence: boolean) => {
+const paymentLines = (snapshot: Snapshot, received: Received, evidence: string | undefined) => {
   const against = snapshot.against;
   const left = owedAfter(snapshot, received);
   return [
@@ -371,7 +387,7 @@ const paymentLines = (snapshot: Snapshot, received: Received, noBankEvidence: bo
           "A payment of the same amount on the same day is already recorded on it; Confirm adds a second one.",
         ]
       : []),
-    ...(noBankEvidence ? [NO_BANK_EVIDENCE] : []),
+    ...(evidence === undefined ? [] : [evidence]),
     ...(received.note === undefined ? [] : [`Agent's note: ${received.note}`]),
   ];
 };
@@ -582,7 +598,7 @@ export const proposeReceipt = Effect.fn("KinReceipts.propose")(function* (input:
   readonly now: number;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const { noBankEvidence: _noBankEvidence, ...identity } = input.request;
+  const { noBankEvidence: _noBankEvidence, outsideText: _outsideText, ...identity } = input.request;
   const json = stableStringify(input.request);
   const snapshot = stableStringify(input.snapshot);
   // A payment's ask in one turn is one card whatever its figures do; its first snapshot stands.

@@ -130,6 +130,7 @@ export const KIN_DEVELOPER_PANEL_COPY = {
   turn: "Turn",
   note: "Not a refusal",
   usedOf: (used: string, limit: string) => `${used} of ${limit}`,
+  unreadableOf: (used: string, total: string) => `${used} of ${total} mails`,
   used: (used: string) => `${used} used`,
   version: (version: string) => `version ${version}`,
   noLimit: "no separate limit",
@@ -201,6 +202,7 @@ const HEALTH: Readonly<Record<KinWhyHealthEntry["kind"], string>> = {
   memory_repository: "Memory repository",
   github_guard: "GitHub command guard",
   background_errors: "Background errors",
+  mail_sender_checks: "Mail sender checks",
 };
 const kinWhyHealthLabel = (kind: KinWhyHealthEntry["kind"]) => HEALTH[kind];
 
@@ -513,11 +515,13 @@ export function kinWhyHealthRowView(entry: KinWhyHealthEntry) {
       ? null
       : entry.kind === "migration"
         ? KIN_DEVELOPER_PANEL_COPY.version(amount(entry.used))
-        : entry.limit === null
-          ? entry.code === "no_allowance_limit"
-            ? `${KIN_DEVELOPER_PANEL_COPY.used(amount(entry.used))}, ${KIN_DEVELOPER_PANEL_COPY.noLimit}`
-            : KIN_DEVELOPER_PANEL_COPY.used(amount(entry.used))
-          : KIN_DEVELOPER_PANEL_COPY.usedOf(amount(entry.used), amount(entry.limit));
+        : entry.total !== undefined
+          ? KIN_DEVELOPER_PANEL_COPY.unreadableOf(amount(entry.used), amount(entry.total))
+          : entry.limit === null
+            ? entry.code === "no_allowance_limit"
+              ? `${KIN_DEVELOPER_PANEL_COPY.used(amount(entry.used))}, ${KIN_DEVELOPER_PANEL_COPY.noLimit}`
+              : KIN_DEVELOPER_PANEL_COPY.used(amount(entry.used))
+            : KIN_DEVELOPER_PANEL_COPY.usedOf(amount(entry.used), amount(entry.limit));
   const label = kinWhyHealthLabel(entry.kind);
   const said = [words.title === label ? null : words.title, words.explanation]
     .filter((part) => part !== null)
@@ -528,6 +532,7 @@ export function kinWhyHealthRowView(entry: KinWhyHealthEntry) {
     full: entry.used !== null && entry.limit !== null && entry.used >= entry.limit,
     said: FIGURE_ONLY.has(entry.code) || said === "" ? null : said,
     facts: facts([
+      ["mailbox", entry.mailbox ?? null],
       ["id", NAMED_BY_ID.has(entry.kind) ? entry.id : null],
       ["person", entry.personName ?? entry.personId],
       ["provider", entry.providerId],

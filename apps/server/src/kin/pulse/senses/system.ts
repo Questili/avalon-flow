@@ -6,6 +6,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { cappedRows } from "./capped.ts";
 
 import { mailGapCatchUpOf } from "../../arrivals/mailGapCatchUp.ts";
+import {
+  senderCheckHealthLine,
+  unreadableSenderCheckMailboxes,
+} from "../../arrivals/senderCheckHealth.ts";
 import { heldWork } from "../../lead/KinBudget.ts";
 import { DAY_MS } from "../thresholds.ts";
 import { agentOrOwner, iso, type SenseContext, type SensedFact } from "./shared.ts";
@@ -131,5 +135,24 @@ export const systemSenses = Effect.fn("KinPulse.systemSenses")(function* (ctx: S
       wake: "brief",
     });
   }
+  for (const row of yield* unreadableSenderCheckMailboxes(orgId, at, {
+    until: at,
+    includePersonal: true,
+  }))
+    facts.push({
+      sense: "mail_sender_checks",
+      family: "system",
+      key: `mail_sender_checks:${row.connectionId}`,
+      subject: { kind: "mailbox", key: row.mailbox, title: row.mailbox },
+      scope: {},
+      since: iso(row.since),
+      consequence: senderCheckHealthLine(row),
+      actor:
+        row.personId === null
+          ? agentOrOwner(ctx.chief)
+          : { _tag: "person", personId: KinPersonId.make(row.personId) },
+      sensitive: true,
+      wake: row.personId === null ? "now" : "brief",
+    });
   return facts;
 });

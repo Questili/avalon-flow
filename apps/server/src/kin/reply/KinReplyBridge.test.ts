@@ -2214,6 +2214,40 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a card tapped while its turn still writes keeps the turn's line above the answer", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted } =
+      yield* setup({ ask: "Record the Orbit payment." });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    const card = yield* chats.ask(lead, {
+      chatId,
+      clientMessageId: "payment-card",
+      question: "Record this payment on INV-1?",
+      options: [{ label: "Confirm" }, { label: "Cancel" }],
+    });
+    yield* chats.act(owner, {
+      widgetId: card.widgetId,
+      revision: card.revision,
+      actionId: KIN_CHOICE_CARD_ACTION,
+      value: "option-1",
+      clientActionId: "confirmed",
+    });
+    fake.items = [
+      text("a", 1, "The card is up; nothing is recorded until you tap Confirm.", runId),
+    ];
+    yield* complete;
+    const rows = yield* posted;
+    const onCard = rows.find((row) => row.widgetId === card.widgetId && row.authorKind === "agent");
+    assert.strictEqual(onCard?.body, "The card is up; nothing is recorded until you tap Confirm.");
+    assert.isFalse(
+      rows.some((row) => row.authorKind === "agent" && row.widgetId === null),
+      "the turn's line came after the answer as its own message",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("charts past what the reply holds follow it as messages, never dropped", () =>
   Effect.gen(function* () {
     const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
