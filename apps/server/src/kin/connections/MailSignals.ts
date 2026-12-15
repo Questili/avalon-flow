@@ -66,7 +66,7 @@ export const billingHint = (mail: Omit<MailArrival, "hasBillFile">) => {
   };
 };
 
-export const isBillFile = (name: string | undefined, mimeType: string | undefined) => {
+const isBillFile = (name: string | undefined, mimeType: string | undefined) => {
   if (!name?.trim() || mimeType === undefined) return false;
   const mime = mimeType.split(";", 1)[0]?.trim().toLowerCase();
   return mime === "application/pdf" || mime?.startsWith("image/") === true;
