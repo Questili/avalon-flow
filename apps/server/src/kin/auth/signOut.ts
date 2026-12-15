@@ -18,19 +18,25 @@ import {
 } from "../../auth/http.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { deviceBlockState, letBackIn, proofKeyRevoked } from "./ProofKeySessions.ts";
+import {
+  clearDeviceTrust,
+  deviceBlockState,
+  letBackIn,
+  proofKeyRevoked,
+} from "./ProofKeySessions.ts";
 
 /**
  * A session signing itself out: what a revoke ends still ends, and what Let back in clears goes,
  * but its own key isn't left kept out, so a new link works on it at once. A key that another
  * sign-out already keeps out stays out; one transaction, so a failure keeps the session signed in.
+ * It holds the lock a key-bound exchange holds, so one in flight can't re-trust the key after it.
  */
 export const signOutOwnSession = Effect.fn("KinAuth.signOutOwnSession")(function* (
   auth: EnvironmentAuth.EnvironmentAuth["Service"],
   sessionId: AuthSessionId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(
+  const transaction = sql.withTransaction(
     Effect.gen(function* () {
       const [key] = yield* sql<{ thumbprint: string; kept: number }>`
         SELECT k.proof_key_thumbprint AS thumbprint,
@@ -41,6 +47,10 @@ export const signOutOwnSession = Effect.fn("KinAuth.signOutOwnSession")(function
       const revoked = yield* auth.revokeSession(sessionId);
       // A cookie session has no key, and a key already kept out keeps that older block.
       if (revoked && key !== undefined && key.kept === 0) {
+        // Cleared even when no block was set (a session that expired on the way here).
+        yield* clearDeviceTrust(key.thumbprint).pipe(
+          Effect.mapError(toPersistenceSqlError("KinAuth.signOutOwnSession")),
+        );
         const state = yield* deviceBlockState(sessionId).pipe(
           Effect.mapError(toPersistenceSqlError("KinAuth.signOutOwnSession")),
         );
@@ -52,6 +62,7 @@ export const signOutOwnSession = Effect.fn("KinAuth.signOutOwnSession")(function
       return revoked;
     }),
   );
+  return yield* auth.withConnectTrustLock(transaction);
 });
 
 export const makeSignOut = Effect.fnUntraced(function* (
@@ -61,6 +72,10 @@ export const makeSignOut = Effect.fnUntraced(function* (
   const { enabled } = yield* KinEnabled.KinEnabled.pipe(Effect.provide(KinEnabled.layer));
   // The server builds these routes beside its database; a route test without one keeps the plain revoke.
   const sql = enabled ? yield* Effect.serviceOption(SqlClient.SqlClient) : Option.none();
+  if (enabled && Option.isNone(sql))
+    yield* Effect.logWarning(
+      "Sign-out has no database: a device signing itself out stays kept out.",
+    );
   return Effect.fn("environment.auth.signOut")(
     function* () {
       yield* annotateEnvironmentRequest("signOut");
