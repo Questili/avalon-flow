@@ -63,11 +63,18 @@ export type OutsideToolPolicy = "allowed" | "refused" | Condition;
 export const OUTSIDE_REFUSAL =
   "This turn read text from a connected service, so it can't do this now. Finish what you can here and say what you'd do; a later turn can, if the person's own message asks for it. Next time, start the work before you read it.";
 
+export const OUTSIDE_FILES =
+  "I read outside text. Ask me in a new message to make this change, or do it in Files.";
+
 export const OUTSIDE_HTML_REFUSAL =
   "Not shown: after reading outside text, rendered HTML could load web addresses you wrote, which the address rule doesn't allow. Give the figures as text, a doc or kin_chart instead.";
 
 export const outsideToolRefusal = (tool: string) =>
-  tool === "html_render" || tool === "html_preview" ? OUTSIDE_HTML_REFUSAL : OUTSIDE_REFUSAL;
+  tool.startsWith("files_")
+    ? OUTSIDE_FILES
+    : tool === "html_render" || tool === "html_preview"
+      ? OUTSIDE_HTML_REFUSAL
+      : OUTSIDE_REFUSAL;
 
 /** What every tool but reading and answering here gets, once a shared turn read a repo. */
 export const REPO_READ_REFUSAL = (name: string | undefined) =>
@@ -102,6 +109,44 @@ const recipeOnly: Condition = (_turn, args) =>
   Effect.succeed(
     typeof field(args, "recipe") === "string" && field(args, "writeRecipe") === undefined,
   );
+
+// A schedule can have a setter and a relay an origin. Neither is a person asking here.
+// For a card take only the submitted value, never the prompt or title supplied by an agent.
+export const filingRequest = Effect.fn("KinOutsideContent.filingRequest")(function* (turn: {
+  readonly orgId: KinOrgId;
+  readonly agentId: string;
+  readonly wakeupId: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* sql<{ person: string | null; words: string | null }>`
+    SELECT m.author_person_id AS person, CASE WHEN m.kind = 'text' THEN m.body
+      WHEN json_type(m.body, '$.value') = 'text' THEN json_extract(m.body, '$.value') END AS words
+    FROM kin_events e LEFT JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND json_extract(e.json, '$.origin') IS NULL AND m.relay_json IS NULL
+      AND m.status = 'posted' AND ${sql.literal(typedSql("m"))}
+      AND ((e.tag = 'chat.message' AND m.kind = 'text')
+        OR (e.tag = 'widget.action' AND m.kind = 'widget_action'))
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId}`;
+  const person = events[0]?.person;
+  if (!person || events.some((event) => event.person !== person)) return undefined;
+  const words = events.map((event) => splitTypedText(event.words ?? "").typedText.normalize("NFC"));
+  return {
+    person,
+    names: (name: string) => {
+      const part = new RegExp(
+        `(?<![\\p{L}\\p{N}_.-])${RegExp.escape(name)}(?![\\p{L}\\p{N}_-]|\\.\\w)`,
+        "u",
+      );
+      return name !== "" && words.some((text) => part.test(text));
+    },
+  };
+});
+
+const personFiling: Condition = (turn) =>
+  Effect.map(filingRequest(turn), (request) => request !== undefined);
 
 const notAfterCodingAgent: Condition = (turn) =>
   Effect.map(followsCodingAgent(turn), (follows) => !follows);
@@ -226,9 +271,9 @@ export const OUTSIDE_TOOLS = {
   files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
-  files_make_folder: "refused",
-  files_rename: "refused",
-  files_move: "refused",
+  files_make_folder: personFiling,
+  files_rename: personFiling,
+  files_move: personFiling,
   files_trash: "refused",
   files_restore: "refused",
   // Kept inside the company, marked untrusted and carrying the turn's outside-read mark.

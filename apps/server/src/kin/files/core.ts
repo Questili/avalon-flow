@@ -47,6 +47,9 @@ import {
   clearFileOutsideStamp,
   fileOutsideStamps,
   isDirectPersonHandEdit,
+  filingRequest,
+  OUTSIDE_FILES,
+  stampKey,
   outsideStamp,
   renderSource,
   setFileOutsideStamp,
@@ -119,8 +122,7 @@ const refused = (message: string) => new KinChatError({ reason: "not_allowed", m
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
-export const OUTSIDE_FILES =
-  "This turn read text from outside the company, so it can only read files now: it can't move, rename, delete, restore or share one. Say what you'd do; a person can.";
+export { OUTSIDE_FILES };
 const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
@@ -745,15 +747,54 @@ export function build(
     return yield* readOutsideStamp({ orgId, wakeupId: turn.wakeupId as never });
   });
 
-  /** A turn that read outside text may read files it could already read, and change none. */
   const guardChange = Effect.fn("KinFiles.guardChange")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
+    filing?: { readonly name?: string; readonly id?: string },
   ) {
     if (actor._tag !== "agent") return;
-    const stamp = yield* readOutsideStamp({ orgId, wakeupId: actor.wakeupId as never });
-    if (stamp !== undefined) return yield* refused(OUTSIDE_FILES);
+    const stamp = yield* readOutsideStamp({ orgId, wakeupId: actor.wakeupId });
+    if (stamp === undefined) return;
+    if (!filing || !actor.forPerson) return yield* refused(OUTSIDE_FILES);
+    const request = yield* withSql(filingRequest)({
+      orgId,
+      agentId: actor.agentId,
+      wakeupId: actor.wakeupId,
+    });
+    if (request?.person !== actor.forPerson) return yield* refused(OUTSIDE_FILES);
+    const { name, id } = filing;
+    if (name !== undefined) {
+      const stem = id
+        ? name.replace(/\.(pdf|txt|md|csv|docx?|xlsx?|pptx?|od[ts]|rtf|epub|ipynb|png|jpe?g)$/i, "")
+        : name;
+      if (
+        name.length > 120 ||
+        !/^[\p{L}\p{M}\p{N} _()'&-]+$/u.test(stem.normalize("NFKC")) ||
+        !request.names(name.normalize("NFC"))
+      )
+        return yield* refused(
+          "Ask me in a new message with the exact short name, without links or special characters.",
+        );
+    }
+    return { ...request, wakeupId: actor.wakeupId, source: stampKey(stamp) };
   });
+
+  // An unnamed upload means the file this turn read, still in Unfiled. Never sweep up
+  // another file or a folder of work on the strength of instructions inside it.
+  const guardFilingSource = (
+    request: NonNullable<Effect.Success<ReturnType<typeof guardChange>>>,
+    chain: ReadonlyArray<Row>,
+  ) => {
+    const row = chain.at(-1)!;
+    return row.kind === "file" &&
+      (request.names(row.name) ||
+        (chain.at(-2)?.role === "unfiled" &&
+          request.source === `files-read:${row.fileId}:${row.sha256}`))
+      ? Effect.void
+      : Effect.fail(
+          refused("Ask me in a new message with the file name, or organise it in Files."),
+        );
+  };
   /** Widening is a person's own tap, at the owner level; anyone else is told to ask the owner. */
   const guardWiden = (actor: FilesActor, viewer: Viewer) =>
     !isOwnTap(actor)
@@ -850,8 +891,8 @@ export function build(
     readonly ask?: Ask;
     /** For a change of many checks (Undo): collect what a widening touches, to bind once. */
     readonly gather?: Gather;
-    /** `files_save` is allowed after an outside read, carrying the turn's outside-read mark. */
-    readonly allowOutsideSave?: boolean;
+    /** Saving stamped contents or filing on a verified personal request. */
+    readonly allowOutside?: boolean;
   };
   type Verdict =
     | {
@@ -876,7 +917,7 @@ export function build(
    */
   const checkChange = Effect.fn("KinFiles.checkChange")(function* (proposal: Proposal) {
     const { orgId, actor, viewer } = proposal;
-    if (proposal.allowOutsideSave !== true) yield* guardChange(orgId, actor);
+    if (proposal.allowOutside !== true) yield* guardChange(orgId, actor);
     if (proposal.since !== undefined && proposal.since.ids.length > 0) {
       const { seq, batchId, ids } = proposal.since;
       const later = yield* sql<{ fileId: string }>`WITH RECURSIVE down(file_id) AS (
@@ -1249,7 +1290,7 @@ export function build(
     viewer: Viewer,
     parent: ReadonlyArray<Row>,
     row: Row,
-    allowOutsideSave = false,
+    allowOutside = false,
   ) => {
     const after = [...parent, row];
     return checkChange({
@@ -1258,7 +1299,7 @@ export function build(
       viewer,
       outcomes: [{ before: reachOf(after), after }],
       whenWider: "keepNarrow",
-      allowOutsideSave,
+      allowOutside,
     });
   };
   /**
@@ -1274,7 +1315,7 @@ export function build(
     op: "make" | "copy" | "upload",
     content?: Content,
     nameMode: "change" | "numbered" | "agent-save" = "change",
-    allowOutsideSave = false,
+    allowOutside = false,
   ) {
     const { orgId } = draft;
     const parentId = parent.at(-1)!.fileId;
@@ -1290,7 +1331,7 @@ export function build(
         audience: fields.audience ?? null,
         ownersOnly: fields.ownersOnly === true ? 1 : 0,
       }),
-      allowOutsideSave,
+      allowOutside,
     );
     const fileId = yield* freshId(draft);
     if (fields.role !== undefined && fields.role !== null)
@@ -1683,6 +1724,9 @@ export function build(
       offset,
       extract,
     );
+    // A person uploading a document doesn't vouch for its text. Follow its bytes across renames.
+    const [upload] = yield* sql`SELECT 1 FROM kin_file_changes WHERE org_id = ${orgId}
+      AND file_id = ${row.fileId} AND op = 'make' AND actor_kind = 'person' AND after_sha = ${sha}`;
     const reach = reachOf(chain);
     return {
       id: row.fileId,
@@ -1692,7 +1736,7 @@ export function build(
       ...(reach.owners || reach.money === true || reach.gates.some((gate) => gate.includes("@"))
         ? { sensitive: true as const }
         : {}),
-      ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
+      ...(row.untrusted === 1 || upload !== undefined ? { untrusted: true as const } : {}),
     };
   });
   const search = Effect.fn("KinFiles.search")(function* (
@@ -1930,7 +1974,7 @@ export function build(
     parentId: string,
     rawName: string,
   ) {
-    yield* guardChange(orgId, actor);
+    const request = yield* guardChange(orgId, actor, { name: rawName });
     const name = yield* nameOrFail(rawName);
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
@@ -1947,6 +1991,9 @@ export function build(
           parent,
           { kind: "folder", name },
           "make",
+          undefined,
+          "change",
+          request !== undefined,
         );
         yield* run(draft.steps);
         return changed(batchId, yield* itemsOf(orgId, viewer, [made.fileId]));
@@ -2213,16 +2260,23 @@ export function build(
       /** A doc's own move (`docItems.ts`): each moved item kept to the owners, in the same change. */
       keepToOwners?: boolean,
     ) {
-      yield* guardChange(orgId, actor);
+      const request = yield* guardChange(
+        orgId,
+        actor,
+        op === "move" && ids.length === 1 ? { id: ids[0]! } : undefined,
+      );
       const viewer = yield* viewerOf(orgId, actor);
       yield* rootOf(orgId);
       return yield* lockedChange(
         Effect.gen(function* () {
           const to = yield* liveFolder(orgId, viewer, toId);
+          if (request && !request.names(to.at(-1)!.name))
+            return yield* refused("Ask me in a new message with the destination folder's name.");
           const chains: Array<ReadonlyArray<Row>> = [];
           for (const id of new Set(ids)) {
             const chain = yield* seen(orgId, viewer, id);
             const row = chain.at(-1)!;
+            if (request) yield* guardFilingSource(request, chain);
             if (row.parentId === null) return yield* invalid(TOP);
             if (to.some((node) => node.fileId === row.fileId))
               return yield* invalid("A folder can't go inside itself.");
@@ -2256,6 +2310,7 @@ export function build(
             actor,
             viewer,
             outcomes,
+            allowOutside: request !== undefined,
             whenWider: whenWider ?? "ask",
             ask: {
               key: askKey(op, toId, ...[...new Set(ids)].toSorted()),
@@ -2281,7 +2336,15 @@ export function build(
             const top = op === "move" ? plans.find((plan) => plan.includes(node))![0]! : node;
             top.audience = "owners";
           }
-          const batchId = newBatch();
+          // Undo the rename and move together. A later batch on the file would stale the rename.
+          const [prior] =
+            request && chains.length > 0
+              ? yield* sql<{ batch: string; op: string; wakeup: string | null }>`
+                  SELECT batch_id AS batch, op, wakeup_id AS wakeup FROM kin_file_changes
+                  WHERE org_id = ${orgId} AND file_id = ${ids[0]!} ORDER BY seq DESC LIMIT 1`
+              : [];
+          const batchId =
+            prior?.op === "rename" && prior.wakeup === request?.wakeupId ? prior.batch : newBatch();
           const out: Array<string> = [];
           for (const plan of plans) {
             const node = plan[0]!;
@@ -2311,7 +2374,7 @@ export function build(
     id: string,
     rawName: string,
   ) {
-    yield* guardChange(orgId, actor);
+    const request = yield* guardChange(orgId, actor, { id, name: rawName });
     const name = yield* nameOrFail(rawName);
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
@@ -2319,6 +2382,7 @@ export function build(
       Effect.gen(function* () {
         const chain = yield* seen(orgId, viewer, id);
         const row = chain.at(-1)!;
+        if (request) yield* guardFilingSource(request, chain);
         if (row.parentId === null) return yield* invalid(TOP);
         if (row.recordId !== null) return yield* invalid(DOC_IN_DOCS);
         if (row.name === name) return changed(newBatch(), yield* itemsOf(orgId, viewer, [id]));
@@ -2330,6 +2394,7 @@ export function build(
           viewer,
           outcomes: [{ before: reachOf(chain), after: [...chain.slice(0, -1), { ...row, name }] }],
           whenWider: "require",
+          allowOutside: request !== undefined,
         });
         const draft = draftOf(orgId, viewer);
         const batchId = newBatch();
@@ -3172,7 +3237,7 @@ export function build(
     content: Content,
     extra: {
       readonly docVersion?: number;
-      readonly allowOutsideSave?: boolean;
+      readonly allowOutside?: boolean;
       /** The outside mark the bytes carry (a doc's version), else the turn's own. */
       readonly outside?: string;
       readonly broughtBack?: boolean;
@@ -3186,7 +3251,7 @@ export function build(
       viewer: { all: true },
       outcomes: [{ before: reachOf(chain), after: chain }],
       whenWider: "require",
-      allowOutsideSave: extra.allowOutsideSave === true,
+      allowOutside: extra.allowOutside === true,
     });
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
     const outside = extra.outside ?? (yield* outsideTurnStamp(orgId, actor));
@@ -3447,7 +3512,7 @@ export function build(
         const kept = yield* keep(orgId, data);
         if (place.replace) {
           yield* planWrite(draft, current, batchId, place.chain, kept, {
-            allowOutsideSave: true,
+            allowOutside: true,
           });
           yield* runGuarded(draft.steps, recheck);
           return saved(

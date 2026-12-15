@@ -89,13 +89,13 @@
       "schema": 157
     },
     "files_read": {
-      "desc": 198,
+      "desc": 212,
       "schema": 108
     },
-    "files_make_folder": { "desc": 71, "schema": 117 },
-    "files_rename": { "desc": 53, "schema": 105 },
-    "files_move": { "desc": 80, "schema": 105 },
-    "files_trash": { "desc": 69, "schema": 73 },
+    "files_make_folder": { "desc": 86, "schema": 117 },
+    "files_rename": { "desc": 106, "schema": 105 },
+    "files_move": { "desc": 145, "schema": 105 },
+    "files_trash": { "desc": 59, "schema": 73 },
     "files_restore": { "desc": 79, "schema": 73 },
     "files_save": {
       "desc": 442,
@@ -146,7 +146,7 @@
       "schema": 46
     },
     "kin_connection_call": {
-      "desc": 1058,
+      "desc": 960,
       "schema": 178
     },
     "kin_connection_key": {

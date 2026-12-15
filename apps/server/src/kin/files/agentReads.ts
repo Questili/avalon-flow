@@ -166,7 +166,9 @@ export const read = leadTool(
     const result = yield* files.readForAgent(lead.orgId, actor, ref, input.offset ?? 0);
     const stamp = yield* fileOutsideStamp(lead.orgId, result.id);
     if (result.untrusted === true) {
-      yield* markOutside(lead, "files-read", [{ k: "service", label: "an outside file" }]);
+      yield* markOutside(lead, `files-read:${result.id}:${result.revision}`, [
+        { k: "service", label: "an outside file" },
+      ]);
     }
     let afterReading: string | undefined;
     // An outside file is text this turn read, unless an agent wrote it under the stored-words
