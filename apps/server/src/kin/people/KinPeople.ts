@@ -2400,7 +2400,8 @@ export const make = Effect.gen(function* () {
       if (
         ownerLevelReader ||
         reader.personId === row.personId ||
-        (peopleManager && (yield* targetAllowed(reader, orgId, row.personId).pipe(Effect.isSuccess)))
+        (peopleManager &&
+          (yield* targetAllowed(reader, orgId, row.personId).pipe(Effect.isSuccess)))
       )
         editable.add(row.personId);
     const logins = yield* sql<{

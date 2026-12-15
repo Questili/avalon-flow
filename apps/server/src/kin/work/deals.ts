@@ -2072,7 +2072,8 @@ export const handOverLeaver = Effect.fn("KinDeals.handOverLeaver")(function* (in
   readonly to: KinPersonId;
 }) {
   const { orgId } = input;
-  if (!(yield* holds(orgId, input.by, "people").pipe(workFailure))) return yield* LEAVER_OWNERS_ONLY;
+  if (!(yield* holds(orgId, input.by, "people").pipe(workFailure)))
+    return yield* LEAVER_OWNERS_ONLY;
   const sql = yield* SqlClient.SqlClient;
   const [gone] = yield* sql<{ removed: number }>`SELECT removed_at IS NOT NULL AS removed
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${input.from}`.pipe(workFailure);

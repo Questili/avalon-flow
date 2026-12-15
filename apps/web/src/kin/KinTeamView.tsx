@@ -402,7 +402,8 @@ function KinTeammatePage(props: {
 }) {
   const { teammate, actions } = props;
   const target = { environmentId: props.environmentId, orgId: props.orgId };
-  const offered = kinTeammateActions(teammate, props.viewer);
+  const mayManagePeople = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
+  const offered = kinTeammateActions(teammate, props.viewer, mayManagePeople);
   const [kindAsked, setKindAsked] = useState<KinPeopleSetAccessInput["access"] | null>(null);
   const kind = kinTeammateKind(teammate);
   const shell = useKinShell(props.environmentId);
@@ -421,7 +422,6 @@ function KinTeammatePage(props: {
   const personId = teammate.personId;
   const agentsLine = kinTeammateAgentsLine(teammate);
   const removable = offered.remove && personId !== null;
-  const mayManagePeople = useAtomValue(kinClient.inviteCreate.permissionAtom(props.environmentId));
 
   const makeLink = async () => {
     if (busy) return;
