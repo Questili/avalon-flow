@@ -188,7 +188,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     },
   ) {
     const use = options.use ?? "line";
-    const streamed = useKinMoneyLive(target, "summary");
+    const streamed = useKinMoneyLive(target, "summary", use === "line");
     const live = use === "rows" || use === "allClients" ? null : streamed;
     const read = kinReads.chosen(live, kinReads.money(target, use, options.party), options.enabled);
     const result = useAtomValue(read.atom ?? noMoneyAtom);

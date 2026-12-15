@@ -1165,4 +1165,70 @@ describe("createKinWorkFollowedRead", () => {
     expect(reads).toHaveBeenCalledTimes(1);
     expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-50", "W-1"]);
   });
+
+  it("refills a due-today page when a shown task leaves while still skipping unrelated edits", async () => {
+    const dueBy = "2026-11-19T23:59:59.000Z";
+    const held1 = { ...record(1), dueAt: "2026-11-18T12:00:00.000Z" };
+    const held2 = { ...record(2), dueAt: "2026-11-19T10:00:00.000Z" };
+    const next3 = { ...record(3), dueAt: "2026-11-19T12:00:00.000Z" };
+    let workRows = kinWorkRowsStart(1);
+    let answer = [held1, held2];
+    const reads = vi.fn(async () =>
+      AsyncResult.success({
+        records: answer,
+        total: 45,
+        nextCursor: "next-page",
+        seq: workRows.seq,
+        asOf: "2026-11-19T05:00:00.000Z",
+      }),
+    );
+    const seen: Array<ReadonlyArray<KinRecord>> = [];
+    let settled = Promise.withResolvers<void>();
+    const follower = createKinWorkFollowedRead({
+      read: reads,
+      rows: () => workRows,
+      onChange: (records) => {
+        seen.push(records);
+        settled.resolve();
+      },
+    });
+    const input = { orgId, owner, open: true, dueBy, limit: 2 };
+    follower.update(input);
+    await settled.promise;
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-1", "W-2"]);
+
+    // W-1 is finished: it leaves the two shown, so the host refills with W-2, W-3.
+    answer = [held2, next3];
+    settled = Promise.withResolvers<void>();
+    workRows = kinApplyWorkRow(
+      workRows,
+      {
+        _tag: "upsert",
+        seq: 2,
+        list: "work",
+        record: kinCompactRecord({ ...held1, state: "done" }),
+      },
+      orgId,
+    );
+    follower.update(input);
+    await settled.promise;
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-2", "W-3"]);
+
+    // A later unrelated task edit still skips refetching because the page is full again.
+    workRows = kinApplyWorkRow(
+      workRows,
+      {
+        _tag: "upsert",
+        seq: 3,
+        list: "work",
+        record: kinCompactRecord({ ...record(99), dueAt: "2026-12-20T12:00:00.000Z" }),
+      },
+      orgId,
+    );
+    follower.update(input);
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-2", "W-3"]);
+  });
 });

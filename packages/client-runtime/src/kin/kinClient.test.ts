@@ -1,5 +1,6 @@
 import {
   AuthKinChatScope,
+  AuthSessionId,
   EnvironmentId,
   KinChatError,
   type KinDealMoveInput,
@@ -42,8 +43,9 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
-import { kinTeamAccessAtom } from "./kinAccess.ts";
+import { kinTeamAccessAtom, readKinTeamAccess } from "./kinAccess.ts";
 import { makeKinClient, type KinClientPlatform } from "./kinClient.ts";
+import { kinSessionEnds } from "./kinSessionEnd.ts";
 import { kinLatestStop } from "./react/kinStopPending.ts";
 import { createKinOwnerTimeZoneSync } from "./kinTimeZone.ts";
 
@@ -824,6 +826,100 @@ describe("createKinOwnerTimeZoneSync", () => {
         ]);
         expect(Exit.isSuccess(accessResult)).toBe(true);
         expect(host.count("kin.access.me")).toBe(1);
+      }),
+    ),
+  );
+
+  it.effect("drops the shared kin.access.me answer on sign-out, account switch, and demotion", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const refreshes = yield* Queue.unbounded<Record<string, unknown>>();
+        let currentAccess: "owner" | "member" = "owner";
+        let currentPerson = "owner-1";
+        const host = yield* fakeHost({
+          "kin.access.me": () => Effect.succeed({ access: currentAccess, personId: currentPerson }),
+          "kin.refreshes.subscribe": () => Stream.fromQueue(refreshes),
+          "kin.triggers.getTimeZone": () => Effect.succeed({ orgId: org, timeZone: "Etc/GMT+13" }),
+          "kin.triggers.setTimeZone": () => Effect.succeed({ orgId: org, timeZone: device }),
+        } as unknown as Answers);
+        const registry = AtomRegistry.make();
+        const originalSession = registry.get(grantedSession);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            registry.set(grantedSession, originalSession);
+            registry.dispose();
+          }),
+        );
+        const sessionWithId = (id: string) =>
+          AsyncResult.success<AuthSessionState>({
+            authenticated: true,
+            auth: {
+              policy: "remote-reachable",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test",
+            },
+            scopes: [AuthKinChatScope],
+            permissions: [AuthKinChatScope],
+            sessionId: AuthSessionId.make(id),
+          });
+
+        // 1. Sign-out drops the cached owner answer so a member signing in never sets the zone.
+        registry.set(grantedSession, sessionWithId("sess-1"));
+        const closeSession = registry.mount(grantedSession);
+        yield* Effect.addFinalizer(() => Effect.sync(() => closeSession()));
+        const first = yield* Effect.promise(() =>
+          readKinTeamAccess(host.runtime, registry, env, org),
+        );
+        expect(AsyncResult.isSuccess(first) && first.value.access).toBe("owner");
+        expect(host.count("kin.access.me")).toBe(1);
+
+        currentAccess = "member";
+        currentPerson = "member-2";
+        yield* Effect.promise(() => kinSessionEnds.end(env, "sign_out"));
+        const afterSignOutSync = createKinOwnerTimeZoneSync(host.runtime);
+        yield* Effect.promise(() => afterSignOutSync(registry, env, [org]));
+        expect(host.count("kin.access.me")).toBe(2);
+        expect(host.count("kin.triggers.setTimeZone")).toBe(0);
+
+        // 2. Account switch (sessionId changes without sign-out end) misses the cache.
+        currentAccess = "owner";
+        currentPerson = "owner-1";
+        registry.set(grantedSession, sessionWithId("sess-2"));
+        const ownerAgain = yield* Effect.promise(() =>
+          readKinTeamAccess(host.runtime, registry, env, org),
+        );
+        expect(AsyncResult.isSuccess(ownerAgain) && ownerAgain.value.access).toBe("owner");
+        expect(host.count("kin.access.me")).toBe(3);
+
+        currentAccess = "member";
+        currentPerson = "member-3";
+        registry.set(grantedSession, sessionWithId("sess-3"));
+        const afterSwitchSync = createKinOwnerTimeZoneSync(host.runtime);
+        yield* Effect.promise(() => afterSwitchSync(registry, env, [org]));
+        expect(host.count("kin.access.me")).toBe(4);
+        expect(host.count("kin.triggers.setTimeZone")).toBe(0);
+
+        // 3. Demotion within the same session (people refresh moves) invalidates the cached owner answer.
+        currentAccess = "owner";
+        currentPerson = "owner-1";
+        registry.set(grantedSession, sessionWithId("sess-4"));
+        const accessAtom = kinTeamAccessAtom(host.runtime, env, org);
+        const closeAccess = registry.mount(accessAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(() => closeAccess()));
+        yield* Queue.offer(refreshes, { boot: "b1", leads: 1, people: 1, company: 1, shell: 1 });
+        const settledOwner = yield* settled(registry, accessAtom);
+        expect(Exit.isSuccess(settledOwner) && settledOwner.value.access).toBe("owner");
+        const callsBeforeDemotion = host.count("kin.access.me");
+
+        currentAccess = "member";
+        yield* Queue.offer(refreshes, { boot: "b1", leads: 2, people: 2, company: 1, shell: 1 });
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const afterDemotionSync = createKinOwnerTimeZoneSync(host.runtime);
+        yield* Effect.promise(() => afterDemotionSync(registry, env, [org]));
+        expect(host.count("kin.access.me")).toBeGreaterThan(callsBeforeDemotion);
+        expect(host.count("kin.triggers.setTimeZone")).toBe(0);
       }),
     ),
   );

@@ -3,6 +3,7 @@ import {
   kinAccessAllows,
   kinOwnerLevel,
   kinRpcAccess,
+  type AuthSessionState,
   type EnvironmentId,
   type KinAccessMeInput,
   type KinAccessMeResult,
@@ -11,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
@@ -18,6 +20,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type { EnvironmentRpcInput, EnvironmentUnaryRpcTag } from "../rpc/client.ts";
 import {
+  createEnvironmentCommand,
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   type AtomCommand,
@@ -29,6 +32,7 @@ import { sameData } from "../state/sameData.ts";
 import { createEnvironmentSessionAtoms } from "../state/session.ts";
 import type { KinLink } from "./kinHost.ts";
 import { createKinRefreshTriggers, kinDirectoryOrgsAtom } from "./kinRefresh.ts";
+import { kinSessionEnds } from "./kinSessionEnd.ts";
 
 /**
  * Whether this session may make a call, once that is known. `unknown` until the session's scopes
@@ -97,50 +101,130 @@ function makeKinAccess<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
   const refreshes = createKinRefreshTriggers(runtime);
+  const sessions = createEnvironmentSessionAtoms(runtime);
   const triggers = new Map<string, Atom.Atom<string>>();
   const read = createEnvironmentRpcCommand(runtime, {
     label: "kin:access:read",
     tag: "kin.access.me",
   });
   type AccessReadError = Effect.Error<ReturnType<typeof read.run>>;
-  // Share one in-flight or freshly-settled `kin.access.me` read per (registry, env, org)
-  // across `kinTeamAccessAtom` and non-atom callers such as owner time-zone sync.
-  const inFlight = new WeakMap<
-    AtomRegistry.AtomRegistry,
-    Map<string, Promise<AtomCommandResult<KinAccessMeResult, AccessReadError>>>
-  >();
-  const recentSuccess = new WeakMap<
-    AtomRegistry.AtomRegistry,
-    Map<string, { readonly value: KinAccessMeResult; readonly at: number }>
-  >();
+  // Share one in-flight or freshly-settled `kin.access.me` read per signed-in session, registration
+  // and refresh epoch across `kinTeamAccessAtom` and non-atom callers such as owner time-zone sync.
+  const shared = {
+    inFlight: new WeakMap<
+      AtomRegistry.AtomRegistry,
+      Map<string, Promise<AtomCommandResult<KinAccessMeResult, AccessReadError>>>
+    >(),
+    recentSuccess: new WeakMap<
+      AtomRegistry.AtomRegistry,
+      Map<string, { readonly value: KinAccessMeResult; readonly at: number }>
+    >(),
+    registries: new Set<WeakRef<AtomRegistry.AtomRegistry>>(),
+    trackedRegistries: new WeakSet<AtomRegistry.AtomRegistry>(),
+  };
+  const supervisorIds = new WeakMap<object, number>();
+  let nextSupervisorId = 0;
+  const supervisorIdOf = (supervisor: object) => {
+    const existing = supervisorIds.get(supervisor);
+    if (existing !== undefined) return existing;
+    const assigned = ++nextSupervisorId;
+    supervisorIds.set(supervisor, assigned);
+    return assigned;
+  };
+  const dropPrefix = <V>(map: Map<string, V> | undefined, prefix: string) => {
+    if (map === undefined) return;
+    for (const key of map.keys()) {
+      if (key.startsWith(prefix)) map.delete(key);
+    }
+  };
+  const sharedRef = new WeakRef(shared);
+  const stopOnEnd = kinSessionEnds.onEnd((end) => {
+    const live = sharedRef.deref();
+    if (live === undefined) {
+      stopOnEnd();
+      return;
+    }
+    const prefix = `${end.orgId}\u0000`;
+    for (const regRef of live.registries) {
+      const reg = regRef.deref();
+      if (reg === undefined) {
+        live.registries.delete(regRef);
+        continue;
+      }
+      dropPrefix(live.recentSuccess.get(reg), prefix);
+      dropPrefix(live.inFlight.get(reg), prefix);
+    }
+  });
+  const trackRegistry = (registry: AtomRegistry.AtomRegistry) => {
+    if (shared.trackedRegistries.has(registry)) return;
+    shared.trackedRegistries.add(registry);
+    shared.registries.add(new WeakRef(registry));
+  };
+  const authSessionTokenOf = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+  ) => {
+    const held = registry.getNodes().get(sessions.sessionStateAtom(environmentId))?.valueOption();
+    if (held === undefined || Option.isNone(held)) return "";
+    const result = held.value as AsyncResult.AsyncResult<AuthSessionState, unknown>;
+    if (!AsyncResult.isSuccess(result)) return "";
+    if (!result.value.authenticated) return "unauth";
+    return result.value.sessionId ?? "";
+  };
+  const refreshVersionOf = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    orgId: KinAccessMeInput["orgId"],
+  ) => {
+    const trigger = triggers.get(`${environmentId}:${orgId}`);
+    if (trigger === undefined) return "0|0|0|0";
+    const held = registry.getNodes().get(trigger)?.valueOption();
+    return held !== undefined && Option.isSome(held) && typeof held.value === "string"
+      ? held.value
+      : "0|0|0|0";
+  };
+  const cacheKeyOf = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    orgId: KinAccessMeInput["orgId"],
+    supervisor: object,
+  ) =>
+    `${environmentId}\u0000${orgId}\u0000${kinSessionEnds.namespaceOf(environmentId).sessionId}\u0000${supervisorIdOf(supervisor)}\u0000${authSessionTokenOf(registry, environmentId)}\u0000${refreshVersionOf(registry, environmentId, orgId)}`;
   const ACCESS_FRESH_MS = 30_000;
   const readOnce = (
     registry: AtomRegistry.AtomRegistry,
     environmentId: EnvironmentId,
     orgId: KinAccessMeInput["orgId"],
     reuseRecent: boolean,
+    supervisor: object,
   ): Promise<AtomCommandResult<KinAccessMeResult, AccessReadError>> => {
-    const key = `${environmentId}\u0000${orgId}`;
-    if (reuseRecent) {
-      const cached = recentSuccess.get(registry)?.get(key);
+    trackRegistry(registry);
+    const key = cacheKeyOf(registry, environmentId, orgId, supervisor);
+    if (!reuseRecent) {
+      dropPrefix(shared.recentSuccess.get(registry), `${environmentId}\u0000${orgId}\u0000`);
+    } else {
+      const cached = shared.recentSuccess.get(registry)?.get(key);
       if (cached !== undefined && kinNowMs() - cached.at < ACCESS_FRESH_MS) {
         return Promise.resolve(AsyncResult.success(cached.value));
       }
     }
-    let flights = inFlight.get(registry);
+    let flights = shared.inFlight.get(registry);
     if (flights === undefined) {
       flights = new Map();
-      inFlight.set(registry, flights);
+      shared.inFlight.set(registry, flights);
     }
     const existing = flights.get(key);
     if (existing !== undefined) return existing;
     const promise = runKinCommand(registry, read, { environmentId, input: { orgId } })
       .then((result) => {
-        if (result._tag === "Success") {
-          let cache = recentSuccess.get(registry);
+        if (
+          result._tag === "Success" &&
+          cacheKeyOf(registry, environmentId, orgId, supervisor) === key
+        ) {
+          let cache = shared.recentSuccess.get(registry);
           if (cache === undefined) {
             cache = new Map();
-            recentSuccess.set(registry, cache);
+            shared.recentSuccess.set(registry, cache);
           }
           cache.set(key, { value: result.value, at: kinNowMs() });
         }
@@ -152,6 +236,28 @@ function makeKinAccess<R, ER>(
     flights.set(key, promise);
     return promise;
   };
+  const readCached = createEnvironmentCommand(runtime, {
+    label: "kin:access:cached",
+    execute: Effect.fn("KinAccess.readCached")(function* (
+      input: KinAccessMeInput,
+      registry: AtomRegistry.AtomRegistry,
+      environmentId: EnvironmentId,
+    ) {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      return yield* Effect.promise(() =>
+        readOnce(registry, environmentId, input.orgId, true, supervisor),
+      ).pipe(
+        Effect.flatMap((result) =>
+          result._tag === "Success" ? Effect.succeed(result.value) : Effect.failCause(result.cause),
+        ),
+      );
+    }),
+  });
+  const readTeamAccess = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    orgId: KinAccessMeInput["orgId"],
+  ) => runKinCommand(registry, readCached, { environmentId, input: { orgId } });
   const query = createKinQueryAtomFamily(runtime, {
     label: "kin:access",
     execute: Effect.fn("KinAccess.me")(function* (input: KinAccessMeInput) {
@@ -160,7 +266,9 @@ function makeKinAccess<R, ER>(
       const environmentId = supervisor.target.environmentId;
       // A failed read would leave a co-owner on a member's dock until the next refresh.
       return yield* Effect.suspend(() =>
-        Effect.promise(() => readOnce(registry, environmentId, input.orgId, false)).pipe(
+        Effect.promise(() =>
+          readOnce(registry, environmentId, input.orgId, false, supervisor),
+        ).pipe(
           Effect.flatMap((result) =>
             result._tag === "Success"
               ? Effect.succeed(result.value)
@@ -217,6 +325,7 @@ function makeKinAccess<R, ER>(
   );
   /** Reads the kind again, for a Retry after its read failed. */
   const retryKind = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) => {
+    dropPrefix(shared.recentSuccess.get(registry), `${environmentId}\u0000`);
     const [orgId] = registry.get(kinDirectoryOrgsAtom(environmentId));
     if (orgId !== undefined) registry.refresh(query({ environmentId, input: { orgId } }));
   };
@@ -238,7 +347,7 @@ function makeKinAccess<R, ER>(
     ownerLevelAtom,
     meAtom,
     query,
-    readOnce,
+    readTeamAccess,
   };
 }
 
@@ -278,7 +387,7 @@ export function readKinTeamAccess<R, ER>(
   environmentId: EnvironmentId,
   orgId: KinAccessMeInput["orgId"],
 ) {
-  return kinAccessAtoms(runtime).readOnce(registry, environmentId, orgId, true);
+  return kinAccessAtoms(runtime).readTeamAccess(registry, environmentId, orgId);
 }
 
 /** A route can name another company than the directory's first. Use its own live access answer. */
