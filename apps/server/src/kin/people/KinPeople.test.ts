@@ -1854,6 +1854,12 @@ it.effect(
         displayName: "Ravi",
       });
       const kept = yield* service.createInvite(ownerSession, { orgId, displayName: "Kept" });
+      const sentFrom = Effect.fn("test.sentFrom")(function* (personId: KinPersonId, from: string) {
+        const listed = yield* service.listDevices(ownerSession, { orgId, personId });
+        return listed.devices.find((row) => row.sessionId === from)?.invitesMade;
+      });
+      // Its row says what its removal ends.
+      assert.strictEqual(yield* sentFrom(identity.owner.personId, laptop.issued.sessionId), 1);
       yield* sessions.revoke(laptop.issued.sessionId);
       assert.isTrue(yield* gone(fromLaptop));
       assert.deepEqual(
@@ -1872,8 +1878,10 @@ it.effect(
       });
       const ashaSession = yield* sessions.verify(asha.accessToken);
       const fromAsha = yield* service.createInvite(ashaSession, { orgId, displayName: "Guest" });
-      // Her next device link replaces only her last device link, never the invite she sent.
+      // Her next device link replaces only her last device link, never the invite she sent; her
+      // row counts the invite and not the device link.
       yield* service.linkDevice(ashaSession, { orgId });
+      assert.strictEqual(yield* sentFrom(asha.person.personId, ashaSession.sessionId), 1);
       assert.include(
         (yield* service.listInvites(ownerSession, orgId)).invites.map((row) => row.inviteId),
         fromAsha.inviteId,

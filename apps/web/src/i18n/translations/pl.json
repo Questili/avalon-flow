@@ -4537,6 +4537,30 @@
       }
     ]
   ],
+  "21576bbd2ed228f2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " link zaproszenia utworzony na nim, którego nikt nie użył, przestanie działać."
+        ],
+        "few": [
+          ["count"],
+          " linki zaproszenia utworzone na nim, których nikt nie użył, przestaną działać."
+        ],
+        "many": [
+          ["count"],
+          " linków zaproszenia utworzonych na nim, których nikt nie użył, przestanie działać."
+        ],
+        "other": [
+          ["count"],
+          " linku zaproszenia utworzonego na nim, którego nikt nie użył, przestanie działać."
+        ]
+      }
+    ]
+  ],
   "5d96b44bc819fed8": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, użyj kodu odzyskiwania albo nowego linku logowania z komputera, na którym działa Twój Avalon Flow.",
   "92959ef4b18eb5c0": "To ostatnie urządzenie, na którym jesteś zalogowany. Aby wrócić, potrzebny będzie nowy link logowania z komputera, na którym działa Twój Avalon Flow, albo wcześniej utworzony kod odzyskiwania.",
   "3faca3e42e26a2dc": "Ten link wygasł. Utwórz nowy dla urządzenia.",
