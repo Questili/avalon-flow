@@ -1,6 +1,4 @@
 // Loaded first: the chat and trigger modules import each other.
-import * as KinAsks from "../questions/KinAsks.ts";
-import * as KinChatHub from "../chat/KinChatHub.ts";
 import "../chat/KinChatService.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the fake renderer's content hash.
 import * as NodeCrypto from "node:crypto";
@@ -145,8 +143,6 @@ const shownCardTitles = new Map<string, unknown>();
 const gate = Layer.unwrap(
   Effect.map(SqlClient.SqlClient, (sql) =>
     Layer.mock(KinLevelGate)({
-      amend: () =>
-        Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
       askTo: () =>
         Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
       showCard: (_agent, input) =>
@@ -263,8 +259,6 @@ const makeLayer = (
     Layer.provideMerge(toolchain),
     Layer.provideMerge(Workspace.layer),
     Layer.provideMerge(Vcs.layer),
-    Layer.provideMerge(KinAsks.layer),
-    Layer.provideMerge(KinChatHub.layer),
     Layer.provideMerge(chat),
     Layer.provideMerge(base),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDirOrPrefix)),

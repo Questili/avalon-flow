@@ -1643,7 +1643,16 @@ const issueEntry = define({
     const row = yield* byKey(orgId, input.target.toUpperCase());
     if (row === undefined) return yield* notFound(`entry ${input.target.slice(0, 40)}`);
     if (isSuggestion(row)) return yield* refuse(stillSuggestion(row.key));
-    const { number } = yield* Numbers.numberPreview(orgId, row.key);
+    // Read here, as the tap reads its services, so no other card's prepare needs KinRecords.
+    const records = yield* Effect.serviceOption(KinRecords);
+    if (Option.isNone(records))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Avalon Flow is unavailable.",
+      });
+    const { number } = yield* Numbers.numberPreview(orgId, row.key).pipe(
+      Effect.provideService(KinRecords, records.value),
+    );
     if (number === null)
       return yield* refuse(
         `${row.key} takes no new number: it is issued or void already, or its list isn't numbered. Nothing was put to anyone.`,
