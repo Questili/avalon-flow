@@ -1,6 +1,7 @@
 /**
  * Mail as text an agent can read: the plain part when there is one, else the HTML with hidden
- * text dropped, and bodies of sign-in and security mail withheld. All of it stays outside text.
+ * text dropped, plus sender-check verdict parsing. Sign-in code/link guarding lives in
+ * `mailSecretGuard.ts`.
  */
 
 import { isPlainAddress, type MailAuthResults } from "./MailProvider.ts";
@@ -61,20 +62,55 @@ const tidy = (text: string) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-const SIGN_IN_MAIL =
-  /\b(verification|security|confirmation|one[- ]time|sign[- ]?in|log[- ]?in|login|access|auth(?:entication)?) (code|link|pin)\b|\bpassword reset\b|\breset your password\b|\bmagic link\b|\b2fa\b|\botp\b|\bverify your (email|account|identity)\b/i;
+export type SenderCheckVerdict = "passed" | "failed" | "not checked";
+export type SenderCheckReason =
+  | "no_stamp"
+  | "multiple_stamps"
+  | "unknown_stamp"
+  | "no_compauth"
+  | "no_dmarc_for_domain"
+  | "draft";
+export type SenderCheck = {
+  readonly verdict: SenderCheckVerdict;
+  readonly reason: SenderCheckReason | null;
+};
 
-/** Sign-in codes and reset links: an agent that reads them could be talked into using them. */
-export const looksLikeSignInMail = (subject: string, body: string) =>
-  SIGN_IN_MAIL.test(subject) || SIGN_IN_MAIL.test(body.slice(0, 2000));
+const SENDER_CHECK_REASON_TEXT: Readonly<Record<SenderCheckReason, string>> = {
+  no_stamp: "the mail server left no sender-check stamp",
+  multiple_stamps: "the mail carried more than one sender-check stamp",
+  unknown_stamp: "the mail server's sender-check stamp wasn't in a shape Avalon Flow recognises",
+  no_compauth: "the mail server's stamp had no compauth result",
+  no_dmarc_for_domain: "the stamp had no passing DMARC result for the sender's domain",
+  draft: "the message is a draft",
+};
 
-export const WITHHELD = "[body withheld: this looks like a sign-in or security message]";
+const isSenderCheckReason = (value: string | null | undefined): value is SenderCheckReason =>
+  value != null && Object.hasOwn(SENDER_CHECK_REASON_TEXT, value);
 
-export const senderVerdictForAddress = (results: MailAuthResults, fromAddress: string | null) => {
+export const senderCheckReasonText = (reason: SenderCheckReason | string | null | undefined) =>
+  isSenderCheckReason(reason) ? SENDER_CHECK_REASON_TEXT[reason] : null;
+
+export const senderCheckSummary = (
+  verdict: SenderCheckVerdict | null | undefined,
+  reason: SenderCheckReason | string | null | undefined,
+) => {
+  if (verdict === "failed") return "failed";
+  if (verdict !== "not checked") return undefined;
+  const why = senderCheckReasonText(reason);
+  return why === null ? "not checked" : `not checked (${why})`;
+};
+
+export const senderCheckForAddress = (
+  results: MailAuthResults,
+  fromAddress: string | null,
+): SenderCheck => {
   const from = fromAddress?.trim().toLowerCase();
   const domain = from !== undefined && isPlainAddress(from) ? (domainIn(from) ?? null) : null;
-  return senderVerdict(results, domain);
+  return senderCheck(results, domain);
 };
+
+export const senderVerdictForAddress = (results: MailAuthResults, fromAddress: string | null) =>
+  senderCheckForAddress(results, fromAddress).verdict;
 
 type Verdict = {
   readonly method: string;
@@ -139,24 +175,36 @@ const parseVerdicts = (header: string) =>
     return [{ method: head[1]!, result: head[2]!, props }];
   });
 
-const receiverVerdicts = (auth: MailAuthResults) => {
+const receiverVerdicts = (
+  auth: MailAuthResults,
+): {
+  readonly vouches: boolean;
+  readonly verdicts: ReadonlyArray<Verdict>;
+  readonly reason: SenderCheckReason | null;
+} => {
   if ("receiver" in auth) {
-    if (auth.results.length !== 1) return { vouches: false, verdicts: [] };
+    if (auth.results.length === 0) return { vouches: false, verdicts: [], reason: "no_stamp" };
+    if (auth.results.length > 1) return { vouches: false, verdicts: [], reason: "multiple_stamps" };
     const stamp = auth.results[0]!.toLowerCase();
     const header = stamp.replace(MICROSOFT, "");
     const verdicts = parseVerdicts(header);
     // Microsoft stamps inbound mail. A second result makes the receiver's stamp ambiguous.
-    const vouches =
-      auth.isDraft !== true &&
-      STAMP_METHODS.has(METHOD_RESULT.exec(header)?.[1] ?? "") &&
-      verdicts.some(({ method, result }) => method === "compauth" && result === "pass");
-    return { vouches, verdicts };
+    if (auth.isDraft === true) return { vouches: false, verdicts, reason: "draft" };
+    if (!STAMP_METHODS.has(METHOD_RESULT.exec(header)?.[1] ?? ""))
+      return { vouches: false, verdicts, reason: "unknown_stamp" };
+    if (!verdicts.some(({ method, result }) => method === "compauth" && result === "pass"))
+      return { vouches: false, verdicts, reason: "no_compauth" };
+    return { vouches: true, verdicts, reason: null };
   }
   // Gmail puts its own named header above any results carried with the message.
-  const header = (auth[0] ?? "").toLowerCase();
+  const first = auth[0] ?? "";
+  if (first.trim() === "") return { vouches: false, verdicts: [], reason: "no_stamp" };
+  const header = first.toLowerCase();
   const receiver = GMAIL.exec(header);
   const verdicts = parseVerdicts(receiver === null ? header : header.slice(receiver[0].length));
-  return { vouches: receiver !== null, verdicts };
+  return receiver === null
+    ? { vouches: false, verdicts, reason: "unknown_stamp" }
+    : { vouches: true, verdicts, reason: null };
 };
 
 const domainIn = (value: string | undefined) =>
@@ -207,24 +255,31 @@ const verdictOf = (verdicts: ReadonlyArray<Verdict>, fromDomain: string | null) 
 
 /**
  * DMARC passed for the From domain (ASCII, lower case), or for Gmail only, aligned DKIM and SPF
- * both passed.
+ * both passed. Carries the machine reason when the verdict is "not checked".
  */
-export const senderVerdict = (results: MailAuthResults, fromDomain: string | null) => {
+export const senderCheck = (results: MailAuthResults, fromDomain: string | null): SenderCheck => {
   const microsoft = "receiver" in results;
   if (microsoft && results.results.length > 1) {
     return results.results.some(
       (header) => verdictOf(parseVerdicts(header.toLowerCase()), fromDomain) === "failed",
     )
-      ? ("failed" as const)
-      : ("not checked" as const);
+      ? { verdict: "failed", reason: null }
+      : { verdict: "not checked", reason: "multiple_stamps" };
   }
-  const { vouches, verdicts } = receiverVerdicts(results);
+  const { vouches, verdicts, reason } = receiverVerdicts(results);
   const verdict = verdictOf(verdicts, fromDomain);
-  if (verdict !== "passed") return verdict;
-  return vouches && (!microsoft || (fromDomain !== null && dmarcPass(verdicts, fromDomain)))
-    ? ("passed" as const)
-    : ("not checked" as const);
+  if (verdict === "failed") return { verdict: "failed", reason: null };
+  if (!vouches) return { verdict: "not checked", reason: reason ?? "unknown_stamp" };
+  if (
+    verdict === "passed" &&
+    (!microsoft || (fromDomain !== null && dmarcPass(verdicts, fromDomain)))
+  )
+    return { verdict: "passed", reason: null };
+  return { verdict: "not checked", reason: "no_dmarc_for_domain" };
 };
+
+export const senderVerdict = (results: MailAuthResults, fromDomain: string | null) =>
+  senderCheck(results, fromDomain).verdict;
 
 type Part = {
   readonly mimeType?: unknown;

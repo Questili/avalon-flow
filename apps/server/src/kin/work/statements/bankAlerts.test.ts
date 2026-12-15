@@ -685,6 +685,97 @@ it.layer(layer)((it) => {
     }),
   );
 
+  it.effect(
+    "an alert set aside as unverified is read once more, and money recorded meanwhile isn't paid twice",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        // Orbit Works (invented) bills Juniper Dental; its own org.
+        const org = KinOrgId.make("orbit-alerts");
+        const owner = KinPersonId.make("orbit-rhea");
+        yield* sql`INSERT INTO kin_orgs VALUES (${org}, 'Orbit Works', '2026-11-01')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${owner}, ${org}, 'rhea', 'Rhea', '2026-11-01', 'owner')`;
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${org}, 'clients', 'clients', 'C', 1, 0), (${org}, 'invoices', 'invoices', 'INV', 1, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, party_id, date_at, amount_minor, currency, confirmed,
+            created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
+          VALUES (${org}, 'r-orb-c1', 'clients', 'C-1', 'Juniper Dental LLP', 'open', 'person',
+              ${owner}, NULL, NULL, NULL, NULL, 1, 'person', ${owner}, 'c-1', 0, 0, '{}'),
+            (${org}, 'r-orb-inv4', 'invoices', 'INV-4', 'October retainer', 'waiting', 'person',
+              ${owner}, 'r-orb-c1', ${Date.parse("2026-11-02T12:00:00Z")}, 9_500_000, 'INR', 1,
+              'person', ${owner}, 'inv-4', 0, 0, '{"number":"26-27/004"}')`;
+        yield* approveFixtureAlertSender(org, owner);
+        yield* seedFixtureAlertMailbox(org, "work-mail");
+        const credit = alert(
+          "<neft-9@harborbank.example>",
+          "Dear Customer, INR 95,000.00 was credited to your A/c No. XX4821 on 17-11-2026 for NEFT Cr-INVT0000009-JUNIPER DENTAL LLP-Invoice 26-27/004. UTR No: INVTN52026111700099. Available balance: INR 5,05,250.50.",
+        );
+        const take = (message: typeof credit) =>
+          takeAlerts(org, {
+            connectionId: "work-mail",
+            threadId: "c-orbit",
+            messages: [message],
+            now: NOW,
+          });
+        // Set aside: the receiving server's stamp wasn't read as vouching for the bank.
+        assert.deepInclude(yield* take({ ...credit, authResults: [] }), {
+          recorded: 0,
+          rejected: 1,
+        });
+        const outcome = sql<{ outcome: string; reference: string | null }>`SELECT outcome, reference
+          FROM kin_bank_alerts WHERE org_id = ${org}`;
+        // The owner records the payment from a card meanwhile.
+        yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor,
+            currency, paid_on, origin_key, created_at, created_by_kind)
+          VALUES (${org}, 'by-hand', 'r-orb-inv4', 9_500_000, 'INR', '2026-11-17', 'payment',
+            ${NOW}, 'person')`;
+        // A row from before the marker is read once more; with the check now passing it is the
+        // bank's credit, and with the invoice already settled nothing offers to record it again.
+        yield* sql`UPDATE kin_bank_alerts SET reference = NULL WHERE org_id = ${org}`;
+        assert.deepInclude(yield* take(credit), { recorded: 1 });
+        assert.deepStrictEqual(
+          (yield* outcome).map((one) => one.outcome),
+          ["recorded"],
+        );
+        assert.deepStrictEqual(
+          (yield* creditMatches(org)).flatMap((group) =>
+            group.ranked.map((one) => one.invoice.key),
+          ),
+          [],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT COUNT(*) AS n FROM kin_record_payments WHERE org_id = ${org}`,
+          [{ n: 1 }],
+        );
+        // Read once: a newly set-aside mail is marked, and is not read again.
+        const later = alert(
+          "<neft-10@harborbank.example>",
+          credit.text.replace("INVTN52026111700099", "INVTN52026111700100"),
+        );
+        assert.deepInclude(
+          yield* takeAlerts(org, {
+            connectionId: "work-mail",
+            threadId: "c-orbit-2",
+            messages: [{ ...later, authResults: [] }],
+            now: NOW,
+          }),
+          { rejected: 1 },
+        );
+        assert.deepStrictEqual(
+          yield* takeAlerts(org, {
+            connectionId: "work-mail",
+            threadId: "c-orbit-2",
+            messages: [later],
+            now: NOW,
+            retryOnly: true,
+          }),
+          { recorded: 0, duplicate: 0, rejected: 0 },
+        );
+      }),
+  );
+
   it.effect("a credit alert seen twice is one credit that looks like its invoice's payment", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

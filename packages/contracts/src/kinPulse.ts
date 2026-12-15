@@ -64,8 +64,10 @@ const KIN_PULSE_SENSES = [
   "payment_seen",
   "repaid_seen",
   "mail_gap",
+  "mail_sender_checks",
   "bill_due",
   "bill_paid_seen",
+  "bill_mail_skipped",
 ] as const;
 /**
  * Senses newer than the first phones: a screen read sends them only to a client that lists them
@@ -88,8 +90,10 @@ export const KIN_PULSE_LATER_SENSES = [
   "payment_seen",
   "repaid_seen",
   "mail_gap",
+  "mail_sender_checks",
   "bill_due",
   "bill_paid_seen",
+  "bill_mail_skipped",
 ] as const;
 export const KinPulseSense = Schema.Literals(KIN_PULSE_SENSES);
 export type KinPulseSense = typeof KinPulseSense.Type;

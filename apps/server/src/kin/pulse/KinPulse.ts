@@ -349,26 +349,36 @@ const visibleTo = Effect.fn("KinPulse.visibleTo")(function* (
   includeOverflow = false,
   preloadedOnDeals?: ReadonlySet<string>,
   eligibleWorkIds?: ReadonlySet<string>,
+  readerPersonId?: string,
 ) {
   const current = shell ?? (yield* KinShell.get(orgId));
   const onDeals = preloadedOnDeals ?? (yield* promisesOnDeals(orgId, current));
   const facts = sensed.filter((fact) => !quiet(fact, current, onDeals));
-  if (viewer._tag === "owner")
+  if (viewer._tag === "owner") {
+    const owned = facts.filter(
+      (fact) =>
+        !(
+          fact.sense === "mail_sender_checks" &&
+          fact.actor._tag === "person" &&
+          fact.actor.personId !== readerPersonId
+        ),
+    );
     return KinShell.sectionOn(current, "clients")
-      ? facts
-      : facts.map((fact): SensedFact => {
+      ? owned
+      : owned.map((fact): SensedFact => {
           if (sectionOfSense(fact.sense) !== "invoices" || fact.scope.clientKey === undefined)
             return fact;
           const { clientKey: _clientKey, ...scope } = fact.scope;
           return { ...fact, scope };
         });
+  }
   const deals = yield* dealsHeardBy(orgId, viewer, facts);
   const ownMail =
     viewer.excludeOwnMail || viewer.people.length !== 1
       ? []
       : facts.filter(
           (fact) =>
-            fact.sense === "mail_gap" &&
+            (fact.sense === "mail_gap" || fact.sense === "mail_sender_checks") &&
             fact.actor._tag === "person" &&
             fact.actor.personId === viewer.people[0],
         );
@@ -567,6 +577,7 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
     !input.excludeOverflow,
     input.onDeals,
     input.eligibleWorkIds,
+    personId,
   );
   const scoped = visible.filter(
     (fact) =>
@@ -1374,7 +1385,16 @@ export const handle = Effect.fn("KinPulse.handle")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, at } = input;
   const sensed = yield* sense(orgId, at);
-  const visible = yield* visibleTo(orgId, input.viewer, sensed);
+  const visible = yield* visibleTo(
+    orgId,
+    input.viewer,
+    sensed,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    input.by._tag === "person" ? input.by.personId : undefined,
+  );
   const fact = visible.find((candidate) => candidate.key === input.factKey);
   if (fact === undefined)
     return yield* new KinChatError({

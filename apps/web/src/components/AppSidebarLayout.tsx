@@ -522,10 +522,10 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
+        <SidebarControl showSidebar={showSidebar} />
         {children}
         <KinDeveloperHost />
         {kinOnly ? null : <BackgroundThreadAnnouncer />}
-        <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

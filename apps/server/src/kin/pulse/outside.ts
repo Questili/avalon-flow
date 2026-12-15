@@ -1,5 +1,6 @@
 import { capText } from "../text.ts";
 import { normalizeAddress } from "../connections/MailSignals.ts";
+import { senderCheckSummary } from "../connections/MailText.ts";
 import { shortHash } from "../shortHash.ts";
 import {
   KinEvent,
@@ -17,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { KinConnectionActivity, KinConnections } from "../connections/ConnectionsService.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { addressesIn } from "../connections/MailProvider.ts";
+import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
@@ -68,7 +70,7 @@ export const mailLine = (
   mail: Pick<
     Extract<KinConnectionActivity, { readonly _tag: "mail" }>["mail"][number],
     "receivedBy" | "threadId" | "date" | "from"
-  > & { readonly subject: string | null },
+  > & { readonly subject: string | null; readonly senderCheck?: string | undefined },
 ): KinPulseOutsideLine => ({
   source: "mail",
   connection: cut(label, 120)!,
@@ -78,8 +80,12 @@ export const mailLine = (
   thread: cut(mail.threadId, 200)!,
   at: cut(mail.date, 60),
   who: cut(mail.from, 300),
-  subject: cut(mail.subject, 300),
+  subject: cut(
+    mail.subject === null ? null : redactMailSecrets(mail.subject, { subjectMode: true }).text,
+    300,
+  ),
   where: null,
+  ...(mail.senderCheck === undefined ? {} : { senderCheck: cut(mail.senderCheck, 200)! }),
 });
 
 const calendarLines = (
@@ -279,8 +285,15 @@ export const markMailLines = Effect.fn("KinPulseOutside.markMailLines")(function
     );
     for (const { threadId, line } of group) {
       const arrival = arrivals.get(threadId);
-      const matched = arrival === undefined ? undefined : checkInMailMark(arrival);
-      if (matched !== undefined) marked.push({ ...line, matched });
+      if (arrival === undefined) continue;
+      const matched = checkInMailMark(arrival);
+      const senderCheck = senderCheckSummary(arrival.senderCheck, arrival.senderCheckReason);
+      if (matched !== undefined || senderCheck !== undefined)
+        marked.push({
+          ...line,
+          ...(matched === undefined ? {} : { matched }),
+          ...(senderCheck === undefined ? {} : { senderCheck }),
+        });
     }
   }
   return marked;

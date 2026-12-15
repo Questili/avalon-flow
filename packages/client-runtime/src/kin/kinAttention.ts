@@ -429,7 +429,8 @@ export function kinTaskReminders(read: KinPulseScreenRead | null, names: KinWork
         fact.aside === undefined &&
         (KIN_DEAL_SENSES.has(fact.sense) ||
           KIN_ENTRY_SENSES.has(fact.sense) ||
-          fact.sense === "mail_gap"),
+          fact.sense === "mail_gap" ||
+          fact.sense === "mail_sender_checks"),
     ) ?? [];
   if (!read || (facts.length === 0 && personal.length === 0)) return null;
   const { handled, asides } = kinAttention(

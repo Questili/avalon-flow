@@ -25,6 +25,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinDeveloper";
 import {
   EnvironmentId,
+  KIN_WHY_HEALTH_LATER_KINDS,
   KinChatId,
   KinMessageId,
   KinOrgId,
@@ -447,7 +448,13 @@ function HealthFeed(props: { readonly target: KinDeveloperTarget }) {
       result={pageResult(result, asPage)}
       onRetry={() => appAtomRegistry.refresh(atom)}
       readMore={async (after) =>
-        pageResult(await read({ environmentId, input: { orgId, after } }), asPage)
+        pageResult(
+          await read({
+            environmentId,
+            input: { orgId, after, acceptKinds: KIN_WHY_HEALTH_LATER_KINDS },
+          }),
+          asPage,
+        )
       }
       rowKey={whyKey}
       renderRow={(entry) => <KinWhyHealthRow entry={entry} />}
