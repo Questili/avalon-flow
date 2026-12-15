@@ -5,6 +5,7 @@ import {
   findPlaces,
   KinPlaceToolkit,
   matchPlaceEntries,
+  placeAnswer,
   placeQueryText,
   placeWords,
 } from "./placeTool.ts";
@@ -566,6 +567,162 @@ describe("kin_place", () => {
     expect(yamlPhrases.has(about.toLowerCase())).toBe(false);
     expect(legacyMatchIds(about, "owner")).toEqual([]);
     expect(findPlaces(about, "owner").matches[0]).toMatchObject({ id, say });
+  });
+
+  // With no exact match, the tool lists near places and says first that none is exact.
+  const firstPlace = (about: string, role: "owner" | "co_owner" | "lead" | "member") => {
+    const answer = placeAnswer(about, role);
+    if ("matches" in answer) return answer.matches[0]?.id;
+    expect(answer.note.startsWith("None of these is an exact match")).toBe(true);
+    return answer.near[0]?.id;
+  };
+
+  it.each([
+    ["my phone keeps buzzing late at night", "profile"],
+    ["how do I stop my phone buzzing with Avalon stuff late at night?", "profile"],
+    ["stop notifications at night, quiet hours", "profile"],
+    ["quiet hours", "profile"],
+    ["put our logo on our invoices", "company"],
+    ["where do I change the logo that shows on our invoices?", "company"],
+    ["change the logo shown on invoices", "company"],
+    ["letterhead", "company"],
+  ])("finds the place a problem is worded by (%s)", (about, id) => {
+    expect(firstPlace(about, "owner")).toBe(id);
+  });
+
+  it.each([
+    "the weather",
+    "book a flight",
+    "teleport to mars",
+    "flurble zazzle",
+    "how do I call support",
+    "print a report",
+    "order lunch for the team",
+    "what is the capital of France",
+    "play some music",
+    "file my taxes",
+    "buy a domain",
+    "delete my account",
+    "connect Slack",
+    "connect QuickBooks",
+    "cancel my subscription",
+    "change the language",
+    "dark mode on web",
+    "reset my password",
+    "how do I stop kin emailing me",
+    "export to Tally",
+  ])("an unrelated request finds nothing, or near places it says aren't exact (%s)", (about) => {
+    for (const role of ["owner", "co_owner", "lead", "member"] as const) {
+      const answer = placeAnswer(about, role);
+      if ("matches" in answer) expect(answer).toEqual(noPlace);
+      else {
+        expect(answer.note.startsWith("None of these is an exact match")).toBe(true);
+        expect(answer.near.length).toBeGreaterThan(0);
+        expect(answer.near.length).toBeLessThanOrEqual(5);
+      }
+    }
+  });
+
+  it("lists no near place when no word overlaps", () => {
+    for (const about of ["flurble zazzle", "teleport to mars", "where can I find it?"])
+      expect(placeAnswer(about, "owner")).toEqual(noPlace);
+  });
+
+  it("names in a near list only places the person's role opens", () => {
+    const opens = (id: string, role: "owner" | "co_owner" | "lead" | "member") => {
+      const reach = KIN_PLACES.find((place) => place.id === id)!.roles[role];
+      return reach === "both" || reach === "web";
+    };
+    expect(placeAnswer("put our logo on our invoices", "member")).toEqual(noPlace);
+    for (const about of [
+      "put our logo on our invoices",
+      "stop notifications at night, quiet hours",
+      "turn off the Sales agent",
+      "connect Slack",
+      "delete my account",
+      "sign out of my old laptop",
+      "how do I stop kin emailing me",
+    ])
+      for (const role of ["co_owner", "lead", "member"] as const) {
+        const answer = placeAnswer(about, role);
+        if ("near" in answer)
+          for (const { id } of answer.near)
+            expect(opens(id, role), `${role}: ${about}: ${id}`).toBe(true);
+      }
+  });
+
+  it.each(["Pause one agent", "Turn one agent off", "Retire an agent"])(
+    "sends a lead or member to the owner level to manage an agent (%s)",
+    (about) => {
+      for (const role of ["owner", "co_owner"] as const)
+        expect(findPlaces(about, role).matches).toEqual([
+          expect.objectContaining({ id: "agent-manage", reach: "yes" }),
+        ]);
+      for (const role of ["lead", "member"] as const)
+        expect(findPlaces(about, role).matches).toEqual([
+          expect.objectContaining({ id: "agent-manage", reach: "owner", note: ownerOrCoOwner }),
+        ]);
+    },
+  );
+
+  it("never lists managing an agent near a lead's or member's ask", () => {
+    for (const about of [
+      "retire the sales agent",
+      "pause the sales agent",
+      "turn off the Sales agent",
+      "delete an agent",
+      "resume an agent",
+    ])
+      for (const role of ["lead", "member"] as const) {
+        const answer = placeAnswer(about, role);
+        if ("near" in answer) expect(answer.near.map(({ id }) => id)).not.toContain("agent-manage");
+      }
+  });
+
+  // An everyday verb or filler word alone makes no near place, nor does one common noun beside a
+  // verb that destroys; a place that stops or removes needs its verb and object asked.
+  it.each([
+    ["how do I stop kin emailing me", [], []],
+    ["remove a teammate from the billing list", ["billing-senders"], []],
+    ["remove a teammate and export my data", ["company-export"], []],
+    ["change my password", [], []],
+    ["delete the company", [], []],
+    ["delete an agent", [], []],
+    ["the weather", [], []],
+    ["delete my account", [], []],
+    ["export to Tally", [], []],
+    ["book a flight", [], []],
+    ["reset my password", [], []],
+    ["connect Slack", [], []],
+    ["connect QuickBooks", [], []],
+    ["cancel my subscription", [], []],
+    ["change the language", [], []],
+    ["how do I call support", [], []],
+    ["print a report", [], []],
+    ["dark mode on web", [], []],
+  ] as const)("lists near %s only what shares a telling word", (about, ownerLevel, team) => {
+    for (const role of ["owner", "co_owner", "lead", "member"] as const) {
+      const answer = placeAnswer(about, role);
+      const near = "near" in answer ? answer.near.map(({ id }) => id) : [];
+      expect(near, role).toEqual(role === "owner" || role === "co_owner" ? ownerLevel : team);
+    }
+  });
+
+  it.each([
+    ["how do I add a client", "client-form"],
+    ["delete a reminder", "scheduled"],
+    ["statement password", "statement-passwords"],
+  ])("still lists a near place an ask plainly names (%s)", (about, id) => {
+    expect(firstPlace(about, "owner")).toBe(id);
+  });
+
+  it("answers an exact match exactly as findPlaces does", () => {
+    for (const place of KIN_PLACES)
+      for (const phrase of [place.name, ...("synonyms" in place ? place.synonyms : [])])
+        for (const role of ["owner", "co_owner", "lead", "member"] as const) {
+          const exact = findPlaces(phrase, role);
+          if (exact.matches.length > 0) expect(placeAnswer(phrase, role)).toEqual(exact);
+        }
   });
 
   it("describes about and accepts query as an unadvertised alias on the kin_place schema", () => {

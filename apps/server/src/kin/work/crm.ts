@@ -239,23 +239,7 @@ const partyRowsWhere = Effect.fn("KinCrm.partyRows")(function* (
     }
     LIMIT ${limit} OFFSET ${offset}`;
   const ids = rows.map((row) => row.recordId);
-  const next =
-    ids.length === 0
-      ? []
-      : yield* sql<{
-          partyId: string;
-          key: string;
-          title: string;
-          dueAt: number | null;
-          dueAllDay: number;
-        }>`SELECT party_id AS "partyId", key, title, due_at AS "dueAt", due_all_day AS "dueAllDay"
-          FROM (SELECT party_id, key, title, due_at, due_all_day, ROW_NUMBER() OVER (
-              PARTITION BY party_id ORDER BY due_at IS NULL, due_at, key) AS n
-            FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
-              AND r.side = 'ours' AND r.state IN ${sql.in(OPEN)} AND r.party_id IN ${sql.in(ids)}
-              AND ${crmSeenBy(sql, viewer)})
-          WHERE n = 1 ORDER BY party_id`;
-  const nextBy = new Map(next.map((row) => [row.partyId, row]));
+  const nextBy = yield* nextSteps(orgId, now, ids, viewer);
   const last = yield* lastContacts(orgId, ids, now, viewer);
   const owing =
     ids.length === 0 ? [] : yield* owedInvoices({ orgId, now, seen: crmSeenBy(sql, viewer) });
@@ -314,19 +298,82 @@ const partyRowsWhere = Effect.fn("KinCrm.partyRows")(function* (
             oldestOverdueDays: Math.max(...late.map((one) => one.daysOverdue)),
           }),
       lastContactAt: last.has(row.recordId) ? iso(last.get(row.recordId)!) : null,
-      next:
-        soonest === undefined
-          ? null
-          : {
-              key: soonest.key,
-              title: titled(soonest.title),
-              dueAt: soonest.dueAt === null ? null : iso(soonest.dueAt),
-              dueAllDay: soonest.dueAllDay === 1,
-              late: soonest.dueAt !== null && soonest.dueAt < now,
-            },
+      next: soonest ?? null,
       rev: row.rev,
     };
   });
+});
+
+/** Each client's soonest open step of ours that `viewer` sees in Clients, as its row shows it. */
+const nextSteps = Effect.fn("KinCrm.nextSteps")(function* (
+  orgId: KinOrgId,
+  now: number,
+  ids: ReadonlyArray<string>,
+  viewer: KinViewer,
+) {
+  if (ids.length === 0) return new Map<string, NonNullable<KinPartyRow["next"]>>();
+  const sql = yield* SqlClient.SqlClient;
+  const next = yield* sql<{
+    partyId: string;
+    key: string;
+    title: string;
+    dueAt: number | null;
+    dueAllDay: number;
+  }>`SELECT party_id AS "partyId", key, title, due_at AS "dueAt", due_all_day AS "dueAllDay"
+    FROM (SELECT party_id, key, title, due_at, due_all_day, ROW_NUMBER() OVER (
+        PARTITION BY party_id ORDER BY due_at IS NULL, due_at, key) AS n
+      FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
+        AND r.side = 'ours' AND r.state IN ${sql.in(OPEN)} AND r.party_id IN ${sql.in(ids)}
+        AND ${crmSeenBy(sql, viewer)})
+    WHERE n = 1 ORDER BY party_id`;
+  return new Map(
+    next.map((row): [string, NonNullable<KinPartyRow["next"]>] => [
+      row.partyId,
+      {
+        key: row.key,
+        title: titled(row.title),
+        dueAt: row.dueAt === null ? null : iso(row.dueAt),
+        dueAllDay: row.dueAllDay === 1,
+        late: row.dueAt !== null && row.dueAt < now,
+      },
+    ]),
+  );
+});
+
+type FollowUp = {
+  readonly lastContactAt: string | null;
+  readonly next: NonNullable<KinPartyRow["next"]> | null;
+};
+
+/**
+ * What the Clients list shows `viewer` of these clients' follow-up: the last logged contact and
+ * our soonest open step. Only active clients that list holds for `viewer`; the rest are left out.
+ */
+export const followUps = Effect.fn("KinCrm.followUps")(function* (
+  orgId: KinOrgId,
+  now: number,
+  recordIds: ReadonlyArray<string>,
+  viewer: KinViewer,
+) {
+  if (recordIds.length === 0) return new Map<string, FollowUp>();
+  const sql = yield* SqlClient.SqlClient;
+  const where = yield* partiesWhere(orgId, { active: true }, viewer);
+  const listed = yield* sql<{ recordId: string }>`SELECT c.record_id AS "recordId"
+    FROM kin_records c WHERE ${sql.and([
+      sql`c.org_id = ${orgId}`,
+      sql`c.register_id = 'clients'`,
+      sql`c.record_id IN ${sql.in([...new Set(recordIds)])}`,
+      ...where,
+    ])}`;
+  const ids = listed.map((row) => row.recordId);
+  const next = yield* nextSteps(orgId, now, ids, viewer);
+  const last = yield* lastContacts(orgId, ids, now, viewer);
+  return new Map(
+    ids.map((id): [string, FollowUp] => [
+      id,
+      { lastContactAt: last.has(id) ? iso(last.get(id)!) : null, next: next.get(id) ?? null },
+    ]),
+  );
 });
 
 type ProjectRowSql = {
