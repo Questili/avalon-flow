@@ -510,7 +510,7 @@ function useDeviceRemoval(target: KinDevicesTarget, mine: boolean, owner: boolea
   const [asked, setAsked] = useState<KinPersonDevice | null>(null);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  const copy = asked === null ? null : kinRemoveDeviceCopy(asked, mine);
+  const copy = asked === null ? null : kinRemoveDeviceCopy(asked, mine, m);
 
   const removeDevice = async (device: KinPersonDevice) => {
     setProblem(null);

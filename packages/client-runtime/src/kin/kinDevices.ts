@@ -135,14 +135,31 @@ export function kinDeviceJustLinked(
   return devices.find((device) => device.linkId === linkId) ?? null;
 }
 
+/** The teammate join links a device sent that nobody used, which end with it; null when none. */
+export const kinInvitesEndLine = (count: number, resolve: M = mFallback): string | null =>
+  count === 0
+    ? null
+    : resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} join link it made that nobody has used will stop working.`,
+            other: part`${{ count }} join links it made that nobody has used will stop working.`,
+          },
+        )}`,
+      );
+
 /** The confirmation before a device is signed out, naming only what goes with it. */
 export function kinRemoveDeviceCopy(
   device: KinPersonDevice,
   mine: boolean,
+  resolve: M = mFallback,
 ): { readonly title: string; readonly detail: string } {
   const keys = device.keysMade ?? 0;
-  const ends =
-    keys === 0 ? "" : ` This also ends the coding-agent ${keys === 1 ? "key" : "keys"} made on it.`;
+  const invites = kinInvitesEndLine(device.invitesMade ?? 0, resolve);
+  const ends = `${
+    keys === 0 ? "" : ` This also ends the coding-agent ${keys === 1 ? "key" : "keys"} made on it.`
+  }${invites === null ? "" : ` ${invites}`}`;
   return {
     title: `Remove ${kinDeviceLabel(device)}?`,
     detail:
@@ -238,8 +255,14 @@ export function kinOwnerSignOutDetail(
       ? 0
       : kinActiveDevices(input.devices, input.nowMs).filter((device) => device.current !== true)
           .length;
+  const invites = kinInvitesEndLine(
+    input.devices?.find((device) => device.current === true)?.invitesMade ?? 0,
+    resolve,
+  );
   const stay = (line: string) =>
-    phone ? `${line} ${resolve(KIN_OWNER_DEVICE_COPY.phoneLinkAgain)}` : line;
+    `${invites === null ? "" : `${invites} `}${
+      phone ? `${line} ${resolve(KIN_OWNER_DEVICE_COPY.phoneLinkAgain)}` : line
+    }`;
   if (others > 0)
     return stay(
       resolve(
@@ -252,11 +275,12 @@ export function kinOwnerSignOutDetail(
         )}`,
       ),
     );
-  return resolve(
+  const last = resolve(
     input.recoveryCode !== null && input.recoveryCode.usedAt === null
       ? KIN_OWNER_DEVICE_COPY.lastWithCode
       : KIN_OWNER_DEVICE_COPY.lastNoCode,
   );
+  return invites === null ? last : `${invites} ${last}`;
 }
 
 /** The sign-out's words for the device it runs on. */
