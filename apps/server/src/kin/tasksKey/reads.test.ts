@@ -717,6 +717,18 @@ it.effect(
         (yield* listProjects(arjun.key, {})).projects.map((one) => one.key),
         [seeded.launch.key],
       );
+      // One he is on and holds nothing in is listed too, without Clients.
+      const { row: kiln } = yield* records.create(orgId, writer, {
+        originKey: "Kiln move",
+        title: "Invented Kiln move",
+        list: "projects",
+        owner: { _tag: "person", personId: rhea.personId },
+        fields: { members: [`person:${arjun.personId}`] },
+      });
+      assert.include(
+        (yield* listProjects(arjun.key, {})).projects.map((one) => one.key),
+        kiln.key,
+      );
 
       // Page 2 of a version that changed since page 1 is refused; a file has no text here.
       const page1 = yield* readDoc(rhea.key, { key: seeded.spec.key });

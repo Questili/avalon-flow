@@ -199,6 +199,7 @@ import {
   useKinMilestoneLinks,
   useKinWorkItemWatch,
   useKinWorkPlace,
+  useKinWorkChoices,
   type KinWorkChangesHandle,
   type KinWorkChoices,
   type KinWorkDirectory,
@@ -823,7 +824,9 @@ function KinWorkItem(
   const titleId = useId();
   const titleCountId = useId();
   const notesId = useId();
-  const { choices } = props;
+  // A task's pickers offer what it may move to: someone on a project with Clients off still gets it.
+  const forTask = useKinWorkChoices(props, props.choices !== null, true);
+  const choices = props.choices === null ? null : forTask;
   const titleCount = edit === null ? null : kinWorkTitleCount(edit.title);
   // Rename retypes the title where it stands; the brief's Edit keeps the title and the page.
   const retitling = edit !== null && edit.part !== "brief";
@@ -1781,6 +1784,7 @@ export function KinTaskPlaceMenu(given: {
     props.target,
     props.noun === "client" ? "clients" : "projects",
     props.done !== undefined,
+    true,
   );
   const query = search.state.text;
   const view = kinPickerSearchView({
