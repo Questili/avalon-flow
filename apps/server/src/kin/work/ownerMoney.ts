@@ -72,6 +72,7 @@ import {
   sectionOffRefusal,
   sectionOptionsRefusal,
   storedCategoryLabels,
+  followTeamChange,
   teamListChange,
   teamListRefusal,
   toDefinition,
@@ -170,11 +171,7 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
             : null;
       const name = input.name ?? def.name;
       if ((input.team ?? def.team) === true) {
-        const refused = teamListRefusal(
-          def.id,
-          yield* isBankRegister(input.orgId, def.id),
-          def.sensitive,
-        );
+        const refused = teamListRefusal(def.id, yield* isBankRegister(input.orgId, def.id));
         if (refused !== undefined) return yield* refused;
       }
       const team = teamListChange(def, input.team, now);
@@ -276,8 +273,10 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
             definition_json = ${yield* encodeDefinition(next)},
             rev = rev + 1
           WHERE org_id = ${input.orgId} AND register_id = ${def.id}`;
-        if (archivedAt !== def.archivedAt) {
-          if (archivedAt !== null) yield* pauseForList(input.orgId, def.id, now);
+        // Closed or put away, the workflows that need it to be the team's pause.
+        const closed = yield* followTeamChange(input.orgId, def, input.team);
+        if (archivedAt !== def.archivedAt || closed) {
+          if (archivedAt !== null || closed) yield* pauseForList(input.orgId, def.id, now);
           yield* (yield* KinRefreshObserver).touch(input.orgId, "shell");
         }
         // Opened to the team or closed again: its entries are where the list now puts them.

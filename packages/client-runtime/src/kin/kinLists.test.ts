@@ -869,11 +869,12 @@ describe("a list by its definition", () => {
     expect(kinEntryWhoSees(entry, team, moneyOff, false)).toEqual({ line: teammate });
   });
 
-  it("offers the team switch only on a company-made list that isn't sensitive, and sends only a change", () => {
+  it("offers the team switch only on a company-made list, sensitive or not, and sends only a change", () => {
     const def = list({});
     expect(kinListCanOpenToTeam(def)).toBe(true);
+    // Sharing lifts a sensitive list's own label, so a private money list can be shared too.
+    expect(kinListCanOpenToTeam(list({ sensitive: true }))).toBe(true);
     for (const closed of [
-      list({ sensitive: true }),
       list({ builtIn: true }),
       list({ list: "quotes" as never }),
       list({ bankRegister: true }),

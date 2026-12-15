@@ -8096,7 +8096,7 @@ it.effect("Work create accepts a custom list only while it is open to the team",
   }).pipe(Effect.provide(bookingLayer)),
 );
 
-it.effect("refuses team flags from a teammate and for built-in or sensitive lists", () =>
+it.effect("refuses team flags from a teammate and for built-in lists", () =>
   Effect.gen(function* () {
     yield* bookingList(true);
     assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1, arjun)), [
@@ -8120,11 +8120,64 @@ it.effect("refuses team flags from a teammate and for built-in or sensitive list
         list,
       );
     }
-    assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1)), [
-      "invalid_state",
-      "A sensitive list can't be opened to the team. Unmark it as sensitive first.",
-    ]);
   }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect(
+  "sharing a sensitive list lifts its own label from it and its entries, and closing puts it back",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList(true);
+      const sql = yield* SqlClient.SqlClient;
+      const flags = () =>
+        sql<{ title: string; sensitive: number }>`SELECT title, sensitive FROM kin_records
+          WHERE org_id = ${orgId} AND register_id = 'bookings' ORDER BY title`.pipe(
+          Effect.map((rows) => rows.map((row) => [row.title, row.sensitive])),
+        );
+      const listSensitive = () =>
+        sql<{ sensitive: number }>`SELECT json_extract(definition_json, '$.sensitive') AS sensitive
+          FROM kin_registers WHERE org_id = ${orgId} AND register_id = 'bookings'`.pipe(
+          Effect.map(([row]) => row?.sensitive),
+        );
+      yield* book("Before", { amount: { minor: 50000, currency: "INR" } });
+      yield* book("Labelled", { sensitive: true });
+      assert.deepStrictEqual(yield* flags(), [
+        ["Invented Before", 1],
+        ["Invented Labelled", 1],
+      ]);
+      const seen = OwnerWork.list([arjun], bookings);
+      assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1, arjun)), [
+        "not_allowed",
+        "Only the owner or a co-owner can do that in Work.",
+      ]);
+      yield* TestClock.adjust("1 millis");
+      assert.include(yield* setBookingTeam(true, 1, meera), { team: true, sensitive: false });
+      assert.strictEqual(yield* listSensitive(), 0);
+      // The list's own label lifts; a person's label stays.
+      assert.deepStrictEqual(yield* flags(), [
+        ["Invented Before", 0],
+        ["Invented Labelled", 1],
+      ]);
+      const after = yield* book("After", {
+        amount: { minor: 70000, currency: "INR" },
+        fields: { price: { minor: 70000, currency: "INR" }, note: "Front desk" },
+      });
+      const shared = yield* seen;
+      assert.deepStrictEqual(keysOf(shared), [after.key]);
+      assert.notProperty(shared.records[0]!, "amount");
+      assert.deepStrictEqual(shared.records[0]!.fields, { note: "Front desk" });
+      assert.include(yield* setBookingTeam(false, 2), { team: false, sensitive: true });
+      assert.strictEqual(yield* listSensitive(), 1);
+      assert.deepStrictEqual(yield* flags(), [
+        ["Invented After", 1],
+        ["Invented Before", 1],
+        ["Invented Labelled", 1],
+      ]);
+      assert.deepStrictEqual(keysOf(yield* seen), []);
+      assert.include(yield* Effect.flip(OwnerWork.get([arjun], { orgId, key: after.key })), {
+        reason: "not_found",
+      });
+    }).pipe(Effect.provide(bookingLayer)),
 );
 
 it.effect(

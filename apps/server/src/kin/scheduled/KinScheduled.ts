@@ -73,6 +73,8 @@ const asChatError = (error: unknown) =>
 
 type Viewer = { readonly personId: string; readonly access: KinPersonAccess };
 
+const CHECK_IN_CONTROLS = "Turn check-ins off or on, or run one now, in Settings → Check-ins.";
+
 function permissions(viewer: Viewer, row: SourceRow, sealed: boolean) {
   if (sealed || row.checkIn === 1)
     return { pause: false, resume: false, delete: false, runNow: false, edit: false };
@@ -387,7 +389,9 @@ const make = Effect.gen(function* () {
       if (!can.pause) {
         if (paused(row)) return;
         return yield* refused(
-          "Only the person who set it, the owner, or a co-owner can pause an active item.",
+          row.checkIn === 1
+            ? CHECK_IN_CONTROLS
+            : "Only the person who set it, the owner, or a co-owner can pause an active item.",
         );
       }
       const now = yield* Clock.currentTimeMillis;
@@ -410,6 +414,7 @@ const make = Effect.gen(function* () {
       const { row, viewer, can } = yield* lookup(actor, input);
       if (!paused(row)) return;
       if (!can.resume) {
+        if (row.checkIn === 1) return yield* refused(CHECK_IN_CONTROLS);
         if (row.setupMissing) return yield* refused(LOST_SETUP);
         if (row.ownerLeft)
           return yield* refused("No one can resume an item set by someone who has left.");
@@ -437,7 +442,9 @@ const make = Effect.gen(function* () {
       const { row, can } = yield* lookup(actor, input);
       if (!can.delete)
         return yield* refused(
-          "Only the person who set it, the owner, or a co-owner can delete it.",
+          row.checkIn === 1
+            ? CHECK_IN_CONTROLS
+            : "Only the person who set it, the owner, or a co-owner can delete it.",
         );
       const now = yield* Clock.currentTimeMillis;
       const { orgId } = input;
@@ -490,15 +497,17 @@ const make = Effect.gen(function* () {
       const { row, can } = yield* lookup(actor, input);
       if (!can.runNow)
         return yield* refused(
-          row.setupMissing
-            ? LOST_SETUP
-            : row.ownerId !== actor.personId
-              ? "Only the person who set it can run it now."
-              : row.pausedByOwner === 1
-                ? "Only the owner or a co-owner can lift this pause before you can run it."
-                : paused(row)
-                  ? "Resume this item before running it now."
-                  : "This item has already finished.",
+          row.checkIn === 1
+            ? CHECK_IN_CONTROLS
+            : row.setupMissing
+              ? LOST_SETUP
+              : row.ownerId !== actor.personId
+                ? "Only the person who set it can run it now."
+                : row.pausedByOwner === 1
+                  ? "Only the owner or a co-owner can lift this pause before you can run it."
+                  : paused(row)
+                    ? "Resume this item before running it now."
+                    : "This item has already finished.",
         );
       const now = yield* Clock.currentTimeMillis;
       const { orgId } = input;
@@ -547,6 +556,7 @@ const make = Effect.gen(function* () {
   ) {
     if (sealed) return yield* replayReadOnly;
     const { row, can } = yield* lookup(actor, input);
+    if (row.checkIn === 1) return yield* refused(CHECK_IN_CONTROLS);
     if (row.ownerId !== actor.personId)
       return yield* refused("Only the person who set it can edit it.");
     const timing = yield* decodeSchedule(row.schedule);

@@ -2023,17 +2023,19 @@ export const kinListCanTogglePayments = (def: KinListDefinition) =>
   def.amount && !def.builtIn && def.list !== "invoices";
 
 /** Whether the list's settings offer opening it to the team: a company-made list that isn't sensitive. */
+/** Sharing a sensitive list lifts its label (the host's `teamListChange`), so it may be shared too. */
 export const kinListCanOpenToTeam = (
-  def: Pick<KinListDefinition, "list" | "builtIn" | "sensitive" | "team" | "bankRegister">,
-) => def.team === true || teamable(def);
+  def: Pick<KinListDefinition, "list" | "builtIn" | "team" | "bankRegister">,
+) => def.team === true || shareable(def);
+
+const shareable = (def: Pick<KinListDefinition, "list" | "builtIn" | "bankRegister">) =>
+  !def.builtIn &&
+  !(KIN_LISTS_NEVER_TEAM as ReadonlyArray<string>).includes(def.list) &&
+  !kinIsBankRegister(def);
 
 const teamable = (
   def: Pick<KinListDefinition, "list" | "builtIn" | "sensitive" | "bankRegister">,
-) =>
-  !def.builtIn &&
-  !def.sensitive &&
-  !(KIN_LISTS_NEVER_TEAM as ReadonlyArray<string>).includes(def.list) &&
-  !kinIsBankRegister(def);
+) => shareable(def) && !def.sensitive;
 
 /** A team list the host accepts on Work create, apart from the archive check. */
 export const kinListOpenToTeam = (
