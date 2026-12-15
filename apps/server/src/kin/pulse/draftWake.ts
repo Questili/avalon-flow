@@ -27,7 +27,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as Reach from "../lead/Reach.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { companyOwnerSql, isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { touchesOf } from "../work/touches.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
@@ -196,8 +196,7 @@ const stillDue = Effect.fnUntraced(function* (
   }
   if (row.seesClients !== 1 || row.carded === 1) return undefined;
   if (row.sentAt !== null && row.sentAt > at - SENT_WITHIN_MS) return undefined;
-  const on = (section: "clients" | "deals") =>
-    KinShell.sectionOnFor(orgId, section).pipe(Effect.orElseSucceed(() => false));
+  const on = (section: "clients" | "deals") => KinShell.sectionOnFor(orgId, section);
   if (!(yield* on("clients")) || (row.deal === 1 && !(yield* on("deals")))) return undefined;
   return {
     zone,
@@ -253,8 +252,7 @@ const stillQuiet = Effect.fnUntraced(function* (
       AND ${crmSeenBy(sql, viewer)}`;
   if (row === undefined || row.standing !== 1 || row.seesClients !== 1 || row.carded === 1)
     return undefined;
-  const on = (section: "clients" | "deals") =>
-    KinShell.sectionOnFor(orgId, section).pipe(Effect.orElseSucceed(() => false));
+  const on = (section: "clients" | "deals") => KinShell.sectionOnFor(orgId, section);
   if (!(yield* on("clients")) || !(yield* on("deals"))) return undefined;
   const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   // `deal_quiet:<key>:<last moved>`: a new key is a new quiet stretch.
@@ -376,8 +374,7 @@ const stillPassed = Effect.fnUntraced(function* (
     row.carded === 1
   )
     return undefined;
-  if (!(yield* KinShell.sectionOnFor(orgId, "clients").pipe(Effect.orElseSucceed(() => false))))
-    return undefined;
+  if (!(yield* KinShell.sectionOnFor(orgId, "clients"))) return undefined;
   const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   if (yield* chasedSince(orgId, personId, meetingId, row.dateAt, dayIn(at, zone))) return undefined;
   return { zone, path: "mail" as const, of: "outcome" as const };
@@ -401,6 +398,7 @@ const stillUnplanned = Effect.fnUntraced(function* (
     ? ({ _tag: "ownerLevel" } as const)
     : viewerOfPeople([personId]);
   const plan = senseOf(factKey) === "project_no_plan";
+  const owns = sql.literal(companyOwnerSql("p.org_id", "p.person_id"));
   const present = sql`SELECT person_id FROM kin_people WHERE org_id = r.org_id
     AND removed_at IS NULL`;
   const [row] = yield* sql<{
@@ -446,14 +444,14 @@ const stillUnplanned = Effect.fnUntraced(function* (
     WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
       AND ${
         plan
-          ? sql`r.register_id = 'projects' AND r.state = 'open' AND p.access = 'owner'`
+          ? sql`r.register_id = 'projects' AND r.state = 'open' AND ${owns}`
           : sql`MAX(r.created_at, r.updated_at) <= ${at - DRAFT_GRACE_MS}
           AND ((r.register_id = 'deals' AND r.state = 'open')
             OR (r.register_id = 'clients' AND r.category = 'prospect' AND r.state <> 'dropped'))
           AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
             OR (r.register_id = 'deals' AND r.owner_kind = 'agent'
               AND cl.owner_kind = 'person' AND cl.owner_id = ${personId})
-            OR (p.access = 'owner'
+            OR (${owns}
               AND NOT (r.owner_kind = 'person' AND r.owner_id IN (${present}))
               AND NOT (r.register_id = 'deals' AND r.owner_kind = 'agent'
                 AND cl.owner_kind = 'person' AND cl.owner_id IN (${present}))))
@@ -462,8 +460,7 @@ const stillUnplanned = Effect.fnUntraced(function* (
   if (row === undefined || row.standing !== 1 || row.declined === 1 || row.justDone === 1)
     return undefined;
   if (!plan && (row.seesClients !== 1 || row.mailed === 1)) return undefined;
-  const on = (section: "clients" | "deals") =>
-    KinShell.sectionOnFor(orgId, section).pipe(Effect.orElseSucceed(() => false));
+  const on = (section: "clients" | "deals") => KinShell.sectionOnFor(orgId, section);
   if (!(yield* on("clients")) || (!plan && !(yield* on("deals")))) return undefined;
   const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   // `deal_no_next_step:<key>:<since>`; a project's stretch starts when its last task closed.
@@ -534,11 +531,13 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
           WHERE org_id = ${orgId} AND owner_kind = 'person' AND record_id IN ${sql.in(meetings)}
           ORDER BY record_id`).map((row) => [row.recordId, row.personId]),
   );
-  // A project's missing plan, and a deal nobody looks after, are the owner's.
+  // A project's missing plan, and a deal nobody looks after, are the owner's: the one the
+  // company's suggestions go to (`recommend/ledger.ts`), a stored owner before an inferred one.
   const [orgOwner] = due.some((fact) => PROPOSALS.has(fact.sense) && fact.actor._tag !== "person")
-    ? yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM kin_people
-        WHERE org_id = ${orgId} AND access = 'owner' AND removed_at IS NULL
-        ORDER BY person_id LIMIT 1`
+    ? yield* sql<{ personId: string }>`SELECT p.person_id AS "personId" FROM kin_people p
+        WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+          AND ${sql.literal(companyOwnerSql("p.org_id", "p.person_id"))}
+        ORDER BY p.access = 'owner' DESC, p.person_id LIMIT 1`
     : [];
   const byPerson = new Map<string, Array<KinPulseFact>>();
   for (const fact of due) {
