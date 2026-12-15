@@ -8,6 +8,7 @@ import {
   kinOpenApply,
   kinOpenDiff,
 } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -104,14 +105,14 @@ const nextLapse = Effect.fn("KinOpenPeople.nextLapse")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ at: number | null }>`SELECT MIN(pa.expires_at) AS at
-    FROM kin_waiting w
-      JOIN kin_widgets g ON g.org_id = w.org_id AND g.widget_id = w.widget_id
-      JOIN kin_pending_actions pa ON pa.org_id = w.org_id
-        AND pa.action_id = json_extract(g.state_json, '$.actionId')
-    WHERE w.org_id = ${orgId} AND w.person_id = ${personId} AND w.resolved_at IS NULL
-      AND w.reason = 'approval' AND pa.state = 'awaiting_approval' AND pa.expires_at > ${at}`;
+      FROM kin_waiting w
+        JOIN kin_widgets g ON g.org_id = w.org_id AND g.widget_id = w.widget_id
+        JOIN kin_pending_actions pa ON pa.org_id = w.org_id
+          AND pa.action_id = json_extract(g.state_json, '$.actionId')
+      WHERE w.org_id = ${orgId} AND w.person_id = ${personId} AND w.resolved_at IS NULL
+        AND w.reason = 'approval' AND pa.state = 'awaiting_approval' AND pa.expires_at > ${at}`;
   return row?.at ?? undefined;
-});
+}, NodeSqliteClient.readOnly);
 
 /** Names a list by what a screen shows of it (not `asOf`). */
 const openHash = (read: KinOpenRead) => viewHash(JSON.stringify([read.counts, read.rows]));

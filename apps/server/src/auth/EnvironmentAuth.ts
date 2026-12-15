@@ -597,6 +597,10 @@ export class EnvironmentAuth extends Context.Service<
       ReadonlyArray<AuthConnectDevice>,
       ServerAuthInternalError
     >;
+    /** Runs `effect` holding the lock a key-bound exchange and a device's removal take. */
+    readonly withConnectTrustLock: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     /** Stops trusting a device key and ends the sessions it holds. */
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
@@ -1850,6 +1854,7 @@ export const make = Effect.gen(function* () {
     connectRequestsShowingCode,
     listConnectDevices,
     revokeConnectDevice,
+    withConnectTrustLock: connectTrustLock.withPermits(1),
     connectDevicesShowingCode,
     issuePairingCredential,
     issueStartupPairingCredential,

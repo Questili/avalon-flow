@@ -25,6 +25,7 @@ import { thresholds, toMs } from "./thresholds.ts";
 export interface StoredRow {
   readonly key: string;
   readonly firstSeenAt: number;
+  readonly clearedAt: number | null;
   readonly wokeAt: number | null;
   readonly byKind: string | null;
   readonly byId: string | null;
@@ -41,9 +42,9 @@ export const storedRows = Effect.fn("KinPulse.stored")(function* (
   const rows = new Map<string, StoredRow>();
   for (let start = 0; start < keys.length; start += 500)
     for (const row of yield* sql<StoredRow>`SELECT fact_key AS key,
-        first_seen_at AS "firstSeenAt", woke_at AS "wokeAt", handled_by_kind AS "byKind",
-        handled_by_id AS "byId", handled_at AS "handledAt", handled_until AS until,
-        handled_note AS note
+        first_seen_at AS "firstSeenAt", cleared_at AS "clearedAt", woke_at AS "wokeAt",
+        handled_by_kind AS "byKind", handled_by_id AS "byId", handled_at AS "handledAt",
+        handled_until AS until, handled_note AS note
       FROM kin_pulse_facts
       WHERE org_id = ${orgId} AND fact_key IN ${sql.in(keys.slice(start, start + 500))}
       ORDER BY fact_key`)

@@ -10,6 +10,7 @@ import {
   type KinOrgId,
   type KinWakeupId,
 } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -200,48 +201,53 @@ export class KinIdentity extends Context.Service<
       });
       return KinIdentity.of({
         owner: { _tag: "person", orgId: owner.orgId, personId: owner.personId },
-        resolve: Effect.fn("KinIdentity.resolve")(function* (session) {
-          // Read on every call: a connection opened before a sign-out (here, from Sharing &
-          // access, or from the CLI in another process) acts as no one once its session ends.
-          const signedOut = sql`SELECT 1 FROM auth_sessions
-            WHERE session_id = ${session.sessionId} AND revoked_at IS NOT NULL`;
-          if (session.scopes.includes(AuthKinChatScope)) {
-            const bindings = yield* sql<{
-              person_id: string;
-            }>`SELECT b.person_id FROM kin_session_bindings b
-              JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = b.person_id
-              WHERE b.org_id = ${owner.orgId} AND b.session_id = ${session.sessionId}
-              AND b.revoked_at IS NULL AND p.removed_at IS NULL AND NOT EXISTS (${signedOut})
-              ORDER BY b.person_id`.pipe(
+        resolve: Effect.fn("KinIdentity.resolve")(
+          function* (session) {
+            // Read on every call: a connection opened before a sign-out (here, from Sharing &
+            // access, or from the CLI in another process) acts as no one once its session ends.
+            const signedOut = sql`SELECT 1 FROM auth_sessions
+              WHERE session_id = ${session.sessionId} AND revoked_at IS NOT NULL`;
+            if (session.scopes.includes(AuthKinChatScope)) {
+              const bindings = yield* sql<{
+                person_id: string;
+              }>`SELECT b.person_id FROM kin_session_bindings b
+                JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = b.person_id
+                WHERE b.org_id = ${owner.orgId} AND b.session_id = ${session.sessionId}
+                AND b.revoked_at IS NULL AND p.removed_at IS NULL AND NOT EXISTS (${signedOut})
+                ORDER BY b.person_id`.pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning(
+                    "Kin could not read member bindings; treating the session as no person.",
+                    toPersistenceSqlError("KinIdentity.resolve")(cause),
+                  ).pipe(Effect.as([])),
+                ),
+              );
+              if (bindings.length > 0)
+                return bindings.map((b) => ({
+                  _tag: "person" as const,
+                  orgId: owner.orgId,
+                  personId: KinPersonId.make(b.person_id),
+                }));
+              return [];
+            }
+            if (!AuthStandardClientScopes.every((scope) => session.scopes.includes(scope)))
+              return [];
+            if (!(yield* isPaired(session.sessionId))) return [];
+            const ended = yield* signedOut.pipe(
+              Effect.map((rows) => rows.length > 0),
               Effect.catch((cause) =>
                 Effect.logWarning(
-                  "Kin could not read member bindings; treating the session as no person.",
-                  toPersistenceSqlError("KinIdentity.resolve")(cause),
-                ).pipe(Effect.as([])),
+                  "Kin couldn't read the session; treating it as no person.",
+                  toPersistenceSqlError("KinIdentity.live")(cause),
+                ).pipe(Effect.as(true)),
               ),
             );
-            if (bindings.length > 0)
-              return bindings.map((b) => ({
-                _tag: "person" as const,
-                orgId: owner.orgId,
-                personId: KinPersonId.make(b.person_id),
-              }));
-            return [];
-          }
-          if (!AuthStandardClientScopes.every((scope) => session.scopes.includes(scope))) return [];
-          if (!(yield* isPaired(session.sessionId))) return [];
-          const ended = yield* signedOut.pipe(
-            Effect.map((rows) => rows.length > 0),
-            Effect.catch((cause) =>
-              Effect.logWarning(
-                "Kin couldn't read the session; treating it as no person.",
-                toPersistenceSqlError("KinIdentity.live")(cause),
-              ).pipe(Effect.as(true)),
-            ),
-          );
-          if (ended) return [];
-          return [{ _tag: "person", orgId: owner.orgId, personId: owner.personId }];
-        }),
+            if (ended) return [];
+            return [{ _tag: "person" as const, orgId: owner.orgId, personId: owner.personId }];
+          },
+          // Pure reads via WAL readers; write transactions retain their writer and WAL sees commits at once.
+          NodeSqliteClient.readOnly,
+        ),
         resolveAgent: Effect.fn("KinIdentity.resolveAgent")(function* (scope) {
           const { caller, thread, agent } = yield* activeAgent(scope);
           const turn = yield* repository.runningWakeupOf({ ...thread, caller });

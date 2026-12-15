@@ -16,6 +16,9 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 import * as Exit from "effect/Exit";
+import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
+import * as Fiber from "effect/Fiber";
+import * as Deferred from "effect/Deferred";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -39,7 +42,8 @@ import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { SessionHooks } from "./sessionHooks.ts";
 import { seedMigratedSqliteFile } from "../persistence/migratedSqlite.testkit.ts";
 import * as ProofKeySessions from "./ProofKeySessions.ts";
-import { madeBySignedOutSession } from "./linkMakers.ts";
+import { madeBySignedOutSession, recordLinkMaker } from "./linkMakers.ts";
+import { signOutOwnSession } from "./signOut.ts";
 
 class AuthRoutes extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
 
@@ -146,20 +150,47 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
     { enabled: true, label: "scoped T3 client", scopes: ["orchestration:read"], cookie: false },
     { enabled: false, label: "full T3 client", scopes: AuthStandardClientScopes, cookie: true },
     { enabled: false, label: "retained chat grant", scopes: [AuthKinChatScope], cookie: false },
+    {
+      enabled: true,
+      label: "key-bound owner phone",
+      scopes: AuthStandardClientScopes,
+      cookie: false,
+      keyBound: true,
+    },
   ] as const)(
     "signs out only the caller through the served auth routes ($label)",
-    ({ enabled, scopes, cookie }) =>
+    ({ enabled, scopes, cookie, ...row }) =>
       Effect.gen(function* () {
         const auth = yield* EnvironmentAuth.EnvironmentAuth;
         const sessions = yield* SessionStore.SessionStore;
-        const caller = yield* sessions.issue({
-          scopes,
-          method: cookie ? "browser-session-cookie" : "bearer-access-token",
-          subject: scopes[0] === AuthKinChatScope ? "kin-member" : "paired-client",
-        });
+        const key = "keyBound" in row ? makeDpopKey() : undefined;
+        const caller =
+          key === undefined
+            ? yield* sessions.issue({
+                scopes,
+                method: cookie ? "browser-session-cookie" : "bearer-access-token",
+                subject: scopes[0] === AuthKinChatScope ? "kin-member" : "paired-client",
+              })
+            : yield* auth
+                .exchangeBootstrapCredentialForAccessToken(
+                  (yield* auth.createPairingLink()).credential,
+                  undefined,
+                  metadata,
+                  { proofKeyThumbprint: key.thumbprint },
+                )
+                .pipe(
+                  Effect.flatMap((issued) =>
+                    sessions
+                      .verify(issued.access_token)
+                      .pipe(Effect.map((session) => ({ ...session, token: issued.access_token }))),
+                  ),
+                );
         const other = yield* auth.issueSession();
         const services = yield* Effect.context<
-          EnvironmentAuth.EnvironmentAuth | SessionStore.SessionStore | Digest.Digest
+          | EnvironmentAuth.EnvironmentAuth
+          | SessionStore.SessionStore
+          | Digest.Digest
+          | SqlClient.SqlClient
         >();
         const routes = HttpApiBuilder.layer(AuthRoutes).pipe(
           Layer.provide(AuthHttp.layer),
@@ -174,11 +205,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
         const headers = cookie
           ? { cookie: `${sessions.cookieName}=${caller.token}` }
           : { authorization: `Bearer ${caller.token}` };
+        const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
         const post = (path: string) =>
           handler(
             new Request(`http://avalon.example${path}`, {
               method: "POST",
-              headers: { ...headers, "content-type": "application/json" },
+              headers: {
+                ...(key === undefined
+                  ? headers
+                  : {
+                      host: "avalon.example",
+                      authorization: `DPoP ${caller.token}`,
+                      dpop: key.sign({
+                        method: "POST",
+                        url: `http://avalon.example${path}`,
+                        token: caller.token,
+                        iat,
+                      }),
+                    }),
+                "content-type": "application/json",
+              },
               body: JSON.stringify({ sessionId: other.sessionId }),
             }),
           );
@@ -220,6 +266,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
           _tag: "SessionTokenRevokedError",
         });
         expect((yield* sessions.verify(other.token)).sessionId).toBe(other.sessionId);
+        // Signed out by itself through the route, the phone pairs again with a new link.
+        if (key !== undefined)
+          yield* auth.exchangeBootstrapCredentialForAccessToken(
+            (yield* auth.createPairingLink()).credential,
+            undefined,
+            metadata,
+            { proofKeyThumbprint: key.thumbprint },
+          );
       }).pipe(Effect.scoped, Effect.provide(makeLayer(enabled, { mode: "web", host: "0.0.0.0" }))),
   );
 
@@ -1071,5 +1125,187 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Kin proof key se
             WHERE id = ${link.id}`,
       ).toEqual([{ revoked: 1 }]);
     }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+  it.effect(
+    "a device that signs itself out pairs again with a new link; one removed elsewhere stays out",
+    () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const pair = (thumbprint: string) =>
+          Effect.gen(function* () {
+            const link = yield* auth.createPairingLink();
+            const issued = yield* auth.exchangeBootstrapCredentialForAccessToken(
+              link.credential,
+              undefined,
+              metadata,
+              { proofKeyThumbprint: thumbprint },
+            );
+            const session = yield* sessions.verify(issued.access_token);
+            return { ...session, token: issued.access_token };
+          });
+        const refused = (thumbprint: string) =>
+          pair(thumbprint).pipe(
+            Effect.exit,
+            Effect.map((exit) => Exit.isFailure(exit)),
+          );
+        const linkFrom = (sessionId: string) =>
+          auth
+            .issuePairingCredential()
+            .pipe(Effect.tap((link) => recordLinkMaker(sql, link.credential, sessionId)));
+        const cancelled = (link: { readonly id: string }) =>
+          sql<{ revoked: number }>`SELECT revoked_at IS NOT NULL AS revoked
+            FROM auth_pairing_links WHERE id = ${link.id}`.pipe(
+            Effect.map((rows) => rows[0]?.revoked === 1),
+          );
+
+        // (1) Signing itself out ends the session and the links it made, and a new link works
+        // on the same key at once.
+        const phone = yield* pair("phone");
+        const fromPhone = yield* linkFrom(phone.sessionId);
+        expect(yield* signOutOwnSession(auth, phone.sessionId)).toBe(true);
+        expect(yield* cancelled(fromPhone)).toBe(true);
+        expect(yield* sessions.verify(phone.token).pipe(Effect.flip)).toMatchObject({
+          _tag: "SessionTokenRevokedError",
+        });
+        expect((yield* ProofKeySessions.deviceBlockState(phone.sessionId)).state).not.toBe(
+          "blocked",
+        );
+        const again = yield* pair("phone");
+
+        // (2) Removed from another session, the same device is still kept out.
+        const desk = yield* pair("desk");
+        yield* auth.revokeClientSession(desk.sessionId, again.sessionId);
+        expect(yield* refused("phone")).toBe(true);
+
+        // (3) A key already kept out by another sign-out stays out after one of its sessions
+        // signs itself out (made directly: the host never leaves a session live on such a key).
+        const tablet = yield* pair("tablet");
+        const older = yield* pair("tablet");
+        yield* sql`UPDATE auth_sessions SET revoked_at = ${"1970-01-01T00:00:00.000Z"}
+          WHERE session_id = ${older.sessionId}`;
+        yield* sql`UPDATE kin_auth_session_keys SET individually_revoked = 2, marked_at = 1
+          WHERE session_id = ${older.sessionId}`;
+        expect(yield* signOutOwnSession(auth, tablet.sessionId)).toBe(true);
+        expect(yield* refused("tablet")).toBe(true);
+
+        // (5) A browser's cookie session has no key: it signs out as before and marks nothing.
+        const browser = yield* sessions.issue({
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const fromBrowser = yield* linkFrom(browser.sessionId);
+        expect(yield* signOutOwnSession(auth, browser.sessionId)).toBe(true);
+        expect(yield* cancelled(fromBrowser)).toBe(true);
+        expect(
+          yield* sql`SELECT 1 FROM kin_auth_session_keys WHERE session_id = ${browser.sessionId}`,
+        ).toEqual([]);
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "a sign-out waits for a key-bound exchange in flight, which leaves no session and no Connect trust",
+    () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const grants = yield* PairingGrantStore.PairingGrantStore;
+        const sql = yield* SqlClient.SqlClient;
+        const phone = yield* auth.exchangeBootstrapCredentialForAccessToken(
+          (yield* auth.createPairingLink()).credential,
+          undefined,
+          metadata,
+          { proofKeyThumbprint: "connect-phone" },
+        );
+        const old = yield* sessions.verify(phone.access_token);
+        // The part of a Connect exchange after it spent its credential, under the lock it holds.
+        const spent = yield* Deferred.make<void>();
+        const exchange = yield* auth
+          .withConnectTrustLock(
+            Effect.gen(function* () {
+              yield* Deferred.await(spent);
+              yield* grants.trustConnectDevice("connect-phone", metadata);
+              return yield* sessions.issue({
+                method: "dpop-access-token",
+                proofKeyThumbprint: "connect-phone",
+              });
+            }),
+          )
+          .pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        const signOut = yield* signOutOwnSession(auth, old.sessionId).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        // The sign-out waits for the exchange; the old session is still in.
+        expect((yield* sessions.verify(phone.access_token)).sessionId).toBe(old.sessionId);
+        yield* Deferred.succeed(spent, undefined);
+        const fresh = yield* Fiber.join(exchange);
+        expect(yield* Fiber.join(signOut)).toBe(true);
+        // It ended the session the exchange made on the same key, and the Connect trust it set.
+        expect(yield* sessions.verify(fresh.token).pipe(Effect.flip)).toMatchObject({
+          _tag: "SessionTokenRevokedError",
+        });
+        expect(
+          yield* sql`SELECT 1 FROM auth_connect_devices WHERE proof_key_thumbprint = 'connect-phone'`,
+        ).toEqual([]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a sign-out that fails after its revoke leaves the session in and nothing half-done",
+    () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const issued = yield* auth.exchangeBootstrapCredentialForAccessToken(
+          (yield* auth.createPairingLink()).credential,
+          undefined,
+          metadata,
+          { proofKeyThumbprint: "failing-phone" },
+        );
+        const phone = yield* sessions.verify(issued.access_token);
+        yield* sql`INSERT INTO auth_connect_devices (proof_key_thumbprint, approved_at)
+          VALUES ('failing-phone', ${"1970-01-01T00:00:00.000Z"})`;
+        // The clean-up after the revoke fails.
+        yield* sql`CREATE TEMP TRIGGER fail_sign_out BEFORE DELETE ON auth_connect_devices
+          BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`;
+        expect(
+          Exit.isFailure(yield* signOutOwnSession(auth, phone.sessionId).pipe(Effect.exit)),
+        ).toBe(true);
+        yield* sql`DROP TRIGGER fail_sign_out`;
+        expect((yield* sessions.verify(issued.access_token)).sessionId).toBe(phone.sessionId);
+        expect(
+          yield* sql`SELECT individually_revoked FROM kin_auth_session_keys
+            WHERE session_id = ${phone.sessionId}`,
+        ).toEqual([{ individually_revoked: 0 }]);
+        expect(
+          yield* sql`SELECT 1 FROM auth_connect_devices WHERE proof_key_thumbprint = 'failing-phone'`,
+        ).toEqual([{ 1: 1 }]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a session that ran out on the way still drops its device's Connect trust when it signs out",
+    () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const sql = yield* SqlClient.SqlClient;
+        const phone = yield* sessions.issue({
+          method: "dpop-access-token",
+          proofKeyThumbprint: "late-phone",
+          ttl: Duration.minutes(1),
+        });
+        yield* sql`INSERT INTO auth_connect_devices (proof_key_thumbprint, approved_at)
+          VALUES ('late-phone', ${"1970-01-01T00:00:00.000Z"})`;
+        yield* TestClock.adjust(Duration.minutes(2));
+        yield* signOutOwnSession(auth, phone.sessionId);
+        expect(
+          yield* sql`SELECT 1 FROM auth_connect_devices WHERE proof_key_thumbprint = 'late-phone'`,
+        ).toEqual([]);
+        expect((yield* ProofKeySessions.deviceBlockState(phone.sessionId)).state).not.toBe(
+          "blocked",
+        );
+      }).pipe(Effect.provide(layer)),
   );
 });
