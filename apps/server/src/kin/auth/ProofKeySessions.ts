@@ -13,8 +13,9 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { madeBySignedOutSession, moveLinksToReplacement, revokeLinksMadeBy } from "./linkMakers.ts";
 import { revokeLinkedDevices } from "./linkedDevices.ts";
-import { KIN_MEMBER_SUBJECT, SessionHooks } from "./sessionHooks.ts";
+import { KIN_MEMBER_SUBJECT, KinLinkMakerSignedOutError, SessionHooks } from "./sessionHooks.ts";
 
 type Column = Statement.Fragment | string | number;
 /**
@@ -269,6 +270,9 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
             .pipe(Effect.mapError(toPersistenceSqlError("ProofKeySessions.checkExchange")));
         }),
       };
+      // Set once the store is wrapped and the pairing store has attached: how sign-outs are told.
+      let sessionRemoved: (sessionId: AuthSessionId) => Effect.Effect<void> = () => Effect.void;
+      let linkRemoved: (pairingLinkId: string) => Effect.Effect<void> = () => Effect.void;
       const recordPairedSession = Effect.fn("ProofKeySessions.recordPairedSession")(
         function* (
           sessionId: AuthSessionId,
@@ -278,8 +282,28 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
           yield* sql`INSERT INTO kin_auth_paired_sessions (session_id, via, pairing_link_id, created_at)
           VALUES (${sessionId}, ${grant.method}, ${grant.pairingLinkId ?? null}, ${now.epochMilliseconds})
           ON CONFLICT (session_id) DO NOTHING RETURNING session_id`;
+          // A link spent just before its maker was signed out leaves no session behind.
+          if (grant.pairingLinkId !== undefined) {
+            if (yield* madeBySignedOutSession(sql, grant.pairingLinkId)) {
+              yield* sql`UPDATE auth_sessions SET revoked_at = ${DateTime.formatIso(now)}
+                WHERE session_id = ${sessionId} AND revoked_at IS NULL`;
+              yield* sessionRemoved(sessionId);
+              return yield* new KinLinkMakerSignedOutError();
+            }
+          }
         },
-        Effect.mapError(toPersistenceSqlError("ProofKeySessions.recordPairedSession")),
+        Effect.mapError((cause) =>
+          cause._tag === "KinLinkMakerSignedOutError"
+            ? cause
+            : toPersistenceSqlError("ProofKeySessions.recordPairedSession")(cause),
+        ),
+      );
+      const linkMakerPresent = Effect.fn("ProofKeySessions.linkMakerPresent")(
+        function* (pairingLinkId: string | undefined) {
+          if (pairingLinkId === undefined) return true;
+          return !(yield* madeBySignedOutSession(sql, pairingLinkId));
+        },
+        Effect.mapError(toPersistenceSqlError("ProofKeySessions.linkMakerPresent")),
       );
       // The host CLI's single-session revoke keeps Kin's session-level rule (approvals spec
       // section 4): offline it has no caller; through a running server it signs in as `cli`
@@ -299,8 +323,12 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
         recordRepair: hooks.recordRepair,
         checkExchange: hooks.checkExchange,
         revokesSessionOnly,
+        attachLinkRemoved: (emit) => {
+          linkRemoved = emit;
+        },
         // The CLI never exchanges a pairing credential, and may run before K027 has.
         recordPairedSession: options.recordsPairings ? recordPairedSession : () => Effect.void,
+        linkMakerPresent,
         wrap: (notifications) => (store) => {
           const removed = (sessionId: AuthSessionId) =>
             Ref.update(notifications.connectedSessionsRef, (current) => {
@@ -308,6 +336,14 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
               next.delete(sessionId);
               return next;
             }).pipe(Effect.andThen(notifications.emitRemoved(sessionId)));
+          sessionRemoved = removed;
+          // The links the signed-out sessions made go with them; open pages are told after commit.
+          const revokeLinks = (sessionIds: ReadonlyArray<string>) =>
+            revokeLinksMadeBy(sql, sessionIds).pipe(
+              Effect.flatMap((ids) =>
+                sql.afterCommit(Effect.forEach(ids, (id) => linkRemoved(id), { discard: true })),
+              ),
+            );
           const revoke = (
             sessionId: AuthSessionId,
             bulk: boolean,
@@ -373,6 +409,8 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                   const keyed = yield* keyOrgs(signedOut.map((row) => row.session_id));
                   yield* ended([...new Set([...linked.orgs, ...keyed])]);
                   const ids = [...signedOut.map((row) => row.session_id), ...linked.signedOut];
+                  // Every session the blocked key ever had, an older one that ran out unrevoked too.
+                  yield* revokeLinks([...ids, ...blockedDevices.map((row) => row.session_id)]);
                   // Told once the outermost write commits, so a rollback takes nothing back.
                   yield* sql.afterCommit(
                     Effect.forEach(ids, (id) => removed(id as AuthSessionId), { discard: true }),
@@ -415,7 +453,18 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
               return yield* sql
                 .withTransaction(
                   Effect.gen(function* () {
+                    // The sessions a replacement ends: their unspent links follow the device.
+                    const replaced = input?.replaceActiveForSubjectAndMethod
+                      ? (yield* sql<{ session_id: string }>`SELECT session_id FROM auth_sessions
+                          WHERE revoked_at IS NULL AND subject = ${input.subject ?? null}
+                            AND method = ${input.method ?? null}`).map((row) => row.session_id)
+                      : [];
                     const issued = yield* store.issue(input);
+                    yield* moveLinksToReplacement(
+                      sql,
+                      [...replaced, ...(input?.replaceSessionId ? [input.replaceSessionId] : [])],
+                      issued.sessionId,
+                    );
                     // Replacing a session signs out only that session's own binding, open links,
                     // and coding-agent keys, never other devices linked from it.
                     if (input?.replaceSessionId !== undefined) {
@@ -500,6 +549,10 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
                       sql,
                       keyed.map((row) => row.session_id),
                     );
+                    yield* revokeLinks([
+                      ...keyed.map((row) => row.session_id),
+                      ...linked.signedOut,
+                    ]);
                     yield* ended(linked.orgs);
                     yield* sql.afterCommit(
                       Effect.forEach(linked.signedOut, (id) => removed(id as AuthSessionId), {

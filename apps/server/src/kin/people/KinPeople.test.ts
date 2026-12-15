@@ -1,6 +1,6 @@
 import * as KinShell from "../shell/KinShell.ts";
 import * as Deferred from "effect/Deferred";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import {
   AuthAccessWriteScope,
   AuthKinChatScope,
@@ -9,6 +9,7 @@ import {
   CLIENT_GUARDED_RPC_SCOPES,
   KinPeopleSetAccessInput,
   AuthStandardClientScopes,
+  AuthTerminalOperateScope,
   AuthSessionId,
   KIN_DEVICE_LINKED_NOTICE,
   kinDeviceRemovedNotice,
@@ -34,6 +35,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
+import * as Exit from "effect/Exit";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -70,8 +72,11 @@ import * as People from "./KinPeople.ts";
 import { MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 import { authorizeRpc } from "../../auth/RpcAuthorization.ts";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { makeMemberSessionTouch, SessionHooks } from "../auth/sessionHooks.ts";
+import { recordLinkMaker } from "../auth/linkMakers.ts";
+import * as ProofKeySessions from "../auth/ProofKeySessions.ts";
+import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
 import { signOutOwnSession } from "../auth/signOut.ts";
-import { makeMemberSessionTouch } from "../auth/sessionHooks.ts";
 import type { Services } from "../KinServer.ts";
 import { admits } from "../rpcHandlers.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
@@ -692,6 +697,160 @@ it.effect("the owner lists and removes their own paired devices", () =>
     assert.strictEqual((yield* sessions.verify(unpaired.token)).sessionId, unpaired.sessionId);
   }).pipe(Effect.provide(layer)),
 );
+
+describe("an owner device's pairing links go with it", () => {
+  const kit = Effect.gen(function* () {
+    const people = yield* People.KinPeople;
+    const identity = yield* KinIdentity;
+    const auth = yield* EnvironmentAuth;
+    const sessions = yield* SessionStore;
+    const sql = yield* SqlClient.SqlClient;
+    const { orgId, personId } = identity.owner;
+    yield* pairSession(ownerSession.sessionId);
+    /** A link made by `maker`, recorded as the pairing-token route records it. */
+    const madeBy = (maker: string, input?: Parameters<typeof auth.issuePairingCredential>[0]) =>
+      Effect.gen(function* () {
+        const issued = yield* auth.issuePairingCredential(input);
+        yield* recordLinkMaker(sql, issued.credential, maker);
+        return issued;
+      });
+    const revoked = (id: string) =>
+      sql<{ revoked: number }>`SELECT revoked_at IS NOT NULL AS revoked FROM auth_pairing_links
+        WHERE id = ${id}`.pipe(Effect.map((rows) => rows[0]?.revoked === 1));
+    const redeems = (credential: string) =>
+      auth
+        .exchangeBootstrapCredentialForAccessToken(credential, undefined, { deviceType: "mobile" })
+        .pipe(
+          Effect.result,
+          Effect.map((result) => result._tag === "Success"),
+        );
+    const phone = (thumbprint: string) =>
+      auth.createPairingLink().pipe(
+        Effect.flatMap((link) =>
+          auth.exchangeBootstrapCredentialForAccessToken(
+            link.credential,
+            undefined,
+            { deviceType: "mobile", label: "Rhea's tablet" },
+            { proofKeyThumbprint: thumbprint },
+          ),
+        ),
+        Effect.flatMap((issued) => sessions.verify(issued.access_token)),
+      );
+    const browser = (previousSessionToken?: string) =>
+      auth.createPairingLink().pipe(
+        Effect.flatMap((link) =>
+          auth.createBrowserSession(
+            link.credential,
+            { deviceType: "desktop", label: "Studio laptop" },
+            previousSessionToken,
+          ),
+        ),
+        Effect.flatMap((made) =>
+          sessions
+            .verify(made.sessionToken)
+            .pipe(Effect.map((session) => ({ ...session, token: made.sessionToken }))),
+        ),
+      );
+    const remove = (sessionId: AuthSessionId) =>
+      people.revokeDevice(ownerSession, { orgId, personId, sessionId });
+    return { auth, sessions, sql, madeBy, revoked, redeems, phone, browser, remove };
+  });
+
+  it.effect(
+    "removing a proof-key or a cookie device cancels every link it made, and no other",
+    () =>
+      Effect.gen(function* () {
+        const { auth, madeBy, revoked, redeems, phone, browser, remove } = yield* kit;
+        const tablet = yield* phone("owner-tablet");
+        const laptop = yield* browser();
+        const other = yield* phone("owner-other");
+        const fromTablet = [
+          yield* madeBy(tablet.sessionId),
+          yield* madeBy(tablet.sessionId, { label: "Recovery code" }),
+          yield* madeBy(tablet.sessionId, { scopes: AuthStandardClientScopes.slice(1) }),
+          yield* madeBy(tablet.sessionId, { scopes: [AuthTerminalOperateScope] }),
+          yield* madeBy(tablet.sessionId, { access: "full-access" }),
+        ];
+        const fromLaptop = yield* madeBy(laptop.sessionId);
+        const fromOther = yield* madeBy(other.sessionId);
+        // The host CLI and a recovery code make links with no session.
+        const fromCli = yield* auth.createPairingLink();
+        const fromRecovery = yield* auth.createPairingLink({ label: "Recovery code" });
+
+        assert.deepStrictEqual(yield* remove(tablet.sessionId), { revoked: true });
+        for (const link of fromTablet)
+          assert.isTrue(yield* revoked(link.id), link.label ?? link.id);
+        assert.isFalse(yield* redeems(fromTablet[0]!.credential));
+        assert.isFalse(yield* revoked(fromLaptop.id));
+        assert.deepStrictEqual(yield* remove(laptop.sessionId), { revoked: true });
+        assert.isFalse(yield* redeems(fromLaptop.credential));
+        for (const link of [fromOther, fromCli, fromRecovery])
+          assert.isTrue(yield* redeems(link.credential));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a cli session ending revokes nothing, and a browser re-pairing itself keeps its links",
+    () =>
+      Effect.gen(function* () {
+        const { sessions, auth, madeBy, revoked, browser } = yield* kit;
+        const laptop = yield* browser();
+        const fromLaptop = yield* madeBy(laptop.sessionId);
+        const fromCli = yield* auth.createPairingLink();
+        const cli = yield* sessions.issue({ subject: "cli", scopes: AuthStandardClientScopes });
+        yield* sessions.revoke(cli.sessionId);
+        assert.isFalse(yield* revoked(fromLaptop.id));
+        assert.isFalse(yield* revoked(fromCli.id));
+        // Re-pairing replaces the browser's session; what it made stays.
+        yield* browser(laptop.token);
+        assert.isFalse(yield* revoked(fromLaptop.id));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a link spent just before its maker is signed out is refused and leaves no session, and open pages hear of a cancelled link",
+    () =>
+      Effect.gen(function* () {
+        const { sessions, madeBy, phone, remove } = yield* kit;
+        // Kin's own hooks over the same database, as the server builds them.
+        const hooks = yield* SessionHooks.pipe(
+          Effect.provide(
+            ProofKeySessions.layer.pipe(
+              Layer.provide(
+                Layer.succeed(
+                  ConfigProvider.ConfigProvider,
+                  ConfigProvider.fromEnv({ env: { KIN_ENABLED: "true" } }),
+                ),
+              ),
+            ),
+          ),
+        );
+        const grants = yield* PairingGrantStore.PairingGrantStore;
+        const changes = yield* Stream.toQueue(grants.streamChanges, { capacity: "unbounded" });
+        yield* Effect.yieldNow;
+        const tablet = yield* phone("owner-tablet");
+        const spent = yield* madeBy(tablet.sessionId);
+        const open = yield* madeBy(tablet.sessionId);
+        // Spent, then the maker is removed, then the session from it is issued.
+        const late = yield* sessions.issue({ scopes: AuthStandardClientScopes });
+        yield* remove(tablet.sessionId);
+        const recorded = yield* hooks
+          .recordPairedSession(late.sessionId, {
+            method: "one-time-token",
+            pairingLinkId: spent.id,
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(recorded._tag, "KinLinkMakerSignedOutError");
+        assert.isTrue(Exit.isFailure(yield* sessions.verify(late.token).pipe(Effect.exit)));
+        const seen: Array<string> = [];
+        while (!seen.includes(open.id)) {
+          const change = yield* Queue.take(changes);
+          if (change.type === "pairingLinkRemoved") seen.push(change.id);
+        }
+        assert.include(seen, open.id);
+      }).pipe(Effect.provide(layer)),
+  );
+});
 
 it.effect("a device that paired as T3 Code's app lists under Avalon Flow's name", () =>
   Effect.gen(function* () {
