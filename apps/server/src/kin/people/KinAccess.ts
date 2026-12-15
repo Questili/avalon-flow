@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
+import { heldHandovers } from "./handoverRows.ts";
 
 // The one owner-level rule: `kin_people.access` is owner or co_owner; a row with none set yet is
 // the owner when it owns a lead, as before kinds were stored. Read per request; no agent writes it.
@@ -78,7 +79,12 @@ export const mayDo = Effect.fn("KinAccess.mayDo")(function* (
   personId: KinPersonId,
   level: KinRpcAccess,
 ) {
-  return kinAccessAllows(yield* accessOf(orgId, personId), level);
+  const kind = yield* accessOf(orgId, personId);
+  const held =
+    kind === "member" && level.startsWith("handover:")
+      ? yield* heldHandovers(orgId, personId)
+      : undefined;
+  return kinAccessAllows(kind, level, held);
 });
 
 export const ownerLevel = Effect.fn("KinAccess.ownerLevel")(
