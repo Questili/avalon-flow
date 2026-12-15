@@ -698,6 +698,12 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         });
         assert.isFalse(pub.sensitive);
 
+        // Document templates and starting What we sell stay owner-level, even for a Files holder.
+        assert.strictEqual(
+          (yield* failure(OwnerDocs.startWhatWeSell(asPerson(people.member), { orgId }))).reason,
+          "not_allowed",
+        );
+
         // Check runs for the holder and only reports visible files.
         const checked = yield* files.check(orgId, member);
         assert.isString(checked.checkedAt);

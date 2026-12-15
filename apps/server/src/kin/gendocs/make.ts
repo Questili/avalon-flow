@@ -17,7 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Docs from "../work/docs.ts";
 import { KinRecords, type Writer } from "../work/KinRecords.ts";
-import { allSeeMoney, KIN_OWNER_LEVEL, viewVisible, type KinViewer } from "../work/teamView.ts";
+import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { isMoney, parseFields } from "../work/lists.ts";
 import { dayIn, formatMoney } from "../work/money.ts";
 import { isOwnerOnly, ownerZone, type RecordRow } from "../work/recordRows.ts";
@@ -32,7 +32,6 @@ import {
   declaredFigures,
   issuable,
   needsEntry,
-  sourceOf,
   type Value,
 } from "./recipe.ts";
 import { recipeLabelled } from "./recipeLabels.ts";
@@ -79,8 +78,6 @@ export type MakeRequest = {
   readonly admit: Effect.Effect<void, KinChatError, SqlClient.SqlClient>;
   /** Render without filing: the owner's preview. */
   readonly preview?: boolean;
-  /** Caller sight (`KIN_OWNER_LEVEL` for owners and agents; `viewerOfPeople` for non-owner Files holders). */
-  readonly viewer: KinViewer;
 };
 
 export type MadeDocument = {
@@ -150,7 +147,7 @@ const fromDoc = Effect.fn("KinDocMaker.fromDoc")(function* (
     return yield* invalid(
       `The ${recipe.name} recipe doesn't lay out a doc's text; the report recipe does. ${NOTHING}`,
     );
-  const row = yield* Docs.docRow(request.orgId, { key: request.doc }, request.viewer);
+  const row = yield* Docs.docRow(request.orgId, { key: request.doc }, KIN_OWNER_LEVEL);
   const latest = yield* Docs.versionOf(request.orgId, row.recordId);
   if (latest === undefined || latest.bodyKind !== "markdown")
     return yield* invalid(
@@ -214,36 +211,11 @@ const issuedFigures = (recipe: StoredRecipe, final: Plan) => {
   return figures;
 };
 
-/** Recipe sources that read company-wide tables or owner-only company details. */
-const ownerOnlyRecipeSource = (recipe: StoredRecipe) =>
-  recipe.inputs.some((input) => {
-    const source = sourceOf(input.from);
-    return (
-      source?._tag === "rows" ||
-      source?._tag === "payments" ||
-      source?._tag === "reimbursements" ||
-      source?._tag === "entryPayments" ||
-      (source?._tag === "company" && /^(?:bank\.|gstin$|pan$)/.test(source.key))
-    );
-  });
-
 /** The exact inputs from stored rows and the requester's own, and what follows from them. */
 const plan = Effect.fn("KinDocMaker.plan")(function* (request: MakeRequest, recipe: StoredRecipe) {
-  const viewer = request.viewer;
-  if (viewer._tag === "people" && ownerOnlyRecipeSource(recipe))
-    return yield* new KinChatError({
-      reason: "not_allowed",
-      message: `Only an owner can render the ${recipe.name} recipe. ${NOTHING}`,
-    });
   const records = yield* KinRecords;
-  const raw =
-    request.entry === undefined ? undefined : yield* records.get(request.orgId, request.entry);
   const found =
-    raw !== undefined &&
-    viewer._tag === "people" &&
-    !(yield* viewVisible(request.orgId, viewer.people, raw.recordId))
-      ? undefined
-      : raw;
+    request.entry === undefined ? undefined : yield* records.get(request.orgId, request.entry);
   const priced =
     found !== undefined && issuable(recipe) && (yield* pricedByDocuments(request.orgId, found));
   // Its lines, not the amount an earlier document set, are what this document comes to.
@@ -265,23 +237,6 @@ const plan = Effect.fn("KinDocMaker.plan")(function* (request: MakeRequest, reci
   const gathered = yield* gatherFacts(request.orgId, recipe, entry, source.given);
   const assembled = assembleInputs(recipe, source.given, gathered.facts, gathered.currency);
   if ("error" in assembled) return yield* assembled.error;
-  if (
-    viewer._tag === "people" &&
-    recipe.inputs.some((input) => {
-      const value = assembled.inputs[input.name];
-      if (value === null || value === undefined) return false;
-      const src = sourceOf(input.from);
-      return (
-        (src?._tag === "entry" || src?._tag === "entryField" || src?._tag === "client") &&
-        gathered.sensitive(input)
-      );
-    }) &&
-    !(yield* allSeeMoney(request.orgId, viewer.people))
-  )
-    return yield* new KinChatError({
-      reason: "not_allowed",
-      message: `Only an owner can render sensitive figures from ${recipe.name}. ${NOTHING}`,
-    });
   // The logo's bytes are part of what was rendered, though the template sees only its path.
   // India's GST leaves the hash as it was before other taxes, so its documents read as unchanged.
   const plainGst = gathered.tax._tag === "gst" && gathered.tax.notRegistered === undefined;
@@ -457,8 +412,6 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
       const sensitive = final.sensitive || first.sensitive;
       const figures = issuedFigures(recipe, final);
       if (isChatError(figures)) return yield* figures;
-      const audience =
-        request.viewer._tag === "people" ? ("shared" as const) : ("owner_only" as const);
       const inserted = yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id,
           mode, recipe, recipe_commit, entry_record_id, inputs_sha256, number, sensitive,
           doc_origin, worktree_path, branch, chat_id, audience, answered_message_id,
@@ -468,7 +421,7 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
           ${requester._tag === "agent" ? requester.wakeupId : ""}, 'document', ${recipe.name},
           ${recipe.commit}, ${final.entry?.recordId ?? null}, ${final.inputsHash}, ${final.number},
           ${sensitive ? 1 : 0}, ${final.docOrigin}, '', '',
-          ${requester._tag === "agent" ? requester.chatId : null}, ${audience},
+          ${requester._tag === "agent" ? requester.chatId : null}, 'owner_only',
           ${requester._tag === "agent" ? (requester.answered?.messageId ?? null) : null},
           ${requester._tag === "agent" && requester.answered !== null ? "person" : null},
           ${requester._tag === "agent" ? (requester.answered?.personId ?? null) : null},
@@ -504,7 +457,7 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
                   },
                 }
               : {}),
-            audience,
+            audience: "owner_only",
           },
           {
             docOrigin: `${final.docOrigin}:${file.name}`,
@@ -623,7 +576,6 @@ export const remakeForEntry = Effect.fn("KinDocMaker.remake")(function* (input: 
       requester: input.requester,
       jobKey: `remake:${row.docOrigin}:${number}:${by}`,
       admit: input.admit,
-      viewer: KIN_OWNER_LEVEL,
     }).pipe(
       Effect.catchTags({
         KinChatError: (error) =>

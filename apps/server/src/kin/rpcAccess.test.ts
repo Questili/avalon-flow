@@ -463,19 +463,19 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
         assert.strictEqual(KIN_RPC_AGGREGATES["kin.mailRules.setLimit"], "kin-connections");
-        // Files and doc recipes: owner level or a Files holder; no API key without a person,
-        // no tasks key, no plain teammate reaches them.
+        // Files and doc labels: owner level or a Files holder; no API key without a person,
+        // no tasks key, no plain teammate reaches them. Document templates stay owner level.
         const filesHandover = [
           "kin.files.emptyTrash",
           "kin.files.setAudience",
           "kin.files.label",
           "kin.files.check",
         ] as const;
-        const docsHandover = [
+        const docsHandover = ["kin.docs.label"] as const;
+        const docsOwnerOnly = [
           "kin.docs.recipes",
           "kin.docs.render",
           "kin.docs.undoRecipe",
-          "kin.docs.label",
           "kin.docs.clearRecipeLabel",
           "kin.docs.labelRecipe",
           "kin.docs.setDefaultRecipe",
@@ -504,6 +504,10 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           VALUES (${orgId}, 'meera', 'files', 'kin-default-owner', 0)`;
         for (const method of [...filesHandover, ...docsHandover])
           assert.isTrue(yield* allowed("meera", method), method);
+        for (const method of docsOwnerOnly) {
+          assert.strictEqual(kinRpcAccess(method), "owner_level");
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
         assert.isFalse(yield* allowed("meera", "kin.work.cash"));
         yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         const filesMethods = methods.filter((method) => method.startsWith("kin.files."));

@@ -30,7 +30,6 @@ import {
 import { billedParty, billingClientId } from "../work/billTo.ts";
 import { parseFields } from "../work/lists.ts";
 import { defineList, isUnissuedDraft, listCurrency, listDef, PRESETS } from "../work/registers.ts";
-import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { makeDocument, type Requester, WriteTransactionRenderKind } from "./make.ts";
 import * as Numbers from "./numbering.ts";
 
@@ -716,7 +715,6 @@ export const receiptDocument = Effect.fn("KinReceipts.document")(function* (inpu
     requester: input.requester,
     jobKey: `receipt:${input.key}:${input.number ?? ""}`,
     admit: input.admit,
-    viewer: KIN_OWNER_LEVEL,
   });
 });
 
