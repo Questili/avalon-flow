@@ -32,8 +32,9 @@ const isOwnerCardDecision = (item: {
 
 /**
  * A settled owner choice-card decision is stored under its question; in the index, show its
- * button label so it reads as decided rather than still open. Restricted to server-written
- * card decisions (trust: "owner" with a single card: link) matching cardDecision's exact line.
+ * button label so it reads as decided rather than still open. It says what was chosen, never
+ * that it was carried out: a tap is saved whether or not anything then ran. Restricted to
+ * server-written card decisions (trust: "owner", a single card: link, cardDecision's exact line).
  */
 const decisionTitle = (item: {
   readonly kind: string;
@@ -49,13 +50,7 @@ const decisionTitle = (item: {
   const chosen = /^Chose “([^”]{1,80})”(?: over “[^”]+”(?:, “[^”]+”)*)?\.$/u.exec(firstLine)?.[1];
   if (chosen === undefined) return title;
   const choice = oneLine(chosen).trim();
-  const trimmed = title.trim();
-  const create = /^Create the list (.+?)\??$/u.exec(trimmed);
-  if (create !== null && (choice === "Create it" || choice === "Create the list"))
-    return `Created the list ${create[1]}`;
-  const add = /^Add to (.+?)\??$/u.exec(trimmed);
-  if (add !== null && choice === "Add them") return `Added to ${add[1]}`;
-  const stem = trimmed.replace(/\?+$/u, "").trim();
+  const stem = title.trim().replace(/\?+$/u, "").trim();
   return stem === "" ? choice : `${stem}: ${choice}`;
 };
 

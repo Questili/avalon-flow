@@ -199,8 +199,12 @@ it("titles settled choice-card decisions by their answer while leaving other ite
     now,
     "Asia/Kolkata",
   );
-  expect(index).toContain("- [decision] Created the list Tool renewals (decisions/dec-create.md)");
-  expect(index).toContain("- [decision] Added to Vendor contracts (decisions/dec-add.md)");
+  // The answer, never "created" or "added": the tap is saved whether or not anything then ran.
+  expect(index).toContain(
+    "- [decision] Create the list Tool renewals: Create it (decisions/dec-create.md)",
+  );
+  expect(index).toContain("- [decision] Add to Vendor contracts: Add them (decisions/dec-add.md)");
+  expect(index).not.toMatch(/Created the list|Added to/u);
   expect(index).toContain(
     "- [decision] Create the list Software renewals: Not now (decisions/dec-decline.md)",
   );

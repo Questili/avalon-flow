@@ -999,7 +999,7 @@ it.effect(
         const wake = yield* memory.prepareWakeup(orgA);
         const snapshot = yield* memory.readPromptSnapshot(orgA, wake.head);
         expect(snapshot.index).toContain(
-          "- [decision] Created the list Tool renewals (decisions/decision-tool-renewals.md)",
+          "- [decision] Create the list Tool renewals: Create it (decisions/decision-tool-renewals.md)",
         );
         expect(snapshot.index).not.toContain("[decision] Create the list Tool renewals?");
 
@@ -1012,7 +1012,7 @@ it.effect(
         const wakeRebuilt = yield* memory.prepareWakeup(orgA);
         const rebuilt = yield* memory.readPromptSnapshot(orgA, wakeRebuilt.head);
         expect(rebuilt.index).toContain(
-          "- [decision] Created the list Tool renewals (decisions/decision-tool-renewals.md)",
+          "- [decision] Create the list Tool renewals: Create it (decisions/decision-tool-renewals.md)",
         );
       }),
     ),
