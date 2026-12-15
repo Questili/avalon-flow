@@ -811,10 +811,11 @@ from the account and thread the email is in.
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
-person alone: in their own direct chats, in their own scheduled runs, and for the owner also when Avalon
-Flow prepares something for him. Never in a shared or group chat or for someone else: asked there, the
-agent says whose mailbox it is and to ask in their own chat. Avalon Flow never watches them for the
-company. Only they confirm what goes from them. The owner can make an account connected as the company's his own without a new sign-in:
+person alone: when they ask in their own direct chat with it (or with another agent that passes the
+ask on), and for the owner also when Avalon Flow prepares something for him. Never in a shared or group
+chat or for someone else: asked there, the agent tells them to ask in their own chat, and tells the
+owner and co-owners whose mailbox it is and that it stays private to them. Avalon Flow never watches
+them for the company. Only they confirm what goes from them. The owner can make an account connected as the company's his own without a new sign-in:
 open it on the computer and choose **Make this my own mailbox**; a co-owner whose own account sits
 there disconnects it and connects it under Your mailboxes. **Make this the company's mailbox** on one
 of Your mailboxes gives it to the company (owner or co-owner). From then on Avalon Flow watches it, or stops
