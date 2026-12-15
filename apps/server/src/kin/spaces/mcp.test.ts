@@ -2759,9 +2759,10 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-const SpaceShapeToolkit = Toolkit.make(SpaceTools.spaceShapeTool);
+const SpaceShapeToolkit = Toolkit.make(SpaceTools.spaceShapeTool, SpaceTools.spaceReadTool);
 const spaceShapeHandlers = McpToolAccess.toLayer(SpaceShapeToolkit, {
   space_shape: SpaceTools.spaceHandlers.space_shape,
+  space_read: SpaceTools.spaceHandlers.space_read,
 });
 
 it.effect(
@@ -2775,9 +2776,9 @@ it.effect(
         ...scope,
         thread: { ...scope.thread!, providerInstanceId: ProviderInstanceId.make("codex") },
       };
-      const call = (args: Record<string, unknown>) =>
+      const call = (args: Record<string, unknown>, name = "space_shape") =>
         server
-          .callTool({ name: "space_shape", arguments: args })
+          .callTool({ name, arguments: args })
           .pipe(
             Effect.provideService(McpSchema.McpServerClient, mcpClient),
             Effect.provideService(McpInvocationContext, activeScope),
@@ -2803,6 +2804,15 @@ it.effect(
       assert.isString(createdBody.workflow?.id);
       assert.strictEqual(createdBody.workflow?.version, 1);
       assert.isFalse(Object.hasOwn(createdBody.workflow ?? {}, "dropped"));
+      // A workflow that has never run has no latest outcome; the read must still encode.
+      const read = yield* call({ space: "tasks" }, "space_read");
+      assert.isFalse(read.isError, JSON.stringify(read.content));
+      const [listed] = (read.structuredContent as { workflows?: Array<Record<string, unknown>> })
+        .workflows!;
+      assert.strictEqual(listed?.id, createdBody.workflow?.id);
+      assert.isFalse(Object.hasOwn(listed ?? {}, "latest"));
+      const one = yield* call({ space: "tasks", workflow: createdBody.workflow!.id }, "space_read");
+      assert.isFalse(one.isError, JSON.stringify(one.content));
 
       const slimmed = yield* call({
         space: "tasks",

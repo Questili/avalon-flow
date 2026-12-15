@@ -328,7 +328,8 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
             name,
             rev,
             status,
-            latest,
+            // Never an undefined value: the tool result's JSON encoding refuses one.
+            ...(latest === undefined ? {} : { latest }),
           })),
         }
       : {}),
