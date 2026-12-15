@@ -1,13 +1,7 @@
-import { chooseWork, WorkControl, workReceipt } from "../../lead/workControl.ts";
+import { chooseWork, WorkControl, workReceipt, workStarted } from "../../lead/workControl.ts";
 import { eventSource } from "./validate.ts";
 import { eventInputs, validateInputs } from "./source.ts";
-import {
-  formatKinWhen,
-  KIN_TEXT_LOCALE,
-  KinSpaceId,
-  type KinOrgId,
-  type KinSpaceShapeInput,
-} from "@t3tools/contracts";
+import { KinSpaceId, type KinOrgId, type KinSpaceShapeInput } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -42,10 +36,8 @@ import { isOwnerLevelSql } from "../../people/KinAccess.ts";
 const turnedOn = (orgId: KinOrgId, row: Saved) =>
   row.status !== "active" || !row.maker
     ? Effect.undefined
-    : Effect.map(
-        ownerZone(orgId),
-        (zone) =>
-          `turned on by ${row.maker}, ${formatKinWhen(row.changed_at, "dayTime", { zone, locale: KIN_TEXT_LOCALE })}`,
+    : Effect.map(ownerZone(orgId), (zone) =>
+        workStarted("turned on", row.maker!, row.changed_at, zone),
       );
 
 const stale = invalid("The workflow changed. Read it again before continuing.");

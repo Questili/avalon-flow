@@ -1,4 +1,9 @@
-import { KinChatError, TrimmedNonEmptyString } from "@t3tools/contracts";
+import {
+  formatKinWhen,
+  KIN_TEXT_LOCALE,
+  KinChatError,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { matchName } from "../work/nameMatch.ts";
@@ -24,6 +29,10 @@ export const chooseWork = Effect.fn("KinWorkControl.choose")(function* <
     message: "Ask which one they mean before changing anything: " + (yield* encodeChoices(choices)),
   });
 });
+
+export function workStarted(verb: "turned on" | "set", who: string, at: number, zone: string) {
+  return `${verb} by ${who}, ${formatKinWhen(at, "dayTime", { zone, locale: KIN_TEXT_LOCALE })}`;
+}
 
 export function workReceipt(
   action: typeof WorkControl.Type.action,
