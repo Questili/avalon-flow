@@ -52,6 +52,7 @@ import { CodingAgentCall } from "./keyCall.ts";
 import * as Looks from "./looks.ts";
 import { fieldText, parseFields } from "./lists.ts";
 import {
+  findOfferings,
   OFFERINGS_ORIGIN,
   offeringsWithAnswer,
   startOfferings,
@@ -61,11 +62,9 @@ import {
   asViewer,
   inList,
   millis,
-  ownerAtSave,
   ownerOnly,
   ownerWriter,
   placeRefusals,
-  theOwner,
   viewerOf,
   writerOf,
 } from "./ownerWork.ts";
@@ -81,7 +80,8 @@ import {
   workFailure,
 } from "./recordRows.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { EVERY_RECORD_KIND, search as runSearch } from "./search.ts";
 import { docKindWords, keysOfSearch, searchIndexed } from "./searchIndex.ts";
 import {
@@ -96,6 +96,7 @@ import {
   linkedFromOf,
   ownMoneyDraft,
   teamVisible,
+  viewVisible,
   viewerOfPeople,
   type KinViewer,
 } from "./teamView.ts";
@@ -722,25 +723,66 @@ export const editSection = Effect.fn("KinDocs.editSection")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The owner level starts What we sell from its empty state, then talks it through with an agent. */
+/** The caller when owner-level or holding the Files handover, else refused. */
+const filesHolder = Effect.fn("KinDocs.filesHolder")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const viewer = yield* viewerOf(people, orgId);
+  if (!viewer.teammate) return viewer;
+  if (!(yield* holds(orgId, viewer.person.personId, "files").pipe(workFailure)))
+    return yield* ownerOnly;
+  return viewer;
+});
+
+/** Re-checked inside a write's transaction: still owner-level or holding the Files handover. */
+const filesAtSave = Effect.fn("KinDocs.filesAtSave")(function* (
+  person: PersonIdentity,
+  owner: PersonIdentity,
+) {
+  if (person.orgId !== owner.orgId) return yield* ownerOnly;
+  if (
+    !(yield* ownerLevel(person.orgId, person.personId).pipe(workFailure)) &&
+    !(yield* holds(person.orgId, person.personId, "files").pipe(workFailure))
+  )
+    return yield* ownerOnly;
+});
+
+/** Owner level or a Files holder starts What we sell from its empty state. */
 export const startWhatWeSell = Effect.fn("KinDocs.startWhatWeSell")(
   function* (people: ReadonlyArray<PersonIdentity>, input: KinDocStartWhatWeSellInput) {
-    const person = yield* theOwner(people, input.orgId);
-    const write = startOfferings(
-      input.orgId,
-      ownerWriter(person),
-      person.personId,
-      input.sells === undefined
-        ? {}
-        : { body: offeringsWithAnswer(input.sells), summary: "Started from the set-up question" },
-    );
-    const { row } = yield* asViewer(person, write);
-    return yield* detailOf(
-      input.orgId,
-      { recordId: row.recordId },
-      KIN_OWNER_LEVEL,
-      person.personId,
-    );
+    const viewer = yield* filesHolder(people, input.orgId);
+    const { person } = viewer;
+    const { owner } = yield* KinIdentity;
+    const view = viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
+    const sql = yield* SqlClient.SqlClient;
+    const { row } = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* filesAtSave(person, owner);
+          if (viewer.teammate) {
+            const held = yield* findOfferings(input.orgId);
+            if (
+              held !== undefined &&
+              !(yield* viewVisible(input.orgId, [person.personId], held.recordId))
+            )
+              return yield* Docs.docNotFound(held.key);
+          }
+          return yield* startOfferings(
+            input.orgId,
+            ownerWriter(person),
+            person.personId,
+            input.sells === undefined
+              ? {}
+              : {
+                  body: offeringsWithAnswer(input.sells),
+                  summary: "Started from the set-up question",
+                },
+          );
+        }),
+      )
+      .pipe(workFailure);
+    return yield* detailOf(input.orgId, { recordId: row.recordId }, view, person.personId);
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );
@@ -830,12 +872,12 @@ export const search = Effect.fn("KinDocs.search")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The company's recipes, as the owner's screens list them. */
+/** The company's recipes, as owner-level and Files-holder screens list them. */
 export const recipes = Effect.fn("KinDocs.recipes")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinRecipesInput,
 ) {
-  yield* theOwner(people, input.orgId);
+  yield* filesHolder(people, input.orgId);
   const stored = yield* (yield* KinWorkspace).recipes(input.orgId);
   const labelled = yield* Effect.forEach(stored, (recipe) => recipeLabelled(input.orgId, recipe));
   const defaults = yield* defaultRecipes(input.orgId, stored);
@@ -874,7 +916,8 @@ export const render = Effect.fn("KinDocs.render")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinDocRenderInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const viewer = yield* filesHolder(people, input.orgId);
+  const { person } = viewer;
   const { owner } = yield* KinIdentity;
   const title =
     input.title ??
@@ -890,8 +933,9 @@ export const render = Effect.fn("KinDocs.render")(function* (
     title,
     requester: { _tag: "owner", personId: person.personId, writer: ownerWriter(person) },
     jobKey: `owner:${person.personId}:${input.clientRequestId}`,
-    admit: ownerAtSave(person, owner),
+    admit: filesAtSave(person, owner),
     preview: input.preview === true,
+    viewer: viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL,
   });
   const previewBytes = made.files.reduce((sum, file) => sum + file.bytes.length, 0);
   if (input.preview === true && previewBytes > PREVIEW_BYTES)
@@ -920,17 +964,17 @@ export const render = Effect.fn("KinDocs.render")(function* (
   } satisfies KinDocRenderResult;
 }, workFailure);
 
-/** The owner's undo of a recipe's last change; undoing again redoes it. */
+/** Undoes a recipe's last change; undoing again redoes it. */
 export const undoRecipe = Effect.fn("KinDocs.undoRecipe")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinRecipeUndoInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const { person } = yield* filesHolder(people, input.orgId);
   const undone = yield* undoLabelled(
     input.orgId,
     input.recipe,
     { _tag: "owner", personId: person.personId },
-    ownerAtSave(person, (yield* KinIdentity).owner),
+    filesAtSave(person, (yield* KinIdentity).owner),
   );
   if (undone._tag === "refused")
     return yield* new KinChatError({
@@ -1000,47 +1044,56 @@ export const setReaders = Effect.fn("KinDocs.setReaders")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The owner's label on a doc: raising or lowering it, which only a person may do. */
+/** Raising or lowering a doc's label: owner level, or a Files holder on a doc they can see. */
 export const label = Effect.fn("KinDocs.label")(
   function* (people: ReadonlyArray<PersonIdentity>, { orgId, key, sensitive }: KinDocLabelInput) {
-    const person = yield* theOwner(people, orgId);
-    const updated = yield* asViewer(
-      person,
-      Docs.move(orgId, ownerWriter(person), { key }, { sensitive }),
-    );
-    if (!sensitive)
+    const viewer = yield* filesHolder(people, orgId);
+    const { person } = viewer;
+    const { owner } = yield* KinIdentity;
+    const view = viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
+    const sql = yield* SqlClient.SqlClient;
+    const updated = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* filesAtSave(person, owner);
+          if (viewer.teammate) yield* Docs.docRow(orgId, { key }, view);
+          return yield* Docs.move(orgId, ownerWriter(person), { key }, { sensitive });
+        }),
+      )
+      .pipe(workFailure);
+    if (!sensitive && !viewer.teammate)
       yield* (yield* KinDocFiling).clearOwnersLabel(orgId, person.personId, updated.row.recordId);
-    return yield* detailOf(orgId, { key }, KIN_OWNER_LEVEL, person.personId);
+    return yield* detailOf(orgId, { key }, view, person.personId);
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The owner raises or lowers a recipe's label, as they saw it; only a person may lower one. */
+/** Raises or lowers a recipe's label, as seen; only a person may lower one. */
 export const labelRecipe = Effect.fn("KinDocs.labelRecipe")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinRecipeLabelInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const { person } = yield* filesHolder(people, input.orgId);
   return (yield* setLabel(
     input.orgId,
     input.recipe,
     person.personId,
     input.commit,
     input.sensitive,
-    ownerAtSave(person, (yield* KinIdentity).owner),
+    filesAtSave(person, (yield* KinIdentity).owner),
   )) satisfies KinRecipeClearLabelResult;
 }, workFailure);
 
-/** The owner makes a recipe the one its list's documents are made with. */
+/** Makes a recipe the one its list's documents are made with. */
 export const setDefaultRecipe = Effect.fn("KinDocs.setDefaultRecipe")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinRecipeDefaultInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const { person } = yield* filesHolder(people, input.orgId);
   return (yield* setDefault(
     input.orgId,
     input.recipe,
     person.personId,
-    ownerAtSave(person, (yield* KinIdentity).owner),
+    filesAtSave(person, (yield* KinIdentity).owner),
   )) satisfies KinRecipeDefaultResult;
 }, workFailure);

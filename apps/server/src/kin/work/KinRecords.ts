@@ -3817,7 +3817,7 @@ const make = Effect.gen(function* () {
           });
           set("confirmed", patch.confirmed ? 1 : 0);
         }
-        // Anyone may raise a label; only a person lowers one, and only the owner reaches here so.
+        // Anyone may raise a label; only a person lowers one, and only owner level or a Files holder reaches here so.
         // An owner-level label on a doc with no one to name is the owner's: it ends a draft's read.
         const labelBy = Effect.gen(function* () {
           const by = textBy(writer);

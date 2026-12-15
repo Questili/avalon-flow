@@ -1,5 +1,6 @@
 import {
   kinCurrenciesWithDecimals,
+  kinHandoverAccess,
   type KinAgentId,
   KinChatError,
   type KinOrgId,
@@ -23,7 +24,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import { inPersonScopeSql } from "../access/scopeSight.ts";
 import { personReads } from "../chat/sharing.ts";
-import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, mayDo } from "../people/KinAccess.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
@@ -1536,6 +1537,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const member = yield* hasLiveTeamSession(orgId, personId);
+  const files = yield* mayDo(orgId, personId, kinHandoverAccess("files"));
   const led = new Set((yield* ledProjects(orgId, personId)).map((project) => project.recordId));
   const seen =
     recordIds.length === 0
@@ -1585,6 +1587,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
   /** One entry's facts; `undefined` for a write that makes one. */
   return (recordId: string | undefined) => ({
     member,
+    files,
     led,
     clients,
     seen: recordId === undefined ? undefined : (byId.get(recordId) ?? null),
@@ -1634,14 +1637,21 @@ const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined 
       : facts.seen?.registerId;
   if (!facts.clients.on && (list === "clients" || list === "contacts")) return ownerOnly;
   if (facts.seen?.teamList === 1) return teamListEdit(facts, write);
+  const filesUnmarks =
+    facts.files &&
+    facts.seen != null &&
+    (NOT_LISTS as ReadonlyArray<string>).includes(facts.seen.registerId) &&
+    facts.seen.registerId !== "bank_transactions" &&
+    facts.seen.registerId !== "deals";
+  if (write.changes && filesUnmarks && unmarkOnly(write.input)) return undefined;
   if (write.changes && withOnly(facts)) return WITH_REFUSED;
   // Who is on a task besides its holder is set by whoever may change the task.
   if (alsoOnOnly(facts, write))
     return teamRule(facts, { ...write, input: { ...write.input, fields: undefined } });
   const { row } = write;
-  // Whoever marked it "Only me" may take their own mark off again.
+  // Whoever marked it "Only me", or a Files holder who sees it, may take the mark off again.
   const unmarked =
-    write.input.sensitive === false && facts.seen?.marked === 1
+    write.input.sensitive === false && (facts.seen?.marked === 1 || filesUnmarks)
       ? { ...write.input, sensitive: undefined }
       : write.input;
   // Whoever gives a task says whether it comes back; one they make (or retry making) they give.
@@ -1706,6 +1716,10 @@ const teamRule = (facts: TeamFacts, write: TeamWrite): KinChatError | undefined 
     return DRAFTS_ONLY;
   return undefined;
 };
+
+const unmarkOnly = (input: TeamWrite["input"]) =>
+  input.sensitive === false &&
+  Object.entries(input).every(([key, value]) => key === "sensitive" || value === undefined);
 
 const withOnly = (facts: TeamFacts) => facts.seen?.onTask === 1 && facts.seen.writes !== 1;
 const WITH_REFUSED = new KinChatError({

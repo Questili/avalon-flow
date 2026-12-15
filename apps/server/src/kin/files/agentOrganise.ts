@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { outsideRead } from "../lead/OutsideContent.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { plansOf, sealPlans, type FilingPlan } from "../widgets/cardPlans.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
@@ -43,7 +43,9 @@ const hold = Effect.fn("KinFiles.hold")(function* (
       message: "Open Files to make this change.",
     });
   const chat = service.value;
-  const personId = (yield* ownerLevel(orgId, actor.forPerson)) ? actor.forPerson : ownerPersonId;
+  const personId = (yield* holds(orgId, actor.forPerson, "files"))
+    ? actor.forPerson
+    : ownerPersonId;
   const { chatId } = yield* chat.createDirect(
     { _tag: "person", orgId, personId },
     { orgId, agentId },

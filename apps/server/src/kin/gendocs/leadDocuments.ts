@@ -33,6 +33,7 @@ import {
 } from "../work/recordRows.ts";
 import { regionOf } from "../work/region.ts";
 import { isInvoiceDraft, isUnissuedDraft, listDef, stateLabel } from "../work/registers.ts";
+import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
 import { issueEntry } from "./amounts.ts";
 import { entryInputs } from "./entryInputs.ts";
@@ -375,6 +376,7 @@ export const make = leadTool("KinDocuments.make", (lead, input: DocumentInput) =
       requester,
       jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${recipe}${example === undefined ? "" : `:${example.commit}`}:${entry ?? ""}:${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
       admit: admitCurrentExample,
+      viewer: KIN_OWNER_LEVEL,
     });
     const row = entry === undefined ? undefined : yield* (yield* KinRecords).get(lead.orgId, entry);
     yield* showNumberedDocuments(lead, row, made.number, made.written);

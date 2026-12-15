@@ -52,6 +52,7 @@ import { asViewer, dueMillis, ownFiles, ownerAtSave, ownerWriter, theOwner } fro
 import { isOwnerOnly, iso, notFound, type RecordRow, workFailure } from "./recordRows.ts";
 import { matchPartner as matchPartnerOf, partnersOwed } from "./partnersOwed.ts";
 import { ClaimedExpenseReceipt, listDef, presetList } from "./registers.ts";
+import { KIN_OWNER_LEVEL } from "./teamView.ts";
 
 /** Money's answers as the owner's apps read them: the agent's own figures, never re-added here. */
 
@@ -385,6 +386,7 @@ const draftDocument = Effect.fn("KinMoneyAnswers.draftDocument")(function* (
     requester: { _tag: "owner", personId: person.personId, writer: ownerWriter(person) },
     jobKey,
     admit: ownerAtSave(person, (yield* KinIdentity).owner),
+    viewer: KIN_OWNER_LEVEL,
   }).pipe(
     Effect.map((document) => ({
       invoice: invoice.key,
