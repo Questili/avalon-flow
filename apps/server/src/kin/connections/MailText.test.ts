@@ -133,7 +133,23 @@ describe("MailText", () => {
     ["a second pass first", [otherPass, pass], "not checked"],
     ["a second pass last", [pass, otherPass], "not checked"],
     ["a Gmail-named receiver", [`mx.google.com; ${pass}`], "not checked"],
-    ["a Microsoft-named receiver", [`mx.microsoft.com; ${pass}`], "not checked"],
+    ["Microsoft's named stamp", [`mx.microsoft.com 1; ${pass}`], "passed"],
+    [
+      "Microsoft's named stamp with two signatures",
+      [
+        `mx.microsoft.com 1; spf=pass (sender IP is 203.0.113.9) smtp.mailfrom=mail.${domain}; dkim=pass (signature was verified) header.d=${domain};dkim=pass (signature was verified) header.d=relay.example;dmarc=pass action=none header.from=${domain};compauth=pass reason=100`,
+      ],
+      "passed",
+    ],
+    ["Microsoft's named stamp that failed", [`mx.microsoft.com 1; ${fail}`], "failed"],
+    ["Microsoft's name without its version", [`mx.microsoft.com; ${pass}`], "not checked"],
+    ["another server's name", [`mx.harborbank.example 1; ${pass}`], "not checked"],
+    ["Microsoft's name twice", [`mx.microsoft.com 1; mx.microsoft.com 1; ${pass}`], "not checked"],
+    [
+      "a named stamp beside a second result",
+      [`mx.microsoft.com 1; ${pass}`, otherPass],
+      "not checked",
+    ],
     ["missing compauth", [pass.split("; compauth=")[0]!], "not checked"],
     [
       "compauth in a comment",
