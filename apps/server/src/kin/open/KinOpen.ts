@@ -44,7 +44,7 @@ const CHUNK = 500;
 
 export type OpenViewer = {
   readonly personId: KinPersonId;
-  /** From `mayActAsOwner`: the owner and co-owners see every fact. */
+  /** From `ownerLevel`: the owner and co-owners see every fact. */
   readonly ownerLevel: boolean;
 };
 

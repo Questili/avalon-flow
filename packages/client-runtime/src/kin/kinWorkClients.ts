@@ -74,7 +74,7 @@ export const KIN_PROJECT_LEAD = {
   change: "Change",
   choose: "Choose the project lead",
   detail:
-    "The lead and their agent run this project without asking: its tasks, milestones, docs, the client's contacts, and draft quotes and invoices. Issuing, payments and anything sent out stay with the owner and co-owners.",
+    "The lead and their agent run this project without asking: its tasks, milestones, docs, the client's contacts, and draft quotes and invoices. Issuing, payments and anything sent out stay with owners.",
   save: "Make lead",
   /** Under whoever leads it now, in the lead picker. */
   leads: "Leads it",
@@ -250,7 +250,7 @@ export const KIN_CLIENTS = {
   privateLabel: "Keep private",
   /** The switch is on while the team sees it: off is what Keep private was. */
   visibleLabel: "Visible to the team",
-  privateOn: "Private. Only the owner and co-owners see this client, its projects and what's owed.",
+  privateOn: "Private. Only owners see this client, its projects and what's owed.",
   privateOff: "Your team will be able to see this client. Terms and contact details stay private.",
   kindProspect: "Prospect",
   kindClient: "Client",
@@ -322,7 +322,7 @@ export const KIN_CLIENT_GONE = {
 /** The host keeps this client from the viewer: a refusal, never a connection problem. */
 export const KIN_CLIENT_REFUSED = {
   title: "This client isn't yours to see",
-  detail: "The owner or a co-owner decides who sees Clients.",
+  detail: "An owner decides who sees Clients.",
 };
 
 export const KIN_CLIENT_FAILED = {
@@ -392,7 +392,7 @@ export const KIN_PROJECT_GONE = {
 };
 export const KIN_PROJECT_REFUSED = {
   title: "This project isn't yours to see",
-  detail: "Projects show for the people on them, and for the owner and co-owners.",
+  detail: "Projects show for the people on them, and for owners.",
 };
 
 export const KIN_PROJECT_FAILED = {

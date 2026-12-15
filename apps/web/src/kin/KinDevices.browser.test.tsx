@@ -353,7 +353,11 @@ describe("the owner's own device signed out on purpose", () => {
     setup({ devices: blocked(), mayLetIn: false });
     await using _screen = await render(owned());
     await expect
-      .element(page.getByText("Signed out on purpose. Only the owner can let it back in."))
+      .element(
+        page.getByText(
+          "Signed out on purpose. Use a device that can manage access to let it back in.",
+        ),
+      )
       .toBeVisible();
     await expect.element(page.getByText(/until you let it back in/)).not.toBeInTheDocument();
     await expect

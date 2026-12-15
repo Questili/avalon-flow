@@ -19,7 +19,7 @@ import { normalizeAddress } from "../../connections/MailSignals.ts";
 import { onlyOwnerLevel } from "../mailSenderAccess.ts";
 import { queueHeld } from "./billSenderArrivals.ts";
 
-export const BILL_SENDERS_OWNER_ONLY = "Only an owner or co-owner can manage billing senders.";
+export const BILL_SENDERS_OWNER_ONLY = "Only an owner can manage billing senders.";
 const changed = () =>
   new KinChatError({
     reason: "conflict",

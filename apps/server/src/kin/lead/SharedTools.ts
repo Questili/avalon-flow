@@ -27,7 +27,7 @@ import { triageToolAllowed } from "./outsideTriage.ts";
 import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
-import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
+import { scheduledRunValid } from "../scheduled/personalTools.ts";
 import { closedToTeammates, mailboxPerson, turnMailboxes } from "../connections/turnMailbox.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
@@ -147,6 +147,11 @@ const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args
   return (yield* turnMailboxes(turn)).rows.length > 0;
 });
 
+/** Only a cost the person paid themselves, on a card to them in their own direct chat. */
+const ownExpense: Condition = Effect.fnUntraced(function* (turn, args) {
+  return field(args, "kind") === "owed_expense" && (yield* ownDirectTurn(turn, args));
+});
+
 /** One person explicitly asked in chat (by message or card tap) in this turn. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null;
@@ -168,7 +173,7 @@ const t3ToolsRefused = Object.fromEntries(
 ) as Record<(typeof LEAD_T3_TOOLS)[number], "refused">;
 
 export const MONEY_IN_CHECK_REFUSAL =
-  "Only the owner or a co-owner can check money received against the bank, in their own chat with you.";
+  "Only an owner can check money received against the bank, in their own chat with you.";
 
 export const SPACE_ASKER_REFUSAL =
   "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
@@ -205,6 +210,8 @@ const ownerLevelTools = {
   social_lookup: "connections",
   social_week: "connections",
   social_pack: "connections",
+  // Helpers start only for an owner or co-owner's own ask (`helperBatch`), never in a shared turn.
+  kin_helpers: "refused",
 } as const;
 
 export const SHARED_TOOLS = {
@@ -361,6 +368,10 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
     const policy = isLeadTool(name) ? SHARED_TOOLS[name] : undefined;
     if (policy === undefined || policy === "refused") return false;
     if (policy === "allowed" || policy === "team_memory" || policy === "view") return true;
+    // A request only draws a card. Creating the agent takes a holder’s tap.
+    if (name === "agent_update" && field(args, "create") !== undefined) return true;
+    // A cost the person paid themselves needs no handover: its card goes to them alone.
+    if (name === "money_propose" && (yield* ownExpense(turn, args))) return true;
     if (typeof policy === "string") return yield* turnHolds({ ...turn, sharedOnly: true }, policy);
     return yield* policy(turn, args);
   },
@@ -405,7 +416,7 @@ export { secretAddressee };
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
-    if ((yield* personalRunMayUse(turn, name, args)) === false) return PERSONAL_RUN_REFUSAL;
+    if (!(yield* scheduledRunValid(turn))) return SHARED_REFUSAL;
     if (confined) return undefined;
     const refusal =
       name === "money_in_check"

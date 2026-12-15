@@ -167,7 +167,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
       return yield* new KinChatError({
         reason: "not_allowed",
         message: row.orphaned
-          ? `${maker} is no longer an owner or co-owner, so nobody can turn on or run “${name}”. ${pause ? pause + ", then remove it" : "You can remove it"} in its Space.`
+          ? `${maker} is no longer an owner, so nobody can turn on or run “${name}”. ${pause ? pause + ", then remove it" : "You can remove it"} in its Space.`
           : `Only ${maker} can turn on or run “${name}”.${pause ? " " + pause + "." : ""}`,
       });
     }

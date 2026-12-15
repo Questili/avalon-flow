@@ -123,7 +123,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
 export { OUTSIDE_FILES };
-const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
+const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
 export const moneyRole = (role: string) => role === "money" || role.startsWith("money.");

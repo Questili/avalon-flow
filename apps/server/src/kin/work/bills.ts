@@ -70,7 +70,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
 import { billsOnly } from "../lead/billsOnly.ts";
@@ -78,7 +78,7 @@ import { hashedEventId } from "../lead/eventIds.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { shownAsPicture } from "../lead/turn/content.ts";
 import { PDF_PAGE_IMAGES } from "../lead/turn/pdfPageImages.ts";
-import { holdsSql } from "../people/handoverRows.ts";
+import { holds, holdsSql } from "../people/handoverRows.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { personNamed } from "../people/personNamed.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -98,7 +98,7 @@ import { billReader } from "./billReader.ts";
 import { KinRecords, type Writer } from "./KinRecords.ts";
 import { currencyDigits, dayIn, farAbove, largestIn } from "./money.ts";
 import { fold } from "./nameMatch.ts";
-import { asBooks, booksAtSave, booksHolder, confirm, ownerWriter } from "./ownerWork.ts";
+import { asBooks, booksHolder, confirm, ownerOnly, ownerWriter } from "./ownerWork.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import * as Operations from "../operations/Operations.ts";
 import { endOfDay, ownerZone, workFailure } from "./recordRows.ts";
@@ -1737,7 +1737,7 @@ export const addFromMessage = Effect.fn("KinBills.addFromMessage")(function* (in
   if (level === undefined)
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner adds bills to Expenses.",
+      message: "Only an owner adds bills to Expenses.",
     });
   const files = found.value.attachments ?? [];
   const refused = files
@@ -1907,7 +1907,7 @@ const billSpeaker = Effect.fn("KinBills.billSpeaker")(function* (
   if (source.owner !== 1)
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner changes bills.",
+      message: "Only an owner changes bills.",
     });
   const direct = yield* cardChat(turn.orgId, source.personId, turn.agentId);
   if (source.chatId !== direct)
@@ -3555,10 +3555,14 @@ const governedKeep = Effect.fn("KinBills.governedKeep")(function* <
   });
   const ops = yield* Operations.resolve();
   const sql = yield* SqlClient.SqlClient;
-  const { owner } = yield* KinIdentity;
   // The keeper's level, then the governed check, in one transaction: a refusal's row under the
   // request's own id rolls back with it, so a retry once allowed again still records.
-  const done = yield* booksAtSave(person, owner).pipe(
+  const done = yield* holds(orgId, person.personId, "books").pipe(
+    workFailure,
+    Effect.filterOrFail(
+      (ok) => ok,
+      () => ownerOnly,
+    ),
     Effect.andThen(
       ops.run(
         "bills.keep",

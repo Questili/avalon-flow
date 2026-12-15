@@ -58,6 +58,7 @@ import { invoiceReaders } from "../work/teamView.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { putOnTask, syncTaskChatHistoryFloor } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import * as Hub from "./KinChatHub.ts";
@@ -148,7 +149,7 @@ const notFound = new KinChatError({
 });
 const ownerOnly = new KinChatError({
   reason: "not_allowed",
-  message: "Only the person who runs this group, or the owner or a co-owner in it, can change it.",
+  message: "Only the person who runs this group or an owner in it can change it.",
 });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const CHAT_EVENT_TAGS = ["chat.message", "widget.action", "chat.reaction"] as const;
@@ -748,7 +749,13 @@ const make = Effect.gen(function* () {
     setCompany: Effect.fn("KinGroups.setCompany")(function* (caller, input) {
       const person = caller.find((entry) => entry.orgId === input.orgId);
       if (person === undefined) return yield* notFound;
-      if (!(yield* isOwner(person))) return yield* ownerOnly;
+      if (
+        person.orgId !== owner.orgId ||
+        !(yield* holds(person.orgId, person.personId, "agents").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* ownerOnly;
       const found = yield* companyChat(input.orgId);
       if (input.leadAgentId === null) {
         if (found === undefined) return { chat: null };
@@ -958,7 +965,7 @@ const make = Effect.gen(function* () {
       if (chat.teamId === KIN_TEAM_ROOM_TEAM_ID)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "The Team room is your agents' room; only you and co-owners read it.",
+          message: "The Team room is your agents' room. Only owners read it.",
         });
       const invoiceId = kinInvoiceChatRecordId(chat.teamId);
       if (invoiceId !== null) {
@@ -994,7 +1001,7 @@ const make = Effect.gen(function* () {
       )
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can take an owner or co-owner out of a group.",
+          message: "Only an owner can take another owner out of a group.",
         });
       if (chat.task !== undefined) {
         const { principal } = member.value;

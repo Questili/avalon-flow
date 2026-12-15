@@ -47,7 +47,7 @@ export const KIN_DEVICE_BACK_IN = {
     "If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
   ),
   /** For whoever sees the row but can't let it in: a co-owner, or a session that doesn't manage access. */
-  readOnly: msg("Signed out on purpose. Only the owner can let it back in."),
+  readOnly: msg("Signed out on purpose. Use a device that can manage access to let it back in."),
   action: msg("Let back in"),
   done: msg("It can sign in again now: pair it the usual way."),
   /** Nothing was kept out: never signed out on purpose, or let back in already. */

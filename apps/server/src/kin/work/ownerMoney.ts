@@ -448,7 +448,7 @@ export const money = Effect.fn("KinMoney.summary")(function* (
 
 const noMoney = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Money for you.",
+  message: "Only an owner can open Money for you.",
 });
 /** The caller; for anyone besides the owner, only with the Money place or a project they lead. */
 const moneyReader = Effect.fn("KinMoney.reader")(function* (

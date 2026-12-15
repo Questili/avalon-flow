@@ -29,6 +29,7 @@ import {
   type KinMyMailbox,
   type KinOrgId,
   type KinPersonAccess,
+  kinOwnerLevel,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -62,7 +63,7 @@ export const KIN_CONNECTIONS_COPY = {
   emptyTitle: msg("Nothing connected yet"),
   emptyDetail: msg("Connect a service and your agents can look things up in it for you."),
   loadFailed: msg("Couldn't load your connections"),
-  onlyOwner: msg("Only the owner manages connections."),
+  onlyOwner: msg("Only owners manage connections."),
   addTitle: msg("Add a connection"),
   serviceLabel: msg("Service"),
   chooseService: msg("Choose a service"),
@@ -135,7 +136,7 @@ export const KIN_CONNECTIONS_COPY = {
   audienceDeletes: msg("Owner level only by default: deletes permanently."),
   teammatesTitle: msg("Teammates can use this connection"),
   teammatesDetail: msg(
-    "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner or co-owner to confirm. Off: only the owner and co-owners can use it.",
+    "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner to confirm. Off: only owners can use it.",
   ),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
@@ -1342,7 +1343,7 @@ export function kinUseRow(
 export const KIN_MY_MAILBOX_COPY = {
   title: msg("Your mailboxes"),
   none: msg(
-    "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners and co-owners can see the address and connection status, not your mail.",
+    "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners can see the address and connection status, not your mail.",
   ),
   connected: (address: string, resolve: M = mFallback) =>
     resolve(
@@ -1383,10 +1384,6 @@ export const KIN_MY_MAILBOX_COPY = {
   companys: msg("Company account"),
   yours: msg("Yours"),
   makeMine: msg("Make this my own mailbox"),
-  /** Said to a co-owner where the owner has the move (`kinTakesMailbox`). */
-  takeAsCoOwner: msg(
-    "Only the owner can make a company mailbox their own. If this is your personal account, remove it here and connect it again under Your mailboxes.",
-  ),
   makeMineRow: msg("Avalon Flow stops watching it for the company. Your sign-in stays."),
   makeMineTitle: (address: string, resolve: M = mFallback) =>
     resolve(msg`Make ${{ address }} your own mailbox?`),
@@ -1398,7 +1395,7 @@ export const KIN_MY_MAILBOX_COPY = {
   makeCompanysTitle: (address: string, resolve: M = mFallback) =>
     resolve(msg`Make ${{ address }} the company's mailbox?`),
   makeCompanysDetail: msg(
-    "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's or co-owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
+    "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
   ),
   makeCompanysAction: msg("Make it the company's"),
   moving: "move this mailbox",
@@ -1425,15 +1422,15 @@ export const kinOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners and co-owners can see the address and connection status, not your mail. Only you can confirm a send.",
+            "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
             other:
-              "Agents read these only in your direct chats with them, never for company monitoring. Owners and co-owners can see the addresses and connection status, not your mail. Only you can confirm a send.",
+              "Agents read these only in your direct chats with them, never for company monitoring. Owners can see the addresses and connection status, not your mail. Only you can confirm a send.",
           },
         )}`,
       );
 
-/** Kin keeps no record of who signed a company mailbox in, so only the owner takes one. */
-export const kinTakesMailbox = (kind: KinPersonAccess | null | undefined) => kind === "owner";
+export const kinTakesMailbox = (kind: KinPersonAccess | null | undefined) =>
+  kinOwnerLevel(kind ?? undefined);
 
 /** Every own mailbox, oldest first, from a host before several too. */
 export const kinMyMailboxes = (view: KinMyMailbox) =>

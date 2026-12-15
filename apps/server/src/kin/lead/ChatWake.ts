@@ -44,7 +44,7 @@ import {
 } from "./queueForMessage.ts";
 import { RETIRED_NOTICE_PREFIX } from "./Retirement.ts";
 import * as LeadAccess from "./LeadAccess.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
@@ -293,7 +293,7 @@ const make = Effect.gen(function* () {
         const { agentId } = asked.value.author;
         const agent = yield* repo.getAgent({ orgId, agentId });
         if (Option.isNone(agent)) return;
-        const { displayName: name, ownerPersonId } = agent.value;
+        const { displayName: name } = agent.value;
         const event = wakeEvent(message, agentId, actionId);
         const item = {
           kind: "card_tap",
@@ -315,7 +315,7 @@ const make = Effect.gen(function* () {
           fallbackBody: "",
           deadlineAt: DateTime.toEpochMillis(event.receivedAt) + LeadDelivery.CARD_TAP_DEADLINE_MS,
         } satisfies LeadDelivery.Delivery;
-        const owner = yield* mayActAsOwner(orgId, tap.personId, { personId: ownerPersonId }).pipe(
+        const owner = yield* ownerLevel(orgId, tap.personId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.orElseSucceed(() => false),
         );

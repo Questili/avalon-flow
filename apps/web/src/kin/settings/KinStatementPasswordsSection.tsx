@@ -94,7 +94,7 @@ export function KinStatementPasswordsSection(props: KinWorkTarget) {
           squashAtomCommandFailure(answer),
           gt`Couldn't forget that password.`,
           {
-            refused: gt`Only the owner or a co-owner can forget a saved statement password.`,
+            refused: gt`Only an owner can forget a saved statement password.`,
           },
           m,
         ),

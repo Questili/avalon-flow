@@ -236,7 +236,7 @@ const privateTaskRefusal = Effect.fn("KinTaskDiscuss.privateTaskRefusal")(functi
     message:
       row.inheritedSensitive === 1
         ? "This task is a promise on a private deal, so they can't see it or its chat."
-        : `This task is private. Ask ${holderName ?? "the owner or a co-owner"} to add them.`,
+        : `This task is private. Ask ${holderName ?? "an owner"} to add them.`,
   });
 });
 

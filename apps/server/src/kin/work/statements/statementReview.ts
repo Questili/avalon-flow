@@ -807,7 +807,7 @@ export const answerCurrencyCard = Effect.fn("KinStatements.answerCurrency")(func
   if (!(yield* holds(input.orgId, KinPersonId.make(input.personId), "books")))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner picks a statement's currency.",
+      message: "Only an owner picks a statement's currency.",
     });
   const review = stored.reviewJson === null ? undefined : reviewOf(stored.reviewJson);
   const choices = review?.statement.currencyChoice;

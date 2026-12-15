@@ -103,7 +103,7 @@ const chatFollowsFacts = new KinChatError({
 });
 const noAuthority = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner, a co-owner or whoever runs this space can change who sees this.",
+  message: "Only an owner or whoever runs this space can change who sees this.",
 });
 
 const decodeScope = Schema.decodeUnknownOption(KinScopeId);

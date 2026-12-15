@@ -98,7 +98,7 @@ const draft = Effect.fn("KinCreditNotes.draft")(function* (
       )
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can make a credit note.",
+          message: "Only an owner can make a credit note.",
         });
       const reason = input.reason.trim();
       if (reason === "") return yield* invalid("Add the reason for this credit note.");

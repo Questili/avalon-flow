@@ -45,7 +45,7 @@ import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
-import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
+import type { KinIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinConnectionSecrets } from "../connections/ConnectionSecrets.ts";
@@ -55,7 +55,7 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import { readableFrom } from "../chat/sharing.ts";
 import { aborted, effectiveAudience, turnChat } from "../lead/Audience.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
-import { mayActAsOwner, ownerLevel } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -301,10 +301,9 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     orgId: KinOrgId,
   ) {
     const person = people.find((one) => one.orgId === orgId);
-    if (person === undefined) return yield* notAllowed("Only the owner manages social accounts.");
-    const identity = yield* KinIdentity;
-    if (!(yield* mayActAsOwner(orgId, person.personId, identity.owner)))
-      return yield* notAllowed("Only the owner and co-owners manage social accounts.");
+    if (person === undefined) return yield* notAllowed("Only owners manage social accounts.");
+    if (!(yield* ownerLevel(orgId, person.personId)))
+      return yield* notAllowed("Only owners manage social accounts.");
     return person;
   });
 

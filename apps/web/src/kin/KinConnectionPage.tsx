@@ -636,9 +636,6 @@ export function KinConnectionPage(props: {
             </Button>
           }
         />
-        {mail && canMove && !takes ? (
-          <KinSettingsRow title={m(MINE.makeMine)} wrap detail={m(MINE.takeAsCoOwner)} />
-        ) : null}
         {mail && canMove && takes ? (
           <KinSettingsRow
             title={m(MINE.makeMine)}

@@ -145,6 +145,8 @@ const MEMBER = [
   "kin.groups.removeMember",
   "kin.groups.rename",
   "kin.groups.setLead",
+  "kin.lead.instructions",
+  "kin.lead.instructions.set",
   "kin.lead.interrupt",
   "kin.leads.list",
   "kin.media.issueUrl",
@@ -279,7 +281,7 @@ const accessLayer = KinIdentity.layer.pipe(
 );
 it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
   it.effect(
-    "lets the owner do everything, a co-owner all but change kinds, a member only their own, read per call",
+    "checks the current level per call: both owners can use every method and teammates only their own",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -409,7 +411,11 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           ownerLevelRows.filter(
             (method) =>
               kinRpcAccess(method) !==
-                (statementRows.has(method) ? kinHandoverAccess("books") : "owner_level") ||
+                (statementRows.has(method)
+                  ? kinHandoverAccess("books")
+                  : method.startsWith("kin.memory.")
+                    ? "handover:agents"
+                    : "owner_level") ||
               !table.coOwner.includes(method) ||
               table.member.includes(method),
           ),
@@ -417,7 +423,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         );
         assert.deepStrictEqual(
           methods.filter((method) => !table.coOwner.includes(method)),
-          ["kin.people.setAccess", "kin.people.setOwnerName"],
+          [],
         );
         assert.deepStrictEqual(table.member, MEMBER);
         assert.isFalse(

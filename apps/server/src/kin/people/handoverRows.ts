@@ -17,9 +17,10 @@ import { isOwnerLevelSql, ownerLevelSql } from "./KinAccess.ts";
 // The handover store's read, apart from `KinHandovers.ts` so the gates that ask it (the RPC gate,
 // Operations, `KinAccess.mayDo`) import no chat or work service and form no import cycle.
 
+/** The handovers kept as a `kin_people` switch, by column. */
 const SWITCHES = { money: "sees_money", clients: "sees_clients" } as const;
 type Switch = keyof typeof SWITCHES;
-const isSwitch = (thing: KinHandoverThing): thing is Switch => thing in SWITCHES;
+export const isSwitch = (thing: KinHandoverThing): thing is Switch => thing in SWITCHES;
 const isThing = Schema.is(KinHandoverThing);
 const quoted = (thing: KinHandoverThing) => `'${thing}'`;
 const order = (thing: string) => KIN_HANDOVERS.indexOf(thing as KinHandoverThing);
@@ -122,3 +123,30 @@ export const heldHandovers = Effect.fn("KinHandovers.held")(function* (
     scope === undefined ? { thing } : { thing, scope },
   );
 });
+
+/** Whether this person holds `thing` (and `scope`, when given) now. */
+export const holds = Effect.fn("KinHandovers.holds")(
+  function* (orgId: KinOrgId, personId: KinPersonId, thing: KinHandoverThing, scope?: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ held: number }>`SELECT ${sql.literal(
+      holdsSql("o.org_id", "o.person_id", thing, scope === undefined ? undefined : "o.scope"),
+    )} AS held FROM (SELECT ${orgId} AS org_id, ${personId} AS person_id, ${scope ?? ""} AS scope) o`;
+    return row?.held === 1;
+  },
+  Effect.mapError(toPersistenceSqlError("KinHandovers.holds")),
+);
+
+/** Who holds `thing` now, owners included: whom a card about it goes to. */
+export const holders = Effect.fn("KinHandovers.holders")(
+  function* (orgId: KinOrgId, thing: KinHandoverThing, scope?: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
+      FROM kin_people p, (SELECT ${scope ?? ""} AS scope) o
+      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND ${sql.literal(
+        holdsSql("p.org_id", "p.person_id", thing, scope === undefined ? undefined : "o.scope"),
+      )}
+      ORDER BY p.person_id`;
+    return new Set(rows.map((row) => KinPersonId.make(row.personId)));
+  },
+  Effect.mapError(toPersistenceSqlError("KinHandovers.holders")),
+);

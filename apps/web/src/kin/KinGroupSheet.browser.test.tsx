@@ -66,7 +66,7 @@ vi.mock("../state/use-atom-command", async () => {
               Cause.fail(
                 new KinChatError({
                   reason: "not_allowed",
-                  message: "Only the owner or a co-owner can change who answers.",
+                  message: "Only an owner can change who answers.",
                 }),
               ),
             );
@@ -88,7 +88,7 @@ vi.mock("../state/use-atom-command", async () => {
             Cause.fail(
               new KinChatError({
                 reason: "not_allowed",
-                message: "Only the owner or a co-owner can change this group.",
+                message: "Only an owner can change this group.",
               }),
             ),
           );
@@ -347,9 +347,7 @@ describe("a group's controls", () => {
     await page.getByRole("button", { name: "Rename group" }).click();
     await page.getByRole("textbox", { name: "Name" }).fill("Dispatch");
     await page.getByRole("button", { name: "Save name" }).click();
-    await expect
-      .element(page.getByText("Only the owner or a co-owner can change this group."))
-      .toBeVisible();
+    await expect.element(page.getByText("Only an owner can change this group.")).toBeVisible();
     expect(state.renamed).toEqual([]);
   });
 });
@@ -383,7 +381,7 @@ describe("who answers when nobody is named", () => {
     });
     const choice = page.getByRole("radio", { name: "Only when named" });
     await choice.click();
-    const refusal = page.getByText("Only the owner or a co-owner can change who answers.");
+    const refusal = page.getByText("Only an owner can change who answers.");
     await expect.element(refusal).toBeVisible();
     const after = choice.element().compareDocumentPosition(refusal.element());
     expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

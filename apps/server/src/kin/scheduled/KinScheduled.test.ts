@@ -41,7 +41,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Lead from "../lead/LeadMemory.ts";
-import { toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
+import { toolAdmitted } from "../lead/SharedTools.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -73,7 +73,6 @@ import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate }
 import { scheduledId } from "./rows.ts";
 import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
-import { PERSONAL_RUN_REFUSAL } from "./personalTools.ts";
 import { GIVE_UP_MS } from "../handler/stale.ts";
 
 const decodeScheduleCard = Schema.decodeUnknownSync(KinScheduledTaskCard);
@@ -386,10 +385,7 @@ it.effect(
         },
       );
       const everyone = { orgId, scope: "everyone" as const };
-      assert.include(
-        (yield* Effect.flip(service.list(member, everyone))).message,
-        "Only the owner or a co-owner",
-      );
+      assert.include((yield* Effect.flip(service.list(member, everyone))).message, "Only an owner");
       for (const actor of [owner, coOwner]) {
         const all = yield* service.list(actor, everyone);
         assert.lengthOf(all.items, 3);
@@ -421,11 +417,11 @@ it.effect("records the pauser, locks a member out of owner pauses, but lets them
     assert.isTrue(item.can.delete);
     assert.include(
       (yield* Effect.flip(service.resume(member, key(reminderId)))).message,
-      "Only the owner or a co-owner",
+      "Only an owner",
     );
     assert.include(
       (yield* Effect.flip(service.runNow(member, key(reminderId)))).message,
-      "Only the owner or a co-owner",
+      "Only an owner",
     );
     assert.include(
       (yield* Effect.flip(service.runNow(coOwner, key(reminderId)))).message,
@@ -510,7 +506,7 @@ it.effect(
             else {
               assert.include(
                 refusal.value.message,
-                viewer === member ? "Only the owner or a co-owner" : "the owner's own",
+                viewer === member ? "Only an owner" : "the owner's own",
               );
               cells.push(shown.value.item.can.resume ? "?" : "no");
             }
@@ -1504,40 +1500,40 @@ it.effect.each([
         );
         return;
       }
+      // A personal scheduled run goes through the same gate as a typed turn: same tools, same walls.
       for (const [name, args] of [
-        ["record_create", { records: [{ title: "Other task", owner: "co-owner" }] }],
-        [
-          "record_create",
-          { records: [{ title: "Shared task", owner: "me", alsoOn: ["co-owner"] }] },
-        ],
-        ["record_create", { records: [{ title: "Promise", owner: "me", promisedTo: "co-owner" }] }],
-        ["record_update", { key: "W-1", owner: "co-owner" }],
+        ["kin_connection_call", { connection: "mine", tool: "mail_search" }],
+        ["kin_visual", { title: "Summary", html: "<p>Open tasks</p>" }],
+        ["kin_chart", { title: "Tasks", data: [] }],
+        ["kin_ask", { question: "Send this?" }],
+        ["kin_relay", { to: "Co-Owner", text: "Please review" }],
+        ["record_create", { records: [{ title: "My task", owner: "me" }] }],
+        ["record_assign", { key: "W-1", to: "Co-Owner" }],
         ["record_hand_back", { key: "W-1", note: "Take it back" }],
-        ["kin_send", { text: "For the owner", level: "check_in" }],
+        ["record_comment", {}],
+        ["doc_edit", {}],
+        ["files_save", {}],
+        ["social_draft", {}],
+        ["project_note", {}],
+        ["number_record", {}],
+        ["kin_send", { text: "My results", level: "quiet" }],
+        ["records_query", {}],
+        ["space_read", { space: "prospects" }],
+        ["space_shape", { space: "prospects", ops: [{ op: "name", name: "Mine" }] }],
+      ] as const)
+        assert.isTrue(yield* toolAdmitted(turn, name, args), name);
+      for (const [name, args] of [
+        ["company_sections", {}],
+        ["money_query", {}],
+        ["payment_record", {}],
+        ["kin_chat_post", { chatId: "chat-a" }],
         ["new_unclassified_tool", {}],
       ] as const)
-        assert.strictEqual(yield* toolRefusal(turn, name, args), PERSONAL_RUN_REFUSAL, name);
-      assert.isTrue(
-        yield* toolAdmitted(turn, "record_create", {
-          records: [{ title: "My task", owner: "me" }],
-        }),
-      );
-      assert.isTrue(yield* toolAdmitted(turn, "kin_send", { text: "My results", level: "quiet" }));
-      assert.isFalse(yield* toolAdmitted(turn, "company_sections", {}));
-      assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
-      assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));
-      assert.isTrue(yield* toolAdmitted(turn, "records_query", {}));
-      // Writes they could make in their own chat reach the same edit rules from their own run.
-      for (const name of ["record_comment", "doc_edit", "project_note", "number_record"])
-        assert.notStrictEqual(yield* toolRefusal(turn, name, {}), PERSONAL_RUN_REFUSAL, name);
-      // A person's own scheduled run treats the person who set it up as the asker for their own space.
-      assert.isTrue(yield* toolAdmitted(turn, "space_read", { space: "prospects" }));
-      assert.isTrue(
-        yield* toolAdmitted(turn, "space_shape", {
-          space: "prospects",
-          ops: [{ op: "name", name: "Mine" }],
-        }),
-      );
+        assert.isFalse(yield* toolAdmitted(turn, name, args), name);
+      // Deleting the schedule mid-run closes the run's gate.
+      yield* sql`UPDATE kin_schedules SET deleted_at = ${at} WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
+      assert.isFalse(yield* toolAdmitted(turn, "records_query", {}));
+      yield* sql`UPDATE kin_schedules SET deleted_at = NULL WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
 
       const repo = yield* Repository.KinChatRepository;
       yield* repo.registerAgentThread({

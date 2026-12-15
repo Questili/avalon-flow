@@ -8,8 +8,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
 import { chatShared } from "../../chat/sharing.ts";
+import { ownsAgent } from "../../people/KinAccess.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
-import { isOwnerHimself } from "../../people/KinAccess.ts";
 import { sectionOnFor } from "../../shell/KinShell.ts";
 import type { BillSenderPlan } from "../../widgets/cardPlans.ts";
 import { dayIn } from "../money.ts";
@@ -163,12 +163,7 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
       if (yield* isOrgPaused(orgId)) return;
       const reader = yield* billReader(orgId);
       const ownerId = yield* orgOwner(orgId);
-      if (
-        reader === undefined ||
-        ownerId === null ||
-        !isOwnerHimself({ personId: ownerId }, reader.ownerPersonId)
-      )
-        return;
+      if (reader === undefined || ownerId === null || !ownsAgent(reader, ownerId)) return;
       const chatId = reader.ownerChatId;
       if (yield* chatShared(sql, { orgId, chatId })) return;
       const [thread] = yield* sql<{ threadId: string }>`SELECT

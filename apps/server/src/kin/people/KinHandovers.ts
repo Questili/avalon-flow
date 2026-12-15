@@ -5,7 +5,6 @@ import {
   type KinChatId,
   type KinHandoverChangeInput,
   type KinHandoverChangeResult,
-  type KinHandoverThing,
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
@@ -27,18 +26,13 @@ import { Operations } from "../operations/Operations.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
-import { handoverRows, heldHandovers, holders, holds, holdsSql } from "./handoverRows.ts";
-
-export { holders, holds, holdsSql };
+import { handoverRows, heldHandovers, isSwitch } from "./handoverRows.ts";
+export { holders, holds, holdsSql } from "./handoverRows.ts";
 
 // The one question for the owner's things a teammate may be handed (`KIN_HANDOVERS`): who holds
 // one. The owner level holds every one; a removed person none. Money and Clients are stored as the
 // Team page's switches (`kin_people.sees_money`, `sees_clients`); the rest in `kin_handovers`.
 
-/** The handovers kept as a `kin_people` switch, by column. */
-const SWITCHES = { money: "sees_money", clients: "sees_clients" } as const;
-type Switch = keyof typeof SWITCHES;
-const isSwitch = (thing: KinHandoverThing): thing is Switch => thing in SWITCHES;
 const isKinError = Schema.is(KinChatError);
 const notFound = new KinChatError({ reason: "not_found", message: "No such teammate." });
 const refusal = (message: string) => new KinChatError({ reason: "not_allowed", message });
