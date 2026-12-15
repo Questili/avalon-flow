@@ -1795,19 +1795,23 @@ const clientsOn = Effect.fnUntraced(function* (lead: Lead, team: View) {
   return true;
 });
 
-/** Each client among `rows` with its follow-up as the teammates' Clients list shows it, by record. */
+/**
+ * Each client among `rows` with its follow-up as the Clients list shows the turn's readers, by
+ * record: the owner level's own, or teammates' only when each has the Clients switch on.
+ */
 const followUpsShown = Effect.fnUntraced(function* (
   lead: Lead,
-  team: View,
+  team: View | undefined,
   view: Shown,
   rows: ReadonlyArray<RecordRow>,
 ) {
-  if (!(yield* clientsOn(lead, team))) return new Map<string, typeof ClientFollowUp.Type>();
+  if (team !== undefined && !(yield* clientsOn(lead, team)))
+    return new Map<string, typeof ClientFollowUp.Type>();
   const read = yield* followUps(
     lead.orgId,
     yield* Clock.currentTimeMillis,
     rows.map((row) => row.recordId),
-    viewerOfPeople(team.people),
+    team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people),
   );
   return new Map(
     [...read].map(([recordId, one]): [string, typeof ClientFollowUp.Type] => [
@@ -2708,15 +2712,24 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
     const afterReading = afterByRecord.get(row.recordId);
     return afterReading === undefined ? shown : { ...shown, afterReading };
   };
+  const follow =
+    deals !== undefined && list?.id === "clients"
+      ? yield* followUpsShown(lead, team, view, page.rows)
+      : undefined;
+  const withFollowUp = <A extends typeof Row.Type>(row: RecordRow, shown: A): A => {
+    const followUp = follow?.get(row.recordId);
+    return followUp === undefined ? shown : { ...shown, followUp };
+  };
   if (team !== undefined && deals !== undefined) {
-    const follow =
-      list?.id === "clients" ? yield* followUpsShown(lead, team, view, page.rows) : undefined;
     const records = [];
     for (const row of page.rows) {
       const shown = withAfterReading(row, rowFor(view, row, now));
-      const read = withDeal(deals, (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown));
-      const followUp = follow?.get(row.recordId);
-      records.push(followUp === undefined ? read : { ...read, followUp });
+      records.push(
+        withFollowUp(
+          row,
+          withDeal(deals, (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown)),
+        ),
+      );
     }
     const shown: typeof QueryResult.Type = {
       ...(records.length === 0 ? {} : { visibility: VISIBLE_FIELDS_ONLY }),
@@ -2750,7 +2763,9 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
     records:
       deals === undefined
         ? []
-        : page.rows.map((row) => withDeal(deals, withAfterReading(row, rowFor(view, row, now)))),
+        : page.rows.map((row) =>
+            withFollowUp(row, withDeal(deals, withAfterReading(row, rowFor(view, row, now)))),
+          ),
     ...keys,
     ...next,
     ...withoutText,
