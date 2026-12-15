@@ -33,7 +33,7 @@ export function workReceipt(
 ) {
   switch (action) {
     case "pause":
-      return `Paused “${name}”${place ? " in " + place : ""}. ${other ? `${other} can resume it.` : "Say “start it again” in chat."}`;
+      return `Paused “${name}”${place ? " in " + place : ""} (it was on). ${other ? `${other} can resume it.` : "Say “start it again” in chat."}`;
     case "resume":
       return `Resumed “${name}”.`;
     case "runNow":

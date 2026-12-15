@@ -53,8 +53,8 @@
       "schema": 809
     },
     "company_sections": {
-      "desc": 429,
-      "schema": 607
+      "desc": 485,
+      "schema": 625
     },
     "dates_query": {
       "desc": 311,
@@ -419,7 +419,7 @@
       "schema": 354
     },
     "space_shape": {
-      "desc": 1221,
+      "desc": 1262,
       "schema": 3944
     },
     "statement_read": {

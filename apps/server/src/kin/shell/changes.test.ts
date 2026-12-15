@@ -479,13 +479,21 @@ it.effect("shows a company list as a section, docks it and turns it off, each on
       VALUES (${orgId}, 'stock', 'Stock', 'STK', 0, 1, '{"sensitive":false}')`;
     yield* turn(1);
     for (const [sections, message] of [
-      [[{ id: "deals", dock: true }], "Only Money, Clients and Docs have a place in the dock."],
+      [
+        [{ id: "deals", dock: true }],
+        "Only Money, Clients and Docs have a place in the dock. A person's own bottom bar: space_shape bar.",
+      ],
       [[{ id: "list:shelves" }], "There is no list shelves to show as a section."],
+      [
+        [{ id: "deals", on: true }],
+        "The company is already set up that way. Nothing was asked. A person's own bottom bar: space_shape bar.",
+      ],
     ] as const)
       assert.include(yield* Effect.flip(propose(scope, { sections })), { message });
     const dock = { id: "list:stock", dock: true };
     assert.include(yield* Effect.flip(propose(scope, { sections: [dock] })), {
-      message: "The dock holds five places. Take one out of the dock first.",
+      message:
+        "The dock holds five places. Take one out of the dock first. A person's own bottom bar: space_shape bar.",
     });
     assert.lengthOf(yield* cards, 0);
     const shown = yield* propose(scope, { sections: [{ id: "clients", on: false }, dock] });
@@ -552,7 +560,7 @@ it.effect("uses the shell's built-in dock rules for a proposed change", () =>
     if (refused._tag === "Failure")
       assert.strictEqual(
         refused.failure.message,
-        "Only Money, Clients and Docs have a place in the dock.",
+        "Only Money, Clients and Docs have a place in the dock. A person's own bottom bar: space_shape bar.",
       );
     const proposal = yield* propose(scope, { sections: [{ id: "money", dock: false }] });
     assert.deepStrictEqual(proposal.proposed, ["Take Money out of the phone's dock"]);
