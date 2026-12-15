@@ -485,6 +485,12 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
     assert.deepStrictEqual(retired, []);
     assert.deepStrictEqual(yield* memory.forget([owner], forgotten), { itemId: "later" });
     assert.deepStrictEqual(retired, [{ itemId: "later", by: "owner" }]);
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('priya', ${orgId}, 'priya', 'Priya', '2026-11-09T00:00:00Z', 'member')`;
+    yield* sql`INSERT INTO kin_handovers VALUES (${orgId}, 'priya', 'agents', '', ${owner.personId}, 0)`;
+    assert.deepStrictEqual(yield* memory.forget(member, flip), { itemId: "terms" });
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = 'priya'`;
+    assert.include(yield* memory.forget(member, flip).pipe(Effect.flip), { reason: "not_allowed" });
     assert.deepStrictEqual(relabelled, []);
 
     const shown = () =>

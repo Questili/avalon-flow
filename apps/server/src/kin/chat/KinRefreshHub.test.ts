@@ -740,6 +740,8 @@ describe("KinRefreshHub", () => {
       // The repository writes only the first-start owner, before any client, and test seeds.
       kin_people: [
         "people/KinPeople.ts",
+        // The Money and Clients switches: `KinPeople.setPlaces` and a handover both write them here.
+        "people/KinHandovers.ts",
         "chat/KinChatRepository.ts",
         "lead/peopleUpdate.ts",
         "lead/awaySet.ts",

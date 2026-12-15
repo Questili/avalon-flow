@@ -1,6 +1,6 @@
 # Avalon Flow
 
-Avalon Flow is where your company works together: the owner, co-owners, teammates and AI agents, in one
+Avalon Flow is where your company works together: owners, teammates and AI agents, in one
 chat list. Agents are contacts like anyone else. You ask them for things in plain words, and they
 keep Tasks, Money, Clients and Files current for you.
 
@@ -17,14 +17,14 @@ room, add one, use the arrows to reorder it, then save. You can also ask your ag
 
 To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name. To find work, search in its Space. In Files, open **Recent files** for the latest updates across folders.
 
-**My bar** follows you across phones. Owners and co-owners can set a **Team default**. It applies
+**My bar** follows you across phones. Owners can set a **Team default**. It applies
 to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
 default** and save to follow the team again. Chat-only accounts have no bottom bar.
 
 On the web and desktop, **Chats** and **Files** sit at the top of the sidebar. Under **Spaces** come
 the ones on your bar, in its order, and every other Space you can open is under **More spaces**, open until you arrange a bar of your own. Pin
 or unpin a Space from its **…** menu, or move a pinned one up or down; it's the same bar as on your
-phone. The **…** beside **Spaces** takes you back to the team default, and lets owners and co-owners
+phone. The **…** beside **Spaces** takes you back to the team default, and lets owners
 make their order the team default. **Scheduled** and **Lists** sit below them. In a narrow window,
 your bar sits at the bottom of the screen, and the menu at the top left opens the sidebar. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
 Clients and Files. The **+** beside Spaces opens your chat with your Chief of staff, where you can
@@ -35,14 +35,14 @@ where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
 On a phone, **Settings** puts **This phone** first when disconnected. Under **Activity**, open
-**Follow-ups and watch history**. Owners and co-owners also have **Company** and **Agents & automation**.
+**Follow-ups and watch history**. Owners also have **Company** and **Agents & automation**.
 
-On the web and desktop, Settings has **You** (your profile, notifications and appearance) for everyone, and for the owner and co-owners
+On the web and desktop, Settings has **You** (your profile, notifications and appearance) for everyone, and for owners
 **Company**: Team; **Agents & automation** (Agents, Check-ins, Standing rules, Memory and
 Recommendations); **Workspace** (Company details, Sections and Deals); Connections; and **Activity &
 host** (What Avalon Flow checked and Avalon Flow's computer). Every member has a
 **Company** group with What Avalon Flow checked (watches on their own things) and Connections (their
-own mailbox), plus Deals (read-only) when they have **Can see Clients**. The owner also has **This
+own mailbox), plus Deals (read-only) when they have **Can see Clients**. The person who set up the host also has **This
 computer**: **AI accounts** your agents run on, **Sharing & access** (what is connected to the
 computer, and its pairing links), and how much of each provider's usage your agents have spent. **Get help** is at the
 bottom of the list for everyone.
@@ -60,7 +60,7 @@ computer you run instead, tap **Connect my computer** and use the pairing code f
 Sharing & access → Authorized clients** on that computer.
 
 A join link works once and lasts a week. It also stops working if the device that made it signs out or is
-removed, or if whoever made it leaves the team or stops being a co-owner. If yours has stopped working,
+removed, or if whoever made it leaves the team or stops being an owner. If yours has stopped working,
 ask for a new one.
 
 ### The desktop app
@@ -85,7 +85,7 @@ the old one; your data stays.
 
 Once you're in, you add your other devices yourself. Open **Your devices** (on the web, **Settings →
 Profile**; on the phone, **Settings → This phone → Your devices**) and choose **Link a device**.
-Avalon Flow shows a link and a QR code that work once, for 10 minutes; the owner's link works once, for
+Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, or open the link in the new
 browser. Each time a device is linked, Avalon Flow tells you in your chat with the Team agent; without a
 Team agent, in your direct chats. Your phones with notifications on also get an alert, when phone
@@ -95,18 +95,18 @@ you didn't add.
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
 link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
-keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you're the owner, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, the owner's **Sign out of this browser**, last in **Settings → Profile**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
+keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. If you paired with the host, one of your own devices signed out this way can't link again until you let it back in: **Let back in** on it under **Your devices** in **Settings → Profile** (on a phone, **Settings → This phone → Your devices**). Then a new device link works as usual; a device still signed in to your T3 Connect account can also sign in again through it without one. Signing out on the device itself is different: it ends that device's sign-in, its alerts, and the sign-in and join links it made that nobody has used, and you can link it again with a new link at once, with nobody letting it back in. A device removed from another device stays out until it is let back in. On the web, **Sign out of this browser**, last in **Settings → Profile**, signs that browser out, cancels the open links it made, and keeps your other devices signed in. It asks first, saying how many of your other devices stay signed in, or, on your last one, how you get back in: your recovery code, or a new sign-in link from the computer your Avalon Flow runs on. On a phone, **Sign out of** your team under **Settings → This phone** signs the phone out on your
 team's Avalon Flow, asks it to stop that team's notifications there, and forgets the team on every
-computer the phone holds for it. It asks first; for the owner it says how many other devices stay
-signed in, or how you get back in: a teammate asks the team owner for a new join link, and the owner
+computer the phone holds for it. It asks first; for a paired device it says how many other devices stay
+signed in, or how you get back in: a teammate asks an owner for a new join link, and the person who set up the host
 links the phone again from another device, or with a recovery code or a new sign-in link. If the phone can't reach your team's Avalon Flow, it still forgets the team but stays
 listed, and may still get alerts, until it is removed under **Your devices** on another device (a
 teammate asks the team owner). Any signed-in device of yours
-can remove any other device of yours. The owner can see and remove a teammate's devices on the **Team** page.
+can remove any other device of yours. Owners can see and remove devices linked by invitation on the **Team** page.
 
 ### If you lose your devices
 
-The owner and co-owners can keep a recovery code. On the web or in the desktop app, open **Settings →
+Owners can keep a recovery code. On the web or in the desktop app, open **Settings →
 Profile** and choose **Make a recovery code**; on the phone it is under **Settings → This phone → Your
 devices**. Copy it or save it somewhere safe that isn't the device you're on (on a phone, **Share**
 sends it to another app): you see it only once. Making a new one stops the old one working, and
@@ -118,9 +118,9 @@ your team's address too. In the desktop app it's under the join link box, and on
 it's on the screen you see before anything is connected and on the one that says the browser was
 signed out (with your team's address filled in): both ask for your team's address and open its
 sign-in page. Enter the code. It signs that device in as you, once. A phone sends the code only to an `https://` address, or to a plain `http://` one on your own network.
-Your other devices stay signed in: remove a lost one from **Your devices**. The owner and each co-owner
-are told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
-agent, only the owner is told, in the lead's chat), and
+Your other devices stay signed in: remove a lost one from **Your devices**. Each owner
+is told about every sign-in with a recovery code in their own chat with the Team agent (with no Team
+agent, the notice goes to the agent’s original chat), and
 **Your devices** shows that your code was used, so make a new one. A wrong code is never counted
 against you, but too many tries from one place are slowed for a moment.
 
@@ -150,7 +150,7 @@ read stays up in Chats for 12 hours after its last message before moving under *
 that under **Settings → Notifications → Settle read chats** (on the phone, **Settings → Chats →
 Settle read chats**).
 
-### Adding a teammate (owner and co-owners)
+### Adding a teammate (owners)
 
 Choose **New**, then **Add teammate**, and give their name. Avalon Flow makes a link for you to send; it
 doesn't send it for you and won't show it again. When your team's Avalon Flow has a public address,
@@ -158,16 +158,17 @@ the link always uses it. Otherwise make the link from the address your team uses
 Flow, not from `localhost`, or it won't open on anyone else's device. Choose **More** before making
 the link to set what they can see.
 
-Each teammate starts as a **Member**. Open them under **Settings → Team** to make them a **Co-owner**, to
-turn on what they can see (Money, Clients), to restrict who they can message, or to
-**Remove access**.
+Everyone joins as a **Teammate**. Under **Settings → Team**, open their name to choose
+**Owner** or **Teammate**, turn on Money or Clients, restrict who they can message, or
+**Remove access**. Any owner can change another person's level. The team needs at least
+one owner, and the account paired to the host must stay an owner.
 
 Removing access signs them out everywhere. It also deletes their private memory and the keys to
 their own mailbox, which disconnects it. Their open tasks stay in their name and show under
 **Needs you** for you to give to someone else; no agent picks them up. To bring them back, choose
 **Make a new link** on their row: they return as the same person, with their role, places, chats
-and tasks, but not their private memory, and they connect their mailbox again. Only the owner's
-link brings back a co-owner as a co-owner.
+and tasks, but not their private memory, and they connect their mailbox again. Any owner can choose
+which level they return at before the link is opened.
 
 ## Talking to an agent
 
@@ -176,9 +177,14 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 
 - **Each agent has a character.** Finance is exact and wary of promises, Growth sees upside
   everywhere, Social lives online. An agent has views, says when it disagrees with you, and then
-  does what you decide. To change how one sounds, tell it in its chat ("be warmer with me"); it
-  rewrites its character and says so in a line. The character is a private doc on the agent's page, and its
+  does what you decide. To change how one sounds for everyone, tell it in its chat ("be warmer");
+  it rewrites its character and says so in a line. Only owners change a character. The character is a private doc on the agent's page, and its
   history brings an older one back. A character never changes what an agent may do.
+- **Anyone can add their own instructions.** Tell an agent in your own chat how to work with you:
+  "answer me in Hindi", "keep it to three lines". It keeps them as yours and follows them in your
+  own chat and your own schedules, not in groups or the Team room; its character wins where the
+  two differ. Nobody else sees them. "Forget my instructions" clears them, and **Your
+  instructions** on its page shows and edits them.
 - **It does, then tells.** Inside the company an agent acts and tells you in a line: it moves a
   task, drafts a doc, fixes a record. It asks only what only you know, once, with the answer it
   suggests. Say "undo it" and it puts back what it just changed. To let it do something without
@@ -206,8 +212,8 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   (from the company profile). It arrives under the reply as a picture you can save, share, attach
   to an email or use in a social post, and it is kept in Files. Ask for a change ("make the
   headline bigger") and the new one becomes the next version of the same doc. A picture made for a
-  teammate opens for them, the owner and co-owners, and whoever is in that chat. For a photo-like
-  or illustrated picture, an owner or co-owner first connects a picture service under **Settings →
+  teammate opens for them, owners, and whoever is in that chat. For a photo-like
+  or illustrated picture, an owner first connects a picture service under **Settings →
   Connections → Pictures** with the company's own key and a monthly limit; each generated picture
   counts toward it, whoever asked. Designed pictures need no key and count toward nothing.
 - **Charts and pages an agent builds.** A chart made after the agent read something from outside
@@ -265,7 +271,7 @@ what happens if you don't answer, and you can answer it right there.
 
 On your phone, tap an agent’s name at the top of its chat for its role, current work and chat controls.
 Open **Settings → Agents** to manage it. On a computer, you can also open its page from a message
-or the command palette. The owner and co-owners can change
+or the command palette. Owners can change
 everything there; anyone else sees a short card with what you wrote under **What teammates see**
 and a way to message it.
 
@@ -287,7 +293,7 @@ me** and the Chief of staff drafts one with you.
 
 ### What an agent never does without you
 
-An agent prepares; a person decides. These wait for the owner's or a co-owner's **Confirm** on a
+An agent prepares; a person decides. These wait for an owner's **Confirm** on a
 card, and typing "yes" in the chat doesn't count:
 
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
@@ -320,8 +326,7 @@ links and never load in place.
 ## Messaging a teammate or an agent
 
 Anyone can message anyone else on the team: **New → Message someone**, or **Message** on their
-profile. It is a chat for the two of you, with no agent. Only you and they can read it, not the owner
-or a co-owner, and the chat says so at its top. Starting it again opens the same chat. When
+profile. It is a chat for the two of you, with no agent. Only you and they can read it, not an owner, and the chat says so at its top. Starting it again opens the same chat. When
 someone's access is removed, your chat with them leaves Chats and **Message someone** no longer offers
 them. If you open the chat from a link, it shows its history and takes no new messages until they're
 back.
@@ -329,24 +334,24 @@ back.
 **Message someone** also lists every agent you may message, with what teammates see about it. Your
 chat with an agent is your own; whoever runs the workspace can see it.
 
-Everyone can message every agent and everyone else, unless the owner or a co-owner restricts a pair.
+Everyone can message every agent and everyone else, unless an owner restricts a pair.
 Restrict a person and an agent from either one's page (**Who can message** on the agent, or the
 agent's row on the person), and two people from the person's page with **Restrict messaging
 with…**. A restriction holds both ways; their chat stays, to read only, until you **Lift** it.
-**Settings → Team → Who can message** lists every restriction. Owners and co-owners can't be
+**Settings → Team → Who can message** lists every restriction. Owners can't be
 restricted.
 
 ## Group chats and the company chat
 
 A group is one chat with any mix of agents and people (**New → New group**). Anyone can start a
 plain group and run the one they started (shown as **Runs this group**). A teammate can add only
-people and agents they may message, and never a pair the owner or a co-owner restricted from
-messaging each other. A teammate who runs a group can clear it only when no owner or co-owner is
-in it and no Confirm card is waiting, and can delete it only when no owner or co-owner is in it.
+people and agents they may message, and never a pair an owner restricted from
+messaging each other. A teammate who runs a group can clear it only when no owner is
+in it and no Confirm card is waiting, and can delete it only when no owner is in it.
 The first agent you pick answers general messages. If you reply to a teammate or mention only
 people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
-People in a group can ask its agents to talk things through; only the owner and co-owners can have an agent
+People in a group can ask its agents to talk things through; only owners can have an agent
 start work there. Anyone can give an agent a task in Tasks, and it then works with that person's
 access, never more.
 
@@ -364,7 +369,7 @@ what each person may see.
 Change the group’s coordinator in group details. A group conversation never brings in anyone’s
 private chat with an agent.
 
-The Team room stays out of Chats and unread counts. Only owners and co-owners can follow
+The Team room stays out of Chats and unread counts. Only owners can follow
 a discussion from the link in the original chat or in a check-in.
 
 - Whose call it is decides. Agents with a stake may speak once uninvited, a decision can be objected
@@ -380,7 +385,7 @@ a discussion from the link in the original chat or in a check-in.
   With the server's limits switch off (the default), nothing else bounds what one discussion
   spends: only its agents ending it, or you pressing Stop. To end one yourself, press Stop in the
   Team room: Stop all parks every open discussion there where it stands, stopping one agent parks
-  the ones it was taking part in, and the outcome line says you stopped it. Only you and co-owners
+  the ones it was taking part in, and the outcome line says you stopped it. Only owners
   can stop a discussion. While one is open, a message naming two agents
   doesn't start another; the room tells you so, and you can ask again once it ends.
 
@@ -395,7 +400,7 @@ follow that choice. **Closed** starts with Done and Dropped. If Avalon Flow reco
 promise that wasn’t made, choose **Recorded by mistake**. That keeps the correction out
 of reports and reminders. Filter Closed for that outcome to find it again.
 
-The owner and co-owners also see **Needs attention** at the top, for what wants attention across
+Owners also see **Needs attention** at the top, for what wants attention across
 the company: other people's late or stuck work, quiet clients, projects with nothing moving. Each
 task shows in one place only. Choose **I've got it** when you're
 handling one. When nothing needs attention, the section isn't there.
@@ -415,7 +420,7 @@ handling one. When nothing needs attention, the section isn't there.
   Chief of staff"), and it goes back to them.
 - **Who can see this** says who can see a task. **People on it and the project** is the usual.
   **Owners and people on it** makes it private: it hides the task from other teammates, while the
-  owner and co-owners always see every task. Only they and whoever has it see it, and it stays out
+  owners always see every task. Only they and whoever has it see it, and it stays out
   of every list, count and search for anyone else. A project lead who marks one can undo it;
   others see whose it is, as **Only Dev Malhotra**. Members can't change it.
 - **Add a link** under **Linked** keeps a web page with a task, such as its design file, with a
@@ -438,7 +443,7 @@ adding and changing clients, contacts, deals, promises and entries on the team's
 contact with a client, adding links to entries, writing a new version of a doc, recording a watched
 number, and restarting watches. Your coding agent can read chats you can open, read an agent's posted
 reply, see the full cards in Needs You, and send a marked message in an existing teammate or group
-chat. It can also search the records and chat names you can see. Owners and co-owners can make
+chat. It can also search the records and chat names you can see. Owners can make
 projects, pin project notes, restore document versions,
 undo changes to team-readable memory they manage, save goals, read budgets and draft invoices with
 Money.
@@ -475,8 +480,7 @@ To check it worked, ask your coding agent to list your tasks in Avalon Flow; the
 was last used. If you set Codex up before with a `bearer_token_env_var` line, remove that line from
 the `[mcp_servers.kin]` section and add the `http_headers` line Avalon Flow shows instead.
 
-Choose **Remove** beside a key to stop it; the coding agent loses access on its next call. The owner
-and co-owners can see and remove a teammate's keys on their profile, and removing someone's access
+Choose **Remove** beside a key to stop it; the coding agent loses access on its next call. Owners can see and remove a teammate's keys on their profile, and removing someone's access
 ends all of their keys. Removing the device a key was made on ends that key too. A key made before
 keys were tied to a device has ended; make a new one.
 
@@ -503,28 +507,26 @@ matches in **Company details**. You can undo an automatic link on the task.
 A project has a lead, a target day, milestones and its tasks. Its page says whether it's on track,
 what's late or stuck, and who's on it. An overdue invoice for it, or no contact with its client
 for longer than their check-in days (`client_checkin_days`, 14 by default), puts it at risk. Only
-invoices linked to the project count; Avalon Flow never guesses which project an invoice is for. The
-owner, co-owners and the project's lead add milestones;
-everyone on the project sees them. The owner or a co-owner sets the lead under **Project lead**.
+invoices linked to the project count; Avalon Flow never guesses which project an invoice is for. Owners and the project's lead add milestones;
+everyone on the project sees them. An owner sets the lead under **Project lead**.
 
-**People** on a project's page lists who's on it. The owner, co-owners and the project's lead choose
+**People** on a project's page lists who's on it. Owners and the project's lead choose
 **Add people** to put teammates and agents on it, and take someone off from the same list. A
-teammate can add only people and agents they may message, and never a pair the owner or a co-owner
-restricted from messaging each other. The owner can also do this from a teammate's page under
+teammate can add only people and agents they may message, and never a pair an owner
+restricted from messaging each other. Owners can also do this from a teammate's page under
 **Team**, and choose people when making a project. Whoever is added or made lead gets a message in
 their chat with a link to the project. Taken off, its tasks leave their list straight away. A
 member can't add themselves.
 
 **Note for every task** on a project's page is one note its tasks show at the top of their
-Activity, as **From the project**: the brand colours, the client's working hours. The owner and
-co-owners write, change or clear it there; clearing it takes it off every task at once. Only people
+Activity, as **From the project**: the brand colours, the client's working hours. Owners write, change or clear it there; clearing it takes it off every task at once. Only people
 who can see the project read it on a task.
 
-A member sees client names and contacts only when the owner turns on **Can see Clients**, and never
+A member sees client names and contacts only when an owner turns on **Can see Clients**, and never
 what a client is charged or owes. With it on, they also find the projects they're on under their
 clients, can add clients, prospects and vendors they look after and manage their contacts, and can
 start projects they lead on clients they see. Terms, tax details, address, marking a client
-private, whether it is active, and who looks after it stay with the owner and co-owners.
+private, whether it is active, and who looks after it stay with owners.
 
 When you open a project, Avalon Flow says what changed since you last opened it; tap the line for its history.
 
@@ -544,11 +546,10 @@ kept per currency and never converted.
 Owners and Prospects editors can add, rename and reorder stages. Only owners remove
 stages, choose where the open deals go and change quiet days in **Settings → Deals**. A member reaches Deals and the **Prospects** space only
 with **Can see Clients** on. They see every deal except private ones and those under a private
-client, add deals on the clients they see, and change the deals they look after. Only the owner
-and co-owners mark a deal private. A deal is handed on only to someone who can see it, and the
+client, add deals on the clients they see, and change the deals they look after. Only owners mark a deal private. A deal is handed on only to someone who can see it, and the
 open next steps its keeper held go with it.
 
-To bring deals in from a spreadsheet or another CRM, the owner or a co-owner uses **Import a file**
+To bring deals in from a spreadsheet or another CRM, an owner uses **Import a file**
 in Clients.
 
 ### What we hear
@@ -594,7 +595,7 @@ restore one; its workflows come back paused, so turn each on again when you're r
 Changes are personal unless you ask for a team Space. Owners can create team Spaces.
 Owners and their chosen editors can change a team layout without replacing anyone’s
 personal view. If you need a new kind of record, ask the Chief to propose a list first.
-Once the owner approves it and shares it with the team, use that list in your Space.
+Once an owner approves it and shares it with the team, use that list in your Space.
 
 In **Settings → Appearance → Open details in**, choose **Side panel** to keep the
 list or chat beside a record, or **Main view** to give the record more room.
@@ -620,7 +621,7 @@ field hides it without deleting its values. Restore it to see them again.
 
 ### Workflows
 
-The owner or a co-owner can ask the Chief of Staff in a direct chat to handle repeat work. For
+An owner can ask the Chief of Staff in a direct chat to handle repeat work. For
 example:
 
 > In Proof desk, when a shared task moves to Doing, ask me whether to send it for
@@ -636,8 +637,8 @@ Workflows can start when a shared task, project or shared list entry is added or
 changes, a set number of days before, on or after a date on a team list's entries, at a regular
 interval, or when you choose **Run now**. They can check conditions, calculate figures, wait, link
 records, give a task to a teammate and send you a private message.
-Private and sensitive records are excluded, with one exception: an owner or co-owner can have a
-workflow act on a date in a list kept to the owner and co-owners. Only they see that workflow, and
+Private and sensitive records are excluded, with one exception: an owner can have a
+workflow act on a date in a list kept to owners. Only they see that workflow, and
 each task it makes is marked Only me. A teammate it names for a task sees that task's plain title
 and notes, nothing from the list. A workflow's own changes don't start other workflows.
 
@@ -666,7 +667,7 @@ prospect or deal; pin it to keep it in view. A member also needs **Can see Clien
 Money shows what you're owed, what's overdue, who owes you, the next 30 days, cash in the bank and
 each month. **Needs attention** at the top lists overdue invoices and renewals coming up.
 
-A new company chooses its country first: the owner or a co-owner sets it in **Settings → Company
+A new company chooses its country first: an owner sets it in **Settings → Company
 details**, and its currency follows, with its financial year and tax name where Avalon Flow knows them.
 Until then Avalon Flow records no money, and agents say so; once it is chosen, an agent that was asked
 for something it couldn't record picks it up again without being asked twice.
@@ -687,7 +688,7 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
 - **Statements.** Send your bank or card statement in a chat to match its rows to invoices and
   expenses. See [Bank and card statements](./kin-statements.md).
 - **Bills in bulk.** Choose **Add → Scan bills** to open a chat with the agent that reads bills.
-  Send photos or PDFs there. The owner and co-owners can see scanned bills. If a receipt is already
+  Send photos or PDFs there. Owners can see scanned bills. If a receipt is already
   in one of your chats, you can pick it under **Add → Expense** instead.
   Avalon Flow reads each bill in the background, and a card in your chat with the agent (Finance,
   where the company has one) counts as it goes. A bill read cleanly becomes a _suggested_ expense
@@ -736,16 +737,16 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
   bill, and it keeps them under Subscriptions with what renews next.
 - **Budgets and goals.** **Add → Set a budget** or **Add goal**. Goals show to the whole team.
 - **Coming-up dates** lists renewals, dues and milestones in one calendar. Beside them it shows the
-  events in the main calendar of each mailbox you connected yourself; owners and co-owners also see
+  events in the main calendar of each mailbox you connected yourself; owners also see
   the company's. Tap an event to open it in Google Calendar or Outlook. **Calendar events** hides
   them, and each device remembers your choice. Avalon Flow reads them as you look and keeps no copy.
 - **Currencies.** Every amount stays in its own currency, and totals are kept per currency. Set
   **Exchange rates** to see an "about" figure beside foreign amounts; invoices, receipts and exports
   always keep their own currency.
 
-Money is for the owner and co-owners. A project's lead sees the money filed under the projects they
-lead. A member sees no amounts unless the owner turns on **Can see Money**, and then only read-only
-figures the owner shares with the team.
+Money is for owners. A project's lead sees the money filed under the projects they
+lead. A member sees no amounts unless an owner turns on **Can see Money**, and then only read-only
+figures an owner shares with the team.
 
 Moving from another system? See [Moving your records into Avalon Flow](./kin-import.md).
 
@@ -760,7 +761,7 @@ any of them and it opens in place, beside the folder on a wide window or over it
 
 **Written docs.** Ask an agent to change a doc and it edits only the sections that change.
 When you open a doc, Avalon Flow shows what changed since your last visit. Open **History** to
-compare versions. The owner and co-owners can restore an older version as a new one.
+compare versions. Owners can restore an older version as a new one.
 A project lead can restore versions they can see of text docs filed under a project they lead now.
 That excludes money docs, playbooks, **What we sell**, agent characters and docs saved as files.
 
@@ -769,7 +770,7 @@ including text you removed. If the old wording is private, share a new doc inste
 have different readers for each version.
 
 **Uploads.** Open **Versions** to see who saved each version. You must be able to open the file now.
-Unless you're the owner or a co-owner, you also have to be on the list of readers saved with that
+Unless you're an owner, you also have to be on the list of readers saved with that
 version. If an agent reads private information in an owner-only turn, it leaves shared files
 untouched. It saves a new **Owners only** file beside the original and keeps it off shared task links.
 
@@ -786,9 +787,9 @@ who can't see the task. Client and project folders also follow access to the cli
 **Can see Clients** alone doesn't decide which files you can open. Private docs and **Owners only**
 items stay with the owners. Teammates need **Can see Money** for money files, and even that
 doesn't override an **Owners only** mark. Only the person who saved mail from their own mailbox
-can see it, even if someone else is the owner or a co-owner.
+can see it, even if someone else is an owner.
 
-The owner and co-owners can turn **Owners only** on or off from a file or folder's item menu
+Owners can turn **Owners only** on or off from a file or folder's item menu
 (except on docs, Trash or items Avalon Flow keeps to owners itself). Turning it off asks you to
 confirm before opening the item to more people. A teammate's own draft has **Who reads** on it.
 
@@ -806,18 +807,16 @@ reviewing code, and so on. They are in Files › Company, beside **What we sell*
 right playbook before they act. Change one by saying so in a chat: "chase invoices after 7 days"
 and the agent edits the playbook and tells you what changed. A teammate taps **Suggest a change**
 on the playbook: it opens their chat with the team agent with the playbook attached, and the
-suggestion goes to the owner as a question. Mark a playbook private to keep it to the owner and
-co-owners; it then leaves teammates' folders and search, and agents working for them can't open it.
+suggestion goes to the owner as a question. Mark a playbook private to keep it to owners; it then leaves teammates' folders and search, and agents working for them can't open it.
 
 **Lists** (the sidebar or the command palette; on the phone, **Tasks → More actions → Lists** or **Settings → More actions → Lists** if you don't have Tasks) holds the lists the company keeps beside Money:
-equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
-with **New list**, or asks the Chief. A list whose entries carry an amount stays with the owner and
-co-owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
-A private list's dates can start one too, kept to the owner and co-owners (see Workflows above).
+equipment, renewals, anything with a name and a few details. An owner makes one
+with **New list**, or asks the Chief. A list whose entries carry an amount stays with owners. A list shared with the team can be used in a Space, and its dates can start a workflow.
+A private list's dates can start one too, kept to owners (see Workflows above).
 
 ## Email and connections
 
-Owners and co-owners connect services under **Settings → Connections**: Google or Microsoft mail,
+Owners connect services under **Settings → Connections**: Google or Microsoft mail,
 GitHub, and others. Each mail account reads, and sends only on your Confirm. Tell an agent what an
 account is for ("accounts@ is for invoices") and it sends from the right one. A reply always goes
 from the account and thread the email is in. An agent that reads an email reads its attachments
@@ -829,12 +828,11 @@ see sign-in codes or security emails, and that includes what's attached to them.
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Agents read them only when working for that person
-alone: in their own direct chats, and for the owner also when Avalon Flow prepares something for him. Never
+alone: in their own direct chats, and when Avalon Flow prepares something for the person who set up the host. Never
 in a shared or group chat, and Avalon Flow never watches them for the company. Only they confirm what goes
-from them. The owner can make an account connected as the company's his own without a new sign-in:
-open it on the computer and choose **Make this my own mailbox**; a co-owner whose own account sits
-there disconnects it and connects it under Your mailboxes. **Make this the company's mailbox** on one
-of Your mailboxes gives it to the company (owner or co-owner). From then on Avalon Flow watches it, or stops
+from them. An owner can move a company mailbox to their own account without signing in again.
+Open the account and choose **Make this my own mailbox**. To share your own mailbox instead,
+choose **Make this the company's mailbox** under **Your mailboxes**. From then on Avalon Flow watches it, or stops
 watching it, for the company; notes, tasks and drafts it already made from that mail stay.
 
 Google and Microsoft each need a sign-in client set up once; Settings shows the steps. If your
@@ -849,7 +847,7 @@ keeps the **Confirm** card open without sending until the account is signed in a
 **Settings → Connections** (or **Settings → Connections → Your mailboxes** for a personal mailbox).
 
 The card shows exactly what will be sent, from which account, to whom. One **Confirm** sends it
-once. Only the owner or a co-owner can confirm. To fix a mail's words yourself, tap **Edit**:
+once. Only an owner can confirm. To fix a mail's words yourself, tap **Edit**:
 change To, Cc, Subject or the message, then **Send edited mail** sends it as you left it, with
 no new draft from the agent. **Save** keeps your words on the card without sending, marked as
 edited by you, and its **Confirm** then sends them; leaving the chat or the app with changes saves
@@ -872,27 +870,27 @@ Each company connection under **Settings → Connections**, other than mail, has
 use this connection** switch, on to start with.
 
 - **On:** teammates can use it through the company's agents, following each tool's settings below.
-- **Off:** only the owner and co-owners can use it. It is also hidden in every chat teammates can
-  read, such as groups and the company chat, even when an owner or co-owner asks there; ask in a
+- **Off:** only owners can use it. It is also hidden in every chat teammates can
+  read, such as groups and the company chat, even when an owner asks there; ask in a
   chat only owners read instead.
 
-For each tool on a company connection, the owner and co-owners set **When asked**:
+For each tool on a company connection, owners set **When asked**:
 
 - **Off:** agents can't use it.
 - **Allowed:** agents use it when they need to.
-- **Waits for your tap:** nothing happens until an owner or co-owner taps **Confirm** on a card
+- **Waits for your tap:** nothing happens until an owner taps **Confirm** on a card
   showing exactly what it will do.
 
 While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
 this** or **Owner level only**. Tools that change who has access or delete something for good start
 as **Owner level only**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell,
-still waits for an owner or co-owner to **Confirm** when a teammate asks, and when anyone asks in a
+still waits for an owner to **Confirm** when a teammate asks, and when anyone asks in a
 chat teammates can read.
 
 ### Charts
 
 A chart an agent builds can load maps, pictures and data from any website by default, and that
-website can see what the chart shows. To stop that, an owner or co-owner turns on **Seal charts**
+website can see what the chart shows. To stop that, an owner turns on **Seal charts**
 under **Settings → Connections → Charts**. Sealed charts load only from the websites listed under
 **Websites charts can load from**; with none listed, they stay offline. When either changes, open
 charts reload under the new rule.
@@ -909,7 +907,7 @@ One account is connected at a time; to switch, **Disconnect** and connect again.
 out the computer Avalon Flow runs on; to end it on GitHub too, revoke GitHub CLI under GitHub's Settings →
 Applications. If GitHub stops accepting the login, the row says so and offers **Reconnect**.
 
-Once GitHub is connected, an agent works on GitHub in chats only you and co-owners can read. It clones, branches, commits, pushes, opens pull requests and issues, reviews and comments. On your
+Once GitHub is connected, an agent works on GitHub in chats only owners can read. It clones, branches, commits, pushes, opens pull requests and issues, reviews and comments. On your
 own and your organizations' repos it just does it, and it asks first before acting in someone
 else's repo. Its `gh` and `git` refuse merging, approving, dismissing reviews, pushing to a repo's
 default branch or pushing tags, changing a repo's settings, secrets or access, and deleting repos or
@@ -944,8 +942,7 @@ hours. **Remove Avalon Flow's protection** deletes only the ruleset Avalon Flow 
 is never Avalon Flow's to change. It guards against the App only: when an agent works as you, Avalon Flow's guard on
 its `gh` and `git` is what stands.
 
-To give your team's Avalon Flow an App, open **Settings → Connections → GitHub → Create Avalon Flow's GitHub App** (owner
-and co-owners). Avalon Flow suggests a name, GitHub opens with everything filled in, and after you choose
+To give your team's Avalon Flow an App, open **Settings → Connections → GitHub → Create Avalon Flow's GitHub App** (owners). Avalon Flow suggests a name, GitHub opens with everything filled in, and after you choose
 **Create GitHub App** you land back in Avalon Flow with the App working; then install it from the account
 rows below. The section says which App agents use and who set it up when. **Disconnect the App**
 makes Avalon Flow forget it and its key, and links to the App on GitHub if you want to delete it there. An
@@ -1020,7 +1017,7 @@ with **Send a connect link**), then make an API key limited to that profile. In 
 Connections → Social accounts → Connect accounts**, pick **Our own accounts** or the client, paste the
 key, tap **Check the key**, look over the accounts it lists, and tap **Connect these accounts**. A key
 that reaches more than one profile is refused. If an account needs reconnecting or the key stops
-working, the row says so; **New key** and **Remove** are beside it. Only you and co-owners see this.
+working, the row says so; **New key** and **Remove** are beside it. Only owners see this.
 
 Social reads last week's numbers and drafts the week, checking each caption and picture against the
 platform's limits. It puts each group's week on one card in your chat: a preview of every post, a
@@ -1068,7 +1065,7 @@ On your phone, open **Tasks → More → Scheduled** and tap a check-in to chang
 pause it, resume it or run it now. If you don’t have Tasks, open **More** in Settings instead.
 Your personal morning page stays in Settings. It doesn’t change the team’s schedule.
 
-On the computer, owners and co-owners manage company check-ins under **Settings → Check-ins**: add one, turn one
+On the computer, owners manage company check-ins under **Settings → Check-ins**: add one, turn one
 off, or **Run now**. Or say it in a chat: "check in at 11 instead". Teammates can also have their
 own check-ins, covering what they can see, in their own chat on their own time zone and quiet hours.
 
@@ -1076,7 +1073,7 @@ own check-ins, covering what they can see, in their own chat on their own time z
 enables discretionary work limits (`KIN_AGENT_WORK_LIMITS=true`; they are off by default). Once
 agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
 
-**Settings → Agents → Stop all agents** (owners and co-owners; on the phone, at the foot of
+**Settings → Agents → Stop all agents** (owners; on the phone, at the foot of
 Settings) stops every agent at once,
 for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
 nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the
@@ -1098,7 +1095,7 @@ it back for three days after it closed or stopped.
 **What Avalon Flow checked** lists every look, one day at a time, with why it ran and what it did. Looks that
 found nothing new are folded into one row you can open. Open it from a watch line, or from
 **Settings → What Avalon Flow checked** (on the phone, **Settings → Follow-ups and watch history**).
-Owners and co-owners see every watch; a teammate sees only the watches on their own things, never money.
+Owners see every watch; a teammate sees only the watches on their own things, never money.
 
 ## Recommendations
 
@@ -1114,16 +1111,16 @@ Nothing changes until you tap the change itself;
 **Not now** keeps it quiet for 30 days, then 90, then for good. Avalon Flow suggests at most one thing a day, never in your
 quiet hours, never while Needs you is full, and not in a company's first two weeks.
 
-**Settings → Recommendations**, under Company (the owner only), lists every suggestion and what came of it, with
+**Settings → Recommendations**, under Company (owners only), lists every suggestion and what came of it, with
 **Ask again** for one you put off. A change you made from a suggestion is changed back where it lives: a done row
 opens that place, the agent's page, **Daily limit**, or the connection.
 
 ## Memory
 
-**Settings → Memory** (owner and co-owners) shows what your agents have learned working with you: preferences,
+**Settings → Memory** (owners) shows what your agents have learned working with you: preferences,
 decisions and lasting facts. Each item is **Only you**, **The team can know**, or **Waiting for your
 yes** when an agent thinks the team could know it. Anything about access, money or client terms
-stays with the owner. **Forget** an item and agents stop using it; bring it back from **Forgotten**.
+stays with owners. **Forget** an item and agents stop using it; bring it back from **Forgotten**.
 
 Avalon Flow keeps memory on your team's server. Clearing a chat or deleting a message hides quotes
 from those messages in memory. To stop agents using a saved fact, choose **Forget** on that item.
@@ -1138,7 +1135,7 @@ next reply. Nothing under **Only you** reaches a teammate's chat either way.
 ### Standing rules
 
 Standing rules are the one text every agent in your company follows, in every chat and task: how
-to treat clients, what never to promise, who to ask first. The owner and co-owners can read and
+to treat clients, what never to promise, who to ask first. Owners can read and
 edit them from a paired device in **Settings → Standing rules** on the computer or phone. On the
 computer, the command palette finds them too. If Avalon Flow asks you to pair again, use a new link.
 
@@ -1149,7 +1146,7 @@ remove it here and save. Saving an empty list withdraws every rule.
 
 ### Finding a decision again
 
-Avalon Flow keeps a decision as soon as it's made: when you or a co-owner answer an agent's question card
+Avalon Flow keeps a decision as soon as it's made: when you or an owner answer an agent's question card
 (a plan, a choice), and when a Team-room discussion ends decided. It is saved in the card's or the
 outcome's own words, with who decided and when, and is **Only you** until you let the team know.
 
@@ -1160,12 +1157,12 @@ same box: they find the money entries the Money place shows them and never what 
 
 ## Who sees and does what
 
-A project lead is a member who leads one or more projects. They see what a member sees, plus more
+A project lead is a teammate who leads one or more projects. They see what a teammate sees, plus more
 on the projects they lead.
 
-| What                                                 | Owner and co-owners                                   | Member                                                                                                                                                                                                           | Project lead, on top                                      |
+| What                                                 | Owners                                                | Teammate                                                                                                                                                                                                         | Project lead, on top                                      |
 | ---------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Chat with agents                                     | All of them                                           | All of them, unless the owner or a co-owner restricts one                                                                                                                                                        |                                                           |
+| Chat with agents                                     | All of them                                           | All of them, unless an owner restricts one                                                                                                                                                                       |                                                           |
 | Message someone                                      | Yes                                                   | Yes                                                                                                                                                                                                              |                                                           |
 | Start a group                                        | Yes                                                   | Plain groups they run, with people and agents they may message                                                                                                                                                   |                                                           |
 | Create an agent, add a teammate                      | Yes                                                   | No                                                                                                                                                                                                               |                                                           |
@@ -1182,9 +1179,9 @@ on the projects they lead.
 | Confirm an email, statement or receipt               | Yes                                                   | No                                                                                                                                                                                                               |                                                           |
 | Settings, Check-ins, Connections, Memory, Team       | Yes                                                   | Their own profile and check-ins, What Avalon Flow checked (their own things), Connections (their own mailbox, and company connections through agents as each allows), and Deals to read with **Can see Clients** |                                                           |
 
-The owner and co-owners edit a member's profile. Only the owner himself edits a co-owner's
-profile, manages co-owners, and sees his own private chats. Agents act with the authority of
-whoever is asking, never more.
+Owners can edit profiles, change levels and invite people back. Private chats between people
+stay private. Agents act with the authority of whoever is asking, never more. Owner access
+doesn’t give someone the host computer’s sign-in or another person’s GitHub login.
 
 ## Running Avalon Flow on your own host
 
@@ -1199,7 +1196,7 @@ To give agents characters you wrote yourself, see
 
 ### Taking your data out
 
-The owner or a co-owner can save a ZIP from **Settings → Company details → Download everything**.
+An owner can save a ZIP from **Settings → Company details → Download everything**.
 On the phone, the same row downloads the ZIP and opens the share sheet.
 
 The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history,

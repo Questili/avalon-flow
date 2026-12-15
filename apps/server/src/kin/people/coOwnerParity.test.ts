@@ -67,7 +67,7 @@ it.effect("company check-in settings and personal briefs are separate for both o
       },
       { listCheckIns: "allowed", ownBriefs: [], editBrief: "That brief isn't yours to change." },
       {
-        listCheckIns: "Only the owner or a co-owner can do that in Work.",
+        listCheckIns: "Only an owner can do that in Work.",
         ownBriefs: [],
         editBrief: "That brief isn't yours to change.",
       },

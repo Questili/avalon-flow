@@ -650,9 +650,7 @@ function kinSendAnswerLine(
     case "demoted":
       return {
         warn: true,
-        text: resolve(
-          msg`Its answer wasn't given to ${{ name }}: they are no longer an owner or co-owner.`,
-        ),
+        text: resolve(msg`Its answer wasn't given to ${{ name }}: they are no longer an owner.`),
       };
     case "retired":
       return {
@@ -706,18 +704,16 @@ function kinSendAskedBy(
   if (settled) return asked;
   const why =
     askedBy.why === "money"
-      ? msg("It may send money, so it waits for an owner or co-owner.")
+      ? msg("It may send money, so it waits for an owner.")
       : askedBy.why === "mail"
-        ? msg("It may send mail, so it waits for an owner or co-owner.")
+        ? msg("It may send mail, so it waits for an owner.")
         : askedBy.why === "delete"
-          ? msg("It may delete something for good, so it waits for an owner or co-owner.")
+          ? msg("It may delete something for good, so it waits for an owner.")
           : askedBy.why === "access"
-            ? msg("It may change who has access, so it waits for an owner or co-owner.")
+            ? msg("It may change who has access, so it waits for an owner.")
             : askedBy.why === "unjudged"
-              ? msg(
-                  "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
-                )
-              : msg("It waits for an owner or co-owner.");
+              ? msg("Avalon Flow hasn't checked what this tool does yet, so it waits for an owner.")
+              : msg("It waits for an owner.");
   return `${asked} ${resolve(why)}`;
 }
 

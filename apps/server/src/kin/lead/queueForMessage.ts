@@ -23,7 +23,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { keyMessageSourceKey } from "../chat/keySent.ts";
 import { HOUR_MS } from "../durations.ts";
 import { selectAnswerers, speakerOrder } from "../floor/KinFloor.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, queueLabel } from "../reply/KinPresence.ts";
 import { shortHash } from "../shortHash.ts";
 import { rememberNoTurn } from "../why/turnWrites.ts";
@@ -442,9 +442,7 @@ export const queueForMessage = Effect.fn("KinChatWake.queueForMessage")(function
       )).length > 0
     )
       continue;
-    const isOwner = yield* mayActAsOwner(message.orgId, personId, {
-      personId: target.ownerPersonId,
-    }).pipe(
+    const isOwner = yield* ownerLevel(message.orgId, personId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.orElseSucceed(() => false),
     );

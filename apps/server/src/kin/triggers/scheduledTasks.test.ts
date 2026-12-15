@@ -1680,7 +1680,12 @@ it.effect(
       });
       assert.deepStrictEqual(made!.days, [1, 2, 3, 4, 5]);
       assert.equal(added.zone, "Asia/Kolkata");
-      const moved = yield* CheckIns.save(people, {
+      const sql = yield* SqlClient.SqlClient;
+      const member = [{ ...owner, personId: KinPersonId.make("sam") }];
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('sam', ${orgId}, 'sam', 'Sam', '2026-11-09T00:00:00Z', 'member')`;
+      yield* sql`INSERT INTO kin_handovers VALUES (${orgId}, 'sam', 'agents', '', ${owner.personId}, 0)`;
+      const move = CheckIns.save(member, {
         orgId,
         scheduleId: made!.scheduleId,
         agentId: made!.agentId,
@@ -1689,7 +1694,7 @@ it.effect(
         at: "11:00",
         days: [1, 3],
       });
-      assert.include(moved.checkIns[0], { at: "11:00" });
+      assert.include((yield* move).checkIns[0], { at: "11:00" });
       assert.lengthOf((yield* tasks.list()).tasks, 2);
       const act = (action: "run_now" | "turn_off" | "turn_on" | "remove") =>
         CheckIns.act(people, { orgId, scheduleId: made!.scheduleId, action });
@@ -1705,6 +1710,8 @@ it.effect(
       const native = (yield* tasks.list()).tasks.find((row) => row.title === "Morning check-in");
       assert.include(native, { enabled: false, lastRunAt: null, runCount: 0 });
       assert.include((yield* CheckIns.list(people, orgId)).checkIns[0], { runNowPending: false });
+      yield* sql`DELETE FROM kin_handovers WHERE person_id = 'sam'`;
+      assert.strictEqual((yield* Effect.flip(move)).reason, "not_allowed");
       assert.lengthOf((yield* act("remove")).checkIns, 0);
       yield* drain;
       assert.lengthOf((yield* tasks.list()).tasks, 1);
