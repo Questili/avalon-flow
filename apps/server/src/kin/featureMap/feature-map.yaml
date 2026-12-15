@@ -2239,7 +2239,7 @@ features:
     name: Open a Space that is not pinned
     tab: chats
     web: [home, "section:Spaces"]
-    phone: [tab:chats, "button:All spaces", KinBarPlaces]
+    phone: [SettingsKin, KinBarPlaces]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Tasks, Projects, Clients, Money and Prospects are Spaces. Owners can start another team
@@ -2252,7 +2252,7 @@ features:
     synonyms: [Archive space, Remove space, Restore space, Bring back space, Unarchive space]
     tab: chats
     web: [home, "section:Spaces"]
-    phone: [tab:chats, "button:All spaces", KinBarPlaces, KinSpace]
+    phone: [SettingsKin, KinBarPlaces, KinSpace]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.
     proof: [apps/server/src/kin/widgets/cardActions.test.ts]
@@ -2262,7 +2262,7 @@ features:
     synonyms: [Workflows, Pause workflow, Resume workflow, Run workflow]
     tab: chats
     web: [home, "section:Spaces", "section:Workflows"]
-    phone: [tab:chats, "button:All spaces", KinBarPlaces, KinSpace, "section:Workflows"]
+    phone: [SettingsKin, KinBarPlaces, KinSpace, "section:Workflows"]
     roles: { owner: both, co_owner: both, lead: none, member: none }
     proof: [apps/mobile/src/features/chats/KinSpaceActions.test.tsx]
 

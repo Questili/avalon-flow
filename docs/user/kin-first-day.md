@@ -56,7 +56,7 @@ Tell it about the company the way you would tell a new colleague:
 It adds what you describe and tells you what it did in a line. Clients and their projects appear in
 **Clients**, work in **Tasks**, invoices in **Money**, and open deals in **Prospects** (on the phone,
 **Clients → Prospects**). Ask for a Space for the way you work ("Make me a Space for the monthly
-reports"), and it appears under **More spaces** in your sidebar, or under **All spaces** in Chats on
+reports"), and it appears under **More spaces** in your sidebar, or under **Settings → Spaces** on
 the phone. Ask for something to happen every week, and it shows under **Scheduled**.
 
 ## 5. Invite your team

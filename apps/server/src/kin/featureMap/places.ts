@@ -3073,8 +3073,7 @@ export const KIN_PLACES = [
       "section:Spaces"
     ],
     "phone": [
-      "tab:chats",
-      "button:All spaces",
+      "SettingsKin",
       "KinBarPlaces"
     ],
     "roles": {
@@ -3101,8 +3100,7 @@ export const KIN_PLACES = [
       "section:Spaces"
     ],
     "phone": [
-      "tab:chats",
-      "button:All spaces",
+      "SettingsKin",
       "KinBarPlaces",
       "KinSpace"
     ],
@@ -3130,8 +3128,7 @@ export const KIN_PLACES = [
       "section:Workflows"
     ],
     "phone": [
-      "tab:chats",
-      "button:All spaces",
+      "SettingsKin",
       "KinBarPlaces",
       "KinSpace",
       "section:Workflows"

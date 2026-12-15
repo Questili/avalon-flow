@@ -153,7 +153,7 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
         changes.push({
           wakeupId,
           at,
-          line: `Space ${shown(closed.name)} now archived; Spaces (phone: All spaces) → Archived → Restore space`,
+          line: `Space ${shown(closed.name)} now archived; Spaces (phone: Settings → Spaces) → Archived → Restore space`,
         });
       }
       continue;
