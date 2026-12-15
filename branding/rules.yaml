@@ -1601,6 +1601,7 @@ leaks:
         - ops/kin/agent/client.ts
         - ops/kin/agent/runner.ts
         - ops/kin/host/backup.sh
+        - ops/kin/host/install.sh
         - ops/kin/host/kin
         - ops/kin/host/kin-server.service
         - ops/kin/host/litestream.yml.example
