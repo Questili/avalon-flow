@@ -363,7 +363,7 @@ export function kinSettingsGroups(input: {
     return [
       you,
       kinSettingsGroup("company", [
-        ...(input.agents === true ? (["agents", "check-ins", "memory"] as const) : []),
+        ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
         ...(input.rules === true ? (["rules"] as const) : []),
         ...(input.deals === true ? (["deals"] as const) : []),
         "watches",
