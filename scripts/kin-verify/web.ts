@@ -64,6 +64,18 @@ export function chromePath(): string {
 export const profileOf = (instance: Instance, person: string) =>
   NodePath.join(instance.meta, "chrome", person);
 
+const viewFileOf = (instance: Instance, person: string) =>
+  NodePath.join(profileOf(instance, person), "kin-verify-view.json");
+
+/**
+ * A phone's screen: a coarse pointer with no hover, and taps that arrive as touches. Chrome keeps
+ * launch flags for its whole life, where a CDP override ends with the command that set it.
+ */
+const TOUCH_FLAGS = [
+  "--touch-events=enabled",
+  "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1",
+];
+
 /** The person's own Chrome: started once, left running between commands, stopped by `down`. */
 async function chromeFor(
   instance: Instance,
@@ -77,6 +89,7 @@ async function chromeFor(
     return { port: Number(NodeFS.readFileSync(portFile, "utf8").split("\n")[0]), fresh: false };
   NodeFS.mkdirSync(profile, { recursive: true });
   NodeFS.rmSync(portFile, { force: true });
+  const view = storedView(viewFileOf(instance, person));
   const log = NodeFS.openSync(NodePath.join(instance.meta, "chrome", `${person}.log`), "a");
   const child = NodeChildProcess.spawn(
     chromePath(),
@@ -89,7 +102,8 @@ async function chromeFor(
       ...(process.env.KIN_VERIFY_HEADLESS === "0" ? [] : ["--headless=new"]),
       "--no-first-run",
       "--no-default-browser-check",
-      "--window-size=1280,900",
+      `--window-size=${view.width},${view.height}`,
+      ...(view.touch === true ? TOUCH_FLAGS : []),
       "about:blank",
     ],
     { detached: true, stdio: ["ignore", log, log] },
@@ -130,9 +144,10 @@ export interface WebSession {
   readonly base: string;
   /** Where `view --zone` keeps this person's clock zone. */
   readonly zoneFile: string;
-  /** Where `view` keeps this person's window size. */
+  /** Where `view` keeps this person's window size and touch. */
   readonly viewFile: string;
   readonly instance: Instance;
+  readonly person: string;
 }
 
 // Chrome refuses a second zone override while another session's stands: one session per page.
@@ -155,15 +170,33 @@ async function applyZone(page: Page, zoneFile: string) {
  * The dev web reads `kv clock`'s offset from local storage when it loads (`useKinClock.ts`), so
  * a page that holds another one loads again.
  */
-const DEFAULT_VIEW = { width: 1280, height: 900 };
-
-/** The size `view` last set for this person; Chrome drops it with the connection that set it. */
-function storedView(viewFile: string) {
-  return readJson<{ width: number; height: number }>(viewFile) ?? DEFAULT_VIEW;
+interface View {
+  readonly width: number;
+  readonly height: number;
+  readonly touch?: boolean;
 }
 
+const DEFAULT_VIEW: View = { width: 1280, height: 900 };
+
+/** The size and touch `view` last set for this person. */
+function storedView(viewFile: string): View {
+  return readJson<View>(viewFile) ?? DEFAULT_VIEW;
+}
+
+/**
+ * Sizes the window itself: a viewport override ends with the connection that set it, so the page
+ * went back to 1280 px between commands and a phone-width popup or drawer closed.
+ */
 async function applyView(page: Page, viewFile: string) {
-  if (NodeFS.existsSync(viewFile)) await page.setViewportSize(storedView(viewFile));
+  if (!NodeFS.existsSync(viewFile)) return;
+  const { width, height } = storedView(viewFile);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width, height } });
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
 }
 
 async function applyClock(page: Page, instance: Instance, web: string) {
@@ -243,11 +276,11 @@ export async function openWeb(
     NodeFS.writeFileSync(signedIn, state.web);
   }
   const zoneFile = NodePath.join(profileOf(instance, person), "kin-verify-zone");
-  const viewFile = NodePath.join(profileOf(instance, person), "kin-verify-view.json");
+  const viewFile = viewFileOf(instance, person);
   await applyZone(page, zoneFile);
   await applyView(page, viewFile);
   await applyClock(page, instance, state.web);
-  return { page, web: state.web, base, zoneFile, viewFile, instance };
+  return { page, web: state.web, base, zoneFile, viewFile, instance, person };
 }
 
 export function routeUrl(session: WebSession, route: string): string {
@@ -393,9 +426,25 @@ export async function click(
     );
   const target = found[(options.nth ?? 1) - 1];
   if (target === undefined) throw new VerifyError(`--nth ${options.nth} is past ${found.length}`);
-  await target.locator.click({ timeout: 10_000 });
+  if (storedView(session.viewFile).touch === true) await tap(session.page, target.locator);
+  else await target.locator.click({ timeout: 10_000 });
   await settle(session.page);
   return target.role;
+}
+
+/** A finger on the middle of the control: whatever is on top there takes it, as on a phone. */
+async function tap(page: Page, locator: Locator) {
+  await locator.scrollIntoViewIfNeeded({ timeout: 10_000 });
+  const box = await locator.boundingBox();
+  if (box === null) throw new VerifyError("that control has no place on screen to tap");
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
 }
 
 /** Puts files in the composer, as the person picking them with "Attach files" would. */
@@ -469,26 +518,40 @@ export async function waitFor(
 }
 
 /**
- * The window's size and light or dark, as a phone-width or wide screen would show the page. A size
- * stays for this person's later commands until another is set; without one the last stays.
+ * The window's size, touch or mouse, and light or dark, as a phone or wide screen would show the
+ * page. Each stays for this person's later commands until another is set; without one the last
+ * stays. Touch is how Chrome starts, so changing it restarts this person's Chrome on the same page.
  */
 export async function view(
-  session: WebSession,
+  current: WebSession,
   options: {
     readonly width?: number | undefined;
     readonly height?: number | undefined;
+    readonly touch?: boolean | undefined;
     readonly colorScheme: "dark" | "light" | null;
     /** The browser's own clock zone, as a person elsewhere has it; the page reloads to read it. */
     readonly zone?: string;
   },
-) {
-  const size = {
-    ...storedView(session.viewFile),
+): Promise<{ readonly size: View; readonly session: WebSession }> {
+  let session = current;
+  const before = storedView(session.viewFile);
+  const size: View = {
+    ...before,
     ...(options.width === undefined ? {} : { width: options.width }),
     ...(options.height === undefined ? {} : { height: options.height }),
+    ...(options.touch === undefined ? {} : { touch: options.touch }),
   };
   NodeFS.writeFileSync(session.viewFile, JSON.stringify(size));
-  await session.page.setViewportSize(size);
+  if ((before.touch === true) !== (size.touch === true)) {
+    const url = session.page.url();
+    await stopTree(readState(session.instance)?.chrome?.[session.person]);
+    const page = await livePage(session.instance, session.person);
+    await recorderListening(session.instance, session.person);
+    await applyZone(page, session.zoneFile);
+    if (url.startsWith(session.web)) await page.goto(url);
+    session = { ...session, page };
+  }
+  await applyView(session.page, session.viewFile);
   if (options.zone !== undefined) {
     NodeFS.writeFileSync(session.zoneFile, options.zone);
     await applyZone(session.page, session.zoneFile);
@@ -507,7 +570,7 @@ export async function view(
     await session.page.reload();
   }
   await settle(session.page);
-  return size;
+  return { size, session };
 }
 
 /** Screenshots only to an explicit path, never into the live install's tree. */
