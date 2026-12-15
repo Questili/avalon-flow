@@ -93,7 +93,7 @@ function MyMailbox(props: {
       setProblem(kinFailureText(started, "start the sign-in", undefined, m));
       return;
     }
-    const response = await kinSignInInApp(started.value.authorizationUrl);
+    const response = await kinSignInInApp(started.value.authorizationUrl, started.value.signInId);
     const done =
       response === null ? null : await finish({ environmentId, input: { orgId, response } });
     setBusy(false);
