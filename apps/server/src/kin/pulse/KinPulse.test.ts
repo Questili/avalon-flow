@@ -17,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -41,6 +42,7 @@ import * as Reach from "../lead/Reach.ts";
 import * as KinOpen from "../open/KinOpen.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as KinPulse from "./KinPulse.ts";
+import { senseAfresh } from "./lastTick.ts";
 import { headStarts } from "./headStart.ts";
 import {
   DRAFT_CALL_NOTES,
@@ -5135,5 +5137,279 @@ describe("list sections", () => {
           ],
         );
       }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("scheduler pass retries", () => {
+  it.effect(
+    "a failed pass retries on the next pass, tells each fact once after rollback, and returns to the 15-minute schedule",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* senseAfresh(orgId);
+        yield* letMate;
+        const sql = yield* SqlClient.SqlClient;
+        const at = B + DAY + 12 * HOUR;
+        // Overdue invoice wakes finance; agent-owned late task wakes chief; teammate-owned late task posts a holder notice.
+        yield* sql`UPDATE kin_records SET due_at = ${at - 10 * DAY} WHERE record_id = 'r-INV-1'`;
+        yield* insert({
+          id: "W-301",
+          title: "Retry-checked agent task",
+          ownerKind: "agent",
+          ownerId: chief,
+          dueAt: at - 2 * DAY,
+        });
+        yield* insert({
+          id: "W-302",
+          title: "Retry-checked teammate task",
+          ownerKind: "person",
+          ownerId: mate,
+          dueAt: at - 2 * DAY,
+        });
+        yield* sql`DELETE FROM kin_record_changes WHERE org_id = ${orgId}`;
+
+        const last: KinPulse.Passes = new Map();
+        let sawTold = false;
+        let failedOnce = false;
+        const failAfterTell: Statement.Transformer = (statement) =>
+          Effect.sync(() => {
+            const text = statement.compile()[0];
+            if (sawTold && !failedOnce) {
+              failedOnce = true;
+              return sql.unsafe("SELECT * FROM missing_pulse_retry_fixture");
+            }
+            if (/INSERT INTO kin_pulse_told\b/i.test(text)) sawTold = true;
+            return statement;
+          });
+
+        // First pass fails mid-transaction after telling has started; the write transaction rolls back.
+        yield* TestClock.setTime(at);
+        yield* KinPulse.pass(last).pipe(
+          Effect.provideService(Statement.CurrentTransformer, failAfterTell),
+        );
+        assert.isTrue(failedOnce);
+        assert.isUndefined(KinPulse.lastTick(orgId));
+        assert.strictEqual(
+          (yield* sql<{
+            n: number;
+          }>`SELECT COUNT(*) AS n FROM kin_pulse_facts WHERE org_id = ${orgId}`)[0]!.n,
+          0,
+        );
+        assert.strictEqual(
+          (yield* sql<{
+            n: number;
+          }>`SELECT COUNT(*) AS n FROM kin_events WHERE org_id = ${orgId} AND tag = 'pulse'`)[0]!.n,
+          0,
+        );
+        assert.strictEqual(
+          (yield* sql<{
+            n: number;
+          }>`SELECT COUNT(*) AS n FROM kin_pulse_told WHERE org_id = ${orgId}`)[0]!.n,
+          0,
+        );
+
+        // Next pass 5 seconds later retries immediately without waiting 15 minutes or a record change.
+        const retryAt = at + 5_000;
+        yield* TestClock.setTime(retryAt);
+        yield* KinPulse.pass(last);
+        assert.strictEqual(KinPulse.lastTick(orgId)?.at, retryAt);
+
+        // Each wake and holder notice is recorded once.
+        const wakes = yield* sql<{ agentId: string; factKeys: string }>`SELECT
+            agent_id AS "agentId", json_extract(json, '$.factKeys') AS "factKeys"
+          FROM kin_events WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY agent_id, event_id`;
+        assert.lengthOf(
+          wakes.filter(
+            (row) => row.agentId === finance && row.factKeys.includes("invoice_overdue:INV-1:"),
+          ),
+          1,
+        );
+        assert.lengthOf(
+          wakes.filter((row) => row.agentId === chief && row.factKeys.includes("task_late:W-301:")),
+          1,
+        );
+        const mateNotices = yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
+          JOIN kin_chats c ON c.chat_id = m.chat_id
+          WHERE m.org_id = ${orgId} AND c.kind = 'direct'
+            AND EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.chat_id = c.chat_id AND cm.person_id = ${mate})
+            AND m.body LIKE '%W-302%'`;
+        assert.lengthOf(mateNotices, 1);
+        const toldCounts = yield* sql<{ factKey: string; personId: string; n: number }>`SELECT
+            fact_key AS "factKey", person_id AS "personId", COUNT(*) AS n
+          FROM kin_pulse_told WHERE org_id = ${orgId}
+          GROUP BY fact_key, person_id HAVING COUNT(*) > 1`;
+        assert.deepStrictEqual(toldCounts, []);
+
+        // After recovery, the company returns to the normal 15-minute schedule and does not tell twice.
+        for (const delta of [5_000, MINUTE, 14 * MINUTE]) {
+          yield* TestClock.setTime(retryAt + delta);
+          yield* KinPulse.pass(last);
+          assert.strictEqual(KinPulse.lastTick(orgId)?.at, retryAt);
+        }
+        yield* TestClock.setTime(retryAt + 15 * MINUTE);
+        yield* KinPulse.pass(last);
+        assert.strictEqual(KinPulse.lastTick(orgId)?.at, retryAt + 15 * MINUTE);
+        const wakesAfter = yield* sql<{ agentId: string; factKeys: string }>`SELECT
+            agent_id AS "agentId", json_extract(json, '$.factKeys') AS "factKeys"
+          FROM kin_events WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY agent_id, event_id`;
+        assert.lengthOf(
+          wakesAfter.filter(
+            (row) => row.agentId === finance && row.factKeys.includes("invoice_overdue:INV-1:"),
+          ),
+          1,
+        );
+        assert.lengthOf(
+          wakesAfter.filter(
+            (row) => row.agentId === chief && row.factKeys.includes("task_late:W-301:"),
+          ),
+          1,
+        );
+        const mateNoticesAfter = yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
+          JOIN kin_chats c ON c.chat_id = m.chat_id
+          WHERE m.org_id = ${orgId} AND c.kind = 'direct'
+            AND EXISTS (SELECT 1 FROM kin_chat_members cm WHERE cm.chat_id = c.chat_id AND cm.person_id = ${mate})
+            AND m.body LIKE '%W-302%'`;
+        assert.lengthOf(mateNoticesAfter, 1);
+      }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect(
+    "repeated failures back off between 5s and 60s, throttle warnings after three in a row, isolate other orgs, and reset after recovery",
+    () => {
+      const warnings: Array<{
+        readonly at: number;
+        readonly orgId: string;
+        readonly errorTag: string;
+        readonly failures: number;
+      }> = [];
+      let currentAt = B + DAY + 12 * HOUR;
+      const captureLogger = Logger.layer(
+        [
+          Logger.make(({ logLevel, message }) => {
+            if (
+              logLevel === "Warn" &&
+              Array.isArray(message) &&
+              message[0] === "Kin pulse failed" &&
+              typeof message[1] === "object" &&
+              message[1] !== null
+            ) {
+              const payload = message[1] as {
+                orgId?: string;
+                errorTag?: string;
+                failures?: number;
+              };
+              warnings.push({
+                at: currentAt,
+                orgId: payload.orgId ?? "",
+                errorTag: payload.errorTag ?? "",
+                failures: payload.failures ?? 0,
+              });
+            }
+          }),
+        ],
+        { mergeWithExisting: false },
+      );
+
+      return Effect.gen(function* () {
+        yield* seed;
+        yield* senseAfresh(orgId);
+        const sql = yield* SqlClient.SqlClient;
+        const otherOrg = KinOrgId.make("org-healthy");
+        yield* senseAfresh(otherOrg);
+        yield* sql`INSERT INTO kin_orgs VALUES (${otherOrg}, 'Healthy Studio', ${stamp})`;
+        yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+            dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+          VALUES (${otherOrg}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '{}')`;
+        // Corrupt orgId's stored shell so every tick fails with SqlError while otherOrg stays healthy.
+        yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
+          VALUES (${orgId}, 'broken', 1, ${owner}, 0)`;
+        yield* sql`DELETE FROM kin_record_changes WHERE org_id IN (${orgId}, ${otherOrg})`;
+
+        const attempts: Array<number> = [];
+        const observeTickStart: Statement.Transformer = (statement) =>
+          Effect.sync(() => {
+            const [text, params] = statement.compile();
+            if (
+              /SELECT l\.agent_id AS "agentId",\s*l\.domain FROM kin_leads l/i.test(text) &&
+              params.includes(orgId)
+            )
+              attempts.push(currentAt);
+            return statement;
+          });
+
+        const last: KinPulse.Passes = new Map();
+        const runPassAt = (at: number) =>
+          Effect.gen(function* () {
+            currentAt = at;
+            yield* TestClock.setTime(at);
+            yield* KinPulse.pass(last).pipe(
+              Effect.provideService(Statement.CurrentTransformer, observeTickStart),
+            );
+          });
+
+        const t0 = B + DAY + 12 * HOUR;
+        yield* runPassAt(t0);
+        // Healthy org succeeds on pass 1; failing org does not retry faster than the 5s normal pass.
+        assert.strictEqual(KinPulse.lastTick(otherOrg)?.at, t0);
+        assert.isUndefined(KinPulse.lastTick(orgId));
+        yield* runPassAt(t0 + 1_000);
+
+        for (let elapsed = 5_000; elapsed <= 210_000; elapsed += 5_000)
+          yield* runPassAt(t0 + elapsed);
+
+        // Backoff: 5s, 10s, 20s, 40s, 60s, 60s -> attempts at 0, 5, 15, 35, 75, 135, 195s.
+        assert.deepStrictEqual(
+          attempts.map((at) => (at - t0) / 1_000),
+          [0, 5, 15, 35, 75, 135, 195],
+        );
+        // Healthy org was never delayed or re-run early during orgId's failures.
+        assert.strictEqual(KinPulse.lastTick(otherOrg)?.at, t0);
+        // First 3 failures warn; 4th (at 35s, 20s after 3rd) is throttled; 5th/6th/7th warn once/min.
+        assert.deepStrictEqual(
+          warnings.map((w) => ({
+            sec: (w.at - t0) / 1_000,
+            orgId: w.orgId,
+            errorTag: w.errorTag,
+            failures: w.failures,
+          })),
+          [
+            { sec: 0, orgId, errorTag: "SqlError", failures: 1 },
+            { sec: 5, orgId, errorTag: "SqlError", failures: 2 },
+            { sec: 15, orgId, errorTag: "SqlError", failures: 3 },
+            { sec: 75, orgId, errorTag: "SqlError", failures: 5 },
+            { sec: 135, orgId, errorTag: "SqlError", failures: 6 },
+            { sec: 195, orgId, errorTag: "SqlError", failures: 7 },
+          ],
+        );
+
+        // Repair the shell: next scheduled retry at 255s succeeds and restores the 15-minute schedule.
+        yield* sql`DELETE FROM kin_company_shell WHERE org_id = ${orgId}`;
+        yield* runPassAt(t0 + 255_000);
+        assert.strictEqual(KinPulse.lastTick(orgId)?.at, t0 + 255_000);
+        yield* runPassAt(t0 + 260_000);
+        yield* runPassAt(t0 + 315_000);
+        assert.strictEqual(KinPulse.lastTick(orgId)?.at, t0 + 255_000);
+
+        // Failure count and warning budget reset after recovery.
+        yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
+          VALUES (${orgId}, 'broken', 2, ${owner}, 0)`;
+        yield* KinShell.invalidate(orgId);
+        const nextDue = t0 + 255_000 + 15 * MINUTE;
+        yield* runPassAt(nextDue);
+        assert.deepStrictEqual(warnings.at(-1), {
+          at: nextDue,
+          orgId,
+          errorTag: "SqlError",
+          failures: 1,
+        });
+        yield* runPassAt(nextDue + 5_000);
+        assert.deepStrictEqual(warnings.at(-1), {
+          at: nextDue + 5_000,
+          orgId,
+          errorTag: "SqlError",
+          failures: 2,
+        });
+      }).pipe(Effect.provide(Layer.merge(layer, captureLogger)));
+    },
   );
 });

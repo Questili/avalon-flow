@@ -15,6 +15,7 @@ import {
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -95,6 +96,10 @@ const FINANCE_DOMAIN = "finance";
 /** How long "I've got it" with no date holds a fact. */
 export const GOT_IT_MS = 3 * DAY_MS;
 const TICK_EVERY_MS = 15 * 60_000;
+const RETRY_BASE_MS = 5_000;
+const RETRY_EVERY_MS = 60_000;
+const FULL_LOG_FAILURES = 3;
+const LOG_EVERY_MS = 60_000;
 const OUTSIDE_EVERY_MS = 3 * 60_000;
 const READ_CAP = 50;
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -1529,10 +1534,32 @@ export const aside = Effect.fn("KinPulse.aside")(function* (input: {
     : asideView(hold, input.viewer, holdingReader(input.by, input.holding));
 });
 
-/** When each org's pulse last ran, its change number then, and the minute last checked for pages. */
+const retryDelayMs = (failures: number) =>
+  Math.min(RETRY_EVERY_MS, RETRY_BASE_MS * 2 ** Math.min(failures - 1, 10));
+
+const errorTagOf = (error: unknown): string =>
+  typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string"
+    ? error._tag
+    : error instanceof Error
+      ? error.name
+      : typeof error;
+
+interface PassFailure {
+  readonly count: number;
+  readonly retryAt: number;
+  readonly loggedAt: number;
+}
+
+/** When each org's pulse last succeeded, or its pending retry after a failed tick. */
 export type Passes = Map<
   string,
-  { readonly at: number; readonly seq: number; readonly minute: number }
+  | {
+      readonly at: number;
+      readonly seq: number;
+      readonly minute: number;
+      readonly failure?: undefined;
+    }
+  | { readonly failure: PassFailure }
 >;
 
 /** One scheduler pass: each org whose pulse is due runs it (`last` remembers when). */
@@ -1549,24 +1576,49 @@ export const pass = Effect.fnUntraced(
     for (const { orgId, seq } of orgs) {
       const seen = last.get(orgId);
       const due =
-        seen === undefined ||
-        seen.seq !== (seq ?? 0) ||
-        now - seen.at >= TICK_EVERY_MS ||
-        // A morning page goes at its own minute, not at the pulse's next turn.
-        (seen.minute !== minute &&
-          (yield* pageMinuteSince(KinOrgId.make(orgId), seen.at, now).pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Kin page check failed", { orgId, cause }).pipe(Effect.as(false)),
-            ),
-          )));
+        seen === undefined
+          ? true
+          : seen.failure !== undefined
+            ? now >= seen.failure.retryAt
+            : seen.seq !== (seq ?? 0) ||
+              now - seen.at >= TICK_EVERY_MS ||
+              // A morning page goes at its own minute, not at the pulse's next turn.
+              (seen.minute !== minute &&
+                (yield* pageMinuteSince(KinOrgId.make(orgId), seen.at, now).pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning("Kin page check failed", { orgId, cause }).pipe(
+                      Effect.as(false),
+                    ),
+                  ),
+                )));
       if (!due) {
-        last.set(orgId, { ...seen, minute });
+        if (seen !== undefined && seen.failure === undefined) last.set(orgId, { ...seen, minute });
         continue;
       }
-      last.set(orgId, { at: now, seq: seq ?? 0, minute });
-      yield* tick(KinOrgId.make(orgId), now).pipe(
-        Effect.catch((cause) => Effect.logWarning("Kin pulse failed", { orgId, cause })),
+      const ran = yield* tick(KinOrgId.make(orgId), now).pipe(
+        Effect.as(true),
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
+          const error = Cause.squash(cause);
+          const prev = seen?.failure;
+          const failures = (prev?.count ?? 0) + 1;
+          const shouldWarn =
+            prev === undefined ||
+            failures <= FULL_LOG_FAILURES ||
+            now - prev.loggedAt >= LOG_EVERY_MS;
+          const loggedAt = shouldWarn ? now : prev.loggedAt;
+          const entry = { orgId, errorTag: errorTagOf(error), failures, cause: error };
+          last.set(orgId, {
+            failure: { count: failures, retryAt: now + retryDelayMs(failures), loggedAt },
+          });
+          return (
+            shouldWarn
+              ? Effect.logWarning("Kin pulse failed", entry)
+              : Effect.logDebug("Kin pulse failed", entry)
+          ).pipe(Effect.as(false));
+        }),
       );
+      if (ran) last.set(orgId, { at: now, seq: seq ?? 0, minute });
     }
   },
   Effect.catch((cause) => Effect.logWarning("Kin pulse scan failed", { cause })),
