@@ -2,10 +2,7 @@ import { capText, cutText } from "../text.ts";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Mime from "effect/http/Mime";
-import {
-  classifyComposerAttachmentFile,
-  unsupportedImageAttachmentMessage,
-} from "@t3tools/shared/attachmentKind";
+import { classifyComposerAttachmentFile } from "@t3tools/shared/attachmentKind";
 import { KIN_SIGN_IN_CLIENTS, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
 import { McpSchema } from "effect/ai";
 import * as DateTime from "effect/DateTime";
@@ -42,7 +39,12 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import { looksLikeSignInMail, senderVerdictForAddress, WITHHELD } from "./MailText.ts";
+import {
+  looksLikeSignInMail,
+  senderVerdictForAddress,
+  WITHHELD,
+  withheldSignIn,
+} from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
 import { DAY_MS } from "../durations.ts";
@@ -281,11 +283,11 @@ export const vendorExchange = (
     : untilQuiet(vendor, request, answer);
 };
 
-const tooLarge = (name: string) =>
-  `'${name}' exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES / (1024 * 1024)} MB attachment limit.`;
-export const attachmentJsonLimit = (name: string) => ({
+// A mail's own file is named only by kind: its name is the sender's words, outside any quote.
+const TOO_LARGE = `That attachment exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES / (1024 * 1024)} MB attachment limit.`;
+export const attachmentJsonLimit = () => ({
   bytes: Math.ceil(PROVIDER_SEND_TURN_MAX_FILE_BYTES / 3) * 4 + 64 * 1024,
-  message: tooLarge(name),
+  message: TOO_LARGE,
 });
 export const safeMailFileName = (name: string) => {
   const leaf = name
@@ -309,14 +311,18 @@ export const mailFileMimeType = (value: string | undefined) => {
 /** A saved file's type, from its name as a browser gives an upload's; never the mail's own. */
 export const mailFileType = (name: string) =>
   Option.getOrElse(Mime.getType(safeMailFileName(name)), () => "application/octet-stream");
+/** A mail's own file, checked before it is fetched; refusals name it only by kind. */
 export const checkMailFile = (file: MailFile) => {
   const name = safeMailFileName(file.name);
   if (classifyComposerAttachmentFile({ name, type: file.type }) === "unsupported-image")
-    return failure("protocol", unsupportedImageAttachmentMessage(name));
+    return failure(
+      "protocol",
+      "That attachment is not a supported image type. Ask for it as GIF, HEIC, HEIF, JPEG, PNG, or WebP.",
+    );
   if (file.bytes !== null && file.bytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES)
-    return failure("protocol", tooLarge(name));
+    return failure("protocol", TOO_LARGE);
   if (file.bytes !== null && file.bytes <= 0)
-    return failure("protocol", `'${name}' is empty or could not be read.`);
+    return failure("protocol", "That attachment is empty or could not be read.");
 };
 export const attachmentBytes = Effect.fn("KinMail.attachmentBytes")(function* (
   encoded: string | undefined,
@@ -631,7 +637,8 @@ const receivedBy = (mailbox: Mailbox, message: MailMessage) =>
  * with a marker saying where to read on.
  */
 const shownText = (subject: string, text: string, messageId: string | null, offset = 0) => {
-  if (looksLikeSignInMail(subject, text)) return WITHHELD;
+  const shown = withheldSignIn(subject, text);
+  if (shown !== text) return shown;
   const rest = text.slice(offset);
   return cutText(rest, MESSAGE_CHARS, {
     boundary: "codeUnit",

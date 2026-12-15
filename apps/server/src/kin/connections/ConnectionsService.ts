@@ -223,7 +223,11 @@ import {
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
-import { makeMailAttachmentReader } from "./mailAttachmentRead.ts";
+import {
+  admitMailAttachment,
+  attachmentPageBudget,
+  makeMailAttachmentReader,
+} from "./mailAttachmentRead.ts";
 import type { Memory } from "../memory/Memory.ts";
 import { mailKey } from "./mailKey.ts";
 import { MAIL_PRESETS, mailProviderOf } from "./mailProviders.ts";
@@ -1949,35 +1953,63 @@ const make = Effect.gen(function* () {
     account: row.accountLabel,
     addresses: sendAsOf(row).map((one) => one.address),
   });
+  // Pictures drawn from attachments, per turn: a turn's reads share one chat upload's allowance.
+  const attachmentPages = new Map<string, ReturnType<typeof attachmentPageBudget>>();
+  const turnPages = (wakeupId: string) => {
+    const found = attachmentPages.get(wakeupId);
+    if (found !== undefined) return found;
+    if (attachmentPages.size >= 256) attachmentPages.delete(attachmentPages.keys().next().value!);
+    const budget = attachmentPageBudget();
+    attachmentPages.set(wakeupId, budget);
+    return budget;
+  };
   /** mail_read_thread with attachmentId: what the attachment says, as a chat upload is read. */
   const attachmentRead = Effect.fnUntraced(function* (
-    orgId: KinOrgId,
+    turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
     row: ConnectionRow,
     provider: MailProvider,
     args: Readonly<Record<string, unknown>>,
   ) {
+    const { orgId } = turn;
+    const threadId = args["threadId"];
     const messageId = args["messageId"];
     const attachmentId = args["attachmentId"];
     if (
+      typeof threadId !== "string" ||
       typeof messageId !== "string" ||
       typeof attachmentId !== "string" ||
+      threadId === "" ||
       messageId === "" ||
       attachmentId === ""
     )
       return yield* new KinGatewayError({
         reason: "protocol",
         message:
-          "To read an attachment, give messageId and attachmentId as mail_read_thread listed them.",
+          "To read an attachment, give threadId, messageId and attachmentId as mail_read_thread listed them.",
       });
     const offset = Number(args["offset"]);
     const file = yield* withSignIn(orgId, row, (force) =>
       tokenOf(orgId, row, force).pipe(
         Effect.flatMap((token) =>
-          provider.attachment({ http, token, mailbox: mailboxOf(row) }, messageId, attachmentId),
+          provider.attachment(
+            { http, token, mailbox: mailboxOf(row) },
+            messageId,
+            attachmentId,
+            admitMailAttachment,
+          ),
         ),
       ),
     );
-    const read = yield* readAttachment(file, Number.isInteger(offset) && offset > 0 ? offset : 0);
+    if (file.threadId !== threadId)
+      return yield* new KinGatewayError({
+        reason: "protocol",
+        message: `No message ${messageId} in that thread.`,
+      });
+    const read = yield* readAttachment(
+      file,
+      Number.isInteger(offset) && offset > 0 ? offset : 0,
+      turnPages(turn.wakeupId),
+    );
     const mail = file.mail;
     return new McpSchema.CallToolResult({
       content: [
@@ -2012,16 +2044,17 @@ const make = Effect.gen(function* () {
     });
   });
   const callFor = Effect.fnUntraced(function* (
-    orgId: KinOrgId,
+    turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
     row: ConnectionRow,
     tool: McpSchema.Tool,
     args: Readonly<Record<string, unknown>>,
     read: boolean,
   ) {
+    const { orgId } = turn;
     const provider = mailProviderOf(row);
     const attachmentId = args["attachmentId"];
     if (provider !== undefined && tool.name === MAIL_TOOL.read && attachmentId !== undefined)
-      return yield* attachmentRead(orgId, row, provider, args);
+      return yield* attachmentRead(turn, row, provider, args);
     if (provider !== undefined)
       return yield* withSignIn(orgId, row, (force) =>
         Effect.all([tokenOf(orgId, row, force), Clock.currentTimeMillis]).pipe(
@@ -5278,7 +5311,7 @@ const make = Effect.gen(function* () {
     if (file.mail !== undefined)
       return yield* fail(
         "invalid_state",
-        `'${file.name}' is a forwarded mail, not a file. Read it with mail_read_thread and save its own attachments, each by its attachmentId. Nothing was saved.`,
+        "That attachment is a forwarded mail, not a file. Read it with mail_read_thread and save its own attachments, each by its attachmentId. Nothing was saved.",
       );
     const fileSystem = yield* FileSystem.FileSystem.pipe(Effect.provide(files));
     const path = yield* Path.Path.pipe(Effect.provide(files));
@@ -5623,7 +5656,7 @@ const make = Effect.gen(function* () {
           preparedCalendar !== undefined
             ? runSoloCalendar()
             : (provider === undefined
-                ? withTries(callFor(turn.orgId, row, definition, args, readOnly), {
+                ? withTries(callFor(turn, row, definition, args, readOnly), {
                     read: readOnly,
                     again: (error) =>
                       isGatewayError(error) ? againAfter(error, readOnly) : undefined,

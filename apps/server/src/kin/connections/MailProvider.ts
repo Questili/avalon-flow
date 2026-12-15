@@ -292,6 +292,10 @@ export type MailAttachment = {
   readonly bytes: Uint8Array;
   readonly from: string | null;
   readonly date: string | null;
+  /** The thread of the message it came with: Gmail's threadId, Graph's conversationId. */
+  readonly threadId: string | null;
+  /** Each mail it sits in, outermost first (a file in a forwarded mail has two): their words. */
+  readonly within: ReadonlyArray<{ readonly subject: string; readonly text: string }>;
   /** A mail attached to this one, such as a forwarded invoice mail: read, not its raw bytes. */
   readonly mail?: ForwardedMail;
 };
@@ -413,10 +417,12 @@ export interface MailVendor {
     },
   ) => Call<{ readonly threads: MailThreads; readonly nextPage: string | null }>;
   /** A thread's messages, oldest first, bodies included; none when the account hasn't it. */
+  /** `admit` may refuse a file by its listed name, type and size before its bytes are fetched. */
   readonly attachment: (
     context: MailContext,
     messageId: string,
     attachmentId: string,
+    admit?: (file: MailFile) => KinGatewayError | undefined,
   ) => Call<MailAttachment>;
   readonly message: (context: MailContext, messageId: string) => Call<MailMessage | null>;
   readonly thread: (

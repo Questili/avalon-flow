@@ -809,7 +809,8 @@ account is for ("accounts@ is for invoices") and it sends from the right one. A 
 from the account and thread the email is in. An agent that reads an email reads its attachments
 too: a PDF (a scanned one as pictures of its pages), a photo, a spreadsheet or document, or a
 forwarded email and its files, so there's nothing to download and upload. A file the sender shared
-as a link to their cloud storage isn't in the email: open it from the email instead.
+as a link to their cloud storage isn't in the email: open it from the email instead. Agents don't
+see sign-in codes or security emails, and that includes what's attached to them.
 
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your

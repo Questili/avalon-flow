@@ -24,6 +24,9 @@ const mimeTypes = new Set([
 
 const isOffice = (kind: OfficePreviewKind | null) =>
   kind === "docx" || kind === "xlsx" || kind === "pptx";
+/** The most bytes Files reads of a PDF, an Office file, or any other text-bearing file. */
+export const readByteCap = (kind: OfficePreviewKind | null, pdf: boolean) =>
+  pdf ? PDF_BYTES : isOffice(kind) ? OFFICE_BYTES : TEXT_BYTES;
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 

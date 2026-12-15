@@ -4968,11 +4968,11 @@ describe("Mail attachment to Docs", () => {
           if (service === "google") {
             assert.strictEqual(
               (yield* askSave("part:g-large").pipe(Effect.flip)).message,
-              "'Large.txt' exceeds the 50 MB attachment limit.",
+              "That attachment exceeds the 50 MB attachment limit.",
             );
             assert.strictEqual(
               (yield* askSave("part:g-type").pipe(Effect.flip)).message,
-              "'Odd.jxl' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images.",
+              "That attachment is not a supported image type. Ask for it as GIF, HEIC, HEIF, JPEG, PNG, or WebP.",
             );
           }
           const [saved, again] = yield* Effect.all([askSave(attachmentId), askSave(attachmentId)], {

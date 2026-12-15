@@ -70,6 +70,10 @@ export const looksLikeSignInMail = (subject: string, body: string) =>
 
 export const WITHHELD = "[body withheld: this looks like a sign-in or security message]";
 
+/** What an agent may see of a mail's text, or of a file it carries, under the sign-in rule. */
+export const withheldSignIn = (subject: string, text: string) =>
+  looksLikeSignInMail(subject, text) ? WITHHELD : text;
+
 export const senderVerdictForAddress = (results: MailAuthResults, fromAddress: string | null) => {
   const from = fromAddress?.trim().toLowerCase();
   const domain = from !== undefined && isPlainAddress(from) ? (domainIn(from) ?? null) : null;
@@ -305,6 +309,27 @@ export const forwardedPart = (payload: unknown, id: string) => {
     date: header("Date"),
     ...messageBody({ parts: part.parts }),
   };
+};
+
+/** The forwarded mails a part sits in, outermost first: their subject and text. */
+export const forwardedAround = (payload: unknown, id: string) => {
+  const around: Array<{ readonly subject: string; readonly text: string }> = [];
+  const find = (part: unknown, depth: number): boolean => {
+    if (depth > 12 || typeof part !== "object" || part === null) return false;
+    const one = part as Part;
+    if (isAttachment(one) && attachmentIdOf(one) === id) return true;
+    const children = Array.isArray(one.parts) ? one.parts : [];
+    const enclosing =
+      isForwarded(one) && typeof one.partId === "string"
+        ? forwardedPart(payload, `part:${one.partId}`)
+        : undefined;
+    if (enclosing !== undefined) around.push({ subject: enclosing.subject, text: enclosing.text });
+    if (children.some((child) => find(child, depth + 1))) return true;
+    if (enclosing !== undefined) around.pop();
+    return false;
+  };
+  find(payload, 0);
+  return around;
 };
 
 /** A message payload's text, and the attachments it names (never fetched). */

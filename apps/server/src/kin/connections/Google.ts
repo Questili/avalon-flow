@@ -26,7 +26,13 @@ import {
   type OutgoingMail,
 } from "./MailProvider.ts";
 import { billingHint, isBillFile, normalizeAddress } from "./MailSignals.ts";
-import { attachmentPart, forwardedPart, htmlToText, messageBody } from "./MailText.ts";
+import {
+  attachmentPart,
+  forwardedAround,
+  forwardedPart,
+  htmlToText,
+  messageBody,
+} from "./MailText.ts";
 import {
   agendaPages,
   agendaTime,
@@ -660,18 +666,24 @@ const saveEvent = Effect.fn("KinGoogle.saveEvent")(function* (
 });
 
 const attachmentOf: MailVendor["attachment"] = Effect.fn("KinGoogle.attachment")(
-  function* (context, messageId, attachmentId) {
+  function* (context, messageId, attachmentId, admit) {
     const url = `${GMAIL}/messages/${encodeURIComponent(messageId)}`;
     const message = yield* api(
       context,
       url,
-      { format: "full", fields: "internalDate,payload" },
+      { format: "full", fields: "threadId,internalDate,payload" },
       undefined,
-      attachmentJsonLimit("Attachment"),
+      attachmentJsonLimit(),
     );
     const from = addressesIn(header(message, "From"))[0] ?? null;
     const date = mailDate(header(message, "Date"), receivedOf(message));
-    const forwarded = forwardedPart(field(message, "payload"), attachmentId);
+    const threadId = text(field(message, "threadId")) ?? null;
+    const payload = field(message, "payload");
+    const within = [
+      { subject: header(message, "Subject") ?? "", text: messageBody(payload).text },
+      ...forwardedAround(payload, attachmentId),
+    ];
+    const forwarded = forwardedPart(payload, attachmentId);
     if (forwarded !== undefined) {
       const { name, text: body, ...mail } = forwarded;
       return {
@@ -680,19 +692,24 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinGoogle.attachment")
         bytes: new Uint8Array(),
         from,
         date,
+        threadId,
+        within,
         mail: { ...mail, text: body },
       };
     }
-    const found = attachmentPart(field(message, "payload"), attachmentId);
+    const found = attachmentPart(payload, attachmentId);
     if (found === undefined)
       return yield* failure(
         "protocol",
         "Avalon Flow couldn't find that mail attachment. Read the thread again with mail_read_thread and use its messageId and attachmentId.",
       );
-    const part = { ...found, type: mailFileType(found.name) };
-    const problem = checkMailFile(part);
+    const part = {
+      ...found,
+      // Gmail may hand an attached mail over as an unopened message/rfc822 part.
+      type: found.type === "message/rfc822" ? found.type : mailFileType(found.name),
+    };
+    const problem = checkMailFile(part) ?? admit?.(part);
     if (problem !== undefined) return yield* problem;
-    const name = safeMailFileName(part.name);
     const data =
       part.fetchId === undefined
         ? part.data
@@ -703,17 +720,19 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinGoogle.attachment")
                 `${url}/attachments/${encodeURIComponent(part.fetchId)}`,
                 {},
                 undefined,
-                attachmentJsonLimit(name),
+                attachmentJsonLimit(),
               ),
               "data",
             ),
           );
     return {
-      name,
+      name: safeMailFileName(part.name),
       mimeType: part.type,
       bytes: yield* attachmentBytes(data, part, "base64url"),
       from,
       date,
+      threadId,
+      within,
     };
   },
 );

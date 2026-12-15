@@ -192,6 +192,10 @@ const SUMMARY =
   "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,bodyPreview,webLink";
 const AUTH_FIELDS = "internetMessageHeaders,isDraft";
 const FULL = `${SUMMARY},replyTo,internetMessageId,hasAttachments,body,${AUTH_FIELDS}`;
+// Graph leaves inline files out of hasAttachments; an HTML body shows them as cid: links.
+const mayHaveFiles = (message: unknown) =>
+  field(message, "hasAttachments") === true ||
+  (text(field(message, "body", "content")) ?? "").includes("cid:");
 const automationOf = (message: unknown) => ({
   listUnsubscribe: internetHeader(message, "List-Unsubscribe").length > 0,
   precedence: internetHeader(message, "Precedence")[0] ?? null,
@@ -238,7 +242,7 @@ const notFound = () =>
     "Avalon Flow couldn't find that mail attachment. Read the thread again with mail_read_thread and use its messageId and attachmentId.",
   );
 const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachment")(
-  function* (context, messageId, attachmentId) {
+  function* (context, messageId, attachmentId, admit) {
     const messageUrl = `${GRAPH}/messages/${encodeURIComponent(messageId)}`;
     const [outer, inner] = attachmentId.split(NESTED, 2) as [string, string | undefined];
     const fileUrl = `${messageUrl}/attachments/${encodeURIComponent(outer)}`;
@@ -250,39 +254,49 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachmen
     if (listed.link === true)
       return yield* failure(
         "protocol",
-        `'${safeMailFileName(listed.name)}' is a link to a file in the sender's cloud storage, not a copy in the mail. Open it from the mail, or ask the sender to attach the file.`,
+        "That attachment is a link to a file in the sender's cloud storage, not a copy in the mail. Open it from the mail, or ask the sender to attach the file.",
       );
     if (listed.attachmentId !== outer) return yield* notFound();
     const forwarded = field(head, "@odata.type") === ITEM;
     // A file too large or of a kind Avalon Flow can't take is refused before it is fetched.
     const early = forwarded
       ? undefined
-      : checkMailFile({ ...listed, type: mailFileType(listed.name) });
+      : (checkMailFile({ ...listed, type: mailFileType(listed.name) }) ??
+        admit?.({ ...listed, type: mailFileType(listed.name) }));
     if (early !== undefined) return yield* early;
     const message = yield* api(context, messageUrl, {
-      params: { $select: "from,receivedDateTime" },
+      params: { $select: "from,receivedDateTime,conversationId,subject,body" },
+      prefer: 'outlook.body-content-type="text"',
     });
     const from = addressOf(field(message, "from"));
     const sender = from !== null && isPlainAddress(from) ? from : null;
     const date = mailDate(text(field(message, "receivedDateTime")) ?? null);
+    const threadId = text(field(message, "conversationId")) ?? null;
+    const words = (one: unknown) => ({
+      subject: text(field(one, "subject")) ?? "",
+      text: bodyText(one),
+    });
     // A forwarded mail comes whole with its own files (attachment-get, example 4); a file alone.
     const content = yield* api(context, fileUrl, {
       ...(forwarded ? { params: { $expand: "microsoft.graph.itemattachment/item" } } : {}),
-      limit: attachmentJsonLimit(safeMailFileName(listed.name)),
+      limit: attachmentJsonLimit(),
     });
-    if (forwarded && inner === undefined) {
-      const item = field(content, "item");
-      if (field(item, "@odata.type") !== "#microsoft.graph.message")
-        return yield* failure(
-          "protocol",
-          `'${safeMailFileName(listed.name)}' is an Outlook calendar item or contact, not a mail or file. Open it in Outlook.`,
-        );
+    const item = field(content, "item");
+    if (forwarded && field(item, "@odata.type") !== "#microsoft.graph.message")
+      return yield* failure(
+        "protocol",
+        "That attachment is an Outlook calendar item or contact, not a mail or file. Open it in Outlook.",
+      );
+    const within = forwarded ? [words(message), words(item)] : [words(message)];
+    if (forwarded && inner === undefined)
       return {
         name: safeMailFileName(listed.name),
         mimeType: "message/rfc822",
         bytes: new Uint8Array(),
         from: sender,
         date,
+        threadId,
+        within: [words(message)],
         mail: {
           from: nameOf(field(item, "from")),
           subject: text(field(item, "subject")) ?? "",
@@ -291,19 +305,16 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachmen
           attachments: list(field(item, "attachments")).map((one) => graphFile(one, outer)),
         },
       };
-    }
     const one =
       inner === undefined
         ? content
         : forwarded
-          ? list(field(content, "item", "attachments")).find(
-              (nested) => text(field(nested, "id")) === inner,
-            )
+          ? list(field(item, "attachments")).find((nested) => text(field(nested, "id")) === inner)
           : undefined;
     if (one === undefined || field(one, "@odata.type") !== FILE) return yield* notFound();
     const listedFile = graphFile(one);
     const file = { ...listedFile, type: mailFileType(listedFile.name) };
-    const problem = checkMailFile(file);
+    const problem = checkMailFile(file) ?? admit?.(file);
     if (problem !== undefined) return yield* problem;
     return {
       name: safeMailFileName(file.name),
@@ -311,6 +322,8 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachmen
       bytes: yield* attachmentBytes(text(field(one, "contentBytes")), file, "base64"),
       from: sender,
       date,
+      threadId,
+      within,
     };
   },
 );
@@ -524,7 +537,7 @@ const conversation = (context: MailContext, threadId: string, files: boolean) =>
           ),
         ),
         (message) =>
-          files && field(message, "hasAttachments") === true
+          files && mayHaveFiles(message)
             ? api(
                 context,
                 `${GRAPH}/messages/${encodeURIComponent(text(field(message, "id")) ?? "")}/attachments`,
@@ -546,12 +559,11 @@ const singleMessage: MailVendor["message"] = Effect.fn("KinMicrosoft.message")(
       params: { $select: FULL },
       prefer: 'outlook.body-content-type="html"',
     });
-    const files =
-      field(message, "hasAttachments") === true
-        ? yield* api(context, `${url}/attachments`, {
-            params: { $select: LISTED },
-          })
-        : undefined;
+    const files = mayHaveFiles(message)
+      ? yield* api(context, `${url}/attachments`, {
+          params: { $select: LISTED },
+        })
+      : undefined;
     return messageOf(message, files);
   },
   Effect.catchIf(

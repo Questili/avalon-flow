@@ -1100,8 +1100,19 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     isRead: !message.unread,
     bodyPreview: capText(message.body, 100),
     internetMessageId: message.messageId,
-    hasAttachments: (message.files ?? []).length > 0,
-    body: { contentType: "text", content: message.body },
+    // Graph leaves inline files out of hasAttachments; its HTML body shows them as cid: links.
+    hasAttachments: (message.files ?? []).some((file) => file.inline !== true),
+    body: (message.files ?? []).some((file) => file.inline === true)
+      ? {
+          contentType: "html",
+          content: `<p>${message.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>${(
+            message.files ?? []
+          )
+            .filter((file) => file.inline === true)
+            .map((file) => `<img src="cid:${encodeURIComponent(file.name)}">`)
+            .join("")}`,
+        }
+      : { contentType: "text", content: message.body },
     internetMessageHeaders: [
       ...headersOf(message),
       ...authHeaders(message),
