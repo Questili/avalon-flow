@@ -216,6 +216,17 @@ restore_start_services() {
   wait_for_answer "$(server_url)"
 }
 
+# wipe-company.sh disables these; without this a restored host stays down after its next reboot.
+restore_enable_boot_units() {
+  local unit units=(kin-server.service kin-temp-clean.timer)
+  if [ -f "$BACKUP_ENV" ]; then units+=(kin-backup.timer); fi
+  for unit in "${units[@]}"; do
+    systemctl --user is-enabled --quiet "$unit" 2>/dev/null ||
+      systemctl --user enable --now "$unit" >/dev/null 2>&1 ||
+      echo "restore.sh: could not turn on $unit; run: systemctl --user enable --now $unit" >&2
+  done
+}
+
 restore_run_health() {
   health_main
 }
@@ -491,6 +502,7 @@ restore_main() (
   if restore_start_services; then
     answered=1
   fi
+  restore_enable_boot_units
 
   health_out="$(restore_run_health)" || health_rc=$?
   if [ -n "$health_out" ]; then

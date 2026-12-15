@@ -38,10 +38,12 @@ health_main() {
   [ "$(id -un)" = kin ] || { echo "Run health.sh as kin." >&2; return 2; }
   export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
   user_bus
-  if [ -z "$(service_problem 2>/dev/null)" ]; then
-    report service true "active, no restarts"
-  else
+  if [ -n "$(service_problem 2>/dev/null)" ]; then
     report service false "not stable; check journalctl --user -u kin-server"
+  elif ! systemctl --user is-enabled --quiet kin-server 2>/dev/null; then
+    report service false "running, but won't start after a reboot: systemctl --user enable kin-server"
+  else
+    report service true "active, no restarts"
   fi
   url="$(server_url)"
   if ANSWER_TIMEOUT=0 wait_for_answer "$url"; then
@@ -101,6 +103,8 @@ health_main() {
   if [ "$newest" -gt 0 ]; then age="$(( ($(date +%s) - newest) / 60 )) min old"; fi
   if [ ! -f "$BACKUP_ENV" ]; then
     report backup false "nightly backups are OFF: ~/.config/kin/backup.env is missing" off
+  elif ! systemctl --user is-enabled --quiet kin-backup.timer 2>/dev/null; then
+    report backup false "$age; nightly backups won't run: systemctl --user enable --now kin-backup.timer" "$age"
   elif [[ "$good" =~ ^[1-9][0-9]{12}$ ]] && [ "$newest" -le "$(date +%s)" ] && [ "$(backups_to_keep)" = "$KEEP_BACKUPS_BACKED_UP" ]; then
     report backup true "$age"
   else
