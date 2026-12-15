@@ -7611,6 +7611,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const connectionId = yield* connect(fake, service, address);
           const connections = yield* KinConnections;
           const before = yield* connections.get(people(owner), { orgId, connectionId });
+          // Each call is its own turn: a calendar's answer is outside text, after which writes wait.
+          const cleanSql = yield* SqlClient.SqlClient;
+          const callClean = (connection: string, tool: string, args: Record<string, unknown>) =>
+            cleanSql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`.pipe(
+              Effect.andThen(callTool(connection, tool, args)),
+            );
           // Enable Allowed (read) for calendar_save_event and calendar_delete_event.
           yield* connections.setToolModes(people(owner), {
             orgId,
@@ -7651,7 +7657,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
 
           // 1a. Single solo event deletes directly without a tap on both Google and Microsoft.
-          const deletedSoloSingle = yield* callTool(address, "calendar_delete_event", {
+          const deletedSoloSingle = yield* callClean(address, "calendar_delete_event", {
             eventId: "solo-single",
           });
           assert.include(deletedSoloSingle.quoted ?? "", String.raw`\"deleted\":true`);
@@ -7662,7 +7668,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // 1b. Clean finite solo series deletes without a tap on Google, and always asks on Microsoft (SF-B).
-          const soloSeriesOut = yield* callTool(address, "calendar_delete_event", {
+          const soloSeriesOut = yield* callClean(address, "calendar_delete_event", {
             eventId: "solo-series",
           });
           if (service === "google") {
@@ -7692,7 +7698,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const cardsAfterSoloSeries = cards.length;
 
           // 2. Repeating series with other invitees MUST ask even when calendar_delete_event is Allowed.
-          yield* callTool(address, "calendar_delete_event", { eventId: "team-series" });
+          yield* callClean(address, "calendar_delete_event", { eventId: "team-series" });
           assert.lengthOf(cards, cardsAfterSoloSeries + 1);
           assert.include(cards.at(-1)!.question, "Delete this repeating series?");
           assert.strictEqual(
@@ -7709,13 +7715,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // 3. Deleting someone else's invited event refuses and points to calendar_decline_event.
-          const deleteInvited = yield* callTool(address, "calendar_delete_event", {
+          const deleteInvited = yield* callClean(address, "calendar_delete_event", {
             eventId: "invited-one",
           }).pipe(Effect.flip);
           assert.include(deleteInvited.message, "calendar_decline_event");
 
           // 4. Declining someone else's invited event always asks on a Confirm card and declines on tap.
-          const declineDraft = yield* callTool(address, "calendar_decline_event", {
+          const declineDraft = yield* callClean(address, "calendar_decline_event", {
             eventId: "invited-one",
           });
           assert.include(declineDraft.note ?? "", "Nothing was declined yet");
@@ -7738,7 +7744,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 
           // 5. Declining an event organized by this account refuses and points to calendar_delete_event.
           fake.putEvent({ ...base, id: "own-event", title: "My own block" });
-          const declineOwn = yield* callTool(address, "calendar_decline_event", {
+          const declineOwn = yield* callClean(address, "calendar_decline_event", {
             eventId: "own-event",
           }).pipe(Effect.flip);
           assert.include(declineOwn.message, "calendar_delete_event");

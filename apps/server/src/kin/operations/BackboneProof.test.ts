@@ -431,29 +431,24 @@ describe("Spaces Backbone Step 1 proofs", () => {
           assert.strictEqual(byName.get("list_orders")!.mode, "read");
           assert.strictEqual(byName.get("refund_payment")!.mode, "ask");
           assert.strictEqual(byName.get("refund_payment")!.marks?.sendsMoney, "yes");
-          assert.strictEqual(byName.get("grant_admin")!.mode, "read");
+          assert.strictEqual(byName.get("grant_admin")!.mode, "ask");
           assert.strictEqual(byName.get("grant_admin")!.marks?.changesAccess, "yes");
-          assert.strictEqual(byName.get("purge_archive")!.mode, "read");
+          assert.strictEqual(byName.get("purge_archive")!.mode, "ask");
           assert.strictEqual(byName.get("purge_archive")!.marks?.irreversibleDelete, "yes");
           assert.strictEqual(byName.get("ambiguous_tool")!.mode, "ask");
           assert.strictEqual(byName.get("ambiguous_tool")!.marks?.unsure, true);
 
-          // 2. Open connected tools run without tap and record their exact marks.
+          // 2. Open connected tools run without tap; access changes and deletes wait for one.
           assert.include(
             (yield* connections.call(leadScope, { connection: id, tool: "list_orders" })).quoted ??
               "",
             "list_orders:ok",
           );
-          assert.include(
-            (yield* connections.call(leadScope, { connection: id, tool: "grant_admin" })).quoted ??
-              "",
-            "grant_admin:ok",
-          );
-          assert.include(
-            (yield* connections.call(leadScope, { connection: id, tool: "purge_archive" }))
-              .quoted ?? "",
-            "purge_archive:ok",
-          );
+          for (const tool of ["grant_admin", "purge_archive"]) {
+            const waits = yield* connections.call(leadScope, { connection: id, tool });
+            assert.isString(waits.note, tool);
+            assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === tool).length, 0, tool);
+          }
           // Unsure tool is callable (not off), but holds for a tap until judged or set by owner.
           const ambiguousHeld = yield* connections.call(leadScope, {
             connection: id,
@@ -586,6 +581,8 @@ describe("Spaces Backbone Step 1 proofs", () => {
           const afterChange = yield* connections.refreshTools(owner, { orgId, connectionId: id });
           assert.strictEqual(seenRequests.length, 2);
           assert.strictEqual(afterChange.connection.state, "active");
+          // A new turn: the earlier answers were outside text, after which a write would wait.
+          yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`;
           assert.include(
             (yield* connections.call(leadScope, { connection: id, tool: "list_orders" })).quoted ??
               "",
@@ -912,7 +909,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
           });
           const companyId = added.connection.connectionId;
 
-          // 1. Owner-level turn runs all four without a tap and records their true marks.
+          // 1. Owner-level turn holds all four for a tap and records their true marks.
           for (const tool of [
             "grant_admin",
             "purge_archive",
@@ -920,7 +917,8 @@ describe("Spaces Backbone Step 1 proofs", () => {
             "uncertain_delete",
           ]) {
             const out = yield* connections.call(leadScope, { connection: companyId, tool });
-            assert.include(out.quoted ?? "", `${tool}:ok`);
+            assert.strictEqual(out.quoted, undefined, tool);
+            assert.isString(out.note, tool);
           }
           const ownerOps = yield* sql<{ operation: string; mark: string; status: string }>`
             SELECT operation, mark, status FROM kin_operations
@@ -928,10 +926,10 @@ describe("Spaces Backbone Step 1 proofs", () => {
           assert.deepStrictEqual(
             ownerOps.map((r) => [r.operation, r.mark, r.status]),
             [
-              [`mcp:${companyId}/grant_admin`, "changesAccess", "ok"],
-              [`mcp:${companyId}/purge_archive`, "irreversibleDelete", "ok"],
-              [`mcp:${companyId}/uncertain_access`, "changesAccess", "ok"],
-              [`mcp:${companyId}/uncertain_delete`, "irreversibleDelete", "ok"],
+              [`mcp:${companyId}/grant_admin`, "changesAccess", "held"],
+              [`mcp:${companyId}/purge_archive`, "irreversibleDelete", "held"],
+              [`mcp:${companyId}/uncertain_access`, "changesAccess", "held"],
+              [`mcp:${companyId}/uncertain_delete`, "irreversibleDelete", "held"],
             ],
           );
 
@@ -1120,7 +1118,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
             assert.include(held.note ?? "", "owner or co-owner");
           }
           assert.strictEqual(fakeMcp.calls.length, vendorCallsBeforeUnsure);
-          // Owner's per-tool override wins: opening uncertain_delete runs it; closing uncertain_access refuses it.
+          // Owner's per-tool override wins: opening uncertain_delete asks for a tap; closing uncertain_access refuses it.
           const uncertainDeletePin = added.tools.find(
             (t) => t.name === "uncertain_delete",
           )!.pinDigest;
@@ -1131,12 +1129,11 @@ describe("Spaces Backbone Step 1 proofs", () => {
             audience: "teammates",
             digest: uncertainDeletePin,
           });
-          assert.include(
+          assert.isUndefined(
             (yield* connections.call(memberScope, {
               connection: companyId,
               tool: "uncertain_delete",
-            })).quoted ?? "",
-            "uncertain_delete:ok",
+            })).quoted,
           );
           yield* connections.setToolAudience(owner, {
             orgId,
@@ -1257,7 +1254,9 @@ describe("Spaces Backbone Step 1 proofs", () => {
               connection: memberConnId,
               tool: ownTool,
             });
-            assert.include(out.quoted ?? "", `${ownTool}:ok`);
+            // Her own key too: an access change or a delete waits for her tap.
+            assert.strictEqual(out.quoted, undefined, ownTool);
+            assert.isString(out.note, ownTool);
           }
           const memberRefundBefore = fakeMcp.calls.filter(
             (c) => c.tool === "refund_payment",
@@ -1409,12 +1408,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
             WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
           yield* sql`UPDATE kin_wakeups SET status = 'running'
             WHERE org_id = ${orgId} AND wakeup_id = 'wake-group-member'`;
-          assert.include(
+          // Open to her, a delete still waits for a tap; it never runs unasked.
+          assert.isUndefined(
             (yield* connections.call(teammateInGroupScope, {
               connection: companyId,
               tool: "purge_archive",
-            })).quoted ?? "",
-            "purge_archive:ok",
+            })).quoted,
           );
 
           // Vendor rewords purge_archive and uncertain_access; purge_archive keeps "teammates",
@@ -1461,12 +1460,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
             afterRemark.tools.find((t) => t.name === "purge_archive")!.audienceOwnerSet,
             true,
           );
-          assert.include(
+          // Open to her, a delete still waits for a tap; it never runs unasked.
+          assert.isUndefined(
             (yield* connections.call(teammateInGroupScope, {
               connection: companyId,
               tool: "purge_archive",
-            })).quoted ?? "",
-            "purge_archive:ok",
+            })).quoted,
           );
 
           // 5. K276 backfill surfaces pre-upgrade kin_connection_calls through kin.connections.calls.
@@ -2062,6 +2061,9 @@ describe("Spaces Backbone Step 1 proofs", () => {
             WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
           yield* sql`UPDATE kin_wakeups SET status = 'running'
             WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
+          // Her new message: no outside text read yet, so a tool not marked read-only runs.
+          yield* sql`DELETE FROM kin_wakeup_outside_reads
+            WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
           assert.include(
             (yield* connections.call(memberScope, {
               connection: companyId,
@@ -2510,7 +2512,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
   );
 
   it.effect(
-    "NEW-2: an unsure delete (Allowed by default), an unsure mail (Ask me) and an unjudged tool each run once on the owner's Confirm",
+    "NEW-2: an unsure delete, an unsure mail (Ask me) and an unjudged tool each run once on the owner's Confirm",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
@@ -2527,7 +2529,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             orgId: h.orgId,
             connectionId: h.companyId,
           })).tools;
-          assert.strictEqual(modes.find((one) => one.name === "maybe_delete")!.mode, "read");
+          assert.strictEqual(modes.find((one) => one.name === "maybe_delete")!.mode, "ask");
           assert.strictEqual(modes.find((one) => one.name === "maybe_mail")!.mode, "ask");
           // A tool listed while the checker was down: not judged yet, and it stays so.
           modelDown = true;

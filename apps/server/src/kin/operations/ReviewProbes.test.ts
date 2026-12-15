@@ -1846,6 +1846,9 @@ describe("Review probes: spaces backbone step 1", () => {
             tool: "read_metrics",
             arguments: {},
           });
+          // A new turn: read_metrics' answer was outside text, after which a write would wait.
+          yield* (yield* SqlClient.SqlClient)`DELETE FROM kin_wakeup_outside_reads
+            WHERE org_id = ${orgId}`;
           yield* connections.call(leadScope, {
             connection: id,
             tool: "ambiguous_tool",
@@ -1901,12 +1904,14 @@ describe("Review probes: spaces backbone step 1", () => {
           assert.strictEqual(duringOutage.get("read_metrics")!.mode, "read");
           assert.strictEqual(duringOutage.get("read_metrics")!.hold, undefined);
           assert.strictEqual(duringOutage.get("read_metrics")!.marks?.ownerSet, true);
+          yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`;
           yield* connections.call(leadScope, {
             connection: id,
             tool: "read_metrics",
             arguments: {},
           });
-          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 2);
+          // Unjudged wording may change access or delete, so until judged it waits for a tap.
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 1);
           // Still only that one lapse notice (no duplicate on re-refresh).
           const noticesAfter = yield* sql`SELECT 1 FROM kin_messages
             WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%'`;
@@ -2654,10 +2659,11 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
               held: [
                 ["export_csv", false],
                 ["list_orders", false],
-                ["refund_payment", false],
+                // Allowed, but after list_orders' answer (outside text) a write waits for a tap.
+                ["refund_payment", true],
                 ["sync_orders", true],
               ],
-              ran: ["list_orders", "refund_payment"],
+              ran: ["list_orders"],
             },
           );
         }).pipe(Effect.provide(makeLayer(fetch, model)));

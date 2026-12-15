@@ -202,3 +202,7 @@ export type OperationName = keyof typeof OPERATION_REGISTRY;
 /** Money leaving, mail leaving, and unjudged tools wait for a person's tap on a sealed card. */
 export const requiresTap = (mark: OperationMark): boolean =>
   mark === "sendsMoney" || mark === "sendsMail" || mark === "unknown";
+
+/** A connected service's tool that changes access or deletes for good waits too, in any mode. */
+export const toolRequiresTap = (mark: OperationMark): boolean =>
+  requiresTap(mark) || mark === "changesAccess" || mark === "irreversibleDelete";

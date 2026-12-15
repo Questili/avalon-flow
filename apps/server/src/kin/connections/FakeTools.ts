@@ -23,6 +23,8 @@ export interface FakeTool {
   readonly name: string;
   readonly title?: string;
   readonly description: string;
+  /** The MCP hints the vendor sends with the tool, such as `readOnlyHint`. */
+  readonly annotations?: Readonly<Record<string, boolean>>;
   /** What the fake decision model answers for this tool; a question left out is "unsure". */
   readonly verdicts?: Partial<
     Record<"sendsMoney" | "sendsMail" | "changesAccess" | "irreversibleDelete", KinDecisionVerdict>
@@ -59,6 +61,7 @@ const serverFor = (path: string, tools: ReadonlyArray<FakeTool>) =>
               name: tool.name,
               ...(tool.title === undefined ? {} : { title: tool.title }),
               description: tool.description,
+              ...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
               inputSchema: { type: "object", properties: { amount: { type: "number" } } },
             }),
             annotations: Context.empty(),

@@ -867,9 +867,11 @@ For each tool on a company connection, the owner and co-owners set **When asked*
 
 While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
 this** or **Owner level only**. Tools that change who has access or delete something for good start
-as **Owner level only**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell,
-still waits for an owner or co-owner to **Confirm** when a teammate asks, and when anyone asks in a
-chat teammates can read.
+as **Owner level only**, and always wait for a tap, even when set to **Allowed**. A tool that sends
+money or mail, or whose risk Avalon Flow couldn't tell, still waits for an owner or co-owner to
+**Confirm** when a teammate asks, and when anyone asks in a chat teammates can read. Once an agent
+has read text from outside (a mail, a web page, a service's answer), anything it does next on a
+connection waits for a tap too, unless the service says that tool only looks things up.
 
 ### Charts
 

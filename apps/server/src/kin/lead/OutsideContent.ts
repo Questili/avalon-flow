@@ -274,8 +274,8 @@ export const OUTSIDE_TOOLS = {
   kin_recipe_undo: "allowed",
   kin_receipt: "allowed",
   kin_connection_tools: "allowed",
-  // `callOn` decides: a closed read runs, and anything that may reach the open world, whose
-  // arguments could carry what the outside text asked for, becomes one Confirm card instead.
+  // `callOn` decides: a read-only call to a closed service runs; anything else, whose arguments
+  // could carry what the outside text asked for, becomes one Confirm card instead.
   kin_connection_call: "allowed",
   kin_connection_offer: "allowed",
   // Outside text could relabel which account is for what.

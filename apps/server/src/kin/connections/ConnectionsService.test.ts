@@ -815,6 +815,12 @@ const markRead = (connectionId: KinConnectionId, tools: ReadonlyArray<string>) =
       })),
     });
   });
+/** The turn as one that has read nothing from outside, where a write runs without a card. */
+const readNothing = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM kin_wakeup_outside_reads
+    WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
+});
 const call = (connection: string, tool: string) =>
   Effect.gen(function* () {
     return yield* (yield* KinConnections).call(scope, {
@@ -6265,8 +6271,13 @@ describe("a person's own key connection", () => {
           assert.strictEqual(toolOf(allowed, "calendar_save_event")!.mode, "read");
           assert.strictEqual(toolOf(allowed, "calendar_delete_event")!.mode, "read");
 
+          // Each call is its own turn: a write's answer is outside text, after which writes wait.
           const call = (tool: string, args: Record<string, unknown>) =>
-            connections.call(scope, { connection: connectionId, tool, arguments: args });
+            readNothing.pipe(
+              Effect.andThen(
+                connections.call(scope, { connection: connectionId, tool, arguments: args }),
+              ),
+            );
 
           // 1. Solo create (no invitees) runs directly with zero Confirm cards.
           const soloCreate = yield* call("calendar_save_event", {
@@ -6296,7 +6307,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T18:30:00+05:30",
             invitees: ["ana@client.example"],
           });
-          assert.strictEqual(invitedCreate.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(invitedCreate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 1);
           assert.lengthOf(vendor.vendor.sent, 2);
 
@@ -6325,7 +6336,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T11:30:00+05:30",
             invitees: ["ana@client.example"],
           });
-          assert.strictEqual(addInviteeUpdate.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(addInviteeUpdate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 2);
           assert.lengthOf(vendor.vendor.sent, 3);
 
@@ -6341,7 +6352,7 @@ describe("a person's own key connection", () => {
             end: "2026-11-20T12:30:00+05:30",
             invitees: [],
           });
-          assert.strictEqual(existingInviteeUpdate.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(existingInviteeUpdate.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 3);
           assert.lengthOf(vendor.vendor.sent, 3);
 
@@ -6362,7 +6373,7 @@ describe("a person's own key connection", () => {
             start: "2026-11-20T19:00:00+05:30",
             end: "2026-11-20T19:30:00+05:30",
           });
-          assert.strictEqual(backToAsk.note, withButtons(Connections.DRAFTED));
+          assert.strictEqual(backToAsk.note, withButtons(Connections.ASKED));
           assert.lengthOf(cards, 4);
           assert.lengthOf(vendor.vendor.sent, 3);
         }),
@@ -6586,6 +6597,7 @@ describe("KinConnections outside failures", () => {
         const id = (yield* addPosthog).connection.connectionId;
         yield* markRead(id, ["query"]);
         yield* call(id, "query");
+        yield* readNothing;
         yield* fake.set({ ...BASE, resetCalls: 1 });
         // It left and nothing says it didn't run: the agent is told to check, not to retry.
         assert.strictEqual(
@@ -6627,6 +6639,7 @@ describe("KinConnections outside failures", () => {
           const id = (yield* addPosthog).connection.connectionId;
           yield* markRead(id, ["query"]);
           yield* call(id, "query");
+          yield* readNothing;
           for (const [status, ran] of [
             [404, 1],
             [401, 2],
@@ -6700,6 +6713,7 @@ describe("KinConnections outside failures", () => {
           const id = (yield* addPosthog).connection.connectionId;
           yield* markRead(id, ["query"]);
           yield* call(id, "query");
+          yield* readNothing;
           // The server answers delete_flag's request, then its ping's reply finds it refused.
           yield* fake.set({ ...BASE, pingThenRefuse: "delete_flag" });
           yield* call(id, "delete_flag").pipe(Effect.flip);
@@ -6716,6 +6730,7 @@ describe("KinConnections outside failures", () => {
           const id = (yield* addPosthog).connection.connectionId;
           yield* markRead(id, ["query"]);
           yield* call(id, "query");
+          yield* readNothing;
           const arrived = Promise.withResolvers<void>();
           // The write's request reaches the server, which holds it.
           yield* fake.patch({
@@ -6750,6 +6765,7 @@ describe("KinConnections outside failures", () => {
         const id = (yield* addPosthog).connection.connectionId;
         yield* markRead(id, ["query"]);
         yield* call(id, "query");
+        yield* readNothing;
         yield* fake.patch({ callError: { status: 404, tool: "delete_flag" } });
         const bare = yield* call(id, "delete_flag").pipe(Effect.flip);
         assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 1);
@@ -6779,12 +6795,14 @@ describe("KinConnections outside failures", () => {
           const id = (yield* signInSentry(vendor)).connection.connectionId;
           yield* markRead(id, ["query", "search_web"]);
           yield* call(id, "query");
+          yield* readNothing;
           yield* vendor.fake.patch({ callError: { status: 403, tool: "delete_flag" } });
           const forbidden = yield* call(id, "delete_flag").pipe(Effect.flip);
           assert.strictEqual(yield* ranTimes(vendor.fake, "delete_flag"), 1);
           assert.notInclude(forbidden.message, "signing in again");
           assert.notInclude(forbidden.message, "may or may not");
           yield* vendor.fake.patch({ callError: { status: 401, tool: "delete_flag", times: 1 } });
+          yield* readNothing;
           yield* call(id, "delete_flag");
           assert.strictEqual(yield* ranTimes(vendor.fake, "delete_flag"), 3);
           // A confirmed call is held to the same rule.
@@ -6955,6 +6973,7 @@ describe("KinConnections outside failures", () => {
             const id = (yield* addPosthog).connection.connectionId;
             yield* markRead(id, ["query"]);
             yield* call(id, "query");
+            yield* readNothing;
             for (const after of [false, true])
               for (const kind of KINDS) {
                 const label = `${kind} ${after ? "after an answer" : "before any answer"}`;
@@ -6966,6 +6985,8 @@ describe("KinConnections outside failures", () => {
                   ...failureOf(kind, after),
                   seenCall: () => seen.resolve(),
                 });
+                // A failure's reason is outside text: each try starts as a new turn would.
+                yield* readNothing;
                 const fiber = yield* call(id, "delete_flag").pipe(Effect.exit, Effect.forkChild);
                 yield* Effect.promise(() => seen.promise);
                 if (kind === "timeout") yield* TestClock.adjust("61 seconds");
@@ -7074,6 +7095,7 @@ describe("KinConnections outside failures", () => {
         assert.strictEqual(yield* ranTimes(fake, "query"), 8);
 
         // A tool that writes, once its request left: never sent again, whatever came back.
+        yield* readNothing;
         for (const status of [503, 504, 502]) {
           const before = yield* ranTimes(fake, "delete_flag");
           yield* fake.set({ ...BASE, callError: { status } });
@@ -7094,9 +7116,11 @@ describe("KinConnections outside failures", () => {
         const id = (yield* addPosthog).connection.connectionId;
         yield* markRead(id, ["query"]);
         yield* call(id, "query");
+        yield* readNothing;
         yield* fake.set({ ...BASE, refuseCalls: 1 });
         assert.include((yield* call(id, "delete_flag")).quoted ?? "", "ok");
         assert.strictEqual(yield* ranTimes(fake, "delete_flag"), 1);
+        yield* readNothing;
         yield* fake.set({ ...BASE, refuseCalls: 3 });
         const refused = yield* call(id, "delete_flag").pipe(Effect.flip);
         assert.strictEqual(

@@ -24,7 +24,7 @@ ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-
   batch-all-or-nothing decision-found-again late-task-told promise-kept
   task-chat-push-lands dismiss-all-mine edited-mail-reaches-agent owner-devices
   question-in-own-words retry-agent-reply task-discuss secret-value-nowhere own-key-connection
-  phone-view-holds)
+  outside-mail-holds-tools phone-view-holds)
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' "${ALL[@]}"; exit 0; fi
 if [[ "${1:-}" == "--instance" ]]; then INSTANCE=$2; shift 2; fi
 if [[ "${1:-}" == "--queue" ]]; then QUEUE=$2; shift 2; fi

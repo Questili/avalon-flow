@@ -2,7 +2,7 @@ import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
-import { requiresTap, type OperationMark } from "../operations/registry.ts";
+import { toolRequiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
   activeOwnerAudience,
@@ -856,9 +856,9 @@ const teammateGone = Effect.fnUntraced(function* (
   return `${asker.name} is no longer in the chat they asked from, so nothing was sent.`;
 });
 /**
- * Why a confirmed ask may not go now, or null: checked at the tap and again at dispatch. A card
- * drawn after outside text, or held for an owner whatever the tool's mode (a teammate asked, or
- * others read the chat), may go with its tool marked Read; any other needs Ask me still.
+ * Why a confirmed ask may not go now, or null: checked at the tap and at dispatch. A card held
+ * whatever the tool's mode (outside text, a teammate, a shared chat, an always-tap tool, a
+ * calendar change that reaches others) may go with it Allowed; any other needs Ask me still.
  */
 const askBlocked = Effect.fnUntraced(function* (
   orgId: KinOrgId,
@@ -880,7 +880,18 @@ const askBlocked = Effect.fnUntraced(function* (
     !callable(tool) ||
     !(
       tool.mode === "ask" ||
-      ((row.outsideFrom !== null || row.teammateHeld === 1 || row.sharedHeld === 1) &&
+      ((row.outsideFrom !== null ||
+        row.teammateHeld === 1 ||
+        row.sharedHeld === 1 ||
+        toolRequiresTap(
+          operationMarkFromTool(
+            tool.marksJson,
+            tool.ownerMarksJson,
+            alwaysAsk(connection, tool.name),
+            tool.pinDigest,
+          ),
+        ) ||
+        (connection.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name))) &&
         tool.mode === "read")
     ) ||
     tool.pinDigest !== row.pinDigest
@@ -5323,7 +5334,7 @@ const make = Effect.gen(function* () {
     const provider = input.tool === MAIL_TOOL.saveAttachment ? mailProviderOf(row) : undefined;
     if (provider !== undefined && tool.mode !== "read")
       return yield* refuse(turn, entry, saveReadRequired);
-    // After outside text, what may reach the open world is only drafted, whatever its mode.
+    // After outside text, anything but a read-only call is only drafted, whatever its mode or reach.
     const outside = yield* outsideStamp(turn).pipe(provideSql);
     const isBuiltinMailSend = row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name);
     const isSoloCalendarTool = row.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name);
@@ -5341,12 +5352,20 @@ const make = Effect.gen(function* () {
       );
     }
     const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly);
+    // Read-only as the owner accepted it. Saving an attachment only copies into Avalon Flow's Files,
+    // and this connection's own tool listing, which the owner accepted, is how the agent found it.
+    const acceptedReadOnly = tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson));
     const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
-      requiresTap(baseMark) ||
+      toolRequiresTap(baseMark) ||
       teammateConfirm.hold ||
-      (outside !== undefined && (row.reach === "open" || tool.openWorld === 1));
+      (outside !== undefined &&
+        (row.reach === "open" ||
+          tool.openWorld === 1 ||
+          (!acceptedReadOnly &&
+            provider === undefined &&
+            !isOnlyToolListingOf(outside, row.connectionId))));
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
       | undefined;
@@ -5391,7 +5410,7 @@ const make = Effect.gen(function* () {
           : "sendsMail"
         : isSoloCalendarTool && mustHold
           ? "sendsMail"
-          : teammateConfirm.hold && teammateConfirm.mark !== null && !requiresTap(baseMark)
+          : teammateConfirm.hold && teammateConfirm.mark !== null && !toolRequiresTap(baseMark)
             ? teammateConfirm.mark
             : baseMark;
     const opName = mustHold && isBuiltinMailSend ? "mail.send" : "connection.call";
@@ -5455,11 +5474,7 @@ const make = Effect.gen(function* () {
     // the owner accepted says it only reads. The tap's class alone can't say: a plain write
     // needs no tap either, and a live claim a server just made isn't accepted yet.
     const readOnly =
-      mark === "read" &&
-      row.reach !== "open" &&
-      tool.openWorld !== 1 &&
-      tool.acceptedJson !== null &&
-      sentReadOnly(stored(tool.acceptedJson));
+      mark === "read" && row.reach !== "open" && tool.openWorld !== 1 && acceptedReadOnly;
     const writeSoloCalendarOnce = Effect.fnUntraced(function* (prepared: Prepared) {
       const mailProvider = mailProviderOf(row)!;
       if (prepared._tag === "event") {
