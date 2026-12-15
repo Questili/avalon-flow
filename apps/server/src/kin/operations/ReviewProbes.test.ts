@@ -2094,8 +2094,13 @@ describe("Review probes: spaces backbone step 1", () => {
           "kin.connections.refreshTools",
           "kin.connections.acceptToolChanges",
         ]) {
-          assert.strictEqual(kinRpcAccess(tag), "owner_level", tag);
+          assert.strictEqual(kinRpcAccess(tag), "handover:connections", tag);
         }
+        // Below owner level, only someone handed Connections manages them.
+        assert.isFalse(kinAccessAllows("member", "handover:connections"));
+        assert.isTrue(
+          kinAccessAllows("member", "handover:connections", [{ thing: "connections" }]),
+        );
         assert.isFalse(kinAccessAllows("member", "owner_level"));
         assert.isTrue(kinAccessAllows("co_owner", "owner_level"));
 
