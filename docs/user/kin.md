@@ -157,10 +157,12 @@ Each teammate starts as a **Member**. Open them under **Settings → Team** to m
 turn on what they can see (Money, Clients), to restrict who they can message, or to
 **Remove access**.
 
-Removing access signs them out everywhere and changes nothing else. Their open tasks stay in their
-name and show under **Needs you** for you to give to someone else; no agent picks them up. To bring
-them back, choose **Make a new link** on their row: they return as the same person, with their
-role, places, chats and tasks. Only the owner's link brings back a co-owner as a co-owner.
+Removing access signs them out everywhere. It also deletes their private memory and the keys to
+their own mailbox, which disconnects it. Their open tasks stay in their name and show under
+**Needs you** for you to give to someone else; no agent picks them up. To bring them back, choose
+**Make a new link** on their row: they return as the same person, with their role, places, chats
+and tasks, but not their private memory, and they connect their mailbox again. Only the owner's
+link brings back a co-owner as a co-owner.
 
 ## Talking to an agent
 
@@ -282,11 +284,14 @@ card, and typing "yes" in the chat doesn't count:
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
   calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
   you use goes ahead when its tool is set to **Allowed**);
-- posting on any social account, the company's own included, or commenting publicly on someone
-  else's repository;
+- posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing the company details.
+
+Comments and reviews an agent posts on GitHub don't wait for a card: they go out as soon as the
+agent posts them. On someone else's repository it asks you in its chat first (see
+[GitHub](#github)).
 
 ### Outside pictures, video, audio and link icons
 
