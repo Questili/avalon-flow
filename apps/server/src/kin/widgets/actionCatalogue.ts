@@ -107,6 +107,19 @@ import {
   undoRepaid,
   undoRepaidLine,
 } from "../work/statements/repaidCard.ts";
+import {
+  OWED_EXPENSE_LABEL,
+  drawOwedExpense,
+  drawRepayPartner,
+  markPartnerRepaid,
+  owedAlready,
+  owedBlocks,
+  owedExpenseLine,
+  recordOwedExpense,
+  repayBlocks,
+  repayLabel,
+  repayLine,
+} from "../work/owedExpense.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { issueEntry as issueDraft } from "../gendocs/amounts.ts";
 import { KinWorkspace } from "../gendocs/workspace.ts";
@@ -135,8 +148,10 @@ import {
   type InvoiceAmountPlan,
   type IssuePlan,
   type MailPlan,
+  type OwedExpensePlan,
   type PaymentPlan,
   type RepaidPlan,
+  type RepayPartnerPlan,
   type WaitedPlan,
   RepaidUndoPlan,
   markStalePlan,
@@ -790,7 +805,7 @@ const undoRepaidEntry = define({
     ctx: HostCtx,
   ) {
     const undo = input.undo;
-    for (const one of [undo.bank, ...undo.expenses]) {
+    for (const one of [...(undo.bank === undefined ? [] : [undo.bank]), ...undo.expenses]) {
       const row = yield* recordRow(ctx.orgId, { recordId: one.recordId });
       if (row?.rev !== one.rev)
         return yield* refuse(
@@ -805,7 +820,7 @@ const undoRepaidEntry = define({
     if (!(yield* ownerLevel(orgId, personId)))
       return yield* notAllowed("Only the owner or a co-owner can undo a repayment.");
     yield* refuseOff(orgId, "expenses");
-    yield* refuseOff(orgId, "bank_transactions");
+    if (plan.bank !== undefined) yield* refuseOff(orgId, "bank_transactions");
     // An Undo that can't apply is refused, and its card stays as it is.
     yield* undoRefused(orgId, plan, ctx.records);
   }),
@@ -1780,6 +1795,97 @@ const mailShown = (plan: MailPlan) =>
   plan.kind === "mail_send"
     ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
     : { button: "Cancel", line: "Drops it, and nothing is sent." };
+const OwedInput = Schema.Struct({
+  target: KinTrimmedText.check(Schema.isMaxLength(200)),
+  amount: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(40))),
+  day: Schema.optionalKey(KinDay),
+  person: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(120))),
+});
+const owedShown = (plan: OwedExpensePlan) => ({
+  button: OWED_EXPENSE_LABEL,
+  line: owedExpenseLine(plan),
+});
+
+/** A cost its payer paid personally: only their own tap records it, owed back to them. */
+const owedExpenseEntry = define({
+  name: "money.owed_expense",
+  kind: "owed_expense",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: OwedInput,
+  shown: owedShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareOwed")(function* (
+    input: typeof OwedInput.Type,
+    ctx: AgentCtx,
+  ) {
+    yield* liveCall(ctx);
+    // A card in the payer's own chat, as money_propose admits it there, mailbox read or not.
+    yield* ownerTier(ctx, "money_propose", { kind: "owed_expense", target: input.target });
+    const plan = yield* drawOwedExpense(ctx.lead, input, ctx.turn.drawn);
+    return { plan, ...owedShown(plan), show: owedBlocks(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
+    if (!ctx.owner || ctx.tap.personId !== plan.personId)
+      return yield* notAllowed(`Only ${plan.name} confirms what they paid themselves.`);
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    yield* holds(ctx, [], "the card's agent can't offer it any more");
+    const already = yield* owedAlready(ctx.tap.orgId, plan);
+    if (already !== undefined) return yield* stale(`${already} already records it`);
+  }),
+  run: Effect.fn("KinActionCatalogue.runOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
+    return yield* recordOwedExpense(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+  }),
+});
+
+const repayShown = (plan: RepayPartnerPlan) => ({
+  button: repayLabel(plan),
+  line: repayLine(plan),
+});
+
+/** Everything the company owes one partner, marked repaid today on one owner-level tap. */
+const repayPartnerEntry = define({
+  name: "money.repay_partner",
+  kind: "repay_partner",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: Target,
+  shown: repayShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareRepay")(function* (input: Target, ctx: AgentCtx) {
+    yield* ownerTier(ctx, "record_update", { kind: "repay_partner", target: input.target });
+    const plan = yield* drawRepayPartner(ctx.lead.orgId, input.target, ctx.turn.drawn);
+    return { plan, ...repayShown(plan), show: repayBlocks(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkRepay")(function* (
+    plan: RepayPartnerPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner)
+      return yield* notAllowed(
+        "Only the owner or a co-owner marks what a partner is owed as repaid.",
+      );
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    yield* holds(
+      ctx,
+      plan.entries.map((one) => ({ at: { recordId: one.recordId }, rev: one.rev })),
+      "an expense on this card changed since it was offered",
+    );
+  }),
+  run: Effect.fn("KinActionCatalogue.runRepay")(function* (plan: RepayPartnerPlan, ctx: TapCtx) {
+    const done = yield* markPartnerRepaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // Its Undo is a host-sealed `money.undo_repaid` on the same card, as a matched repayment's.
+    yield* sealPlans({
+      orgId: ctx.tap.orgId,
+      widgetId: ctx.tap.widget.widgetId,
+      chatId: ctx.tap.widget.chatId,
+      plans: [{ optionId: KIN_CHOICE_UNDO_ACTION, plan: done.undo }],
+      now: ctx.tap.now,
+    });
+    return done.outcome;
+  }),
+});
+
 const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel", kind: K) =>
   define({
     name,
@@ -1883,6 +1989,8 @@ const ENTRIES = [
   markBillPaidEntry,
   correctPaymentEntry,
   invoiceAmountEntry,
+  owedExpenseEntry,
+  repayPartnerEntry,
   issueEntry,
   mailSendEntry,
   mailCancelEntry,
