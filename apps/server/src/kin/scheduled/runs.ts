@@ -23,6 +23,7 @@ import { validZone } from "../triggers/quietHold.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { readOwnerZone } from "../work/recordRows.ts";
 import { pausedCard, updateScheduleCard } from "./cardState.ts";
+import { heldAfterOutside } from "./controls.ts";
 import { notice } from "./notice.ts";
 import { clearWait, scheduledMoved, targetOf } from "./wait.ts";
 import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
@@ -133,7 +134,7 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
   if (row === undefined) return { kind: "run" as const };
   if (row.completed || row.setupMissing) return { kind: "drop" as const };
   const manual = manualScheduledFire(fireId);
-  if (row.pausedAt !== null && (!manual || row.pausedByOwner === 1)) {
+  if (row.pausedAt !== null && (!manual || row.pausedByOwner === 1 || heldAfterOutside(row))) {
     if (row.repeats || target.headsUp || manual) return { kind: "drop" as const };
     // Resume releases a due one-off, rather than running it while paused or losing it forever.
     yield* sql`UPDATE kin_trigger_inbox SET retry_at = 9007199254740991

@@ -114,6 +114,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
+import { holdUntilResumed } from "../scheduled/controls.ts";
 import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
 import { personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
@@ -265,6 +266,9 @@ export const ItemResult = Schema.Struct({
   itemId: KinMemoryItemId,
   note: Schema.optional(Schema.String),
 });
+/** What `kin_schedule` adds after outside text: it is saved paused until its person's Resume. */
+const SCHEDULE_WAITS =
+  "Saved paused: this turn read outside text, so it starts only when the person it is for taps Resume on its card. Say it waits for their tap, not that it is set.";
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
   "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";
@@ -2128,6 +2132,11 @@ const make = Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
           const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, input);
           if (setter === undefined) return yield* invalid(ownerOnly);
+          const waits =
+            (yield* outsideStamp(ctx).pipe(provideSql)) !== undefined ||
+            (yield* privateTo(ctx).pipe(provideSql)) !== null;
+          const told = (itemId: KinMemoryItemId) =>
+            waits ? { itemId, note: SCHEDULE_WAITS } : { itemId };
           // A feed of watched numbers is the numbers card's to change, and its ids are its own.
           if (
             input.replaces !== undefined &&
@@ -2166,6 +2175,9 @@ const make = Effect.gen(function* () {
             kept?: KinSchedules.KinSchedule,
           ) =>
             Clock.currentTimeMillis.pipe(
+              Effect.tap((now) =>
+                waits ? holdUntilResumed(sql, ctx.orgId, scheduleId, now) : Effect.void,
+              ),
               Effect.flatMap((now) =>
                 schedules.save({
                   orgId: ctx.orgId,
@@ -2221,7 +2233,7 @@ const make = Effect.gen(function* () {
               ),
             );
             yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-            return { itemId: id };
+            return told(id);
           }
           if (replaced !== undefined) {
             // Changed in place, so the Scheduled tasks screen and the card keep one row.
@@ -2245,7 +2257,7 @@ const make = Effect.gen(function* () {
             yield* snapshotSource(ctx, replaced.scheduleId, true, scheduleOutside ?? "").pipe(
               provideSql,
             );
-            return { itemId: replaced.scheduleId };
+            return told(replaced.scheduleId);
           }
           const cut =
             input.replaces === undefined
@@ -2254,7 +2266,7 @@ const make = Effect.gen(function* () {
           yield* receipt(ctx, `schedule:${id}`, { ...input, itemId: id }, saveNew());
           if (cut !== undefined) yield* cut.told;
           yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-          return { itemId: id };
+          return told(id);
         }),
       );
     }, Effect.mapError(failure)),
