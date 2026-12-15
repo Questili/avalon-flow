@@ -1577,6 +1577,9 @@ describe("pulse check-ins", () => {
       assert.strictEqual(marks.get(priya.id), "contact CT-1 Priya of client C-1 Lumen");
       assert.strictEqual(marks.get(ravi.id), "contact CT-2 Ravi of client C-1 Lumen");
       assert.isUndefined(marks.get(newsletter.id));
+      assert.notInclude(event!.json, "123456");
+      const signInLine = parsed.outside.find((line: KinPulseOutsideLine) => line.id === signIn.id);
+      assert.strictEqual(signInLine?.subject, "Your verification code is [code hidden]");
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1592,6 +1595,15 @@ describe("pulse check-ins", () => {
     assert.strictEqual(line.id, "ft6:2026-11-16T09:01:00.000Z");
     // A deploy must not wake old mail again: the key stays what it was before `thread`.
     assert.strictEqual(outsideKey(line), "outside:03618093cf4ec14b06257416aa53c24d");
+
+    const redacted = mailLine("Google", "hello@tidewater.example", {
+      receivedBy: null,
+      threadId: "ft7",
+      date: "2026-11-16T09:02:00.000Z",
+      from: "Security <security@identity.example>",
+      subject: "Code 482913 or reset https://identity.example/reset-password?token=secret999",
+    });
+    assert.strictEqual(redacted.subject, "Code [code hidden] or reset [link hidden]");
   });
 
   it.effect("a check-in past its cap counts the mail it leaves out, its held slots' too", () =>

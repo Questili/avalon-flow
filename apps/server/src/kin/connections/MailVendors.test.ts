@@ -317,21 +317,42 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
         }),
     ],
     [
-      "cuts a long message with where to read on, reads the rest, and withholds sign-in mail",
-      ({ fake, call }) =>
+      "cuts a long message with where to read on, reads the rest, and guards sign-in codes and reset links across read, list, search, reply, and activity",
+      ({ provider, fake, http, token, call }) =>
         Effect.gen(function* () {
           const long = fake.deliver({
             to: OWNER,
             from: CLIENT,
             subject: "Contract",
             body: `${"x".repeat(12_000)}${"y".repeat(1_000)}`,
-            at: NOW - 2 * HOUR,
+            at: NOW - 5 * HOUR,
           });
           const code = fake.deliver({
             to: OWNER,
             from: "no-reply@service.example",
-            subject: "Your sign-in code",
+            subject: "Your sign-in code is 123456",
             body: "Your verification code is 123456",
+            at: NOW - 4 * HOUR,
+          });
+          const reset = fake.deliver({
+            to: OWNER,
+            from: "no-reply@service.example",
+            subject: "Reset your password",
+            body: "Click here: https://service.example/reset-password?token=resetsecret999",
+            at: NOW - 3 * HOUR,
+          });
+          const bankAlert = fake.deliver({
+            to: OWNER,
+            from: "alerts@harborbank.example",
+            subject: "Debit alert: account XX1234",
+            body: "4,200.00 debited from A/c XX1234 at Harbor Mart. Never share your OTP with anyone.",
+            at: NOW - 2 * HOUR,
+          });
+          const mixed = fake.deliver({
+            to: OWNER,
+            from: "support@harbor.example",
+            subject: "Welcome to Harbor",
+            body: "Plan: Pro. Temporary passcode: 918273. Reset link: https://harbor.example/reset-password?token=inlineToken888",
             at: NOW - HOUR,
           });
           const read = yield* call(MAIL_TOOL.read, { threadId: long.threadId });
@@ -345,10 +366,78 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
           });
           assert.lengthOf(rest.messages, 1);
           assert.strictEqual(rest.messages[0].text, "y".repeat(1_000));
-          const secret = yield* call(MAIL_TOOL.read, { threadId: code.threadId });
-          assert.notInclude(JSON.stringify(secret), "123456");
+
+          const secretRead = yield* call(MAIL_TOOL.read, { threadId: code.threadId });
+          assert.notInclude(JSON.stringify(secretRead), "123456");
+          assert.include(secretRead.messages[0].subject, "[code hidden]");
+          assert.include(secretRead.messages[0].text, "withheld");
+          assert.isString(secretRead.messages[0].hidden);
+
+          const resetRead = yield* call(MAIL_TOOL.read, { threadId: reset.threadId });
+          assert.notInclude(JSON.stringify(resetRead), "resetsecret999");
+          assert.include(resetRead.messages[0].text, "withheld");
+          assert.isString(resetRead.messages[0].hidden);
+
+          const alertRead = yield* call(MAIL_TOOL.read, { threadId: bankAlert.threadId });
+          assert.include(alertRead.messages[0].text, "4,200.00 debited");
+          assert.include(alertRead.messages[0].text, "Never share your OTP");
+          assert.notProperty(alertRead.messages[0], "hidden");
+
+          const mixedRead = yield* call(MAIL_TOOL.read, { threadId: mixed.threadId });
+          assert.include(mixedRead.messages[0].text, "Plan: Pro.");
+          assert.include(mixedRead.messages[0].text, "[code hidden]");
+          assert.include(mixedRead.messages[0].text, "[link hidden]");
+          assert.notInclude(JSON.stringify(mixedRead), "918273");
+          assert.notInclude(JSON.stringify(mixedRead), "inlineToken888");
+          assert.include(mixedRead.messages[0].hidden, "[code hidden]");
+          assert.include(mixedRead.messages[0].hidden, "[link hidden]");
+
           const listed = yield* call(MAIL_TOOL.list);
           assert.notInclude(JSON.stringify(listed), "123456");
+          assert.notInclude(JSON.stringify(listed), "resetsecret999");
+          assert.notInclude(JSON.stringify(listed), "918273");
+          assert.notInclude(JSON.stringify(listed), "inlineToken888");
+          const alertRow = listed.threads.find(
+            (one: { threadId: string }) => one.threadId === bankAlert.threadId,
+          );
+          assert.include(alertRow.preview, "4,200.00 debited");
+          assert.notProperty(alertRow, "hidden");
+          const mixedRow = listed.threads.find(
+            (one: { threadId: string }) => one.threadId === mixed.threadId,
+          );
+          assert.include(mixedRow.preview, "[code hidden]");
+          assert.include(mixedRow.preview, "[link hidden]");
+          assert.isString(mixedRow.hidden);
+
+          const searchedCode = yield* call(MAIL_TOOL.search, { query: "verification" });
+          assert.notInclude(JSON.stringify(searchedCode), "123456");
+          const searchedReset = yield* call(MAIL_TOOL.search, { query: "reset" });
+          assert.notInclude(JSON.stringify(searchedReset), "resetsecret999");
+          assert.notInclude(JSON.stringify(searchedReset), "inlineToken888");
+
+          const codeReply = yield* provider.replyTarget(http, token, mailbox, code.threadId);
+          assert.strictEqual(codeReply.thread.lines, "");
+          assert.isNull(codeReply.quoted);
+          assert.notInclude(JSON.stringify(codeReply), "123456");
+
+          const resetReply = yield* provider.replyTarget(http, token, mailbox, reset.threadId);
+          assert.strictEqual(resetReply.thread.lines, "");
+          assert.isNull(resetReply.quoted);
+          assert.notInclude(JSON.stringify(resetReply), "resetsecret999");
+
+          const alertReply = yield* provider.replyTarget(http, token, mailbox, bankAlert.threadId);
+          assert.include(alertReply.thread.lines, "4,200.00 debited");
+          assert.include(alertReply.quoted ?? "", "4,200.00 debited");
+
+          const mixedReply = yield* provider.replyTarget(http, token, mailbox, mixed.threadId);
+          assert.include(mixedReply.thread.lines, "Plan: Pro.");
+          assert.include(mixedReply.thread.lines, "[code hidden]");
+          assert.include(mixedReply.quoted ?? "", "[link hidden]");
+          assert.notInclude(JSON.stringify(mixedReply), "918273");
+          assert.notInclude(JSON.stringify(mixedReply), "inlineToken888");
+
+          const watch = yield* provider.activity(http, token, mailbox, NOW - 6 * HOUR, null, NOW);
+          assert.notInclude(JSON.stringify(watch.mail), "123456");
         }),
     ],
     [

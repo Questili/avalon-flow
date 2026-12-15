@@ -1,11 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  CODE_HIDDEN,
   dmarcPassedFor,
+  guardMailText,
   htmlToText,
+  LINK_HIDDEN,
   looksLikeSignInMail,
   messageBody,
   senderVerdict,
+  WITHHELD,
 } from "./MailText.ts";
 
 const b64 = (text: string) => Buffer.from(text).toString("base64url");
@@ -43,10 +47,92 @@ describe("MailText", () => {
   it.each([
     ["Your verification code", "", true],
     ["Reset your password", "", true],
+    ["Harbor Bank OTP", "Use 482913 to complete payment.", true],
+    ["Your magic link", "", true],
+    ["482913 is your passcode", "", true],
+    ["Your code: 482913", "", true],
     ["Hello", "Use this one-time code: 123456", true],
+    ["Harbor Bank Alert", "482913 is the OTP for your transaction of 4,200.", true],
+    [
+      "Harbor Bank Alert",
+      "Your OTP for transaction of INR 4,200 at Harbor Mart is 482913. Never share your OTP.",
+      true,
+    ],
+    ["Hello", "Your verification code is\n\n482913", true],
+    ["Hello", "G-482913 is your verification code.", true],
+    ["Hello", "Use this one-time code: 123-456", true],
+    ["Hello", "Your verification code: A7K9M2", true],
+    ["Hello", "Click here to reset your password: https://app.example/reset?token=secret999", true],
+    ["Hello", "Reset your password (https://links.example/c?u=abcdef1234567890)", true],
+    ["Hello", "Sign in with your magic link: https://app.example/magic/abc12345", true],
+    ["आपका OTP 482913 है", "", true],
+    ["Harbor Bank", "आपका OTP 482913 है। इसे किसी के साथ साझा न करें।", true],
+    ["Harbor Bank", "Votre code de verification: 482913", false],
+    ["Votre code : 482913", "", true],
     ["Invoice for November", "Please pay by Friday.", false],
-  ])("withholds sign-in mail: %s", (subject, body, withheld) => {
+    [
+      "Debit alert: account XX1234",
+      "INR 4,200.00 debited from A/c XX1234 at Harbor Mart on 15-12-2026. Ref 634918203412. Never share your OTP, PIN or password with anyone. Call 1800-202-6161.",
+      false,
+    ],
+    ["हरबर बैंक अलर्ट", "₹4,200 डेबिट हुए। अपना OTP किसी के साथ साझा न करें।", false],
+    ["Order receipt #8821", "Paid $49.00. Verification code: none needed.", false],
+    ["Security tip", "For password reset help, visit https://help.example/faq", false],
+    ["Account update", "Enable 2FA in your settings at https://app.example/settings", false],
+    ["ZIP code: 94107", "HSN code: 998314. Branch code: 0241. Error code: 5003.", false],
+    ["Project PIN-2041 kickoff", "Invoice 4821 for the March code review.", false],
+  ])("withholds sign-in mail only when it is one: %s", (subject, body, withheld) => {
     expect(looksLikeSignInMail(subject, body)).toBe(withheld);
+  });
+
+  it("lets warning footers through untouched and redacts only inline codes and reset links with a notice", () => {
+    const bankAlert = guardMailText(
+      "Debit alert: account XX1234",
+      "INR 4,200.00 debited from A/c XX1234. Never share your OTP with anyone. Pay (https://client.example/pay).",
+    );
+    expect(bankAlert).toEqual({
+      subject: "Debit alert: account XX1234",
+      text: "INR 4,200.00 debited from A/c XX1234. Never share your OTP with anyone. Pay (https://client.example/pay).",
+      withheld: false,
+    });
+
+    const inline = guardMailText(
+      "Welcome to Harbor",
+      [
+        "Your Pro plan is active ($29/mo).",
+        "Temporary passcode: 482913.",
+        "Reset link: https://app.example/reset-password?token=secret999.",
+        "Pay invoice at https://client.example/pay.",
+      ].join("\n"),
+    );
+    expect(inline.withheld).toBe(false);
+    expect(inline.text).toContain("Your Pro plan is active ($29/mo).");
+    expect(inline.text).toContain(`Temporary passcode: ${CODE_HIDDEN}.`);
+    expect(inline.text).toContain(`Reset link: ${LINK_HIDDEN}.`);
+    expect(inline.text).toContain("https://client.example/pay");
+    expect(inline.text).not.toContain("482913");
+    expect(inline.text).not.toContain("secret999");
+    expect(inline.hidden).toContain(CODE_HIDDEN);
+    expect(inline.hidden).toContain(LINK_HIDDEN);
+
+    const lateCode = guardMailText(
+      "Re: Monthly account summary",
+      `${"Notes. ".repeat(350)}\nForwarded:\nYour OTP is 739104.`,
+    );
+    expect(lateCode.withheld).toBe(false);
+    expect(lateCode.text).toContain(`Your OTP is ${CODE_HIDDEN}.`);
+    expect(lateCode.text).not.toContain("739104");
+    expect(lateCode.hidden).toContain("1 sign-in code");
+
+    const codeSubject = guardMailText(
+      "Your verification code is 482913",
+      "Enter 482913 to log in.",
+    );
+    expect(codeSubject.withheld).toBe(true);
+    expect(codeSubject.subject).toBe(`Your verification code is ${CODE_HIDDEN}`);
+    expect(codeSubject.text).toBe(WITHHELD);
+    expect(codeSubject.hidden).toContain("Hid the body");
+    expect(JSON.stringify(codeSubject)).not.toContain("482913");
   });
 
   it.each([

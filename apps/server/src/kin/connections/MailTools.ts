@@ -42,7 +42,7 @@ import {
   receivedAfter,
   receivedAmong,
 } from "./MailProvider.ts";
-import { looksLikeSignInMail, senderVerdictForAddress, WITHHELD } from "./MailText.ts";
+import { guardMailText, redactMailSecrets, senderVerdictForAddress, WITHHELD } from "./MailText.ts";
 import type { ListedTool } from "./Pinning.ts";
 import { type MailFile } from "./MailProvider.ts";
 import { DAY_MS } from "../durations.ts";
@@ -622,19 +622,34 @@ const sentBy = (mailbox: Mailbox, message: MailMessage) =>
 const receivedBy = (mailbox: Mailbox, message: MailMessage) =>
   receivedAmong(mailbox, message.deliveredTo);
 /**
- * What a message's text shows an agent from `offset` on: sign-in mail withheld, a long one cut
- * with a marker saying where to read on.
+ * What a message's text shows an agent from `offset` on: sign-in mail withheld, inline codes and
+ * reset links hidden, and a long message cut with a marker saying where to read on.
  */
-const shownText = (subject: string, text: string, messageId: string | null, offset = 0) => {
-  if (looksLikeSignInMail(subject, text)) return WITHHELD;
-  const rest = text.slice(offset);
-  return cutText(rest, MESSAGE_CHARS, {
-    boundary: "codeUnit",
-    mark: (omitted) =>
-      messageId === null
-        ? `\n[cut: ${omitted} more characters]`
-        : `\n[cut: ${omitted} more characters; read on with messageId ${messageId} and offset ${offset + rest.length - omitted}]`,
-  });
+const shownText = (
+  subject: string,
+  text: string,
+  messageId: string | null,
+  offset = 0,
+  alternateSubject?: string,
+) => {
+  const guarded = guardMailText(
+    subject,
+    text,
+    alternateSubject === undefined ? undefined : { alternateSubject },
+  );
+  if (guarded.withheld) return { subject: guarded.subject, text: WITHHELD, hidden: guarded.hidden };
+  const rest = guarded.text.slice(offset);
+  return {
+    subject: guarded.subject,
+    text: cutText(rest, MESSAGE_CHARS, {
+      boundary: "codeUnit",
+      mark: (omitted) =>
+        messageId === null
+          ? `\n[cut: ${omitted} more characters]`
+          : `\n[cut: ${omitted} more characters; read on with messageId ${messageId} and offset ${offset + rest.length - omitted}]`,
+    }),
+    ...(guarded.hidden === undefined ? {} : { hidden: guarded.hidden }),
+  };
 };
 
 /** A thread in one line: its first subject, its latest sender and preview. */
@@ -642,19 +657,19 @@ const threadSummary = (mailbox: Mailbox) => (messages: ReadonlyArray<MailMessage
   const first = messages[0]!;
   const last = messages.at(-1)!;
   const incoming = messages.findLast((message) => !sentBy(mailbox, message)) ?? last;
+  const guarded = guardMailText(first.subject, last.preview, { alternateSubject: last.subject });
   return {
     threadId: first.threadId,
     webLink: last.webLink,
     account: mailbox.account,
     receivedBy: receivedBy(mailbox, incoming),
-    subject: first.subject,
+    subject: guarded.subject,
     from: last.from,
     date: last.date,
     messages: messages.length,
     unread: messages.some((message) => message.unread),
-    preview: looksLikeSignInMail(first.subject, last.preview)
-      ? WITHHELD
-      : capText(last.preview, PREVIEW_CHARS),
+    preview: guarded.withheld ? WITHHELD : capText(guarded.text, PREVIEW_CHARS),
+    ...(guarded.hidden === undefined ? {} : { hidden: guarded.hidden }),
   };
 };
 
@@ -746,23 +761,28 @@ const call = Effect.fn("KinMail.call")(function* (
         threadId,
         account: mailbox.account,
         receivedBy: receivedBy(mailbox, incoming),
-        messages: shown.map((message) => ({
-          ...(!message.providerMessageId ? {} : { messageId: message.providerMessageId }),
-          from: message.from,
-          webLink: message.webLink,
-          to: message.toLine,
-          cc: message.ccLine,
-          date: message.date,
-          subject: message.subject,
-          senderCheck: senderVerdictForAddress(message.authResults, message.fromAddress),
-          text: shownText(
+        messages: shown.map((message) => {
+          const rendered = shownText(
             message.subject,
             message.body?.text ?? "",
             message.providerMessageId || null,
             readOn === undefined ? 0 : from,
-          ),
-          attachments: message.body?.attachments ?? [],
-        })),
+            all[0]?.subject,
+          );
+          return {
+            ...(!message.providerMessageId ? {} : { messageId: message.providerMessageId }),
+            from: message.from,
+            webLink: message.webLink,
+            to: message.toLine,
+            cc: message.ccLine,
+            date: message.date,
+            subject: rendered.subject,
+            senderCheck: senderVerdictForAddress(message.authResults, message.fromAddress),
+            text: rendered.text,
+            ...(rendered.hidden === undefined ? {} : { hidden: rendered.hidden }),
+            attachments: message.body?.attachments ?? [],
+          };
+        }),
       });
     }
     case MAIL_TOOL.events: {
@@ -812,24 +832,26 @@ const replyTarget = Effect.fn("KinMail.replyTarget")(function* (
   if (to.length === 0)
     return yield* failure("protocol", "Avalon Flow couldn't tell who to reply to in that thread.");
   const subject = messages[0]!.subject.replace(LINE_BREAK, " ").trim();
+  const safeSubject = redactMailSecrets(subject).text;
   const references = [last.references, last.messageId].filter((one) => one !== null);
   const who = (last.from ?? "").replace(/[\r\n]+/g, " ").trim();
   const body = last.body?.text ?? "";
-  const withheld = looksLikeSignInMail(last.subject, body);
+  const guarded = guardMailText(last.subject, body, { alternateSubject: subject });
   return {
     to,
-    subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+    subject: /^re:/i.test(safeSubject) ? safeSubject : `Re: ${safeSubject}`,
     inReplyTo: last.messageId,
     references: references.length === 0 ? null : references.join(" "),
     // A follow-up to the account's own message goes from the address that sent it.
     receivedAt: mine(last) ? last.fromAddress : receivedBy(mailbox, last),
     thread: {
-      subject: capText(subject, 400),
+      subject: capText(safeSubject, 400),
       replyingTo: capText(who, 400),
       date: last.date === null ? null : last.date.slice(0, 100),
-      lines: withheld ? "" : firstLines(body),
+      lines: guarded.withheld ? "" : firstLines(guarded.text),
     },
-    quoted: withheld || body.trim() === "" ? null : quoteOf(last.date, who, body),
+    quoted:
+      guarded.withheld || guarded.text.trim() === "" ? null : quoteOf(last.date, who, guarded.text),
   };
 });
 

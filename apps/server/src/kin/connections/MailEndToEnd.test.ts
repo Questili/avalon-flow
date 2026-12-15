@@ -14,6 +14,7 @@ import {
   KinChatId,
   KinChatError,
   KinEvent,
+  KinEventId,
   KinMessageId,
   KinMemoryItemId,
   type KinMessage,
@@ -1685,6 +1686,138 @@ it.effect("mail classified as own, sign_in, or failed_checks never starts a rule
       assert.lengthOf(yield* storedRuleMail, 1);
     }),
   ),
+);
+
+it.effect(
+  "bank alert footers stay readable while sign-in codes and reset links never leak in read, search, reply cards, or turn prompts",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* KinConnections;
+        yield* connect(fake, "google", ACCOUNTS);
+        yield* wake({ person: owner });
+        const bankAlert = fake.deliver({
+          to: ACCOUNTS,
+          from: "alerts@harborbank.example",
+          subject: "Debit alert: account XX1234",
+          body: "4,200.00 debited from A/c XX1234 at Harbor Mart. Never share your OTP with anyone.",
+          at: NOW + 60_000,
+        });
+        const mixed = fake.deliver({
+          to: ACCOUNTS,
+          from: "support@harbor.example",
+          subject: "Welcome to Harbor",
+          body: "Plan: Pro. Temporary passcode: 918273. Reset: https://harbor.example/reset-password?token=inlineReset888",
+          at: NOW + 2 * 60_000,
+        });
+        const codeMail = fake.deliver({
+          to: ACCOUNTS,
+          from: "no-reply@service.example",
+          subject: "Your verification code is 482913",
+          body: "Enter 482913 to sign in.",
+          at: NOW + 3 * 60_000,
+        });
+        const resetMail = fake.deliver({
+          to: ACCOUNTS,
+          from: "no-reply@service.example",
+          subject: "Reset your password",
+          body: "Reset here: https://service.example/reset-password?token=resetSecret999",
+          at: NOW + 4 * 60_000,
+        });
+
+        const alertRead = yield* callTool(ACCOUNTS, "mail_read_thread", {
+          threadId: bankAlert.threadId,
+        });
+        assert.include(alertRead.quoted ?? "", "4,200.00 debited");
+        assert.include(alertRead.quoted ?? "", "Never share your OTP");
+        assert.notInclude(alertRead.quoted ?? "", "Hid ");
+
+        const mixedRead = yield* callTool(ACCOUNTS, "mail_read_thread", {
+          threadId: mixed.threadId,
+        });
+        assert.include(mixedRead.quoted ?? "", "Plan: Pro.");
+        assert.include(mixedRead.quoted ?? "", "[code hidden]");
+        assert.include(mixedRead.quoted ?? "", "[link hidden]");
+        assert.include(mixedRead.quoted ?? "", "Hid 1 sign-in code");
+        assert.notInclude(mixedRead.quoted ?? "", "918273");
+        assert.notInclude(mixedRead.quoted ?? "", "inlineReset888");
+
+        const codeRead = yield* callTool(ACCOUNTS, "mail_read_thread", {
+          threadId: codeMail.threadId,
+        });
+        assert.include(codeRead.quoted ?? "", "[code hidden]");
+        assert.include(codeRead.quoted ?? "", "withheld");
+        assert.notInclude(codeRead.quoted ?? "", "482913");
+
+        const resetRead = yield* callTool(ACCOUNTS, "mail_read_thread", {
+          threadId: resetMail.threadId,
+        });
+        assert.include(resetRead.quoted ?? "", "withheld");
+        assert.notInclude(resetRead.quoted ?? "", "resetSecret999");
+
+        const searched = yield* callTool(ACCOUNTS, "mail_search", { query: "harbor" });
+        assert.include(searched.quoted ?? "", "4,200.00 debited");
+        assert.notInclude(searched.quoted ?? "", "918273");
+        assert.notInclude(searched.quoted ?? "", "inlineReset888");
+        const searchedSignIn = yield* callTool(ACCOUNTS, "mail_search", { query: "reset" });
+        assert.notInclude(searchedSignIn.quoted ?? "", "resetSecret999");
+        assert.notInclude(searchedSignIn.quoted ?? "", "482913");
+
+        for (const [threadId, body] of [
+          [bankAlert.threadId, "Checking this debit."],
+          [mixed.threadId, "Thanks for the welcome."],
+          [codeMail.threadId, "Not replying with code."],
+        ] as const) {
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          yield* callTool(ACCOUNTS, "mail_reply", { threadId, body });
+        }
+        const cards = yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
+          WHERE org_id = ${orgId} AND type = 'choice' ORDER BY rowid`;
+        const sends = cards.map((row) => JSON.parse(row.state).send);
+        assert.include(sends[0].quoted ?? "", "4,200.00 debited");
+        assert.include(sends[1].quoted ?? "", "Plan: Pro.");
+        assert.include(sends[1].quoted ?? "", "[code hidden]");
+        assert.include(sends[1].quoted ?? "", "[link hidden]");
+        assert.notInclude(JSON.stringify(sends[1]), "918273");
+        assert.notInclude(JSON.stringify(sends[1]), "inlineReset888");
+        assert.strictEqual(sends[2].thread.lines, "");
+        assert.isNull(sends[2].quoted);
+        assert.notInclude(JSON.stringify(sends[2]), "482913");
+
+        const outside = yield* fromConnections(connections, sql).read(orgId);
+        const event: KinEvent = {
+          _tag: "pulse",
+          eventId: KinEventId.make("evt-mail-secrets-prompt"),
+          orgId,
+          agentId: lead,
+          receivedAt: DateTime.makeUnsafe(NOW),
+          dedupeKey: "evt-mail-secrets-prompt",
+          provenance: { _tag: "system" },
+          factKeys: [],
+          outside: outside.lines,
+        };
+        yield* wake({ eventId: event.eventId }, lead);
+        const prompt = yield* Effect.flatMap(KinLeadPrompt, (leadPrompt) =>
+          leadPrompt.build({
+            orgId,
+            agentId: lead,
+            wakeupId: KinWakeupId.make(`wake-${wakes}`),
+            events: [event],
+            lane: { chatId: KinChatId.make(`${lead}-${owner}`), mode: "notice" },
+            memoryHead: "fixture",
+          }),
+        ).pipe(Effect.provide(leadPromptLayer));
+        assert.include(prompt, "Your verification code is [code hidden]");
+        assert.notInclude(prompt, "482913");
+        assert.notInclude(prompt, "918273");
+        assert.notInclude(prompt, "resetSecret999");
+        assert.notInclude(prompt, "inlineReset888");
+      }),
+    ),
 );
 
 const isMemoryConfigError = Schema.is(Memory.MemoryConfigError);

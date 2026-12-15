@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { redactMailSecrets } from "../connections/MailText.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { itemSource, stampEvent } from "../lead/OutsideContent.ts";
 import {
@@ -311,7 +312,12 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   for (const line of marked) byId.set(outsideKey(line), line);
   const sent = [...byId.values()]
     .toSorted((a, b) => Number(b.matched !== undefined) - Number(a.matched !== undefined))
-    .slice(0, OUTSIDE_CAP);
+    .slice(0, OUTSIDE_CAP)
+    .map((line) =>
+      line.source === "mail" && line.subject !== null
+        ? { ...line, subject: redactMailSecrets(line.subject).text }
+        : line,
+    );
   const notListed =
     byId.size - sent.length + heldPast.reduce((sum, row) => sum + (row.notListed ?? 0), 0);
   const open =

@@ -89,9 +89,6 @@ const addressOf = (who: string | null) => {
 };
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Allow up to two words between the code label and digits, but don't split IDs like PIN-2041.
-const CODE_SUBJECT =
-  /(?<![\p{L}\p{M}\p{N}_./-])\d{4,8}(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)(?:code|passcode|pin)(?![\p{L}\p{M}\p{N}_])|(?<![\p{L}\p{M}\p{N}_])(?:code|passcode|pin)(?:\s+[\p{L}\p{M}'’-]+){0,2}(?:\s*[:=]\s*|\s+)\d{4,8}(?![\p{L}\p{M}\p{N}_/-]|\.[\p{L}\p{N}])/iu;
 const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1);
 
 // A hint from the subject alone that reads no words from the body.
@@ -160,7 +157,7 @@ export const classify = (mail: ArrivalHeaders, rows: ArrivalRows): Classified =>
   const cc = mail.cc.map((address) => address.toLowerCase());
   if (from !== "" && rows.own.has(from))
     return { class: "own", reason: "from one of our addresses" };
-  if (looksLikeSignInMail(mail.subject, "") || CODE_SUBJECT.test(mail.subject))
+  if (looksLikeSignInMail(mail.subject, ""))
     return { class: "sign_in", reason: "sign-in or security mail; Avalon Flow doesn't read these" };
   const sender = rows.sentThreads.get(mail.threadId);
   if (sender !== undefined)
