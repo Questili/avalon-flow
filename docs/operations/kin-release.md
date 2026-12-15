@@ -14,11 +14,11 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 
 ## Cut a desktop release
 
-The desktop app is built by GitHub and attached to a draft release on this repository. Product links to the desktop app open the download page at `https://app.avalonflow.app/download` (`ops/kin/hosted-app/download/`), which sends each computer to the latest published release. Release files carry their version in their names, so the page opens the release, not the file; keep the file name endings the page names (`mac-arm64.dmg`, `mac-x64.dmg`, `windows-x64.exe`, `linux-x64.AppImage`), and keep the first-open steps below and on the page the same.
+The desktop app is built by GitHub and attached to a draft release on this repository. Product links to the desktop app open the download page at `https://app.avalonflow.app/download` (`ops/kin/hosted-app/download/`), whose buttons download each file from the latest published release (`releases/latest/download/<file>`). The files carry no version in their names (`Avalon-Flow-mac-arm64.dmg`, `Avalon-Flow-mac-x64.dmg`, `Avalon-Flow-windows-x64.exe`, `Avalon-Flow-linux-x64.AppImage`) so those links keep working from one release to the next: renaming them breaks the page's buttons. Keep the first-open steps below and on the page the same.
 
 1. Set `branding/version.json` on `main` to the version you are releasing, if it isn't already.
 2. Actions → **Avalon Flow desktop release** → **Run workflow** on `main`, with that version (for example `1.0.0`). It checks the branding, then builds macOS (Apple silicon and Intel), Windows x64 and Linux x64 (AppImage) from the same branded copy a local build uses.
-3. Open the draft release `v<version>`. Check it holds four installers and `SHA256SUMS`. The Intel Mac build is retried once; if it still fails, the draft is made without it and its notes say "No Intel Mac build in this release", while a failed Linux, Windows or Apple silicon build makes no draft. Install at least the build for your own computer, then **Publish release**. Publishing creates the tag. To start over, delete the draft and run the workflow again.
+3. Open the draft release `v<version>`. Check it holds four installers and `SHA256SUMS`. The Intel Mac build is retried once; if it still fails, the draft is made without it and its notes say "No Intel Mac build in this release", while a failed Linux, Windows or Apple silicon build makes no draft. Publishing a release without the Intel Mac file makes the page's Intel Mac button fail until a later release has it. Install at least the build for your own computer, then **Publish release**. Publishing creates the tag. To start over, delete the draft and run the workflow again.
 
 The builds are unsigned, and the app doesn't update itself, since macOS only applies updates to signed apps. People download each new version from the download page and install it over the old one; their data stays. Signing and updates need signing certificates, update manifests on the release, and removing the updater guard in `scripts/lib/kinBrandGuards.ts`.
 
@@ -26,7 +26,7 @@ What people see the first time they open an unsigned build:
 
 - **macOS:** open the disk image and drag Avalon Flow to Applications. Opening it says Apple could not verify it and offers only **Done** and **Move to Trash**. Click **Done**, open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** (shown for about an hour after the attempt), enter your login password, then **Open Anyway** again. Later opens work normally.
 - **Windows:** the installer shows "Windows protected your PC". Click **More info**, then **Run anyway**. If the browser warns that the file isn't commonly downloaded, choose **Keep** (in Edge, **…** → **Keep** → **Show more** → **Keep anyway**).
-- **Linux:** make the AppImage executable (`chmod +x Avalon-Flow-*.AppImage`) and run it. Ubuntu 24.04 needs `sudo apt install libfuse2t64` first.
+- **Linux:** make the AppImage executable (`chmod +x Avalon-Flow-linux-x64.AppImage`) and run it. Ubuntu 24.04 needs `sudo apt install libfuse2t64` first.
 
 ## Publishing phone updates
 

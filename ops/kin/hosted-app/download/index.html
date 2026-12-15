@@ -107,7 +107,7 @@
       }
       .hint {
         font-size: 0.9rem;
-        margin: 0.35rem 0 1rem;
+        margin: 0 0 1rem;
       }
       .tall {
         display: inline-flex;
@@ -126,12 +126,16 @@
         font-weight: 600;
         text-align: center;
         text-decoration: none;
+        margin-bottom: 0.75rem;
       }
       @media (min-width: 40rem) {
         .get {
-          display: inline-flex;
+          width: max-content;
           min-width: 20rem;
         }
+      }
+      .all {
+        margin: 1rem 0 0;
       }
       details {
         margin-top: 1.5rem;
@@ -177,19 +181,18 @@
 
         <div data-os="mac">
           <h3>Mac</h3>
-          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+          <a
+            class="get"
+            href="https://github.com/Questili/avalon-flow/releases/latest/download/Avalon-Flow-mac-arm64.dmg"
             >Download for Mac with Apple chip</a
           >
-          <p class="hint">
-            Opens the newest version on GitHub. Choose the file whose name ends in
-            <code>mac-arm64.dmg</code>.
-          </p>
-          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+          <a
+            class="get"
+            href="https://github.com/Questili/avalon-flow/releases/latest/download/Avalon-Flow-mac-x64.dmg"
             >Download for Mac with Intel chip</a
           >
           <p class="hint">
-            Choose the file whose name ends in <code>mac-x64.dmg</code>. If there isn't one, this
-            version has none for Intel Macs yet.
+            Some versions don't include Intel Macs. If this download doesn't start, write to us.
           </p>
           <p class="hint">
             Not sure which? Open the Apple menu and choose About This Mac. If it lists a Chip,
@@ -199,25 +202,25 @@
 
         <div data-os="windows">
           <h3>Windows</h3>
-          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+          <a
+            class="get"
+            href="https://github.com/Questili/avalon-flow/releases/latest/download/Avalon-Flow-windows-x64.exe"
             >Download for Windows</a
           >
-          <p class="hint">
-            Opens the newest version on GitHub. Choose the file whose name ends in
-            <code>windows-x64.exe</code>.
-          </p>
         </div>
 
         <div data-os="linux">
           <h3>Linux</h3>
-          <a class="get" href="https://github.com/Questili/avalon-flow/releases/latest"
+          <a
+            class="get"
+            href="https://github.com/Questili/avalon-flow/releases/latest/download/Avalon-Flow-linux-x64.AppImage"
             >Download for Linux</a
           >
-          <p class="hint">
-            Opens the newest version on GitHub. Choose the file whose name ends in
-            <code>linux-x64.AppImage</code>.
-          </p>
         </div>
+
+        <p class="all">
+          <a class="tall" href="https://github.com/Questili/avalon-flow/releases">All versions</a>
+        </p>
       </section>
 
       <section id="first-open" aria-labelledby="first-open-heading">
@@ -267,7 +270,8 @@
           <ol>
             <li>On Ubuntu 24.04, first run <code>sudo apt install libfuse2t64</code>.</li>
             <li>
-              Allow the file to run with <code>chmod +x Avalon-Flow-*.AppImage</code>, then open it.
+              Allow the file to run with <code>chmod +x Avalon-Flow-linux-x64.AppImage</code>, then
+              open it.
             </li>
           </ol>
         </div>
@@ -336,7 +340,7 @@
         for (const block of computer.querySelectorAll("[data-os]")) {
           if (block.dataset.os !== os) others.append(block);
         }
-        computer.append(others);
+        computer.querySelector(".all").before(others);
         document.getElementById("computer-heading").textContent = "For this computer";
         const steps = document.getElementById("first-open");
         steps.querySelector("p").after(steps.querySelector(`[data-os="${os}"]`));

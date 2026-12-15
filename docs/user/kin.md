@@ -75,7 +75,7 @@ The app isn't signed yet, so the first time you open it:
   confirm. Later opens work normally.
 - **Windows:** when the installer says "Windows protected your PC", choose **More info**, then
   **Run anyway**.
-- **Linux:** make the AppImage executable (`chmod +x Avalon-Flow-*.AppImage`) and run it. Ubuntu 24.04
+- **Linux:** make the AppImage executable (`chmod +x Avalon-Flow-linux-x64.AppImage`) and run it. Ubuntu 24.04
   needs `sudo apt install libfuse2t64` first.
 
 It doesn't update itself. To update, download the new version from the same page and install it over
