@@ -2928,6 +2928,9 @@ describe("invoices", () => {
         const more = yield* claim("40,001");
         assert.include(more.shown, warning);
         assert.include(more.next, sentence);
+        // Part of a bigger credit isn't shown by it either: that credit is other money.
+        const less = yield* claim("39,999");
+        assert.include(less.shown, warning);
         yield* records.update(orgId, system, row.key, { state: "done" });
         assert.deepStrictEqual(yield* claim("40,000"), exact);
       } else {
@@ -2989,11 +2992,67 @@ describe("invoices", () => {
         const payments = sql`SELECT COUNT(*) AS n FROM kin_record_payments WHERE org_id = ${orgId}`;
         assert.deepStrictEqual(yield* payments, [{ n: 0 }]);
         yield* agentPaymentTap(orgId, ownerId, proposed.proposal);
-        const recorded = (yield* payments)[0]?.n;
-        assert.isAbove(Number(recorded), 0);
+        // One row for the cash, one for the tax held back.
+        assert.deepStrictEqual(yield* payments, [{ n: 2 }]);
         // The same call again finds the payment recorded: no second card, nothing more recorded.
         assert.deepInclude(yield* LeadMoney.payment(scope, said), { status: "already_recorded" });
-        assert.deepStrictEqual(yield* payments, [{ n: recorded }]);
+        assert.deepStrictEqual(yield* payments, [{ n: 2 }]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "after outside text, a draft is the owner's to issue and cards stop at one per invoice and five a turn",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* defined(1, { template: "invoices" });
+        const asked = yield* turn(3, "Invoice Invented Acme");
+        yield* LeadWork.create(scope, {
+          sourceEventId: asked,
+          records: [{ list: "clients", title: "Invented Acme" }],
+        });
+        yield* LeadWork.create(scope, {
+          sourceEventId: asked,
+          records: ["1", "2", "3", "4", "5", "6", "7"].map((one) => ({
+            list: "invoices",
+            title: `Invented retainer ${one}`,
+            client: "Invented Acme",
+            amount: "1 lakh",
+            date: `2026-10-0${one}`,
+          })),
+        });
+        for (const one of ["1", "2", "3", "4", "5", "6"])
+          yield* LeadDocuments.issue(scope, {
+            sourceEventId: asked,
+            entry: KinRecordKey.make(`INV-${one}`),
+          });
+        const read = yield* turn(4, "Anything in the mail?");
+        yield* markOutside({ orgId, wakeupId: "wake-4" }, "mail:invented");
+        const pay = (key: string, amount: string, sourceEventId = read) =>
+          LeadMoney.payment(scope, { sourceEventId, key, amount, paidOn: "2026-11-05" });
+        const refused = (key: string, amount: string) =>
+          Effect.map(Effect.flip(pay(key, amount)), (error) => error.message);
+        assert.strictEqual(
+          yield* refused("INV-7", "100"),
+          "INV-7 is still a draft, so nothing is owed on it yet. The owner must issue it before a payment on it can be recorded; tell them so. Nothing was recorded.",
+        );
+        const first = yield* pay("INV-1", "100");
+        assert.deepInclude(first, { status: "proposed" });
+        assert.deepStrictEqual(yield* pay("INV-1", "100"), first);
+        assert.strictEqual(
+          yield* refused("INV-1", "200"),
+          "A payment card for INV-1 is already up in this turn. List any other payment on it in words for the owner to check. Nothing was recorded.",
+        );
+        for (const key of ["INV-2", "INV-3", "INV-4", "INV-5"])
+          assert.deepInclude(yield* pay(key, "100"), { status: "proposed" });
+        assert.strictEqual(
+          yield* refused("INV-6", "100"),
+          "5 payment cards are already up in this turn; list the rest in words for the owner to check. Nothing was recorded.",
+        );
+        // A turn that read nothing from outside asks as before.
+        const owner = yield* turn(5, "Acme paid 200 and 300 on INV-1");
+        assert.deepInclude(yield* pay("INV-1", "200", owner), { status: "proposed" });
+        assert.deepInclude(yield* pay("INV-1", "300", owner), { status: "proposed" });
       }).pipe(Effect.provide(layer)),
   );
 
@@ -4076,7 +4135,7 @@ describe("invoices", () => {
       }).pipe(Effect.provide(layer)),
   );
   it.effect(
-    "a turn Kin woke by itself issues, voids and records no payment; the owner's turn does",
+    "a turn Kin woke by itself issues, voids and records no payment, but may put one on a card; the owner's turn does",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -4132,14 +4191,6 @@ describe("invoices", () => {
             }),
           ),
           yield* refusal(
-            LeadMoney.payment(scope, {
-              sourceEventId: woke,
-              key: "INV-1",
-              amount: "90k",
-              paidOn: "2026-11-06",
-            }),
-          ),
-          yield* refusal(
             LeadMoney.payment(scope, { sourceEventId: woke, key: "INV-1", void: first.paymentId! }),
           ),
           yield* refusal(
@@ -4161,26 +4212,34 @@ describe("invoices", () => {
           KIN_OWN_REFUSAL.number,
           KIN_OWN_REFUSAL.number,
           KIN_OWN_REFUSAL.payment,
-          KIN_OWN_REFUSAL.payment,
           KIN_OWN_REFUSAL.number,
           KIN_OWN_REFUSAL.payment,
         ]);
+        // A new payment is only put to the owner on a card: nothing is recorded until they tap.
+        const card = yield* LeadMoney.payment(scope, {
+          sourceEventId: woke,
+          key: "INV-1",
+          amount: "90k",
+          paidOn: "2026-11-06",
+        });
+        if (!("status" in card) || card.status !== "proposed")
+          return assert.fail("expected a card");
         assert.deepStrictEqual(yield* books, before);
+        // The owner's one tap records it, though no person started the turn that asked.
+        yield* agentPaymentTap(orgId, ownerId, card.proposal);
+        const [settled] = yield* sql<{ state: string; payments: number }>`SELECT r.state,
+          (SELECT COUNT(*) FROM kin_record_payments p WHERE p.org_id = r.org_id
+            AND p.record_id = r.record_id AND p.voided_at IS NULL) AS payments
+          FROM kin_records r WHERE r.org_id = ${orgId} AND r.key = 'INV-1'`;
+        assert.deepStrictEqual(settled, { state: "done", payments: 2 });
 
-        // The owner's own word in the next turn does each as before.
-        const owner = yield* turn(5, "Issue November and record Acme's 90k");
+        // The owner's own word in the next turn issues as before.
+        const owner = yield* turn(5, "Issue November");
         const issued = yield* LeadDocuments.issue(scope, {
           sourceEventId: owner,
           entry: KinRecordKey.make("INV-2"),
         });
         assert.isTrue(issued.issued);
-        const rest = yield* agentPaid(scope, orgId, ownerId, {
-          sourceEventId: owner,
-          key: "INV-1",
-          amount: "90k",
-          paidOn: "2026-11-06",
-        });
-        assert.strictEqual(rest.state, "done");
       }).pipe(Effect.provide(layer)),
   );
 });

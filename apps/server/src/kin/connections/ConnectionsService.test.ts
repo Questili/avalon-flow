@@ -1353,8 +1353,10 @@ describe("KinConnections", () => {
           assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
-          // A payment the text told of goes to the owner on a card that says what it rests on.
+          // A payment the text told of goes to the owner on a card that says what it rests on;
+          // taking one back waits for a turn that read no outside text.
           assert.isTrue(yield* outsideToolAllowed(turn, "payment_record", {}));
+          assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", { void: "pay_1" }));
           assert.isFalse(yield* outsideToolAllowed(turn, "not_a_listed_tool", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_chat_post", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_document", { recipe: "invoice" }));

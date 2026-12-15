@@ -302,6 +302,8 @@ const NO_BANK_EVIDENCE =
   "No bank statement or alert shows this money yet. This rests on what Avalon Flow was told.";
 const OUTSIDE_EVIDENCE =
   "No bank statement or alert shows this money yet. This rests on a mail or other outside text Avalon Flow couldn't confirm came from your bank.";
+const OUTSIDE_BANK_SHOWS =
+  "Your bank shows a credit of this amount. This card was asked for after a mail or other outside text Avalon Flow couldn't confirm came from your bank.";
 
 /** The card's lines: figures from the records, the agent's own words labelled as its note. */
 export const cardLines = (snapshot: Snapshot, request: ReceiptRequest, currentMonth: string) => {
@@ -315,11 +317,13 @@ export const cardLines = (snapshot: Snapshot, request: ReceiptRequest, currentMo
     return paymentLines(
       snapshot,
       request.received,
-      request.noBankEvidence !== true
-        ? undefined
-        : request.outsideText === true
+      request.noBankEvidence === true
+        ? request.outsideText === true
           ? OUTSIDE_EVIDENCE
-          : NO_BANK_EVIDENCE,
+          : NO_BANK_EVIDENCE
+        : request.outsideText === true
+          ? OUTSIDE_BANK_SHOWS
+          : undefined,
     );
   if (request.correct !== undefined)
     return correctLines(snapshot, request.correct.to, currentMonth);

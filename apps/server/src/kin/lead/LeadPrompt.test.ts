@@ -5209,6 +5209,7 @@ it.effect(
       );
       expect(stampReads((yield* outsideStamp(input)) ?? "")).toEqual([lenaMail]);
       expect(yield* outsideToolAllowed(input, "payment_record", {})).toBe(true);
+      expect(yield* outsideToolAllowed(input, "payment_record", { void: "pay_1" })).toBe(false);
       expect(yield* outsideToolAllowed(input, "kin_connection_key", {})).toBe(false);
       expect(yield* outsideToolAllowed(input, "delegate_task", {})).toBe(true);
       expect(
