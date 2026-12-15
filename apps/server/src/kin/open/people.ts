@@ -22,7 +22,12 @@ import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { viewerIn } from "../pulse/people.ts";
 import type { SensedFact } from "../pulse/senses/shared.ts";
-import { basisKeyOf, getSharedPulseBasis, type SharedPulseBasis } from "../pulse/sharedBasis.ts";
+import {
+  basisKeyOf,
+  getSharedPulseBasis,
+  type SharedPulseBasis,
+  tickIdOf,
+} from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as KinOpen from "./KinOpen.ts";
@@ -137,6 +142,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
       );
       let member = viewer._tag !== "owner";
       let workSeq = 0;
+      let workTickId = 0;
       let teamSeq = 0;
       const WORK_MOVED = -1;
       const WAITING_MOVED = -2;
@@ -153,6 +159,11 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         ),
         // The first is where Work stands, not a change.
         Stream.drop(1),
+        Stream.tap((tick) =>
+          Effect.sync(() => {
+            workTickId = tickIdOf(tick);
+          }),
+        ),
         Stream.mapEffect((tick) => {
           if (tick.people?.includes(person.personId) === true)
             return viewerIn(people, input.orgId).pipe(
@@ -254,7 +265,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
               ? undefined
               : yield* getSharedPulseBasis({
                   orgId: input.orgId,
-                  key: basisKeyOf(workSeq, topics),
+                  key: basisKeyOf(workSeq, topics, workTickId),
                   at,
                 }).pipe(Effect.catch(unavailable));
             const reusedTick = reuse ? tick : undefined;

@@ -33,6 +33,7 @@ import {
   computeAttentionTasks,
   getSharedPulseBasis,
   type SharedPulseBasis,
+  tickIdOf,
 } from "./sharedBasis.ts";
 
 /** "Needs attention" on people's screens: the same read and handling agents use, as that person. */
@@ -211,6 +212,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
       );
       let member = viewer._tag !== "owner";
       let workSeq = 0;
+      let workTickId = 0;
       let teamSeq = 0;
       const work = (yield* KinRecords).changes(input.orgId).pipe(
         Stream.tap((tick) =>
@@ -222,6 +224,11 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
         ),
         // The first is where Work stands, not a change.
         Stream.drop(1),
+        Stream.tap((tick) =>
+          Effect.sync(() => {
+            workTickId = tickIdOf(tick);
+          }),
+        ),
         Stream.mapEffect((tick) => {
           // Their level or places moved: what their page shows may have, whatever they were.
           if (tick.people?.includes(person.personId) === true)
@@ -274,7 +281,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
               tick !== undefined &&
               tick.at >= shownAt;
             const at = yield* Clock.currentTimeMillis;
-            const basisKey = basisKeyOf(workSeq, topics);
+            const basisKey = basisKeyOf(workSeq, topics, workTickId);
             const basis = yield* getSharedPulseBasis({
               orgId: input.orgId,
               key: basisKey,
