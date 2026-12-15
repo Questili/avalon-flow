@@ -568,11 +568,27 @@ export const KinSearchInput = Schema.Struct({
   everything: Schema.optional(Schema.Literal(true)),
   /** Deals too, by their words and their key, when `kinds` leaves out `work`. */
   deals: Schema.optional(Schema.Literal(true)),
+  /** Chat messages too, in `messages`: a client that draws them asks, so an older one never gets them. */
+  messages: Schema.optional(Schema.Literal(true)),
   limit: Schema.optional(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(50)),
   ),
 });
 export type KinSearchInput = typeof KinSearchInput.Type;
+/** A chat message the reader could open now, named and cut as their chat shows it. */
+export const KinSearchMessageHit = Schema.Struct({
+  chatId: KinChatId,
+  messageId: KinMessageId,
+  /** The chat's name on the reader's list. */
+  chat: KinTrimmedText,
+  author: KinTrimmedText,
+  /** The reader wrote it. */
+  mine: Schema.optional(Schema.Literal(true)),
+  at: IsoDateTime,
+  /** About 140 characters of the shown text around the first match, cut at words. */
+  excerpt: KinText,
+});
+export type KinSearchMessageHit = typeof KinSearchMessageHit.Type;
 export const KinSearchHit = Schema.Struct({
   /** A memory item's is `memory:<item id>`; it opens in Settings → Memory, not as a record. */
   recordId: KinRecordId,
@@ -598,6 +614,8 @@ export const KinSearchResult = Schema.Struct({
   asOf: IsoDateTime,
   /** True when what Kin remembers could not be read for this search, so no memory hit is among `hits`: say so; it is not "nothing found". */
   memoryUnavailable: Schema.optional(Schema.Boolean),
+  /** Asked for with `messages`: newest first, at most 20. */
+  messages: Schema.optional(Schema.Array(KinSearchMessageHit)),
 });
 export type KinSearchResult = typeof KinSearchResult.Type;
 

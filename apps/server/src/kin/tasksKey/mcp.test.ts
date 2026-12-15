@@ -911,6 +911,10 @@ it.effect("chat tools follow the app for every role and never answer a card", ()
         })),
         more: false,
       });
+      // A key reads chats one at a time; its search finds no message, even one its person reads.
+      const said = yield* person.use("search", { text: "pair line" });
+      hasResult(said, { hits: [], more: false });
+      assert.notInclude(JSON.stringify(said.structuredContent), "Private pair line");
       const personal = yield* Effect.result(
         service.history(person.app, {
           chatId: direct.chatId,
