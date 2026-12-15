@@ -62,7 +62,7 @@ function NewChatTrigger({
       {children}
       <span
         aria-hidden
-        className="absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        className="absolute left-1/2 top-1/2 size-[max(100%,48px)] -translate-1/2 pointer-fine:hidden"
       />
     </SharedTooltipTrigger>
   );
