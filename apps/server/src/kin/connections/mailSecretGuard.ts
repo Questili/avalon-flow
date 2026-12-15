@@ -891,6 +891,9 @@ const collectInlineRedactions = (
     }
   }
 
+  if (subjectMode && linkSpans.length > 0) {
+    for (const tok of codeTokens) codeSpans.push({ start: tok.start, end: tok.end, kind: "code" });
+  }
   scanStandaloneAfterStrong(lines, sentences, urls, codeSpans);
   scanRecoveryLists(text, urls, codeSpans);
   scanTempPasswords(text, urls, codeSpans);
