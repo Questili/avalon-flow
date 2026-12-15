@@ -53,9 +53,11 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 const recipeName = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/));
 export const DocumentInput = Schema.Struct({
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)).annotate({
-    description: "Title the owner would use, e.g. October accounts pack.",
-  }),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)).pipe(
+    Schema.annotateEncoded({
+      description: "Title the owner would use, e.g. October accounts pack.",
+    }),
+  ),
   recipe: Schema.optional(recipeName).annotate({
     description: "Recipe from kin_recipes, or the one to write.",
   }),
@@ -526,9 +528,11 @@ export const issue = leadTool("KinDocuments.issue", (lead, input: typeof IssueIn
 );
 
 export const UndoInput = Schema.Struct({
-  recipe: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/)).annotate({
-    description: "The recipe whose last change to undo. Undo again to redo it.",
-  }),
+  recipe: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/)).pipe(
+    Schema.annotateEncoded({
+      description: "The recipe whose last change to undo. Undo again to redo it.",
+    }),
+  ),
   sourceEventId: TurnEvent,
 });
 export const UndoResult = Schema.Struct({

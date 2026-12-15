@@ -1948,7 +1948,7 @@ it.effect("who may be asked for someone else, and what refuses it", () =>
       assert.strictEqual(toMeera.state, "posted");
       // Also by her name as a tool shows it.
       for (const to of ["Rhea", "Rhea Rao (owner)"])
-        yield* refused(askFor("chief", rhea, { to, intent: "x" }), /ask them here with kin_ask/);
+        yield* refused(askFor("chief", rhea, { to, intent: "x" }), /ask them in your reply/);
       yield* refused(askFor("chief", rhea, { to: "Finance" }), /No one called Finance/);
       // The agent as a tool shows it is not the person whose name starts the same.
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
@@ -2465,7 +2465,7 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
         askFor("chief", zoyaTurn, { ...upInput("zoya", text), ...input });
       yield* refused(
         fromZoya({ to: "Zoya" }),
-        "Zoya Sheikh is in this chat: ask them here with kin_ask.",
+        "Zoya Sheikh is in this chat: ask them in your reply, or with kin_ask without draft.",
       );
       for (const to of ["Dev", "Meera"])
         yield* refused(fromZoya({ to }), "A draft goes up only to Rhea Rao.");
@@ -4550,7 +4550,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
       assert.notInclude(yield* team.promptOf(early.wakeupId, chatOf("chief")), WAITING);
       assert.strictEqual(
         notYet.message,
-        "Rhea Rao is in this chat: ask them here with kin_ask. Nothing was asked.",
+        "Rhea Rao is in this chat: ask them in your reply, or with kin_ask without draft. Nothing was asked.",
       );
       yield* tap(owner, first.questionId, "option-2", "rhea-changes");
       // No turn in Zoya's chat: it would know nothing of the change. Kin tells her what is true.

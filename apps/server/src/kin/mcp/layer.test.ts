@@ -85,7 +85,7 @@ import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { layerToolPolicy } from "../../mcp/McpToolPolicy.ts";
 import { layerPolicy } from "./toolPolicy.ts";
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
-import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
+import { TASKS_KEY_TOOLS, TasksKeyToolkit } from "../tasksKey/mcp.ts";
 import { OUTSIDE_REFUSAL, OUTSIDE_TOOLS, inheritOutside } from "../lead/OutsideContent.ts";
 import { PAGE_NOT_GIVEN, PAGE_REFUSED } from "../sales/text.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
@@ -118,7 +118,7 @@ import { kinInstructions } from "../lead/turn/session.ts";
 import { renderInstructions } from "../lead/instructions.ts";
 import { instructionPlacement } from "../lead/turn/providers/provider.ts";
 import { kinExposure, withCatalog } from "../lead/toolCatalog.ts";
-import { leadToolNames, leadToolSummaries } from "../lead/leadToolIndex.ts";
+import { KIN_TOOLKITS, leadToolNames, leadToolSummaries } from "../lead/leadToolIndex.ts";
 import t3ContextBudget from "../../provider/agentContextBudget.json" with { type: "json" };
 import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -136,6 +136,7 @@ import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SchemaAST from "effect/SchemaAST";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   HttpEffect,
@@ -3872,6 +3873,35 @@ const withInProcessToolServer = <A, E, R>(registrations: Layer.Layer<A, E, R>) =
     Layer.provide(toolHandlerServices),
     Layer.provide(Layer.mock(OrchestratorV2)({})),
   );
+
+/** Field paths whose description sits only on the decoded side, which tools/list never shows. */
+const hiddenDescriptions = (ast: SchemaAST.AST, path: string): ReadonlyArray<string> => [
+  ...(ast.encoding !== undefined &&
+  SchemaAST.resolveDescription(ast) !== undefined &&
+  SchemaAST.resolveDescription(SchemaAST.toEncoded(ast)) === undefined
+    ? [path]
+    : []),
+  ...(ast.encoding ?? []).flatMap((link) => hiddenDescriptions(link.to, path)),
+  ...(SchemaAST.isObjects(ast)
+    ? ast.propertySignatures.flatMap((field) =>
+        hiddenDescriptions(field.type, `${path}.${String(field.name)}`),
+      )
+    : []),
+  ...(SchemaAST.isArrays(ast)
+    ? [...ast.elements, ...ast.rest].flatMap((item) => hiddenDescriptions(item, `${path}[]`))
+    : []),
+  ...(SchemaAST.isUnion(ast) ? ast.types.flatMap((type) => hiddenDescriptions(type, path)) : []),
+];
+
+it("every Kin tool field's description reaches tools/list (annotateEncoded or KinToolText)", () => {
+  const tools = [...KIN_TOOLKITS, TasksKeyToolkit].flatMap(
+    (toolkit) => Object.values(toolkit.tools) as Array<Tool.Any>,
+  );
+  assert.deepStrictEqual(
+    tools.flatMap((tool) => hiddenDescriptions(tool.parametersSchema.ast, tool.name)),
+    [],
+  );
+});
 
 it.effect("Kin classifies every tool registered by T3's MCP layer", () =>
   Effect.gen(function* () {

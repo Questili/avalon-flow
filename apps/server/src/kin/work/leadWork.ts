@@ -250,10 +250,10 @@ const Steps = Schema.Array(
 ).check(Schema.isMaxLength(30));
 const Title = KinToolText(280);
 const Notes = Schema.String;
-const List = KinToolText(120).annotate({
-  description:
-    "work (default), clients, contacts, projects, milestones, goals, deals, or a defined list such as expenses or invoices.",
-});
+const List = KinToolText(
+  120,
+  "work (default), clients, contacts, projects, milestones, goals, deals, or a defined list such as expenses or invoices.",
+);
 const Category = KinToolText(
   60,
   "work: task, issue, obligation or meeting; a project: campaign; a defined list: one of its own.",

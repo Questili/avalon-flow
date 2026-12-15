@@ -37,13 +37,17 @@ import { resolveConnection } from "../connections/ConnectionRows.ts";
 
 export const MailRuleProposal = Schema.Struct({
   sourceEventId: Schema.NonEmptyString.check(Schema.isMaxLength(160)),
-  connectionId: KinMailRuleCreateInput.fields.connectionId.annotate({
-    description: "The mailbox, by its label or id.",
-  }),
-  agentId: Schema.optional(
-    KinMailRuleCreateInput.fields.agentId.annotate({
-      description: "Leave out: the rule runs on you.",
+  connectionId: KinMailRuleCreateInput.fields.connectionId.pipe(
+    Schema.annotateEncoded({
+      description: "The mailbox, by its label or id.",
     }),
+  ),
+  agentId: Schema.optional(
+    KinMailRuleCreateInput.fields.agentId.pipe(
+      Schema.annotateEncoded({
+        description: "Leave out: the rule runs on you.",
+      }),
+    ),
   ),
   match: KinMailRuleOfferedMatch,
   what: KinMailRuleCreateInput.fields.what,

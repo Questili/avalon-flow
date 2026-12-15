@@ -523,7 +523,9 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
         FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${here.chatId}
           AND principal_kind = 'person' AND left_at IS NULL ORDER BY person_id`;
       if (target.id === asker || chatPerson.some((one) => one.personId === target.id))
-        return yield* refuse(`${target.name} is in this chat: ask them here with kin_ask.`);
+        return yield* refuse(
+          `${target.name} is in this chat: ask them in your reply, or with kin_ask without draft.`,
+        );
       const targetOwnerSide = target.id === self.owner || (yield* ownerLevel(orgId, target.id));
       // A teammate's own request, from their own direct chat: only to someone who decides for them.
       if (!ownerTurn && turn !== null && redone === null) {

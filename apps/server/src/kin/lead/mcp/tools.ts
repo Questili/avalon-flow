@@ -59,7 +59,9 @@ import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
 const WatchInput = Schema.Struct({
-  repo: Schema.optional(TrimmedNonEmptyString.annotate({ description: "owner/name" })),
+  repo: Schema.optional(
+    TrimmedNonEmptyString.pipe(Schema.annotateEncoded({ description: "owner/name" })),
+  ),
   watch: Schema.optional(Schema.Boolean),
   mentions: Schema.optional(Schema.Boolean),
   triage: Schema.optional(Schema.Boolean),
