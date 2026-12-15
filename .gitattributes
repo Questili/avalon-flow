@@ -8,3 +8,6 @@ packages/source-control-github/schema/** linguist-generated
 packages/issue-tracker-linear/schema/** linguist-generated
 apps/server/schema/** linguist-generated
 **/*.graphql.ts linguist-generated
+# Eval cases are one case per line and only ever added: two branches that each add cases merge
+# to both sets of lines instead of a conflict (local merges; the forge still asks for a merge of main).
+evals/mcp-tool-use/cases/*.ndjson merge=union
