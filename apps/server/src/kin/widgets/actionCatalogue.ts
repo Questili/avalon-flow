@@ -99,10 +99,12 @@ import {
 } from "../work/statements/creditPayment.ts";
 import {
   billNotRecorded,
+  billPaidBlocks,
   billPaidLabel,
   billPaidLine,
   drawBill,
   drawBillPaid,
+  hasBankDebit,
   markBillPaid,
   recordBill,
   recordBillLabel,
@@ -929,39 +931,60 @@ const billPaidShown = (plan: BillPaidPlan) => ({
   line: billPaidLine(plan),
 });
 
+const BillPaidInput = Schema.Struct({
+  target: KinTrimmedText.check(Schema.isMaxLength(200)),
+  day: Schema.optionalKey(KinDay),
+});
+
 const markBillPaidEntry = define({
   name: "money.mark_bill_paid",
   kind: "mark_bill_paid",
   protected: true,
   tapper: CARD_HANDOVERS.mark_bill_paid,
   sealedBy: "agent",
-  input: Target,
+  input: BillPaidInput,
   shown: billPaidShown,
   prepare: Effect.fn("KinActionCatalogue.prepareBillPaid")(function* (
-    input: Target,
+    input: typeof BillPaidInput.Type,
     ctx: AgentCtx,
   ) {
     yield* mayDraw(ctx, "record_update", { kind: "mark_bill_paid", target: input.target });
-    const plan = yield* drawBillPaid(ctx.lead.orgId, input.target, ctx.turn.drawn);
-    return { plan, ...billPaidShown(plan) };
+    const plan = yield* drawBillPaid(ctx.lead.orgId, input, ctx.turn.drawn);
+    const show = billPaidBlocks(plan);
+    return { plan, ...billPaidShown(plan), ...(show === undefined ? {} : { show }) };
   }),
   check: Effect.fn("KinActionCatalogue.checkBillPaid")(function* (plan: BillPaidPlan, ctx: TapCtx) {
     if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BILL_REFUSAL);
     yield* refuseOff(ctx.tap.orgId, "expenses");
-    yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+    if (hasBankDebit(plan)) {
+      yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+      yield* holds(
+        ctx,
+        [
+          { at: { recordId: plan.recordId }, rev: plan.rev },
+          { at: { recordId: plan.bill.recordId }, rev: plan.bill.rev },
+        ],
+        `${plan.key} or ${plan.bill.key} changed since this was offered`,
+        billPaidFactKey(plan.key),
+      );
+      return;
+    }
     yield* holds(
       ctx,
-      [
-        { at: { recordId: plan.recordId }, rev: plan.rev },
-        { at: { recordId: plan.bill.recordId }, rev: plan.bill.rev },
-      ],
-      `${plan.key} or ${plan.bill.key} changed since this was offered`,
-      billPaidFactKey(plan.key),
+      [{ at: { recordId: plan.bill.recordId }, rev: plan.bill.rev }],
+      `${plan.bill.key} changed since this was offered`,
     );
   }),
   run: Effect.fn("KinActionCatalogue.runBillPaid")(function* (plan: BillPaidPlan, ctx: TapCtx) {
     const done = yield* markBillPaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
-    return done ?? nothingDone(`${plan.key} or ${plan.bill.key} changed since this was offered`);
+    return (
+      done ??
+      nothingDone(
+        hasBankDebit(plan)
+          ? `${plan.key} or ${plan.bill.key} changed since this was offered`
+          : `${plan.bill.key} changed since this was offered`,
+      )
+    );
   }),
 });
 

@@ -55,7 +55,7 @@ const nameMaps = Effect.fn("KinExport.nameMaps")(function* (orgId: KinOrgId) {
   return { people, agents };
 });
 
-/** Company settings visible to the exporting owner; other people's personal bar pins stay out. */
+/** Company settings visible to the exporting owner; other people's personal bar pins and agent instructions stay out. */
 export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
   let reportedBar = false;
   return Stream.unwrap(
@@ -148,6 +148,28 @@ export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
         out.push({
           row: { kind: "agentDefaults", defaultModel, scoutModel, teamAgent: teamAgentName },
           text: `Agents: default=${defaultModel ? `${defaultModel.instanceId}/${defaultModel.model}` : "none"}, scout=${scoutModel ? `${scoutModel.instanceId}/${scoutModel.model}` : "default"}, teamAgent=${teamAgentName ?? "none"}`,
+        });
+      }
+
+      const instructions = yield* sql<{
+        agentId: string;
+        body: string;
+        updatedAt: number;
+      }>`SELECT agent_id AS "agentId", body, updated_at AS "updatedAt"
+        FROM kin_agent_instructions
+        WHERE org_id = ${orgId} AND person_id = ${viewer.personId} AND trim(body) <> ''
+        ORDER BY agent_id`;
+      for (const one of instructions) {
+        const agent = agents.get(one.agentId) ?? one.agentId;
+        out.push({
+          row: {
+            kind: "agentInstructions",
+            agentId: one.agentId,
+            agent,
+            body: one.body,
+            updatedAt: iso(one.updatedAt),
+          },
+          text: `Agent instructions (${agent}): ${one.body}`,
         });
       }
 

@@ -5,6 +5,7 @@ import {
   KinMessageId,
   type KinAuthor,
   KinEvent,
+  KinWakeupId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
@@ -17,6 +18,7 @@ import { encodeDefinition, PRESETS } from "../work/registers.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { KinLeadPrompt, type KinLeadPromptInput } from "./LeadPrompt.ts";
 import { voiceFor } from "../reply/turnVoice.ts";
+import { WEEK_FIGURES_TITLE } from "../pulse/weekly.ts";
 import {
   agentId,
   makePromptFixture,
@@ -250,4 +252,49 @@ it.effect(
       yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = ${chatId}`;
       expect(yield* prompt.build(given)).not.toContain("# Set aside now");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("gives a brief's page Avalon Flow's own lines before the agent draws it", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const now = Date.parse(timestamp);
+    const day = 86_400_000;
+    yield* TestClock.setTime(now);
+    const build = Effect.fn("test.build")(function* (scheduleId: string) {
+      const event = decodeEvent({
+        ...system,
+        _tag: "pulse",
+        eventId: `pulse-${scheduleId}`,
+        dedupeKey: null,
+        factKeys: [],
+        checkIn: { scheduleId, title: "Check-in", what: "Look.", slot: "s" },
+      });
+      const wakeupId = KinWakeupId.make(`wake-${scheduleId}`);
+      yield* stored(wakeupId, [event]);
+      return yield* (yield* KinLeadPrompt).build({
+        ...input,
+        wakeupId,
+        lane: { chatId, mode: "notice", voice: "send" },
+        events: [event],
+      });
+    });
+    yield* leadWithOwner;
+    yield* sql`INSERT OR IGNORE INTO kin_registers
+      (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
+      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0, ${yield* encodeDefinition({ ...PRESETS.invoices, currency: "USD" })})`;
+    yield* sql`INSERT INTO kin_records
+      (org_id, record_id, register_id, key, title, state, owner_kind, owner_id, due_at,
+        amount_minor, currency, fields_json, created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'late-invoice', 'invoices', 'INV-45', 'Pump hire', 'waiting',
+        'person', ${personId}, ${now - 9 * day}, 120000, 'USD',
+        '{"number":"PUMP-203"}', 'person', 'fixture-invoice', ${now - 20 * day}, ${now - 20 * day})`;
+    const lines = "> BEGIN QUOTE: Avalon Flow's lines for the page";
+    const morning = yield* build("checkin-morning");
+    expect(morning).toContain(lines);
+    expect(morning.slice(morning.indexOf(lines))).toContain("PUMP-203");
+    const weekly = yield* build("checkin-weekly");
+    expect(weekly.slice(weekly.indexOf(lines))).toContain(WEEK_FIGURES_TITLE);
+    // Any other check-in draws its page from what it was given.
+    expect(yield* build("checkin-afternoon")).not.toContain(lines);
+  }).pipe(Effect.provide(layer)),
 );
