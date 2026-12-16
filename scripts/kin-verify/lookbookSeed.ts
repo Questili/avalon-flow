@@ -22,23 +22,18 @@ import { type Instance, ORG, OWNER_PERSON, readSeed, serverCli, sleep } from "./
 import { type RpcConnection, VerifyError } from "./rpc.ts";
 
 /** The check-in's answer, as Chief of staff writes the owner's morning brief. */
-export const LOOKBOOK_BRIEF = `Good morning Rhea. One thing needs you before lunch.
-
-## Needs you
-- Orbit Dental Care's retainer invoice INV-1 (₹47,200) is 12 days late. A reminder to Anita is drafted for your Confirm in Finance's chat.
-
-## Money
-- ₹47,200 is owed to us, all of it overdue.
-- The Orbit Dental recall dashboard quote (₹3,54,000) is still waiting on them.
-
-## Clients
-- Lumen Grove Clinics: no logged contact for 16 days during an open project.
-
-## Work
-- Zoya holds three booking-app tasks; the booking flow screens are due first.
-
-## Coming up
-- The Orbit Dental retainer renews in 9 days.
+export const LOOKBOOK_BRIEF = `<p>Good morning Rhea. One thing needs you before lunch.</p>
+<h2>Needs you</h2>
+<p>Orbit Dental Care's retainer invoice INV-1 (₹47,200) is 12 days late. A reminder to Anita is drafted for your Confirm in Finance's chat.</p>
+<h2>Money</h2>
+<p>₹47,200 is owed to us, all of it overdue.</p>
+<p>The Orbit Dental recall dashboard quote (₹3,54,000) is still waiting on them.</p>
+<h2>Clients</h2>
+<p>Lumen Grove Clinics: no logged contact for 16 days during an open project.</p>
+<h2>Work</h2>
+<p>Zoya holds three booking-app tasks; the booking flow screens are due first.</p>
+<h2>Coming up</h2>
+<p>The Orbit Dental retainer renews in 9 days.</p>
 `;
 
 const LONG = `Here is where the Lumen Grove booking app stands.
@@ -157,8 +152,17 @@ export async function lookbookTurns(instance: Instance) {
     })) as { checkIns: ReadonlyArray<{ scheduleId: string; title: string }> };
     const scheduleId = saved.checkIns.find((one) => one.title === "Morning brief")?.scheduleId;
     if (scheduleId === undefined) throw new VerifyError("lookbook seed: the check-in wasn't saved");
-    const [sent] = await checkInTurn(instance, owner, scheduleId, [
-      { name: "kin_send", arguments: { level: "now", text: LOOKBOOK_BRIEF } },
+    const page = { title: "Morning brief", html: LOOKBOOK_BRIEF };
+    const [, , sent] = await checkInTurn(instance, owner, scheduleId, [
+      { name: "kin_visual", arguments: { ...page, review: "preview" } },
+      { name: "kin_visual", arguments: { ...page, review: "$from:0:review" } },
+      {
+        name: "kin_send",
+        arguments: {
+          level: "now",
+          text: "Orbit Dental Care’s invoice is 12 days late. Coming up: its retainer renews in 9 days.",
+        },
+      },
     ]);
     const response = sent?.response as
       | { result?: { structuredContent?: { sent?: boolean; messageId?: string } } }

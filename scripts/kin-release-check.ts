@@ -28,6 +28,7 @@ import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
+  bombadilAvailable,
   summarizeRoleTrace,
   tracePathOf,
   type RoleTraceSummary,
@@ -1121,15 +1122,14 @@ export const readUiFuzzOutcome = (options: {
 
 const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
   const bombadil = process.env.BOMBADIL ?? "bombadil";
-  const which = NodeChildProcess.spawnSync("sh", ["-c", `command -v "$0"`, bombadil], { env });
-  if (which.status !== 0)
+  if (!bombadilAvailable(bombadil, env))
     return [
       didNotFinish(
         "ui-fuzz",
         "runner",
         "bombadil",
         "-",
-        `bombadil not found: set BOMBADIL to its path`,
+        `could not run Bombadil at ${bombadil}: set BOMBADIL to its executable path`,
       ),
     ];
   const out = NodePath.join(ctx.out, "ui-fuzz");
