@@ -486,11 +486,15 @@ describe("kin release check", () => {
     };
     const sampleTrace = (violation?: string) =>
       [
-        JSON.stringify({ action: null, state: { url: "http://localhost:3773/kin/org/t/home" } }),
+        JSON.stringify({
+          action: null,
+          state: { url: "http://localhost:3773/kin/org/t/home" },
+          violations: [],
+        }),
         JSON.stringify({
           action: "Click",
           state: { url: "http://localhost:3773/kin/org/t/work" },
-          ...(violation ? { violations: [{ name: violation }] } : {}),
+          violations: violation ? [{ name: violation }] : [],
         }),
       ].join("\n") + "\n";
 
@@ -623,31 +627,139 @@ describe("kin release check", () => {
       const outcome = readUiFuzzOutcome({ out: singleFile, roles, bombadil: fakeBombadil });
       assert.isTrue(finished(outcome.findings));
       assert.deepStrictEqual(outcome.findings, []);
+
+      // Corrupt/undecodable binary trace is never trusted even if summary.json claims states > 0.
+      const brokenBombadil = script(NodePath.join(singleFile, "bad-bombadil"), "exit 1");
+      const untrusted = readUiFuzzOutcome({ out: singleFile, roles, bombadil: brokenBombadil });
+      assert.isFalse(finished(untrusted.findings));
+      assert.strictEqual(untrusted.findings.length, 4);
     } finally {
       NodeFS.rmSync(singleFile, { recursive: true, force: true });
     }
+
+    // (2a) Zero-action walk (only initial action:null state) must NOT pass.
+    const zeroActions = tempDir("kin-ui-zero-actions-");
+    try {
+      for (const role of roles) {
+        const traceDir = NodePath.join(zeroActions, role, "trace");
+        NodeFS.mkdirSync(traceDir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(traceDir, "trace.jsonl"),
+          `${JSON.stringify({ action: null, state: { url: "http://localhost:3773/kin/org/t/home" }, violations: [] })}\n`,
+        );
+      }
+      writeRunJson(zeroActions, { owner: 0, coowner: 0, lead: 0, member: 0 });
+      const { summary, problems } = summarizeUiFuzz(zeroActions, { roles, quiet: true });
+      assert.deepStrictEqual(summary, {});
+      assert.strictEqual(problems.owner, "no actions recorded");
+      const outcome = readUiFuzzOutcome({ out: zeroActions, roles });
+      assert.isFalse(finished(outcome.findings));
+      assert.strictEqual(outcome.findings.length, 4);
+    } finally {
+      NodeFS.rmSync(zeroActions, { recursive: true, force: true });
+    }
+
+    // (2b) Malformed/changed trace line shape fails loudly as unreadable instead of dropping violations.
+    const badShape = tempDir("kin-ui-bad-shape-");
+    try {
+      for (const role of roles) {
+        const traceDir = NodePath.join(badShape, role, "trace");
+        NodeFS.mkdirSync(traceDir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(traceDir, "trace.jsonl"),
+          `${JSON.stringify({ step: "Click", state: { url: "http://localhost:3773/kin/org/t/home" }, failures: [{ name: "privacyMoney" }] })}\n`,
+        );
+      }
+      writeRunJson(badShape, { owner: 0, coowner: 0, lead: 0, member: 0 });
+      const { summary, problems } = summarizeUiFuzz(badShape, { roles, quiet: true });
+      assert.deepStrictEqual(summary, {});
+      assert.match(problems.owner ?? "", /no action field/);
+      const outcome = readUiFuzzOutcome({ out: badShape, roles });
+      assert.isFalse(finished(outcome.findings));
+      assert.strictEqual(outcome.findings.length, 4);
+    } finally {
+      NodeFS.rmSync(badShape, { recursive: true, force: true });
+    }
+
+    // (2d) Non-zero runner exit alongside a property finding is still reported as unfinished.
+    const runnerFailed = tempDir("kin-ui-runner-failed-");
+    try {
+      for (const role of roles) {
+        const traceDir = NodePath.join(runnerFailed, role, "trace");
+        NodeFS.mkdirSync(traceDir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(traceDir, "trace.jsonl"),
+          role === "lead" ? sampleTrace("enabledNeverRefused") : sampleTrace(),
+        );
+      }
+      writeRunJson(runnerFailed, { owner: 0, coowner: 0, lead: 2, member: 0 });
+      summarizeUiFuzz(runnerFailed, { roles, quiet: true });
+      const outcome = readUiFuzzOutcome({
+        out: runnerFailed,
+        roles,
+        code: 1,
+        output: "runner crashed after walk",
+      });
+      assert.isFalse(finished(outcome.findings));
+      assert.deepStrictEqual(
+        outcome.findings.map((one) => `${one.check}:${one.step}:${one.role}`),
+        ["property:enabledNeverRefused:lead", "runner:run:-"],
+      );
+    } finally {
+      NodeFS.rmSync(runnerFailed, { recursive: true, force: true });
+    }
   });
 
-  it("counts checkedBy stages in compare() and refuses partial runs as release baselines", () => {
+  it("never credits prior model findings FIXED from static or failed models, and refuses partial baselines", () => {
     const priorModel = finding("models", "send", "SentOnce", "-", "rule broken");
-    const stages = stagesOf("quick").map((name) =>
+    // Static-only run (or models skipped via checkedBy: static) keeps prior model findings NOT CHECKED.
+    const staticOnly = stagesOf("quick").map((name) =>
+      name === "static" ? stage(name, "pass") : stage(name, "not run", "not in --only"),
+    );
+    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(staticOnly)).fixed, []);
+    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(staticOnly)).notChecked, [
+      priorModel,
+    ]);
+
+    const skippedViaStatic = stagesOf("quick").map((name) =>
       name === "models"
         ? stage(name, "skipped", "checked by static's check:changed: send, reply, checkin", {
             checkedBy: "static",
           })
         : stage(name, "pass"),
     );
-    const complete = completedStagesOf(stages);
-    assert.include(complete, "models");
-    const diff = compare([], [priorModel], complete);
-    assert.deepStrictEqual(diff.fixed, [priorModel]);
-    assert.deepStrictEqual(diff.notChecked, []);
-
-    // If static itself did not finish, models is not complete either.
-    const staticIncomplete = stages.map((one) =>
-      one.stage === "static" ? stage("static", "fail", "1 finding(s)", { complete: false }) : one,
+    assert.notInclude(completedStagesOf(skippedViaStatic), "models");
+    assert.deepStrictEqual(
+      compare([], [priorModel], completedStagesOf(skippedViaStatic)).fixed,
+      [],
     );
-    assert.notInclude(completedStagesOf(staticIncomplete), "models");
+    assert.deepStrictEqual(
+      compare([], [priorModel], completedStagesOf(skippedViaStatic)).notChecked,
+      [priorModel],
+    );
+
+    // A models stage that ran and FAILED never credits prior model findings FIXED.
+    const failedModels = stagesOf("quick").map((name) =>
+      name === "models"
+        ? stage(name, "fail", "1 finding(s)", { complete: true })
+        : stage(name, "pass"),
+    );
+    assert.notInclude(completedStagesOf(failedModels), "models");
+    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(failedModels)).fixed, []);
+    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(failedModels)).notChecked, [
+      priorModel,
+    ]);
+
+    // Only a models stage that actually ran and passed credits prior model findings FIXED.
+    const passedModels = stagesOf("quick").map((name) => stage(name, "pass"));
+    assert.include(completedStagesOf(passedModels), "models");
+    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(passedModels)).fixed, [
+      priorModel,
+    ]);
+    assert.deepStrictEqual(
+      compare([], [priorModel], completedStagesOf(passedModels)).notChecked,
+      [],
+    );
 
     // Partial releases are skipped by baselineOf and rejected by releaseEntryFrom.
     const record = [
@@ -666,7 +778,7 @@ describe("kin release check", () => {
       () => releaseEntryFrom(partialReport, partialReport.commit, "findings.json"),
       /refusing to mark .* released from a partial run/,
     );
-    const completeReport = reportOf("quick", stages);
+    const completeReport = reportOf("quick", passedModels);
     const entry = releaseEntryFrom(completeReport, completeReport.commit, "findings.json");
     assert.strictEqual(entry.commit, completeReport.commit);
     assert.isUndefined(entry.partial);

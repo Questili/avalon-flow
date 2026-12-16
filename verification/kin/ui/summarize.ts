@@ -56,6 +56,9 @@ const peekPrefix = (path: string): { readonly size: number; readonly prefix: Buf
   }
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** True when a single-file trace is Bombadil's binary format rather than plain or empty JSONL text. */
 export const isBinaryTrace = (tracePath: string): boolean => {
   if (tracePath.endsWith(".jsonl")) return false;
@@ -66,18 +69,38 @@ export const isBinaryTrace = (tracePath: string): boolean => {
   return !trimmed.startsWith("{");
 };
 
+const validateTraceLine = (raw: string, index: number): TraceLine => {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) throw new Error(`trace line ${index + 1} is not a JSON object`);
+  const entry: unknown = "metadata" in parsed ? parsed.metadata : parsed;
+  if (!isRecord(entry)) throw new Error(`trace line ${index + 1} metadata is not an object`);
+  if (!isRecord(entry.state) || typeof entry.state.url !== "string" || entry.state.url.length === 0)
+    throw new Error(`trace line ${index + 1} has no state.url`);
+  if (!URL.canParse(entry.state.url))
+    throw new Error(`trace line ${index + 1} has invalid state.url`);
+  if (!("action" in entry)) throw new Error(`trace line ${index + 1} has no action field`);
+  const { action } = entry;
+  if (action !== null && !(typeof action === "string" && action.length > 0) && !isRecord(action))
+    throw new Error(`trace line ${index + 1} has invalid action`);
+  if (!("violations" in entry) || !Array.isArray(entry.violations))
+    throw new Error(`trace line ${index + 1} has no violations array`);
+  for (const violation of entry.violations) {
+    if (!isRecord(violation))
+      throw new Error(`trace line ${index + 1} has non-object violation entry`);
+    const hasName = typeof violation.name === "string" && violation.name.length > 0;
+    const hasProperty = typeof violation.property === "string" && violation.property.length > 0;
+    if (!hasName && !hasProperty)
+      throw new Error(`trace line ${index + 1} has violation without name or property`);
+  }
+  return entry as unknown as TraceLine;
+};
+
 export const parseTraceJsonl = (text: string): TraceLine[] => {
   const rawLines = text
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  return rawLines.map((raw, index) => {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const entry = (parsed.metadata ?? parsed) as Partial<TraceLine>;
-    if (typeof entry?.state?.url !== "string")
-      throw new Error(`trace line ${index + 1} has no state.url`);
-    return entry as TraceLine;
-  });
+  return rawLines.map((raw, index) => validateTraceLine(raw, index));
 };
 
 export const readTraceLines = (
@@ -128,9 +151,11 @@ export const summarizeRoleTrace = (roleDir: string, bombadil?: string): RoleTrac
       else violations.set(name, { count: 1, first: i });
     }
   });
+  const actions = lines.filter((l) => l.action !== null && l.action !== undefined).length;
+  if (actions === 0) throw new Error("no actions recorded");
   return {
     states: lines.length,
-    actions: lines.filter((l) => l.action !== null && l.action !== undefined).length,
+    actions,
     screens: screens.size,
     urls: exact.size,
     screenList: [...screens].sort(),

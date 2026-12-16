@@ -27,7 +27,11 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import { isBinaryTrace, readTraceLines, tracePathOf } from "../verification/kin/ui/summarize.ts";
+import {
+  summarizeRoleTrace,
+  tracePathOf,
+  type RoleTraceSummary,
+} from "../verification/kin/ui/summarize.ts";
 import { fakeHostEnv, HARNESS } from "./kin-release-check/fakeHost.ts";
 import {
   completedStagesOf,
@@ -140,9 +144,17 @@ export const selectedStages = (only: string | undefined, mode: Findings["mode"])
 
 /** The mode's stages that didn't run to the end, and why: a run with any is partial, not a verdict. */
 export const notCheckedOf = (mode: Findings["mode"], stages: ReadonlyArray<StageResult>) => {
-  const done = new Set(completedStagesOf(stages));
+  const done = (stage: Stage, seen = new Set<Stage>()): boolean => {
+    if (seen.has(stage)) return false;
+    seen.add(stage);
+    const one = stages.find((result) => result.stage === stage);
+    return (
+      one !== undefined &&
+      (one.complete || (one.checkedBy !== undefined && done(one.checkedBy, seen)))
+    );
+  };
   return stagesOf(mode)
-    .filter((stage) => !done.has(stage))
+    .filter((stage) => !done(stage))
     .map((stage) => {
       const one = stages.find((result) => result.stage === stage);
       const why =
@@ -1051,32 +1063,25 @@ export const readUiFuzzOutcome = (options: {
       );
 
     const roleDir = NodePath.join(options.out, role);
-    const tracePath = tracePathOf(roleDir);
     const roleSummary = summary?.[role];
+    let decoded: RoleTraceSummary | undefined;
     let traceError: string | undefined;
-    if (tracePath === undefined) {
-      traceError = "no trace file";
-    } else {
-      const needsDecode =
-        !isBinaryTrace(tracePath) || roleSummary === undefined || (roleSummary.states ?? 0) <= 0;
-      if (needsDecode) {
-        try {
-          const lines = readTraceLines(roleDir, options.bombadil);
-          if (lines.length === 0) traceError = "empty trace";
-        } catch (error) {
-          traceError = (error as Error).message;
-        }
-      }
+    try {
+      decoded = summarizeRoleTrace(roleDir, options.bombadil);
+    } catch (error) {
+      traceError = (error as Error).message;
     }
 
-    if (traceError !== undefined) {
+    if (traceError !== undefined || decoded === undefined) {
       found.push(
         didNotFinish(
           "ui-fuzz",
           "trace",
           "read",
           role,
-          one !== undefined ? `${traceError} (bombadil exit ${one.exit})` : traceError,
+          one !== undefined
+            ? `${traceError} (bombadil exit ${one.exit})`
+            : (traceError ?? "no trace file"),
         ),
       );
     } else if (roleSummary === undefined) {
@@ -1093,7 +1098,22 @@ export const readUiFuzzOutcome = (options: {
           ),
         );
     } else {
-      const violationNames = Object.keys(roleSummary.violations ?? {});
+      const traceViolations = Object.keys(decoded.violations);
+      const summaryViolations = Object.keys(roleSummary.violations ?? {});
+      const missingFromSummary = traceViolations.filter(
+        (property) => !summaryViolations.includes(property),
+      );
+      if (missingFromSummary.length > 0)
+        found.push(
+          didNotFinish(
+            "ui-fuzz",
+            "summary",
+            "read",
+            role,
+            `summary.json omitted trace violations: ${missingFromSummary.join(", ")}`,
+          ),
+        );
+      const violationNames = [...new Set([...summaryViolations, ...traceViolations])];
       for (const property of violationNames)
         found.push(finding("ui-fuzz", "property", property, role, "violated"));
       if (one !== undefined && one.exit === 2 && violationNames.length === 0)
@@ -1119,14 +1139,14 @@ export const readUiFuzzOutcome = (options: {
         ),
       );
   }
-  if ((options.code ?? 0) !== 0 && found.length === 0)
+  if ((options.code ?? 0) !== 0)
     found.push(
       didNotFinish(
         "ui-fuzz",
         "runner",
         "run",
         "-",
-        output.trim().split("\n").at(-1) ?? `exit ${options.code}`,
+        output.trim().split("\n").at(-1) || `exit ${options.code}`,
       ),
     );
   return { findings: found, modelTurns };

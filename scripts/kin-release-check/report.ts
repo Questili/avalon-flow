@@ -9,19 +9,15 @@ export type Comparison = ReturnType<typeof compare> & { readonly against: string
 export const runLabel = (report: Pick<Findings, "mode" | "partial">) =>
   report.partial ? `${report.mode}, partial` : report.mode;
 
-/** Stages whose checks ran to the end, directly or through another completed stage (`checkedBy`). */
-export const completedStagesOf = (stages: ReadonlyArray<StageResult>) => {
-  const done = (stage: StageResult["stage"], seen = new Set<StageResult["stage"]>()): boolean => {
-    if (seen.has(stage)) return false;
-    seen.add(stage);
-    const one = stages.find((result) => result.stage === stage);
-    return (
-      one !== undefined &&
-      (one.complete || (one.checkedBy !== undefined && done(one.checkedBy, seen)))
-    );
-  };
-  return stages.filter((one) => done(one.stage)).map((one) => one.stage);
-};
+/**
+ * Stages whose own checks ran to the end and can credit prior findings as FIXED.
+ * For `models`, only the `models` stage itself counts (and only when it passed), never a
+ * `checkedBy: "static"` skip whose `--if-java` check can be cached or skipped without Java.
+ */
+export const completedStagesOf = (stages: ReadonlyArray<StageResult>) =>
+  stages
+    .filter((one) => one.complete && (one.stage !== "models" || one.status === "pass"))
+    .map((one) => one.stage);
 
 /** Which stages were checked, which weren't and why, and whether this is a release verdict. */
 export const verdict = (report: Findings, exit: number) => {
