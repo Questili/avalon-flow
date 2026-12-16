@@ -78,6 +78,7 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   money: [
     "apps/server/src/kin/gendocs/receiptProposals.ts",
     "apps/server/src/kin/gendocs/receipts.ts",
+    "apps/server/src/kin/chat/privateCards.ts",
     "apps/server/src/kin/work/cardAnswers.ts",
     "apps/server/src/kin/work/KinRecords.ts",
     "apps/server/src/kin/work/statements/statementApply.ts",

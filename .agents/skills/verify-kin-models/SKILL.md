@@ -12,7 +12,7 @@ Eleven small TLA+ models live in `verification/kin/<name>/`. Each has a `README.
 | `send`          | `connections/ConnectionsService.ts` asks and sends, `connections/Sending.ts`, `work/cardAnswers.ts`, start-up resume in `layer.ts`                                                                                                                               |
 | `reply`         | `reply/KinReplyBridge.ts`, `lead/WakeupRunner.ts` finish and cleanup, `lead/KinEventQueue.ts` claim, steer and requeue, `floor/KinFloor.ts`, relays and nudges                                                                                                   |
 | `checkin`       | `scheduledTasks/Schedule.ts` or `ScheduledTaskService.ts` timing, `pulse/checkIn*.ts`, `pulse/KinPulse.ts` holds, `triggers/kinSchedules.ts`, `triggers/quietHold.ts`, `quietHours.ts`, `heldDelivery.ts`                                                        |
-| `money`         | `gendocs/receiptProposals.ts`, `gendocs/receipts.ts`, `work/statements/statementApply.ts`, `statementReview.ts`, `statementMatch.ts`, `KinRecords.ts` payments                                                                                                   |
+| `money`         | `gendocs/receiptProposals.ts`, `gendocs/receipts.ts`, `chat/privateCards.ts` `booksReceiptCard`, `work/statements/statementApply.ts`, `statementReview.ts`, `statementMatch.ts`, `KinRecords.ts` payments                                                        |
 | `people`        | `people/KinPeople.ts`, `KinAccess.ts`, `personNamed.ts`, `pulse/senses/work.ts`, `work/teamView.ts`, `lead/Audience.ts`, `lead/ChatSharing.ts`                                                                                                                   |
 | `tasks`         | `work/KinRecords.ts` hand-offs, `leadWork.ts` assign and hand back, `ownerWork.ts`, `assignNotices.ts`, `teamView.ts`, `pulse/senses/work.ts`                                                                                                                    |
 | `discussion`    | `team/turns.ts`, `team/KinTeam.ts`, `team/stakes.ts`, `lead/KinStop.ts` Stop and `lead/groupStop.ts` who may stop, the Team room's viewer rule in `chat/KinChatService.ts` and `chat/KinGroups.ts`, `lead/Handoff.ts` report-back, `lead/WakeupRunner.ts` finish |
@@ -31,7 +31,7 @@ node scripts/kin-model.ts <name> --variants   # each deliberately broken variant
 node scripts/kin-model.ts <name> --chart /path/outside/the/repo.md
 ```
 
-The script downloads TLC 1.7.4 once into `~/.cache/kin-model` (`KIN_MODEL_CACHE` overrides it) and checks its SHA-256. It needs Java 11 or later, and falls back to `mise exec java@temurin-21`. Each model runs in under a minute; `money` is the slowest, about 25 s. A view may draw several charts (`charts`), each a lens on the same graph, when one would carry more than about 20 arrows. Never commit the jar or a chart.
+The script downloads TLC 1.7.4 once into `~/.cache/kin-model` (`KIN_MODEL_CACHE` overrides it) and checks its SHA-256. It needs Java 11 or later, and falls back to `mise exec java@temurin-21`. Each model runs in under a minute; `money` is the slowest, about 45 s. A view may draw several charts (`charts`), each a lens on the same graph, when one would carry more than about 20 arrows. Never commit the jar or a chart.
 
 ## Read a counterexample
 

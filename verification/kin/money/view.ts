@@ -14,11 +14,11 @@ const at = (vars: Vars, name: string, index: number) => list(vars[name])[index];
 export const title = "Money recorded on a Confirm";
 
 export const guide =
-  "One client paid ₹1 lakh towards an invoice of ₹2 lakh. An agent puts up a receipt card saying so, and the bank statement shows the same money as a row; the same statement file may be sent again. You, a co-owner or a member tap Confirm, on one phone or two; the invoice can be edited, a payment taken back, a confirmed statement undone, and Avalon Flow can restart. A tap that changes nothing draws no arrow: a member's tap, a second tap on a card already answered, a tap on a card whose figures changed, or a co-owner's tap on a statement (statements are the owner's own). Red boxes are where a rule below breaks.";
+  "One client paid ₹1 lakh towards an invoice of ₹2 lakh. An agent puts up a receipt card saying so, and the bank statement shows the same money as a row; the same statement file may be sent again. You, a co-owner, a member or a teammate who keeps the books tap Confirm, on one phone or two; you may switch the books off for that teammate; the invoice can be edited, a payment taken back, a confirmed statement undone, and Avalon Flow can restart. A tap that changes nothing draws no arrow: a member's tap, a books keeper's tap after the switch went off or where a member also reads the chat, a second tap on a card already answered, a tap on a card whose figures changed, or a co-owner's tap on a statement (statements are the owner's own). Red boxes are where a rule below breaks.";
 
 export const rules: Record<string, string> = {
   MemberNeverRecords:
-    "Only the owner's or a co-owner's Confirm records money; a member's tap never does.",
+    "Only the owner's or a co-owner's Confirm records money, or the Confirm of a teammate who keeps the books where, at the tap, every teammate reading the card's chat keeps the books; a member's tap never does.",
   OncePerConfirm:
     "One receipt card records its money at most once, however many times or devices tap it.",
   RecordedAsShown: "The amount recorded is the amount the card showed.",
@@ -37,6 +37,16 @@ export const variants = [
     name: "member-records",
     breaks: "MemberNeverRecords",
     what: "the owner-level check on a receipt tap is removed",
+  },
+  {
+    name: "holder-ignores-switch",
+    breaks: "MemberNeverRecords",
+    what: "a books keeper's tap records after the owner switched the books off",
+  },
+  {
+    name: "holder-own-switch-only",
+    breaks: "MemberNeverRecords",
+    what: "a books keeper's tap records while a member who doesn't keep the books also reads the chat",
   },
   {
     name: "taps-race",
@@ -112,7 +122,12 @@ const statementState = (vars: Vars) => `${statement(vars)} · ${received(vars)}`
 export const state = (vars: Vars) =>
   `${receiptCard(vars)} · ${statement(vars)} · ${received(vars)} in all`;
 
-const who: Record<string, string> = { owner: "You", coowner: "A co-owner", member: "A member" };
+const who: Record<string, string> = {
+  owner: "You",
+  coowner: "A co-owner",
+  member: "A member",
+  holder: "A teammate who keeps the books",
+};
 
 export const step = (action: string, from: Vars, to: Vars) => {
   switch (action) {
@@ -155,6 +170,8 @@ export const step = (action: string, from: Vars, to: Vars) => {
       return "The invoice is re-issued or its amount changed";
     case "Restart":
       return "Avalon Flow restarts";
+    case "TakeBooksBack":
+      return "You switch the books off for that teammate";
     default:
       return action;
   }
@@ -172,7 +189,7 @@ export const charts = [
     name: "receipt",
     title: "A receipt card: money an agent says came in",
     guide:
-      "Each box is what the receipt card says. The bank statement's steps are in the second chart. A tap that changes nothing draws no arrow: a member's tap, a second tap from another phone, or a tap on a card whose invoice changed since (Avalon Flow refuses it, and the agent puts up a fresh card).",
+      "Each box is what the receipt card says. The bank statement's steps are in the second chart. A tap that changes nothing draws no arrow: a member's tap, a books keeper's tap the rule refuses, a second tap from another phone, or a tap on a card whose invoice changed since (Avalon Flow refuses it, and the agent puts up a fresh card).",
     state: receiptState,
     step: stepOf([
       "AgentAsks",
