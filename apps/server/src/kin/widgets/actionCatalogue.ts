@@ -2023,7 +2023,7 @@ const issueEntry = define({
     ).pipe(Effect.provideService(KinRecords, ctx.records));
     return {
       title: "Issued",
-      text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}.${made === undefined ? "" : " Its documents are being made again with the number."}`,
     };
   }),
 });
