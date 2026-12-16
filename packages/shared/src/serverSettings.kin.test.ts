@@ -28,8 +28,27 @@ it("copies outside wakes by default, and only the host's own file turns that off
   }
 });
 
+it("carries after outside reads by default, and only the host's own file restores the old rule", () => {
+  expect(DEFAULT_SERVER_SETTINGS.kinSessionOutsideEndsCarry).toBe(false);
+  const hostOn = decodeServerSettings({ kinSessionOutsideEndsCarry: true });
+  expect(hostOn.kinSessionOutsideEndsCarry).toBe(true);
+  for (const current of [DEFAULT_SERVER_SETTINGS, hostOn]) {
+    const patch = decodeClientServerSettingsPatch({
+      kinSessionOutsideEndsCarry: !current.kinSessionOutsideEndsCarry,
+    });
+    expect(applyServerSettingsPatch(current, patch).kinSessionOutsideEndsCarry).toBe(
+      current.kinSessionOutsideEndsCarry,
+    );
+  }
+});
+
 it("keeps the host's copy switches out of every settings patch a client can send", () => {
-  const sent = { kinSessionFork: false, kinForkShortCache: true, kinSessionCarry: false };
+  const sent = {
+    kinSessionFork: false,
+    kinForkShortCache: true,
+    kinSessionOutsideEndsCarry: true,
+    kinSessionCarry: false,
+  };
   for (const decode of [decodeServerSettingsPatch, decodeClientServerSettingsPatch]) {
     const patch = decode(sent);
     expect(Object.keys(patch)).toEqual(["kinSessionCarry"]);

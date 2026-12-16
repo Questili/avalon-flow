@@ -758,12 +758,17 @@ export const inheritSession = Effect.fn("KinOutsideContent.inheritSession")(func
   readonly orgId: KinOrgId;
   readonly wakeupId: string;
   readonly fromWakeupIds: ReadonlyArray<string>;
+  /** False: a carried turn of the same chat is stamped only for what it reads itself. */
+  readonly outside?: boolean;
 }) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {
       for (const wakeupId of input.fromWakeupIds) {
-        const stamp = yield* outsideStamp({ orgId: input.orgId, wakeupId });
+        const stamp =
+          input.outside === false
+            ? undefined
+            : yield* outsideStamp({ orgId: input.orgId, wakeupId });
         if (stamp !== undefined) yield* markOutside(input, stamp, undefined, "wakeup");
         if (yield* turnSensitive(input.orgId, wakeupId)) yield* sensitiveShown(input);
       }

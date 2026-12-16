@@ -131,7 +131,7 @@ export function decideCarry(facts: CarryFacts) {
                                           ? "unseen"
                                           : undefined;
   if (reason !== undefined) return { carry: false as const, reason };
-  // Today that outside read would have marked the session; cold, it sends the fresh briefing.
+  // Under the old rule that outside read marked the session; cold, it sends the fresh briefing.
   if (facts.copiedCold) return { carry: false as const, reason: "copied_cold" as const };
   if (facts.summaryAvailable) return { carry: false as const, reason: "summary" as const };
   if (
@@ -255,6 +255,8 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
     readonly summaryAvailable?: boolean;
     /** The host's copy switch; off, nothing a copy left behind is read. */
     readonly copies?: boolean;
+    /** The host's old rule (`kinSessionOutsideEndsCarry`): an earlier outside read ends the carry. */
+    readonly outsideEndsCarry?: boolean;
     readonly toolListSha: string | null;
     /** The briefing's standing parts besides the rulebook, whose edits arrive as a note. */
     readonly standing: string | null;
@@ -384,7 +386,10 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
       markSource = "approved_draft";
       break;
     }
-    if (yield* outsideRead({ orgId, wakeupId: member.wakeupId })) {
+    if (
+      input.outsideEndsCarry === true &&
+      (yield* outsideRead({ orgId, wakeupId: member.wakeupId }))
+    ) {
       markSource =
         member.outsideAtBuild === "false" && threadId.startsWith(OWNER_CHAT_THREAD_PREFIX)
           ? "earlier_outside_mid_turn"
@@ -421,11 +426,14 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
   const conversationTokens =
     last?.contextTokens == null || base == null ? null : Math.max(0, last.contextTokens - base);
   const gapMs = last?.lastRequest == null ? null : input.wallNow - last.lastRequest;
-  // Any outside wake on a disposable thread since this session's last turn would have marked it
-  // today. Only a copy whose request was answered (a measured first read) read this session's
-  // prefix and kept it warm.
+  // Under the old rule, any outside wake on a disposable thread since this session's last turn
+  // would have marked it. Only a copy whose request was answered (a measured first read) read
+  // this session's prefix and kept it warm.
   const [copied] =
-    input.copies !== true || previous === undefined || chat === null
+    input.copies !== true ||
+    input.outsideEndsCarry !== true ||
+    previous === undefined ||
+    chat === null
       ? []
       : yield* sql<{ any: number; read: number | null }>`
         SELECT COUNT(*) AS any,

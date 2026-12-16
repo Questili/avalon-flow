@@ -36,6 +36,7 @@ describe("decides carry only when every condition holds", () => {
     ["provider", { provider: "codex", ownerThread: false }],
     ["thread", { ownerThread: false, sameChat: false }],
     ["chat", { sameChat: false, previousCompleted: false }],
+    // Set for an approved draft's session, or an earlier outside read under the host's old rule.
     ["marked", { marked: true, previousCompleted: false }],
     ["chat_search", { endsCarry: "chat_search", audienceChanged: true }],
     ["sensitive_read", { endsCarry: "sensitive_read", audienceChanged: true }],
@@ -189,6 +190,22 @@ effectIt.effect("names the lane, mark source and ending behind a refusal", () =>
       endedDetail: undefined,
     });
     expect(marked.facts.marked).toBe(false);
+    // An earlier turn's outside read keeps the session; only the host's old rule ends it there.
+    yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+      VALUES (${orgId}, ${prior!.wakeupId}, 1, 'mail')`;
+    const readEarlier = yield* compare;
+    expect(readEarlier.diagnostics.markSource).toBeUndefined();
+    expect(readEarlier.facts.marked).toBe(false);
+    expect(decideCarry({ ...readEarlier.facts, enabled: true })).toEqual(
+      decideCarry({ ...marked.facts, enabled: true }),
+    );
+    const oldRule = yield* carryFacts(wakeup, { ...input, outsideEndsCarry: true });
+    expect(oldRule.diagnostics.markSource).toBe("earlier_outside_mid_turn");
+    expect(decideCarry({ ...oldRule.facts, enabled: true })).toEqual({
+      carry: false,
+      reason: "marked",
+    });
+    yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${prior!.wakeupId}`;
     yield* sql`UPDATE kin_events SET json = json_set(json, '$.subject', json('{"approved":true}'))
       WHERE org_id = ${orgId} AND wakeup_id = ${prior!.wakeupId}`;
     expect((yield* compare).diagnostics.markSource).toBe("approved_draft");
