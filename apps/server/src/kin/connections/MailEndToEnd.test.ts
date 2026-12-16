@@ -2035,6 +2035,98 @@ it.effect("a failed later page of a member's own mail loses none of the earlier 
   ),
 );
 
+it.effect("own mail not read or handed on comes once in a later hour; gone mail is let go", () => {
+  const reads: Array<URL> = [];
+  return setUp(
+    (fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const given: Array<ReadonlyArray<DigestMail>> = [];
+        const { own, pass } = yield* ownDigestSetUp(fake, given);
+        const subjects = Effect.map(digestEvents, (events) =>
+          events.map((event) =>
+            event._tag === "pulse" ? event.outside?.map((line) => line.subject) : [],
+          ),
+        );
+        const owed = sql<{ owed: string | null }>`SELECT json_extract(mail_cursor, '$.owed')
+          AS owed FROM kin_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${own}`;
+        const hour = Effect.andThen(TestClock.adjust("1 hour"), pass);
+        // A clean hour reads each new mail's headers and its thread, and nothing more.
+        yield* TestClock.adjust("2 minutes");
+        const [kabir] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Kabir"]);
+        reads.length = 0;
+        yield* hour;
+        assert.deepStrictEqual(
+          reads.map((url) => url.pathname.replace(/^.*\/(messages|threads)\//, "$1/")),
+          [`messages/${kabir!.id}`, `threads/${kabir!.threadId}`],
+        );
+
+        yield* TestClock.adjust("2 minutes");
+        const [tara, , zed] = deliverOwn(fake, yield* Clock.currentTimeMillis, [
+          "Tara",
+          "Ira",
+          "Zed",
+        ]);
+        fake.failRead(tara!.id, 500);
+        fake.failRead(zed!.id, 404);
+        yield* hour;
+        fake.failRead(tara!.id, null);
+        yield* hour;
+        yield* hour;
+        assert.deepStrictEqual(yield* subjects, [
+          ["Dinner plans with Kabir"],
+          ["Dinner plans with Ira"],
+          ["Dinner plans with Tara"],
+        ]);
+        assert.deepStrictEqual(yield* owed, [{ owed: null }]);
+
+        // Read, but her chat couldn't be opened just then: the next hour brings it.
+        yield* TestClock.adjust("2 minutes");
+        deliverOwn(fake, yield* Clock.currentTimeMillis, ["Asha"]);
+        const cos = `cos-${member}`;
+        yield* sql`UPDATE kin_chats SET archived_at = 1 WHERE org_id = ${orgId} AND chat_id = ${cos}`;
+        const chats = yield* ChatService.KinChatService;
+        yield* TestClock.adjust("1 hour");
+        yield* digestOwnMail(
+          {
+            connections: yield* KinConnections,
+            digester: readingDigester(given),
+            budget: Option.none(),
+            chats: Option.some({
+              ...chats,
+              createDirect: () =>
+                Effect.fail(new KinChatError({ reason: "not_found", message: "Down." })),
+            }),
+            retryAt: new Map(),
+          },
+          yield* Clock.currentTimeMillis,
+        );
+        yield* sql`UPDATE kin_chats SET archived_at = NULL WHERE org_id = ${orgId} AND chat_id = ${cos}`;
+        assert.lengthOf(yield* digestEvents, 3);
+        yield* hour;
+        assert.deepStrictEqual((yield* subjects).at(-1), ["Dinner plans with Asha"]);
+
+        // One that keeps failing is read again each hour for a day, then let go.
+        yield* TestClock.adjust("2 minutes");
+        const [noor] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Noor"]);
+        fake.failRead(noor!.id, 500);
+        reads.length = 0;
+        for (let at = 0; at < 26; at++) yield* hour;
+        assert.lengthOf(
+          reads.filter((url) => url.pathname.endsWith(`/messages/${noor!.id}`)),
+          24,
+        );
+        assert.deepStrictEqual(yield* owed, [{ owed: null }]);
+        assert.lengthOf(yield* digestEvents, 4);
+      }),
+    {
+      mailRead: (url) => {
+        reads.push(url);
+      },
+    },
+  );
+});
+
 it.effect.each(["signed out", "paused", "removed", "her leaving"] as const)(
   "a member's own mail isn't read with the mailbox %s",
   (how) =>

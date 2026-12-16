@@ -18,7 +18,11 @@ import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { type KinConnections, MAIL_FEED_WINDOW } from "../connections/ConnectionsService.ts";
+import {
+  type KinConnections,
+  MAIL_FEED_WINDOW,
+  type MailOwed,
+} from "../connections/ConnectionsService.ts";
 import { KinDevFakes } from "../connections/DevFakes.ts";
 import { connectionById, toolsOf } from "../connections/ConnectionRows.ts";
 import { MAIL_TOOL, type MailMessage, receivedAmong } from "../connections/MailProvider.ts";
@@ -30,7 +34,7 @@ import {
   type SenderCheckReason,
   type SenderCheckVerdict,
 } from "../connections/MailText.ts";
-import { HOUR_MS, MINUTE_MS } from "../durations.ts";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
 import { driverOf, isDevServer, leadModelProblem } from "../lead/leadModels.ts";
 import { directChat } from "../pulse/draftWake.ts";
@@ -549,6 +553,9 @@ export const digestHeldMail = Effect.fn("KinMailDigest.due")(function* (deps: De
 const OWN_PAGES = 10;
 const OWN_LAG_MS = 10 * MINUTE_MS;
 const OWN_RETRY_MS = 15 * MINUTE_MS;
+/** How long, and for how many, a mail the digest couldn't hand on is read again each hour. */
+const OWN_OWED_MS = DAY_MS;
+const OWN_OWED_MAX = 50;
 
 type OwnDeps = Deps & {
   readonly connections: Pick<
@@ -581,7 +588,21 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
   let found = first;
   // New since the last read: older mail a change names was moved or relabelled, not new.
   const since = found.floor + MAIL_FEED_WINDOW.marginMs - OWN_LAG_MS;
-  const named = new Set(found.changes.map((change) => change.messageId));
+  // Mail an earlier pass couldn't hand on is read again, new against its own floor, for a day.
+  const owed = new Map(
+    (first.owed ?? [])
+      .filter((one) => one.first > now - OWN_OWED_MS)
+      .map((one) => [one.messageId, one]),
+  );
+  if (owed.size < (first.owed ?? []).length)
+    yield* Effect.logWarning("Kin stopped retrying mail a person's own digest couldn't read", {
+      orgId,
+      connectionId,
+      dropped: (first.owed ?? []).length - owed.size,
+    });
+  const owe = (messageId: string): MailOwed =>
+    owed.get(messageId) ?? { messageId, since, first: now };
+  const named = new Set([...owed.keys(), ...found.changes.map((change) => change.messageId)]);
   // The cursor is kept only with the wake below: a failed page loses no earlier page's mail.
   for (let page = 1; page < OWN_PAGES && found.more; page++) {
     const next = yield* deps.connections.changes(orgId, connectionId, personId, found.cursor);
@@ -591,15 +612,20 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
   }
   const ownAddresses = new Set(found.addresses.map((address) => normalizeAddress(address)));
   const quiet = yield* quietBankSenderAddresses(orgId, yield* sectionOnFor(orgId, "money"));
-  const arrived = (
+  const results =
     named.size === 0
       ? []
-      : yield* deps.connections.arrivals(orgId, connectionId, [...named], () => false, personId)
-  )
+      : yield* deps.connections.arrivals(orgId, connectionId, [...named], () => false, personId);
+  // A read that failed for a moment is owed; a mail that is gone is not.
+  const unread = results.flatMap((read) =>
+    read._tag === "unreadable" ? [owe(read.messageId)] : [],
+  );
+  const arrived = results
     .flatMap((read) => (read._tag === "read" ? [read.arrival] : []))
     .filter((arrival) => {
       const from = normalizeAddress(arrival.fromAddress) ?? "";
-      return arrival.receivedAt >= since && !ownAddresses.has(from) && !quiet.has(from);
+      const floor = owed.get(arrival.messageId)?.since ?? since;
+      return arrival.receivedAt >= floor && !ownAddresses.has(from) && !quiet.has(from);
     })
     .toSorted((a, b) => a.receivedAt - b.receivedAt);
   const listed = arrived.slice(0, OUTSIDE_PER_EVENT);
@@ -653,13 +679,26 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
     const entry = entries.get(at);
     return entry === undefined ? [] : [{ ...entry, mail: index + 1 }];
   });
+  // Read, but their chat couldn't be opened just now: the next hour brings it all.
+  const unsent =
+    agentId !== undefined && chatId === undefined
+      ? arrived.map((arrival) => owe(arrival.messageId))
+      : [];
+  const stillOwed = [...unread, ...unsent]
+    .toSorted((a, b) => a.first - b.first)
+    .slice(-OWN_OWED_MAX);
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (chatId !== undefined && mails.length > 0)
         yield* wakeMatches(orgId, now, [
           digestMatch(mails, numbered, { personId, chatId }, arrived.length - listed.length),
         ]);
-      yield* deps.connections.changesSeen(orgId, connectionId, found.cursor, personId);
+      yield* deps.connections.changesSeen(
+        orgId,
+        connectionId,
+        stillOwed.length === 0 ? found.cursor : { ...found.cursor, owed: stillOwed },
+        personId,
+      );
     }),
   );
 });
