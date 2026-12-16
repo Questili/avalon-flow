@@ -138,7 +138,7 @@ import {
 import { applyOps, describeOps } from "./patch.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
 import { openWorkRecord, workFields, workRows, workLists, type WorkPage } from "./workSources.ts";
-import { registerFields, spaceHomeOpenTo } from "./spaceOpen.ts";
+import { registerFields, spaceHomeKind, spaceHomeOpenTo } from "./spaceOpen.ts";
 import { KIN_SPACE_PRESETS, registerStarter } from "./presets.ts";
 
 /**
@@ -1095,14 +1095,18 @@ const readListFields = Effect.fn("KinSpaces.readListFields")(function* (
 });
 
 // The source of a team copy cannot change when someone moves or removes its entry page.
+const teamStarter = Effect.fn("KinSpaces.teamStarter")(function* (orgId: KinOrgId, space: string) {
+  return space.startsWith("team-")
+    ? ((yield* parsedAt(orgId, space, TEAM, 1))?.body ?? undefined)
+    : undefined;
+});
+
 const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
   space: string,
 ) {
-  const starter = space.startsWith("team-")
-    ? ((yield* parsedAt(orgId, space, TEAM, 1))?.body ?? undefined)
-    : undefined;
+  const starter = yield* teamStarter(orgId, space);
   return yield* spaceHomeOpenTo(orgId, viewer, space, starter);
 });
 
@@ -2725,7 +2729,12 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
                 : {}),
               ...(authoring?.team
                 ? { edit: true }
-                : yield* teamRights(orgId, input.space, person.personId)),
+                : yield* teamRights(
+                    orgId,
+                    input.space,
+                    person.personId,
+                    spaceHomeKind(input.space, yield* teamStarter(orgId, input.space)),
+                  )),
             },
           }
         : {}),
