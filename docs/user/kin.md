@@ -1245,7 +1245,8 @@ Avalon Flow runs inside the T3 Code server on your company's computer, and its d
 reach it at its public `https://` address when it has one, or the way any remote client does: T3
 Connect, your local network, or Tailscale. See [Remote access](./remote-access.md). Keep the computer on and awake while the team works; see
 [Run T3 Code in the background](./background-service.md). Make join links from the address
-teammates will use.
+teammates will use. A single host is tested nightly up to 25 people, 2,000 messages across 40 chats,
+and 20,000 register entries.
 
 To give agents characters you wrote yourself, see
 [Setting agents' characters from the host](../operations/kin-characters.md).
