@@ -49,7 +49,7 @@ import { KinAvatar } from "./KinAvatar";
 import type { kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { KinDeveloperRowHint } from "./KinDeveloper";
 import { kinOutbox } from "./kinOutbox";
-import { openKinProfile } from "./KinProfileSheet";
+import { openKinProfile } from "./kinProfileState";
 import {
   kinPageShape,
   KIN_REACTION_EMOJI,

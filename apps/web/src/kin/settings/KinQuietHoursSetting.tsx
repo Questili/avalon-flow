@@ -5,7 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
 
 import { useKinProfiles } from "../kinPictures";
-import { useKinMe } from "../KinProfileSheet";
+import { useKinMe } from "../useKinMe";
 import { openKinSettings } from "../kinSettingsAddress";
 import { useKinWorkZone } from "../useKinWork";
 import { KinSettingsLoading, KinSettingsRow, KinSettingsSection } from "./KinSettingsLayout";

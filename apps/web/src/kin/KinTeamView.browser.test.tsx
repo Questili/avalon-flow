@@ -86,7 +86,7 @@ vi.mock("./KinAway", () => ({
   KinHandOverButton: () => <button type="button">Give all open tasks to…</button>,
 }));
 vi.mock("./KinDevices", () => ({ KinMyDevices: () => null, KinTeammateDevices: () => null }));
-vi.mock("./KinProfileSheet", () => ({ openKinProfile: () => {} }));
+vi.mock("./kinProfileState", () => ({ openKinProfile: () => {} }));
 vi.mock("./KinGithubLogin", () => ({
   KinGithubLoginRow: () => null,
   KinTeammateStatus: () => null,
