@@ -1805,8 +1805,8 @@ export const make = Effect.gen(function* () {
     } satisfies LookContext;
   });
 
-  /** PR events GitHub listed behind the cursors, each kept out once its PR was weighed. */
-  const lateSeen = new Set<string>();
+  /** Only the last event window per org, and only PRs already weighed. */
+  const lateSeen = new Map<KinOrgId, Set<string>>();
   /** Threads read since the org's cursors last moved, with what GitHub said of each then. */
   const weighed = new Map<KinOrgId, Map<string, number>>();
   /** Each agent PR's ETag as last read, so an unchanged one costs a conditional call. */
@@ -2305,14 +2305,19 @@ export const make = Effect.gen(function* () {
     const readEvents = Effect.fn("KinGitHubWatch.readEvents")(function* () {
       const collected: Array<typeof OwnEvent.Type> = [];
       const late: Array<typeof OwnEvent.Type> = [];
+      const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
       const take = (event: typeof OwnEvent.Type) => {
         const at = parsed(event.created_at);
         if (at >= since) collected.push(event);
-        else if (at >= row.startedAt && event.type === "PullRequestEvent") late.push(event);
+        else if (
+          at >= row.startedAt &&
+          event.type === "PullRequestEvent" &&
+          late.length < maxPages * EVENTS_PER_PAGE
+        )
+          late.push(event);
       };
       let nextEtag: string | null | undefined = undefined;
       let incomplete = false;
-      const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
       const subPagesPerPage = EVENTS_PER_PAGE / EVENTS_FALLBACK_PER_PAGE;
       for (let page = 1; page <= maxPages && collected.length < EVENTS_MAX; page++) {
         const headers =
@@ -2324,7 +2329,7 @@ export const make = Effect.gen(function* () {
         if (page === 1 && answer.status === 304)
           return {
             events: collected,
-            late,
+            late: undefined,
             nextEtag: answer.headers.etag ?? row.eventsEtag,
             incomplete: false,
           };
@@ -2394,14 +2399,17 @@ export const make = Effect.gen(function* () {
     }
     // GitHub can list an event long after its date, behind the cursors: a PR opened since the
     // watch started whose first review was never decided is weighed once more.
-    const late = eventsResult.late.flatMap((event) => {
+    const previous = lateSeen.get(orgId);
+    const seenNow = new Set<string>();
+    const late = (eventsResult.late ?? []).flatMap((event) => {
       const number = event.payload.pull_request?.number ?? event.payload.number;
-      const seen = `${orgId}:${event.repo.name.toLowerCase()}#${number}:${event.created_at}`;
-      return number === undefined ||
-        lateSeen.has(seen) ||
-        !watched.has(event.repo.name.toLowerCase())
-        ? []
-        : [{ repo: event.repo.name, number, seen }];
+      if (number === undefined || !watched.has(event.repo.name.toLowerCase())) return [];
+      const seen = `${keyOf(event.repo.name, number)}:${event.created_at}`;
+      if (previous?.has(seen)) {
+        seenNow.add(seen);
+        return [];
+      }
+      return [{ repo: event.repo.name, number, seen }];
     });
     // A late PR this look leaves for the next one must come back, so its event counts as seen
     // only once the PR was weighed.
@@ -2417,7 +2425,7 @@ export const make = Effect.gen(function* () {
       for (const one of late) {
         const key = keyOf(one.repo, one.number);
         if (decided.has(`review:${key}`)) {
-          lateSeen.add(one.seen);
+          seenNow.add(one.seen);
           continue;
         }
         note(one.repo, one.number);
@@ -2459,12 +2467,17 @@ export const make = Effect.gen(function* () {
       if (!tally.later) {
         const key = keyOf(thread.repo, thread.number);
         read.set(key, thread.activeAt ?? 0);
-        for (const seen of lateNoted.get(key) ?? []) lateSeen.add(seen);
+        for (const seen of lateNoted.get(key) ?? []) seenNow.add(seen);
       }
       tally.later ||= before;
     }
     const later =
       tally.later || ordered.slice(THREADS_PER_LOOK).some(due) || eventsResult.incomplete;
+    // A 304 has no replacement window. Otherwise forget events that fell off the bounded pages.
+    if (eventsResult.late !== undefined) {
+      if (seenNow.size > 0) lateSeen.set(orgId, seenNow);
+      else lateSeen.delete(orgId);
+    }
     if (later) weighed.set(orgId, read);
     else weighed.delete(orgId);
     const asked = Number(notifications.headers["x-poll-interval"]);

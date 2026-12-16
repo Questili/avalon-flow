@@ -15,6 +15,7 @@ import {
   KIN_SPACE_SLOTS,
   KIN_SPACE_NATIVE_SLOTS,
   isCalendarDay,
+  isKinCurrency,
   kinSpaceIsHomeSlot,
   kinSpaceIsRecordSlot,
   kinSpaceSlotKnown,
@@ -102,7 +103,7 @@ import { dealValueSeen, dealValuesSeen } from "../work/dealValues.ts";
 import * as Deals from "../work/deals.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { parseFields } from "../work/lists.ts";
+import { isMoney, parseFields, type FieldValues } from "../work/lists.ts";
 import * as Clients from "../work/ownerClients.ts";
 import { principalOfText } from "../work/projectSpine.ts";
 import * as Work from "../work/ownerWork.ts";
@@ -653,7 +654,7 @@ const cacheToken = Effect.fn("KinSpaces.cacheToken")(function* (
   };
 });
 
-const parseFieldsFast = (json: string): Record<string, unknown> =>
+const parseFieldsFast = (json: string): FieldValues =>
   json === "{}" || json === "" ? {} : parseFields(json);
 
 const clientsAccess = Effect.fn("KinSpaces.clientsAccess")(function* (
@@ -799,13 +800,10 @@ const readDealsForViewer = Effect.fn("KinSpaces.readDeals")(function* (
     const rawValue = fields.value;
     const money =
       dealValueSeen(seen, row) &&
-      typeof rawValue === "object" &&
-      rawValue !== null &&
-      "minor" in rawValue &&
-      "currency" in rawValue &&
-      typeof rawValue.minor === "number" &&
-      typeof rawValue.currency === "string"
-        ? ({ minor: rawValue.minor, currency: rawValue.currency } as KinSpaceValue)
+      rawValue !== undefined &&
+      isMoney(rawValue) &&
+      isKinCurrency(rawValue.currency)
+        ? rawValue
         : null;
     const stage =
       typeof fields.stage === "string" && fields.stage !== "" ? fields.stage : defaultStage;
