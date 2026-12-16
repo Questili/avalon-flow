@@ -22,7 +22,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
-import { aborted, turnAskerIsOwnerLevel, turnChat } from "./Audience.ts";
+import { aborted, effectiveAudience, turnChat } from "./Audience.ts";
 import { KinResearchHelper } from "./helperTurn.ts";
 import { KinBudget } from "./KinBudget.ts";
 import { resolveLead } from "./LeadMemory.ts";
@@ -224,10 +224,6 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
   const lead = yield* resolveLead(scope).pipe(Effect.provideService(KinIdentity, identity));
   const turn: Turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId };
   if (input.helpers === undefined) return yield* pickUp(turn);
-  if (!(yield* turnAskerIsOwnerLevel(turn)))
-    return yield* refused(
-      "Research helpers start only when an owner or co-owner asks. Read what you need yourself, a little at a time.",
-    );
   const orchestrator = yield* Effect.serviceOption(OrchestratorMcpService);
   if (Option.isNone(orchestrator))
     return yield* refused("Research helpers can't start here right now.");
@@ -360,15 +356,21 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
 /** A later turn in the same chat takes up what an unfinished batch saved, and its marks. */
 const pickUp = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
-  if (!(yield* turnAskerIsOwnerLevel(turn)))
-    return yield* refused("Only an owner or co-owner's turn picks up what helpers found.");
   const chatId = (yield* turnChat(turn))?.chatId ?? null;
-  const [batch] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-    FROM kin_helper_batches
-    WHERE org_id = ${turn.orgId} AND agent_id = ${turn.agentId} AND chat_id = ${chatId}
-      AND ended_at IS NOT NULL
-    ORDER BY started_at DESC LIMIT 1`;
+  const [batch] = yield* sql<{ wakeupId: string; ownersOnly: number }>`SELECT
+      b.wakeup_id AS "wakeupId",
+      COALESCE(w.audience = 'owner_only' AND w.shared_since IS NULL, 1) AS "ownersOnly"
+    FROM kin_helper_batches b
+    LEFT JOIN kin_wakeups w ON w.org_id = b.org_id AND w.wakeup_id = b.wakeup_id
+    WHERE b.org_id = ${turn.orgId} AND b.agent_id = ${turn.agentId} AND b.chat_id = ${chatId}
+      AND b.ended_at IS NOT NULL
+    ORDER BY b.started_at DESC LIMIT 1`;
   if (batch === undefined) return yield* refused("No helpers' findings wait in this chat.");
+  // Findings read for the owners alone stay with a turn only they read.
+  if (batch.ownersOnly === 1 && (yield* effectiveAudience(turn)) !== "owner_only")
+    return yield* refused(
+      "Those helpers read for the owners alone, so only an owner's turn here picks up what they found.",
+    );
   yield* inheritSession({ ...turn, fromWakeupIds: [batch.wakeupId] });
   const [privateTo] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
     FROM kin_private_turns WHERE org_id = ${turn.orgId} AND wakeup_id = ${batch.wakeupId}`;

@@ -255,18 +255,48 @@ helperJourney(
     }),
 );
 
-helperJourney("a member's turn starts no helpers", (ctx) =>
-  Effect.gen(function* () {
-    const lead = yield* ctx.agent("Finance", "finance");
-    const direct = yield* ctx.chat.createDirect(ctx.zoya, {
-      orgId: ctx.orgId,
-      agentId: KinAgentId.make("finance"),
-    });
-    yield* ctx.ask(lead, "Read all the company mail for the bank.", ctx.zoya, direct.chatId);
-    const [asked] = yield* ctx.play(lead.threadId, [
-      { name: "kin_helpers", arguments: { helpers: [{ title: "Mail", brief: "Read it all" }] } },
-    ]);
-    assert.strictEqual(asked?.response?.error?.message, "Only an owner can do that.");
-    assert.deepStrictEqual(yield* ctx.sql`SELECT 1 FROM kin_helper_batches`, []);
-  }),
+helperJourney(
+  "a member's turn starts helpers, and they read only what that turn may: no company mail",
+  (ctx) =>
+    Effect.gen(function* () {
+      const lead = yield* ctx.agent("Finance", "finance");
+      const direct = yield* ctx.chat.createDirect(ctx.zoya, {
+        orgId: ctx.orgId,
+        agentId: KinAgentId.make("finance"),
+      });
+      yield* ctx.ask(lead, "Read all the company mail for the bank.", ctx.zoya, direct.chatId);
+      const mail = ctx.mail.deliver({
+        to: mailbox,
+        from: "loans@bank.example",
+        subject: "Credit line",
+        body: "Private terms.",
+        at: started,
+      });
+      const context = yield* Effect.context<Layer.Success<typeof journeyLayer> | Scope.Scope>();
+      const reads: Array<string> = [];
+      ctx.helperTasks.script = {
+        started: (child) =>
+          ctx
+            .play(child, [mailCall("mail_read_thread", { threadId: mail.threadId })], {
+              subagent: true,
+            })
+            .pipe(
+              Effect.map(([read]) => reads.push(JSON.stringify(read))),
+              Effect.provideContext(context),
+              Effect.orDie,
+            ),
+        ends: () => ({ status: "completed", summary: "No mailbox I can read here." }),
+      };
+      const [batch] = yield* ctx.play(lead.threadId, [
+        { name: "kin_helpers", arguments: { helpers: [{ title: "Mail", brief: "Read it all" }] } },
+      ]);
+      const { helpers } = yield* decodeResult(batch?.response?.result?.structuredContent);
+      assert.deepStrictEqual(
+        helpers.map((one) => one.state),
+        ["done"],
+      );
+      assert.lengthOf(reads, 1);
+      assert.notInclude(reads[0], "Private terms.");
+      assert.include(reads[0], '"isError":true');
+    }),
 );
