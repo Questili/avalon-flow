@@ -345,21 +345,21 @@ describe("Files replaces Docs", () => {
       </AppAtomRegistryProvider>,
     );
     await userEvent.click(screen.getByRole("button", { name: "More actions for Brief.pdf" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: /Trash/ }));
-    const undo = screen.getByRole("button", { name: "Undo" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Move to Trash" }));
+    const undo = page.getByRole("button", { name: "Undo" });
     await expect.element(undo).toBeVisible();
     await userEvent.click(undo);
-    await expect.element(screen.getByText("More people would see this")).toBeVisible();
+    await expect.element(page.getByText("More people would see this")).toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: "Keep it owners only" }))
+      .element(page.getByRole("button", { name: "Keep it owners only" }))
       .not.toBeInTheDocument();
     // Cancel leaves it as it is, with Undo still there to try again.
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    const again = screen.getByRole("button", { name: "Undo" });
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    const again = page.getByRole("button", { name: "Undo" });
     await expect.element(again).toBeVisible();
     await userEvent.click(again);
-    await expect.element(screen.getByText("More people would see this")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Let them see it" }));
+    await expect.element(page.getByText("More people would see this")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Let them see it" }));
     await vi.waitFor(() => expect(state.undoPlans).toEqual([undefined, undefined, "plan-1"]));
     expect(state.undone).toEqual(["b-trash"]);
     state.undoAsks = false;
