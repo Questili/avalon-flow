@@ -1,7 +1,13 @@
 import { capText } from "../text.ts";
-import { KIN_ASK_BLOCKS_VERSION, type KinAskBlocks, KinTrimmedText } from "@t3tools/contracts";
+import {
+  KIN_ASK_BLOCKS_VERSION,
+  type KinAskBlocks,
+  KinPersonId,
+  KinTrimmedText,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
@@ -12,12 +18,14 @@ import {
   inAskTurn,
   refuseAsk,
 } from "../questions/askTool.ts";
+import { expenseFileRefusal, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
 import { endCarry } from "../lead/sessionCarry.ts";
 import { sensitiveShown } from "./sensitiveReads.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { prepareForCall } from "../widgets/actionCatalogue.ts";
 import { MONEY_ACTIONS } from "../widgets/cardPlans.ts";
-import { owedAbout } from "./owedExpense.ts";
+import { KinRecords } from "./KinRecords.ts";
+import { owedAbout, recordOwedExpense } from "./owedExpense.ts";
 
 const bounded = (max: number) => KinTrimmedText.check(Schema.isMaxLength(max));
 
@@ -42,7 +50,7 @@ const built = {
   apply_credit: [],
   record_bill: [],
   mark_repaid: [],
-  mark_bill_paid: [],
+  mark_bill_paid: ["day"],
   correct_payment: ["amount", "day", "invoice"],
   invoice_amount: ["amount"],
   owed_expense: ["amount", "day", "person"],
@@ -81,11 +89,7 @@ const select = (input: Input) => {
   if (!accepts(input, extra)) {
     if (extra.length > 0) return { refusal: fields(extra) };
     const fromWords =
-      kind === "mark_repaid"
-        ? (["person", "amount", "day", "keys"] as const)
-        : kind === "mark_bill_paid"
-          ? (["day"] as const)
-          : undefined;
+      kind === "mark_repaid" ? (["person", "amount", "day", "keys"] as const) : undefined;
     if (fromWords !== undefined && accepts(input, fromWords)) return { refusal: notBuilt };
     return { refusal: fields([]) };
   }
@@ -127,6 +131,24 @@ export const proposeIssue = (
     }),
   );
 
+/**
+ * The turn is only the person's own typed words: no schedule, tap, relay or attached file stands
+ * in for them saying it. Unknown counts as no, which keeps the card.
+ */
+const saidItThemselves = Effect.fn("KinMoneyPropose.saidItThemselves")(
+  function* (lead: Parameters<typeof askRecipient>[0]) {
+    if (!(yield* turnAllTypedByPerson(lead))) return false;
+    if ((yield* expenseFileRefusal(lead)) !== undefined) return false;
+    const sql = yield* SqlClient.SqlClient;
+    const files = yield* sql`SELECT 1 FROM kin_events e JOIN kin_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+      WHERE e.org_id = ${lead.orgId} AND e.wakeup_id = ${lead.wakeupId}
+        AND json_array_length(COALESCE(m.attachments_json, '[]')) > 0 LIMIT 1`;
+    return files.length === 0;
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
   lead: Parameters<typeof askRecipient>[0],
   chatId: Parameters<typeof askRecipient>[1],
@@ -156,17 +178,36 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
     return yield* refuseAsk(
       `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
     );
+  // Their own words with nothing to check (no mail, no odd amount, no likely twin) need no card.
+  if (plan.kind === "owed_expense" && plan.notes.length === 0 && (yield* saidItThemselves(lead))) {
+    const payer = KinPersonId.make(plan.personId);
+    const done = yield* recordOwedExpense(
+      lead.orgId,
+      plan,
+      { actor: { _tag: "person", personId: payer }, via: "owner", askedBy: payer, chatId },
+      yield* KinRecords,
+    );
+    return {
+      askId: owedAbout(plan),
+      to: plan.name,
+      where: "Recorded, no card",
+      buttons: [],
+      note: `${done.text} Nothing was asked: they said it themselves.`,
+    };
+  }
   // An expense a partner paid has no entry until their tap: the charge itself is its subject.
   const primary =
     plan.kind === "record_payment" && "bankKey" in plan
       ? plan.bankKey
-      : "key" in plan
-        ? plan.key
-        : plan.kind === "owed_expense"
-          ? owedAbout(plan)
-          : plan.kind === "repay_partner"
-            ? plan.entries[0]?.key
-            : undefined;
+      : plan.kind === "mark_bill_paid"
+        ? (plan.key ?? plan.bill.key)
+        : "key" in plan
+          ? plan.key
+          : plan.kind === "owed_expense"
+            ? owedAbout(plan)
+            : plan.kind === "repay_partner"
+              ? plan.entries[0]?.key
+              : undefined;
   const hasLongFacts = prepared.line.length > 200;
   const line = hasLongFacts ? "See the exact figures above." : prepared.line;
   const label = prepared.button;

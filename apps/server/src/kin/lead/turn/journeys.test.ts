@@ -629,10 +629,10 @@ journey(
 );
 
 journey(
-  "12. Zoya, a teammate, puts her own charge on her card, reads it back, and nothing else in Money",
+  "12. Zoya, a teammate, records her own charge with no card, reads it back, and nothing else in Money",
   (ctx) =>
     Effect.gen(function* () {
-      const { agent, ask, play, tap, chat, zoya, rhea, orgId, sql, taps } = ctx;
+      const { agent, ask, play, chat, zoya, rhea, orgId, sql, taps } = ctx;
       const lead = yield* agent("Finance", "finance");
       const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
       yield* ask(
@@ -654,20 +654,8 @@ journey(
         },
         { name: "money_propose", arguments: { kind: "repay_partner", target: "Zoya" } },
       ]);
-      const card = proposed?.response?.result?.structuredContent;
-      if (!Predicate.hasProperty(card, "askId") || typeof card.askId !== "string")
-        return yield* Effect.die(`No card: ${JSON.stringify(proposed)}`);
+      assert.include(JSON.stringify(proposed), "Nothing was asked: they said it themselves.");
       assert.include(JSON.stringify(repay), "Only an owner can do that.");
-      const { widget } = yield* chat.readAsk([zoya], card.askId);
-      yield* tap(
-        chat.act(zoya, {
-          widgetId: widget.widgetId,
-          revision: widget.revision,
-          actionId: "choose",
-          value: "option-1",
-          clientActionId: "zoya-records-figma",
-        }),
-      );
       const [kept] = yield* sql<{ key: string; funder: string; owed: string }>`SELECT key,
           json_extract(fields_json, '$.fundedBy') AS funder,
           json_extract(fields_json, '$.reimbursement') AS owed
@@ -688,7 +676,7 @@ journey(
       assert.include(seen, kept!.key);
       assert.include(seen, "Figma");
       assert.notInclude(seen, "Office rent");
-      assert.strictEqual(taps(), 1);
+      assert.strictEqual(taps(), 0);
     }),
 );
 

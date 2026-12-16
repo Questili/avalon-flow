@@ -25056,6 +25056,7 @@
   "512c0fd8ae5f4b68": "Archived",
   "f26cb365b98987ae": "Confirm archive",
   "b06682d8d3448947": "These workflows will pause:",
+  "8f8812eb9fc04866": "Waiting runs on these paused workflows will stop:",
   "d15e010dd8feafd9": "Nothing runs from this Space.",
   "07fd637d6dce88a9": "Your records and layout stay intact. You can restore this Space from Archived.",
   "199d15a5a85d717b": "Workflows stay paused until you resume them individually.",

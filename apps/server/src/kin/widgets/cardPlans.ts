@@ -12,6 +12,7 @@ import {
   KinRecordState,
   KinTrimmedText,
   type KinWidgetId,
+  ModelSelection,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -352,10 +353,11 @@ const BillPlan = Schema.Struct({
 export type BillPlan = typeof BillPlan.Type;
 const BillPaidPlan = Schema.Struct({
   kind: Schema.Literal("mark_bill_paid"),
-  recordId: Schema.String,
-  key: Schema.String,
-  rev: Schema.Number,
-  amountMinor: Schema.Number,
+  /** The matched Bank transactions debit; absent when marked paid by saying so. */
+  recordId: Schema.optionalKey(Schema.String),
+  key: Schema.optionalKey(Schema.String),
+  rev: Schema.optionalKey(Schema.Number),
+  amountMinor: Schema.NullOr(Schema.Number),
   currency: Schema.String,
   day: Schema.String,
   bill: Schema.Struct({
@@ -838,6 +840,9 @@ export const CardPlan = Schema.Union([
     domain: KinLeadCreateInput.fields.domain,
     charter: KinLeadCreateInput.fields.charter,
     create: Schema.Boolean,
+    // With these, the card changes that agent's model instead of creating one.
+    agentId: Schema.optional(Schema.String),
+    model: Schema.optional(ModelSelection),
   }),
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
