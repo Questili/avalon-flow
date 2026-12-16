@@ -721,7 +721,9 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
 - **Company costs on your own card.** Anyone on the team, owner or teammate, can do this. In your
   own chat with an agent, say a charge is a company cost you paid ("the Linear charge in my
   personal inbox, the company owes me for it"). It can read your own mailbox there, or take the
-  figures you type or a receipt you send. It shows you one card with the vendor, amount and day;
+  figures you type or a receipt you send. Figures you type yourself are recorded straight away,
+  funded by you and owed. When they come from a mail or a file, or the amount looks unusual or
+  like a charge already there, it shows you one card with the vendor, amount and day instead;
   **Record as owed to me** records the expense once, funded by you and owed. Only you see the card,
   and nothing from the mail is kept beyond what the card shows; a charge already recorded isn't
   asked again. A teammate sees the expenses they paid and nothing else in Money; owners see them

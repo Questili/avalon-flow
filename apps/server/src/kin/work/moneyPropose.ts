@@ -1,5 +1,10 @@
 import { capText } from "../text.ts";
-import { KIN_ASK_BLOCKS_VERSION, type KinAskBlocks, KinTrimmedText } from "@t3tools/contracts";
+import {
+  KIN_ASK_BLOCKS_VERSION,
+  type KinAskBlocks,
+  KinPersonId,
+  KinTrimmedText,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -17,7 +22,8 @@ import { sensitiveShown } from "./sensitiveReads.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { prepareForCall } from "../widgets/actionCatalogue.ts";
 import { MONEY_ACTIONS } from "../widgets/cardPlans.ts";
-import { owedAbout } from "./owedExpense.ts";
+import { KinRecords } from "./KinRecords.ts";
+import { owedAbout, recordOwedExpense } from "./owedExpense.ts";
 
 const bounded = (max: number) => KinTrimmedText.check(Schema.isMaxLength(max));
 
@@ -156,6 +162,23 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
     return yield* refuseAsk(
       `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
     );
+  // Their own words with nothing to check (no mail, no odd amount, no likely twin) need no card.
+  if (plan.kind === "owed_expense" && plan.notes.length === 0) {
+    const payer = KinPersonId.make(plan.personId);
+    const done = yield* recordOwedExpense(
+      lead.orgId,
+      plan,
+      { actor: { _tag: "person", personId: payer }, via: "owner", askedBy: payer, chatId },
+      yield* KinRecords,
+    );
+    return {
+      askId: owedAbout(plan),
+      to: plan.name,
+      where: "Recorded, no card",
+      buttons: [],
+      note: `${done.text} Nothing was asked: they said it themselves.`,
+    };
+  }
   // An expense a partner paid has no entry until their tap: the charge itself is its subject.
   const primary =
     plan.kind === "record_payment" && "bankKey" in plan

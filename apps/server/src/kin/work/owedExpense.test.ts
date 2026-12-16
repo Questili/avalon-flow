@@ -287,7 +287,7 @@ it.effect("what a partner paid goes to them in their own chat, never to another 
 );
 
 it.effect(
-  "a teammate's own cost is their card alone: their tap records it owed, they read it, whoever keeps the books repays it",
+  "a teammate's own cost in their own words is recorded owed with no card, they read it, whoever keeps the books repays it",
   () =>
     Effect.gen(function* () {
       const { chat } = yield* seed();
@@ -301,29 +301,9 @@ it.effect(
       assert.isFalse(
         yield* toolAdmitted(lead, "money_propose", { kind: "repay_partner", target: "Zoya" }),
       );
-      const opened = yield* proposeMoney(lead, charge);
-      assert.deepStrictEqual(
-        (yield* openAsks).map((one) => [one.personId, one.chatId]),
-        [[zoya.personId, own.chatId]],
-      );
-      const { widget } = yield* card(opened.askId, zoya);
-      for (const other of [rhea, arjun]) {
-        const refused = yield* chat
-          .act(other, {
-            widgetId: widget.widgetId,
-            revision: widget.revision,
-            actionId: "choose",
-            value: "option-1",
-            clientActionId: `not-${other.personId}`,
-          })
-          .pipe(Effect.flip);
-        assert.oneOf("reason" in refused ? refused.reason : refused._tag, [
-          "not_allowed",
-          "not_found",
-        ]);
-      }
-      assert.deepStrictEqual(yield* ownExpenses, []);
-      yield* confirm(opened.askId, "zoya-records", zoya);
+      const recorded = yield* proposeMoney(lead, charge);
+      assert.include(recorded.note, "EXP-1 is recorded");
+      assert.deepStrictEqual(yield* openAsks, []);
       const [kept] = yield* ownExpenses;
       assert.deepInclude(kept, {
         key: "EXP-1",
@@ -411,7 +391,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { direct, records } = yield* seed();
-      const lead = yield* askTurn("These are company costs I paid", direct.chatId, rhea);
+      const lead = yield* ownMailTurn("These are company costs I paid", direct.chatId);
       const vendor = `Linear ${"Workspace ".repeat(12)}`.trim();
       const old = yield* proposeMoney(lead, { ...charge, target: vendor, day: "2020-11-03" });
       const shown = (yield* card(old.askId)).blocks.buttons[0]!.line!;
@@ -431,7 +411,7 @@ it.effect(
       assert.deepStrictEqual(texts((yield* card(huge.askId)).blocks), [
         "₹9,00,00,00,00,00,000.00 is far above what Rhea usually pays: check the amount.",
       ]);
-      yield* confirm((yield* proposeMoney(big, charge)).askId, "linear");
+      yield* proposeMoney(big, charge);
       const twin = yield* proposeMoney(big, {
         ...charge,
         target: "Linear Inc.",
