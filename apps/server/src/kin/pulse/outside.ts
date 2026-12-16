@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { KinConnectionActivity, KinConnections } from "../connections/ConnectionsService.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { addressesIn } from "../connections/MailProvider.ts";
+import { markEventPrivate } from "../connections/privateCarry.ts";
 import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
@@ -211,6 +212,8 @@ interface PlaybookMatch {
       readonly clientId: string;
       readonly line: KinPulseOutsideLine;
     }>;
+    /** A person's own mailbox's digest: their direct chat with the agent, their turn alone. */
+    readonly own?: { readonly personId: KinPersonId; readonly chatId: KinChatId };
   };
 }
 
@@ -392,10 +395,14 @@ export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
       );
     }
     const eventId = KinEventId.make(`pulse-${shortHash(`${orgId}\0${key}`, 32)}`);
+    const own = digest?.own;
     const notBefore =
       "rule" in match
         ? yield* personQuietUntil(orgId, match.rule.saidBy, at)
-        : yield* agentQuietUntil(orgId, agentId, at);
+        : own !== undefined
+          ? yield* personQuietUntil(orgId, own.personId, at)
+          : yield* agentQuietUntil(orgId, agentId, at);
+    if (own !== undefined) yield* markEventPrivate(orgId, eventId, own.personId);
     const queued = yield* queue
       .enqueue(
         yield* decodeEvent({
@@ -414,6 +421,12 @@ export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
             : {
                 mailDigest: digest.text,
                 ...(digest.notListed > 0 ? { outsideNotListed: digest.notListed } : {}),
+              }),
+          ...(own === undefined
+            ? {}
+            : {
+                chatId: own.chatId,
+                origin: { agentId, chatId: own.chatId, personId: own.personId },
               }),
           ...("rule" in match
             ? {
