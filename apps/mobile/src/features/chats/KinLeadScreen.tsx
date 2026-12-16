@@ -65,6 +65,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinAgentSections } from "./KinAgentSections";
+import { KinAgentInstructions } from "./KinAgentInstructions";
 import { KinAgentReachSection } from "./KinReachSections";
 import { kinClient } from "./state/kinClient";
 import { kinWaiting } from "./state/kinWaiting";
@@ -234,12 +235,21 @@ function KinLeadBody(props: {
                   {notifications}
                 </>
               ) : (
-                <KinAgentSections
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  lead={lead}
-                  mute={notifications}
-                />
+                <>
+                  <KinAgentSections
+                    environmentId={environmentId}
+                    orgId={orgId}
+                    lead={lead}
+                    mute={notifications}
+                  />
+                  <KinAgentInstructions
+                    environmentId={environmentId}
+                    orgId={orgId}
+                    agentId={lead.agentId}
+                    name={lead.name}
+                    retired={isRetired}
+                  />
+                </>
               )}
               <KinLeadClearChat
                 environmentId={environmentId}
@@ -301,6 +311,12 @@ function KinLeadBody(props: {
           ) : contact !== null ? (
             <>
               <KinLeadContactView contact={contact} />
+              <KinAgentInstructions
+                environmentId={environmentId}
+                orgId={contact.orgId}
+                agentId={contact.agentId}
+                name={contact.name}
+              />
               <KinLeadNotifications
                 environmentId={environmentId}
                 orgId={contact.orgId}
