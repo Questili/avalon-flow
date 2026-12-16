@@ -1705,6 +1705,59 @@ it.effect("date starts skip inaccessible records and false conditions without qu
 );
 
 it.effect(
+  "a date start passes over entries another workflow made, scheduled or already queued",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { create } = yield* calendar(ctx);
+        const { orgId, sql } = ctx;
+        yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+        const list = yield* proposalFor(orgId, {
+          name: "Members",
+          team: true,
+          fields: [{ label: "Renewal", type: "date" }],
+        });
+        yield* defineList(orgId, list, 0);
+        const key = `list:${list.id}` as const;
+        const dated = yield* activated(ctx, {
+          ...onDate,
+          start: { when: "date", list: key, field: "renewal", days: 0 },
+        });
+        const maker = yield* activated(ctx, {
+          name: "Start trial",
+          start: { when: "button" },
+          steps: [
+            {
+              action: "createEntry",
+              with: { list: key, title: "By workflow", renewal: "2026-11-03" },
+            },
+          ],
+        });
+        yield* act(ctx, maker.id, maker.rev, "run", "trial");
+        yield* drain(orgId);
+        yield* create("By person", "2026-11-03", list.id);
+        yield* TestClock.adjust("24 hours");
+        yield* drain(orgId);
+        assert.lengthOf(yield* tasks(ctx, "Call By person"), 1);
+        assert.isEmpty(yield* tasks(ctx, "Call By workflow"));
+        assert.lengthOf(yield* runs(ctx, dated.id), 1);
+
+        // A run queued for it anyway is passed over when it executes.
+        yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,event_seq,status,due_at,created_at,updated_at)
+        SELECT ${orgId},${dated.id},1,'date:queued',c.seq,'queued',0,0,0
+        FROM kin_records r JOIN kin_record_changes c USING(org_id,record_id)
+        WHERE r.org_id=${orgId} AND r.title='By workflow' ORDER BY c.seq DESC LIMIT 1`;
+        yield* drain(orgId);
+        assert.isEmpty(yield* tasks(ctx, "Call By workflow"));
+        assert.deepInclude(
+          (yield* runs(ctx, dated.id)).find((one) => one.runId === "date:queued"),
+          { status: "skipped" },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect(
   "date starts read only safe team date fields and bound work for a 20,000-entry list",
   () =>
     run((ctx) =>

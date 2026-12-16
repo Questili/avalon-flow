@@ -358,6 +358,13 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   if (start.when !== "recordButton" && change.codingAgentKey !== null) return null;
   if (start.when === "created" && change.kind !== "created") return null;
   if (start.when === "changed" && change.kind !== "updated") return null;
+  // Workflows don't chain: as the record triggers skip what a run writes (K300), a date start
+  // passes over a record a workflow made, both when it is scheduled and when it runs.
+  if (start.when === "date") {
+    const [made] = yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
+      AND record_id = ${change.recordId} AND origin_key LIKE 'process:%' LIMIT 1`;
+    if (made !== undefined) return null;
+  }
 
   // A button or calendar start pins the current revision. Its last edit supplies neither a trigger nor prior values.
   const eventRawChanges = collectChangeMap(
