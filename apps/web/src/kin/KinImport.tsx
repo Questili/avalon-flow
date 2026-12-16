@@ -208,6 +208,7 @@ export function KinImportView(
       decisions: kinImportDecisions(choices),
       batch: checked.batch,
       clientReview: checked.clientReview,
+      ...(checked.rowReview ? { rowReview: checked.rowReview } : {}),
     });
     writing.current = false;
     setBusy(null);

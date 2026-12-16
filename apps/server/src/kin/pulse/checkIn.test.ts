@@ -31,7 +31,7 @@ import { PulseHandleInput, runHandle } from "./mcp.ts";
 import { buildPulseSection, checkInIndex } from "./prompt.ts";
 import { toldBy } from "./told.ts";
 import { missedCheckIns, missedSlot } from "./checkInCatchUp.ts";
-import { nextCheckIn } from "./leftForCheckIn.ts";
+import * as Left from "./leftForCheckIn.ts";
 import { turnAudience, turnChat } from "../lead/Audience.ts";
 import { scheduleRows } from "../scheduled/rows.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
@@ -788,6 +788,7 @@ describe("pulse check-ins", () => {
   ])("a slept-through check-in catches up only that day, once ($name)", (row) => {
     const opens = missedSlot(
       {
+        since: SLOT - DAY,
         timeOfDay: "15:25",
         weekdays: row.weekdays ?? [1, 2, 3, 4, 5],
         nextRunAt: row.nextRunAt ?? SLOT + DAY,
@@ -809,13 +810,33 @@ describe("pulse check-ins", () => {
     return sql;
   });
 
+  it.effect.each([-1, 0, 1])(
+    "at 15:30, catch up the 15:25 slot only if it existed at opening (saved %i min)",
+    (offset) =>
+      Effect.gen(function* () {
+        const sql = yield* nextAfternoon;
+        const opens = KinSchedules.timeOnDayOf(SLOT, KinSchedules.hostTimeZone(), "15:25");
+        const saved = opens + offset * MINUTE;
+        yield* sql`UPDATE kin_schedules SET created_at=${saved}, updated_at=${saved}
+          WHERE schedule_id=${afternoon}`;
+        yield* sql`UPDATE scheduled_tasks SET next_run_at=${DateTime.formatIso(DateTime.makeUnsafe(opens + DAY))}`;
+        yield* sql`UPDATE kin_people SET work_hours_json =
+          '{"days":[0,1,2,3,4,5,6],"start":"00:00","end":"23:59"}' WHERE person_id=${owner}`;
+        const fires = yield* missedCheckIns(orgId, opens + 5 * MINUTE);
+        assert.deepStrictEqual(
+          fires.map((fire) => fire.dueAt),
+          offset > 0 ? [] : [DateTime.formatIso(DateTime.makeUnsafe(opens))],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("does not promise a next check-in while the company is stopped", () =>
     Effect.gen(function* () {
       const sql = yield* nextAfternoon;
-      assert.equal((yield* nextCheckIn(orgId, chief))?.title, "afternoon");
+      assert.equal((yield* Left.nextCheckIn(orgId, chief))?.title, "afternoon");
       yield* sql`INSERT INTO kin_org_state (org_id, paused, paused_at, paused_by)
         VALUES (${orgId}, 1, ${SLOT}, ${owner})`;
-      assert.isUndefined(yield* nextCheckIn(orgId, chief));
+      assert.isUndefined(yield* Left.nextCheckIn(orgId, chief));
     }).pipe(Effect.provide(layer)),
   );
 
@@ -836,7 +857,7 @@ describe("pulse check-ins", () => {
       yield* sql`UPDATE scheduled_tasks SET next_run_at = ${DateTime.formatIso(
         DateTime.makeUnsafe(SLOT + HOUR),
       )} WHERE title = 'meera'`;
-      assert.equal((yield* nextCheckIn(orgId, chief))?.title, "afternoon");
+      assert.equal((yield* Left.nextCheckIn(orgId, chief))?.title, "afternoon");
       // It is theirs in Scheduled, as their routine; the owner's check-in isn't listed there.
       const theirs = yield* scheduleRows(sql, orgId, { owner: mate });
       assert.deepStrictEqual(
@@ -1497,6 +1518,71 @@ describe("pulse check-ins", () => {
       assert.deepStrictEqual(
         posted.map((one) => one.body),
         ["Invented first night line.\n\nInvented second night line."],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([
+    "before sweep",
+    "during sweep",
+    "after sweep",
+    "during check-in",
+    "during check-in with another line",
+  ] as const)("only one route gets a held line (%s)", (order) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* TestClock.setTime(SLOT);
+      const sql = yield* SqlClient.SqlClient;
+      const words = "Invented tables expected Wednesday.";
+      yield* sql`INSERT INTO kin_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+          VALUES ('earlier',${orgId},'chat-cos',${owner},'memory','Earlier notice','owner',NULL,${SLOT - 2 * DAY},${SLOT}),
+            ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},${words},'chat',${chief},${SLOT - DAY},${SLOT})`;
+      const posted: string[] = [];
+      const run = checkIn(SLOT).pipe(
+        Effect.provideService(KinEventQueue.KinEventQueue, yield* KinEventQueue.KinEventQueue),
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orDie,
+        Effect.asVoid,
+      );
+      const chat = {
+        dismissArrival: () => Effect.die("No arrival note"),
+        notice: ({ body }: { body: string }) =>
+          Effect.gen(function* () {
+            posted.push(body);
+            if (body === "Earlier notice" && order === "during sweep") yield* sql.afterCommit(run);
+            return {} as never;
+          }),
+      };
+      const checkInFirst = order === "before sweep" || order === "during sweep";
+      const another = order === "during check-in with another line";
+      if (checkInFirst || order === "after sweep") {
+        if (order === "before sweep") yield* run;
+        yield* deliverHeld(orgId, chat);
+        if (order === "after sweep") assert.strictEqual((yield* checkIn(SLOT))._tag, "nothing_new");
+      } else {
+        if (another)
+          yield* sql`INSERT INTO kin_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+              VALUES ('later',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "later")},'Next day','chat',${chief},${SLOT},${SLOT + DAY})`;
+        const read = Left.leftOpen;
+        using _during = vi
+          .spyOn(Left, "leftOpen")
+          .mockImplementationOnce((...args) =>
+            read(...args).pipe(Effect.tap(() => deliverHeld(orgId, chat).pipe(Effect.orDie))),
+          );
+        assert.strictEqual((yield* checkIn(SLOT))._tag, another ? "queued" : "nothing_new");
+      }
+      assert.strictEqual(yield* deliverHeld(orgId, chat), 0);
+      const events = yield* sql<{
+        id: string;
+      }>`SELECT event_id AS id FROM kin_events WHERE org_id=${orgId} AND state='queued'`;
+      const given = yield* Left.leftGiven(
+        orgId,
+        events.map((row) => row.id),
+      );
+      assert.deepStrictEqual(posted, checkInFirst ? ["Earlier notice"] : ["Earlier notice", words]);
+      assert.deepStrictEqual(
+        given.map((line) => line.said),
+        checkInFirst ? [words] : another ? ["Next day"] : [],
       );
     }).pipe(Effect.provide(layer)),
   );

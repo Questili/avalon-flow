@@ -1,4 +1,4 @@
-import type { KinMailRuleHoldReason, KinOrgId, KinWakeupId } from "@t3tools/contracts";
+import type { KinMailRuleStoredHold, KinOrgId, KinWakeupId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -67,7 +67,7 @@ export const holdRuleWake = Effect.fn("KinMailRules.holdWake")(function* (
   orgId: KinOrgId,
   eventId: string,
   wakeupId: KinWakeupId,
-  reason: KinMailRuleHoldReason,
+  reason: KinMailRuleStoredHold,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;

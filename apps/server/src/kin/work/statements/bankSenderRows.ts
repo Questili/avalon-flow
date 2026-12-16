@@ -105,6 +105,31 @@ export const sendersOf = Effect.fn("KinBankSenders.sendersOf")(function* (
   );
 });
 
+/**
+ * The bank an unread alert was matched to when it arrived, while that bank still has an approved
+ * address; otherwise its sender's bank now, as an alert kept without a bank is read.
+ */
+export const heldSender = Effect.fn("KinBankSenders.heldSender")(function* (
+  orgId: KinOrgId,
+  sender: ApprovedSender | undefined,
+  bank: string | null | undefined,
+) {
+  if (sender === undefined || bank == null || sender.bankName.toLowerCase() === bank.toLowerCase())
+    return sender;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<Pick<SenderRow, "bankKey" | "bankName" | "accountsJson">>`
+    SELECT bank_key AS "bankKey", bank_name AS "bankName", accounts_json AS "accountsJson"
+    FROM kin_bank_senders WHERE org_id = ${orgId} AND state = 'approved'
+      AND lower(bank_name) = lower(${bank}) ORDER BY address`;
+  const [first] = rows;
+  if (first === undefined) return sender;
+  return {
+    bankKey: first.bankKey,
+    bankName: first.bankName,
+    accounts: [...new Set(rows.flatMap((row) => accountsOf(row.accountsJson)))].toSorted(),
+  } satisfies ApprovedSender;
+});
+
 export const bankKeyOf = Effect.fn("KinBankSenders.bankKey")(function* (
   orgId: KinOrgId,
   bankName: string,

@@ -6,6 +6,7 @@ import {
   KinPersonId as PersonId,
   type KinPulseFact,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -23,7 +24,7 @@ import { holderLine, noticeHolder } from "./holderNotice.ts";
 import { LOOKED_AFTER_SENSES } from "./senses/deals.ts";
 import { type SenseContext, type SensedFact } from "./senses/shared.ts";
 import { DAY_MS, HOUR_MS } from "./thresholds.ts";
-import { forHolder, markTold, untold } from "./told.ts";
+import { forHolder, markCounted, markTold, untold } from "./told.ts";
 import type { KinShell as Shell } from "@t3tools/contracts";
 import { sectionOn } from "../shell/KinShell.ts";
 import { morningMoneyLines } from "./morningMoney.ts";
@@ -197,10 +198,29 @@ export const morningBody = (sections: {
   ].join("\n\n");
 };
 
+type Line = { readonly line: string; readonly fact?: KinPulseFact };
+
+/**
+ * A section's lines with the ones it shows first, in its own order, then the rest it only counts.
+ * Untold facts take the room first, oldest first, so a line it repeats every morning (a count, a
+ * standing promise) never keeps one from being named.
+ */
+const fit = (lines: ReadonlyArray<Line>): ReadonlyArray<Line> => {
+  if (lines.length <= SHOWN) return lines;
+  const facts = lines
+    .filter((one) => one.fact !== undefined)
+    .toSorted(
+      (a, b) => DateTime.toEpochMillis(a.fact!.since) - DateTime.toEpochMillis(b.fact!.since),
+    );
+  const shown = new Set(facts.slice(0, SHOWN));
+  for (const one of lines) if (shown.size < SHOWN && one.fact === undefined) shown.add(one);
+  return [...lines.filter((one) => shown.has(one)), ...lines.filter((one) => !shown.has(one))];
+};
+
 /**
  * Each teammate whose day starts now gets their page once: their own late and due work, follow-ups
  * today and deals that need a word (only what they haven't been told as it stands), and what is
- * coming up. Those facts count as told, so no other notice repeats them. Returns who got one.
+ * coming up. The facts it names count as told, so no other notice repeats them. Returns who got one.
  */
 export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input: {
   readonly ctx: SenseContext;
@@ -327,20 +347,35 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       const due = fact.sense === "theirs_late" ? dueOf(fact) : undefined;
       if (due === undefined) return [];
       return [
-        fact.scope.clientTitle === undefined
-          ? `${fact.subject.title} was owed by ${when(due)}.`
-          : `${fact.scope.clientTitle} owed ${fact.subject.title} by ${when(due)}.`,
+        {
+          fact,
+          line:
+            fact.scope.clientTitle === undefined
+              ? `${fact.subject.title} was owed by ${when(due)}.`
+              : `${fact.scope.clientTitle} owed ${fact.subject.title} by ${when(due)}.`,
+        },
       ];
     });
-    const clients = [
-      ...(followUps === 0 ? [] : [`Follow-ups today: ${followUps}.`]),
-      ...(promised.length === 0 ? [] : [`Promised this week: ${promised.length}.`]),
-      ...promised.map(
-        (row) =>
-          `${row.title} for ${row.client}, ${row.dueAt <= to ? "due today" : `by ${when(row)}`}.`,
+    // A promise due today is its own fact as well: named or counted with the rest, never lost.
+    const dueToday = new Map<string, KinPulseFact>(
+      work.flatMap((fact) =>
+        fact.sense === "task_due_soon" && fact.subject.recordId !== undefined
+          ? [[fact.subject.recordId, fact] as const]
+          : [],
       ),
+    );
+    const clients: ReadonlyArray<{ readonly line: string; readonly fact?: KinPulseFact }> = [
+      ...(followUps === 0 ? [] : [{ line: `Follow-ups today: ${followUps}.` }]),
+      ...(promised.length === 0 ? [] : [{ line: `Promised this week: ${promised.length}.` }]),
+      ...promised.map((row) => {
+        const fact = dueToday.get(row.recordId);
+        return {
+          line: `${row.title} for ${row.client}, ${row.dueAt <= to ? "due today" : `by ${when(row)}`}.`,
+          ...(fact === undefined ? {} : { fact }),
+        };
+      }),
       ...owedLate,
-      ...deals.map((fact) => fact.consequence),
+      ...deals.map((fact) => ({ fact, line: fact.consequence })),
     ];
     // Money still owed or unanswered, for a reader who may see it: every morning until settled.
     const money = yield* morningMoneyLines({
@@ -361,9 +396,20 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       if (due === undefined) return [];
       const line = holderLine(ctx, fact, due.dueAt);
       return [
-        `${line.key} ${line.title}, ${line.state}${line.reminder === undefined ? "" : `. ${line.reminder}`}`,
+        {
+          fact,
+          line: `${line.key} ${line.title}, ${line.state}${line.reminder === undefined ? "" : `. ${line.reminder}`}`,
+        },
       ];
     });
+    const needsYouFit = fit(needsYou);
+    const clientsFit = fit(clients);
+    // Told is what a line on the page names. One past a section's cut ("and 3 more") is counted
+    // for today, so no notice repeats it this morning, and tomorrow's message names it.
+    const factsOf = (lines: ReadonlyArray<{ readonly fact?: KinPulseFact }>) =>
+      lines.flatMap((one) => (one.fact === undefined ? [] : [one.fact]));
+    const named = [needsYouFit, clientsFit].flatMap((lines) => factsOf(lines.slice(0, SHOWN)));
+    const counted = [needsYouFit, clientsFit].flatMap((lines) => factsOf(lines.slice(SHOWN)));
     const steps = !clientsOn
       ? []
       : yield* sql<{
@@ -434,7 +480,12 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       .filter((one) => !ahead.has(one.recordId))
       .toSorted((a, b) => a.at - b.at)
       .map((one) => one.line);
-    const body = morningBody({ needsYou, money, clients, comingUp });
+    const body = morningBody({
+      needsYou: needsYouFit.map((one) => one.line),
+      money,
+      clients: clientsFit.map((one) => one.line),
+      comingUp,
+    });
     const messageId = yield* noticeHolder({
       orgId,
       personId,
@@ -452,10 +503,11 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       orgId,
       personId,
       eventId: messageId,
-      facts: [...deals, ...work],
+      facts: named,
       at,
       zone: ctx.zone,
     });
+    yield* markCounted({ orgId, personId, eventId: messageId, facts: counted, at, zone: ctx.zone });
     sent.push({ personId, day });
   }
   return sent;

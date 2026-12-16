@@ -1066,21 +1066,25 @@ function KinChatFeed(props: {
   const { streamed, widgets, rows, display, landIndex, openRow } = feed;
   // One polite line for screen readers: this person's last send, and each reply after opening.
   const lastSend = outbox.at(-1);
-  const sendHeard = lastSend && `${lastSend.clientMessageId} ${lastSend.state} ${lastSend.refusal}`;
   const reply = rows.findLast((row) => row.type === "message" && !row.own);
-  const [heard, setHeard] = useState({ send: sendHeard, reply: reply?.key, line: "" });
-  if (heard.send !== sendHeard || heard.reply !== reply?.key) {
+  const [heard, setHeard] = useState({ outbox, reply: reply?.key, line: "" });
+  if (heard.outbox !== outbox || heard.reply !== reply?.key) {
+    // Removing an echoed send can expose an older failure without changing its status.
+    const previous = heard.outbox.find(
+      (entry) => entry.clientMessageId === lastSend?.clientMessageId,
+    );
     const line =
       heard.reply !== reply?.key && reply?.type === "message"
         ? gt`New reply from ${{ name: reply.authorLabel }}`
-        : lastSend === undefined
+        : lastSend === undefined ||
+            (previous?.state === lastSend.state && previous.refusal === lastSend.refusal)
           ? heard.line
           : lastSend.state === "failed" || lastSend.refusal !== undefined
             ? gt`Not sent`
             : lastSend.state === "sent"
               ? gt`Sent`
               : gt`Sending…`;
-    setHeard({ send: sendHeard, reply: reply?.key, line });
+    setHeard({ outbox, reply: reply?.key, line });
   }
   const echoedKey = feed.echoed.join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message

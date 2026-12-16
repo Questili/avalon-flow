@@ -1,9 +1,33 @@
 // The release check's Markdown summary and self-contained HTML page.
-import type { Findings, Recorded, compare } from "../kin-release-check.ts";
+import type { Findings, Recorded, StageResult, compare } from "../kin-release-check.ts";
 
 const short = (sha: string) => sha.slice(0, 12);
 
 export type Comparison = ReturnType<typeof compare> & { readonly against: string };
+
+/** "full" or "quick", and "partial" whenever a stage of that mode didn't run to the end. */
+export const runLabel = (report: Pick<Findings, "mode" | "partial">) =>
+  report.partial ? `${report.mode}, partial` : report.mode;
+
+/** Stages whose own checks ran to the end and can credit prior findings as FIXED. */
+export const completedStagesOf = (stages: ReadonlyArray<StageResult>) =>
+  stages.filter((one) => one.complete).map((one) => one.stage);
+
+/** Which stages were checked, which weren't and why, and whether this is a release verdict. */
+export const verdict = (report: Findings, exit: number) => {
+  const checked = completedStagesOf(report.stages);
+  return [
+    `Checked to the end: ${checked.join(", ") || "nothing"}.`,
+    ...report.notChecked.map((one) => `Not checked: ${one.stage} (${one.why}).`),
+    checked.length === 0
+      ? "No stage ran to the end, so nothing was checked: this run is a failure, not a pass."
+      : report.partial
+        ? `Partial run: not every stage of a ${report.mode} check ran to the end, so this is not a release verdict.`
+        : exit === 0
+          ? `Every stage of a ${report.mode} check ran to the end and passed.`
+          : `Every stage of a ${report.mode} check ran to the end; it did not pass.`,
+  ].join("\n");
+};
 
 const line = (one: Recorded) =>
   `\`${one.fingerprint}\` ${one.stage} · ${one.check} · ${one.step}${one.role === "-" ? "" : ` · ${one.role}`}${one.message ? ` — ${one.message}` : ""}`;
@@ -16,9 +40,13 @@ export const markdown = (report: Findings, diff: Comparison, exit: number) => {
     "",
   ];
   return [
-    `# Kin release check: ${short(report.commit)} (${report.mode})`,
+    `# Kin release check: ${short(report.commit)} (${runLabel(report)})`,
     "",
     `Against ${diff.against}. Static checks since ${report.base}. Exit ${exit}. Model turns: ${report.modelTurns}; provider CLI calls blocked: ${report.blockedProviderCalls}.`,
+    "",
+    ...verdict(report, exit)
+      .split("\n")
+      .map((one) => `- ${one}`),
     "",
     "| Stage | Result | Time | Note |",
     "| --- | --- | --- | --- |",
@@ -29,7 +57,8 @@ export const markdown = (report: Findings, diff: Comparison, exit: number) => {
     ...list("NEW", diff.new),
     ...list("FIXED", diff.fixed),
     ...list("STILL PRESENT", diff.still),
-    ...(exit === 0
+    ...list("NOT CHECKED (their stage didn't run to the end)", diff.notChecked),
+    ...(exit === 0 && !report.partial
       ? [
           `Deploy this commit: \`sudo -iu kin ./t3code/ops/kin/host/update.sh ${report.commit}\``,
           "",
@@ -76,12 +105,16 @@ export const html = (report: Findings, diff: Comparison, exit: number) => {
   li.new { color: var(--new); } li.fixed { color: var(--fixed); } li.still { color: var(--still); }
   li .muted, li code { color: var(--muted); }
 </style></head><body>
-<h1>Kin release check · ${short(report.commit)} · ${report.mode}</h1>
+<h1>Kin release check · ${short(report.commit)} · ${escape(runLabel(report))}</h1>
 <p class="muted">Against ${escape(diff.against)}. Static checks since ${escape(report.base)}. Exit ${exit}. Model turns ${report.modelTurns}; provider CLI calls blocked ${report.blockedProviderCalls}. ${escape(report.startedAt)} → ${escape(report.finishedAt)}.</p>
+${verdict(report, exit)
+  .split("\n")
+  .map((one) => `<p>${escape(one)}</p>`)
+  .join("\n")}
 <table><thead><tr><th>Stage</th><th>Result</th><th>Time</th><th>Note</th></tr></thead><tbody>
 ${report.stages.map((one) => `<tr><td>${one.stage}</td><td>${one.status}</td><td>${one.seconds}s</td><td class="muted">${escape(one.note)}</td></tr>`).join("\n")}
 </tbody></table>
-${list("NEW", "new", diff.new)}${list("FIXED", "fixed", diff.fixed)}${list("STILL PRESENT", "still", diff.still)}
+${list("NEW", "new", diff.new)}${list("FIXED", "fixed", diff.fixed)}${list("STILL PRESENT", "still", diff.still)}${list("NOT CHECKED", "unchecked", diff.notChecked)}
 </body></html>
 `;
 };
