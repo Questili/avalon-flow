@@ -838,6 +838,12 @@ forwarded email and its files, so there's nothing to download and upload. A file
 as a link to their cloud storage isn't in the email: open it from the email instead. Agents don't
 see sign-in codes or security emails, and that includes what's attached to them.
 
+New mail nobody asked about reaches the agents once an hour for each company account, as one short
+summary of that hour's mail, so mail news can be up to an hour late; the agent tells you only what
+needs you. If a mail in that hour carried a sign-in code, a password or a reset link, the summary
+says one arrived, never what it was. Bank alerts, mail a mail rule handles and bills by mail are
+still handled as they arrive, and asking an agent to find or read a mail works at once, as always.
+
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
