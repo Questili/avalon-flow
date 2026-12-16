@@ -1742,7 +1742,10 @@ it.effect(
       for (let minute = 0; minute < 5; minute++) yield* look;
       const again = (yield* githubEvents).at(-1)!;
       const expected =
-        "2 files changed only by merging main are not shown.\n" + shared + resolved + undo;
+        "2 files and other changes only from merging main in shared files are not shown.\n" +
+        shared +
+        resolved +
+        undo;
       const shown = again.trigger.pull!.diff!;
       assert.isTrue(shown.startsWith(expected.slice(0, DIFF_CAP)), shown.slice(0, 120));
       yield* runReview(again.eventId);

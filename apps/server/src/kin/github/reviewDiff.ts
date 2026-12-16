@@ -94,16 +94,20 @@ export const reviewText = (
     start = to;
   }
   const n = selection?.omitted ?? 0;
+  const count = `${n} ${n === 1 ? "file" : "files"}`;
   const note = !selection
     ? ""
     : n === 0
       ? `Changes only from merging ${baseRef} in shared files are not shown.\n`
-      : `${n} ${n === 1 ? "file" : "files"} changed only by merging ${baseRef} ${n === 1 ? "is" : "are"} not shown.\n`;
-  // Only redundant headers of text patches: keep modes, renames and binary identities.
+      : selection.skip.length > n
+        ? `${count} and other changes only from merging ${baseRef} in shared files are not shown.\n`
+        : `${count} changed only by merging ${baseRef} ${n === 1 ? "is" : "are"} not shown.\n`;
+  // Only redundant headers of regular text patches: keep modes (a symlink's too), renames
+  // and binary identities.
   return (
     note +
     (kept + text.slice(start)).replace(
-      /^(diff --git [^\n]+\n(?:new file mode \d+\n|deleted file mode \d+\n)?)index [a-f0-9]+\.\.[a-f0-9]+(?: \d+)?\n--- [^\n]+\n\+\+\+ [^\n]+\n(?=@@ )/gm,
+      /^(diff --git [^\n]+\n(?:new file mode \d+\n|deleted file mode \d+\n)?)index [a-f0-9]+\.\.[a-f0-9]+(?: 100(?:644|755))?\n--- [^\n]+\n\+\+\+ [^\n]+\n(?=@@ )/gm,
       "$1",
     )
   );
