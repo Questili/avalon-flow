@@ -24,11 +24,12 @@ const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
 /**
  * When a check-in slot T3's scheduler skipped as too late should still fire, now: its window
- * start today, or undefined. Only once the scheduler has moved past it, and only when it has
- * not run since the window opened, on the same day, within `CATCH_UP_MS`.
+ * start today, or undefined. The current schedule must have existed when the window opened,
+ * the scheduler must have moved past it and no run may have covered it since.
  */
 export const missedSlot = (
   task: {
+    readonly since: number;
     readonly timeOfDay: string;
     readonly weekdays: ReadonlyArray<number>;
     readonly nextRunAt: number | null;
@@ -39,6 +40,7 @@ export const missedSlot = (
   limited: boolean,
 ) => {
   const opens = KinSchedules.timeOnDayOf(now, zone, task.timeOfDay);
+  if (opens < task.since) return undefined;
   const weekDay = DateTime.toParts(DateTime.makeZonedUnsafe(now, { timeZone: zone })).weekDay;
   if (task.weekdays.length > 0 && !task.weekdays.includes(weekDay)) return undefined;
   if (now < opens || (limited && now - opens >= CATCH_UP_MS)) return undefined;
@@ -59,7 +61,6 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
   row: {
     readonly taskId: string;
     readonly checkIn: number;
-    readonly since: number;
     readonly timeZone: string | null;
     readonly workHours: string | null;
   },
@@ -76,7 +77,7 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
   const slots = slotsBetween(
     { type: "fixed_time", timeOfDay: task.timeOfDay, weekdays: [...task.weekdays] },
     at.zone,
-    Math.max(task.lastRunAt ?? 0, row.since),
+    Math.max(task.lastRunAt ?? 0, task.since),
     Math.min(task.nextRunAt, at.now + 1),
   );
   if (slots.length === 0) return;
@@ -145,7 +146,7 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
     checkIn: number;
     since: number;
   }>`SELECT s.task_id AS "taskId", s.schedule_id AS "scheduleId",
-      s.check_in AS "checkIn", s.updated_at AS since,
+      s.check_in AS "checkIn", MAX(s.updated_at, COALESCE(s.native_edit_at, s.updated_at)) AS since,
       s.time_of_day AS "timeOfDay", s.weekdays,
       s.next_run_at AS "nextRunAt", s.last_run_at AS "lastRunAt",
       p.time_zone AS "timeZone", p.work_hours_json AS "workHours"
@@ -166,6 +167,7 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
     const nativeLastRun = row.lastRunAt === null ? null : Date.parse(row.lastRunAt);
     const tapAt = yield* lastNativeTapAt(sql, { ...row, orgId }, nativeLastRun ?? 0, now);
     const task = {
+      since: row.since,
       timeOfDay: row.timeOfDay,
       weekdays: row.weekdays === null ? [] : Option.getOrElse(decodeDays(row.weekdays), () => []),
       nextRunAt,

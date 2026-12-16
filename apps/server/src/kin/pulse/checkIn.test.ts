@@ -788,6 +788,7 @@ describe("pulse check-ins", () => {
   ])("a slept-through check-in catches up only that day, once ($name)", (row) => {
     const opens = missedSlot(
       {
+        since: SLOT - DAY,
         timeOfDay: "15:25",
         weekdays: row.weekdays ?? [1, 2, 3, 4, 5],
         nextRunAt: row.nextRunAt ?? SLOT + DAY,
@@ -808,6 +809,26 @@ describe("pulse check-ins", () => {
     yield* TestClock.setTime(SLOT);
     return sql;
   });
+
+  it.effect.each([-1, 0, 1])(
+    "at 15:30, catch up the 15:25 slot only if it existed at opening (saved %i min)",
+    (offset) =>
+      Effect.gen(function* () {
+        const sql = yield* nextAfternoon;
+        const opens = KinSchedules.timeOnDayOf(SLOT, KinSchedules.hostTimeZone(), "15:25");
+        const saved = opens + offset * MINUTE;
+        yield* sql`UPDATE kin_schedules SET created_at=${saved}, updated_at=${saved}
+          WHERE schedule_id=${afternoon}`;
+        yield* sql`UPDATE scheduled_tasks SET next_run_at=${DateTime.formatIso(DateTime.makeUnsafe(opens + DAY))}`;
+        yield* sql`UPDATE kin_people SET work_hours_json =
+          '{"days":[0,1,2,3,4,5,6],"start":"00:00","end":"23:59"}' WHERE person_id=${owner}`;
+        const fires = yield* missedCheckIns(orgId, opens + 5 * MINUTE);
+        assert.deepStrictEqual(
+          fires.map((fire) => fire.dueAt),
+          offset > 0 ? [] : [DateTime.formatIso(DateTime.makeUnsafe(opens))],
+        );
+      }).pipe(Effect.provide(layer)),
+  );
 
   it.effect("does not promise a next check-in while the company is stopped", () =>
     Effect.gen(function* () {
