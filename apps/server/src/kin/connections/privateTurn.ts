@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { chatAsker, scheduleSetter, turnAsker, turnChat } from "../lead/Audience.ts";
+import { aborted, chatAsker, scheduleSetter, turnAsker, turnChat } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { mailboxPerson } from "./turnMailbox.ts";
@@ -179,9 +179,27 @@ export const PRIVATE_NOTES = (name: string) =>
   `This turn read ${name}'s own mailbox, so nothing from it goes in your journal or to the team: save it with memory_write, which keeps it private to ${name}.`;
 
 /**
+ * Whether only `personId`'s own check-ins or briefs woke the turn: each one they set
+ * (`kin_schedules.said_by`), none run for someone else. `chatAsker` counts schedules, not these.
+ */
+const ownCheckIn = Effect.fn("KinPrivateTurn.ownCheckIn")(function* (turn: Turn, personId: string) {
+  if (yield* aborted(turn)) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ events: number; own: number }>`SELECT COUNT(*) AS events,
+      COUNT(s.task_id) AS own FROM kin_events e
+    LEFT JOIN kin_schedules s ON e.tag = 'pulse' AND s.org_id = e.org_id
+      AND s.agent_id = e.agent_id AND s.check_in = 1 AND s.deleted_at IS NULL
+      AND s.schedule_id = json_extract(e.json, '$.checkIn.scheduleId') AND s.said_by = ${personId}
+      AND COALESCE(json_extract(e.json, '$.origin.personId'), ${personId}) = ${personId}
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId}`;
+  return row !== undefined && row.events > 0 && row.own === row.events;
+});
+
+/**
  * Why a private turn may not call `tool`, or undefined: never the journal or labels. A turn the
- * person started, or their own schedule woke in their own chat, writes as any of theirs (taps
- * still guard what reaches others); any other wake gets only `WOKEN_PRIVATE_TOOLS`.
+ * person started, or their own schedule, check-in or brief woke in their own chat, writes as any
+ * of theirs (taps still guard what reaches others); any other wake gets only `WOKEN_PRIVATE_TOOLS`.
  */
 export const privateRefusal = Effect.fn("KinPrivateTurn.refusal")(function* (
   turn: Turn,
@@ -198,7 +216,10 @@ export const privateRefusal = Effect.fn("KinPrivateTurn.refusal")(function* (
     return PRIVATE_NOTES(name);
   if (yield* startedBy(turn, personId)) return undefined;
   const chat = yield* turnChat(turn);
-  if (chat !== undefined && (yield* chatAsker(turn)) === personId) {
+  if (
+    chat !== undefined &&
+    ((yield* chatAsker(turn)) === personId || (yield* ownCheckIn(turn, personId)))
+  ) {
     const own = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${turn.orgId}
       AND chat_id = ${chat.chatId} AND kind = 'direct'
       AND direct_key = ${directKey(KinPersonId.make(personId), turn.agentId)}`;

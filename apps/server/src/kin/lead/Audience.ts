@@ -492,7 +492,12 @@ export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Tur
       AND e.tag IN ('chat.message', 'widget.action')
     ORDER BY m.author_person_id`;
   const askers = new Set(typed.map((row) => row.personId));
-  for (const one of yield* dueSetters(turn)) if (one.setter !== null) askers.add(one.setter);
+  // As `turnActors`: a due item with no setter is nobody's ask, and whoever its words are from asks.
+  for (const one of yield* dueSetters(turn)) {
+    if (one.setter === null) return null;
+    askers.add(one.setter);
+    for (const person of one.also) askers.add(person);
+  }
   const here = yield* stillHere(turn.orgId, [...askers]);
   return here.length === 1 ? KinPersonId.make(here[0]!) : null;
 });
@@ -860,7 +865,7 @@ export const SHARED_REFUSAL =
 /** Why a full session's hook refused a shell, edit, web or sub-agent call: the model reads it. */
 export const SESSION_REFUSAL = {
   shared:
-    "Blocked: other people can read this chat, so it has no shell. Ask the owner in their own chat.",
+    "Blocked: other people can read this chat, so it has no shell. If an owner asked here, start one helper for them (kin_helpers with forAsker), which has their shell; otherwise ask the owner in their own chat.",
   aborted:
     "Blocked: someone else joined this chat, so this turn stopped. Ask the owner in their own chat.",
   outside:
