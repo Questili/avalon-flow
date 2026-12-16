@@ -145,6 +145,7 @@ import { KIN_TASK_LEAD_TONE, KIN_TASK_ROW_OPEN, KinTaskTick } from "./KinTaskRow
 import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinPagedList } from "./KinPagedList";
 import { kinClient } from "./kinClient";
+import { kinKeepFocus } from "./kinFocus";
 import { pressKinTask, useKinOpenTaskRow } from "./kinNextCode";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinAttention, useKinAttentionHandle } from "./useKinAttention";
@@ -822,6 +823,8 @@ export function KinTasksUndoToast(props: {
   return null;
 }
 
+const keepTaskFocus = kinKeepFocus((row) => row.querySelector<HTMLElement>("[data-kin-row]"));
+
 /**
  * One task in Tasks: the circle that marks it done, the title on at most two lines, who has it
  * and one coloured word, and its one step with that step's buttons, each reachable by Tab.
@@ -852,7 +855,7 @@ function KinTaskRow(props: {
   const tick = onAct === null ? null : row.tick;
   const tail = line.lead !== null || line.rest !== "";
   return (
-    <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
+    <div ref={keepTaskFocus} className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
       <KinTaskTick
         state={row.state}
         tick={tick}
@@ -1366,7 +1369,7 @@ export function KinWorkRow(props: {
   const tick = onAct === null ? null : row.tick;
   const discussion = row.discussion?.chatId == null ? undefined : row.discussion;
   return (
-    <div className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
+    <div ref={keepTaskFocus} className="flex items-start gap-1 py-0.5" aria-busy={props.saving}>
       <KinTaskTick
         state={row.state}
         tick={tick}
