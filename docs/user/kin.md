@@ -899,14 +899,13 @@ For each tool on a company connection, owners set **When asked**:
 
 - **Off:** agents can't use it.
 - **Allowed:** agents use it when they need to.
-- **Waits for your tap:** nothing happens until an owner taps **Confirm** on a card
-  showing exactly what it will do.
+- **Waits for your tap:** an owner confirms the call on a card. A teammate who manages
+  Connections can also confirm ordinary calls on tools open to teammates.
 
-While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
-this** or **Owner level only**. Tools that change who has access or delete something for good start
-as **Owner level only**, and when an owner asks for one, it waits for their tap, even when set to
-**Allowed**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell, still waits
-for an owner to **Confirm** when a teammate asks, and when anyone asks in a chat teammates can read.
+**Who can use it** lets you open a tool to teammates or keep it **Owner level only**.
+Access changes and permanent deletions start as **Owner level only**. Payments, outgoing mail,
+access changes, permanent deletions and actions whose effects are unclear always need an owner's
+confirmation, even if the tool was previously **Allowed**.
 Reading a mail, a web page or a service's answer first changes none of this.
 
 ### Charts

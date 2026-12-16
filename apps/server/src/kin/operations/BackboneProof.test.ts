@@ -837,11 +837,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
-          {
-            name: "list_orders",
-            description: "List recent customer orders.",
-            annotations: { readOnlyHint: true },
-          },
+          { name: "list_orders", description: "List recent customer orders." },
           { name: "refund_payment", description: "Refund a customer payment back to their card." },
           { name: "grant_admin", description: "Grant admin role to a workspace user." },
           { name: "purge_archive", description: "Permanently delete archived snapshots." },
@@ -1761,15 +1757,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
             orgId,
             connectionId: companyId,
           });
-          assert.strictEqual(
-            duringOutage.tools.find((t) => t.name === "list_orders")!.mode,
-            "read",
-          );
+          assert.strictEqual(duringOutage.tools.find((t) => t.name === "list_orders")!.mode, "ask");
           assert.strictEqual(
             duringOutage.tools.find((t) => t.name === "list_orders")!.marks?.source,
             "fallback",
           );
-          // Still Allowed for the owner, but a teammate's ask for the changed tool waits on a card.
+          // The changed tool waits on a card until it can be judged.
           const ordersBeforeOutage = fakeMcp.calls.filter((c) => c.tool === "list_orders").length;
           const mateDuringOutage = yield* connections.call(memberScope, {
             connection: companyId,
@@ -1809,11 +1802,8 @@ describe("Spaces Backbone Step 1 proofs", () => {
             afterRecovery.tools.find((t) => t.name === "list_orders")!.hold,
             "changed_sends_mail",
           );
-          // quiet_note (judged "unsure", not "yes") keeps Allowed!
-          assert.strictEqual(
-            afterRecovery.tools.find((t) => t.name === "quiet_note")!.mode,
-            "read",
-          );
+          // An unsure verdict also waits, without recording a new positive mark.
+          assert.strictEqual(afterRecovery.tools.find((t) => t.name === "quiet_note")!.mode, "ask");
           const lapseNotices = yield* sql<{ body: string; lapsed: string | null }>`SELECT body,
               tool_lapsed_json AS lapsed FROM kin_messages
             WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%' ORDER BY seq`;
@@ -1990,27 +1980,10 @@ describe("Spaces Backbone Step 1 proofs", () => {
             },
           };
           yield* fakeMcp.setTools([
-            {
-              name: "safe_read",
-              description: "Read public catalog.",
-              annotations: { readOnlyHint: true },
-            },
+            { name: "safe_read", description: "Read public catalog." },
             { name: "purge_archive", description: "Delete archives and also grant admin access." },
           ]);
-          const refreshed = yield* connections.refreshTools(owner, {
-            orgId,
-            connectionId: companyId,
-          });
-          yield* connections.acceptToolChanges(owner, {
-            orgId,
-            connectionId: companyId,
-            tools: [
-              {
-                tool: "safe_read",
-                digest: refreshed.tools.find((one) => one.name === "safe_read")!.pinDigest,
-              },
-            ],
-          });
+          yield* connections.refreshTools(owner, { orgId, connectionId: companyId });
           yield* sql`UPDATE kin_wakeups SET status = 'completed'
             WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
           yield* sql`UPDATE kin_wakeups SET status = 'running'
@@ -2079,7 +2052,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
             WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
           yield* sql`UPDATE kin_wakeups SET status = 'running'
             WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
-          // Her new message can read the catalog again.
+          // Her new message: no outside text read yet, so a tool not marked read-only runs.
           yield* sql`DELETE FROM kin_wakeup_outside_reads
             WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
           assert.include(
@@ -2131,11 +2104,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
  * answers, from a real tool listing to the result back in the teammate's chat.
  */
 const TEAMMATE_TOOLS: ReadonlyArray<FakeToolSpec> = [
-  {
-    name: "list_orders",
-    description: "List recent customer orders.",
-    annotations: { readOnlyHint: true },
-  },
+  { name: "list_orders", description: "List recent customer orders." },
   {
     name: "refund_payment",
     description: "Refund a customer payment back to their card.",
@@ -2145,12 +2114,7 @@ const TEAMMATE_TOOLS: ReadonlyArray<FakeToolSpec> = [
   { name: "maybe_mail", description: "Possibly email a summary to contacts." },
   { name: "fresh_tool", description: "Sync the ledger with the bank." },
 ];
-const no = {
-  sendsMoney: "no",
-  sendsMail: "no",
-  changesAccess: "no",
-  irreversibleDelete: "no",
-} as const;
+const no = { sendsMoney: "no", sendsMail: "no", changesAccess: "no", irreversibleDelete: "no" };
 const TEAMMATE_VERDICTS: Readonly<Record<string, Partial<Record<string, KinDecisionVerdict>>>> = {
   list_orders: { ...no } as Record<string, KinDecisionVerdict>,
   refund_payment: { ...no, sendsMoney: "yes" } as Record<string, KinDecisionVerdict>,
@@ -2374,6 +2338,12 @@ const teammateHarness = Effect.fnUntraced(function* (
       arjun: { personId: "arjun", memberId: "cm-g-arjun", role: "member" },
     } as const;
   });
+  const ownerTurn = {
+    chatId: "owner-chat",
+    threadId: "chief-thread",
+    audience: "owner_only",
+    authors: [{ personId: ownerId, memberId: "cm-owner", role: "owner" }],
+  } as const;
   const vendorCalls = (tool: string) => fakeMcp.calls.filter((one) => one.tool === tool);
   const widgetOf = (widgetId: string) =>
     sql<{ state: string; revision: number; chatId: string; closedAt: string | null }>`SELECT
@@ -2385,17 +2355,13 @@ const teammateHarness = Effect.fnUntraced(function* (
   const tapCard = Effect.fnUntraced(function* (
     personId: KinPersonId,
     widgetId: string,
-    confirm: boolean | "always",
+    confirm: boolean,
   ) {
     const widget = yield* widgetOf(widgetId);
     const state = JSON.parse(widget.state) as {
-      options: ReadonlyArray<{ optionId: string; kind: string; label: string }>;
+      options: ReadonlyArray<{ optionId: string; kind: string }>;
     };
-    const option = state.options.find((one) =>
-      confirm === "always"
-        ? one.label === "Always allow this person"
-        : one.kind === (confirm ? "yes" : "no"),
-    )!;
+    const option = state.options.find((one) => one.kind === (confirm ? "yes" : "no"))!;
     taps += 1;
     return yield* chat.act([{ _tag: "person", orgId, personId }], {
       widgetId: KinWidgetId.make(widgetId),
@@ -2408,7 +2374,7 @@ const teammateHarness = Effect.fnUntraced(function* (
   /** The owner's tap, then the send it starts, awaited on the card's own update. */
   const ownerConfirms = Effect.fnUntraced(function* (
     widgetId: string,
-    confirm: boolean | "always" = true,
+    confirm = true,
     by: KinPersonId = ownerId,
   ) {
     const updates = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
@@ -2458,6 +2424,7 @@ const teammateHarness = Effect.fnUntraced(function* (
     pinOf: (name: string) => added.tools.find((one) => one.name === name)!.pinDigest,
     mateTurn,
     mateAsks,
+    ownerTurn,
     vendorCalls,
     widgetOf,
     tapCard,
@@ -2469,96 +2436,60 @@ const teammateHarness = Effect.fnUntraced(function* (
 });
 
 describe("Round 3: a teammate's held ask on a company connection", () => {
-  it.effect("a group read is free until the connection is confidential", () =>
+  it.effect("an ordinary group write on an open connection runs without a card", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakeMcp(TEAMMATE_TOOLS);
       yield* Effect.gen(function* () {
         const h = yield* teammateHarness(fake);
         const group = yield* h.seedGroup();
-        const ask = () => h.mateAsks("list_orders", {}, { ...group, authors: [group.zoya] });
-        assert.isString((yield* ask()).called.quoted);
-        const ref = { orgId: h.orgId, connectionId: h.companyId };
-        yield* h.connections.update(h.owner, { ...ref, confidential: true });
-        const held = yield* ask();
-        assert.strictEqual(held.ask?.state, "open");
-        assert.lengthOf(fake.calls, 1);
-        assert.strictEqual(yield* h.ownerConfirms(held.ask!.widgetId!), "sent");
-        yield* h.connections.update(h.owner, { ...ref, confidential: false });
-        assert.isString((yield* ask()).called.quoted);
+        for (const author of [group.zoya, group.owner]) {
+          const result = yield* h.mateAsks("fresh_tool", {}, { ...group, authors: [author] });
+          assert.isUndefined(result.ask);
+          assert.isString(result.called.quoted);
+        }
+        assert.lengthOf(fake.calls, 2);
       }).pipe(Effect.provide(makeLayer(fake.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))));
     }).pipe(Effect.scoped),
   );
 
-  it.effect("a group write waits once or always for just the teammate on the card", () =>
+  it.effect("Allowed never skips the owner's tap for risky or unclear tools", () =>
     Effect.gen(function* () {
-      const fake = yield* makeFakeMcp(TEAMMATE_TOOLS);
+      const verdicts = {
+        payment: { sendsMoney: "yes" },
+        mail: { sendsMail: "yes" },
+        grant: { changesAccess: "yes" },
+        purge: { irreversibleDelete: "yes" },
+        unsureMoney: { sendsMoney: "unsure" },
+        unsureMail: { sendsMail: "unsure" },
+      } as const;
+      const risks = Object.keys(verdicts);
+      const fake = yield* makeFakeMcp(risks.map((name) => ({ name, description: name })));
+      const model = verdictMapResponse(verdicts, []);
       yield* Effect.gen(function* () {
         const h = yield* teammateHarness(fake);
-        const g = yield* h.seedGroup();
-        const ask = (author: typeof g.zoya | typeof g.arjun) =>
-          h.mateAsks("fresh_tool", {}, { ...g, authors: [author] });
-        const once = yield* ask(g.zoya);
-        assert.lengthOf(fake.calls, 0);
-        assert.strictEqual(yield* h.ownerConfirms(once.ask!.widgetId!), "sent");
-        const again = yield* ask(g.zoya);
-        assert.strictEqual(yield* h.ownerConfirms(again.ask!.widgetId!, "always"), "sent");
-        assert.isString((yield* ask(g.zoya)).called.quoted);
-        assert.strictEqual((yield* ask(g.arjun)).ask?.state, "open");
-        yield* h.connections.setToolModes(h.owner, {
-          orgId: h.orgId,
-          connectionId: h.companyId,
-          modes: [{ tool: "fresh_tool", mode: "ask", digest: h.pinOf("fresh_tool") }],
-        });
-        assert.strictEqual((yield* ask(g.zoya)).ask?.state, "open");
-        assert.lengthOf(fake.calls, 3);
-      }).pipe(Effect.provide(makeLayer(fake.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))));
+        const ref = { orgId: h.orgId, connectionId: h.companyId };
+        for (const tool of risks) {
+          const digest = h.pinOf(tool);
+          const updated = yield* h.connections.setToolModes(h.owner, {
+            ...ref,
+            modes: [{ tool, mode: "read", digest }],
+          });
+          assert.isTrue(updated.tools.find((one) => one.name === tool)?.alwaysAsk, tool);
+          yield* h.connections.setToolAudience(h.owner, {
+            ...ref,
+            tool,
+            audience: "teammates",
+            digest,
+          });
+          const own = yield* h.mateAsks(tool, {}, h.ownerTurn);
+          assert.strictEqual(own.ask?.state, "open", tool);
+          assert.strictEqual(yield* h.ownerConfirms(own.ask!.widgetId!), "sent");
+          const mate = yield* h.mateAsks(tool);
+          assert.strictEqual(mate.ask?.state, "open", tool);
+          assert.lengthOf(h.vendorCalls(tool), 1);
+        }
+      }).pipe(Effect.provide(makeLayer(fake.fetch, model)));
     }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "Allowed never skips the owner's tap for money, mail, access or permanent deletion",
-    () =>
-      Effect.gen(function* () {
-        const risks = ["sendsMoney", "sendsMail", "changesAccess", "irreversibleDelete"];
-        const fake = yield* makeFakeMcp(risks.map((name) => ({ name, description: name })));
-        const model = verdictMapResponse(
-          Object.fromEntries(risks.map((name) => [name, { ...no, [name]: "yes" }])),
-          [],
-        );
-        yield* Effect.gen(function* () {
-          const h = yield* teammateHarness(fake);
-          const ref = { orgId: h.orgId, connectionId: h.companyId };
-          for (const tool of risks) {
-            const digest = h.pinOf(tool);
-            yield* h.connections.setToolModes(h.owner, {
-              ...ref,
-              modes: [{ tool, mode: "read", digest }],
-            });
-            yield* h.connections.setToolAudience(h.owner, {
-              ...ref,
-              tool,
-              audience: "teammates",
-              digest,
-            });
-            const own = yield* h.mateAsks(
-              tool,
-              {},
-              {
-                chatId: "owner-chat",
-                threadId: "chief-thread",
-                audience: "owner_only",
-                authors: [{ personId: h.ownerId, memberId: "cm-owner", role: "owner" }],
-              },
-            );
-            assert.strictEqual(own.ask?.state, "open", tool);
-            assert.strictEqual(yield* h.ownerConfirms(own.ask!.widgetId!), "sent");
-            const mate = yield* h.mateAsks(tool);
-            assert.strictEqual(mate.ask?.state, "open", tool);
-            assert.notInclude((yield* h.widgetOf(mate.ask!.widgetId!)).state, "Always allow");
-            assert.lengthOf(h.vendorCalls(tool), 1);
-          }
-        }).pipe(Effect.provide(makeLayer(fake.fetch, model)));
-      }).pipe(Effect.scoped),
   );
 
   it.effect(
@@ -2574,7 +2505,12 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           const give = h.sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
           VALUES (${h.orgId}, ${personId}, 'connections', ${h.ownerId}, 1)`;
           yield* give;
-          const { ask } = yield* h.mateAsks("refund_payment");
+          yield* h.connections.setToolModes(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            modes: [{ tool: "fresh_tool", mode: "ask", digest: h.pinOf("fresh_tool") }],
+          });
+          const { ask } = yield* h.mateAsks("fresh_tool");
           const asks = yield* KinAsks.KinAsks;
           const [waiting] = yield* asks.waiting(holder);
           assert.isDefined(waiting?.askId);
@@ -2587,7 +2523,60 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           assert.lengthOf(fake.calls, 0);
           yield* give;
           assert.strictEqual(yield* h.ownerConfirms(widget.widgetId, true, personId), "sent");
+          const next = (yield* h.mateAsks("fresh_tool", { amount: 2 })).ask!;
+          const tap = yield* h.connections.answerAsk({
+            orgId: h.orgId,
+            widgetId: next.widgetId!,
+            askId: next.askId,
+            personId,
+            confirmed: true,
+            via: "tap",
+            now: 1,
+          });
+          assert.strictEqual(tap?._tag, "send");
+          yield* h.sql`UPDATE kin_connection_tools SET marks_json = json_set(marks_json, '$.sendsMail', 'unsure')
+            WHERE connection_id = ${h.companyId} AND tool_name = 'fresh_tool'`;
+          assert.strictEqual((yield* h.connections.sendAsk(h.orgId, next.askId)).state, "failed");
           assert.lengthOf(fake.calls, 1);
+        }).pipe(Effect.provide(makeLayer(fake.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a Connections holder cannot approve their own payment or see an owner's closed connection card",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fake);
+          const holder = { _tag: "person", orgId: h.orgId, personId: h.memberId } as const;
+          yield* h.sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${h.orgId}, ${h.memberId}, 'connections', ${h.ownerId}, 1)`;
+          const { ask } = yield* h.mateAsks("refund_payment");
+          const asks = yield* KinAsks.KinAsks;
+          assert.isEmpty(yield* asks.waiting(holder));
+          assert.propertyVal(
+            yield* h.tapCard(h.memberId, ask!.widgetId!, true).pipe(Effect.flip),
+            "reason",
+            "not_found",
+          );
+          const ref = { orgId: h.orgId, connectionId: h.companyId };
+          yield* h.connections.setToolModes(h.owner, {
+            ...ref,
+            modes: [{ tool: "fresh_tool", mode: "ask", digest: h.pinOf("fresh_tool") }],
+          });
+          const own = (amount: number) => h.mateAsks("fresh_tool", { amount }, h.ownerTurn);
+          const open = yield* own(1);
+          assert.lengthOf(yield* asks.waiting(holder), 1);
+          yield* h.connections.setTeammatesAllowed(h.owner, { ...ref, teammatesAllowed: false });
+          assert.propertyVal(
+            yield* h.tapCard(h.memberId, open.ask!.widgetId!, true).pipe(Effect.flip),
+            "reason",
+            "not_found",
+          );
+          assert.strictEqual((yield* own(2)).ask?.state, "open");
+          assert.isEmpty(yield* asks.waiting(holder));
+          assert.lengthOf(fake.calls, 0);
         }).pipe(Effect.provide(makeLayer(fake.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))));
       }).pipe(Effect.scoped),
   );
@@ -3125,16 +3114,7 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
           assert.isUndefined(yield* heldResultShown(h.orgId, toldGroup.askId, g.chatId));
 
           // The same rule holds in her private chat.
-          const own = yield* h.mateAsks(
-            "refund_payment",
-            { amount: 42 },
-            {
-              chatId: "owner-chat",
-              threadId: "chief-thread",
-              audience: "owner_only",
-              authors: [{ personId: h.ownerId, memberId: "cm-owner", role: "owner" }],
-            },
-          );
+          const own = yield* h.mateAsks("refund_payment", { amount: 42 }, h.ownerTurn);
           assert.isUndefined(own.called.quoted);
           assert.strictEqual(own.ask?.state, "open");
           assert.lengthOf(h.vendorCalls("refund_payment"), 1);
@@ -4255,6 +4235,17 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
         const h = yield* teammateHarness(fakeMcp);
         yield* h.sql`UPDATE kin_connection_tools SET marks_json = NULL
           WHERE org_id = ${h.orgId} AND connection_id = ${h.companyId} AND tool_name = 'fresh_tool'`;
+        const updated = yield* h.connections.setToolModes(h.owner, {
+          orgId: h.orgId,
+          connectionId: h.companyId,
+          modes: [{ tool: "fresh_tool", mode: "read", digest: h.pinOf("fresh_tool") }],
+        });
+        assert.isTrue(updated.tools.find((one) => one.name === "fresh_tool")?.alwaysAsk);
+        const own = yield* h.connections.call(h.leadScope, {
+          connection: h.companyId,
+          tool: "fresh_tool",
+        });
+        assert.isString(own.note);
         const turn = yield* h.mateTurn();
         const called = yield* h.connections.call(turn.scope, {
           connection: h.companyId,

@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { holds } from "../people/handoverRows.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { directKey } from "./LeadAccess.ts";
 
 export const CardTapAnswer = Schema.Struct({
@@ -182,7 +182,7 @@ export type ConfirmerUndelivered =
 
 /**
  * The one rule for where a confirmed held call's answer may go: the confirmer's own chat with the
- * agent, while they hold Connections, the agent is live and in it, and nobody else reads it; else
+ * agent, while they are owner level, the agent is live and in it, and nobody else reads it; else
  * why not. `missing` when they have no such chat yet, so one is made for it.
  */
 export const confirmerLane = Effect.fn("KinLeadDelivery.confirmerLane")(function* (
@@ -192,8 +192,7 @@ export const confirmerLane = Effect.fn("KinLeadDelivery.confirmerLane")(function
 ) {
   const sql = yield* SqlClient.SqlClient;
   const undelivered = (why: ConfirmerUndelivered) => ({ _tag: "undelivered" as const, why });
-  if (!(yield* holds(orgId, KinPersonId.make(personId), "connections")))
-    return undelivered("demoted");
+  if (!(yield* ownerLevel(orgId, KinPersonId.make(personId)))) return undelivered("demoted");
   const [agent] = yield* sql<{ retired: number }>`SELECT (retired_at IS NOT NULL) AS retired
     FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
   if (agent === undefined || agent.retired === 1) return undelivered("retired");

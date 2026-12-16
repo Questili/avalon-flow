@@ -17,7 +17,13 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { activeOwnerAudience, requiresOwnerLevelTool, toolHold, toolMarksView } from "./marking.ts";
+import {
+  activeOwnerAudience,
+  requiresOwnerLevelTool,
+  teammateConfirmDecision,
+  toolHold,
+  toolMarksView,
+} from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
 
 export type ConnectionRow = {
@@ -50,7 +56,6 @@ export type ConnectionRow = {
   readonly removedAt: number | null;
   /** Company remote connections: 0 restricts the whole connection to owner-level asks; 1/null allows teammates. */
   readonly teammatesAllowed?: number | null;
-  readonly confidential?: number;
   /** Whose own mailbox this is; null is the company's. */
   readonly personId?: string | null;
 };
@@ -71,7 +76,6 @@ export type ToolRow = {
   readonly removedAt: number | null;
   readonly marksJson: string | null;
   readonly ownerMarksJson: string | null;
-  readonly allowedPeople: string | null;
 };
 
 /**
@@ -95,6 +99,27 @@ export const connectionAllowsTeammates = (
   row: Pick<ConnectionRow, "kind" | "personId" | "teammatesAllowed">,
 ) => row.kind === "remote" && row.personId == null && row.teammatesAllowed !== 0;
 
+/** Only an ordinary shared tool set to Ask can go to Connections holders. Read it again on each tap and dispatch. */
+export const connectionAskForHolders = Effect.fn("KinConnectionRows.connectionAskForHolders")(
+  function* (orgId: KinOrgId, target: { readonly askId: string } | { readonly widgetId: string }) {
+    const sql = yield* SqlClient.SqlClient;
+    const [tool] = yield* sql<Pick<ToolRow, "marksJson" | "ownerMarksJson" | "pinDigest">>`
+    SELECT t.marks_json AS "marksJson", t.owner_marks_json AS "ownerMarksJson", t.pin_digest AS "pinDigest"
+    FROM kin_connection_asks a
+    JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
+    JOIN kin_connection_tools t ON t.org_id = a.org_id AND t.connection_id = a.connection_id
+      AND t.tool_name = a.tool_name AND t.pin_digest = a.pin_digest
+    WHERE a.org_id = ${orgId} AND ${"askId" in target ? sql`a.ask_id = ${target.askId}` : sql`a.widget_id = ${target.widgetId}`}
+      AND c.kind = 'remote' AND c.person_id IS NULL AND c.teammates_allowed = 1
+      AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'`;
+    return (
+      tool !== undefined &&
+      !teammateConfirmDecision(tool.marksJson).hold &&
+      !requiresOwnerLevelTool(tool.marksJson, false, tool.ownerMarksJson, tool.pinDigest)
+    );
+  },
+);
+
 /** A person's own service connection, with a key or none; their other own rows are mailboxes. */
 export const isOwnService = (row: ConnectionRow) => row.personId != null && row.kind === "remote";
 /** Callable: on and not removed (changed tools stay callable and are re-marked). */
@@ -112,14 +137,14 @@ const connectionColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "co
   instructions_accepted_digest AS "instructionsAcceptedDigest", created_at AS "createdAt",
   updated_at AS "updatedAt", listed_at AS "listedAt", last_ok_at AS "lastOkAt",
   last_error AS "lastError", paused_at AS "pausedAt", removed_at AS "removedAt",
-  confidential, teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
+  teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
 
 const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connectionId",
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",
   pin_digest AS "pinDigest", accepted_digest AS "acceptedDigest", mode,
   suggested_mode AS "suggestedMode", open_world AS "openWorld", first_seen_at AS "firstSeenAt",
   changed_at AS "changedAt", accepted_at AS "acceptedAt", removed_at AS "removedAt",
-  marks_json AS "marksJson", owner_marks_json AS "ownerMarksJson", allowed_people AS "allowedPeople"`;
+  marks_json AS "marksJson", owner_marks_json AS "ownerMarksJson"`;
 
 /** The company's live connections; a person's own mailbox is never among them. */
 export const liveConnections = Effect.fn("KinConnectionRows.live")(function* (orgId: KinOrgId) {
@@ -252,12 +277,7 @@ export const toolView = (
   const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
   const hold = toolHold({ ...row, alwaysAsk });
   const mustAsk =
-    alwaysAsk ||
-    (marks?.source !== "code" &&
-      (marks?.sendsMoney === "yes" ||
-        marks?.sendsMail === "yes" ||
-        marks?.changesAccess === "yes" ||
-        marks?.irreversibleDelete === "yes"));
+    alwaysAsk || (marks?.source !== "code" && teammateConfirmDecision(row.marksJson).hold);
   const audienceOverride = activeOwnerAudience(row.ownerMarksJson, row.pinDigest);
   const audience = hideAudience
     ? undefined
@@ -299,7 +319,7 @@ export const connectionView = (
   auth: row.auth,
   reach: row.reach,
   ...(row.kind === "remote" && row.personId == null
-    ? { teammatesAllowed: row.teammatesAllowed !== 0, confidential: row.confidential === 1 }
+    ? { teammatesAllowed: row.teammatesAllowed !== 0 }
     : {}),
   state: row.state,
   paused: row.pausedAt !== null,

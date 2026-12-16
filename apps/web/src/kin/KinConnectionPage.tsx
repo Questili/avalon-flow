@@ -124,7 +124,6 @@ export function KinConnectionPage(props: {
   const accept = useAtomCommand(kinClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(kinClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(kinClient.connectionUpdate, { reportFailure: false });
-  const canUpdate = useAtomValue(kinClient.connectionUpdate.permissionAtom(environmentId));
   const setReach = useAtomCommand(kinClient.connectionSetReach, { reportFailure: false });
   const setKey = useAtomCommand(kinClient.connectionSetKey, { reportFailure: false });
   const move = useAtomCommand(kinClient.mailboxMove, { reportFailure: false });
@@ -499,25 +498,6 @@ export function KinConnectionPage(props: {
                       environmentId,
                       input: { ...ref, teammatesAllowed: checked },
                     }),
-                  )
-                }
-              />
-            }
-          />
-        ) : null}
-        {connection.teammatesAllowed && connection.confidential !== undefined && canUpdate ? (
-          <KinSettingsRow
-            title={m(COPY.confidentialTitle)}
-            wrap
-            detail={m(COPY.confidentialDetail)}
-            control={
-              <Switch
-                aria-label={m(COPY.confidentialTitle)}
-                checked={connection.confidential}
-                disabled={save.busy !== null}
-                onCheckedChange={(confidential) =>
-                  void run("account", "confidential", "change that", () =>
-                    update({ environmentId, input: { ...ref, confidential } }),
                   )
                 }
               />

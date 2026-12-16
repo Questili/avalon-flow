@@ -92,7 +92,6 @@ export const KinConnection = Schema.Struct({
   reach: KinConnectionReach,
   /** Company remote connections only: false restricts the whole connection to owner-level asks. */
   teammatesAllowed: Schema.optional(Schema.Boolean),
-  confidential: Schema.optional(Schema.Boolean),
   state: KinConnectionState,
   /** The owner paused it: agents can't reach it, and nothing else about it changes. */
   paused: Schema.Boolean,
@@ -376,7 +375,6 @@ export const KinConnectionUpdateInput = Schema.Struct({
   label: Schema.optional(TrimmedNonEmptyString),
   note: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(200)))),
   paused: Schema.optional(Schema.Boolean),
-  confidential: Schema.optional(Schema.Boolean),
 });
 export type KinConnectionUpdateInput = typeof KinConnectionUpdateInput.Type;
 

@@ -106,7 +106,6 @@ function ConnectionRecord(props: {
   const accept = useAtomCommand(kinClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(kinClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(kinClient.connectionUpdate, { reportFailure: false });
-  const canUpdate = useAtomValue(kinClient.connectionUpdate.permissionAtom(environmentId));
   const setReach = useAtomCommand(kinClient.connectionSetReach, { reportFailure: false });
   const actions = useKinConnectionActions(environmentId, orgId, reload);
   const move = useAtomCommand(kinClient.mailboxMove, { reportFailure: false });
@@ -320,21 +319,6 @@ function ConnectionRecord(props: {
                       environmentId,
                       input: { ...ref, teammatesAllowed: allowed },
                     }),
-                  )
-                }
-              />
-            </ListSection>
-          ) : null}
-
-          {connection.teammatesAllowed && connection.confidential !== undefined && canUpdate ? (
-            <ListSection footer={m(COPY.confidentialDetail)}>
-              <KinWorkToggleRow
-                label={m(COPY.confidentialTitle)}
-                value={connection.confidential}
-                disabled={busy !== null}
-                onValueChange={(confidential) =>
-                  void run("confidential", "change that", () =>
-                    update({ environmentId, input: { ...ref, confidential } }),
                   )
                 }
               />

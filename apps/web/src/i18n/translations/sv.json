@@ -25557,9 +25557,7 @@
   "94f3fd28a36b9af8": "Avalon Flow har inte kontrollerat vad verktyget gör än, så det väntar på en ägare.",
   "64176993cf5b1ce4": "Det väntar på en ägare.",
   "26efb2256a0b42b0": "Endast ägaren hanterar anslutningar.",
-  "d650d4101f4995b8": "Teammedlemmar använder anslutningen via företagets agenter. Som ägare kan du godkänna en ändring en gång eller alltid tillåta den för en viss person. Betalningar, mejl, åtkomständringar och permanent radering kräver godkännande varje gång. När du stänger av ett verktyg tas dess behörigheter bort.",
-  "759e623d31ccbeca": "Konfidentiell anslutning",
-  "1d426abd64c462d6": "Be om godkännande även när teammedlemmar bara läser data.",
+  "4d2c27e28b023bb2": "Teammedlemmar använder delade verktyg via företagets agenter. En ägare måste bekräfta varje betalning, mejlutskick, åtkomständring, permanent radering och åtgärd med oklar effekt.",
   "00c8e27bbc4fef48": "Anslut din personliga Google- eller Microsoft-brevlåda så att Avalon Flow kan skriva utkast till uppföljningar. Bara du kan bekräfta ett utskick. Ägare ser adress och anslutningsstatus, inte dina mejl.",
   "3db3a5118c85b020": "Avalon Flow börjar nu bevaka den åt företaget. Mejl som kom medan den var din flaggas inte, men företagets agenter kan ändå läsa de mejlen och allt annat i den på begäran. Det som skickas från den kräver bekräftelse från en ägare eller medägare. Kort som väntar på att skickas från den stängs utan att skickas. Det du har skickat från den förblir ditt.",
   "ea9f93dea1eabe36": [

@@ -476,7 +476,6 @@ export type IssuePlan = typeof IssuePlan.Type;
 const MailPlan = Schema.Struct({
   kind: Schema.Literals(["mail_send", "mail_cancel"]),
   connectionAskId: Schema.String,
-  alwaysFor: Schema.optional(Schema.String),
   connectionCall: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MailPlan = typeof MailPlan.Type;

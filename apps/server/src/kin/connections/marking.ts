@@ -590,24 +590,14 @@ export const operationMarkFromTool = (
   pinDigest: string,
 ): OperationMark => {
   if (alwaysAsk) return "sendsMail";
-  const owner = activeOwnerMarks(ownerMarksJson, pinDigest);
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
-  if (Option.isSome(owner) && owner.value.mode === "read") {
-    if (Option.isSome(parsed)) {
-      // Built-in calendar tools decide whether they send from the actual event.
-      if (
-        parsed.value.source !== "code" &&
-        (parsed.value.sendsMoney === "yes" || parsed.value.sendsMail === "yes")
-      )
-        return riskMarkFromStoredMarks(parsed.value, false);
-      if (parsed.value.changesAccess === "yes" || parsed.value.changesAccess === "unsure")
-        return "changesAccess";
-      if (parsed.value.irreversibleDelete === "yes" || parsed.value.irreversibleDelete === "unsure")
-        return "irreversibleDelete";
-    }
-    return "read";
-  }
   if (Option.isNone(parsed)) return "unknown";
+  // Built-in calendar tools check whether the actual event sends an invitation.
+  if (
+    parsed.value.source === "code" &&
+    Option.exists(activeOwnerMarks(ownerMarksJson, pinDigest), (owner) => owner.mode === "read")
+  )
+    return "read";
   return riskMarkFromStoredMarks(parsed.value, false);
 };
 

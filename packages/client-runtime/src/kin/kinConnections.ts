@@ -136,10 +136,8 @@ export const KIN_CONNECTIONS_COPY = {
   audienceDeletes: msg("Owner level only by default: deletes permanently."),
   teammatesTitle: msg("Teammates can use this connection"),
   teammatesDetail: msg(
-    "Teammates use this connection through the company's agents. A change waits for an owner to confirm it once or always for that person. Money, mail, access changes and permanent deletion need approval every time. Turning a tool off clears its permissions.",
+    "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   ),
-  confidentialTitle: msg("Confidential connection"),
-  confidentialDetail: msg("Ask for approval even when teammates only read data."),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
   ),

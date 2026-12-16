@@ -1408,7 +1408,15 @@ const make = Effect.gen(function* () {
             AND h.thing = json_extract(a.request_key, '$[4]')
           JOIN kin_people v ON v.org_id = h.org_id AND v.person_id = h.person_id
           WHERE a.org_id = kin_waiting.org_id AND a.widget_id = kin_waiting.widget_id
-            AND a.recipient = 'owner_level' AND v.person_id = ${input.personId} AND v.removed_at IS NULL))
+            AND a.recipient = 'owner_level' AND v.person_id = ${input.personId} AND v.removed_at IS NULL
+            AND (h.thing <> 'connections' OR EXISTS (
+              SELECT 1 FROM kin_connection_asks k
+              JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+              JOIN kin_connection_tools t ON t.org_id = k.org_id AND t.connection_id = k.connection_id
+                AND t.tool_name = k.tool_name AND t.pin_digest = k.pin_digest
+              WHERE k.org_id = a.org_id AND k.widget_id = a.widget_id AND c.teammates_allowed = 1
+                AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'
+                AND json_extract(t.owner_marks_json, '$.audience') IS NOT 'owner_only'))))
         AND NOT EXISTS (SELECT 1 FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
           AND a.widget_id = kin_waiting.widget_id AND a.recipient = 'person')
         AND EXISTS (SELECT 1 FROM kin_people o WHERE o.org_id = kin_waiting.org_id
