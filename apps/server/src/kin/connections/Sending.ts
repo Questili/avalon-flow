@@ -161,7 +161,10 @@ export const Prepared = Schema.Union([
       }),
     ),
   }),
-  Schema.TaggedStruct("call", { args: Schema.Record(Schema.String, Schema.Unknown) }),
+  Schema.TaggedStruct("call", {
+    args: Schema.Record(Schema.String, Schema.Unknown),
+    mailboxPerson: Schema.optionalKey(Schema.String),
+  }),
 ]);
 export type Prepared = typeof Prepared.Type;
 export const PreparedJson = Schema.fromJsonString(Prepared);

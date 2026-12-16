@@ -39,6 +39,7 @@ export const MONEY_ACTIONS = {
 
 /** A connection's Confirm card: sealed only by the host, owner level without being money. */
 const MAIL_ACTIONS = {
+  "mail.read": "mail_read",
   "mail.send": "mail_send",
   "mail.cancel": "mail_cancel",
 } as const;
@@ -478,14 +479,14 @@ export type IssuePlan = typeof IssuePlan.Type;
  * `kin_connection_asks` it names. Sealed by the host when it posts the card, never by an agent.
  */
 const MailPlan = Schema.Struct({
-  kind: Schema.Literals(["mail_send", "mail_cancel"]),
+  kind: Schema.Literals(["mail_send", "mail_cancel", "mail_read"]),
   connectionAskId: Schema.String,
   connectionCall: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MailPlan = typeof MailPlan.Type;
 /** A connection's Confirm or Cancel: Kin's own, never drawn again for an agent or a default. */
 export const isMailPlan = (plan: { readonly kind: string }): plan is MailPlan =>
-  plan.kind === "mail_send" || plan.kind === "mail_cancel";
+  plan.kind === "mail_send" || plan.kind === "mail_cancel" || plan.kind === "mail_read";
 const RunPlan = Schema.Union([
   RecordPlan,
   StartPlan,

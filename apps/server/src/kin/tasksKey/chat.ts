@@ -621,6 +621,7 @@ const answerable = Effect.fn("KinTasksKeyChat.answerable")(function* (widget: Ki
   return [...plans.values()].some(
     (plan) =>
       plan.kind === "handover" ||
+      plan.kind === "mail_read" ||
       plan.kind === "let_talk" ||
       plan.kind === "leaver" ||
       (plan.kind === "recommend" && plan.change.kind === "lead_access"),

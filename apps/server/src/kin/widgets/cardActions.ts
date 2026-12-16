@@ -144,6 +144,7 @@ const labelOf = (plan: PresentedPlan): string => {
     case "repay_partner":
     case "issue_invoice":
     case "bill_duplicate":
+    case "mail_read":
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
@@ -213,6 +214,7 @@ const lineOf = (plan: PresentedPlan): string => {
     case "repay_partner":
     case "issue_invoice":
     case "bill_duplicate":
+    case "mail_read":
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
