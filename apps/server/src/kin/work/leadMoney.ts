@@ -138,7 +138,8 @@ import { moveLines, shownMoves } from "./listMoves.ts";
 import { DAY_MS } from "../durations.ts";
 import { setAsideOverdue } from "../pulse/invoiceAsides.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
-import { namesFor, pauseForList, watchingList } from "../spaces/programs/store.ts";
+import { pauseForList, watchingList } from "../spaces/programs/store.ts";
+import { workflowNamesFor } from "../spaces/programs/origin.ts";
 import { announceTeamChange } from "./ownerMoney.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 
@@ -503,7 +504,7 @@ const chatPeople = Effect.fn("KinWorkTools.chatPeople")(function* (lead: Lead) {
   const rows = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
     FROM kin_chat_members WHERE org_id = ${lead.orgId} AND chat_id = ${chat.chatId}
       AND principal_kind = 'person' AND left_at IS NULL`;
-  return rows.map((row) => row.personId);
+  return rows.map((row) => KinPersonId.make(row.personId));
 });
 
 const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineInput.Type) {
@@ -527,7 +528,10 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
           "closed" in made && made.closed
             ? yield* pauseForList(lead.orgId, made.id, now, true)
             : [];
-        const paused = closing.length === 0 ? "" : namesFor(closing, yield* chatPeople(lead));
+        const paused =
+          closing.length === 0
+            ? ""
+            : yield* workflowNamesFor(lead.orgId, closing, yield* chatPeople(lead));
         if ("shared" in made && made.shared) yield* announceTeamChange(lead.orgId);
         else if (paused.length > 0) yield* (yield* KinRefreshObserver).touch(lead.orgId, "shell");
         return { ...made, paused };
@@ -662,7 +666,11 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
   const sharing = proposal._tag === "extend" && teamChange !== undefined;
   const pausing =
     proposal._tag === "extend" && teamChange === false
-      ? namesFor(yield* watchingList(lead.orgId, proposal.id, true), yield* chatPeople(lead))
+      ? yield* workflowNamesFor(
+          lead.orgId,
+          yield* watchingList(lead.orgId, proposal.id, true),
+          yield* chatPeople(lead),
+        )
       : "";
   const had = proposal._tag === "new" ? undefined : yield* listDef(lead.orgId, proposal.id);
   const watched =

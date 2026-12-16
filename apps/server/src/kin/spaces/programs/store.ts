@@ -137,9 +137,8 @@ export const watchingList = Effect.fn("SpaceProcesses.watchingList")(function* (
   const candidates = yield* sql<{
     id: string;
     body: string;
-    maker: KinPersonId;
     space: string;
-  }>`SELECT p.process_id AS id,v.body,p.person_id AS maker,p.space_id AS space
+  }>`SELECT p.process_id AS id,v.body,p.space_id AS space
     FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
     WHERE p.org_id=${orgId} AND p.status='active' AND instr(v.body,${ref})>0
     ORDER BY p.process_id`;
@@ -147,40 +146,15 @@ export const watchingList = Effect.fn("SpaceProcesses.watchingList")(function* (
   for (const row of candidates) {
     const def = yield* decode(row.body);
     if (dependencies(def).includes(ref) && !(closing && runsOnPrivateList(def, ref)))
-      watching.push({ id: row.id, name: def.name, maker: row.maker, space: row.space });
+      watching.push({ id: row.id, name: def.name, space: row.space });
   }
   return watching;
 });
 type Watching = {
   readonly id: string;
   readonly name: string;
-  readonly maker: KinPersonId;
   readonly space: string;
 };
-
-/**
- * The names of the `watching` workflows that every one of `people` (owner-level) can open, as
- * `saved` lets them: their own, or in a team Space. The others are only counted.
- */
-export function namesFor(watching: ReadonlyArray<Watching>, people: ReadonlyArray<string>) {
-  const open = watching.filter(
-    (one) =>
-      people.length > 0 &&
-      people.every(
-        (person) =>
-          person === one.maker ||
-          one.space.startsWith("team-") ||
-          Object.hasOwn(KIN_SPACE_PRESETS, one.space),
-      ),
-  );
-  const hidden = watching.length - open.length;
-  return [
-    ...open.map((one) => one.name),
-    ...(hidden === 0
-      ? []
-      : [`${hidden} ${hidden === 1 ? "workflow" : "workflows"} you can't open`]),
-  ].join(", ");
-}
 
 /** Pauses the active workflows `watchingList` finds, and returns them. */
 export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (

@@ -30,7 +30,8 @@ import * as LeadMoney from "../../work/leadMoney.ts";
 import * as LeadWork from "../../work/leadWork.ts";
 import * as KinWork from "../../work/ownerWork.ts";
 import * as OwnerDocs from "../../work/ownerDocs.ts";
-import { defineList, proposalFor } from "../../work/registers.ts";
+import { defineList, listDef, proposalFor } from "../../work/registers.ts";
+import { updateList } from "../../work/ownerMoney.ts";
 import * as KinShell from "../../shell/KinShell.ts";
 import * as KinSpaces from "../KinSpaces.ts";
 import { control, propose } from "./lifecycle.ts";
@@ -1944,6 +1945,51 @@ it.effect("closing a list names only the workflows its owner can open, and count
         action: "activate",
         requestId: "on",
       });
+      // Owners see Projects' workflow cards, but not the Space once Clients is off.
+      const project = yield* propose({ ...hers, space: "projects", agentId: chief }, "proj", {
+        draft: watch("Invented project rota"),
+      });
+      yield* control(
+        { ...hers, space: "projects" },
+        { id: project.workflow.id!, rev: project.rev, action: "activate", requestId: "on" },
+      );
+      // A team Space on a list that is then closed opens for no one.
+      const other = yield* proposalFor(orgId, {
+        name: "Rooms",
+        team: true,
+        fields: [{ label: "Floor", type: "text" }],
+      });
+      yield* defineList(orgId, other, 0);
+      const owner = KinSpaces.personCaller(
+        [{ _tag: "person", orgId, personId }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      if (!("person" in owner)) return yield* owner;
+      const rooms = "team-inventedrooms0001";
+      yield* KinSpaces.shape(owner, {
+        orgId,
+        space: "tasks",
+        team: true,
+        rev: 0,
+        create: { id: rooms, name: "Rooms", list: `list:${other.id}` },
+      });
+      const roomFlow = yield* propose({ ...actor(ctx), space: rooms }, "rooms", {
+        draft: watch("Invented room desk"),
+      });
+      yield* control(
+        { ...person(ctx), space: rooms },
+        { id: roomFlow.workflow.id!, rev: roomFlow.rev, action: "activate", requestId: "on" },
+      );
+      const { rev: shellRev } = yield* (yield* KinShell.KinShell).get(orgId);
+      yield* KinShell.set(orgId, personId, shellRev, [{ id: "clients", on: false }]);
+      const { rev: roomsRev } = (yield* listDef(orgId, other.id))!;
+      yield* updateList([{ _tag: "person", orgId, personId }], {
+        orgId,
+        list: other.id,
+        rev: roomsRev,
+        team: false,
+      });
 
       const threadId = ThreadId.make("chief-thread");
       const scope: McpInvocationScope = {
@@ -1967,7 +2013,7 @@ it.effect("closing a list names only the workflows its owner can open, and count
       const asked = yield* LeadMoney.define(scope, { sourceEventId, list: list.id, team: false });
       const [card] = yield* sql<{ id: string; state: string }>`SELECT widget_id AS id,
         state_json AS state FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${chat}`;
-      const counted = "Invented front desk, 1 workflow you can't open";
+      const counted = "Invented front desk, 3 other workflows";
       assert.include(card!.state, `These workflows will pause: ${counted}.`);
       yield* (yield* KinChatService).act(
         { _tag: "person", orgId, personId },
@@ -2000,7 +2046,8 @@ it.effect("closing a list names only the workflows its owner can open, and count
         proposal: asked.proposal!,
       });
       assert.include(done.next, `need a team list: ${counted}.`);
-      assert.notInclude(card!.state + done.next, "Private personal rota");
+      for (const hidden of ["Private personal rota", "Invented project rota", "Invented room desk"])
+        assert.notInclude(card!.state + done.next, hidden);
     }),
   ),
 );
