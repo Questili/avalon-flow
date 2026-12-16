@@ -8500,6 +8500,12 @@
   "46e41d41b4371a88": "Tillbaka",
   "f798e6bd2d9d6740": "Den här filen finns inte kvar",
   "004caec5cbf3444f": "Den kan ha tagits bort eller delas inte med dig.",
+  "a4620bf76d66be52": "Tillåt",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " finns i ditt eget nätverk. Tillåta att den här anslutningen når den?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", en adress i ditt nätverk"],
   "8bec121532fc4933": "Den här mappen finns inte här längre",
   "683d465eeb9755ec": "Gå till Filer",
   "317efee891654e75": "Den här filen är för stor för att visas här.",
@@ -15046,7 +15052,6 @@
   "b8621dc367f22530": "T3 Code läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "16d1331d666983ae": "Du kan ändra detta för varje agent under Inställningar → Leverantörer på webben eller i skrivbordsappen.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Tillåt",
   "25c7d7571a5d3ccf": "Tillåt inte",
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % kvar"],
   "10dd7f02db88e9bd": [
@@ -16382,7 +16387,7 @@
   "94f3fd28a36b9af8": "Avalon Flow har inte kontrollerat vad verktyget gör än, så det väntar på en ägare.",
   "64176993cf5b1ce4": "Det väntar på en ägare.",
   "26efb2256a0b42b0": "Endast ägaren hanterar anslutningar.",
-  "9fde84fdddd4f378": "På: lagkamrater kan använda den här anslutningen via företagets agenter, utom verktyg som är satta till ”Endast ägarnivå”. Allt som skickar pengar eller mejl, eller kan ta bort något eller ändra vem som har åtkomst, väntar på att en ägare bekräftar. Av: bara ägarna kan använda den.",
+  "4d2c27e28b023bb2": "Teammedlemmar använder delade verktyg via företagets agenter. En ägare måste bekräfta varje betalning, mejlutskick, åtkomständring, permanent radering och åtgärd med oklar effekt.",
   "00c8e27bbc4fef48": "Anslut din personliga Google- eller Microsoft-brevlåda så att Avalon Flow kan skriva utkast till uppföljningar. Bara du kan bekräfta ett utskick. Ägare ser adress och anslutningsstatus, inte dina mejl.",
   "3db3a5118c85b020": "Avalon Flow börjar nu bevaka den åt företaget. Mejl som kom medan den var din flaggas inte, men företagets agenter kan ändå läsa de mejlen och allt annat i den på begäran. Det som skickas från den kräver bekräftelse från en ägare eller medägare. Kort som väntar på att skickas från den stängs utan att skickas. Det du har skickat från den förblir ditt.",
   "ea9f93dea1eabe36": [

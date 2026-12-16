@@ -661,6 +661,8 @@ export function AddDialog(props: {
   const [chosen, setChosen] = useState(services.length === 1);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The host inside the owner's own network the host asked about, until Allow or Cancel.
+  const [inside, setInside] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [changingClient, setChangingClient] = useState(false);
   const [ownClient, setOwnClient] = useState(false);
@@ -684,8 +686,9 @@ export function AddDialog(props: {
   const accountClient =
     signIn && ownerClient !== null ? KIN_OWNER_CLIENT_SETUP[ownerClient].accountClient : null;
 
-  const submit = async () => {
+  const submit = async (allowInside?: string) => {
     if (busy || setup) return;
+    setInside(null);
     if (props.own !== undefined) {
       setBusy(true);
       setProblem(null);
@@ -716,9 +719,10 @@ export function AddDialog(props: {
       });
       return;
     }
-    const outcome = await actions.add(draft, props.services);
+    const outcome = await actions.add(draft, props.services, allowInside);
     setBusy(false);
     if (outcome.ok) props.onAdded(outcome.value);
+    else if ("insideHost" in outcome) setInside(outcome.insideHost);
     else setProblem(outcome.problem);
   };
 
@@ -807,7 +811,10 @@ export function AddDialog(props: {
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    onChange={(event) => setDraft({ ...draft, url: event.target.value })}
+                    onChange={(event) => {
+                      setInside(null);
+                      setDraft({ ...draft, url: event.target.value });
+                    }}
                   />
                 </div>
               ) : null}
@@ -971,6 +978,19 @@ export function AddDialog(props: {
                     return null;
                   }}
                 />
+              )}
+              {inside === null ? null : (
+                <Alert variant="warning">
+                  <AlertDescription>{COPY.insideAsk(inside, m)}</AlertDescription>
+                  <AlertAction>
+                    <Button type="button" size="xs" variant="ghost" onClick={() => setInside(null)}>
+                      {KIN_SETTINGS_COPY.cancel}
+                    </Button>
+                    <Button type="button" size="xs" onClick={() => void submit(inside)}>
+                      {m(COPY.insideAllow)}
+                    </Button>
+                  </AlertAction>
+                </Alert>
               )}
               {problem === null ? null : (
                 <Alert variant="error">

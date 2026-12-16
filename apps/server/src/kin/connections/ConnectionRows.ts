@@ -17,7 +17,13 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { activeOwnerAudience, requiresOwnerLevelTool, toolHold, toolMarksView } from "./marking.ts";
+import {
+  activeOwnerAudience,
+  requiresOwnerLevelTool,
+  teammateConfirmDecision,
+  toolHold,
+  toolMarksView,
+} from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
 
 export type ConnectionRow = {
@@ -54,6 +60,8 @@ export type ConnectionRow = {
   readonly personId?: string | null;
   /** A company mailbox a turn reaches for its calendar alone (`turnMailboxes`), never stored. */
   readonly calendarOnly?: true;
+  /** The one host inside the owner's own network an owner allowed it to reach. */
+  readonly insideHost?: string | null;
 };
 
 export type ToolRow = {
@@ -95,6 +103,27 @@ export const connectionAllowsTeammates = (
   row: Pick<ConnectionRow, "kind" | "personId" | "teammatesAllowed">,
 ) => row.kind === "remote" && row.personId == null && row.teammatesAllowed !== 0;
 
+/** Only an ordinary shared tool set to Ask can go to Connections holders. Read it again on each tap and dispatch. */
+export const connectionAskForHolders = Effect.fn("KinConnectionRows.connectionAskForHolders")(
+  function* (orgId: KinOrgId, target: { readonly askId: string } | { readonly widgetId: string }) {
+    const sql = yield* SqlClient.SqlClient;
+    const [tool] = yield* sql<Pick<ToolRow, "marksJson" | "ownerMarksJson" | "pinDigest">>`
+    SELECT t.marks_json AS "marksJson", t.owner_marks_json AS "ownerMarksJson", t.pin_digest AS "pinDigest"
+    FROM kin_connection_asks a
+    JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
+    JOIN kin_connection_tools t ON t.org_id = a.org_id AND t.connection_id = a.connection_id
+      AND t.tool_name = a.tool_name AND t.pin_digest = a.pin_digest
+    WHERE a.org_id = ${orgId} AND ${"askId" in target ? sql`a.ask_id = ${target.askId}` : sql`a.widget_id = ${target.widgetId}`}
+      AND c.kind = 'remote' AND c.person_id IS NULL AND c.teammates_allowed = 1
+      AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'`;
+    return (
+      tool !== undefined &&
+      !teammateConfirmDecision(tool.marksJson).hold &&
+      !requiresOwnerLevelTool(tool.marksJson, false, tool.ownerMarksJson, tool.pinDigest)
+    );
+  },
+);
+
 /** A person's own service connection, with a key or none; their other own rows are mailboxes. */
 export const isOwnService = (row: ConnectionRow) => row.personId != null && row.kind === "remote";
 /** Callable: on and not removed (changed tools stay callable and are re-marked). */
@@ -112,7 +141,7 @@ const connectionColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "co
   instructions_accepted_digest AS "instructionsAcceptedDigest", created_at AS "createdAt",
   updated_at AS "updatedAt", listed_at AS "listedAt", last_ok_at AS "lastOkAt",
   last_error AS "lastError", paused_at AS "pausedAt", removed_at AS "removedAt",
-  teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
+  teammates_allowed AS "teammatesAllowed", person_id AS "personId", inside_host AS "insideHost"`;
 
 const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connectionId",
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",
@@ -251,6 +280,8 @@ export const toolView = (
 ): KinConnectionTool => {
   const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
   const hold = toolHold({ ...row, alwaysAsk });
+  const mustAsk =
+    alwaysAsk || (marks?.source !== "code" && teammateConfirmDecision(row.marksJson).hold);
   const audienceOverride = activeOwnerAudience(row.ownerMarksJson, row.pinDigest);
   const audience = hideAudience
     ? undefined
@@ -263,13 +294,13 @@ export const toolView = (
     definition: definition(row.definitionJson)!,
     accepted: definition(row.acceptedJson),
     pinDigest: row.pinDigest,
-    mode: row.mode,
-    suggestedMode: row.suggestedMode,
+    mode: mustAsk && row.mode === "read" ? "ask" : row.mode,
+    suggestedMode: mustAsk ? "ask" : row.suggestedMode,
     ...(marks === undefined ? {} : { marks }),
     ...(hold === undefined ? {} : { hold }),
     ...(audience === undefined ? {} : { audience }),
     ...(Option.isSome(audienceOverride) && !hideAudience ? { audienceOwnerSet: true } : {}),
-    ...(alwaysAsk ? { alwaysAsk: true } : {}),
+    ...(mustAsk ? { alwaysAsk: true } : {}),
     openWorld: row.openWorld === 1,
     changed: changed(row),
     firstSeenAt: row.firstSeenAt,
@@ -294,6 +325,7 @@ export const connectionView = (
   ...(row.kind === "remote" && row.personId == null
     ? { teammatesAllowed: row.teammatesAllowed !== 0 }
     : {}),
+  ...(row.insideHost == null ? {} : { reachesInside: true as const }),
   state: row.state,
   paused: row.pausedAt !== null,
   accountLabel: row.accountLabel,

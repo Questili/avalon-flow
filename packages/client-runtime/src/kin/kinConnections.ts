@@ -64,6 +64,11 @@ export const KIN_CONNECTIONS_COPY = {
   emptyDetail: msg("Connect a service and your agents can look things up in it for you."),
   loadFailed: msg("Couldn't load your connections"),
   onlyOwner: msg("Only owners manage connections."),
+  insideAsk: (host: string, resolve: M = mFallback) =>
+    resolve(msg`${{ host }} is inside your own network. Allow this connection to reach it?`),
+  insideAllow: msg("Allow"),
+  reachesInside: (host: string, resolve: M = mFallback) =>
+    resolve(msg`${{ host }}, an address inside your network`),
   addTitle: msg("Add a connection"),
   serviceLabel: msg("Service"),
   chooseService: msg("Choose a service"),
@@ -136,7 +141,7 @@ export const KIN_CONNECTIONS_COPY = {
   audienceDeletes: msg("Owner level only by default: deletes permanently."),
   teammatesTitle: msg("Teammates can use this connection"),
   teammatesDetail: msg(
-    "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner to confirm. Off: only owners can use it.",
+    "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   ),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
@@ -1009,14 +1014,26 @@ export function createKinConnectionActions(options: {
       options.refresh();
       return outcome.ok ? { ok: true, value: null } : outcome;
     },
-    /** Checks the draft, then connects: nothing is saved unless the service answered. */
+    /**
+     * Checks the draft, then connects: nothing is saved unless the service answered. An address
+     * inside the owner's own network answers with `insideHost` to ask about; `allowInside` is the
+     * owner's Allow for that host.
+     */
     add: async (
       draft: KinConnectionDraft,
       services: ReadonlyArray<KinConnectionService>,
-    ): Promise<Outcome<KinConnectionId>> => {
+      allowInside?: string,
+    ): Promise<Outcome<KinConnectionId> | { readonly ok: false; readonly insideHost: string }> => {
       const checked = kinConnectionAddCheck(orgId, draft, services, resolve);
       if (!checked.ok) return checked;
-      const outcome = await settle(options.add(checked.input), "connect it", resolve);
+      const sent = await options.add({
+        ...checked.input,
+        ...(allowInside === undefined ? {} : { allowInside }),
+      });
+      const failure = AsyncResult.isSuccess(sent) ? undefined : squashAtomCommandFailure(sent);
+      if (isChatError(failure) && failure.insideHost !== undefined)
+        return { ok: false, insideHost: failure.insideHost };
+      const outcome = await settle(Promise.resolve(sent), "connect it", resolve);
       options.refresh();
       return outcome.ok ? { ok: true, value: outcome.value.connection.connectionId } : outcome;
     },

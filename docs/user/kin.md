@@ -894,6 +894,13 @@ leave an unsent copy in the mailbox's **Drafts** folder—the card warns when th
 happened, so check **Drafts** and delete any stray draft there so it doesn't go out by mistake.
 From Tasks, open the card with **Review**.
 
+Other services connect at their public `https://` address. If you add one whose address is inside
+your own network (this computer, your office network or your tailnet), Avalon Flow asks once
+whether that connection may reach it. **Allow** lets that one connection reach that one address,
+and nothing else gains it. Only an owner can allow it. The connection's page then says it reaches
+an address inside your network. Removing the connection takes the permission away; a different
+address is asked about again.
+
 ### Company connections and teammate access
 
 Each company connection under **Settings → Connections**, other than mail, has a **Teammates can
@@ -908,14 +915,13 @@ For each tool on a company connection, owners set **When asked**:
 
 - **Off:** agents can't use it.
 - **Allowed:** agents use it when they need to.
-- **Waits for your tap:** nothing happens until an owner taps **Confirm** on a card
-  showing exactly what it will do.
+- **Waits for your tap:** an owner confirms the call on a card. A teammate who manages
+  Connections can also confirm ordinary calls on tools open to teammates.
 
-While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
-this** or **Owner level only**. Tools that change who has access or delete something for good start
-as **Owner level only**, and when an owner asks for one, it waits for their tap, even when set to
-**Allowed**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell, still waits
-for an owner to **Confirm** when a teammate asks, and when anyone asks in a chat teammates can read.
+**Who can use it** lets you open a tool to teammates or keep it **Owner level only**.
+Access changes and permanent deletions start as **Owner level only**. Payments, outgoing mail,
+access changes, permanent deletions and actions whose effects are unclear always need an owner's
+confirmation, even if the tool was previously **Allowed**.
 Reading a mail, a web page or a service's answer first changes none of this.
 
 ### Charts
@@ -1246,7 +1252,8 @@ Avalon Flow runs inside the T3 Code server on your company's computer, and its d
 reach it at its public `https://` address when it has one, or the way any remote client does: T3
 Connect, your local network, or Tailscale. See [Remote access](./remote-access.md). Keep the computer on and awake while the team works; see
 [Run T3 Code in the background](./background-service.md). Make join links from the address
-teammates will use.
+teammates will use. A single host is tested nightly up to 25 people, 2,000 messages across 40 chats,
+and 20,000 register entries.
 
 To give agents characters you wrote yourself, see
 [Setting agents' characters from the host](../operations/kin-characters.md).

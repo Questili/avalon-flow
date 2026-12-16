@@ -12,7 +12,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
-import { EgressRefused } from "./EgressGuard.ts";
+import { EgressRefused, InsideEgress } from "./EgressGuard.ts";
 import { Answered, inbound, type ListedPage } from "./Inbound.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { neverLeft, outsideReason } from "./outsideFailure.ts";
@@ -28,6 +28,8 @@ export type GatewayTarget = {
   readonly credentials: Redacted.Redacted<ReadonlyArray<string>>;
   /** Signed in rather than keyed: a refusal asks for a new sign-in, not a new key. */
   readonly signIn?: boolean;
+  /** The one host inside the owner's own network the owner allowed this connection to reach. */
+  readonly inside?: string;
 };
 
 /**
@@ -269,6 +271,7 @@ const asSent = Effect.fnUntraced(function* (
 
 const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
+  const insideWay = yield* InsideEgress;
   const open = new Map<string, Open>();
   const opening = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
   const withOpeningLock = <A, E, R>(
@@ -305,8 +308,12 @@ const make = Effect.gen(function* () {
     protocol: (typeof PROTOCOLS)[number],
     pages: Array<ListedPage> | undefined,
   ) {
-    const through = inbound(http, Redacted.value(target.credentials), pages);
     const scope = yield* Scope.make();
+    const way =
+      target.inside === undefined
+        ? http
+        : yield* insideWay(target.inside).pipe(Scope.provide(scope));
+    const through = inbound(way, Redacted.value(target.credentials), pages);
     return yield* McpClient.make({
       name: "kin",
       version: "1",

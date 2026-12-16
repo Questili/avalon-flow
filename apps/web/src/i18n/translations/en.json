@@ -25370,7 +25370,10 @@
   "94f3fd28a36b9af8": "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner.",
   "64176993cf5b1ce4": "It waits for an owner.",
   "26efb2256a0b42b0": "Only owners manage connections.",
-  "9fde84fdddd4f378": "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner to confirm. Off: only owners can use it.",
+  "02698e07f4c5dd40": [["host"], " is inside your own network. Allow this connection to reach it?"],
+  "a4620bf76d66be52": "Allow",
+  "1b7a4a7cd9f3f476": [["host"], ", an address inside your network"],
+  "4d2c27e28b023bb2": "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   "00c8e27bbc4fef48": "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners can see the address and connection status, not your mail.",
   "3db3a5118c85b020": "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
   "ea9f93dea1eabe36": [
