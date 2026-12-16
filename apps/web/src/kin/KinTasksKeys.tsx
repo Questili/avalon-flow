@@ -261,6 +261,8 @@ export function KinTasksKeysSection(
   );
 }
 
+const choiceRow = "flex min-h-11 cursor-pointer gap-3 rounded-md px-2 py-2 hover:bg-accent";
+
 /** Asks for the key's name, then shows the key once. The secret lives in this dialog's state only. */
 function KinTasksKeyDialog(props: {
   readonly environmentId: EnvironmentId;
@@ -356,10 +358,7 @@ function KinTasksKeyDialog(props: {
                     }}
                   >
                     {KIN_TASKS_KEY_REACHES.map((choice) => (
-                      <label
-                        key={choice.reach}
-                        className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-accent"
-                      >
+                      <label key={choice.reach} className={`${choiceRow} items-start`}>
                         <span className="mt-0.5 flex">
                           <Radio value={choice.reach} />
                         </span>
@@ -371,7 +370,7 @@ function KinTasksKeyDialog(props: {
                     ))}
                   </RadioGroup>
                   {reach === "everything" ? (
-                    <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent">
+                    <label className={`${choiceRow} items-center text-sm`}>
                       <Checkbox
                         checked={answerCards}
                         disabled={busy}
