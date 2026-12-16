@@ -865,7 +865,7 @@ it.effect.each([
     const { github, layer } = harness();
     return Effect.gen(function* () {
       const line = "+an invented line of the long change\n";
-      const plain = `diff --git a/a.ts b/a.ts\n${line.repeat(lines)}`;
+      const plain = `diff --git a/a.ts b/a.ts\n@@ -0,0 +1,${lines} @@\n${line.repeat(lines)}`;
       // A character of two UTF-16 units where the first piece would end.
       const diff = `${plain.slice(0, DIFF_CAP - 1)}😀${plain.slice(DIFF_CAP - 1)}`;
       const number = github.openItem({
@@ -874,7 +874,7 @@ it.effect.each([
         author: "dev-gh",
         association: "MEMBER",
         title: "Move the map",
-        diff,
+        diff: diff.replace("@@", "index 1234567..abcdef0 100644\n--- a/a.ts\n+++ b/a.ts\n@@"),
       });
       const { review, ask, runReview, directOf, githubEvents, owner } = yield* ambermill(github);
       const read = (from?: number) =>
@@ -1693,6 +1693,70 @@ it.effect(
       const removed = (yield* githubEvents).at(-1)!;
       yield* onPersonRemoved({ orgId, personId: "dev" });
       assert.strictEqual(yield* state(removed.eventId), "expired");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a re-review skips files from main but keeps shared edits, conflict resolutions and reversions across pages",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const file = (path: string, lines: string) => `diff --git a/${path} b/${path}\n${lines}`;
+      const before =
+        file("conflict.ts", "@@ -8 +8 @@\n-original\n+old option\n") +
+        file("undo.ts", "@@ -1,0 +2 @@\n+old fix\n");
+      const number = github.openItem({
+        repo: APP,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Review the map",
+        diff: before,
+      });
+      const { review, ask, end, runReview, look, directOf, githubEvents } =
+        yield* ambermill(github);
+      yield* ask("dev", yield* directOf("dev"), "Review my PR");
+      assert.isTrue((yield* review({ repo: APP, number })).ok);
+      yield* runReview((yield* githubEvents).at(-1)!.eventId);
+      assert.isTrue(
+        (yield* callAs("tech", "kin_github_review", { repo: APP, number, body: "One nit." })).ok,
+      );
+      yield* end("completed");
+
+      const own = "@@ -51,0 +52,1600 @@\n" + "+the author's change\n".repeat(1600);
+      const shared = file("shared.ts", own.replace("-51", "-50"));
+      const both = shared.replace("@@", "@@ -4,0 +5 @@\n+from main\n@@");
+      const resolved = file("conflict.ts", "@@ -8 +8 @@\n-old option\n+resolved both\n");
+      const undo = file("undo.ts", "@@ -2 +1,0 @@\n-old fix\n");
+      const merged = file("main.ts", "+only on main\n".repeat(3000)) + file("main docs", "+docs\n");
+      github.moveBase({ repo: APP, number, diff: merged });
+      github.push({
+        repo: APP,
+        number,
+        diff: merged + both + resolved + undo,
+        prDiff:
+          file("shared.ts", own) +
+          file("conflict.ts", "@@ -8 +8 @@\n-main option\n+resolved both\n"),
+      });
+      for (let minute = 0; minute < 5; minute++) yield* look;
+      const again = (yield* githubEvents).at(-1)!;
+      const expected =
+        "2 files changed only by merging main are not shown.\n" + shared + resolved + undo;
+      const shown = again.trigger.pull!.diff!;
+      assert.isTrue(shown.startsWith(expected.slice(0, DIFF_CAP)), shown.slice(0, 120));
+      yield* runReview(again.eventId);
+      github.moveBase({ repo: APP, number, diff: "+moved again\n" });
+      const page = yield* callAs("tech", "kin_github_diff", { from: DIFF_CAP });
+      assert.isTrue(page.ok);
+      assert.strictEqual(page.value.next, DIFF_NEXT.end);
+      assert.strictEqual(shown.slice(0, DIFF_CAP) + page.value.diff, expected);
+      // Never apply cached offsets to a shorter answer from GitHub.
+      github.world.items.find(
+        (item) => item.repo === APP && item.number === number,
+      )!.pushes![0]!.diff = shared;
+      const changed = yield* callAs("tech", "kin_github_diff", { from: DIFF_CAP });
+      assert.strictEqual(changed.value.message, DIFF_REFUSAL.unread);
     }).pipe(Effect.provide(layer));
   },
 );
