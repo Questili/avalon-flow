@@ -25,10 +25,10 @@ vi.mock(import("../useKinHost"), async (importOriginal) => ({
   useKinGate: () => null,
 }));
 
-vi.mock(import("../kinPictures"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinProfiles: () => null,
-}));
+vi.mock(import("../kinPictures"), async (importOriginal) => {
+  const { AsyncResult } = await import("effect/reactivity");
+  return { ...(await importOriginal()), useKinProfiles: () => AsyncResult.initial() };
+});
 
 vi.mock(import("../kinClient"), async (importOriginal) => {
   const real = await importOriginal();
