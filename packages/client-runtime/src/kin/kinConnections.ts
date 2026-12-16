@@ -141,7 +141,7 @@ export const KIN_CONNECTIONS_COPY = {
   audienceDeletes: msg("Owner level only by default: deletes permanently."),
   teammatesTitle: msg("Teammates can use this connection"),
   teammatesDetail: msg(
-    "On: teammates can use this connection through the company's agents, except tools set to Owner level only. Anything that sends money or mail, or might delete something or change who has access, waits for an owner to confirm. Off: only owners can use it.",
+    "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   ),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",

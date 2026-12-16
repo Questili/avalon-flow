@@ -38,6 +38,7 @@ import {
 } from "../gendocs/receiptProposals.ts";
 import { SHARED_REFUSAL, aborted, peopleBehind, turnChat, turnHolds } from "../lead/Audience.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
+import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
@@ -2062,11 +2063,24 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
       const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connection_asks
         WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}`;
       if (row?.state !== "open") return yield* refuse("That proposal isn't waiting any more.");
-      const plan: MailPlan = { kind, connectionAskId: input.connectionAskId };
+      const shared = yield* connectionAskForHolders(ctx.orgId, { askId: input.connectionAskId });
+      const plan: MailPlan = {
+        kind,
+        connectionAskId: input.connectionAskId,
+        ...(shared ? { connectionCall: true as const } : {}),
+      };
       return { plan, ...mailShown(plan) };
     }),
     check: Effect.fn("KinActionCatalogue.checkMail")(function* (plan: MailPlan, ctx: TapCtx) {
-      if (!ctx.owner) return yield* notAllowed(REFUSAL_WORDS.confirmSend);
+      if (
+        !ctx.owner &&
+        !(
+          plan.connectionCall &&
+          (yield* Handovers.holds(ctx.tap.orgId, ctx.tap.personId, "connections")) &&
+          (yield* connectionAskForHolders(ctx.tap.orgId, { askId: plan.connectionAskId }))
+        )
+      )
+        return yield* notAllowed(REFUSAL_WORDS.confirmSend);
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
         FROM kin_connection_asks
@@ -2101,6 +2115,7 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
           {
             target: plan.connectionAskId,
             args: { connectionAskId: plan.connectionAskId, kind: plan.kind },
+            allowPersonalMailbox: plan.connectionCall,
             writeRow: false,
             execute: () =>
               connectionsNow.pipe(

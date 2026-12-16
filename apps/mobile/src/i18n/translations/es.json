@@ -16564,7 +16564,7 @@
   "94f3fd28a36b9af8": "Avalon Flow aún no ha comprobado qué hace esta herramienta, así que espera a un propietario.",
   "64176993cf5b1ce4": "Espera a un propietario.",
   "26efb2256a0b42b0": "Solo el propietario administra las conexiones.",
-  "9fde84fdddd4f378": "Activado: los compañeros pueden usar esta conexión a través de los agentes de la empresa, salvo las herramientas con «Solo nivel de propietario». Todo lo que envíe dinero o correo, o pueda borrar algo o cambiar quién tiene acceso, espera a que un propietario lo confirme. Desactivado: solo los propietarios pueden usarla.",
+  "4d2c27e28b023bb2": "El equipo usa las herramientas compartidas a través de los agentes de la empresa. Un propietario debe confirmar cada pago, envío de correo, cambio de acceso, eliminación permanente o acción de efecto incierto.",
   "00c8e27bbc4fef48": "Conecta tu buzón personal de Google o Microsoft para que Avalon Flow pueda redactar borradores de seguimiento. Solo tú puedes confirmar un envío. Propietarios ven la dirección y el estado de conexión, no tu correo.",
   "3db3a5118c85b020": "Avalon Flow empezará a supervisarlo para la empresa ahora. El correo que llegó mientras era tuyo no se marcará, pero los agentes de la empresa podrán leerlo, junto con todo lo demás que contenga, cuando se les pida. Lo que se envíe desde ahí necesitará la confirmación de un propietario. Las tarjetas pendientes de envío se cierran sin enviar. Lo que tú enviaste desde ahí sigue siendo tuyo.",
   "ea9f93dea1eabe36": [

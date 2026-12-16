@@ -563,7 +563,7 @@ const toolLine = (
     row.state === "changed" ? m(COPY.changedTitle) : null,
     holdReasonLine,
     ownerOnlyLine,
-    row.alwaysAsk ? m(COPY.alwaysAsk) : null,
+    row.alwaysAsk && row.audience === null ? m(COPY.alwaysAsk) : null,
     row.openWeb ? m(COPY.openWeb) : null,
   ]
     .filter((part): part is string => part !== null && part !== "")

@@ -2,7 +2,7 @@ import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
-import { requiresTap, toolRequiresTap, type OperationMark } from "../operations/registry.ts";
+import { toolRequiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
   activeOwnerAudience,
@@ -165,6 +165,7 @@ import {
   callable,
   changed,
   connectionAllowsTeammates,
+  connectionAskForHolders,
   connectionById,
   connectionEverById,
   connectionView,
@@ -1060,13 +1061,15 @@ export const UNREADABLE_FILE =
 /**
  * Why `personId` may not Confirm a send on `connection`, or null when they may. A person's own
  * mailbox: that person alone, while they are on the team, and owner level as well for a quote or
- * invoice. The company's: the owner level, and whoever holds that mailbox for mail without money.
+ * invoice. The company's: the owner level, whoever holds that mailbox for mail without money,
+ * and a Connections holder for an ordinary shared company tool.
  */
 export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(function* (
   orgId: KinOrgId,
   connection: (Pick<ConnectionRow, "personId"> & { readonly connectionId?: string }) | undefined,
   personId: string,
   prepared: Prepared | undefined,
+  askId?: string,
 ) {
   const level = yield* ownerLevel(orgId, KinPersonId.make(personId));
   const own = connection?.personId ?? null;
@@ -1080,7 +1083,11 @@ export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(functio
         prepared?._tag === "eventDelete" ||
         (connection?.connectionId !== undefined &&
           (yield* holds(orgId, KinPersonId.make(personId), "mailbox", connection.connectionId)) &&
-          !(yield* carriesMoney(orgId, prepared))))
+          !(yield* carriesMoney(orgId, prepared))) ||
+        (prepared?._tag === "call" &&
+          askId !== undefined &&
+          (yield* holds(orgId, KinPersonId.make(personId), "connections")) &&
+          (yield* connectionAskForHolders(orgId, { askId }))))
       ? null
       : "Only an owner confirms what Avalon Flow sends.";
   if (own !== personId || present.length === 0) return OWN_CONFIRM_ONLY;
@@ -5086,7 +5093,7 @@ const make = Effect.gen(function* () {
     ownerOnly: boolean,
   ): { readonly hold: boolean; readonly mark: OperationMark | null } => {
     if (row.personId != null) return { hold: false, mark: null };
-    const asTeammate = teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest);
+    const asTeammate = teammateConfirmDecision(tool.marksJson);
     if (!ownerAsker) return asTeammate;
     if (ownerOnly || row.kind !== "remote") return { hold: false, mark: null };
     if (asTeammate.hold) return asTeammate;
@@ -5624,11 +5631,10 @@ const make = Effect.gen(function* () {
     const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly);
     const acceptedReadOnly = tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson));
     // The tool's own marks and mode decide, the same before and after the turn read outside text.
-    // An owner's access change or delete for good is her one tap; a teammate's is `heldForOwner`'s.
     const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
-      (ownerAsker ? toolRequiresTap(baseMark) : requiresTap(baseMark)) ||
+      toolRequiresTap(baseMark) ||
       teammateConfirm.hold ||
       // The company calendar's events change on one tap, guests or none.
       (row.calendarOnly === true && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name));
@@ -6364,7 +6370,9 @@ const make = Effect.gen(function* () {
         orgId: input.orgId,
         agentId: input.agentId,
         askerChatId: input.askerChatId,
-        to: { level: "owner" },
+        to: plans.every(({ plan }) => "connectionCall" in plan && plan.connectionCall)
+          ? { holders: "connections" }
+          : { level: "owner" },
         about: [input.connectionAskId, ...input.about],
         ...(input.outside === undefined ? {} : { outside: input.outside }),
         clientId: `kin-connection-ask:${input.connectionAskId}`,
@@ -7171,6 +7179,7 @@ const make = Effect.gen(function* () {
         mailbox,
         input.personId,
         Option.getOrUndefined(decodePrepared(row.payload)),
+        row.askId,
       );
       if (refused !== null) return yield* fail("not_allowed", refused);
       if (input.via === "reaction")
@@ -8224,7 +8233,9 @@ const make = Effect.gen(function* () {
         const refused =
           row.decidedBy === null
             ? "Only an owner confirms what Avalon Flow sends."
-            : yield* confirmRefusal(orgId, mailbox, row.decidedBy, prepared).pipe(provideSql);
+            : yield* confirmRefusal(orgId, mailbox, row.decidedBy, prepared, row.askId).pipe(
+                provideSql,
+              );
         if (refused !== null)
           return yield* stop(
             mailbox?.personId != null ? OWN_CONFIRM_ONLY : REFUSAL_WORDS.confirmSend,

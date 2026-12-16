@@ -25886,7 +25886,7 @@
   "94f3fd28a36b9af8": "Avalon Flow n’a pas encore vérifié ce que fait cet outil, donc il attend un propriétaire.",
   "64176993cf5b1ce4": "Il attend un propriétaire.",
   "26efb2256a0b42b0": "Seul le propriétaire gère les connexions.",
-  "9fde84fdddd4f378": "Activé : les coéquipiers peuvent utiliser cette connexion via les agents de l’entreprise, sauf les outils réglés sur « Niveau propriétaire uniquement ». Tout ce qui envoie de l’argent ou des e-mails, ou pourrait supprimer quelque chose ou modifier qui a accès, attend la confirmation d’un propriétaire. Désactivé : seuls les propriétaires peuvent l’utiliser.",
+  "4d2c27e28b023bb2": "L’équipe utilise les outils partagés via les agents de l’entreprise. Un propriétaire doit confirmer chaque paiement, envoi d’e-mail, changement d’accès, suppression définitive ou action aux effets incertains.",
   "00c8e27bbc4fef48": "Connectez votre boîte personnelle Google ou Microsoft pour qu’Avalon Flow puisse rédiger des brouillons de relance. Vous seul pouvez confirmer un envoi. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails.",
   "3db3a5118c85b020": "Avalon Flow commence dès maintenant à la surveiller pour l'entreprise. Les e-mails reçus pendant qu'elle vous appartenait ne seront pas signalés, mais les agents de l'entreprise pourront les lire, ainsi que tout le reste, sur demande. Ce qui en part nécessite la confirmation d'un propriétaire. Les cartes en attente d'envoi sont fermées sans être envoyées. Ce que vous en avez envoyé reste à vous.",
   "ea9f93dea1eabe36": [

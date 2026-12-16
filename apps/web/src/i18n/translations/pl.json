@@ -27433,7 +27433,7 @@
   ],
   "a4620bf76d66be52": "Zezwól",
   "1b7a4a7cd9f3f476": [["host"], ", adres w Twojej sieci"],
-  "9fde84fdddd4f378": "Włączone: członkowie zespołu mogą używać tego połączenia przez agentów firmy, z wyjątkiem narzędzi ustawionych na „Tylko poziom właściciela”. Wszystko, co wysyła pieniądze lub pocztę albo może coś usunąć lub zmienić, kto ma dostęp, czeka na potwierdzenie właściciela. Wyłączone: mogą go używać tylko właściciele.",
+  "4d2c27e28b023bb2": "Zespół korzysta z udostępnionych narzędzi za pośrednictwem agentów firmy. Właściciel musi potwierdzić każdą płatność, wysyłkę poczty, zmianę dostępu, trwałe usunięcie i działanie o niejasnych skutkach.",
   "00c8e27bbc4fef48": "Połącz swoją prywatną skrzynkę Google lub Microsoft, aby Avalon Flow mógł szkicować ponowienia. Tylko ty możesz potwierdzić wysyłkę. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę.",
   "3db3a5118c85b020": "Avalon Flow zaczyna od teraz obserwować ją dla firmy. Poczta, która przyszła, gdy była Twoja, nie zostanie oznaczona, ale firmowi agenci będą mogli na prośbę czytać tę pocztę oraz wszystko inne w skrzynce. Wszystko, co z niej wychodzi, wymaga potwierdzenia właściciela. Karty czekające na wysłanie zostaną zamknięte bez wysłania. To, co z niej wysłałeś, pozostaje Twoje.",
   "ea9f93dea1eabe36": [
