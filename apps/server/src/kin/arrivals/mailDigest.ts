@@ -568,14 +568,13 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
   if (found._tag === "off") return;
   // New since the last read: older mail a change names was moved or relabelled, not new.
   const since = found.floor + MAIL_FEED_WINDOW.marginMs - OWN_LAG_MS;
-  const named = new Set<string>();
-  for (let page = 1; ; page++) {
-    for (const change of found.changes) named.add(change.messageId);
-    if (!found.more || page >= OWN_PAGES) break;
+  const named = new Set(found.changes.map((change) => change.messageId));
+  for (let page = 1; page < OWN_PAGES && found.more; page++) {
     yield* deps.connections.changesSeen(orgId, connectionId, found.cursor, personId);
     const next = yield* deps.connections.changes(orgId, connectionId, personId);
     if (next._tag === "off") return;
     found = next;
+    for (const change of found.changes) named.add(change.messageId);
   }
   const ownAddresses = new Set(found.addresses.map((address) => normalizeAddress(address)));
   const quiet = yield* quietBankSenderAddresses(orgId, yield* sectionOnFor(orgId, "money"));
