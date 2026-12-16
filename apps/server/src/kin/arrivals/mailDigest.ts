@@ -1,7 +1,9 @@
 import {
   kinRouteModel,
   type KinAgentId,
+  type KinChatId,
   KinOrgId,
+  KinPersonId,
   type KinPulseOutsideLine,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -15,25 +17,32 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
-import type { KinConnections } from "../connections/ConnectionsService.ts";
+import type { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { type KinConnections, MAIL_FEED_WINDOW } from "../connections/ConnectionsService.ts";
 import { KinDevFakes } from "../connections/DevFakes.ts";
-import { toolsOf } from "../connections/ConnectionRows.ts";
-import { MAIL_TOOL, type MailMessage } from "../connections/MailProvider.ts";
+import { connectionById, toolsOf } from "../connections/ConnectionRows.ts";
+import { MAIL_TOOL, type MailMessage, receivedAmong } from "../connections/MailProvider.ts";
+import { MAIL_PRESETS } from "../connections/mailProviders.ts";
+import { normalizeAddress } from "../connections/MailSignals.ts";
 import { guardMailText, redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import {
   senderCheckSummary,
   type SenderCheckReason,
   type SenderCheckVerdict,
 } from "../connections/MailText.ts";
-import { HOUR_MS } from "../durations.ts";
+import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
 import { driverOf, isDevServer, leadModelProblem } from "../lead/leadModels.ts";
+import { directChat } from "../pulse/draftWake.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { makeSmallModel } from "../reader/smallModel.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
 import { whyHealthState } from "../why/healthState.ts";
+import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
+import { mailRuleHeaderFacts } from "./ruleMatch.ts";
 import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
 
 /**
@@ -169,7 +178,7 @@ type Held = {
   readonly senderCheckReason: SenderCheckReason | null;
   readonly domain: PlaybookMail["domain"];
   readonly clientId: string | null;
-  readonly matched: string;
+  readonly matched: string | null;
   readonly receivedBy: string | null;
 };
 
@@ -255,6 +264,128 @@ const guardedMail = (message: MailMessage, thread: ReadonlyArray<MailMessage>) =
 
 type Read = { readonly mail: PlaybookMail; readonly input?: Omit<DigestMail, "mail"> };
 
+/**
+ * Each mail as the agent's line and, where its thread reads, as the helper reads it. `gone` left
+ * its thread (deleted, moved). `own` names the person whose own mailbox it is.
+ */
+const readHeld = Effect.fn("KinMailDigest.read")(function* (
+  deps: Deps,
+  orgId: KinOrgId,
+  connectionId: string,
+  mailbox: { readonly label: string; readonly account: string | null },
+  held: ReadonlyArray<Held>,
+  own?: string,
+) {
+  // The server reads no more than an agent may: with Read off, no thread is read.
+  const readOn = (yield* toolsOf(orgId, connectionId)).some(
+    (tool) => tool.name === MAIL_TOOL.read && tool.mode === "read" && tool.removedAt === null,
+  );
+  const threads = new Map<string, ReadonlyArray<MailMessage> | undefined>();
+  if (readOn)
+    for (const threadId of new Set(held.map((row) => row.threadId)))
+      threads.set(
+        threadId,
+        yield* deps.connections.readThread(orgId, connectionId, threadId, own).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't read a held mail's thread", {
+              orgId,
+              connectionId,
+              cause,
+            }).pipe(Effect.as(undefined)),
+          ),
+        ),
+      );
+  const failed = held.some((row) => readOn && threads.get(row.threadId) === undefined);
+
+  const gone: Array<string> = [];
+  const reads: Array<Read> = [];
+  for (const row of held) {
+    const thread = threads.get(row.threadId);
+    const message = thread?.find((one) => one.providerMessageId === row.messageId);
+    if (thread !== undefined && message === undefined) {
+      gone.push(row.arrivalId);
+      continue;
+    }
+    // Classification also catches bare codes. Never quote their subject or file names.
+    const signIn = row.mailClass === "sign_in";
+    const guarded = signIn
+      ? { subject: "Sign-in code or link", text: WITHHELD_MAIL }
+      : message === undefined
+        ? undefined
+        : guardedMail(message, thread!);
+    const line = mailLine(mailbox.label, mailbox.account, {
+      from: message?.from ?? row.from,
+      threadId: row.threadId,
+      date: DateTime.formatIso(DateTime.makeUnsafe(row.receivedAt)),
+      receivedBy: row.receivedBy,
+      subject: guarded?.subject ?? null,
+      senderCheck: senderCheckSummary(row.senderCheck, row.senderCheckReason),
+    });
+    reads.push({
+      mail: {
+        domain: row.domain === "finance" ? "finance" : "chief",
+        arrivalId: row.arrivalId,
+        mailClass: row.mailClass,
+        ...(row.clientId === null ? {} : { clientId: row.clientId }),
+        line: row.matched === null ? line : { ...line, matched: row.matched },
+      },
+      ...(message === undefined || guarded === undefined
+        ? {}
+        : {
+            input: {
+              from: message.from ?? row.from,
+              date: message.date ?? null,
+              subject: guarded.subject,
+              text: guarded.text,
+              attachments: signIn
+                ? []
+                : (message.body?.attachments ?? [])
+                    .filter((file) => file.inline !== true)
+                    .map((file) => file.name),
+            },
+          }),
+    });
+  }
+  return { reads, gone, failed };
+});
+
+/** The helper's entry for each of `inputs` by index, `MAILS_A_CALL` a call; `missed`: failed. */
+const helperEntries = Effect.fn("KinMailDigest.helperEntries")(function* (
+  deps: Pick<Deps, "digester">,
+  orgId: KinOrgId,
+  connectionId: string,
+  mailbox: string,
+  inputs: ReadonlyArray<Omit<DigestMail, "mail">>,
+) {
+  const entries = new Map<number, DigestEntry>();
+  const missed = new Set<number>();
+  for (let start = 0; start < inputs.length; start += MAILS_A_CALL) {
+    const chunk = inputs.slice(start, start + MAILS_A_CALL);
+    const read = yield* deps.digester
+      .digest(
+        mailbox,
+        chunk.map((one, at) => ({ ...one, mail: at + 1 })),
+      )
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin's mail digest helper failed", {
+            orgId,
+            connectionId,
+            cause,
+          }).pipe(Effect.as(undefined)),
+        ),
+      );
+    if (read === undefined) {
+      for (let at = 0; at < chunk.length; at++) missed.add(start + at);
+      continue;
+    }
+    for (const entry of read)
+      if (Number.isInteger(entry.mail) && entry.mail >= 1 && entry.mail <= chunk.length)
+        entries.set(start + entry.mail - 1, entry);
+  }
+  return { entries, missed };
+});
+
 const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
   deps: Deps,
   orgId: KinOrgId,
@@ -280,83 +411,17 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
   // The helper's call is the company's AI use: while its limit holds turns, the mail waits too.
   if (Option.isSome(deps.budget) && !(yield* deps.budget.value.admit(orgId, "P2")).allowed) return;
 
-  // The server reads no more than an agent may: with Read off, each mail wakes as before.
-  const readOn = (yield* toolsOf(orgId, connectionId)).some(
-    (tool) => tool.name === MAIL_TOOL.read && tool.mode === "read" && tool.removedAt === null,
-  );
-  const threads = new Map<string, ReadonlyArray<MailMessage> | undefined>();
-  if (readOn)
-    for (const threadId of new Set(held.map((row) => row.threadId)))
-      threads.set(
-        threadId,
-        yield* deps.connections.readThread(orgId, connectionId, threadId).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin couldn't read a held mail's thread; it wakes as before", {
-              orgId,
-              connectionId,
-              cause,
-            }).pipe(Effect.as(undefined)),
-          ),
-        ),
-      );
-  let failed = held.some((row) => readOn && threads.get(row.threadId) === undefined);
-
-  const settled: Array<string> = [];
-  const reads: Array<Read> = [];
-  for (const row of held) {
-    const thread = threads.get(row.threadId);
-    const message = thread?.find((one) => one.providerMessageId === row.messageId);
-    // Gone from its thread (deleted, moved): nothing is left to tell anyone about.
-    if (thread !== undefined && message === undefined) {
-      settled.push(row.arrivalId);
-      continue;
-    }
-    // Classification also catches bare codes. Never quote their subject or file names.
-    const signIn = row.mailClass === "sign_in";
-    const guarded = signIn
-      ? { subject: "Sign-in code or link", text: WITHHELD_MAIL }
-      : message === undefined
-        ? undefined
-        : guardedMail(message, thread!);
-    const line = mailLine(mailbox.label, mailbox.account, {
-      from: message?.from ?? row.from,
-      threadId: row.threadId,
-      date: DateTime.formatIso(DateTime.makeUnsafe(row.receivedAt)),
-      receivedBy: row.receivedBy,
-      subject: guarded?.subject ?? null,
-      senderCheck: senderCheckSummary(row.senderCheck, row.senderCheckReason),
-    });
-    reads.push({
-      mail: {
-        domain: row.domain === "finance" ? "finance" : "chief",
-        arrivalId: row.arrivalId,
-        mailClass: row.mailClass,
-        ...(row.clientId === null ? {} : { clientId: row.clientId }),
-        line: { ...line, matched: row.matched },
-      },
-      ...(message === undefined || guarded === undefined
-        ? {}
-        : {
-            input: {
-              from: message.from ?? row.from,
-              date: message.date ?? null,
-              subject: guarded.subject,
-              text: guarded.text,
-              attachments: signIn
-                ? []
-                : (message.body?.attachments ?? [])
-                    .filter((file) => file.inline !== true)
-                    .map((file) => file.name),
-            },
-          }),
-    });
-  }
+  // A mail whose thread wasn't read wakes as before digests.
+  const read = yield* readHeld(deps, orgId, connectionId, mailbox, held);
+  const { reads } = read;
+  let failed = read.failed;
+  const settled: Array<string> = [...read.gone];
 
   const agentOf = yield* matchAgents(
     orgId,
     reads.map((one) => one.mail),
   );
-  const groups = new Map<KinAgentId, Array<Read & { readonly input: DigestMail }>>();
+  const groups = new Map<KinAgentId, Array<Read & { readonly input: Omit<DigestMail, "mail"> }>>();
   const fallback = new Set<string>();
   for (const one of reads) {
     const agentId = agentOf(one.mail);
@@ -365,64 +430,40 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
     else if (one.input === undefined) fallback.add(one.mail.arrivalId);
     else {
       const group = groups.get(agentId) ?? [];
-      group.push({ ...one, input: { ...one.input, mail: 0 } });
+      group.push({ ...one, input: one.input });
       groups.set(agentId, group);
     }
   }
 
   const digests: Array<{ mails: ReadonlyArray<PlaybookMail>; entries: Array<DigestEntry> }> = [];
   for (const group of groups.values()) {
+    const { entries, missed } = yield* helperEntries(
+      deps,
+      orgId,
+      connectionId,
+      mailbox.account ?? mailbox.label,
+      group.map((one) => one.input),
+    );
+    // A mail the helper failed on wakes as before digests.
+    if (missed.size > 0) failed = true;
     const mails: Array<PlaybookMail> = [];
-    const entries: Array<DigestEntry> = [];
-    for (let start = 0; start < group.length; start += MAILS_A_CALL) {
-      const chunk = group.slice(start, start + MAILS_A_CALL);
-      const read = yield* deps.digester
-        .digest(
-          mailbox.account ?? mailbox.label,
-          chunk.map((one, at) => ({ ...one.input, mail: at + 1 })),
-        )
-        .pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin's mail digest helper failed; the mail wakes as before", {
-              orgId,
-              connectionId,
-              cause,
-            }).pipe(Effect.as(undefined)),
-          ),
-        );
-      if (read === undefined) {
-        failed = true;
-        for (const one of chunk) fallback.add(one.mail.arrivalId);
+    const numbered: Array<DigestEntry> = [];
+    for (const [index, one] of group.entries()) {
+      if (missed.has(index)) {
+        fallback.add(one.mail.arrivalId);
         continue;
       }
-      const offset = mails.length;
-      mails.push(...chunk.map((one) => one.mail));
-      for (const entry of read)
-        if (Number.isInteger(entry.mail) && entry.mail >= 1 && entry.mail <= chunk.length)
-          entries.push({ ...entry, mail: entry.mail + offset });
+      mails.push(one.mail);
+      const entry = entries.get(index);
+      if (entry !== undefined) numbered.push({ ...entry, mail: mails.length });
     }
-    if (mails.length > 0) digests.push({ mails, entries });
+    if (mails.length > 0) digests.push({ mails, entries: numbered });
   }
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
       for (const { mails, entries } of digests) {
-        const [first, ...rest] = mails.map((mail) => mail.line);
-        yield* wakeMatches(orgId, now, [
-          {
-            line: first!,
-            domain: mails[0]!.domain,
-            digest: {
-              key: `mail-digest:${shortHash(mails.map((mail) => mail.arrivalId).join("\0"), 32)}`,
-              text: digestText(mails, entries),
-              more: rest.slice(0, OUTSIDE_PER_EVENT - 1),
-              notListed: Math.max(0, rest.length - (OUTSIDE_PER_EVENT - 1)),
-              clients: mails.flatMap((mail) =>
-                mail.clientId === undefined ? [] : [{ clientId: mail.clientId, line: mail.line }],
-              ),
-            },
-          },
-        ]);
+        yield* wakeMatches(orgId, now, [digestMatch(mails, entries)]);
         settled.push(...mails.map((mail) => mail.arrivalId));
       }
       if (failed) {
@@ -442,6 +483,30 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
     }),
   );
 });
+
+/** One digest wake for `mails`, numbered as `entries` number them; `own` makes it that person's. */
+const digestMatch = (
+  mails: ReadonlyArray<PlaybookMail>,
+  entries: ReadonlyArray<DigestEntry>,
+  own?: { readonly personId: KinPersonId; readonly chatId: KinChatId },
+  notListed = 0,
+) => {
+  const [first, ...rest] = mails.map((mail) => mail.line);
+  return {
+    line: first!,
+    domain: mails[0]!.domain,
+    digest: {
+      key: `mail-digest:${shortHash(mails.map((mail) => mail.arrivalId).join("\0"), 32)}`,
+      text: digestText(mails, entries),
+      more: rest.slice(0, OUTSIDE_PER_EVENT - 1),
+      notListed: notListed + Math.max(0, rest.length - (OUTSIDE_PER_EVENT - 1)),
+      clients: mails.flatMap((mail) =>
+        mail.clientId === undefined ? [] : [{ clientId: mail.clientId, line: mail.line }],
+      ),
+      ...(own === undefined ? {} : { own }),
+    },
+  };
+};
 
 /**
  * Each live company mailbox whose oldest held mail arrived an hour ago (or, after a stop, longer)
@@ -474,6 +539,171 @@ export const digestHeldMail = Effect.fn("KinMailDigest.due")(function* (deps: De
           connectionId,
           cause,
         }),
+      ),
+    );
+  }
+});
+
+/** A person's change record pages read a pass, and the vendor's clock lag allowed. */
+const OWN_PAGES = 10;
+const OWN_LAG_MS = 10 * MINUTE_MS;
+const OWN_RETRY_MS = 15 * MINUTE_MS;
+
+type OwnDeps = Deps & {
+  readonly connections: Pick<
+    KinConnections["Service"],
+    "readThread" | "changes" | "arrivals" | "changesSeen"
+  >;
+  readonly chats: Option.Option<KinChatService["Service"]>;
+  /** When a mailbox whose read failed is tried again; in memory, as the feed's back-off is. */
+  readonly retryAt: Map<string, number>;
+};
+
+/**
+ * A person's own mailbox: its past hour's new mail, read with its own sign-in, becomes one wake in
+ * their own direct chat with the Chief of staff, private to them (`markEventPrivate`). Nothing is
+ * kept a mail: no rule, bill, bank reader, arrival record or company digest sees any of it.
+ */
+const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
+  deps: OwnDeps,
+  orgId: KinOrgId,
+  connectionId: string,
+  personId: KinPersonId,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const row = yield* connectionById(orgId, connectionId);
+  if (row === undefined || row.personId !== personId) return;
+  if (Option.isSome(deps.budget) && !(yield* deps.budget.value.admit(orgId, "P2")).allowed) return;
+  const first = yield* deps.connections.changes(orgId, connectionId, personId);
+  if (first._tag === "off") return;
+  let found = first;
+  // New since the last read: older mail a change names was moved or relabelled, not new.
+  const since = found.floor + MAIL_FEED_WINDOW.marginMs - OWN_LAG_MS;
+  const named = new Set(found.changes.map((change) => change.messageId));
+  // The cursor is kept only with the wake below: a failed page loses no earlier page's mail.
+  for (let page = 1; page < OWN_PAGES && found.more; page++) {
+    const next = yield* deps.connections.changes(orgId, connectionId, personId, found.cursor);
+    if (next._tag === "off") return;
+    found = next;
+    for (const change of found.changes) named.add(change.messageId);
+  }
+  const ownAddresses = new Set(found.addresses.map((address) => normalizeAddress(address)));
+  const quiet = yield* quietBankSenderAddresses(orgId, yield* sectionOnFor(orgId, "money"));
+  const arrived = (
+    named.size === 0
+      ? []
+      : yield* deps.connections.arrivals(orgId, connectionId, [...named], () => false, personId)
+  )
+    .flatMap((read) => (read._tag === "read" ? [read.arrival] : []))
+    .filter((arrival) => {
+      const from = normalizeAddress(arrival.fromAddress) ?? "";
+      return arrival.receivedAt >= since && !ownAddresses.has(from) && !quiet.has(from);
+    })
+    .toSorted((a, b) => a.receivedAt - b.receivedAt);
+  const listed = arrived.slice(0, OUTSIDE_PER_EVENT);
+  const held = listed.map((arrival): Held => {
+    const facts = mailRuleHeaderFacts(arrival);
+    return {
+      arrivalId: `own:${shortHash(`${connectionId}\0${arrival.messageId}`, 32)}`,
+      messageId: arrival.messageId,
+      threadId: arrival.threadId,
+      from: arrival.from,
+      receivedAt: arrival.receivedAt,
+      mailClass: "own_mailbox",
+      senderCheck: facts.senderCheck,
+      senderCheckReason: facts.senderCheckReason,
+      domain: "chief",
+      clientId: null,
+      matched: null,
+      receivedBy: receivedAmong(
+        { account: row.accountLabel, addresses: found.addresses },
+        arrival.deliveredTo,
+      ),
+    };
+  });
+  const { reads } = yield* readHeld(
+    deps,
+    orgId,
+    connectionId,
+    { label: row.label, account: row.accountLabel },
+    held,
+    personId,
+  );
+  const mails = reads.map((one) => one.mail);
+  const agentId = mails.length === 0 ? undefined : (yield* matchAgents(orgId, mails))(mails[0]!);
+  const chatId =
+    agentId === undefined ? undefined : yield* directChat(orgId, personId, agentId, deps.chats);
+  // Mail the helper can't read still gets its line: "Not read by the helper: open it."
+  const inputs = reads.flatMap((one, index) =>
+    one.input === undefined ? [] : [{ index, input: one.input }],
+  );
+  const { entries } =
+    chatId === undefined
+      ? { entries: new Map<number, DigestEntry>() }
+      : yield* helperEntries(
+          deps,
+          orgId,
+          connectionId,
+          row.accountLabel ?? row.label,
+          inputs.map((one) => one.input),
+        );
+  const numbered = inputs.flatMap(({ index }, at) => {
+    const entry = entries.get(at);
+    return entry === undefined ? [] : [{ ...entry, mail: index + 1 }];
+  });
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (chatId !== undefined && mails.length > 0)
+        yield* wakeMatches(orgId, now, [
+          digestMatch(mails, numbered, { personId, chatId }, arrived.length - listed.length),
+        ]);
+      yield* deps.connections.changesSeen(orgId, connectionId, found.cursor, personId);
+    }),
+  );
+});
+
+/**
+ * Each live own mailbox of a person still in the company, an hour after its last read. Paused,
+ * signed out, removed, or its person gone: nothing is read; back, it goes on from where it was.
+ */
+export const digestOwnMail = Effect.fn("KinMailDigest.ownDue")(function* (
+  deps: OwnDeps,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const due = yield* sql<{ orgId: string; connectionId: string; personId: string }>`SELECT
+      c.org_id AS "orgId", c.connection_id AS "connectionId", c.person_id AS "personId"
+    FROM kin_connections c
+    JOIN kin_people p ON p.org_id = c.org_id AND p.person_id = c.person_id
+      AND p.removed_at IS NULL
+    LEFT JOIN kin_connection_cursors k ON k.org_id = c.org_id
+      AND k.connection_id = c.connection_id
+    WHERE c.person_id IS NOT NULL AND c.removed_at IS NULL AND c.paused_at IS NULL
+      AND c.state = 'active' AND c.preset IN ${sql.in(MAIL_PRESETS)}
+      AND (k.mail_cursor IS NULL OR k.updated_at <= ${now - HOUR_MS})
+    ORDER BY c.org_id, c.created_at, c.connection_id`;
+  for (const { orgId, connectionId, personId } of due) {
+    const key = `${orgId}\0${connectionId}`;
+    if ((deps.retryAt.get(key) ?? Number.NEGATIVE_INFINITY) > now) continue;
+    yield* digestOwnMailbox(
+      deps,
+      KinOrgId.make(orgId),
+      connectionId,
+      KinPersonId.make(personId),
+      now,
+    ).pipe(
+      Effect.tap(() => Effect.sync(() => deps.retryAt.delete(key))),
+      Effect.catchCause((cause) =>
+        Effect.sync(() => deps.retryAt.set(key, now + OWN_RETRY_MS)).pipe(
+          Effect.andThen(
+            Effect.logWarning("Kin couldn't digest a person's own mailbox", {
+              orgId,
+              connectionId,
+              cause,
+            }),
+          ),
+        ),
       ),
     );
   }

@@ -1290,10 +1290,14 @@ export class KinConnections extends Context.Service<
     /**
      * Server use only (the arrival feed, never an agent tool): the Inbox's change record after
      * the stored position, ids only. `off` when the owner hasn't marked its mail reads Read.
+     * These reads reach a company mailbox, or the own mailbox of the person `own` names.
+     * `from`: a cursor not yet stored, to read the next page from.
      */
     readonly changes: (
       orgId: KinOrgId,
       connectionId: string,
+      own?: string,
+      from?: MailCursor,
     ) => Effect.Effect<KinMailChanges, KinChatError>;
     /** Each message's headers, read once by id; a message that fails to read is `unreadable`. */
     readonly arrivals: (
@@ -1301,12 +1305,14 @@ export class KinConnections extends Context.Service<
       connectionId: string,
       messageIds: ReadonlyArray<string>,
       partHints?: (arrival: MailArrival) => boolean,
+      own?: string,
     ) => Effect.Effect<ReadonlyArray<KinMailArrivalRead>, KinChatError>;
     /** Keeps a `changes` cursor once what it named is handled; null starts afresh next read. */
     readonly changesSeen: (
       orgId: KinOrgId,
       connectionId: string,
       cursor: MailCursor | null,
+      own?: string,
     ) => Effect.Effect<void, KinChatError>;
     /**
      * Server use only (a pulse, never an agent tool): one mail thread's messages with their text,
@@ -1317,6 +1323,7 @@ export class KinConnections extends Context.Service<
       orgId: KinOrgId,
       connectionId: string,
       threadId: string,
+      own?: string,
     ) => Effect.Effect<ReadonlyArray<MailMessage>, KinChatError>;
     /** Company mailboxes Kin may search for bills. Server use only, never an agent tool. */
     readonly billMailboxes: (
@@ -1591,6 +1598,17 @@ const make = Effect.gen(function* () {
         () => notFound,
       ),
     );
+  /** `live`, or the live own mailbox of `own`: only a caller naming its person reads one. */
+  const liveOrOwn = (orgId: KinOrgId, connectionId: string, own: string | undefined) =>
+    own === undefined
+      ? live(orgId, connectionId)
+      : connectionById(orgId, connectionId).pipe(
+          provideSql,
+          Effect.filterOrFail(
+            (row): row is ConnectionRow => row !== undefined && row.personId === own,
+            () => notFound,
+          ),
+        );
   const detail = Effect.fn("KinConnections.detail")(function* (
     orgId: KinOrgId,
     connectionId: string,
@@ -4649,8 +4667,10 @@ const make = Effect.gen(function* () {
   const changes = Effect.fn("KinConnections.changes")(function* (
     orgId: KinOrgId,
     connectionId: string,
+    own?: string,
+    from?: MailCursor,
   ) {
-    const row = yield* live(orgId, connectionId);
+    const row = yield* liveOrOwn(orgId, connectionId, own);
     const provider = mailProviderOf(row);
     if (row.pausedAt !== null || row.state !== "active") return { _tag: "off" } as const;
     if (provider === undefined || !mailReadOn(yield* readableTools(orgId, row.connectionId))) {
@@ -4663,9 +4683,10 @@ const make = Effect.gen(function* () {
         FROM kin_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${connectionId}
         ORDER BY connection_id`;
     const cursor =
-      stored?.mailCursor == null
+      from ??
+      (stored?.mailCursor == null
         ? undefined
-        : Option.getOrUndefined(readMailCursor(stored.mailCursor));
+        : Option.getOrUndefined(readMailCursor(stored.mailCursor)));
     const now = yield* Clock.currentTimeMillis;
     const mailbox = mailboxOf(row);
     const read = {
@@ -4712,8 +4733,9 @@ const make = Effect.gen(function* () {
     connectionId: string,
     messageIds: ReadonlyArray<string>,
     partHints: (arrival: MailArrival) => boolean = () => true,
+    own?: string,
   ) {
-    const row = yield* live(orgId, connectionId);
+    const row = yield* liveOrOwn(orgId, connectionId, own);
     const provider = mailProviderOf(row);
     if (
       provider === undefined ||
@@ -4744,10 +4766,12 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
     connectionId: string,
     threadId: string,
+    own?: string,
   ) {
-    const row = yield* live(orgId, connectionId);
+    const row = yield* liveOrOwn(orgId, connectionId, own);
     const provider = mailProviderOf(row);
     if (provider === undefined || row.pausedAt !== null) return [];
+    if (own !== undefined && row.state !== "active") return [];
     // The server reads no more than an agent may: the owner's own Read setting for the tool.
     const readable = (yield* toolsOf(orgId, row.connectionId).pipe(provideSql)).some(
       (tool) => tool.name === MAIL_TOOL.read && tool.mode === "read" && tool.removedAt === null,
@@ -4919,8 +4943,9 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
     connectionId: string,
     cursor: MailCursor | null,
+    own?: string,
   ) {
-    const row = yield* live(orgId, connectionId);
+    const row = yield* liveOrOwn(orgId, connectionId, own);
     if (
       row.pausedAt !== null ||
       row.state !== "active" ||
