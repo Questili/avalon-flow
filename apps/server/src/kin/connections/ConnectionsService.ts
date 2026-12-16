@@ -5583,6 +5583,10 @@ const make = Effect.gen(function* () {
                   date: file.date,
                   untrusted: true,
                   ...(row.personId == null ? {} : { privateTo: asker.person }),
+                  // A company mailbox below the owner level is one handed to this person.
+                  ...(row.personId == null && !asker.company
+                    ? { heldBy: { personId: asker.person, connectionId: row.connectionId } }
+                    : {}),
                 },
               },
             },

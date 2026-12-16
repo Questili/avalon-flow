@@ -10154,6 +10154,116 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
+  // Reproduced: with the company mailbox handed to her, the agent saved her file as the company's
+  // mail, owners only, and she couldn't open what she had just saved.
+  it.effect("a file saved from a mailbox handed to a member opens for her while she holds it", () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* KinConnections;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, sees_docs)
+          VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${stamp}, 'member', 1)`;
+        yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${member}`;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('mate-session', ${orgId}, ${member}, 0)`;
+        yield* sql`UPDATE kin_registers SET next_number = 2
+          WHERE org_id = ${orgId} AND register_id = 'docs'`;
+        const { stateDir, attachmentsDir } = yield* ServerConfig;
+        const files = yield* makeFiles({ stateDir, attachmentsDir }).pipe(
+          Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(stateDir))),
+        );
+        yield* connections.attachFiles(files);
+        const started = yield* connections.signInStart(people(owner), {
+          orgId,
+          service: "google",
+          returnTo: "web",
+        });
+        const done = yield* connections.signInFinish(people(owner), {
+          orgId,
+          response: fake.approve(started.authorizationUrl, ACCOUNTS),
+        });
+        const accounts = done.connection.connectionId;
+        yield* connections.setToolModes(people(owner), {
+          orgId,
+          connectionId: accounts,
+          modes: ["mail_read_thread", "mail_save_attachment"].map((tool) => ({
+            tool,
+            mode: "read" as const,
+            digest: done.tools.find((one) => one.name === tool)!.pinDigest,
+          })),
+        });
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${member}, 'mailbox', ${accounts}, ${owner}, 0)`;
+        const mail = fake.deliver({
+          to: ACCOUNTS,
+          from: "Nara <nara@invented.example>",
+          subject: "Studio plans",
+          body: "Attached.",
+          at: NOW,
+          files: [{ name: "Studio.pdf", mimeType: "application/pdf", data: "YQ==" }],
+        });
+        yield* wake({ person: member, says: "Save the attached Studio plans to Files." });
+        yield* callTool(ACCOUNTS, "mail_read_thread", { threadId: mail.threadId });
+        const save = callTool(ACCOUNTS, "mail_save_attachment", {
+          messageId: mail.id,
+          attachmentId: "part:1",
+        }).pipe(Effect.map((answer) => JSON.stringify(answer).replaceAll("\\", "")));
+        assert.include(yield* save, '"key":"DOC-2","title":"Studio.pdf","created":true');
+        const [doc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
+          FROM kin_records WHERE org_id = ${orgId} AND origin_key LIKE 'mail-attachment:%'`;
+        yield* files.syncDoc(orgId, doc!.recordId, undefined, true);
+        const [item] = yield* sql<{ fileId: string }>`SELECT file_id AS "fileId" FROM kin_files
+          WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
+        const tap = (person: string) => ({
+          _tag: "person" as const,
+          personId: KinPersonId.make(person),
+          ownTap: true,
+        });
+        const opens = (person: string) =>
+          files
+            .get(orgId, tap(person), { id: item!.fileId })
+            .pipe(Effect.as(true), Effect.catchTags({ KinChatError: () => Effect.succeed(false) }));
+        const recent = (person: string) =>
+          files
+            .list(orgId, tap(person), { view: "recent" })
+            .pipe(Effect.map((listed) => listed.items.some((one) => one.id === item!.fileId)));
+        // Hers to open, find in Recent and have her agent read; the owners' still; no one else's.
+        assert.deepStrictEqual(
+          [yield* opens(member), yield* recent(member), yield* opens(owner), yield* opens("zoya")],
+          [true, true, true, false],
+        );
+        // Her agent finds it too (this one-byte PDF has no text to give), and Zoya's doesn't.
+        const agentReads = (person: string) =>
+          files
+            .readForAgent(
+              orgId,
+              { _tag: "agent", agentId: "cos", people: [KinPersonId.make(person)], wakeupId: "w" },
+              { id: item!.fileId },
+              0,
+            )
+            .pipe(
+              Effect.as("read"),
+              Effect.catchTags({ KinChatError: (error) => Effect.succeed(error.reason) }),
+            );
+        assert.deepStrictEqual(
+          [yield* agentReads(member), yield* agentReads("zoya")],
+          ["invalid_state", "not_found"],
+        );
+        // The same save again is the same file.
+        assert.include(yield* save, '"key":"DOC-2","title":"Studio.pdf","created":false');
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
+            AND origin_key LIKE 'mail-attachment:%'`,
+          1,
+        );
+        // Taken back, the mailbox takes its file with it; the owners keep it.
+        yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = ${member}`;
+        assert.deepStrictEqual([yield* opens(member), yield* opens(owner)], [false, true]);
+      }),
+    ),
+  );
+
   it.effect(
     "the owner makes a company mailbox his own and back, on one sign-in, and nothing crosses",
     () =>
