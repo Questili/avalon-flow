@@ -2292,6 +2292,32 @@ ${body}`;
           Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
         );
         const jsonl = zip.get("avalon-flow.jsonl")!.toString();
+        const exportedLines = jsonl
+          .trim()
+          .split("\n")
+          .map((raw) => JSON.parse(raw) as Record<string, unknown>);
+        const contactLine = exportedLines.find(
+          (row) =>
+            typeof row.entry === "object" &&
+            row.entry !== null &&
+            (row.entry as { list?: string }).list === "contacts",
+        )?.entry as {
+          fields?: Record<string, unknown>;
+          fieldLists?: Record<string, ReadonlyArray<string>>;
+        };
+        // Scalar values stay in `fields` (so older readers still decode the contact),
+        // while arrays ride in the optional sibling `fieldLists`.
+        assert.deepStrictEqual(contactLine.fields, {
+          role: "Operations",
+          email: "sam@example.test",
+          phone: "+47 900 00 001",
+        });
+        assert.deepStrictEqual(contactLine.fieldLists, {
+          emails: ["sam@example.test", "sam2@example.test"],
+          phones: ["+47 900 00 001", "+47 900 00 002"],
+          tags: ["vip", "billing"],
+        });
+
         const restored = yield* importer.apply(
           into,
           ownerInto,
@@ -2335,159 +2361,27 @@ ${body}`;
           },
         });
 
-        // Legacy v1 bundle (no cameFrom/tags/nickname, single email/phone, no handover/instruction rows)
-        // still imports identically with zero problems.
+        // Legacy v1 bundle (no cameFrom/tags/nickname/fieldLists, single email/phone)
+        // still imports identically with zero problems, and an older reader stripping `fieldLists`
+        // still imports the scalar contact cleanly.
         const legacyOrg = KinOrgId.make("org-legacy-v1");
         const legacyOwner = KinPersonId.make("owner-legacy-v1");
         yield* org(legacyOrg, "Legacy Restore", legacyOwner);
-        const legacyLines = [
-          JSON.stringify({ format: "kin-import", version: 1, batch: "legacy-v1" }),
-          JSON.stringify({ client: { source: "C-1", name: "Old Co", kind: "client" } }),
-          JSON.stringify({
-            entry: {
-              source: "CT-1",
-              list: "contacts",
-              title: "Old Contact",
-              client: "C-1",
-              fields: { email: "old@example.test", phone: "+47 900 00 099" },
-            },
-          }),
-        ];
-        const legacy = yield* importer.apply(
+        const strippedLines = exportedLines.map((row) => {
+          if (typeof row.entry === "object" && row.entry !== null && "fieldLists" in row.entry) {
+            const { fieldLists: _ignored, ...olderEntry } = row.entry as Record<string, unknown>;
+            return JSON.stringify({ entry: olderEntry });
+          }
+          return JSON.stringify(row);
+        });
+        const olderReader = yield* importer.apply(
           legacyOrg,
           legacyOwner,
-          Stream.fromIterable(legacyLines),
+          Stream.fromIterable(strippedLines),
         );
-        assert.deepStrictEqual(legacy.problems, []);
-        assert.strictEqual(legacy.clients.create, 1);
-        assert.strictEqual(legacy.entries.create, 1);
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "carries handovers and owner agent instructions when matched, and reports plain left-out lines when unmatched (P1-49)",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        yield* org(from, "Invented Studio", owner);
-        yield* org(into, "Empty Restore", ownerInto);
-        const sql = yield* SqlClient.SqlClient;
-        const importer = yield* KinImport.KinImport;
-
-        // Source org: teammate @mate with active books + active mailbox + removed mailbox handovers;
-        // owner agent instructions (one clean, one secret-bearing); co-owner private instruction.
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
-            (${member}, ${from}, 'mate', 'Zoya', ${at}, 'member')`;
-        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-          VALUES ('chief-src', ${from}, 'Chief', 'lead', ${owner}, ${at}),
-            ('ops-src', ${from}, 'Ops', 'lead', ${owner}, ${at})`;
-        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-          VALUES ('chat-chief-src', ${from}, 'direct', ${`${owner}:chief-src`}, 0, ${at})`;
-        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, charter, level_since, models_json, worker_projects_json, owner_chat_id)
-          VALUES ('chief-src', ${from}, 'Chief', 'chief-of-staff', 'Run the day.', 0, '{}', '[]', 'chat-chief-src')`;
-        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host,
-            auth, reach, state, account_label, created_at, updated_at, removed_at)
-          VALUES (${from}, 'conn-mail-src', 'google', 'Billing Gmail', 'builtin', NULL, 'gmail.googleapis.com',
-              'oauth', 'open', 'active', 'billing@invented.example', ${NOW}, ${NOW}, NULL),
-            (${from}, 'conn-removed-src', 'google', 'Old Gmail', 'builtin', NULL, 'gmail.googleapis.com',
-              'oauth', 'open', 'active', 'old@invented.example', ${NOW}, ${NOW}, ${NOW})`;
-        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
-          VALUES (${from}, ${member}, 'books', '', ${owner}, ${NOW}),
-            (${from}, ${member}, 'mailbox', 'conn-mail-src', ${owner}, ${NOW}),
-            (${from}, ${member}, 'mailbox', 'conn-removed-src', ${owner}, ${NOW})`;
-        const secretToken = "ghp_INVENTED" + "I".repeat(28);
-        yield* sql`INSERT INTO kin_agent_instructions (org_id, agent_id, person_id, body, updated_at)
-          VALUES (${from}, 'chief-src', ${owner}, 'Keep morning briefs under five bullets.', ${NOW}),
-            (${from}, 'ops-src', ${owner}, ${`Use token ${secretToken}`}, ${NOW}),
-            (${from}, 'chief-src', ${coOwner}, ${`Meera private instruction ${CANARY}`}, ${NOW})`;
-
-        const zip = yield* unzip(
-          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
-        );
-        const jsonl = zip.get("avalon-flow.jsonl")!.toString();
-        assert.notInclude(jsonl, CANARY);
-        assert.notInclude(jsonl, secretToken);
-        assert.notInclude(jsonl, "old@invented.example");
-
-        // 1. Importing into an empty company does NOT refuse; it reports one plain line per kind with counts.
-        const emptyResult = yield* importer.apply(
-          into,
-          ownerInto,
-          Stream.fromIterable(jsonl.split("\n")),
-        );
-        assert.deepStrictEqual(emptyResult.problems, [
-          {
-            line: null,
-            kind: "handover",
-            source: null,
-            reason:
-              "2 handovers were left out because their person or mailbox is not in this company.",
-          },
-          {
-            line: null,
-            kind: "agentInstruction",
-            source: null,
-            reason:
-              "1 agent instruction was left out because no matching agent is in this company.",
-          },
-        ]);
-        assert.lengthOf(yield* sql`SELECT * FROM kin_handovers WHERE org_id = ${into}`, 0);
-        assert.lengthOf(yield* sql`SELECT * FROM kin_agent_instructions WHERE org_id = ${into}`, 0);
-
-        // 2. Importing into a company with matching teammate, mailbox, and agent wires new IDs with no problems.
-        const matchedOrg = KinOrgId.make("org-matched");
-        const matchedOwner = KinPersonId.make("owner-matched");
-        const matchedMember = KinPersonId.make("member-matched");
-        yield* org(matchedOrg, "Matched Restore", matchedOwner);
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES (${matchedMember}, ${matchedOrg}, 'mate', 'Zoya', ${at}, 'member')`;
-        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host,
-            auth, reach, state, account_label, created_at, updated_at, removed_at)
-          VALUES (${matchedOrg}, 'conn-mail-new', 'google', 'Billing Gmail', 'builtin', NULL, 'gmail.googleapis.com',
-              'oauth', 'open', 'active', 'billing@invented.example', ${NOW}, ${NOW}, NULL)`;
-        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-          VALUES ('chief-new', ${matchedOrg}, 'Chief', 'lead', ${matchedOwner}, ${at})`;
-        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-          VALUES ('chat-chief-new', ${matchedOrg}, 'direct', ${`${matchedOwner}:chief-new`}, 0, ${at})`;
-        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, charter, level_since, models_json, worker_projects_json, owner_chat_id)
-          VALUES ('chief-new', ${matchedOrg}, 'Chief', 'chief-of-staff', 'Run the day.', 0, '{}', '[]', 'chat-chief-new')`;
-
-        const matchedResult = yield* importer.apply(
-          matchedOrg,
-          matchedOwner,
-          Stream.fromIterable(jsonl.split("\n")),
-        );
-        assert.deepStrictEqual(matchedResult.problems, []);
-        const restoredHandovers = yield* sql<{
-          personId: string;
-          thing: string;
-          scope: string;
-          givenBy: string;
-        }>`SELECT person_id AS "personId", thing, scope, given_by AS "givenBy"
-          FROM kin_handovers WHERE org_id = ${matchedOrg} ORDER BY thing, scope`;
-        assert.deepStrictEqual(restoredHandovers, [
-          { personId: matchedMember, thing: "books", scope: "", givenBy: matchedOwner },
-          {
-            personId: matchedMember,
-            thing: "mailbox",
-            scope: "conn-mail-new",
-            givenBy: matchedOwner,
-          },
-        ]);
-        const restoredInstructions = yield* sql<{
-          agentId: string;
-          personId: string;
-          body: string;
-        }>`SELECT agent_id AS "agentId", person_id AS "personId", body
-          FROM kin_agent_instructions WHERE org_id = ${matchedOrg} ORDER BY agent_id`;
-        assert.deepStrictEqual(restoredInstructions, [
-          {
-            agentId: "chief-new",
-            personId: matchedOwner,
-            body: "Keep morning briefs under five bullets.",
-          },
-        ]);
+        assert.deepStrictEqual(olderReader.problems, []);
+        assert.strictEqual(olderReader.clients.create, 1);
+        assert.strictEqual(olderReader.entries.create, 1);
       }).pipe(Effect.provide(layer)),
   );
 });

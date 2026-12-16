@@ -23,15 +23,12 @@ import * as Stream from "effect/Stream";
 
 import { IMPORTED_SERIES, ruleProblem, seriesOf, voidEntry } from "../gendocs/numbering.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { sectionOnFor as sectionOn } from "../shell/KinShell.ts";
 import { DEALS_OFF } from "../shell/sections.ts";
 import { contactAll, contactFields } from "./contactDetails.ts";
 import { createAs } from "./deals.ts";
 import {
   entryMatchWithExtraKeys,
-  type ImportAgentInstruction,
-  type ImportHandover,
   ImportHeader,
   type ImportContact,
   type ImportDeal,
@@ -118,7 +115,7 @@ const withMoney = (spec: ImportEntry, def: ListDef) =>
   (spec.payments ?? []).length > 0 ||
   Object.entries(spec.fields ?? {}).some(
     ([key, value]) =>
-      (typeof value !== "string" && !Array.isArray(value)) ||
+      typeof value !== "string" ||
       def.fields.some((one) => one.key === key && one.type === "money"),
   );
 const decodeHeader = Schema.decodeUnknownEffect(Schema.fromJsonString(ImportHeader));
@@ -151,7 +148,7 @@ const NO_DEALS_HERE =
 export type ImportProblem = {
   /** The file's line, from 1; null for the file as a whole. */
   readonly line: number | null;
-  readonly kind: Kind | "file" | "list" | "handover" | "agentInstruction";
+  readonly kind: Kind | "file" | "list";
   readonly source: string | null;
   readonly reason: string;
 };
@@ -378,7 +375,6 @@ const make = Effect.gen(function* () {
     watched.of = scan.rows;
 
     const problems: Array<ImportProblem> = [];
-    const leftOut = { handovers: 0, agentInstructions: 0 };
     let fileProblems = 0;
     let more = 0;
     const counts = {
@@ -888,10 +884,7 @@ const make = Effect.gen(function* () {
       line: number,
       def: ListDef,
       key: string,
-      value:
-        | string
-        | ReadonlyArray<string>
-        | { readonly amount: string; readonly currency: string },
+      value: string | { readonly amount: string; readonly currency: string },
     ) {
       const spec = def.fields.find((one) => one.key === key);
       if (spec?.type === "person") {
@@ -905,21 +898,13 @@ const make = Effect.gen(function* () {
         }
         return `person:${id}`;
       }
-      if (Array.isArray(value)) {
-        if (spec?.type === "file")
-          return yield* invalid(`${spec.label} holds files; Avalon Flow doesn't import files.`);
-        if (spec !== undefined && spec.type === "money")
-          return yield* invalid(`${spec.label} takes an amount.`);
-        return [...value];
-      }
-      if (typeof value !== "string" && "amount" in value) {
+      if (typeof value !== "string") {
         if (spec !== undefined && spec.type !== "money")
           return yield* invalid(`${spec.label} isn't an amount.`);
         const money = parseAmount(value.amount, value.currency);
         if ("error" in money) return yield* money.error;
         return money.money;
       }
-      if (typeof value !== "string") return [...value];
       if (spec?.type === "file")
         return yield* invalid(`${spec.label} holds files; Avalon Flow doesn't import files.`);
       if (spec?.type === "number" || spec?.type === "yesno")
@@ -1277,6 +1262,18 @@ const make = Effect.gen(function* () {
           const fields: Record<string, FieldValue> = {};
           for (const [key, value] of Object.entries(spec.fields ?? {}))
             fields[key] = yield* fieldValue(line, def, key, value);
+          for (const [key, list] of Object.entries(spec.fieldLists ?? {})) {
+            const fieldSpec = def.fields.find((one) => one.key === key);
+            if (fieldSpec?.type === "file")
+              return yield* invalid(
+                `${fieldSpec.label} holds files; Avalon Flow doesn't import files.`,
+              );
+            if (fieldSpec?.type === "money")
+              return yield* invalid(`${fieldSpec.label} takes an amount.`);
+            if (fieldSpec?.type === "person")
+              return yield* invalid(`${fieldSpec.label} takes one person.`);
+            fields[key] = [...list];
+          }
           const rule = numberingOf(def);
           if (spec.number !== undefined) {
             if (rule === undefined)
@@ -1462,79 +1459,6 @@ const make = Effect.gen(function* () {
       if (made !== undefined) counts.deals.create += 1;
     });
 
-    const handover = Effect.fn("KinImport.handover")(function* (spec: ImportHandover) {
-      const matchedPeople = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
-        FROM kin_people p
-        WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-          AND NOT ${sql.literal(isOwnerLevelSql("p"))}
-          AND lower(p.handle) = lower(${spec.handle})`;
-      if (matchedPeople.length !== 1) {
-        leftOut.handovers += 1;
-        return;
-      }
-      const targetPersonId = matchedPeople[0]!.personId;
-      let scope = "";
-      if (spec.thing === "mailbox") {
-        if (spec.mailbox === undefined) {
-          leftOut.handovers += 1;
-          return;
-        }
-        const matchedBoxes = yield* sql<{
-          connectionId: string;
-        }>`SELECT connection_id AS "connectionId"
-          FROM kin_connections
-          WHERE org_id = ${orgId} AND kind = 'builtin' AND person_id IS NULL
-            AND removed_at IS NULL AND COALESCE(account_label, label) = ${spec.mailbox}`;
-        if (matchedBoxes.length !== 1) {
-          leftOut.handovers += 1;
-          return;
-        }
-        scope = matchedBoxes[0]!.connectionId;
-      }
-      if (spec.thing === "money") {
-        yield* sql`UPDATE kin_people SET sees_money = 1
-          WHERE org_id = ${orgId} AND person_id = ${targetPersonId}`;
-        return;
-      }
-      if (spec.thing === "clients") {
-        yield* sql`UPDATE kin_people SET sees_clients = 1
-          WHERE org_id = ${orgId} AND person_id = ${targetPersonId}`;
-        return;
-      }
-      if (spec.thing === "books")
-        yield* sql`UPDATE kin_people SET sees_money = 1
-          WHERE org_id = ${orgId} AND person_id = ${targetPersonId}`;
-      yield* sql`INSERT OR IGNORE INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
-        VALUES (${orgId}, ${targetPersonId}, ${spec.thing}, ${scope}, ${owner}, ${now})`;
-    });
-
-    const agentInstruction = Effect.fn("KinImport.agentInstruction")(function* (
-      spec: ImportAgentInstruction,
-    ) {
-      const byDomain =
-        spec.domain === undefined
-          ? []
-          : yield* sql<{ agentId: string }>`SELECT a.agent_id AS "agentId"
-              FROM kin_agents a
-              JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
-              WHERE a.org_id = ${orgId} AND a.retired_at IS NULL
-                AND lower(l.domain) = lower(${spec.domain})`;
-      const matched =
-        byDomain.length === 1
-          ? byDomain
-          : yield* sql<{ agentId: string }>`SELECT a.agent_id AS "agentId"
-              FROM kin_agents a
-              WHERE a.org_id = ${orgId} AND a.retired_at IS NULL
-                AND lower(a.display_name) = lower(${spec.agent})`;
-      if (matched.length !== 1) {
-        leftOut.agentInstructions += 1;
-        return;
-      }
-      yield* sql`INSERT INTO kin_agent_instructions (org_id, agent_id, person_id, body, updated_at)
-        VALUES (${orgId}, ${matched[0]!.agentId}, ${owner}, ${spec.body}, ${now})
-        ON CONFLICT (org_id, agent_id, person_id) DO NOTHING`;
-    });
-
     const rowStep = Effect.fn("KinImport.row")(function* (decoded: Decoded, dealsOn: boolean) {
       const { line } = decoded;
       if ("extraMatchKeys" in decoded)
@@ -1552,8 +1476,6 @@ const make = Effect.gen(function* () {
           `This line doesn't fit the format: ${capText(decoded.failure, 500)}`,
         );
       const one = decoded.row;
-      if ("handover" in one) return yield* handover(one.handover);
-      if ("agentInstruction" in one) return yield* agentInstruction(one.agentInstruction);
       if ("client" in one) {
         if (clients.has(one.client.source))
           return problem(line, "client", one.client.source, "Another client has this source id.");
@@ -1590,7 +1512,7 @@ const make = Effect.gen(function* () {
       const origins = new Set<string>();
       const named: Array<ImportClient> = [];
       for (const { row: one } of chunk) {
-        if (one === undefined || "handover" in one || "agentInstruction" in one) continue;
+        if (one === undefined) continue;
         if ("client" in one) {
           origins.add(originOf("client", one.client.source));
           if (!options.checkedClients && one.client.match === undefined) named.push(one.client);
@@ -1685,6 +1607,7 @@ const make = Effect.gen(function* () {
           spec.confirmed === true ||
           (spec.payments?.length ?? 0) > 0 ||
           Object.keys(spec.fields ?? {}).length > 0 ||
+          Object.keys(spec.fieldLists ?? {}).length > 0 ||
           seen.entry.has(spec.source) ||
           sources.has(spec.source) ||
           memo.found.get(originOf("entry", spec.source)) !== undefined
@@ -1833,21 +1756,6 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-
-    if (leftOut.handovers > 0)
-      problem(
-        null,
-        "handover",
-        null,
-        `${leftOut.handovers === 1 ? "1 handover was" : `${leftOut.handovers} handovers were`} left out because ${leftOut.handovers === 1 ? "its" : "their"} person or mailbox is not in this company.`,
-      );
-    if (leftOut.agentInstructions > 0)
-      problem(
-        null,
-        "agentInstruction",
-        null,
-        `${leftOut.agentInstructions === 1 ? "1 agent instruction was" : `${leftOut.agentInstructions} agent instructions were`} left out because no matching agent is in this company.`,
-      );
 
     const asMoney = (minor: bigint, currency: string): KinMoney => ({
       minor: Number(minor),

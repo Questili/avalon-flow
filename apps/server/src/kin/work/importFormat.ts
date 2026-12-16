@@ -1,10 +1,8 @@
 import { capText } from "../text.ts";
 import {
   calendarTimeMillis,
-  KIN_AGENT_INSTRUCTIONS_MAX,
   KinCurrency,
   KinDay,
-  KinHandoverThing,
   KinLabelText,
   KinWritableListFieldType,
   KinListId,
@@ -53,13 +51,14 @@ const amount = (plain: RegExp) =>
   );
 const Amount = amount(/^\d{1,15}(?:\.\d{1,6})?$/);
 const EntryAmount = amount(/^-?\d{1,15}(?:\.\d{1,6})?$/);
-/** Text, a list of strings (such as contact emails/phones/tags), a choice or a day; an active teammate’s id or `owner` for a person field; a client's or project's source id for a link. */
-const FieldValue = Schema.Union([
-  Line,
-  Schema.Array(Line).check(Schema.isMaxLength(20)),
-  Schema.Struct({ amount: Amount, currency: KinCurrency }),
-]);
+/** Text, a choice or a day; an active teammate’s id or `owner` for a person field; a client's or project's source id for a link. */
+const FieldValue = Schema.Union([Line, Schema.Struct({ amount: Amount, currency: KinCurrency })]);
 const Fields = Schema.Record(Schema.String, FieldValue).check(Schema.isMaxProperties(20));
+/** Built-in multi-value fields (e.g. contact emails, phones, tags); sibling to `fields` so older readers ignore it. */
+const FieldLists = Schema.Record(
+  Schema.String,
+  Schema.Array(Line).check(Schema.isMaxLength(20)),
+).check(Schema.isMaxProperties(20));
 
 export const ImportList = Schema.Struct({
   list: KinListId,
@@ -178,6 +177,7 @@ export const ImportEntry = Schema.Struct({
   currency: Schema.optional(KinCurrency),
   notes: Schema.optional(Notes),
   fields: Schema.optional(Fields),
+  fieldLists: Schema.optional(FieldLists),
   sensitive: Schema.optional(Schema.Boolean),
   steps: Schema.optional(
     Schema.Array(Schema.Struct({ title: Schema.String, done: Schema.Boolean })),
@@ -249,28 +249,11 @@ export const ImportDeal = Schema.Struct({
 });
 export type ImportDeal = typeof ImportDeal.Type;
 
-export const ImportHandover = Schema.Struct({
-  handle: Line,
-  person: Schema.optional(Line),
-  thing: KinHandoverThing,
-  mailbox: Schema.optional(Line),
-});
-export type ImportHandover = typeof ImportHandover.Type;
-
-export const ImportAgentInstruction = Schema.Struct({
-  agent: Line,
-  domain: Schema.optional(Line),
-  body: KinTrimmedText.check(Schema.isMaxLength(KIN_AGENT_INSTRUCTIONS_MAX)),
-});
-export type ImportAgentInstruction = typeof ImportAgentInstruction.Type;
-
 export const ImportRow = Schema.Union([
   Schema.Struct({ client: ImportClient }),
   Schema.Struct({ project: ImportProject }),
   Schema.Struct({ entry: Schema.Union([ImportEntryMatch, ImportEntry]) }),
   Schema.Struct({ contact: ImportContact }),
   Schema.Struct({ deal: ImportDeal }),
-  Schema.Struct({ handover: ImportHandover }),
-  Schema.Struct({ agentInstruction: ImportAgentInstruction }),
 ]);
 export type ImportRow = typeof ImportRow.Type;
