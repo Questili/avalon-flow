@@ -1106,7 +1106,8 @@ it.effect(
       const paid = (yield* records.get(orgId, rent.key))!;
       assert.strictEqual(paid.state, "done");
       assert.strictEqual(paid.dueAt, due);
-      assert.strictEqual(paid.dateAt, Date.parse("2026-11-20T23:59:59.999Z"));
+      // The company has no zone set, so the day is the host's.
+      assert.strictEqual(new Intl.DateTimeFormat("en-CA").format(paid.dateAt!), "2026-11-20");
       const secondTap = yield* chat.act(rhea, tapOf(widget, "second-tap")).pipe(Effect.flip);
       assert.isString(secondTap.message);
       const alreadyPaid = yield* proposeMoney(lead, {
