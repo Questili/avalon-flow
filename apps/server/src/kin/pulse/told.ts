@@ -124,6 +124,12 @@ export const reservedByFailures = Effect.fn("KinPulse.reservedByFailures")(funct
   return rows.filter((row) => !isLeftKey(row.key)).length;
 });
 
+/**
+ * A fact a notice only counted ("and 6 more"): not told, so it is named later, but not posted
+ * again the day it was counted (`untold`).
+ */
+const countedSig = (at: number, zone: string) => `counted:${dayIn(at, zone)}`;
+
 /** Pending and delivered events reserve their signature. Three terminal failures reserve it too. */
 export const untold = Effect.fn("KinPulse.untold")(function* (input: {
   readonly orgId: KinOrgId;
@@ -134,6 +140,8 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
   readonly anyState?: boolean | undefined;
   /** A pending or failed event does not stand in for a quiet delivery marker. */
   readonly deliveredOnly?: true;
+  /** What a notice counted earlier today is untold too: a notice going out anyway carries it. */
+  readonly carried?: true;
 }) {
   if (input.facts.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
@@ -148,6 +156,7 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       : sql`(t.event_id LIKE ${`${SHELL_QUIET_EVENT_PREFIX}%`}
           OR e.state IN ('queued', 'claimed', 'done'))`;
   const keys = input.facts.map((fact) => fact.key);
+  const countedToday = countedSig(input.at, input.zone);
   for (let start = 0; start < keys.length; start += 500) {
     const rows = yield* sql<{ key: string; sig: string; delivered: number }>`
       SELECT key, sig, delivered FROM (
@@ -161,6 +170,11 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       ) WHERE counted OR (${input.deliveredOnly !== true} AND failures >= ${MAX_FAILED_ATTEMPTS})
       ORDER BY key, told_at DESC, seq DESC`;
     for (const row of rows) {
+      if (row.sig.startsWith("counted:")) {
+        if (input.carried !== true && row.sig === countedToday)
+          told.set(row.key, (told.get(row.key) ?? new Set()).add(row.sig));
+        continue;
+      }
       if (row.delivered === 1 && !row.sig.startsWith("handled:")) heardLate.add(row.key);
       // The unreadable count can go down and back up while the same fact stays open.
       if (
@@ -177,7 +191,11 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       const last = signatures?.values().next().value;
       if (last?.startsWith("count:") && Math.abs(Number(last.slice(6)) - fact.measure.value) < 10)
         return [];
-    } else if (signatures?.has(factSig(fact, input.at, input.zone))) return [];
+    } else if (
+      signatures?.has(factSig(fact, input.at, input.zone)) ||
+      signatures?.has(countedToday)
+    )
+      return [];
     return [
       lateBand(fact) > 0 && heardLate.has(fact.key)
         ? { ...fact, lateReminder: lateReminder(fact, input.zone) }
@@ -227,6 +245,23 @@ export const markTold = Effect.fn("KinPulse.markTold")(function* (input: {
     yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
       VALUES (${input.orgId}, ${input.personId}, ${fact.key}, ${input.eventId},
         ${factSig(fact, input.at, input.zone)}, ${input.at})
+      ON CONFLICT DO NOTHING`;
+});
+
+/** Facts notice `eventId` only counted: untold, and quiet for the rest of the day. */
+export const markCounted = Effect.fn("KinPulse.markCounted")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly personId: string;
+  readonly eventId: string;
+  readonly facts: ReadonlyArray<KinPulseFact>;
+  readonly at: number;
+  readonly zone: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  for (const fact of input.facts)
+    yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
+      VALUES (${input.orgId}, ${input.personId}, ${fact.key}, ${input.eventId},
+        ${countedSig(input.at, input.zone)}, ${input.at})
       ON CONFLICT DO NOTHING`;
 });
 

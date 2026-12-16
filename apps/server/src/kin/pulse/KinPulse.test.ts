@@ -2623,6 +2623,53 @@ describe("KinPulse", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect(
+    "what a notice only counts is named the next day, oldest first, unless it is done",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* letMate;
+        const sql = yield* SqlClient.SqlClient;
+        const at = B + 3 * DAY + 12 * HOUR;
+        yield* TestClock.setTime(at);
+        // W-8 (due B + 2 days) and ten more, each an hour later: eleven late tasks.
+        for (let n = 30; n < 40; n++)
+          yield* insert({
+            id: `W-${n}`,
+            dueAt: B + 2 * DAY + (n - 29) * HOUR,
+            ownerKind: "person",
+            ownerId: mate,
+          });
+        const named = (body: string | undefined) =>
+          [...(body ?? "").matchAll(/• (W-\d+)/g)].map((m) => m[1]);
+        const told = sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_told
+        WHERE org_id = ${orgId} AND person_id = ${mate} AND sig NOT GLOB 'counted:*'
+        ORDER BY fact_key`.pipe(Effect.map((rows) => rows.map((row) => row.key.split(":")[1])));
+
+        yield* KinPulse.tick(orgId, at);
+        const [first] = yield* mateNotices;
+        assert.include(first, "11 of your tasks need you:");
+        assert.include(first, "and 6 more");
+        assert.deepStrictEqual(named(first), ["W-8", "W-30", "W-31", "W-32", "W-33"]);
+        assert.deepStrictEqual(yield* told, ["W-30", "W-31", "W-32", "W-33", "W-8"]);
+        // The same day says nothing more.
+        yield* KinPulse.tick(orgId, at + HOUR);
+        assert.lengthOf(yield* mateNotices, 1);
+
+        // Overnight one counted task is done and a new one falls late.
+        yield* sql`UPDATE kin_records SET state = 'done' WHERE record_id = 'r-W-36'`;
+        yield* insert({ id: "W-50", dueAt: at + 20 * HOUR, ownerKind: "person", ownerId: mate });
+        yield* TestClock.setTime(at + DAY);
+        yield* KinPulse.tick(orgId, at + DAY);
+        const notices = yield* mateNotices;
+        assert.lengthOf(notices, 2);
+        assert.include(notices[1], "6 of your tasks need you:");
+        assert.include(notices[1], "and 1 more");
+        assert.notInclude(notices[1], "Still open since");
+        assert.deepStrictEqual(named(notices[1]), ["W-34", "W-35", "W-37", "W-38", "W-39"]);
+      }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("a private task is counted in its holder's notice, never named", () =>
     Effect.gen(function* () {
       yield* seed;

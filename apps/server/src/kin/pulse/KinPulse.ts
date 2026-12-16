@@ -66,6 +66,7 @@ import {
   checkInHandling,
   entryForHolder,
   forHolder,
+  markCounted,
   markTold,
   SHELL_QUIET_EVENT_PREFIX,
   untold,
@@ -732,13 +733,23 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
       wakes.set(entry.agentId, [...(wakes.get(entry.agentId) ?? []), { to, facts: tell }]);
       continue;
     }
-    // Anyone else's own late work has one right message: Kin writes it, no agent turn.
+    // Anyone else's own late work has one right message: Kin writes it, no agent turn. One going
+    // out carries what an earlier one today only counted, oldest first as facts come.
     const personId = KinPersonId.make(to);
+    const carried = yield* untold({
+      orgId,
+      personId: to,
+      facts: entry.facts,
+      at,
+      zone,
+      anyState: true,
+      carried: true,
+    });
     const sees = new Set(
       (yield* visibleTo(
         orgId,
         { _tag: "people", people: [personId] },
-        tell,
+        carried,
         shell,
         false,
         onDeals,
@@ -746,7 +757,7 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
     );
     // Counted unnamed only where their Tasks opens it; one kept from them (a promise on a deal
     // kept private, or a custom-list fact carrying a hidden field) isn't theirs to hear of at all.
-    const hidden = tell.filter((fact) => !sees.has(fact.key) && !ENTRY_SENSES.has(fact.sense));
+    const hidden = carried.filter((fact) => !sees.has(fact.key) && !ENTRY_SENSES.has(fact.sense));
     const opens = new Set(
       hidden.length === 0
         ? []
@@ -755,21 +766,32 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
               AND r.record_id IN ${sql.in(hidden.flatMap((fact) => fact.subject.recordId ?? []))}
               AND ${viewSees(sql, [personId])} ORDER BY r.record_id`).map((row) => row.recordId),
     );
-    const heard = tell.filter(
+    const heard = carried.filter(
       (fact) =>
         sees.has(fact.key) ||
         (!ENTRY_SENSES.has(fact.sense) && opens.has(fact.subject.recordId ?? "")),
     );
-    const noticeId = yield* tellHolder({
+    const notice = yield* tellHolder({
       ctx,
       personId,
       agentId: entry.agentId,
       facts: heard.filter((fact) => sees.has(fact.key)),
       unnamed: heard.filter((fact) => !sees.has(fact.key)),
     });
-    if (noticeId === undefined) continue;
-    yield* markTold({ orgId, personId: to, eventId: noticeId, facts: heard, at, zone });
-    for (const fact of heard) told.push({ agentId: entry.agentId, to, key: fact.key });
+    if (notice === undefined) continue;
+    const { noticeId, counted } = notice;
+    const only = new Set(counted.map((fact) => fact.key));
+    yield* markTold({
+      orgId,
+      personId: to,
+      eventId: noticeId,
+      facts: heard.filter((fact) => !only.has(fact.key)),
+      at,
+      zone,
+    });
+    yield* markCounted({ orgId, personId: to, eventId: noticeId, facts: counted, at, zone });
+    for (const fact of heard)
+      if (!only.has(fact.key)) told.push({ agentId: entry.agentId, to, key: fact.key });
   }
   const { chief } = ctx;
   if (chief !== undefined)
