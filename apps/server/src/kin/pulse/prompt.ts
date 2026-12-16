@@ -48,11 +48,15 @@ export const OUTSIDE_THREAD_LINE =
 /** After a check-in's quote when its cap left lines out (`outsideText`). */
 export const OUTSIDE_NOT_LISTED_LINE =
   "outsideNotListed is how many more new mails and calendar changes came in than outside lists: say so with the number, and list them with kin_connection_call mail_list_threads when one may need someone.";
+/** After a pulse event's quote that carries the hour's mail digest (`arrivals/mailDigest.ts`). */
+export const MAIL_DIGEST_LINE =
+  "mailDigest is the past hour's new mail at this mailbox, one line a mail, as a small model read it; outside lists the same mails. Nobody asked: tell the owner, in one short message, only the mails that need them or that they would want to hear now, and say nothing when none does. Open a mail by its thread before you answer it, draft from it or act on it.";
 /** What follows a pulse event's quote about its outside lines; empty for any other event. */
 export const outsideText = (event: KinEvent) =>
   event._tag !== "pulse"
     ? ""
     : [
+        ...(event.mailDigest === undefined ? [] : [MAIL_DIGEST_LINE]),
         ...((event.outside ?? []).some((line) => line.thread !== undefined)
           ? [OUTSIDE_THREAD_LINE]
           : []),

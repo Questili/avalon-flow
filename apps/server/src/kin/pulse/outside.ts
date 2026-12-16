@@ -201,6 +201,17 @@ interface PlaybookMatch {
   /** The client whose contact wrote it: mail from a client is contact with that client. */
   readonly clientId?: string;
   readonly arrivalId?: string;
+  /** An hour's ordinary mail at one mailbox in one wake (`arrivals/mailDigest.ts`). */
+  readonly digest?: {
+    readonly key: string;
+    readonly text: string;
+    readonly more: ReadonlyArray<KinPulseOutsideLine>;
+    readonly notListed: number;
+    readonly clients: ReadonlyArray<{
+      readonly clientId: string;
+      readonly line: KinPulseOutsideLine;
+    }>;
+  };
 }
 
 interface RuleMatch {
@@ -321,14 +332,12 @@ export const poll = Effect.fn("KinPulseOutside.poll")(function* (
   return (yield* wakeMatches(orgId, at, matched)).map((wake) => wake.lineId);
 });
 
-export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
+/** Who looks at matched mail: a rule's own agent; money to Finance, the rest to the Chief of staff. */
+export const matchAgents = Effect.fn("KinPulseOutside.matchAgents")(function* (
   orgId: KinOrgId,
-  at: number,
   matched: ReadonlyArray<Matched>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const queue = yield* KinEventQueue.KinEventQueue;
-  if (matched.length === 0) return [];
   const playbook = matched.some((match) => "domain" in match);
   const chief = playbook
     ? yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN })
@@ -339,27 +348,44 @@ export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} AND l.domain = 'finance' ORDER BY a.created_at, l.agent_id LIMIT 1`
     : [];
+  return (match: Matched): KinAgentId | undefined =>
+    "rule" in match
+      ? match.rule.agentId
+      : match.domain === "finance"
+        ? (finance?.agentId ?? chief?.agentId)
+        : chief?.agentId;
+});
+
+export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
+  orgId: KinOrgId,
+  at: number,
+  matched: ReadonlyArray<Matched>,
+) {
+  const queue = yield* KinEventQueue.KinEventQueue;
+  if (matched.length === 0) return [];
+  const agentOf = yield* matchAgents(orgId, matched);
   const woke: Array<{ lineId: string; eventId: KinEventId }> = [];
   for (const match of matched) {
     const { line, arrivalId } = match;
-    const agentId =
-      "rule" in match
-        ? match.rule.agentId
-        : match.domain === "finance"
-          ? (finance?.agentId ?? chief?.agentId)
-          : chief?.agentId;
+    const agentId = agentOf(match);
     if (agentId === undefined) continue;
-    const key = "rule" in match ? match.rule.key : outsideKey(line);
-    if ("clientId" in match && match.clientId !== undefined) {
-      const sent = line.at === null ? Number.NaN : Date.parse(line.at);
+    const digest = "digest" in match ? match.digest : undefined;
+    const key = "rule" in match ? match.rule.key : (digest?.key ?? outsideKey(line));
+    const clients =
+      digest?.clients ??
+      ("clientId" in match && match.clientId !== undefined
+        ? [{ clientId: match.clientId, line }]
+        : []);
+    for (const client of clients) {
+      const sent = client.line.at === null ? Number.NaN : Date.parse(client.line.at);
       yield* logTouch(orgId, {
-        partyId: match.clientId,
+        partyId: client.clientId,
         kind: "email",
         at: Number.isFinite(sent) && sent >= 0 ? Math.min(sent, at) : at,
-        note: capText(line.subject ?? "", 300),
+        note: capText(client.line.subject ?? "", 300),
         personId: null,
         by: { kind: "agent", id: agentId },
-        originKey: `mail-in:${key}`,
+        originKey: `mail-in:${outsideKey(client.line)}`,
         now: at,
       }).pipe(
         Effect.catch((cause) => Effect.logWarning("Kin couldn't note client mail", { cause })),
@@ -381,8 +407,14 @@ export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
           dedupeKey: key,
           provenance: { _tag: "system" },
           factKeys: [],
-          outside: "rule" in match ? [line, ...match.more] : [line],
+          outside: "rule" in match ? [line, ...match.more] : [line, ...(digest?.more ?? [])],
           ...(arrivalId === undefined ? {} : { arrivalId }),
+          ...(digest === undefined
+            ? {}
+            : {
+                mailDigest: digest.text,
+                ...(digest.notListed > 0 ? { outsideNotListed: digest.notListed } : {}),
+              }),
           ...("rule" in match
             ? {
                 chatId: match.rule.chatId,
