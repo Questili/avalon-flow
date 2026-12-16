@@ -1048,6 +1048,11 @@ it.effect(
       yield* chat.act(rhea, tapOf(widget, "issue"));
       assert.deepStrictEqual(yield* numbered(), [{ number }]);
       assert.strictEqual((yield* records.get(orgId, draft.key))!.state, "waiting");
+      // It has no documents, so its receipt promises none.
+      assert.strictEqual(
+        decode((yield* chat.readAsk([rhea], opened.askId)).widget.state).outcome?.text,
+        `${draft.key} is issued as ${number}.`,
+      );
       const twice = yield* chat.act(rhea, tapOf(widget, "again")).pipe(Effect.flip);
       assert.isString(twice.message);
       assert.deepStrictEqual(yield* numbered(), [{ number }]);
