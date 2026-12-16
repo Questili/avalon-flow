@@ -229,8 +229,6 @@ export type CheckedClient =
 export type RunOptions = {
   /** CSV maps engine problems back to source rows before the report is truncated. */
   readonly onProblem?: (problem: ImportProblem) => void;
-  /** CSV checks only the rows that would actually add a record or fill a field. */
-  readonly onWrite?: (line: number) => void;
   readonly progress?: Progress | undefined;
   /** Checked in the transaction that starts the run: who may import, from stored rows. */
   readonly guard?: Effect.Effect<void, KinChatError, SqlClient.SqlClient> | undefined;
@@ -238,6 +236,7 @@ export type RunOptions = {
   readonly file?: string | undefined;
   /** CSV has already resolved every client. Explicit New decisions carry the name the owner distinguished. */
   readonly checkedClients?: ReadonlyMap<string, CheckedClient>;
+  readonly checkedContacts?: Readonly<Record<string, { readonly id: string }>> | undefined;
 };
 
 export class KinImport extends Context.Service<
@@ -673,8 +672,18 @@ const make = Effect.gen(function* () {
       list: "clients" | "contacts",
       given: { readonly notes?: string | undefined; readonly fields: Record<string, FieldValue> },
       checked?: CheckedClient,
+      contactId?: string,
     ) {
       const had = yield* byKey(orgId, key);
+      if (
+        contactId !== undefined &&
+        (had?.recordId !== contactId ||
+          had.state === "dropped" ||
+          !checked ||
+          !("recordId" in checked) ||
+          had.partyId !== checked.recordId)
+      )
+        return yield* invalid("The contact changed since the check.");
       if (
         checked &&
         (!("recordId" in checked) ||
@@ -1363,6 +1372,7 @@ const make = Effect.gen(function* () {
               fields: given,
             },
             options.checkedClients?.get(spec.client),
+            options.checkedContacts?.[spec.source]?.id,
           ),
         );
         if (matched !== undefined) counts.contacts.matched += 1;
@@ -1447,8 +1457,6 @@ const make = Effect.gen(function* () {
       if (made !== undefined) counts.deals.create += 1;
     });
 
-    const csvWrites = () =>
-      counts.clients.create + counts.contacts.create + counts.deals.create + fills.length;
     const rowStep = Effect.fn("KinImport.row")(function* (decoded: Decoded, dealsOn: boolean) {
       const { line } = decoded;
       if ("extraMatchKeys" in decoded)
@@ -1704,11 +1712,7 @@ const make = Effect.gen(function* () {
               (yield* sectionOn(orgId, "deals"));
             // With Deals off the gate is per row, so the chunk path is skipped.
             if (!dealsOn || !(yield* createPlainChunk(decoded)))
-              for (const one of decoded) {
-                const before = options.onWrite && csvWrites();
-                yield* rowStep(one, dealsOn);
-                if (options.onWrite && before !== csvWrites()) options.onWrite(one.line);
-              }
+              for (const one of decoded) yield* rowStep(one, dealsOn);
             // What it filled and how far it got commit with the chunk, so an undo after a crash
             // still empties what it filled, and anyone reading the run sees where it stands.
             if (runSeq !== undefined) {

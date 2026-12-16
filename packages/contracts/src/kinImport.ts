@@ -15,7 +15,6 @@ import { KinRecordKey } from "./kinWork.ts";
  * (`upload`) and keeps nothing of it but what it imports.
  */
 
-export const KIN_IMPORT_CHANGED = "The import changed. Check the file again before importing.";
 export const KIN_IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const KIN_IMPORT_MAX_ROWS = 50_000;
 export const KIN_IMPORT_MAX_COLUMNS = 200;
@@ -51,6 +50,23 @@ const Text = Schema.String.check(Schema.isMaxLength(200));
 const ClientReview = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const Batch = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,39}$/));
 const Source = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/));
+
+/** Echoed with Apply so a replay after a reconnect uses the same targets, not a fresh name match. */
+const RowReview = Schema.Struct({
+  contacts: Schema.Record(
+    Source,
+    Schema.Struct({
+      id: Text,
+      keep: Schema.Array(Schema.Literals(["phones", "emails", "role"])).check(
+        Schema.isMaxLength(3),
+      ),
+    }),
+  ).check(Schema.isMaxProperties(KIN_IMPORT_MAX_ROWS)),
+  stages: Schema.Record(Source, Text).check(Schema.isMaxProperties(KIN_IMPORT_MAX_ROWS)),
+  skipped: Schema.Record(Source, Schema.String).check(
+    Schema.isMaxProperties(3 * KIN_IMPORT_MAX_ROWS),
+  ),
+});
 
 /** A file the host holds for the import under way, from the check that first carried it. */
 export const KinImportUpload = Schema.Struct({
@@ -202,8 +218,9 @@ export const KinImportCheck = Schema.Struct({
   notImported: Schema.Array(Schema.Struct({ header: Schema.String, reason: Schema.String })),
   /** Every decision is made: Import may run. */
   ready: Schema.Boolean,
-  /** Fingerprint of the resolved import, including matches, writes and omissions. Absent on older hosts. */
+  /** Fingerprint of the file's mapped client identities and decisions. Absent on older hosts. */
   clientReview: Schema.optional(ClientReview),
+  rowReview: Schema.optional(RowReview),
   /** The host holds the file for this import: send this in place of its bytes. Absent from older hosts. */
   upload: Schema.optional(KinImportUpload),
 });
@@ -216,12 +233,14 @@ export const KinImportApplyInput = Schema.Struct({
   decisions: Schema.optional(KinImportDecisions),
   /** Echo the last check. Optional on the wire so older clients get an actionable refusal. */
   clientReview: Schema.optional(ClientReview),
+  rowReview: Schema.optional(RowReview),
   /** The batch the check named: a different file is refused. */
   batch: Batch,
 });
 export type KinImportApplyInput = typeof KinImportApplyInput.Type;
 
 export const KinImportApplied = Schema.Struct({
+  receipt: Schema.optional(Schema.String),
   batch: Batch,
   added: KinImportCounts,
   matched: NonNegativeInt,

@@ -1,12 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a random id for a held file; SecureRandom would add a service.
 import * as NodeCrypto from "node:crypto";
 
-import {
-  KIN_IMPORT_MAX_ROWS,
-  type KinImportUpload,
-  type KinOrgId,
-  type KinPersonId,
-} from "@t3tools/contracts";
+import type { KinImportUpload, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
@@ -85,20 +80,3 @@ export const releaseImportFile = (upload: KinImportUpload) =>
   Effect.sync(() => {
     held.delete(upload.id);
   });
-
-// A hash cannot distinguish dropping a row from swapping it for another. Hold only
-// source ids and matched contact ids, bounded across simultaneous checks and retries.
-type Targets = ReadonlyMap<string, string | null>;
-const reviews = new Map<string, Targets>();
-let heldSources = 0;
-export function holdImportReview(review: string, targets: Targets) {
-  if (targets.size === 0 || reviews.has(review)) return;
-  reviews.set(review, targets);
-  heldSources += targets.size;
-  for (const [key, prior] of reviews) {
-    if (reviews.size <= 128 && heldSources <= 3 * KIN_IMPORT_MAX_ROWS) break;
-    heldSources -= prior.size;
-    reviews.delete(key);
-  }
-}
-export const heldImportReview = (review: string) => reviews.get(review);

@@ -3,7 +3,6 @@ import { cutText } from "../text.ts";
 
 import {
   KIN_CURRENCY_CODES,
-  KIN_IMPORT_CHANGED,
   KIN_IMPORT_MAX_COLUMNS,
   KIN_IMPORT_MAX_FILE_BYTES,
   KIN_IMPORT_MAX_ROWS,
@@ -49,13 +48,7 @@ import { contactAll } from "./contactDetails.ts";
 import { stagesOf } from "./dealStages.ts";
 import { type CheckedClient, type ImportProblem, KinImport } from "./KinImport.ts";
 import { beating } from "./importUndo.ts";
-import {
-  heldImportFile,
-  heldImportReview,
-  holdImportFile,
-  holdImportReview,
-  releaseImportFile,
-} from "./importUploads.ts";
+import { heldImportFile, holdImportFile, releaseImportFile } from "./importUploads.ts";
 import { clientFamily } from "./KinRecords.ts";
 import { fieldList, fieldText, parseFields } from "./lists.ts";
 import { dayIn, formatMoney, isCurrency, parseAmount } from "./money.ts";
@@ -70,7 +63,9 @@ import { iso, ownerZone, partyKind, workFailure } from "./recordRows.ts";
  */
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-const REVIEW_CHANGED = invalid(KIN_IMPORT_CHANGED);
+const CLIENTS_CHANGED = invalid(
+  "The file settings or client matches changed. Check the file again before importing.",
+);
 const isKinError = Schema.is(KinChatError);
 const OWNERS_ONLY = new KinChatError({
   reason: "not_allowed",
@@ -670,7 +665,15 @@ const addWarning = (omissions: Omissions, line: number | null, reason: string) =
   const prior = omissions.get(line) ?? [];
   if (!prior.includes(reason)) omissions.set(line, [...prior, reason]);
 };
+type RowReview = NonNullable<KinImportCheck["rowReview"]>;
+type ContactReview = RowReview["contacts"][string];
 type Resolved = {
+  readonly rowReview: {
+    readonly contacts: Record<string, ContactReview>;
+    readonly stages: Record<string, string>;
+    readonly skipped: Record<string, string>;
+  };
+  readonly left: string[];
   readonly check: Omit<
     KinImportCheck,
     "batch" | "rows" | "columns" | "mapping" | "checked" | "leftOut" | "more"
@@ -682,9 +685,6 @@ type Resolved = {
   readonly lineOf: ReadonlyArray<number>;
   readonly checkedClients: ReadonlyMap<string, CheckedClient>;
   readonly datesPassed: number;
-  readonly sourceOf: ReadonlyArray<string>;
-  /** Matched contact id, or null for a source left out entirely (not just warned about). */
-  readonly targets: Map<string, string | null>;
 };
 
 const firstOf = (rows: ReadonlyArray<Row>, pick: (row: Row) => string) =>
@@ -753,6 +753,8 @@ const numbersOf = (name: string) =>
     .match(/\p{N}+/gu)
     ?.join(" ") ?? "";
 
+const STAGE_SKIPPED = "Left out, as you chose for its stage.";
+
 const resolve = (
   csv: Csv,
   mapping: KinImportMapping,
@@ -761,12 +763,21 @@ const resolve = (
   header: { readonly batch: string; readonly file: string },
   today: string,
   dealsOn: boolean,
+  review?: RowReview,
 ): Resolved | KinChatError => {
+  const contacts: Record<string, ContactReview> = {};
+  const stagesBySource: Record<string, string> = {};
+  const skipped: Record<string, string> = {};
+  const left: string[] = [];
   const omissions: Omissions = new Map();
   const leave = (line: number, reason: string) => {
     omissions.set(line, [reason]);
   };
   const warn = (line: number, reason: string) => addWarning(omissions, line, reason);
+  const omit = (line: number, reason: string, summary = reason) => {
+    left.push(summary);
+    warn(line, reason);
+  };
   const columns = (target: KinImportTarget) =>
     mapping.columns.flatMap((one, index) => (one === target ? [index] : []));
   const cell = (target: KinImportTarget) => {
@@ -797,7 +808,10 @@ const resolve = (
     owner: cell("owner"),
   };
 
-  const hasDeals = dealsOn && columns("deal.title").length > 0;
+  const hasDeals =
+    dealsOn &&
+    columns("deal.title").length > 0 &&
+    (!review || Object.keys(review.stages).length > 0);
   const conventions = new Map<number, ColumnMark>();
   let needsCurrency = false;
   const rows: Array<Row> = [];
@@ -881,7 +895,6 @@ const resolve = (
     ),
   ].sort((a, b) => a[0]!.line - b[0]!.line);
   const checkedClients = new Map<string, CheckedClient>();
-  const targets = new Map<string, string | null>();
   const pending = new Set(Object.keys(decisions.clients ?? {}));
 
   const clientById = new Map(stored.clients.map((one) => [one.recordId, one]));
@@ -947,9 +960,7 @@ const resolve = (
     }),
   ];
   const lineOf: Array<number> = [0, 0];
-  const sourceOf = ["", ""];
-  const emit = (row: unknown, line: number, source: string) => {
-    sourceOf.push(source);
+  const emit = (row: unknown, line: number) => {
     lines.push(JSON.stringify(row));
     lineOf.push(line);
   };
@@ -1032,13 +1043,13 @@ const resolve = (
             : domainHits.size > 1
               ? clientsOf(domainHits)
               : [];
-    if (asked === "same" && !exact) return REVIEW_CHANGED;
+    if (asked === "same" && !exact) return CLIENTS_CHANGED;
     const canCreate = name !== "" && !(kind === "vendor" && sameName.length > 0);
-    if (asked === "new" && !canCreate) return REVIEW_CHANGED;
+    if (asked === "new" && !canCreate) return CLIENTS_CHANGED;
     if (asked !== undefined && asked !== "same" && asked !== "skip" && asked !== "new") {
       const selected = clientByKey.get(asked);
       if (!selected || (exact ? selected.recordId !== exact.id : !near.includes(selected)))
-        return REVIEW_CHANGED;
+        return CLIENTS_CHANGED;
     }
     const lines0 = group.map((row) => row.line);
     let target: Stored["clients"][number] | "new" | "skip";
@@ -1135,6 +1146,10 @@ const resolve = (
       checkedClients.set(source, { recordId, key, name, family });
       matched += 1;
     }
+    if (review?.skipped[source]) {
+      omit(group[0]!.line, review.skipped[source]);
+      continue;
+    }
     emit(
       {
         client: {
@@ -1149,7 +1164,6 @@ const resolve = (
         },
       },
       group[0]!.line,
-      source,
     );
 
     // Its contacts: by email, else by name, within this client, in the file and in Kin.
@@ -1173,12 +1187,50 @@ const resolve = (
         (one) => one,
       ).map((one) => clip(one, 500));
       const role = firstOf(person, (row) => row.role);
-      const had =
-        theirs.find((one) =>
-          personEmails.some((email) => one.emails.includes(email.toLowerCase())),
-        ) ?? theirs.find((one) => fold(one.name) === fold(personName));
-      const contactSource = `p${person[0]!.line}`;
-      if (had !== undefined) targets.set(contactSource, had.recordId);
+      const line = person[0]!.line;
+      const contactSource = `p${line}`;
+      if (review?.skipped[contactSource]) {
+        omit(line, review.skipped[contactSource]);
+        continue;
+      }
+      // A rename does not move a fill to a namesake. A planned creation must not
+      // turn into a fill, either. Legacy Apply requests have no row review.
+      const checked = review?.contacts[contactSource];
+      const had = checked
+        ? theirs.find((one) => one.recordId === checked.id)
+        : (theirs.find((one) =>
+            personEmails.some((email) => one.emails.includes(email.toLowerCase())),
+          ) ?? theirs.find((one) => fold(one.name) === fold(personName)));
+      if (review && (checked === undefined) !== (had === undefined)) {
+        const field = phones.length && !role && !personEmails.length ? "’s phone" : "";
+        omit(line, `${clip(personName, 36)}${field}: the contact changed since the check.`);
+        continue;
+      }
+      if (checked && had) {
+        const existing = contactAll(had.fields, "phone");
+        if (
+          !checked.keep.includes("phones") &&
+          existing.length &&
+          phones.some((phone) => !existing.includes(phone))
+        )
+          omit(line, `${clip(personName, 36)}’s phone: already filled since the check.`);
+        if (
+          !checked.keep.includes("emails") &&
+          had.emails.length &&
+          personEmails.some((email) => !had.emails.includes(email.toLowerCase()))
+        )
+          omit(line, `${clip(personName, 36)}’s email: already filled since the check.`);
+        const currentRole = fieldText(had.fields, "role");
+        if (!checked.keep.includes("role") && role && currentRole && currentRole !== role)
+          omit(line, `${clip(personName, 36)}’s role: already filled since the check.`);
+      }
+      if (had && !review) {
+        const keep: Array<"phones" | "emails" | "role"> = [];
+        if (contactAll(had.fields, "phone").length) keep.push("phones");
+        if (had.emails.length) keep.push("emails");
+        if (fieldText(had.fields, "role") !== null) keep.push("role");
+        contacts[contactSource] = { id: had.recordId, keep };
+      }
       if (had === undefined) will.contacts += 1;
       else if (matches.length > 0 && matches.at(-1)!.source === source) {
         const kept = [
@@ -1202,16 +1254,17 @@ const resolve = (
             source: contactSource,
             client: source,
             name: personName,
-            ...(role === "" ? {} : { role: clip(role, 500) }),
-            ...(personEmails.length === 0
+            ...(role === "" || checked?.keep.includes("role") ? {} : { role: clip(role, 500) }),
+            ...(personEmails.length === 0 || checked?.keep.includes("emails")
               ? {}
               : { emails: personEmails.map((one) => clip(one, 500)).slice(0, 20) }),
-            ...(phones.length === 0 ? {} : { phones: phones.slice(0, 20) }),
+            ...(phones.length === 0 || checked?.keep.includes("phones")
+              ? {}
+              : { phones: phones.slice(0, 20) }),
             ...(had === undefined ? {} : { match: had.key }),
           },
         },
         person[0]!.line,
-        contactSource,
       );
     }
 
@@ -1224,12 +1277,28 @@ const resolve = (
       const first = deal[0]!;
       const dealSource = `d${first.line}`;
       if (!dealsOn) {
-        targets.set(dealSource, null);
+        skipped[dealSource] = DEALS_OFF;
         if (!stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`))
           warn(first.line, DEALS_OFF);
         continue;
       }
-      const known = stageFor(first.stage);
+      const skippedAtCheck = review?.skipped[dealSource];
+      if (skippedAtCheck) {
+        omit(
+          first.line,
+          skippedAtCheck,
+          skippedAtCheck === STAGE_SKIPPED
+            ? `${clip(first.deal, 36)} (stage skipped).`
+            : skippedAtCheck,
+        );
+        continue;
+      }
+      const reviewedStage = review?.stages[dealSource];
+      if (reviewedStage !== undefined && !stored.stages.some((one) => one.id === reviewedStage)) {
+        omit(first.line, `${clip(first.deal, 36)}: its stage is no longer available.`);
+        continue;
+      }
+      const known = reviewedStage ?? stageFor(first.stage);
       const decided = decisions.stages?.[fold(first.stage)];
       const stage =
         known ??
@@ -1250,10 +1319,11 @@ const resolve = (
         continue;
       }
       if (stage === "skip") {
-        targets.set(dealSource, null);
-        warn(first.line, "Left out, as you chose for its stage.");
+        skipped[dealSource] = STAGE_SKIPPED;
+        warn(first.line, STAGE_SKIPPED);
         continue;
       }
+      stagesBySource[dealSource] = stage;
       const fresh = !stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`);
       const price = fresh ? first.price : undefined;
       const money =
@@ -1263,7 +1333,6 @@ const resolve = (
           decimalMark: mapping.decimalMark,
         });
       if (money === "conflict") {
-        targets.set(dealSource, null);
         warn(
           first.line,
           `“${clip(price!.value, 80)}” could mean two amounts. Use one decimal separator throughout the column.`,
@@ -1310,12 +1379,11 @@ const resolve = (
           },
         },
         first.line,
-        dealSource,
       );
     }
   }
 
-  if (pending.size > 0) return REVIEW_CHANGED;
+  if (pending.size > 0) return CLIENTS_CHANGED;
   const stages = [...unknownStages.entries()].map(([slot, one]) => {
     const decided = decisions.stages?.[slot];
     return {
@@ -1352,10 +1420,10 @@ const resolve = (
     amountChoices,
     omissions,
     checkedClients,
+    rowReview: { contacts, stages: stagesBySource, skipped },
+    left,
     lineOf,
     datesPassed,
-    targets,
-    sourceOf,
   };
 };
 
@@ -1419,31 +1487,20 @@ const plan = Effect.fn("KinImportFile.plan")(function* (
   personId: KinPersonId,
   file: string,
   resolved: Resolved,
-  excluded?: ReadonlySet<number>,
 ) {
   const imports = yield* KinImport;
   // Only the engine can reject a deal against existing records. Filter before taking three examples.
-  let unreviewed = false;
   const rejected = new Set<number>();
   const report = yield* imports.plan(orgId, personId, linesOf(resolved.lines), {
     file,
     checkedClients: resolved.checkedClients,
-    ...(excluded?.size
-      ? {
-          onWrite: (line: number) => {
-            if (excluded.has(line)) unreviewed = true;
-          },
-        }
-      : {}),
     onProblem: (problem) => {
       if (problem.line !== null && resolved.amountChoices.has(problem.line))
         rejected.add(problem.line);
-      const source = problem.line === null ? undefined : resolved.sourceOf[problem.line];
-      if (source) resolved.targets.set(source, null);
+      if (problem.source) resolved.rowReview.skipped[problem.source] = problem.reason;
       recordProblem(resolved, problem);
     },
   });
-  if (unreviewed) return yield* REVIEW_CHANGED;
   const amountExamples: Array<AmountExample> = [];
   for (const [at, { line, source, dot, comma, currency }] of resolved.amountChoices) {
     if (rejected.has(at)) continue;
@@ -1464,6 +1521,7 @@ const resolvedFor = Effect.fn("KinImportFile.resolved")(function* (
   batch: string,
   mapping: KinImportMapping,
   decisions: KinImportDecisions | undefined,
+  review?: RowReview,
 ) {
   if (mapping.columns.length !== csv.headers.length)
     return yield* invalid("The columns changed since the file was read. Choose the file again.");
@@ -1481,11 +1539,12 @@ const resolvedFor = Effect.fn("KinImportFile.resolved")(function* (
     { batch, file: file.name },
     today,
     dealsOn,
+    review,
   );
   if (isKinError(resolved)) return yield* resolved;
   // Bind every group, not just the bounded list shown in the preview. The batch itself must
   // stay content-addressed so a lost reply or a stopped run can reuse the same origins.
-  const identities = sha256Hex(
+  const clientReview = sha256Hex(
     encodeJson([
       orgId,
       batch,
@@ -1496,9 +1555,7 @@ const resolvedFor = Effect.fn("KinImportFile.resolved")(function* (
       [...resolved.checkedClients],
     ]),
   );
-  const review = (targets: ReadonlyMap<string, string | null>) =>
-    sha256Hex(encodeJson([identities, [...targets]]));
-  return { ...resolved, review };
+  return { ...resolved, clientReview };
 });
 
 export const check = Effect.fn("KinImportFile.check")(function* (
@@ -1531,28 +1588,27 @@ export const check = Effect.fn("KinImportFile.check")(function* (
     columns,
     mapping,
     upload,
+    clientReview: input.mapping === undefined ? undefined : resolved.clientReview,
   };
   if (input.mapping === undefined || (!resolved.check.ready && resolved.amountChoices.size === 0))
     return {
       ...base,
       ...resolved.check,
       ...leftOutOf(resolved.omissions),
-      clientReview: input.mapping === undefined ? undefined : resolved.review(resolved.targets),
       checked: input.mapping !== undefined,
     } satisfies KinImportCheck;
   const { report, amountExamples } = yield* plan(input.orgId, personId, input.file.name, resolved);
-  const clientReview = resolved.review(resolved.targets);
-  holdImportReview(clientReview, resolved.targets);
   const needsMark = mapping.decimalMark === undefined && amountExamples.length > 0;
+  const ready = resolved.check.ready && !needsMark;
   return {
     ...base,
     ...resolved.check,
-    clientReview,
     asks: {
       ...resolved.check.asks,
       ...(amountExamples.length ? { decimalMark: needsMark, amountExamples } : {}),
     },
-    ready: resolved.check.ready && !needsMark,
+    ready,
+    ...(ready ? { rowReview: resolved.rowReview } : {}),
     will: {
       prospects: report.prospects,
       clients: report.clients.create - report.prospects,
@@ -1580,47 +1636,20 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
     batch,
     input.mapping,
     input.decisions,
+    input.rowReview,
   );
-  const empty = new Map<string, string | null>();
-  const prior =
-    input.clientReview === resolved.review(empty) ? empty : heldImportReview(input.clientReview);
-  if (prior && resolved.review(prior) !== input.clientReview) return yield* REVIEW_CHANGED;
+  if (input.clientReview !== resolved.clientReview) return yield* CLIENTS_CHANGED;
   const undecided = invalid("Some rows still need a decision. Decide them, then import.");
   if (!resolved.check.ready) return yield* undecided;
-  const excluded = new Set<number>();
-  if (prior) {
-    resolved.sourceOf.forEach((source, line) => {
-      const target = resolved.targets.get(source);
-      if (prior.get(source) === null || (target !== undefined && target !== prior.get(source)))
-        excluded.add(line);
-    });
-  }
   let accepted: Resolved = resolved;
-  const needsMark = !input.mapping.decimalMark && resolved.amountChoices.size > 0;
-  if (!prior || needsMark || excluded.size > 0) {
-    const { amountExamples } = yield* plan(
-      input.orgId,
-      personId,
-      input.file.name,
-      resolved,
-      excluded,
-    );
-    // After eviction or restart, an identical review can still be verified from the file.
-    if (!prior && resolved.review(resolved.targets) !== input.clientReview)
-      return yield* REVIEW_CHANGED;
-    if (!prior)
-      resolved.sourceOf.forEach((source, line) => {
-        if (resolved.targets.get(source) === null) excluded.add(line);
-      });
-    if (needsMark && amountExamples.length > 0) return yield* undecided;
-    // A conflict may disappear between plan and apply. Never send a previously excluded
-    // row to the writer, or a deal whose amount was never settled.
-    const include = (i: number) =>
-      !excluded.has(i) && !(needsMark && resolved.amountChoices.has(i));
+  if (!input.mapping.decimalMark && resolved.amountChoices.size > 0) {
+    const { amountExamples } = yield* plan(input.orgId, personId, input.file.name, resolved);
+    if (amountExamples.length > 0) return yield* undecided;
+    // A rejected deal may stop conflicting between plan and apply. Never write it without its amount.
     accepted = {
       ...resolved,
-      lines: resolved.lines.filter((_, i) => include(i + 1)),
-      lineOf: resolved.lineOf.filter((_, i) => include(i)),
+      lines: resolved.lines.filter((_, i) => !resolved.amountChoices.has(i + 1)),
+      lineOf: resolved.lineOf.filter((_, i) => !resolved.amountChoices.has(i)),
     };
   }
   const imports = yield* KinImport;
@@ -1628,11 +1657,21 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
     guard,
     file: input.file.name,
     checkedClients: resolved.checkedClients,
-    onProblem: (problem) => recordProblem(accepted, problem),
+    checkedContacts: input.rowReview?.contacts,
+    onProblem: (problem) => {
+      recordProblem(accepted, problem);
+      if (input.rowReview && problem.line !== null) resolved.left.push(problem.reason);
+    },
   });
   if (upload !== null) yield* releaseImportFile(upload);
+  const imported =
+    report.clients.create + report.contacts.create + report.deals.create + report.filled;
+  const first = resolved.left[0];
   return {
     batch,
+    ...(first
+      ? { receipt: `Imported ${imported}. Left out ${resolved.left.length}: ${clip(first, 85)}` }
+      : {}),
     added: {
       prospects: report.prospects,
       clients: report.clients.create - report.prospects,

@@ -1,6 +1,5 @@
 import {
   EnvironmentId,
-  KIN_IMPORT_CHANGED,
   formatKinWhen,
   KinOrgId,
   KinPersonId,
@@ -27,17 +26,7 @@ vi.mock(import("./useKinImport"), () => ({
   })) as never,
   useKinImportSend: (() => ({
     check: async (input: unknown) => ({ ok: true, value: state.check(input) }),
-    apply: async (input: unknown) => {
-      const value = state.apply(input);
-      return value === null
-        ? {
-            ok: false,
-            problem: KIN_IMPORT_CHANGED,
-            changed: false,
-            retry: false,
-          }
-        : { ok: true, value };
-    },
+    apply: async (input: unknown) => ({ ok: true, value: state.apply(input) }),
     undo: async (batch: unknown) => ({ ok: true, value: state.undo(batch) }),
   })) as never,
 }));
@@ -354,60 +343,4 @@ describe("KinImportView", () => {
       .toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Undo this import" })).toBeDisabled();
   });
-});
-
-it("requires another check after a stale import and rechecks stage choices", async () => {
-  setup();
-  state.check = vi.fn((value: unknown) => {
-    const input = value as {
-      mapping?: KinImportMapping;
-      decisions?: { stages?: { unlisted?: string } };
-    };
-    const decision = input.decisions?.stages?.unlisted ?? null;
-    return {
-      ...proposal,
-      rows: 2,
-      columns: [
-        proposal.columns[0]!,
-        { header: "Deal", sample: "Sample", target: "deal.title" },
-        { header: "Stage", sample: "Unlisted", target: "deal.stage" },
-      ],
-      mapping: input.mapping ?? { columns: ["client.name", "deal.title", "deal.stage"] },
-      checked: !!input.mapping,
-      ready: decision !== null,
-      stages: [{ value: "Unlisted", rows: 1, decision }],
-      will: { ...proposal.will, deals: 1 },
-      leftOut:
-        decision === "skip" ? [{ line: 2, reason: "Left out, as you chose for its stage." }] : [],
-      clientReview: decision === null ? "a".repeat(64) : "b".repeat(64),
-    } satisfies KinImportCheck;
-  });
-  state.apply = vi.fn(() => null);
-  await using screen = await render(
-    <KinImportView {...target} directory={names as never} onOpenDeals={null} />,
-  );
-  const file = new File(
-    [
-      "Company,Deal,Stage\nInvented Kestrel Freight,Sample,Unlisted\nInvented Orbit Dental,Keep,in-talks\n",
-    ],
-    "deals.csv",
-  );
-  await userEvent.upload(screen.getByLabelText("Choose a file"), file);
-  const check = screen.getByRole("button", { name: "Check 2 rows" });
-  await userEvent.click(check);
-  const bringIn = screen.getByRole("button", { name: "Import", exact: true });
-  await expect.element(bringIn).toBeDisabled();
-  await userEvent.click(page.getByRole("combobox", { name: /Unlisted/ }));
-  await userEvent.click(page.getByRole("option", { name: "Leave these rows out" }));
-  await expect.element(bringIn).toBeEnabled();
-  await userEvent.click(bringIn);
-  await expect.element(screen.getByText(KIN_IMPORT_CHANGED)).toBeVisible();
-
-  await expect.element(check).toBeVisible();
-  await expect.element(bringIn).not.toBeInTheDocument();
-  expect(state.apply).toHaveBeenCalledWith(
-    expect.objectContaining({ clientReview: "b".repeat(64) }),
-  );
-  await userEvent.click(check);
-  await expect.element(bringIn).toBeDisabled();
 });

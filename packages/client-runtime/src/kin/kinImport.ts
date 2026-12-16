@@ -1,7 +1,6 @@
 import {
   formatKinWhen,
   KIN_CURRENCY_CODES,
-  KIN_IMPORT_CHANGED,
   KIN_IMPORT_MAX_FILE_BYTES,
   kinBytesText,
   type KinImportApplied,
@@ -337,15 +336,6 @@ export function kinImportClientOptions(
   ];
 }
 
-/** Keep the column mapping, but discard decisions that may refer to different records now. */
-export const kinImportAfterRefusal = (check: KinImportCheck, problem: string) =>
-  problem === KIN_IMPORT_CHANGED
-    ? {
-        check: { ...check, checked: false, clientReview: undefined },
-        choices: KIN_IMPORT_NO_CHOICES,
-      }
-    : null;
-
 /** Whether Import may run: checked, nothing asked, and every row marked Decide decided. */
 export const kinImportReady = (
   check: KinImportCheck,
@@ -440,6 +430,7 @@ const countsParts = (
 ];
 
 export const kinImportDoneLine = (applied: KinImportApplied, shell?: KinShell | null) => {
+  if (applied.receipt) return applied.receipt;
   const added = countsParts(applied.added, shell);
   const total =
     applied.added.prospects + applied.added.clients + applied.added.contacts + applied.added.deals;
