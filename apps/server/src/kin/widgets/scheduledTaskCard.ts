@@ -112,6 +112,7 @@ export const applyScheduledTaskTap = Effect.fn("KinScheduledTasks.applyTap")(fun
   const [listed] = yield* scheduleRows(sql, orgId, {
     id: scheduledId(schedule === undefined ? "memory" : "native", card.itemId),
     reader: personId,
+    includeCheckIns: true,
   });
   if (listed !== undefined) {
     if (action === "resume") {

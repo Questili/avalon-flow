@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { KinAccessMeResult } from "@t3tools/contracts";
+import {
+  KinAccessMeResult,
+  kinAccessAllows,
+  kinRpcAccess,
+  type KinHandoverThing,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { kinPlaceReach } from "./kinJoin.ts";
@@ -417,6 +422,43 @@ describe("kinSettingsGroups", () => {
     // row draws only for a mailbox holder): no read-only Deals.
     expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["watches", "mailRules"]);
     expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["watches", "mailRules"]);
+  });
+
+  it("gives a teammate on the phone the Company rows of what an owner handed them", () => {
+    // Each flag is the permission atom the phone reads, from the host's own access table.
+    const rowsFor = (held: ReadonlyArray<KinHandoverThing>) => {
+      const allows = (method: string) =>
+        kinAccessAllows(
+          "member",
+          kinRpcAccess(method)!,
+          held.map((thing) => ({ thing })),
+        );
+      return kinPhoneSettingsRows({
+        ownerLevel: false,
+        team: allows("kin.people.createInvite"),
+        agents: allows("kin.lead.create"),
+        rules: allows("kin.memory.saveRules"),
+        company: allows("kin.work.companyProfile"),
+        aiAccounts: true,
+      }).company;
+    };
+    expect(rowsFor([])).toEqual(["watches", "mailRules"]);
+    expect(rowsFor(["books", "files"])).toEqual(["watches", "mailRules"]);
+    expect(rowsFor(["people"])).toEqual(["team", "watches", "mailRules"]);
+    expect(rowsFor(["agents"])).toEqual(["agents", "rules", "watches", "mailRules"]);
+    expect(rowsFor(["company"])).toEqual(["company", "watches", "mailRules", "host", "stop"]);
+    // Connections are set up on the computer, for owners too: the phone lists no page for them.
+    expect(rowsFor(["connections"])).toEqual(["watches", "mailRules"]);
+    expect(rowsFor(["people", "agents", "company", "connections"])).toEqual([
+      "team",
+      "agents",
+      "rules",
+      "company",
+      "watches",
+      "mailRules",
+      "host",
+      "stop",
+    ]);
   });
 
   it("opens a Company address only for the owner level; anything else lands on the profile", () => {

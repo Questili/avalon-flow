@@ -19,6 +19,18 @@ export interface KinReachInput {
   readonly agents: ReadonlyArray<{ readonly agentId: KinAgentId; readonly name: string }>;
 }
 
+/**
+ * The agents a reach page names. `kin.leads.list` fills `leads` only for the owner level and a
+ * teammate handed agents; a teammate handed people reads the agents they may message instead.
+ */
+export function kinReachAgents(listed: {
+  readonly leads: KinReachInput["agents"];
+  readonly messageable?: KinReachInput["agents"] | undefined;
+  readonly contacts?: KinReachInput["agents"] | undefined;
+}): KinReachInput["agents"] {
+  return listed.leads.length > 0 ? listed.leads : (listed.messageable ?? listed.contacts ?? []);
+}
+
 export interface KinReachPerson {
   readonly personId: KinPersonId;
   readonly name: string;

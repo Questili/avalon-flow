@@ -275,6 +275,24 @@ describe("kinTeamView", () => {
       cancel: null,
       remove: false,
     });
+    // Their page: devices, the link and removal, but never the level or anything on an owner's.
+    expect(kinTeammatePage(joined!, "member", true)).toEqual({
+      canSee: true,
+      canDo: false,
+      folds: ["tasks", "projects", "reach", "profile", "devices"],
+      link: "devices",
+      remove: true,
+    });
+    expect(kinTeammatePage(coOwner, "member", true)).toMatchObject({
+      canDo: false,
+      link: null,
+      remove: false,
+    });
+    expect(kinTeammatePage(joined!, "member")).toMatchObject({
+      canDo: false,
+      link: null,
+      remove: false,
+    });
   });
 
   it("warns, never refuses, when a new name shares a first name with the team or an open invite", () => {

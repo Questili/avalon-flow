@@ -59,6 +59,7 @@ import { runFactCard } from "../pulse/factCardTaps.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
 import { storedRows } from "../recommend/ledger.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { paymentChange } from "../work/leadMoney.ts";
@@ -160,6 +161,7 @@ import {
   type CorrectPlan,
   type DuePlan,
   type FactCardPlan,
+  type FilingPlan,
   type HandoverPlan,
   type LeaverPlan,
   type RelayPlan,
@@ -1391,12 +1393,67 @@ const handoverEntry = define({
   }),
 });
 
+const filingShown = (plan: FilingPlan) =>
+  plan.apply
+    ? { button: "Apply", line: "Make the changes shown in Files" }
+    : { button: "Leave as is", line: "Keep the files where they are" };
+const filingEntry = define({
+  name: "files.filing",
+  kind: "filing",
+  protected: true,
+  tapper: CARD_HANDOVERS.filing,
+  sealedBy: "host",
+  input: HostPlan,
+  shown: filingShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareFiling")(function* (input: typeof HostPlan.Type) {
+    if (input.plan.kind !== "filing") return yield* notTheKind();
+    return { plan: input.plan, ...filingShown(input.plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkFiling")(function* (plan: FilingPlan, ctx: TapCtx) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner or whoever holds Files can apply this.");
+    if (!plan.apply) return;
+    const files = yield* Effect.serviceOption(KinFiles);
+    const actor = {
+      _tag: "agent",
+      agentId: plan.agentId,
+      wakeupId: plan.wakeupId,
+      people: plan.people,
+    } as const;
+    const cur = Option.isSome(files)
+      ? yield* files.value
+          .filing(ctx.tap.orgId, actor, ctx.tap.personId, plan.changes)
+          .pipe(Effect.option)
+      : Option.none();
+    if (Option.isNone(cur) || cur.value.seal !== plan.seal)
+      return yield* stale("Files changed since this card was made");
+  }),
+  run: Effect.fn("KinActionCatalogue.runFiling")(function* (plan: FilingPlan, ctx: TapCtx) {
+    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+    const files = yield* Effect.serviceOption(KinFiles);
+    if (Option.isNone(files))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Open Files to make this change.",
+      });
+    yield* files.value.filing(
+      ctx.tap.orgId,
+      { _tag: "agent", agentId: plan.agentId, wakeupId: plan.wakeupId, people: plan.people },
+      ctx.tap.personId,
+      plan.changes,
+      plan.seal,
+    );
+    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+  }),
+});
+
 const KIN_CARD_ENTRIES = [
   bankAlertEntry("money.bank_alert_record", "bank_alert_record"),
   bankAlertEntry("money.bank_alert_dismiss", "bank_alert_dismiss"),
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
+  filingEntry,
   handoverEntry,
   relayEntry,
   waitedEntry,

@@ -25,7 +25,7 @@ import { KinAsks } from "../questions/KinAsks.ts";
 import { prepareForCall } from "../widgets/actionCatalogue.ts";
 import { MONEY_ACTIONS } from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
-import { owedAbout, recordOwedExpense } from "./owedExpense.ts";
+import { owedAbout, owedNeedsNoCheck, recordOwedExpense } from "./owedExpense.ts";
 
 const bounded = (max: number) => KinTrimmedText.check(Schema.isMaxLength(max));
 
@@ -178,8 +178,11 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
     return yield* refuseAsk(
       `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
     );
-  // Their own words with nothing to check (no mail, no odd amount, no likely twin) need no card.
-  if (plan.kind === "owed_expense" && plan.notes.length === 0 && (yield* saidItThemselves(lead))) {
+  if (
+    plan.kind === "owed_expense" &&
+    (yield* saidItThemselves(lead)) &&
+    (yield* owedNeedsNoCheck(lead, plan))
+  ) {
     const payer = KinPersonId.make(plan.personId);
     const done = yield* recordOwedExpense(
       lead.orgId,

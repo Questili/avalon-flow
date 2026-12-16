@@ -163,7 +163,7 @@ const make = Effect.gen(function* () {
       parked !== undefined,
     );
     if (!made) return undefined;
-    yield* billsOnMail(billArrival);
+    if (classified.class !== "sign_in") yield* billsOnMail(billArrival);
     return {
       arrivalId,
       class: classified.class,
@@ -280,7 +280,8 @@ const make = Effect.gen(function* () {
               connection !== undefined &&
               look !== undefined &&
               typeof look.by === "string" &&
-              (mailClass === "unknown_person" ||
+              (mailClass === "sign_in" ||
+                mailClass === "unknown_person" ||
                 mailClass === "automated_notice" ||
                 mailClass === "client" ||
                 mailClass === "names_money")

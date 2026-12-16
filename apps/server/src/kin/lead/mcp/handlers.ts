@@ -62,6 +62,20 @@ const failure = (error: unknown) =>
     ? error
     : new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." });
 
+/** A page that couldn't be made: the turn's text may stand in for it (`KinReplyBridge.send`). */
+const pageFailed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.tapError(() =>
+      Effect.gen(function* () {
+        const bridge = yield* Effect.serviceOption(KinReplyBridge);
+        const thread = (yield* McpInvocationContext).thread;
+        if (Option.isSome(bridge) && thread !== undefined)
+          yield* bridge.value.pageFailed(thread.threadId);
+      }),
+    ),
+    Effect.mapError(failure),
+  );
+
 const admitted = (
   lead: Effect.Success<ReturnType<typeof resolveLead>>,
   name: string,
@@ -294,7 +308,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
             messageId: result.messageId,
             next: shownLine("page", false),
           };
-    }, Effect.mapError(failure)),
+    }, pageFailed),
   ),
   kin_send: McpToolAccess.actsAsCaller(
     Effect.fn("KinLeadToolkit.send")(
