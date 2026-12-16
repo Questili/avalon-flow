@@ -530,7 +530,7 @@ it.effect("closing a team list pauses the workflows that use it, not unrelated o
   ),
 );
 
-it.effect("a Space archive accepts a subset but never pauses a workflow not shown as active", () =>
+it.effect("a Space archive names only the workflows it actually pauses in one tap", () =>
   run((ctx) =>
     Effect.gen(function* () {
       const { orgId, personId } = ctx;
@@ -555,47 +555,62 @@ it.effect("a Space archive accepts a subset but never pauses a workflow not show
       assert.strictEqual(before.processes?.[0]?.status, "draft");
       const press = (id: string, rev: number, action: "activate" | "run" | "pause") =>
         control(here, { id, rev, action, requestId: action + id + rev });
-      const archive = (archiveActive: readonly string[]) =>
-        KinSpaces.shape(caller, { ...target, rev: 1, archive: true, archiveActive });
+      const archive = (rev: number, archiveActive?: readonly string[]) =>
+        KinSpaces.shape(caller, { ...target, rev, archive: true, archiveActive });
+      const restore = (rev: number) => KinSpaces.shape(caller, { ...target, rev, archive: false });
       yield* press(id, 1, "activate");
-      const stale = yield* archive([]);
-      assert.deepStrictEqual(yield* stored(ctx, id), { status: "active", rev: 2, version: 1 });
-      if (stale.ok) return assert.fail("Archived over a new activation");
-      assert.strictEqual(stale.errors[0]?.code, "stale");
-      assert.deepStrictEqual(stale.archiveWorkflows, [{ id, name: "Check roster", rev: 2 }]);
+      assert.deepStrictEqual(yield* archive(1, []), {
+        ok: true,
+        rev: 2,
+        receipt: "Team space archived. Paused: Check roster",
+      });
+      assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
 
-      yield* press(id, 2, "run");
+      yield* restore(2);
+      yield* press(id, 3, "activate");
+      yield* press(id, 4, "run");
       yield* drain(orgId);
-      yield* press(id, 2, "pause");
+      yield* press(id, 4, "pause");
       const second = (yield* make("Check cover")).workflow.id!;
       yield* press(second, 1, "activate");
-      const added = yield* archive([id]);
-      if (added.ok) return assert.fail("Archived over a different active workflow");
-      assert.deepInclude(added.archiveWorkflows!, {
-        id,
-        name: "Check roster",
-        rev: 3,
-        pending: true,
+      const preview = yield* KinSpaces.retirement(caller.person, space);
+      assert.include(preview.card.detail, "Check roster");
+      assert.include(preview.card.detail, "Check cover");
+      const stale = yield* archive(1, [id]);
+      if (stale.ok) return assert.fail("Archived over a layout change");
+      assert.strictEqual(stale.errors[0]?.code, "stale");
+      assert.deepStrictEqual(yield* archive(3, [id]), {
+        ok: true,
+        rev: 4,
+        receipt: "Team space archived. Paused: Check cover",
       });
-      assert.deepInclude(added.archiveWorkflows!, { id: second, name: "Check cover", rev: 2 });
-      yield* press(id, 3, "activate");
-      const resumed = yield* archive([second]);
-      if (resumed.ok) return assert.fail("Paused a workflow shown only as waiting");
-      assert.strictEqual((yield* KinSpaces.view(people, target)).team?.rev, 1);
-      for (const key of [id, second])
-        assert.strictEqual((yield* stored(ctx, key))?.status, "active");
 
-      // The set shrank since this preview; no extra confirmation is needed.
-      yield* press(second, 2, "pause");
-      assert.isTrue((yield* archive(resumed.archiveWorkflows!.map((flow) => flow.id))).ok);
-      assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 5, version: 1 });
-      assert.deepStrictEqual(yield* stored(ctx, second), { status: "paused", rev: 3, version: 1 });
+      yield* restore(4);
+      yield* press(id, 5, "activate");
+      yield* press(second, 3, "activate");
+      const resumed = yield* archive(5, [second]);
+      if (!resumed.ok) return assert.fail("A resumed workflow required another tap");
+      assert.include(resumed.receipt, "Check roster");
+      assert.include(resumed.receipt, "Check cover");
+      for (const key of [id, second])
+        assert.strictEqual((yield* stored(ctx, key))?.status, "paused");
+
+      yield* restore(6);
+      yield* press(id, 7, "activate");
+      assert.deepStrictEqual(yield* archive(7, [id, second]), {
+        ok: true,
+        rev: 8,
+        receipt: "Team space archived. Paused: Check roster",
+      });
       assert.isTrue((yield* KinSpaces.view(people, target)).team?.archived);
 
-      // Older clients submit the layout revision alone, not an empty preview.
-      yield* KinSpaces.shape(caller, { ...target, rev: 2, archive: false });
-      yield* press(second, 3, "activate");
-      assert.isTrue((yield* KinSpaces.shape(caller, { ...target, rev: 3, archive: true })).ok);
+      yield* restore(8);
+      yield* press(second, 5, "activate");
+      assert.deepStrictEqual(yield* archive(9), {
+        ok: true,
+        rev: 10,
+        receipt: "Team space archived. Paused: Check cover",
+      });
       assert.strictEqual((yield* stored(ctx, second))?.status, "paused");
     }),
   ),
@@ -719,7 +734,7 @@ it.effect("a member archives their private Space in one tap without a workflow p
         archive: true,
         archiveActive: [],
       });
-      assert.isTrue(result.ok);
+      assert.deepStrictEqual(result, { ok: true, rev: 2, receipt: "Space archived" });
       assert.strictEqual((yield* stored(ctx, id))?.status, "paused");
     }),
   ),

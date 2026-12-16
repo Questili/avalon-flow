@@ -4,7 +4,6 @@ import type {
   KinListDefinition,
   KinShell,
   KinSpaceView,
-  KinSpaceArchiveWorkflows,
   KinSpaceShapeInput,
   KinSpaceShapeResult,
   KinSpaceOp,
@@ -79,12 +78,8 @@ export const kinSpaceSourceLists = (
   );
 
 /** Plain-words workflow impact shown before archiving a private or team Space. */
-export function kinSpaceArchiveImpact(
-  view: KinSpaceView | { readonly archiveWorkflows: KinSpaceArchiveWorkflows },
-  m: M,
-): string {
-  const workflows =
-    "archiveWorkflows" in view ? view.archiveWorkflows : kinSpaceArchiveWorkflows(view.processes);
+export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
+  const workflows = kinSpaceArchiveWorkflows(view.processes);
   const active = workflows.filter((flow) => !flow.pending);
   const waiting = workflows.filter((flow) => flow.pending);
   const parts = [
@@ -98,10 +93,12 @@ export function kinSpaceArchiveImpact(
   return parts.length > 0 ? parts.join("\n\n") : m(SPACE_MANAGE.nothing);
 }
 
+export type ArchiveReceipt = Pick<Extract<KinSpaceShapeResult, { ok: true }>, "rev" | "receipt">;
+
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
-  close: (created?: string) => void,
+  close: (created?: string, archived?: ArchiveReceipt) => void,
   m: M,
   newId: () => string,
   lists: ReadonlyArray<KinListDefinition>,
@@ -111,9 +108,6 @@ export function useTeamLayout(
   const personal = view.privateArchived !== undefined;
   const [action, setAction] = useState<"create" | "rename" | "archive" | "restore" | null>(
     personal ? (view.privateArchived ? "restore" : "archive") : null,
-  );
-  const [preview, setPreview] = useState<KinSpaceArchiveWorkflows>(() =>
-    kinSpaceArchiveWorkflows(view.processes),
   );
   const [name, setName] = useState("");
   const [source, setSource] = useState<KinSpaceRegister | null>(null);
@@ -145,11 +139,8 @@ export function useTeamLayout(
     pending.current = false;
     setBusy(false);
     if (!out.ok) return setProblem(out.problem);
-    if (!out.value.ok) {
-      if (out.value.archiveWorkflows) setPreview(out.value.archiveWorkflows);
-      return setProblem(out.value.errors[0]?.message ?? failure);
-    }
-    close(change.create?.id);
+    if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? failure);
+    close(change.create?.id, change.archive ? out.value : undefined);
   };
   const fields = useTeamFields(
     view,
@@ -245,7 +236,6 @@ export function useTeamLayout(
                         label: m(archived ? SPACE_MANAGE.restore : SPACE_MANAGE.archive),
                         run: () => {
                           if (archived) return void submit({ archive: false });
-                          setPreview(kinSpaceArchiveWorkflows(view.processes));
                           setAction("archive");
                         },
                       }
@@ -264,8 +254,7 @@ export function useTeamLayout(
     dialog: action
       ? {
           title: m(SPACE_MANAGE[action]),
-          impact:
-            action === "archive" ? kinSpaceArchiveImpact({ archiveWorkflows: preview }, m) : null,
+          impact: action === "archive" ? kinSpaceArchiveImpact(view, m) : null,
           hint:
             action === "restore"
               ? m(SPACE_MANAGE.restoreHint)
@@ -315,10 +304,7 @@ export function useTeamLayout(
           save: () =>
             void submit(
               action === "archive"
-                ? {
-                    archive: true,
-                    archiveActive: preview.filter((flow) => !flow.pending).map((flow) => flow.id),
-                  }
+                ? { archive: true }
                 : action === "restore"
                   ? { archive: false }
                   : action === "create"
