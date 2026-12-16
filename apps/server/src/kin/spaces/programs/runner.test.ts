@@ -28,6 +28,7 @@ import * as KinWork from "../../work/ownerWork.ts";
 import * as OwnerDocs from "../../work/ownerDocs.ts";
 import { defineList, listDef, proposalFor } from "../../work/registers.ts";
 import { updateList } from "../../work/ownerMoney.ts";
+import WorkflowAudience from "../../persistence/migrations/K313_WorkflowAudience.ts";
 import * as KinShell from "../../shell/KinShell.ts";
 import * as KinSpaces from "../KinSpaces.ts";
 import { control, propose } from "./lifecycle.ts";
@@ -1974,6 +1975,9 @@ it.effect.each(["settings", "chat"] as const)(
         const after = yield* card();
         assert.include(after, { status: "active", rev: approved.rev });
         assert.include(after.summary, private_);
+        // It reads the shared entries now; only the tasks it makes stay Only me.
+        assert.include(after.summary, "Checks eligible shared entries");
+        assert.notInclude(after.summary, "It watches a private list");
         assert.lengthOf(yield* messages(ctx), said);
 
         // Turning it on again is the approval of a team task, as the card now says.
@@ -1986,6 +1990,145 @@ it.effect.each(["settings", "chat"] as const)(
         assert.deepInclude((yield* made).at(-1), { sensitive: 0, shared: 1 });
       }).pipe(Effect.provide(TestClock.layer())),
     ),
+);
+
+/** A Vendors list, a date rule on it, and what a member sees of the tasks it makes. */
+const vendorRule = Effect.fn("test.vendorRule")(function* (ctx: Ctx, team: boolean) {
+  const { create } = yield* calendar(ctx);
+  const { orgId, sql } = ctx;
+  yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+  yield* forZoya(ctx);
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+    VALUES ('meera', ${orgId}, 'meera', 'Invented Meera', 'co_owner', ${at})`;
+  yield* scopesNamed(orgId);
+  const vendors = yield* proposalFor(orgId, {
+    name: "Vendors",
+    ...(team ? { team } : {}),
+    fields: [{ label: "Renewal", type: "date" }],
+  });
+  yield* defineList(orgId, vendors, 0);
+  const rule: Process = {
+    name: "Renewals",
+    start: { when: "date", list: `list:${vendors.id}`, field: "renewal", days: 0 },
+    steps: [{ action: "createTask", with: { title: "Vendor debrief", notes: "Private terms" } }],
+  };
+  const meera = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("meera") }];
+  const zoya = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") }];
+  return {
+    rule,
+    share: (to: boolean) =>
+      Effect.gen(function* () {
+        const { rev } = (yield* listDef(orgId, vendors.id))!;
+        yield* updateList(meera, { orgId, list: vendors.id, rev, team: to });
+      }),
+    /** Makes a dated entry, runs what is due, and says who sees the newest task. */
+    next: (title: string) =>
+      Effect.gen(function* () {
+        yield* create(title, "2026-11-02", vendors.id);
+        yield* drain(orgId);
+        const [task] = yield* sql<{ sensitive: number; shared: number }>`SELECT sensitive,
+          team_shared AS shared FROM kin_records
+          WHERE org_id = ${orgId} AND register_id = 'work' ORDER BY rowid DESC LIMIT 1`;
+        const seen = (yield* KinWork.list(zoya, { orgId, list: "work" })).records.length;
+        return { ...task, seen };
+      }),
+  };
+});
+const onlyMe = { sensitive: 1, shared: 0 };
+const team = { sensitive: 0, shared: 1 };
+
+it.effect(
+  "a workflow approved for the team stays team after its list is closed and shared again",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { rule, share, next } = yield* vendorRule(ctx, true);
+        yield* activated(ctx, rule);
+        yield* TestClock.adjust("1 minute");
+        yield* share(false);
+        yield* TestClock.adjust("1 minute");
+        yield* share(true);
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* next("After"), { ...team, seen: 1 });
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect(
+  "turning on from a dialog that said Only me stays Only me if the list was shared meanwhile",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { rule, share, next } = yield* vendorRule(ctx, false);
+        const draft = yield* propose(actor(ctx), "wake-1", { draft: rule });
+        const id = draft.workflow.id!;
+        const shown = (yield* cards(person(ctx))).find((one) => one.id === id)!;
+        assert.include(shown.summary, "1. Create a private task titled");
+        assert.isTrue(shown.onlyMe);
+        yield* TestClock.adjust("1 minute");
+        yield* share(true);
+        yield* control(person(ctx), {
+          id,
+          rev: shown.rev,
+          action: "activate",
+          requestId: "on",
+          onlyMe: true,
+        });
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* next("After"), { ...onlyMe, seen: 0 });
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect("a list shared in the same millisecond a workflow is turned on keeps it Only me", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { rule, share, next } = yield* vendorRule(ctx, false);
+      yield* activated(ctx, rule);
+      yield* share(true);
+      assert.deepStrictEqual(yield* next("After"), { ...onlyMe, seen: 0 });
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect("on upgrade a workflow already on keeps making what it made before", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const { rule, share, next } = yield* vendorRule(ctx, true);
+      // Shared, closed and shared again before the upgrade: its tasks are team tasks today.
+      const { id } = yield* activated(ctx, rule);
+      yield* TestClock.adjust("1 minute");
+      yield* share(false);
+      yield* TestClock.adjust("1 minute");
+      yield* share(true);
+      const personal = yield* proposalFor(orgId, {
+        name: "Personal",
+        fields: [{ label: "Renewal", type: "date" }],
+      });
+      yield* defineList(orgId, personal, 0);
+      const mine = yield* activated(ctx, {
+        ...rule,
+        name: "Mine",
+        start: { ...rule.start, list: `list:${personal.id}` } as Process["start"],
+      });
+      const button = yield* activated(ctx, { ...rule, name: "Button", start: { when: "button" } });
+      yield* sql`UPDATE kin_space_processes SET audience = NULL`;
+      yield* WorkflowAudience;
+      const audiences = yield* sql<{ id: string; audience: string }>`SELECT process_id AS id,
+        audience FROM kin_space_processes ORDER BY process_id`;
+      assert.sameDeepMembers(
+        [...audiences],
+        [
+          { id, audience: "team" },
+          { id: mine.id, audience: "owners" },
+          { id: button.id, audience: "team" },
+        ],
+      );
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* next("After"), { ...team, seen: 1 });
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
 );
 
 it.effect(

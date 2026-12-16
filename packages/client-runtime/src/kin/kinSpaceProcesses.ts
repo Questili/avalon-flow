@@ -239,6 +239,8 @@ export function kinSpaceProcessAction(
     action,
     requestId,
     ...(run === undefined ? {} : { run }),
+    // The host keeps a yes to Only me tasks even if the list was shared while this was open.
+    ...(action === "activate" && process.onlyMe ? { onlyMe: true as const } : {}),
   };
 }
 

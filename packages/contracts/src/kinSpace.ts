@@ -730,6 +730,8 @@ const SpaceProcess = Schema.Struct({
   retry: Schema.optional(Schema.String),
   /** Paused with runs still waiting, which the owner may stop. */
   pending: Schema.optional(Schema.Literal(true)),
+  /** The tasks it makes, as its summary says, are Only me. */
+  onlyMe: Schema.optional(Schema.Literal(true)),
 });
 export const KinSpaceView = Schema.Struct({
   privateArchived: Schema.optional(Schema.Boolean),
@@ -1062,6 +1064,8 @@ export const KinSpaceShapeInput = Schema.Struct({
       ]),
       run: Schema.optional(Schema.String),
       record: Schema.optional(Schema.Struct({ key: KinRecordKey, rev: NonNegativeInt })),
+      /** Turning on what the card showed as making Only me tasks (`onlyMe`). */
+      onlyMe: Schema.optional(Schema.Literal(true)),
       requestId: KinRequestId,
     }),
   ),

@@ -66,18 +66,14 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
   yield* checkProcessSpace(actor);
   const process = yield* decode(job.body);
   // Read in this step's transaction, as the entry is, so a list shared or closed meanwhile agrees.
-  // A source that no longer resolves is refused by eventInputs below, as before.
-  const source = yield* validateInputs(orgId, process).pipe(
-    Effect.catchTags({
-      KinChatError: () => Effect.succeed({ owners: false, sharedSince: undefined }),
-    }),
-  );
-  // A list shared after the workflow was turned on keeps the Only me audience it was approved with.
+  // A source that no longer resolves is refused by eventInputs below, as before. Its tasks stay
+  // Only me when that was approved, even if the list has been shared since.
   const owners =
-    source.owners ||
-    (process.start.when === "date" &&
-      source.sharedSince !== undefined &&
-      source.sharedSince > job.changed_at);
+    job.audience === "owners" ||
+    (yield* validateInputs(orgId, process).pipe(
+      Effect.map((source) => source.owners),
+      Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
+    ));
   const won = eventSource(process.start) === "deals";
   const fields: Values | string | null =
     job.event_seq === null

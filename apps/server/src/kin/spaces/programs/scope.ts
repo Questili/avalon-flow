@@ -41,20 +41,14 @@ export const availableClient = Effect.fn("SpaceProcesses.availableClient")(funct
   return yield* workflowRecord(orgId, personId, { clientKey: key });
 });
 
-/**
- * The list a date start watches when only owner-level people see it, else null. A list shared
- * after `approvedAt` still counts: the workflow keeps the audience it was turned on with.
- */
+/** The list a date start watches when only owner-level people see it, else null. */
 const privateStartList = Effect.fn("SpaceProcesses.privateStartList")(function* (
   orgId: KinOrgId,
   process: Process,
-  approvedAt?: number,
 ) {
   const { start } = process;
   if (start.when !== "date" || !isSpaceRegister(start.list)) return null;
-  const team = yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, start.list);
-  if (team !== null)
-    return approvedAt !== undefined && (team.teamSince ?? 0) > approvedAt ? team : null;
+  if ((yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, start.list)) !== null) return null;
   return yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, start.list, "owners");
 });
 
@@ -83,6 +77,19 @@ const teammatesNamed = Effect.fn("SpaceProcesses.teammatesNamed")(function* (
   return rows.map((row) => `"${escape(row.name, '"')}"`);
 });
 
+/**
+ * Whether the tasks it makes are Only me: its list is private now, or it is an active date
+ * workflow `kept` that way when it was turned on, though its list has been shared since.
+ */
+export const onlyMeTasks = Effect.fn("SpaceProcesses.onlyMeTasks")(function* (
+  orgId: KinOrgId,
+  process: Process,
+  kept: boolean,
+) {
+  if (kept && process.start.when === "date") return true;
+  return (yield* privateStartList(orgId, process)) !== null;
+});
+
 const listed = (items: readonly string[]) =>
   items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
@@ -90,18 +97,22 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
   person: { orgId: KinOrgId; personId: KinPersonId },
   saved: Process,
   mode: "check" | "display",
-  /** When an active workflow was turned on; omitted for what turning it on would do now. */
-  approvedAt?: number,
+  /** Active and approved as Only me (`onlyMeTasks`). */
+  kept = false,
 ) {
   const process = yield* namedAssignees(person.orgId, saved);
   const words = yield* workflowWords(person.orgId, process);
   const { start } = process;
   if (!("list" in start)) return describe(process, words);
-  const hidden = yield* privateStartList(person.orgId, saved, approvedAt);
+  const hidden = yield* privateStartList(person.orgId, saved);
+  const onlyMe = hidden !== null || (kept && start.when === "date");
   let lead = "";
-  if (hidden !== null) {
+  if (onlyMe) {
     const named = yield* teammatesNamed(person.orgId, saved);
-    lead = `It watches a private list: only owners and co-owners see this workflow, and each task it makes is marked Only me.\n`;
+    lead =
+      hidden !== null
+        ? `It watches a private list: only owners and co-owners see this workflow, and each task it makes is marked Only me.\n`
+        : `Each task it makes is marked Only me, as when it was turned on.\n`;
     // A task for someone else takes a plain title and notes (`validate.ts`), so this is all of it.
     if (named.length > 0)
       lead += `${listed(named)} will see only the tasks given to them: the plain title and notes written here, and nothing from the list.\n`;
@@ -118,7 +129,7 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
             : "shared entries";
   const key = workflowClient(process);
   if (key === undefined)
-    return `${lead}Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process, words, hidden !== null)}`;
+    return `${lead}Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process, words, onlyMe)}`;
   const client = yield* availableClient(person.orgId, person.personId, key);
   if (!client) {
     const message =
@@ -127,6 +138,6 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
     return message;
   }
   const { condition, ...rest } = process;
-  const body = describe(clientEquality(condition) === key ? rest : process, words, hidden !== null);
+  const body = describe(clientEquality(condition) === key ? rest : process, words, onlyMe);
   return `${lead}Only ${subject} linked to "${escape(client.title, '"')}" (${escape(key, ")")}), including those outside this view.\n${body}`;
 });
