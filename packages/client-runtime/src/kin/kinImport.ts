@@ -1,6 +1,7 @@
 import {
   formatKinWhen,
   KIN_CURRENCY_CODES,
+  KIN_IMPORT_CHANGED,
   KIN_IMPORT_MAX_FILE_BYTES,
   kinBytesText,
   type KinImportApplied,
@@ -335,6 +336,15 @@ export function kinImportClientOptions(
     { id: "skip", label: KIN_IMPORT.leaveOut },
   ];
 }
+
+/** Keep the column mapping, but discard decisions that may refer to different records now. */
+export const kinImportAfterRefusal = (check: KinImportCheck, problem: string) =>
+  problem === KIN_IMPORT_CHANGED
+    ? {
+        check: { ...check, checked: false, clientReview: undefined },
+        choices: KIN_IMPORT_NO_CHOICES,
+      }
+    : null;
 
 /** Whether Import may run: checked, nothing asked, and every row marked Decide decided. */
 export const kinImportReady = (

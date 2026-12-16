@@ -7,6 +7,7 @@ import {
   KIN_IMPORT_NO_CHOICES,
   KIN_IMPORT_TARGET_LABELS,
   KIN_IMPORT_TARGETS,
+  kinImportAfterRefusal,
   kinImportCheckButton,
   kinImportChooseClient,
   kinImportChooseStage,
@@ -254,7 +255,14 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
     });
     writing.current = false;
     setBusy(null);
-    if (!outcome.ok) return setProblem(outcome.problem);
+    if (!outcome.ok) {
+      const reset = kinImportAfterRefusal(checked, outcome.problem);
+      if (reset) {
+        setChecked(reset.check);
+        setChoices(reset.choices);
+      }
+      return setProblem(outcome.problem);
+    }
     setApplied(outcome.value);
   };
 
@@ -584,7 +592,9 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
                   { id: "skip", label: KIN_IMPORT.leaveOut },
                 ]}
                 disabled={working}
-                onPick={(id) => setChoices(kinImportChooseStage(choices, stage.value, id))}
+                onPick={(id) =>
+                  recheck({ ...mapping }, kinImportChooseStage(choices, stage.value, id))
+                }
               />
             ))}
             {checked.ownersUnknown === 0 ? null : (

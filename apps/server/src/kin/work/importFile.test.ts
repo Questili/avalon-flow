@@ -34,6 +34,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import * as Deals from "./deals.ts";
 import * as ImportFile from "./importFile.ts";
 import * as KinImport from "./KinImport.ts";
 import * as KinRecords from "./KinRecords.ts";
@@ -1160,6 +1161,135 @@ describe("bringing a file in", () => {
           [3, "There is already a deal named Second site: DL-2."],
           [4, "There is already a deal named Second Site: DL-2."],
         ],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses the whole file when a skipped stage becomes known after review", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const input = {
+        orgId,
+        file: fileOf(
+          "Company,Deal,Stage\nInvented Kestrel Freight,Do not import,Unlisted\nInvented Orbit Dental,Keep,in-talks\n",
+        ),
+        mapping: { columns: ["client.name", "deal.title", "deal.stage"] as const },
+        decisions: { stages: { unlisted: "skip" } },
+      };
+      const checked = yield* ImportFile.check([rhea], input);
+      assert.isTrue(checked.ready);
+      assert.strictEqual(checked.will.deals, 1);
+      assert.deepStrictEqual(checked.leftOut, [
+        { line: 2, reason: "Left out, as you chose for its stage." },
+      ]);
+      const current = yield* Deals.stages([rhea], { orgId });
+      yield* Deals.setStages([rhea], {
+        orgId,
+        rev: current.rev,
+        stages: [...current.stages.map(({ id, name }) => ({ id, name })), { name: "Unlisted" }],
+      });
+      const result = yield* Effect.result(
+        ImportFile.apply([rhea], { ...input, ...reviewed(checked) }),
+      );
+      const persisted = yield* sql`SELECT title FROM kin_records WHERE org_id = ${orgId}
+        AND register_id = 'deals' ORDER BY title`;
+      assert.deepStrictEqual(persisted, []);
+      assert.strictEqual(result._tag, "Failure");
+      if (result._tag === "Failure") assert.include(result.failure.message, "Check the file again");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses a previously conflicting deal even when a different deal now conflicts", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const company = "Invented Kestrel Freight";
+      const file = (titles: string[]) => ({
+        orgId,
+        file: fileOf(
+          "Company,Deal,Stage\n" + titles.map((title) => `${company},${title},in-talks\n`).join(""),
+        ),
+        mapping: { columns: ["client.name", "deal.title", "deal.stage"] as const },
+      });
+      const prior = file(["First"]);
+      const first = yield* ImportFile.check([rhea], prior);
+      yield* ImportFile.apply([rhea], { ...prior, ...reviewed(first) });
+      const input = file(["First", "Second"]);
+      const check = yield* ImportFile.check([rhea], input);
+      assert.strictEqual(check.will.deals, 1);
+      assert.strictEqual(check.leftOut[0]?.line, 2);
+      const other = file(["Second"]);
+      const second = yield* ImportFile.check([rhea], other);
+      yield* ImportFile.apply([rhea], { ...other, ...reviewed(second) });
+      const apply = ImportFile.apply([rhea], { ...input, ...reviewed(check) });
+      const fewer = yield* apply;
+      assert.strictEqual(fewer.added.deals, 0);
+      assert.deepStrictEqual(
+        fewer.leftOut.map((row) => row.line),
+        [2, 3],
+      );
+      yield* ImportFile.undo([rhea], { orgId, batch: first.batch });
+      assert.include(yield* refusal(apply), "Check the file again");
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(
+        yield* sql`SELECT title FROM kin_records WHERE org_id = ${orgId} AND register_id = 'deals'`,
+        [{ title: "Second" }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses to fill a replacement contact with the same name after review", () =>
+    Effect.gen(function* () {
+      const { kestrel } = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const add = (id: string) =>
+        Clients.createContact([rhea], {
+          orgId,
+          party: kestrel,
+          name: "Sam",
+          email: id + "@example.test",
+          clientRequestId: id,
+        });
+      const original = yield* add("old-contact");
+      const input = {
+        orgId,
+        file: fileOf("Company,Contact,Phone\nInvented Kestrel Freight,Sam,90000001\n"),
+        mapping: { columns: ["client.name", "contact.name", "contact.phone"] as const },
+      };
+      const checked = yield* ImportFile.check([rhea], input);
+      assert.isTrue(checked.ready);
+      yield* Clients.updateContact([rhea], {
+        orgId,
+        key: original.key,
+        rev: original.rev,
+        name: "Sam Jones",
+      });
+      const replacement = yield* add("new-contact");
+      const result = yield* Effect.result(
+        ImportFile.apply([rhea], { ...input, ...reviewed(checked) }),
+      );
+      const persisted =
+        yield* sql`SELECT key, json_extract(fields_json,'$.phone') AS phone FROM kin_records
+        WHERE org_id = ${orgId} AND key IN (${original.key}, ${replacement.key}) ORDER BY key`;
+      assert.deepStrictEqual(persisted, [
+        { key: original.key, phone: null },
+        { key: replacement.key, phone: null },
+      ]);
+      assert.strictEqual(result._tag, "Failure");
+      if (result._tag === "Failure") assert.include(result.failure.message, "Check the file again");
+      const fresh = yield* ImportFile.check([rhea], input);
+      yield* Clients.createParty([rhea], {
+        orgId,
+        name: "Invented Hawthorn",
+        clientRequestId: "unrelated",
+      });
+      const apply = ImportFile.apply([rhea], { ...input, ...reviewed(fresh) });
+      assert.strictEqual((yield* apply).filled, 1);
+      assert.strictEqual((yield* apply).filled, 0);
+      // The replacement already has a phone now, so even the first review would write nothing.
+      assert.strictEqual(
+        (yield* ImportFile.apply([rhea], { ...input, ...reviewed(checked) })).filled,
+        0,
       );
     }).pipe(Effect.provide(layer)),
   );

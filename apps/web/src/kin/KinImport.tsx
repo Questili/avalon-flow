@@ -5,6 +5,7 @@ import {
   KIN_IMPORT_NO_CHOICES,
   KIN_IMPORT_TARGET_LABELS,
   KIN_IMPORT_TARGETS,
+  kinImportAfterRefusal,
   kinImportBase64,
   kinImportCheckButton,
   kinImportChooseClient,
@@ -211,7 +212,14 @@ export function KinImportView(
     });
     writing.current = false;
     setBusy(null);
-    if (!outcome.ok) return setProblem(outcome.problem);
+    if (!outcome.ok) {
+      const reset = kinImportAfterRefusal(checked, outcome.problem);
+      if (reset) {
+        setChecked(reset.check);
+        setChoices(reset.choices);
+      }
+      return setProblem(outcome.problem);
+    }
     setApplied(outcome.value);
   };
 
@@ -626,7 +634,7 @@ export function KinImportView(
                     { id: "skip", label: KIN_IMPORT.leaveOut },
                   ]}
                   onChange={(value) =>
-                    setChoices(kinImportChooseStage(choices, stage.value, value))
+                    recheck({ ...mapping }, kinImportChooseStage(choices, stage.value, value))
                   }
                 />
               </div>

@@ -15,6 +15,7 @@ import { KinRecordKey } from "./kinWork.ts";
  * (`upload`) and keeps nothing of it but what it imports.
  */
 
+export const KIN_IMPORT_CHANGED = "The import changed. Check the file again before importing.";
 export const KIN_IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const KIN_IMPORT_MAX_ROWS = 50_000;
 export const KIN_IMPORT_MAX_COLUMNS = 200;
@@ -201,7 +202,7 @@ export const KinImportCheck = Schema.Struct({
   notImported: Schema.Array(Schema.Struct({ header: Schema.String, reason: Schema.String })),
   /** Every decision is made: Import may run. */
   ready: Schema.Boolean,
-  /** Fingerprint of the file's mapped client identities and decisions. Absent on older hosts. */
+  /** Fingerprint of the resolved import, including matches, writes and omissions. Absent on older hosts. */
   clientReview: Schema.optional(ClientReview),
   /** The host holds the file for this import: send this in place of its bytes. Absent from older hosts. */
   upload: Schema.optional(KinImportUpload),

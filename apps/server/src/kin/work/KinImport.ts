@@ -229,6 +229,8 @@ export type CheckedClient =
 export type RunOptions = {
   /** CSV maps engine problems back to source rows before the report is truncated. */
   readonly onProblem?: (problem: ImportProblem) => void;
+  /** CSV checks only the rows that would actually add a record or fill a field. */
+  readonly onWrite?: (line: number) => void;
   readonly progress?: Progress | undefined;
   /** Checked in the transaction that starts the run: who may import, from stored rows. */
   readonly guard?: Effect.Effect<void, KinChatError, SqlClient.SqlClient> | undefined;
@@ -1445,6 +1447,8 @@ const make = Effect.gen(function* () {
       if (made !== undefined) counts.deals.create += 1;
     });
 
+    const csvWrites = () =>
+      counts.clients.create + counts.contacts.create + counts.deals.create + fills.length;
     const rowStep = Effect.fn("KinImport.row")(function* (decoded: Decoded, dealsOn: boolean) {
       const { line } = decoded;
       if ("extraMatchKeys" in decoded)
@@ -1700,7 +1704,11 @@ const make = Effect.gen(function* () {
               (yield* sectionOn(orgId, "deals"));
             // With Deals off the gate is per row, so the chunk path is skipped.
             if (!dealsOn || !(yield* createPlainChunk(decoded)))
-              for (const one of decoded) yield* rowStep(one, dealsOn);
+              for (const one of decoded) {
+                const before = options.onWrite && csvWrites();
+                yield* rowStep(one, dealsOn);
+                if (options.onWrite && before !== csvWrites()) options.onWrite(one.line);
+              }
             // What it filled and how far it got commit with the chunk, so an undo after a crash
             // still empties what it filled, and anyone reading the run sees where it stands.
             if (runSeq !== undefined) {
