@@ -9,15 +9,9 @@ export type Comparison = ReturnType<typeof compare> & { readonly against: string
 export const runLabel = (report: Pick<Findings, "mode" | "partial">) =>
   report.partial ? `${report.mode}, partial` : report.mode;
 
-/**
- * Stages whose own checks ran to the end and can credit prior findings as FIXED.
- * For `models`, only the `models` stage itself counts (and only when it passed), never a
- * `checkedBy: "static"` skip whose `--if-java` check can be cached or skipped without Java.
- */
+/** Stages whose own checks ran to the end and can credit prior findings as FIXED. */
 export const completedStagesOf = (stages: ReadonlyArray<StageResult>) =>
-  stages
-    .filter((one) => one.complete && (one.stage !== "models" || one.status === "pass"))
-    .map((one) => one.stage);
+  stages.filter((one) => one.complete).map((one) => one.stage);
 
 /** Which stages were checked, which weren't and why, and whether this is a release verdict. */
 export const verdict = (report: Findings, exit: number) => {

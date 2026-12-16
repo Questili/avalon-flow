@@ -110,7 +110,7 @@ To roll back to earlier code rather than the installed bundle, check out the ear
 | Stage        | Runs                                                                                                         | Mode  |
 | ------------ | ------------------------------------------------------------------------------------------------------------ | ----- |
 | `static`     | `vp run check:changed <last release>`, including the Avalon Flow rules in `docs/kin/RULES.md`                | quick |
-| `models`     | `node scripts/kin-model.ts`, skipping models `static`'s `check:changed` already ran                          | quick |
+| `models`     | `node scripts/kin-model.ts` across every model                                                               | quick |
 | `properties` | the `*.property.test.ts` files beside Avalon Flow's pure rules                                               | quick |
 | `restore`    | an invented company backed up with `backup.sh`, restored into an empty home with `restore.sh`, then compared | quick |
 | `lifecycle`  | every verify-kin lifecycle script (`run-all.sh --list`), shared across parallel instances                    | quick |

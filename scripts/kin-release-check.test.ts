@@ -19,8 +19,8 @@ import {
   finished,
   firstError,
   gates,
+  isBaselineEligible,
   lookbookFindings,
-  modelsRan,
   notCheckedOf,
   readUiFuzzOutcome,
   releaseEntryFrom,
@@ -155,32 +155,36 @@ describe("kin release check", () => {
       "Deploy this commit",
     );
 
-    // models skipped via checkedBy: "static" is never a complete models check: partial, no deploy, no baseline.
-    const skippedViaStatic = reportOf(
-      "quick",
-      stagesOf("quick").map((name) =>
-        name === "models"
-          ? stage(name, "skipped", "checked by static's check:changed", { checkedBy: "static" })
-          : stage(name, "pass"),
+    // A Mac-shaped full run (restore skipped off Linux, lookbook without an accepted set):
+    // still partial in the summary with no deploy line, yet markable and usable as a baseline
+    // for the stages it checked, with its unchecked stages recorded honestly.
+    const macFull = reportOf(
+      "full",
+      stagesOf("full").map((name) =>
+        name === "restore"
+          ? stage(name, "skipped", "skipped: restore.sh needs Linux")
+          : name === "lookbook"
+            ? stage(name, "skipped", "no accepted look book at ~/.kin-lookbook/accepted")
+            : stage(name, "pass"),
       ),
     );
-    assert.isTrue(skippedViaStatic.partial);
+    assert.isTrue(macFull.partial);
+    assert.isTrue(isBaselineEligible(macFull));
     assert.deepStrictEqual(
-      skippedViaStatic.notChecked.map((one) => one.stage),
-      ["models"],
+      macFull.notChecked.map((one) => one.stage),
+      ["restore", "lookbook"],
     );
     assert.notInclude(
-      markdown(
-        skippedViaStatic,
-        { ...compare([], [], completedStagesOf(skippedViaStatic.stages)), against: "x" },
-        0,
-      ),
+      markdown(macFull, { ...compare([], [], completedStagesOf(macFull.stages)), against: "x" }, 0),
       "Deploy this commit",
     );
-    assert.throws(
-      () => releaseEntryFrom(skippedViaStatic, skippedViaStatic.commit, "findings.json"),
-      /refusing to mark .* released from a partial run/,
+    const macEntry = releaseEntryFrom(macFull, macFull.commit, "findings.json");
+    assert.isUndefined(macEntry.partial);
+    assert.deepStrictEqual(
+      macEntry.notChecked?.map((one) => one.stage),
+      ["restore", "lookbook"],
     );
+    assert.strictEqual(baselineOf([macEntry], "b".repeat(40)), macFull.commit);
 
     // --full --only restore on a Mac: the one stage picked skipped, so nothing was checked.
     const skipped = reportOf(
@@ -192,7 +196,12 @@ describe("kin release check", () => {
       ),
     );
     assert.isTrue(skipped.partial);
+    assert.isFalse(isBaselineEligible(skipped));
     assert.strictEqual(exitOf(skipped, new Set()), 1);
+    assert.throws(
+      () => releaseEntryFrom(skipped, skipped.commit, "findings.json"),
+      /no stage ran to the end/,
+    );
     const said = markdown(skipped, { ...compare([], [], []), against: "x" }, 1);
     assert.include(said, "(full, partial)");
     assert.include(said, "Checked to the end: nothing.");
@@ -214,9 +223,13 @@ describe("kin release check", () => {
     assert.include(subsetSaid, "Partial run");
     assert.notInclude(subsetSaid, "Deploy this commit");
 
-    // A failed static stage leaves static unchecked (and models unchecked if skipped).
-    const staticStopped = skippedViaStatic.stages.map((one) =>
-      one.stage === "static" ? stage("static", "fail", "1 finding(s)") : one,
+    // A stage that stopped short leaves that stage unchecked.
+    const staticStopped = passed("quick").map((one) =>
+      one.stage === "static"
+        ? stage("static", "fail", "1 finding(s)", { complete: false })
+        : one.stage === "models"
+          ? stage("models", "not run", "stopped after static failed")
+          : one,
     );
     assert.deepStrictEqual(
       notCheckedOf("quick", staticStopped).map((one) => one.stage),
@@ -378,18 +391,6 @@ describe("kin release check", () => {
       }
     },
   );
-
-  it("counts a model as checked only when check:changed ran it, not when it skipped without Java", () => {
-    const output = [
-      "send: skipped: Java not found (install Java 11+ to check this model).",
-      "reply: no rule broken",
-      "check:changed summary",
-      "  pass  kin model send  0.2s",
-      "  pass  kin model reply  4.1s",
-      "  FAIL  kin model checkin  2.0s",
-    ].join("\n");
-    assert.deepStrictEqual([...modelsRan(output)].toSorted(), ["checkin", "reply"]);
-  });
 
   it("unpacks a remote run's fixture when this machine has no folder for the commit yet", () => {
     const dir = tempDir("kin-release-fixture-");
@@ -765,11 +766,34 @@ describe("kin release check", () => {
     } finally {
       NodeFS.rmSync(staleSummaryDir, { recursive: true, force: true });
     }
+
+    // (h) Missing summary.json still reports the trace's real violations alongside the missing-summary error.
+    const noSummaryWithViolation = tempDir("kin-ui-no-summary-violation-");
+    try {
+      for (const role of roles) {
+        const traceDir = NodePath.join(noSummaryWithViolation, role, "trace");
+        NodeFS.mkdirSync(traceDir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(traceDir, "trace.jsonl"),
+          role === "owner" ? sampleTrace("noSheetOnSheet") : sampleTrace(),
+        );
+      }
+      writeRunJson(noSummaryWithViolation, { owner: 2, coowner: 0, lead: 0, member: 0 });
+      const outcome = readUiFuzzOutcome({ out: noSummaryWithViolation, roles });
+      assert.isFalse(finished(outcome.findings));
+      assert.deepStrictEqual(
+        outcome.findings.map((one) => `${one.check}:${one.step}:${one.role}`),
+        ["runner:summary.json:-", "property:noSheetOnSheet:owner"],
+      );
+    } finally {
+      NodeFS.rmSync(noSummaryWithViolation, { recursive: true, force: true });
+    }
   });
 
-  it("never credits prior model findings FIXED from static or failed models, and refuses partial baselines", () => {
+  it("keeps models completion honest and marks Mac-shaped releases without accepting crashed baselines", () => {
     const priorModel = finding("models", "send", "SentOnce", "-", "rule broken");
-    // Static-only run (or models skipped via checkedBy: static) keeps prior model findings NOT CHECKED.
+    const newModel = finding("models", "reply", "SingleReply", "-", "rule broken");
+    // Static-only run keeps prior model findings NOT CHECKED.
     const staticOnly = stagesOf("quick").map((name) =>
       name === "static" ? stage(name, "pass") : stage(name, "not run", "not in --only"),
     );
@@ -778,66 +802,81 @@ describe("kin release check", () => {
       priorModel,
     ]);
 
-    const skippedViaStatic = stagesOf("quick").map((name) =>
+    // A models stage that did not finish (missing Java / crash) never credits prior findings FIXED.
+    const unfinishedModels = stagesOf("quick").map((name) =>
       name === "models"
-        ? stage(name, "skipped", "checked by static's check:changed: send, reply, checkin", {
-            checkedBy: "static",
-          })
+        ? stage(name, "fail", "1 finding(s)", { complete: false })
         : stage(name, "pass"),
     );
-    assert.notInclude(completedStagesOf(skippedViaStatic), "models");
+    assert.notInclude(completedStagesOf(unfinishedModels), "models");
     assert.deepStrictEqual(
-      compare([], [priorModel], completedStagesOf(skippedViaStatic)).fixed,
+      compare([], [priorModel], completedStagesOf(unfinishedModels)).fixed,
       [],
     );
     assert.deepStrictEqual(
-      compare([], [priorModel], completedStagesOf(skippedViaStatic)).notChecked,
+      compare([], [priorModel], completedStagesOf(unfinishedModels)).notChecked,
       [priorModel],
     );
 
-    // A models stage that ran and FAILED never credits prior model findings FIXED.
-    const failedModels = stagesOf("quick").map((name) =>
+    // A models stage that ran to completion and found another broken rule still credits the fixed one.
+    const completedWithFinding = stagesOf("quick").map((name) =>
       name === "models"
         ? stage(name, "fail", "1 finding(s)", { complete: true })
         : stage(name, "pass"),
     );
-    assert.notInclude(completedStagesOf(failedModels), "models");
-    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(failedModels)).fixed, []);
-    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(failedModels)).notChecked, [
-      priorModel,
-    ]);
+    assert.include(completedStagesOf(completedWithFinding), "models");
+    const modelDiff = compare([newModel], [priorModel], completedStagesOf(completedWithFinding));
+    assert.deepStrictEqual(modelDiff.new, [newModel]);
+    assert.deepStrictEqual(modelDiff.fixed, [priorModel]);
+    assert.deepStrictEqual(modelDiff.notChecked, []);
 
-    // Only a models stage that actually ran and passed credits prior model findings FIXED.
-    const passedModels = stagesOf("quick").map((name) => stage(name, "pass"));
-    assert.include(completedStagesOf(passedModels), "models");
-    assert.deepStrictEqual(compare([], [priorModel], completedStagesOf(passedModels)).fixed, [
-      priorModel,
-    ]);
+    // A stage unchecked in the baseline never credits FIXED on a later run either.
+    const priorRestore = finding("restore", "database", "integrity_check", "-", "corrupt");
+    const againstUnchecked = compare([], [priorRestore], ["restore"], ["restore"]);
+    assert.deepStrictEqual(againstUnchecked.fixed, []);
+    assert.deepStrictEqual(againstUnchecked.notChecked, [priorRestore]);
+
+    // A crashed-stage run is recorded with partial: true so the owner stays unblocked,
+    // and baselineOf skips it so it never replaces the baseline.
+    const crashedReport = reportOf(
+      "full",
+      stagesOf("full").map((name) =>
+        name === "ui-fuzz"
+          ? stage(name, "fail", "1 finding(s)", { complete: false })
+          : stage(name, "pass"),
+      ),
+      [didNotFinish("ui-fuzz", "runner", "crash", "-", "crashed")],
+    );
+    assert.isFalse(isBaselineEligible(crashedReport));
+    const crashedEntry = releaseEntryFrom(crashedReport, crashedReport.commit, "findings.json");
+    assert.isTrue(crashedEntry.partial);
     assert.deepStrictEqual(
-      compare([], [priorModel], completedStagesOf(passedModels)).notChecked,
-      [],
+      crashedEntry.notChecked?.map((one) => one.stage),
+      ["ui-fuzz"],
     );
 
-    // Partial releases are skipped by baselineOf and rejected by releaseEntryFrom.
     const record = [
       { commit: "a1", date: "2026-11-16", mode: "full" as const, findings: [priorModel] },
-      { commit: "b2", date: "2026-12-15", mode: "full" as const, partial: true, findings: [] },
+      crashedEntry,
     ];
     assert.strictEqual(baselineOf(record, "c3"), "a1");
 
-    const partialReport = reportOf(
+    // Subset (--only) runs are also marked partial (not a baseline), while complete runs stay clean.
+    const subsetReport = reportOf(
       "full",
       stagesOf("full").map((name) =>
         name === "static" ? stage(name, "pass") : stage(name, "not run", "not in --only"),
       ),
     );
-    assert.throws(
-      () => releaseEntryFrom(partialReport, partialReport.commit, "findings.json"),
-      /refusing to mark .* released from a partial run/,
+    assert.isTrue(releaseEntryFrom(subsetReport, subsetReport.commit, "findings.json").partial);
+
+    const completeReport = reportOf(
+      "quick",
+      stagesOf("quick").map((name) => stage(name, "pass")),
     );
-    const completeReport = reportOf("quick", passedModels);
     const entry = releaseEntryFrom(completeReport, completeReport.commit, "findings.json");
     assert.strictEqual(entry.commit, completeReport.commit);
     assert.isUndefined(entry.partial);
+    assert.isUndefined(entry.notChecked);
   });
 });

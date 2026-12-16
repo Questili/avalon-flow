@@ -95,8 +95,6 @@ export interface StageResult {
   note: string;
   /** It ran to the end and its result was read: only such a stage can call a finding FIXED. */
   complete: boolean;
-  /** A skipped stage whose checks this other stage ran. */
-  checkedBy?: Stage;
 }
 export interface Findings {
   readonly commit: string;
@@ -118,6 +116,7 @@ export interface Release {
   readonly date: string;
   readonly mode?: "quick" | "full";
   readonly partial?: boolean;
+  readonly notChecked?: ReadonlyArray<{ readonly stage: Stage; readonly why: string }>;
   readonly findings?: ReadonlyArray<Omit<Finding, "message">>;
 }
 
@@ -219,23 +218,22 @@ export const didNotFinish = (...args: Parameters<typeof finding>) => {
 export const finished = (outcome: ReadonlyArray<Finding>) =>
   !outcome.some((one) => unfinished.has(one));
 
-/** NEW, FIXED and STILL PRESENT; only a stage that ran to the end can call a finding FIXED. */
+/** NEW, FIXED and STILL PRESENT; only a stage checked in both runs can call a finding FIXED. */
 export const compare = (
   current: ReadonlyArray<Finding>,
   previous: ReadonlyArray<Recorded>,
   completeStages: ReadonlyArray<Stage>,
+  previousNotChecked: ReadonlyArray<Stage> = [],
 ) => {
   const before = new Set(previous.map((one) => one.fingerprint));
   const now = new Set(current.map((one) => one.fingerprint));
+  const checkedInBoth = (stage: Stage) =>
+    completeStages.includes(stage) && !previousNotChecked.includes(stage);
   return {
     new: current.filter((one) => !before.has(one.fingerprint)),
-    fixed: previous.filter(
-      (one) => completeStages.includes(one.stage) && !now.has(one.fingerprint),
-    ),
+    fixed: previous.filter((one) => checkedInBoth(one.stage) && !now.has(one.fingerprint)),
     still: current.filter((one) => before.has(one.fingerprint)),
-    notChecked: previous.filter(
-      (one) => !completeStages.includes(one.stage) && !now.has(one.fingerprint),
-    ),
+    notChecked: previous.filter((one) => !checkedInBoth(one.stage) && !now.has(one.fingerprint)),
   };
 };
 
@@ -284,7 +282,7 @@ const findingsFor = (sha: string, options: { readonly allowPartial?: boolean } =
     .map((mode) => NodePath.join(checkDir(), short(sha), mode, "findings.json"))
     .find((path) => {
       const file = readJson<Findings>(path);
-      return file?.commit === sha && (options.allowPartial || !file.partial);
+      return file?.commit === sha && (options.allowPartial || isBaselineEligible(file));
     });
 
 interface Ran {
@@ -403,14 +401,6 @@ const kv = (ctx: Context, stage: Stage, instance: string, ...args: string[]) =>
     instance,
     ...args,
   ]);
-
-/** Models check:changed checked; one it passed with `--if-java` and no Java wasn't. */
-export const modelsRan = (output: string) =>
-  new Set(
-    [...output.matchAll(/^\s+(?:pass|FAIL)\s+kin model (\w+)\s/gm)]
-      .map(([, name]) => name!)
-      .filter((name) => !output.includes(`${name}: skipped: Java not found`)),
-  );
 
 const staticChecks = async (ctx: Context): Promise<Finding[]> => {
   // A release spans many PRs, so its changed-file tests take far longer than one PR's.
@@ -1060,37 +1050,39 @@ export const readUiFuzzOutcome = (options: {
             : (traceError ?? "no trace file"),
         ),
       );
-    } else if (roleSummary === undefined) {
-      if (summary !== undefined)
-        found.push(
-          didNotFinish(
-            "ui-fuzz",
-            "summary",
-            "read",
-            role,
-            one !== undefined
-              ? `missing role summary (bombadil exit ${one.exit})`
-              : "missing role summary",
-          ),
-        );
     } else {
       const traceViolations = Object.keys(decoded.violations);
-      const summaryViolations = Object.keys(roleSummary.violations ?? {});
-      const missingFromSummary = traceViolations.filter(
-        (property) => !summaryViolations.includes(property),
-      );
-      if (missingFromSummary.length > 0)
-        found.push(
-          didNotFinish(
-            "ui-fuzz",
-            "summary",
-            "read",
-            role,
-            `summary.json omitted trace violations: ${missingFromSummary.join(", ")}`,
-          ),
-        );
       for (const property of traceViolations)
         found.push(finding("ui-fuzz", "property", property, role, "violated"));
+      if (roleSummary === undefined) {
+        if (summary !== undefined)
+          found.push(
+            didNotFinish(
+              "ui-fuzz",
+              "summary",
+              "read",
+              role,
+              one !== undefined
+                ? `missing role summary (bombadil exit ${one.exit})`
+                : "missing role summary",
+            ),
+          );
+      } else {
+        const summaryViolations = Object.keys(roleSummary.violations ?? {});
+        const missingFromSummary = traceViolations.filter(
+          (property) => !summaryViolations.includes(property),
+        );
+        if (missingFromSummary.length > 0)
+          found.push(
+            didNotFinish(
+              "ui-fuzz",
+              "summary",
+              "read",
+              role,
+              `summary.json omitted trace violations: ${missingFromSummary.join(", ")}`,
+            ),
+          );
+      }
       if (one !== undefined && one.exit === 2 && traceViolations.length === 0)
         found.push(
           didNotFinish(
@@ -1240,22 +1232,44 @@ const resolveAgainst = (
   against: string | undefined,
   sha: string,
   previousRelease: string | undefined,
-) => {
+): {
+  readonly label: string;
+  readonly findings: ReadonlyArray<Recorded>;
+  readonly notChecked: ReadonlyArray<Stage>;
+} => {
   if (against !== undefined && NodeFS.existsSync(against)) {
     const file = readJson<Findings>(against);
     if (!file) throw new Error(`--against ${against}: not a findings file`);
-    return { label: `${against} (${short(file.commit)})`, findings: file.findings };
+    return {
+      label: `${against} (${short(file.commit)})`,
+      findings: file.findings,
+      notChecked: (file.notChecked ?? []).map((one) => one.stage),
+    };
   }
   const target =
     against === undefined ? previousRelease : git("rev-parse", "--verify", `${against}^{commit}`);
   if (target === undefined || target === sha)
-    return { label: "nothing (no previous release): every finding is NEW", findings: [] };
+    return {
+      label: "nothing (no previous release): every finding is NEW",
+      findings: [],
+      notChecked: [],
+    };
   const file = findingsFor(target);
-  if (file)
-    return { label: `${short(target)} (${file})`, findings: readJson<Findings>(file)!.findings };
+  if (file) {
+    const read = readJson<Findings>(file)!;
+    return {
+      label: `${short(target)} (${file})`,
+      findings: read.findings,
+      notChecked: (read.notChecked ?? []).map((one) => one.stage),
+    };
+  }
   const release = readRecord().find((one) => one.commit === target);
   if (release?.findings)
-    return { label: `${short(target)} (release record)`, findings: release.findings };
+    return {
+      label: `${short(target)} (release record)`,
+      findings: release.findings,
+      notChecked: (release.notChecked ?? []).map((one) => one.stage),
+    };
   throw new Error(
     `--against ${against}: no findings for ${short(target)} in ${checkDir()} or ops/kin/releases.json`,
   );
@@ -1364,7 +1378,10 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   report.notChecked = notCheckedOf(mode, report.stages);
   report.partial = report.notChecked.length > 0;
   const complete = completedStagesOf(report.stages);
-  const diff = { ...compare(report.findings, against.findings, complete), against: against.label };
+  const diff = {
+    ...compare(report.findings, against.findings, complete, against.notChecked),
+    against: against.label,
+  };
   const exit = exitOf(report, previousFingerprints);
   NodeFS.writeFileSync(NodePath.join(out, "findings.json"), `${JSON.stringify(report, null, 2)}\n`);
   NodeFS.writeFileSync(NodePath.join(out, "summary.md"), markdown(report, diff, exit));
@@ -1375,7 +1392,28 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   return exit;
 };
 
-/** Builds a release-record entry from findings; refuses partial runs so they cannot replace the baseline. */
+const ENV_SKIPPABLE: ReadonlySet<Stage> = new Set(["restore", "lookbook", "migrate"]);
+/**
+ * Whether a run may serve as a comparison baseline for future runs: at least one stage ran to the
+ * end, and every unchecked stage was skipped by environment or an owner-held baseline (`restore`
+ * off Linux, `lookbook` without an accepted set, or `migrate` with no prior release).
+ */
+export const isBaselineEligible = (findings: Findings): boolean => {
+  if (completedStagesOf(findings.stages).length === 0) return false;
+  const unchecked =
+    (findings.notChecked ?? []).length > 0
+      ? findings.notChecked
+      : notCheckedOf(findings.mode, findings.stages);
+  return unchecked.every((one) => {
+    const result = findings.stages.find((stage) => stage.stage === one.stage);
+    return result?.status === "skipped" && ENV_SKIPPABLE.has(one.stage);
+  });
+};
+
+/**
+ * Builds a release-record entry; refuses only when nothing was checked. Environment/baseline skips
+ * stay baseline-eligible with `notChecked` recorded; omitted or unfinished runs record `partial: true`.
+ */
 export const releaseEntryFrom = (
   findings: Findings,
   sha: string,
@@ -1384,20 +1422,22 @@ export const releaseEntryFrom = (
 ): Release => {
   if (findings.commit !== sha)
     throw new Error(`${file} is for ${short(findings.commit)}, not ${short(sha)}`);
-  const unchecked =
-    findings.notChecked.length > 0
-      ? findings.notChecked
-      : notCheckedOf(findings.mode, findings.stages);
-  if (findings.partial || unchecked.length > 0) {
-    const why = unchecked.map((one) => one.stage).join(", ");
+  if (completedStagesOf(findings.stages).length === 0) {
     throw new Error(
-      `refusing to mark ${short(sha)} released from a partial run (${runLabel({ ...findings, partial: true })}${why ? `; not checked: ${why}` : ""})`,
+      `refusing to mark ${short(sha)} released: no stage ran to the end (${runLabel({ ...findings, partial: true })})`,
     );
   }
+  const unchecked =
+    (findings.notChecked ?? []).length > 0
+      ? findings.notChecked
+      : notCheckedOf(findings.mode, findings.stages);
+  const eligible = isBaselineEligible(findings);
   return {
     commit: sha,
     date: existingDate ?? new Date().toISOString().slice(0, 10),
     mode: findings.mode,
+    ...(eligible ? {} : { partial: true }),
+    ...(unchecked.length === 0 ? {} : { notChecked: unchecked }),
     findings: findings.findings.map(({ message: _message, ...rest }) => rest),
   };
 };
@@ -1423,8 +1463,13 @@ const markReleased = (commit: string, from: string | undefined) => {
   else record[at] = entry;
   NodeFS.writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
   const fixture = NodeFS.existsSync(NodePath.join(checkDir(), short(sha), "fixture"));
+  const note = entry.partial
+    ? `partial — not a comparison baseline; not checked: ${entry.notChecked?.map((one) => one.stage).join(", ") ?? "unknown"}`
+    : entry.notChecked && entry.notChecked.length > 0
+      ? `not checked: ${entry.notChecked.map((one) => one.stage).join(", ")}`
+      : "";
   console.log(
-    `marked ${short(sha)} released (${runLabel(findings)}, ${findings.findings.length} findings) in ops/kin/releases.json; commit it.` +
+    `marked ${short(sha)} released (${runLabel(findings)}, ${findings.findings.length} findings${note ? `; ${note}` : ""}) in ops/kin/releases.json; commit it.` +
       (fixture
         ? ""
         : `\nNo fixture at ${checkDir()}/${short(sha)}/fixture: the next --full run can't check migrations from this release.`),
