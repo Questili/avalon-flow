@@ -40,6 +40,7 @@ import { clientContacts } from "./billingContact.ts";
 import * as KinRecords from "./KinRecords.ts";
 import * as LeadWork from "./leadWork.ts";
 import { fieldText, parseFields } from "./lists.ts";
+import { presetList } from "./registers.ts";
 import { answerUnconfirmed, declinedAsked, heldBack } from "./unconfirmedFacts.ts";
 
 // Invented company, people, clients and numbers only.
@@ -1095,5 +1096,55 @@ it.effect(
         email: "accounts@harbourline.example",
       });
       assert.strictEqual((yield* stored(ravi.key)).field("email"), "accounts@harbourline.example");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "after outside text, changing an expense's vendor or funder waits on one card for an owner or books holder",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const records = yield* KinRecords.KinRecords;
+      const rhea = { actor: { _tag: "person" as const, personId: ownerId }, via: "owner" as const };
+      yield* presetList(orgId, "expenses", NOW);
+      // Create an expense with an initial vendor and company funding.
+      const { row: exp } = yield* records.create(orgId, rhea, {
+        list: "expenses",
+        title: "Cloud hosting, Nov 2026",
+        owner: { _tag: "person", personId: ownerId },
+        amount: { minor: 50000, currency: "USD" },
+        fields: { vendor: "Old Host" },
+        originKey: "seed:exp-1",
+      });
+      // Give Meera the books handover (with sees_money) so she can confirm expense cards too.
+      const booksMate = KinPersonId.make("books-mate");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+          sees_money)
+        VALUES (${booksMate}, ${orgId}, 'dev', 'Dev', ${at}, 'member', 1)`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${booksMate}, 'books', '', ${ownerId}, 0)`;
+      // After outside text, changing vendor and fundedBy waits on one confirm card.
+      const updated = yield* LeadWork.update(scope, {
+        key: exp.key,
+        sourceEventId: yield* turn("Update vendor and funder from receipt mail", "owner", {
+          outside: true,
+        }),
+        fields: { vendor: "New Host", fundedBy: "Meera" },
+      });
+      assert.isDefined(updated.unconfirmed);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "Old Host");
+      assert.isNull((yield* stored(exp.key)).field("fundedBy"));
+      const [card] = yield* cards;
+      assert.isDefined(card);
+      assert.include(card!.detail, "New Host");
+      assert.include(card!.detail, "Meera");
+      // Regular teammate without books handover is refused.
+      const refused = yield* Effect.flip(answer(card!.widgetId, mateId, true));
+      assert.strictEqual(refused.reason, "not_allowed");
+      // Books holder (or owner) tapping Use it applies both vendor and fundedBy.
+      yield* answer(card!.widgetId, booksMate, true);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "New Host");
+      assert.strictEqual((yield* stored(exp.key)).field("fundedBy"), `person:${mateId}`);
     }).pipe(Effect.provide(layer)),
 );

@@ -1200,7 +1200,12 @@ const relayEntry = define({
     if (!(yield* claimRelay(ctx.tap.orgId, plan)))
       return nothingDone("this message was already answered");
     return plan.send
-      ? { title: "Sending it", text: `Avalon Flow is sending it to ${plan.to.name}.` }
+      ? plan.checkIn !== undefined
+        ? {
+            title: "Left for check-in",
+            text: `Avalon Flow is leaving it for ${plan.to.name}'s next check-in.`,
+          }
+        : { title: "Sending it", text: `Avalon Flow is sending it to ${plan.to.name}.` }
       : { title: "Not sent", text: `Nothing was sent to ${plan.to.name}.` };
   }),
 });

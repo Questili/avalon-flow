@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { profileSets } from "../people/profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
@@ -18,6 +19,8 @@ import { personSees } from "../work/teamView.ts";
 import { turnAsker } from "./Audience.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import type { resolveLead } from "./LeadMemory.ts";
+import { outsideStamp } from "./OutsideContent.ts";
+import { holdProfileCard } from "./peopleUpdate.ts";
 import { typedSql } from "../chat/keySent.ts";
 
 export const AwaySetInput = Schema.Struct({
@@ -106,13 +109,19 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
-  return yield* sql.withTransaction(
+  const outcome = yield* sql.withTransaction(
     Effect.gen(function* () {
       const speaker = yield* ownTypedTurn(lead);
       if (speaker === null) return yield* refused(NOT_THEIRS);
       const { personId } = speaker;
-      const [person] = yield* sql<{ name: string; zone: string | null; away: string | null }>`
-        SELECT display_name AS name, time_zone AS zone, away_until AS away FROM kin_people
+      const [person] = yield* sql<{
+        name: string;
+        zone: string | null;
+        away: string | null;
+        updatedAt: number | null;
+      }>`
+        SELECT display_name AS name, time_zone AS zone, away_until AS away,
+          profile_updated_at AS "updatedAt" FROM kin_people
         WHERE org_id = ${lead.orgId} AND person_id = ${personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* refused(NOT_THEIRS);
       const zone = validZone(person.zone) ?? (yield* ownerZone(lead.orgId));
@@ -128,7 +137,11 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
           `${written(until, today)} is more than a year away, so nothing was saved. Ask for the last day they are away.`,
         );
       const back = until === null ? null : dayAfter(until, { days: 1 });
-      if (person.away !== back) {
+      const turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId };
+      const stamp = yield* outsideStamp(turn);
+      const mail = stamp === undefined ? yield* privateTo(turn) : null;
+      const waits = person.away !== back && (stamp !== undefined || mail !== null);
+      if (!waits && person.away !== back) {
         const set = yield* profileSets({ awayUntil: back }, now);
         yield* reholdAfter(
           lead.orgId,
@@ -148,15 +161,43 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
                 AND r.due_at < ${startOfDay(back, zone)} AND ${personSees(sql, personId)}
               ORDER BY r.due_at, r.key`;
       return {
-        person: person.name,
+        waits,
+        personId,
+        person,
+        zone,
+        today,
         until,
-        saved:
-          until === null || back === null
-            ? `${person.name} is not away.`
-            : `${person.name} is away through ${written(until, today)} and back on ${written(back, today)}, on ${zone} time.`,
-        dueWhileAway: due.length,
-        keys: due.slice(0, KEYS_SHOWN).map((row) => row.key),
+        back,
+        after: stamp ?? null,
+        result: {
+          person: person.name,
+          until,
+          saved: waits
+            ? "Not saved yet: this turn read outside text, so they have a card showing the away date, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved."
+            : until === null || back === null
+              ? `${person.name} is not away.`
+              : `${person.name} is away through ${written(until, today)} and back on ${written(back, today)}, on ${zone} time.`,
+          dueWhileAway: due.length,
+          keys: due.slice(0, KEYS_SHOWN).map((row) => row.key),
+        },
       };
     }),
   );
+  if (outcome.waits)
+    yield* holdProfileCard(lead, {
+      personId: outcome.personId,
+      name: outcome.person.name,
+      slot: "away",
+      baseUpdatedAt: outcome.person.updatedAt,
+      baseAway: outcome.person.away,
+      patch: { awayUntil: outcome.back },
+      summary: "away date",
+      lines: [
+        outcome.until === null || outcome.back === null
+          ? "Clear away date (not away)"
+          : `Away through ${written(outcome.until, outcome.today)} (back ${written(outcome.back, outcome.today)}, ${outcome.zone})`,
+      ],
+      after: outcome.after,
+    });
+  return outcome.result;
 });

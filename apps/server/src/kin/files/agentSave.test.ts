@@ -1835,8 +1835,13 @@ test("an outside read leaves filing to one owner tap and one undo batch", () =>
       Effect.provideService(KinFiles, files),
       Effect.provide(identity),
     );
-    assert.isFalse(yield* outsideToolAllowed(turn, "files_trash", { id }));
-    for (const tool of ["files_make_folder", "files_rename", "files_move"])
+    for (const tool of [
+      "files_make_folder",
+      "files_rename",
+      "files_move",
+      "files_trash",
+      "files_restore",
+    ])
       assert.isTrue(yield* outsideToolAllowed(turn, tool, {}), tool);
     const folder = yield* files.newFolderId(orgId);
     const changes = [
@@ -1869,6 +1874,36 @@ test("an outside read leaves filing to one owner tap and one undo batch", () =>
     );
     yield* confirm((plan) => files.undo(orgId, owner, batch, plan));
     assert.include(yield* current, { name: "Proposal.txt", parentId: unfiled });
+  }));
+
+test("after outside text, files_trash and files_restore join the Files Apply card", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, upload } = yield* setup;
+    const unfiled = yield* roleOf("unfiled");
+    const { scope, identity } = yield* seedFilesTurn(false);
+    const { id: toTrash } = yield* upload(owner, unfiled, "Old.txt", "stale notes");
+    const { id: toRestore } = yield* upload(owner, unfiled, "Binned.txt", "bring back");
+    yield* files.trash(orgId, owner, [toRestore]);
+    const turn = { orgId, agentId: finance, wakeupId: "files-test-wakeup" };
+    const actor = { _tag: "agent" as const, ...turn, people: [rhea] };
+    yield* read(scope, { id: toTrash }).pipe(
+      Effect.provideService(KinFiles, files),
+      Effect.provide(identity),
+    );
+    assert.isTrue(yield* outsideToolAllowed(turn, "files_trash", { id: toTrash }));
+    assert.isTrue(yield* outsideToolAllowed(turn, "files_restore", { id: toRestore }));
+    const changes = [
+      { op: "trash", id: toTrash },
+      { op: "restore", id: toRestore },
+    ] as const;
+    const { detail, seal } = yield* files.filing(orgId, actor, rhea, changes as never);
+    assert.include(detail, "Old.txt");
+    assert.include(detail, "Binned.txt");
+    assert.isUndefined((yield* files.get(orgId, owner, { id: toTrash })).item.trashed);
+    assert.isDefined((yield* files.get(orgId, owner, { id: toRestore })).item.trashed);
+    yield* files.filing(orgId, actor, rhea, changes as never, seal);
+    assert.isDefined((yield* files.get(orgId, owner, { id: toTrash })).item.trashed);
+    assert.isUndefined((yield* files.get(orgId, owner, { id: toRestore })).item.trashed);
   }));
 
 test("an outside read allows a filing card from a tap, never from an automatic wake", () =>
@@ -2023,10 +2058,32 @@ test("a shared turn cannot organise a hidden file, its enclosing folder or anoth
       yield* markOutside({ orgId, wakeupId: "files-test-wakeup" }, "files-read", [
         { k: "service", label: "outside" },
       ]);
+      // After outside text, trash/restore still refuse hidden files and their enclosing folder on the Files card.
+      const sharedActor = {
+        _tag: "agent" as const,
+        orgId,
+        agentId: finance,
+        wakeupId: "files-test-wakeup",
+        people: [meera],
+      };
       assert.strictEqual(
-        (yield* failure(Organise.trash(scope, { id: publicFile.id }))).reason,
+        (yield* failure(files.filing(orgId, sharedActor, rhea, [{ op: "restore", id: hidden.id }])))
+          .reason,
+        "not_found",
+      );
+      yield* files.restore(orgId, owner, [hidden.id]);
+      assert.strictEqual(
+        (yield* failure(files.filing(orgId, sharedActor, rhea, [{ op: "trash", id: hidden.id }])))
+          .reason,
+        "not_found",
+      );
+      assert.strictEqual(
+        (yield* failure(files.filing(orgId, sharedActor, rhea, [{ op: "trash", id: folder.id }])))
+          .reason,
         "not_allowed",
       );
+      assert.isUndefined((yield* files.get(orgId, owner, { id: hidden.id })).item.trashed);
+      assert.isUndefined((yield* files.get(orgId, owner, { id: publicFile.id })).item.trashed);
     }).pipe(
       Effect.provide(recordsForFiles),
       Effect.provideService(KinFiles, files),

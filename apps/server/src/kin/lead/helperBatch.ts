@@ -90,7 +90,7 @@ const HELPER_LAST_WORD =
 
 /** What a helper started for one asker works with, after its brief. */
 const ASKER_LAST_WORD =
-  "You are a helper working for the one person who asked, with their own access: mailboxes they hold through kin_connection_tools and kin_connection_call, the other read tools you were given, and a shell only if they are an owner. You can't send or record anything. End with what you found or did as your last message; it goes back to the group as their ask's answer.";
+  "You are a helper working for the one person who asked, with their own access: mailboxes they hold through kin_connection_tools and kin_connection_call, the other read tools you were given, and a shell only if they are an owner. Avalon Flow's tools here only read; with a shell, do just what their ask needs. End with what you found or did as your last message; it goes back to the group as their ask's answer.";
 
 const REPORT_NEXT =
   "Write one doc with the report (doc_create), then reply once with its link. Say what was not covered.";
