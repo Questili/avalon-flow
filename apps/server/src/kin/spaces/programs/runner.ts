@@ -168,12 +168,17 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
       outcome: "Sent a private message",
     } as const;
   }
+  // An approved Only me decides only who its tasks are for; every other write follows the live lists.
+  const keep = owners || (effect.action === "createTask" && job.audience === "owners");
   const { value: key, note } = yield* runStep({
     ...actor,
     processId: job.process_id,
     token,
     effect,
-    ...(owners ? { owners } : {}),
+    ...(keep ? { owners: true } : {}),
+    earlier: Array.from({ length: job.step }, (_, step) =>
+      shortHash([orgId, job.process_id, job.version, job.run_id, step].join(":"), 40),
+    ),
   });
   const saved = "Saved " + key + (note ? ". " + note : "");
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.

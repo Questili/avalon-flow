@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KIN_SPACE_PRESETS } from "../presets.ts";
 import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
-import { workflowSummary } from "./scope.ts";
+import { workflowCard } from "./scope.ts";
 import { dependencies, describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
 import { runsOnPrivateList, type Process } from "./model.ts";
@@ -32,6 +32,8 @@ export type Saved = {
   body: string;
   next_at: number | null;
   changed_at: number;
+  /** Who its tasks are for, as approved when it was turned on: "owners" is Only me. */
+  audience?: "owners" | "team" | null;
 };
 export const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 export const refused = new KinChatError({
@@ -190,6 +192,8 @@ export function schedule(def: Process, now: number) {
 }
 
 type Card = NonNullable<KinSpaceView["processes"]>[number];
+/** An active workflow approved as Only me, whatever its list says now. */
+const kept = (row: Saved) => row.status === "active" && row.audience === "owners";
 type Outcome = {
   run_id: string;
   outcome: string | null;
@@ -251,6 +255,7 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       row.status === "paused" &&
       (!peer || person.space.startsWith("team-")) &&
       (yield* hasWaitingRuns(orgId, id));
+    const card = peer ? undefined : yield* workflowCard(person, def, kept(row));
     results.push({
       id,
       name: escape(def.name, '"'),
@@ -258,7 +263,8 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       status: row.status,
       ...(peer && row.orphaned && row.status !== "active" ? { canRemoveOther: true as const } : {}),
       ...(peer ? { otherMaker: row.maker ?? row.person_id } : {}),
-      summary: peer ? "" : yield* workflowSummary(person, def, "display"),
+      ...(card?.onlyMe ? { onlyMe: true as const } : {}),
+      summary: card?.summary ?? "",
       manual: !peer && def.start.when === "button",
       ...(!peer && def.start.when === "recordButton" ? { recordList: def.start.list } : {}),
       ...(report ? { latest: report } : {}),
