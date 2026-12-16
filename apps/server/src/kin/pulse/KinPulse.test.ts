@@ -2670,6 +2670,25 @@ describe("KinPulse", () => {
       }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect("an ordinary notice reads its holder's told rows once", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* letMate;
+      const at = B + 3 * DAY + 12 * HOUR;
+      yield* TestClock.setTime(at);
+      let reads = 0;
+      yield* KinPulse.tick(orgId, at).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) => {
+          const [query, params] = statement.compile();
+          if (query.includes("AS failures") && params.includes(mate)) reads += 1;
+          return Effect.succeed(statement);
+        }),
+      );
+      assert.deepStrictEqual(yield* mateNotices, ["W-8 Invented W-8 was due yesterday."]);
+      assert.strictEqual(reads, 1);
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("a private task is counted in its holder's notice, never named", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -4657,6 +4676,44 @@ describe("list sections", () => {
           .map((fact) => ({ key: fact.key, actor: fact.actor, consequence: fact.consequence })),
       ),
     );
+
+  it.effect("an entry kept from its holder never brings back what a notice only counted", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* letMate;
+      yield* defineList("bookings", "BK", {
+        fields: [{ key: "bookedFor", label: "Booked for", type: "date", sensitive: false }],
+        remindOn: "bookedFor",
+      });
+      yield* showLists(1, [{ id: "list:bookings", on: true }]);
+      // Hers, late, but a list she can't see without Money: never named, never counted.
+      yield* insert({
+        id: "BK-9",
+        list: "bookings",
+        fields: JSON.stringify({ bookedFor: "2026-11-02" }),
+        ownerKind: "person",
+        ownerId: mate,
+        teamShared: 1,
+      });
+      const at = B + 3 * DAY + 12 * HOUR;
+      yield* TestClock.setTime(at);
+      // With W-8, eleven late tasks she sees: five named, six counted for today.
+      for (let n = 30; n < 40; n++)
+        yield* insert({
+          id: `W-${n}`,
+          dueAt: B + 2 * DAY + (n - 29) * HOUR,
+          ownerKind: "person",
+          ownerId: mate,
+        });
+      yield* KinPulse.tick(orgId, at);
+      const [first] = yield* mateNotices;
+      assert.include(first, "and 6 more");
+      assert.notInclude(first, "BK-9");
+      // Every 15 minutes for an hour, nothing she can see is new: no notice.
+      for (const minutes of [15, 30, 45, 60]) yield* KinPulse.tick(orgId, at + minutes * 60_000);
+      assert.lengthOf(yield* mateNotices, 1);
+    }).pipe(Effect.provide(chatLayer)),
+  );
 
   it.effect(
     "a section's late and due entries reach their holder once; off, or no section, nothing",

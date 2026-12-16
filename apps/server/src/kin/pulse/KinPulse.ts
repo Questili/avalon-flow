@@ -736,15 +736,19 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
     // Anyone else's own late work has one right message: Kin writes it, no agent turn. One going
     // out carries what an earlier one today only counted, oldest first as facts come.
     const personId = KinPersonId.make(to);
-    const carried = yield* untold({
-      orgId,
-      personId: to,
-      facts: entry.facts,
-      at,
-      zone,
-      anyState: true,
-      carried: true,
-    });
+    // With nothing told or counted before, what it carries is what is new.
+    const carried =
+      tell.length === entry.facts.length
+        ? tell
+        : yield* untold({
+            orgId,
+            personId: to,
+            facts: entry.facts,
+            at,
+            zone,
+            anyState: true,
+            carried: true,
+          });
     const sees = new Set(
       (yield* visibleTo(
         orgId,
@@ -771,6 +775,9 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
         sees.has(fact.key) ||
         (!ENTRY_SENSES.has(fact.sense) && opens.has(fact.subject.recordId ?? "")),
     );
+    // Only something new they can hear sends one; a fact kept from them stays new forever.
+    const fresh = new Set(tell.map((fact) => fact.key));
+    if (!heard.some((fact) => fresh.has(fact.key))) continue;
     const notice = yield* tellHolder({
       ctx,
       personId,

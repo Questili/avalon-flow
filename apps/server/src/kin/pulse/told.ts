@@ -223,7 +223,7 @@ export const lateReminders = Effect.fn("KinPulse.lateReminders")(function* (
         LEFT JOIN kin_events e ON e.org_id = previous.org_id AND e.event_id = previous.event_id
         WHERE previous.org_id = t.org_id AND previous.person_id = t.person_id
           AND previous.fact_key = t.fact_key AND previous.rowid < t.rowid
-          AND previous.sig NOT GLOB 'handled:*'
+          AND previous.sig NOT GLOB 'handled:*' AND previous.sig NOT GLOB 'counted:*'
           AND (e.state = 'done' OR (e.event_id IS NULL
             AND previous.event_id NOT LIKE ${`${SHELL_QUIET_EVENT_PREFIX}%`}))
         ORDER BY previous.told_at DESC, previous.rowid DESC LIMIT 1) != t.sig
