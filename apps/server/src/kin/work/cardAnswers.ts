@@ -185,8 +185,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     if (input.plan.kind === "mail_send")
       yield* sql.afterCommit(afterTap(sendConfirmed(input, input.plan.connectionAskId), scope));
     if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));
-    if (input.plan.kind === "relay_send")
-      yield* sql.afterCommit(afterTap(sendHeldRelay(input.orgId, input.plan), scope));
+    // In the tap's transaction: if the words can't go, the tap rolls back and tapping again sends.
+    if (input.plan.kind === "relay_send") yield* sendHeldRelay(input.orgId, input.plan);
     return done;
   }
   if (
