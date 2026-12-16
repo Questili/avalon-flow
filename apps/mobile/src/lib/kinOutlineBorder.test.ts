@@ -28,3 +28,20 @@ describe("outline buttons", () => {
     }
   });
 });
+
+describe("text fields", () => {
+  // A field is found by its edge (WCAG 1.4.11): 3:1 against its fill and what it sits on.
+  it.each(MOBILE_THEME_IDS)("keeps a 3:1 edge in %s", (themeId) => {
+    for (const appearance of ["light", "dark"] as const) {
+      const variables =
+        themeId === DEFAULT_MOBILE_THEME_ID
+          ? readDefaultMobileThemeVariables(appearance)
+          : getMobileThemeVariables(themeId, appearance);
+      for (const surface of ["--color-input", "--color-screen", "--color-grouped-card"] as const)
+        expect(
+          themeColorContrastRatio(variables["--color-input-border"], variables[surface]),
+          `${appearance} ${surface}`,
+        ).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
