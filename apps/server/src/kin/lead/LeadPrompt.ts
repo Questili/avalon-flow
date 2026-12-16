@@ -1387,6 +1387,14 @@ export class KinLeadPrompt extends Context.Service<
           const mailShown = input.events
             .flatMap((event) => (event._tag === "pulse" ? (event.outside ?? []) : []))
             .filter((line) => line.source === "mail");
+          // A person's own mailbox digest: its source reads in detail to that person alone.
+          const ownDigest = input.events.find(
+            (event) => event._tag === "pulse" && event.mailDigest !== undefined,
+          );
+          const own =
+            ownDigest?._tag === "pulse" && ownDigest.origin?.personId !== undefined
+              ? { own: ownDigest.origin.personId }
+              : {};
           const follows = yield* inheritOutside({
             orgId,
             wakeupId: input.wakeupId,
@@ -1398,6 +1406,7 @@ export class KinLeadPrompt extends Context.Service<
                 : [
                     {
                       k: "check-in",
+                      ...own,
                       ...(mailShown[0].who === null ? {} : { from: mailShown[0].who }),
                       ...(mailShown[0].subject === null ? {} : { subject: mailShown[0].subject }),
                       ...(mailShown.length > 1 ? { more: mailShown.length - 1 } : {}),

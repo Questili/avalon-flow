@@ -161,7 +161,6 @@ import {
   privateRefusal,
   privateTo,
 } from "./privateTurn.ts";
-import { inheritCarried } from "./privateCarry.ts";
 import * as Connections from "./ConnectionsService.ts";
 import { NOT_FOUND_HERE, OWN_MAILBOX_NOT_HERE, SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { make as makeFiles } from "../files/KinFiles.ts";
@@ -1811,9 +1810,21 @@ it.effect(
         yield* wake({ eventId: event.eventId });
         const [running] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
           FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running'`;
-        const turn = { orgId, agentId: lead, wakeupId: running!.wakeupId };
-        yield* inheritCarried(turn);
+        const turn = { orgId, agentId: lead, wakeupId: KinWakeupId.make(running!.wakeupId) };
+        yield* Effect.flatMap(KinLeadPrompt, (leadPrompt) =>
+          leadPrompt.build({
+            ...turn,
+            events: [event],
+            lane: { chatId: KinChatId.make(`cos-${member}`), mode: "notice" },
+            memoryHead: "fixture",
+          }),
+        ).pipe(Effect.provide(leadPromptLayer));
         assert.strictEqual(yield* privateTo(turn), member);
+        // Its source names the mail to her alone; the owner reads only that it was a mail.
+        const mark = (yield* outsideStamp(turn))!;
+        assert.strictEqual(stampReads(mark)[0]?.own, member);
+        assert.include(renderSource(mark, true, member), "Tara");
+        assert.notInclude(renderSource(mark, true, owner), "Tara");
         assert.deepStrictEqual(
           (yield* connections.tools(scope, {})).connections?.map((one) => one.account),
           [MEERA],
