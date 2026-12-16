@@ -297,7 +297,7 @@ export const OUTSIDE_TOOLS = {
   kin_connection_note: "allowed",
   // Uses the existing key card on a person's own turn (`ConnectionsService.ts`, `secretAsker`).
   kin_connection_key: personTurn,
-  // Only a card: nothing activates until an owner or co-owner taps Confirm on it.
+  // Only a card, from its asker's own typed message: nothing activates until they tap Turn on.
   mail_rule: "allowed",
   // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
   social_read: "allowed",

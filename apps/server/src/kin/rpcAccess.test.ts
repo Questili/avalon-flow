@@ -148,6 +148,10 @@ const MEMBER = [
   "kin.lead.instructions.set",
   "kin.lead.interrupt",
   "kin.leads.list",
+  // The rules they made, mailbox or not: the service lists and turns off only those.
+  "kin.mailRules.list",
+  "kin.mailRules.pause",
+  "kin.mailRules.remove",
   "kin.media.issueUrl",
   "kin.messages.markRead",
   "kin.messages.react",
@@ -452,13 +456,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         }
         for (const method of [
           "kin.mailRules.create",
-          "kin.mailRules.pause",
           "kin.mailRules.setLimit",
           "kin.mailRules.update",
-          "kin.mailRules.resume",
-          "kin.mailRules.remove",
-          "kin.mailRules.list",
-          "kin.mailRules.history",
           "kin.mailRules.preview",
           "kin.mailRules.runNow",
         ] as const) {
@@ -467,6 +466,33 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(kinRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
+        // Anyone lists, pauses and removes the rules they made, even after losing the mailbox;
+        // resuming one or reading its mail needs a mailbox. The service keeps each to their own.
+        const ownRules = [
+          "kin.mailRules.list",
+          "kin.mailRules.pause",
+          "kin.mailRules.remove",
+        ] as const;
+        const mailboxRules = ["kin.mailRules.resume", "kin.mailRules.history"] as const;
+        for (const method of ownRules) {
+          assert.include(table.member, method);
+          assert.strictEqual(kinRpcAccess(method), "person");
+          assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
+        }
+        for (const method of mailboxRules) {
+          assert.include(table.coOwner, method);
+          assert.notInclude(table.member, method);
+          assert.strictEqual(kinRpcAccess(method), "handover:mailbox");
+          assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
+        }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'mailbox', 'any-mailbox', 'kin-default-owner', 0)`;
+        for (const method of [...ownRules, ...mailboxRules])
+          assert.isTrue(yield* allowed("meera", method), method);
+        assert.isFalse(yield* allowed("meera", "kin.mailRules.setLimit"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        for (const method of ownRules) assert.isTrue(yield* allowed("meera", method), method);
+        for (const method of mailboxRules) assert.isFalse(yield* allowed("meera", method), method);
         for (const method of [
           "kin.chat.pins",
           "kin.chat.pin",
