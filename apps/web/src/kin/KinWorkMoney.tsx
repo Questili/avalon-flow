@@ -397,7 +397,9 @@ function MoneyHome(
   const lead = props.shared?.lead ?? true;
   const pageParts = props.shared?.parts ?? props.parts;
   const title = props.block?.title;
-  const scopeNote = lead ? kinScopeNote("money", scope, m) : null;
+  // A teammate keeping the books reads the whole ledger, so "only shared figures" isn't true for them.
+  const keepsBooks = useAtomValue(kinClient.workPaymentRecord.permissionAtom(props.environmentId));
+  const scopeNote = lead && !keepsBooks ? kinScopeNote("money", scope, m) : null;
   const scroller = useRef<HTMLDivElement | null>(null);
   // A Space's other blocks stay whatever Money shows below them.
   const others = !hasExtraBlocks(props.children) ? null : (
