@@ -123,7 +123,7 @@ it.effect(
         _tag: "KinApprovalError",
         reason: "unavailable",
         message: "Avalon Flow audit is unavailable.",
-      };
+      } as const;
       assert.include(
         yield* ownerClient["kin.audit.list"]({ orgId, limit: 1 }).pipe(Effect.flip),
         unavailable,
