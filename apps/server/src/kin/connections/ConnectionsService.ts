@@ -138,6 +138,7 @@ import { KIN_MAIL_FILE_OWNER } from "../chat/KinAttachmentStore.ts";
 import { chatShared } from "../chat/sharing.ts";
 import {
   peopleBehind,
+  turnAsker,
   turnAskerIsOwnerLevel,
   turnChat,
   turnHolds,
@@ -5323,9 +5324,9 @@ const make = Effect.gen(function* () {
           ? definition.description
           : undefined;
         const asks =
-          row.personId == null
+          row.personId == null && builtIn === undefined
             ? " [asks the owner to confirm each call]"
-            : " [asks them to confirm each call]";
+            : " [requires Confirm on the card]";
         const held =
           tool.mode === "ask" ||
           toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined ||
@@ -5391,9 +5392,9 @@ const make = Effect.gen(function* () {
         ...(tool.mode === "ask"
           ? {
               asks:
-                row.personId == null
+                row.personId == null && builtIn === undefined
                   ? "Each call waits for the owner's Confirm."
-                  : "Each call waits for their own Confirm.",
+                  : "Each call waits for Confirm by the person named on the card.",
             }
           : {}),
       }),
@@ -6721,14 +6722,17 @@ const make = Effect.gen(function* () {
         : (yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
             WHERE org_id = ${turn.orgId} AND person_id IN ${sql.in(askers)}
             ORDER BY display_name`).map((one) => one.name);
-    // A shared mailbox everyone behind the turn holds: the one teammate who asked confirms it in
-    // their own direct chat, as from their own. Mail with money on it, several askers, or any
-    // other chat stay an owner's.
+    // In a group only the sole asker confirms, and only if everyone holds the mailbox.
+    // Calendar-only access without a handover still needs the asker's own chat.
     const holder =
       teammateHeld &&
       askers.length === 1 &&
       row.kind === "builtin" &&
-      (yield* ownDirectChat(turn.orgId, chat.chatId, askers[0]!, turn.agentId).pipe(provideSql)) &&
+      ((yield* ownDirectChat(turn.orgId, chat.chatId, askers[0]!, turn.agentId).pipe(provideSql)) ||
+        (row.calendarOnly !== true &&
+          (yield* turnAsker(turn).pipe(provideSql)) === askers[0] &&
+          (yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${turn.orgId} AND chat_id = ${chat.chatId}
+            AND kind IN ('team_group', 'project_group') AND archived_at IS NULL`).length > 0)) &&
       !(yield* carriesMoney(turn.orgId, prepared).pipe(provideSql)) &&
       (yield* filesReadable(turn.orgId, askers[0]!, prepared).pipe(provideSql)) &&
       (row.calendarOnly === true ||
@@ -7100,7 +7104,7 @@ const make = Effect.gen(function* () {
             }
             const confirmer = row.personId ?? holder;
             if (confirmer != null) {
-              // A person's own mailbox: theirs alone to confirm, on today's card in their own chat.
+              // The card awaits only this person, even in a group.
               yield* levelGate.ask(
                 { ...turn, wakeupId: KinWakeupId.make(turn.wakeupId) },
                 {
@@ -7156,13 +7160,15 @@ const make = Effect.gen(function* () {
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
             : prepared._tag === "eventDecline"
               ? "Nothing was declined yet: the event is declined only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not decline it."
-              : row.personId != null || holder !== null
-                ? ASKED_OWN
-                : outside !== undefined
-                  ? DRAFTED
-                  : ownerAsker
-                    ? ASKED
-                    : ASKED_FOR_OWNER_CONFIRM;
+              : holder !== null
+                ? "Nothing went out. The card is for the person who asked. Only their tap on Confirm sends it; Cancel drops it. Tell them to check the card. A typed yes doesn't send it."
+                : row.personId != null
+                  ? ASKED_OWN
+                  : outside !== undefined
+                    ? DRAFTED
+                    : ownerAsker
+                      ? ASKED
+                      : ASKED_FOR_OWNER_CONFIRM;
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
         const note0 = `${asked} ${buttonsOn(sendOptions, card.send)}${where}`;
