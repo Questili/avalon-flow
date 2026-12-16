@@ -6,13 +6,28 @@ import { kinSessionEnds } from "@t3tools/client-runtime/kin/kinSessionEnd";
 import { environmentCatalog } from "../connection/catalog";
 import { startKinSessionEnds } from "./kinSessionEnd";
 import { EnvironmentId } from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { useEffect } from "react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { act, render } from "../../test/render";
+import { PairingRouteSurface } from "../components/auth/PairingRouteSurface";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
-import { KinLiveAccessEndedGate, KinOwnerSessionGate } from "./KinAccessEndedGate";
+import {
+  KinLiveAccessEndedGate,
+  KinOwnerSessionGate,
+  withKinAccessEndedGate,
+} from "./KinAccessEndedGate";
+import { rememberKinTeammate } from "./kinTeammateMark";
 import "./kinClient";
 
 const fixture = vi.hoisted(() => ({ inbox: undefined as unknown }));
@@ -201,4 +216,55 @@ it("asks the host when the owner's connection drops, and closes the company only
   );
   await expect.element(screen.getByText(/Invented quote QT-9/)).not.toBeInTheDocument();
   expect(ended).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a pairing link's bad-token message and mounts the pairing page only once", async () => {
+  const beforeUrl = window.location.href;
+  rememberKinTeammate(true);
+  window.history.replaceState(null, "", "/pair#token=expired-pairing-token");
+  let mounts = 0;
+  const auth = {
+    policy: "loopback-browser" as const,
+    bootstrapMethods: ["one-time-token" as const],
+    sessionMethods: ["browser-session-cookie" as const],
+    sessionCookieName: "t3_session",
+  };
+  function PairView() {
+    useEffect(() => {
+      mounts += 1;
+    }, []);
+    return <PairingRouteSurface auth={auth} onAuthenticated={() => undefined} />;
+  }
+  const GatedPairView = withKinAccessEndedGate(PairView);
+  const rootRoute = createRootRoute({ component: Outlet });
+  const pairRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/pair",
+    beforeLoad: () => ({
+      authGateState: {
+        status: "requires-auth" as const,
+        auth,
+      },
+    }),
+    component: GatedPairView,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([pairRoute]),
+    history: createMemoryHistory({ initialEntries: ["/pair"] }),
+    disableGlobalCatchBoundary: true,
+  });
+  try {
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Pairing token" }))
+      .toHaveValue("expired-pairing-token");
+    await expect.element(screen.getByRole("button", { name: "Use a recovery code" })).toBeVisible();
+    expect(document.body.textContent).not.toContain("Your access");
+    expect(mounts).toBe(1);
+    expect(window.location.hash).toBe("");
+  } finally {
+    rememberKinTeammate(false);
+    window.history.replaceState(null, "", beforeUrl);
+  }
 });

@@ -36,7 +36,7 @@ import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -87,7 +87,6 @@ import {
   kinProfileSheetAtom,
   openKinProfile,
   PROFILE_PARAM,
-  setKinProfileHistory,
   type KinProfileTarget,
 } from "./kinProfileState";
 
@@ -102,13 +101,6 @@ export function KinProfileSheetHost() {
   const overSettings = useLocation({
     select: (location) => kinSettingsSectionIn(location.searchStr) !== null,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the router's history to `openKinProfile`, which runs from handlers outside React
-  useEffect(() => {
-    setKinProfileHistory(router.history);
-    return () => {
-      setKinProfileHistory(null);
-    };
-  }, [router]);
   if (target === null || shown !== target.personId) return null;
   const close = () => {
     const { history } = router;

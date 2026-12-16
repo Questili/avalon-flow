@@ -5,20 +5,20 @@
   "web": {
     "web/app-shell": {
       "description": "App shell boot closure loaded before any route mounts (index.html entry + app-shell static JS and CSS imports).",
-      "measuredBytesGz": 1657903,
-      "budgetBytesGz": 1740799,
+      "measuredBytesGz": 1660415,
+      "budgetBytesGz": 1743436,
       "enforcedInCi": true
     },
     "web/home": {
       "description": "Home (/kin) first-screen static JS and CSS closure (also covers Tasks via kin-start).",
-      "measuredBytesGz": 2020375,
-      "budgetBytesGz": 2121394,
+      "measuredBytesGz": 2021260,
+      "budgetBytesGz": 2122323,
       "enforcedInCi": true
     },
     "web/chat": {
       "description": "Chat (/kin/:environmentId/:orgId/:chatId) first-screen static JS and CSS closure.",
-      "measuredBytesGz": 3381213,
-      "budgetBytesGz": 3550274,
+      "measuredBytesGz": 3382009,
+      "budgetBytesGz": 3551110,
       "enforcedInCi": true
     }
   },

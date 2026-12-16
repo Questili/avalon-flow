@@ -11,7 +11,8 @@ import "~/index.css";
 
 import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { KinProfileSheetHost, openKinProfile } from "./KinProfileSheet";
+import { openKinProfile } from "./KinProfileSheet";
+import { KinProfileSheetGate } from "./KinProfileSheetGate";
 import { KinGithubLoginRow, KinTeammateStatus } from "./KinGithubLogin";
 import { KinSettingsRow } from "./settings/KinSettingsLayout";
 
@@ -161,7 +162,7 @@ vi.mock("../state/use-atom-command", async () => {
 const opened = async (path: string, personId: KinPersonId) => {
   const screen = await render(
     <AppAtomRegistryProvider>
-      <KinProfileSheetHost />
+      <KinProfileSheetGate />
     </AppAtomRegistryProvider>,
     { router: path },
   );
@@ -174,6 +175,16 @@ describe("a person's profile over a Kin page", () => {
     await using _screen = await opened("/kin", zoya);
     await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
     await expect.element(page.getByText("Tasks zoya holds")).toBeVisible();
+  });
+
+  it("opens, closes, and opens again without reloading", async () => {
+    await using _screen = await opened("/kin", zoya);
+    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect.element(page.getByRole("heading", { name: "Zoya" })).not.toBeInTheDocument();
+    await act(() => openKinProfile({ environmentId, orgId, personId: rhea }));
+    await expect.element(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit name: Rhea" })).toBeVisible();
   });
 });
 

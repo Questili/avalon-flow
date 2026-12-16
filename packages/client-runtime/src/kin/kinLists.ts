@@ -60,7 +60,7 @@ import type { M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { KIN_OFFLINE_NOT_SENT, kinFailure } from "./kinAnswers.ts";
-import { KIN_NAV_LISTS_TITLE } from "./kinNavCopy.ts";
+import { KIN_NAV_COPY } from "./kinNavCopy.ts";
 import {
   isKinChatError,
   kinWorkAllDay,
@@ -191,7 +191,7 @@ export const KIN_LISTS_PAGE = {
 export const KIN_LISTS = {
   listGone: msg("You can't open this list"),
   goneDetail: msg("It's no longer shared with you, or it's in another company."),
-  title: KIN_NAV_LISTS_TITLE,
+  title: KIN_NAV_COPY.listsTitle,
   search: msg("Search this list"),
   /** A list opened from a Money figure: only what the figure counted. */
   kept: "Counted in Money",

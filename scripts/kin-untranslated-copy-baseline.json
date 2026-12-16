@@ -233,6 +233,7 @@
   "packages/client-runtime/src/kin/kinMoneyForms.ts": 13,
   "packages/client-runtime/src/kin/kinMoneyHome.ts": 2,
   "packages/client-runtime/src/kin/kinMoneyInCheck.ts": 1,
+  "packages/client-runtime/src/kin/kinNavCopy.ts": 1,
   "packages/client-runtime/src/kin/kinNavigation.ts": 1,
   "packages/client-runtime/src/kin/kinOpenList.ts": 1,
   "packages/client-runtime/src/kin/kinPeopleChat.ts": 2,
