@@ -62,6 +62,7 @@ export const KIN_CARD_ACTIONS = {
   "facts.move_due": "move_due",
   "facts.keep_due": "keep_due",
   "recommend.suggestion": "recommend",
+  "files.filing": "filing",
 } as const;
 
 /**
@@ -106,6 +107,7 @@ export const CARD_HANDOVERS = {
   leaver: "people",
   connection_note_apply: "connections",
   connection_note_keep: "connections",
+  filing: "files",
 } as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
 
 /** Only a card whose sealed actions all require the same handover can go to its holders. */
@@ -888,6 +890,8 @@ const PrivateSharePlan = Schema.Struct({
   chatId: Schema.String,
   text: Schema.String,
   afterReading: Schema.optional(Schema.String),
+  /** Held after outside text, not a mailbox: an owner-level tapper needn't be in the chat. */
+  afterOutside: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PrivateSharePlan = typeof PrivateSharePlan.Type;
 export const isPrivateShare = Schema.is(PrivateSharePlan);

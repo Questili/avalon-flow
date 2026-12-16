@@ -2125,7 +2125,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           Effect.provide(services),
         );
         const served = [...new Set([...servedNames, ...kinGitHub, ...LEAD_T3_TOOLS])];
-        // Mail rules stay with owners: listed, refused per turn, never a handover's.
+        // Mail rules: listed, and each turn checks everyone behind it reads the mailbox.
         assert.isFunction(Reflect.get(SHARED_TOOLS, "mail_rule"));
         assert.sameMembers(served, Object.keys(SHARED_TOOLS));
         // And once the turn read a connected service's text; connections stay out of shared turns.
@@ -2156,7 +2156,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
         for (const name of ["team_say", "kin_tool_added_later", "social_draft"])
           assert.isFalse(yield* visibleOnKinEndpoint(name, sharedThread), name);
-        // Listed on shared threads, and refused per turn below owner level.
+        // Listed on shared threads, and checked per turn below owner level.
         for (const name of ["statement_read", "kin_issue", "mail_rule"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
         assert.strictEqual(SHARED_TOOLS.kin_connection_offer, "connections");
@@ -3532,7 +3532,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* sql`UPDATE kin_chats SET kind = 'direct', team_id = NULL, direct_key = ${direct!.directKey}
           WHERE chat_id = ${chat.chatId}`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;
-        expect.soft(yield* propose(proposal)).toContain("Only an owner can manage mail rules.");
+        expect
+          .soft(yield* propose(proposal))
+          .toContain("The person asking can't read this mailbox, so nothing was proposed.");
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${person.personId}`;
         // Reading an email in the same turn still lets an owner/co-owner get the Confirm card.
         yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
@@ -3686,7 +3688,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             .soft(yield* refused({ ...action, revision: action.revision + 1 }))
             .toBe("This mail rule card has changed, so open the latest card.");
           yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;
-          expect.soft(yield* refused()).toBe("Only an owner can answer this mail rule card.");
+          expect
+            .soft(yield* refused())
+            .toBe("You can no longer read this mailbox, so nothing was turned on.");
           yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${person.personId}`;
           yield* sql`UPDATE kin_connections SET removed_at = 1 WHERE connection_id = ${proposal.connectionId}`;
           const noMailbox =

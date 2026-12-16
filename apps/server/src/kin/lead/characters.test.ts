@@ -437,3 +437,16 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("an agent can't move or archive a character doc; it stays live", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const [doc] = yield* characters(orgId, growth);
+    const agent = { actor: { _tag: "agent" as const, agentId: growth }, via: "lead" as const };
+    const refused = yield* Effect.flip(
+      Docs.move(orgId, agent, { key: doc!.key }, { archived: true }),
+    );
+    assert.include(refused.message, "This is an agent's character");
+    assert.lengthOf(yield* characters(orgId, growth), 1);
+  }).pipe(Effect.provide(layer)),
+);

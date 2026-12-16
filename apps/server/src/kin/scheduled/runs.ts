@@ -128,10 +128,17 @@ export const scheduledGate = Effect.fn("KinScheduled.gate")(function* (
   if (target === undefined) return { kind: "run" as const };
   const { orgId, fireId } = fire;
   const [row] = yield* scheduleRows(sql, orgId, { id: target.id });
-  const [control] = yield* sql<{ deleted: number }>`SELECT deleted_at IS NOT NULL AS deleted
+  const [control] = yield* sql<{
+    deleted: number;
+    pausedAt: number | null;
+    note: string | null;
+  }>`SELECT deleted_at IS NOT NULL AS deleted, paused_at AS "pausedAt", note
     FROM kin_scheduled_control WHERE org_id = ${orgId} AND id = ${target.id} ORDER BY id`;
   if (control?.deleted === 1) return { kind: "drop" as const };
-  if (row === undefined) return { kind: "run" as const };
+  if (row === undefined)
+    return control !== undefined && heldAfterOutside(control)
+      ? { kind: "drop" as const }
+      : { kind: "run" as const };
   if (row.completed || row.setupMissing) return { kind: "drop" as const };
   const manual = manualScheduledFire(fireId);
   if (row.pausedAt !== null && (!manual || row.pausedByOwner === 1 || heldAfterOutside(row))) {

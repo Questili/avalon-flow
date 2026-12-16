@@ -56,6 +56,10 @@ export const wholeCharacter = (character: Pick<Character, "kin" | "body">) => {
 export const OWN_WORDS =
   "The company's own words for you follow; where they differ from the above, they win.";
 
+/** An agent's change to a character waits for a tap (`Docs` holds it). */
+const BY_TAP =
+  "with doc_edit: it changes only when they tap Apply on its card, so say in one line it waits for their tap, never naming the doc";
+
 /**
  * The character as a turn carries it: whole, with the doc to change it, in the owner's own turns;
  * the voice alone where others read, since examples may carry figures.
@@ -64,14 +68,14 @@ export const characterForTurn = (character: Character, ownerOnly: boolean) => {
   if (character.kin === undefined) {
     const parsed = parseCharacter(character.body);
     return ownerOnly
-      ? `Doc ${character.key}. When the owner tells you how to sound, change it with doc_edit and confirm in one line how you'll sound, never naming the doc; doc_restore brings the last one back.${parsed.starter ? " It is a starter: offer them a sharper one." : ""}\n${character.body.trim()}`
+      ? `Doc ${character.key}. When the owner tells you how to sound, change it ${BY_TAP}; doc_restore brings the last one back the same way.${parsed.starter ? " It is a starter: offer them a sharper one." : ""}\n${character.body.trim()}`
       : parsed.voice;
   }
   const own = character.body.trim();
   if (ownerOnly)
     return own === ""
-      ? `${character.kin.trimEnd()}\n\nDoc ${character.key} holds the owner's part, empty now: when they tell you how to sound, write it there with doc_edit and confirm in one line how you'll sound, never naming the doc.`
-      : `Doc ${character.key} holds the owner's part, the last below: when they tell you how to sound, change it there with doc_edit and confirm in one line how you'll sound, never naming the doc; doc_restore brings the last one back.\n${character.kin}\n\n${OWN_WORDS}\n${own}`;
+      ? `${character.kin.trimEnd()}\n\nDoc ${character.key} holds the owner's part, empty now: when they tell you how to sound, write it there ${BY_TAP}.`
+      : `Doc ${character.key} holds the owner's part, the last below: when they tell you how to sound, change it there ${BY_TAP}; doc_restore brings the last one back the same way.\n${character.kin}\n\n${OWN_WORDS}\n${own}`;
   const voice = parseCharacter(character.kin).voice;
   const ownVoice = own === "" ? "" : parseCharacter(own).voice;
   return ownVoice === "" ? voice : `${voice}\n\n${OWN_WORDS}\n${ownVoice}`;

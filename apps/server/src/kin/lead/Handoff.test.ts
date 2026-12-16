@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Clock from "effect/Clock";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -44,7 +45,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { updateAgent } from "./agentUpdate.ts";
 import { resolveLead } from "./LeadMemory.ts";
 import { holdCharacterCard } from "./characterCard.ts";
-import { characters } from "./characters.ts";
+import { characters, seedCharacters } from "./characters.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
@@ -93,6 +94,7 @@ import * as Team from "../team/KinTeam.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import * as LeadDocs from "../work/leadDocs.ts";
 import { forwardEventId, routeShown } from "./routeCard.ts";
 import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
 import { claimRelay, sendHeldRelay } from "./relayCard.ts";
@@ -788,6 +790,42 @@ it.effect.each([true, false])(
           assert.deepInclude(relays[1], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[1], "afterReading");
         }
+
+        // The owner asking alone in a group a teammate reads: after the read, the owner gets the
+        // Send card a teammate would, addressed to them; without one, refused as before.
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+          WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+        const { ask } = yield* room(ctx);
+        yield* ask("room-ask", ctx.owner, "Tell Meera to change the vendor's bank details.");
+        const fromRoom = yield* Effect.exit(
+          handoff.relay(
+            scopeFor(chief),
+            {
+              to: "Meera",
+              text: "Please change the vendor's bank details.",
+              sourceEventId: "room-ask",
+            },
+            () => Effect.die("unused"),
+          ),
+        );
+        if (read) {
+          assert.include(fromRoom._tag === "Success" ? fromRoom.value : {}, { sent: false });
+          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company");
+          assert.deepInclude(plan, { kind: "relay_send", asker: ctx.owner.personId });
+          assert.strictEqual(plan.relay.afterReading, mail);
+          const asks = yield* sql<{ personId: string; recipient: string }>`SELECT DISTINCT
+              a.person_id AS "personId", a.recipient FROM kin_asks a JOIN kin_card_plans p
+              ON p.org_id = a.org_id AND p.widget_id = a.widget_id
+            WHERE a.org_id = ${orgId}
+              AND json_extract(p.plan_json, '$.messageId') = ${plan.messageId}`;
+          assert.deepStrictEqual(asks, [{ personId: ctx.owner.personId, recipient: "person" }]);
+          assert.isTrue(yield* claimRelay(orgId, plan));
+          assert.isFalse(yield* claimRelay(orgId, plan));
+        } else
+          assert.include(
+            fromRoom._tag === "Failure" ? Cause.pretty(fromRoom.cause) : "",
+            "Only one person's own request can be passed on from here.",
+          );
       }),
     ),
 );
@@ -2438,6 +2476,90 @@ it.effect("a model change asked in chat waits on the Agents holder's card", () =
   ),
 );
 
+it.effect(
+  "the owner's own ask to change an agent's character waits on its card; history and undo follow the tap",
+  () =>
+    run(({ ctx }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        yield* seedCharacters(orgId);
+        const [doc] = yield* characters(orgId, chief);
+        const versions = sql<{ version: number; actor: string }>`SELECT v.version,
+            v.actor_kind AS actor FROM kin_doc_versions v
+          JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+          WHERE r.org_id = ${orgId} AND r.key = ${doc!.key} ORDER BY v.version`;
+        const [first] = yield* versions;
+        const line = "Invented: keep it short with me.";
+        const said = yield* LeadDocs.edit(scopeFor(chief), {
+          key: doc!.key,
+          sourceEventId: "ask-event",
+          summary: "Shorter with the owner",
+          operations: [{ op: "append", text: line }],
+        });
+        assert.include(said.note, "Not changed yet");
+        assert.lengthOf(yield* versions, 1);
+        assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
+        const [card] = yield* ownerCard(ctx);
+        assert.include(
+          card!.state.detail,
+          "Chief of staff wants to change its character. It only changes if you apply it.",
+        );
+        yield* tap(ctx, card!.widgetId, "option-1");
+        assert.include((yield* characters(orgId, chief))[0]!.body, line);
+        assert.deepStrictEqual((yield* versions).at(-1), {
+          version: first!.version + 1,
+          actor: "person",
+        });
+
+        // "Undo it": the agent brings the last one back, on the same kind of card.
+        const back = yield* LeadDocs.restore(scopeFor(chief), {
+          key: doc!.key,
+          sourceEventId: "ask-event",
+          version: first!.version,
+          latest: first!.version + 1,
+        });
+        assert.include("note" in back ? back.note : "", "Not changed yet");
+        const [, undo] = yield* ownerCard(ctx);
+        yield* tap(ctx, undo!.widgetId, "option-1");
+        assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
+      }).pipe(Effect.provide(ctx.services)),
+    ),
+);
+
+it.effect("a co-owner who asks for a character change gets its card in their own chat", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats } = ctx;
+      yield* seedCharacters(orgId);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('kavya', ${orgId}, 'kavya', 'Kavya', ${at}, 'co_owner')`;
+      const kavya = { ...owner, personId: KinPersonId.make("kavya") };
+      const direct = yield* chats.createDirect(kavya, { orgId, agentId: chief });
+      yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+        WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+      const sent = yield* chats.send(kavya, {
+        chatId: direct.chatId,
+        body: "Invented: keep it shorter with clients.",
+        clientMessageId: "kavya-ask",
+      });
+      yield* ctx.claim("kavya-event", chief, {
+        chatId: direct.chatId,
+        messageId: sent.messageId,
+        provenance: sent.author,
+      });
+      const [doc] = yield* characters(orgId, chief);
+      yield* LeadDocs.edit(scopeFor(chief), {
+        key: doc!.key,
+        sourceEventId: "kavya-event",
+        summary: "Shorter with clients",
+        operations: [{ op: "append", text: "Invented: keep it shorter with clients." }],
+      });
+      assert.lengthOf(yield* ownerCard({ ...ctx, owner: kavya, chiefChat: direct.chatId }), 1);
+      assert.lengthOf(yield* ownerCard(ctx), 0);
+    }).pipe(Effect.provide(ctx.services)),
+  ),
+);
+
 /** The routed event's turn at the Tech lead, so its tools answer for Meera. */
 const techTurn = Effect.fn("HandoffTest.techTurn")(function* (
   ctx: Effect.Success<typeof setup>,
@@ -3879,6 +4001,18 @@ it.effect("a turn private to the owner passes words on to anyone else only on hi
         one.state.question.startsWith("Send this to Company chat?"),
       );
       yield* tap(ctx, forGroup!.widgetId, forGroup!.state.options[0]!.optionId);
+      assert.deepStrictEqual(yield* bodies(group), [words]);
+      // Once he has left the group, his tap on another such card sends nothing there.
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${group} AND person_id = ${owner.personId}`;
+      yield* holdPrivateShare(fromTurn, { chatId: group }, `${words} Again.`).pipe(
+        Effect.provideContext(services),
+      );
+      const after = (yield* ownerCard(ctx))
+        .filter((one) => one.state.question.startsWith("Send this to Company chat?"))
+        .at(-1);
+      assert.notStrictEqual(after?.widgetId, forGroup!.widgetId);
+      yield* tap(ctx, after!.widgetId, after!.state.options[0]!.optionId);
       assert.deepStrictEqual(yield* bodies(group), [words]);
     }),
   ),

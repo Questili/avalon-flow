@@ -178,7 +178,8 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 - **Each agent has a character.** Finance is exact and wary of promises, Growth sees upside
   everywhere, Social lives online. An agent has views, says when it disagrees with you, and then
   does what you decide. To change how one sounds for everyone, tell it in its chat ("be warmer");
-  it rewrites its character and says so in a line. Only owners change a character. The character is a private doc on the agent's page, and its
+  it shows you the new words on a card, and its character changes when you tap **Apply**. Only
+  owners change a character. The character is a private doc on the agent's page, and its
   history brings an older one back. A character never changes what an agent may do.
 - **Anyone can add their own instructions.** Tell an agent in your own chat how to work with you:
   "answer me in Hindi", "keep it to three lines". It keeps them as yours and follows them in your
@@ -304,7 +305,12 @@ says), and typing "yes" in the chat doesn't count:
 - posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
-- changing the company details.
+- changing an agent's character;
+- changing the company's bank details, tax ids or document footer, since they go on every invoice.
+
+Other company details, and which sections are on, change as soon as you or a co-owner ask in your
+own chat with the agent. When a teammate asks, a schedule or a mail started the turn, or the agent read
+a mail or web page first, the change waits on a card.
 
 Comments and reviews an agent posts on GitHub don't wait for a card: they go out as soon as the
 agent posts them. On someone else's repository it asks you in its chat first (see
@@ -1242,18 +1248,18 @@ change, because an owner can hand a teammate part of what owners do. Open the pe
 chat ("let Zoya manage connections") and confirm the card it makes. Each one stays until an owner
 switches it off. A teammate can't pass one on, and one never opens what another one covers.
 
-| Switch                       | They can                                                                                        | Stays with owners                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| **Keeps the books**          | See Money, record a payment or undo one, and confirm cards about payments, bills and repayments | Issuing invoices, budgets and sending money    |
-| **Manages people**           | Invite and remove teammates and their devices                                                   | Owners, who is an owner, and these switches    |
-| **Manages agents**           | Create and change agents, their check-ins and the team rules                                    | What agents remember                           |
-| **Manages connections**      | Connect company services and approve their tools, including GitHub and Social                   | Mail rules and the list of calls agents made   |
-| **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash                    | Document templates and **What we sell**        |
-| **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export |
+| Switch                       | They can                                                                                        | Stays with owners                               |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| **Keeps the books**          | See Money, record a payment or undo one, and confirm cards about payments, bills and repayments | Issuing invoices, budgets and sending money     |
+| **Manages people**           | Invite and remove teammates and their devices                                                   | Owners, who is an owner, and these switches     |
+| **Manages agents**           | Create and change agents, their check-ins and the team rules                                    | What agents remember                            |
+| **Manages connections**      | Connect company services and approve their tools, including GitHub and Social                   | Everyone's mail rules and the calls agents made |
+| **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash                    | Document templates and **What we sell**         |
+| **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export  |
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
 for that teammate, and a mail goes when that teammate taps **Confirm** on its card in their own
-chat; a mail carrying a quote or invoice still waits for an owner. Every teammate's agent reads the
+chat; a mail carrying a quote or invoice still waits for an owner. That teammate can also ask their agent for a mail rule on it, turn it on with one tap, and pause or remove it under **Settings → Connections**; if the mailbox is taken back, the rule is held until it is handed back, and they can still see and remove it there. It pauses if they leave, and owners see and can turn off every rule. Every teammate's agent reads the
 company calendar, and adds or changes an event once the teammate who asked taps **Confirm**. Turning on **Keeps the books** also
 turns on **Can see Money**, and turning Money off turns the books off.
 

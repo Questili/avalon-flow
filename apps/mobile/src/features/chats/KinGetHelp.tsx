@@ -34,8 +34,8 @@ export function KinGetHelp(props: {
   const access = useAtomValue(
     environmentId === null ? noAccess : kinAccessAtom(connectionAtomRuntime, environmentId),
   );
-  // Only the owner and co-owners read the host's status, as Settings' attention line does.
-  const statusAllowed = useAtomValue(kinClient.hostFreeSpace.permissionAtom(environmentId));
+  // The owner level, or a teammate handed the company, reads the status, as Settings does.
+  const statusAllowed = useAtomValue(kinClient.hostStatusRead.permissionAtom(environmentId));
   const statusRead = useAtomValue(
     !statusAllowed || environmentId === null || orgId === null
       ? noStatus

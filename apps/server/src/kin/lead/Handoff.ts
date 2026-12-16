@@ -1167,7 +1167,14 @@ const make = Effect.gen(function* () {
     // A teammate's turn: their request or their words, to anyone in the company.
     const behind = yield* turnPeople(ctx).pipe(access);
     const askers = behind?.askers ?? [];
-    const asker = askers.length === 1 ? askers[0] : undefined;
+    // `askers` leaves out the owner level: an owner who alone asked here, after outside text,
+    // gets the same Send card a teammate does.
+    const asker =
+      askers.length === 1
+        ? askers[0]
+        : askers.length === 0 && held && sender !== null
+          ? KinPersonId.make(sender)
+          : undefined;
     if (asker === undefined)
       return yield* refuse("Only one person's own request can be passed on from here.");
     if (asker !== sender)

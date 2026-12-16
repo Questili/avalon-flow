@@ -96,8 +96,17 @@ export const markFileRead = Effect.fn("KinOutsideContent.markFileRead")(function
   turn: Pick<Turn, "orgId" | "wakeupId">,
   kind: "file" | "photo",
 ) {
-  yield* stampEvent(turn.orgId, fileReadKey(turn.wakeupId), kind);
+  // "file" wins: a photo read first must not hide a file read after it in the same turn.
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${turn.orgId}, ${fileReadKey(turn.wakeupId)}, ${kind})
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from
+      WHERE excluded.outside_from = 'file'`;
 });
+
+/** What this turn read from a file someone attached: "file" or "photo", else undefined. */
+export const fileReadThisTurn = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
+  storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
 
 export const expenseFileRefusal = Effect.fn("KinOutsideContent.expenseFileRefusal")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
@@ -297,7 +306,7 @@ export const OUTSIDE_TOOLS = {
   kin_connection_note: "allowed",
   // Uses the existing key card on a person's own turn (`ConnectionsService.ts`, `secretAsker`).
   kin_connection_key: personTurn,
-  // Only a card: nothing activates until an owner or co-owner taps Confirm on it.
+  // Only a card, from its asker's own typed message: nothing activates until they tap Turn on.
   mail_rule: "allowed",
   // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
   social_read: "allowed",
@@ -471,6 +480,18 @@ export const stampReads = (stamp: string): ReadonlyArray<OutsideReadItem> => {
     }
   }
   return [keyRead(stampKey(stamp))];
+};
+
+/** A full stamp may have dropped later reads, so it can't establish a sole source. */
+export const ownMailSources = (stamp: string, personId: string) => {
+  const reads = stampReads(stamp);
+  const ids: string[] = [];
+  if (reads.length >= READS_MAX) return ids;
+  for (const read of reads) {
+    if (read.k !== "mail" || read.own !== personId || read.id === undefined) return [];
+    ids.push(read.id);
+  }
+  return ids;
 };
 
 const readKey = (read: OutsideReadItem) => JSON.stringify(read);

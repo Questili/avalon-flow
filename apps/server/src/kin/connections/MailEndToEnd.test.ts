@@ -167,7 +167,12 @@ import {
   privateTo,
 } from "./privateTurn.ts";
 import * as Connections from "./ConnectionsService.ts";
-import { NOT_FOUND_HERE, OWN_MAILBOX_NOT_HERE, SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
+import {
+  NOT_FOUND_HERE,
+  OTHERS_OWN_MAILBOXES,
+  OWN_MAILBOX_NOT_HERE,
+  SOMEONE_ELSES_MAILBOX,
+} from "./turnMailbox.ts";
 import { make as makeFiles } from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
@@ -565,7 +570,9 @@ const leadPromptLayer = KinLeadPrompt.layer.pipe(
 let wakes = 0;
 /** One running turn of a lead: a person's message in their chat, or the pulse event queued. */
 const wake = (
-  from: { readonly person: KinPersonId; readonly says?: string } | { readonly eventId: string },
+  from:
+    | { readonly person: KinPersonId; readonly says?: string; readonly chatId?: string }
+    | { readonly eventId: string },
   agentId: KinAgentId = lead,
 ) =>
   Effect.gen(function* () {
@@ -582,7 +589,7 @@ const wake = (
         WHERE org_id = ${orgId} AND event_id = ${eventId}`;
       return;
     }
-    const chatId = `${agentId}-${from.person}`;
+    const chatId = from.chatId ?? `${agentId}-${from.person}`;
     const messageId = `m-${wakeupId}`;
     yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
         author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
@@ -1604,6 +1611,50 @@ it.effect("ordinary mail waits for its mailbox's hourly digest and wakes its age
       const after = yield* digestEvents;
       assert.lengthOf(after, 2);
       assert.isTrue(after[1]?._tag === "pulse" && after[1].outside?.length === 1);
+    }),
+  ),
+);
+
+it.effect.each([false, true])("sign-in mail reaches only the digest (fails: %s)", (fails) =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const hello = yield* connect(fake, "microsoft", HELLO);
+      yield* readMail(hello);
+      yield* TestClock.adjust("2 minutes");
+      const start = yield* Clock.currentTimeMillis;
+      const link = "https://cloudloom.example/sign-in?token=invented";
+      const body = "Private Cloudloom message";
+      fake.deliver({
+        to: HELLO,
+        from: "Cloudloom <notices@cloudloom.example>",
+        subject: `Your sign-in code is ${SIGN_IN_CODE}`,
+        body: `${body}: ${link}`,
+        at: start,
+      });
+      yield* readMail(hello);
+      assert.deepInclude((yield* arrivalRows)[0], { class: "sign_in", state: "looking" });
+      const given: Array<ReadonlyArray<DigestMail>> = [];
+      const deps = { connections: yield* KinConnections, budget: Option.none() };
+      yield* digestHeldMail({ ...deps, digester: readingDigester(given, fails) }, start + HOUR_MS);
+      yield* digestHeldMail(
+        { ...deps, digester: readingDigester(given) },
+        start + HOUR_MS + 60_000,
+      );
+      assert.lengthOf(given, 1);
+      assert.strictEqual((yield* arrivalRows)[0]!.state, "new");
+      assert.strictEqual(given[0]![0]!.text, "[sign-in or security mail, contents withheld]");
+      const events = yield* digestEvents;
+      assert.lengthOf(events, fails ? 0 : 1);
+      if (!fails) {
+        const event = events[0]!;
+        assert.isTrue(
+          event._tag === "pulse" && /Cloudloom.*sign-in code/i.test(event.mailDigest ?? ""),
+        );
+      }
+      for (const secret of [SIGN_IN_CODE, link, body]) {
+        assert.notInclude(JSON.stringify(given), secret);
+        assert.notInclude(JSON.stringify(events), secret);
+      }
     }),
   ),
 );
@@ -4444,6 +4495,23 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           at: NOW + 60_000,
         });
         assert.lengthOf((yield* readMail(mailbox)).recorded, 1);
+        if (wakes === 0) {
+          const code = fake.deliver({
+            to: address,
+            from,
+            subject: `Your Harbor Bank sign-in code is ${SIGN_IN_CODE}`,
+            body: "Sign in to continue.",
+            at: NOW + 61_000,
+          });
+          yield* readMail(mailbox);
+          assert.deepInclude(
+            (yield* arrivalRows).find((row) => row.messageId === code.id),
+            {
+              class: "sign_in",
+              state: "new",
+            },
+          );
+        }
         yield* failedDigests;
         const woken = yield* sql`SELECT 1 FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse'`;
@@ -10721,7 +10789,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             yield* privateRefusal(batched, "kin_journal", {}),
             PRIVATE_NOTES("Arjun"),
           );
-          assert.strictEqual(yield* refusal(MEERA), SOMEONE_ELSES_MAILBOX("Meera"));
+          assert.strictEqual(yield* refusal(MEERA), SOMEONE_ELSES_MAILBOX("Meera", false));
 
           // Meera reading his chat this turn: his own mailbox isn't read, and the agent hears why.
           yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
@@ -14138,6 +14206,58 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         assert.include(decodeCard((yield* latest).state).detail, "(no subject)");
         assert.lengthOf(reads, before + 1);
         assert.isEmpty(fake.sent());
+        // In an owner-level group chat, notes tell the agent to ask in a direct chat, not mailboxPerson.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES ('owners-group', ${orgId}, 'team_group', 'Owners', 1, ${stamp})`;
+        for (const [memberId, person] of [
+          ["og-rhea", owner],
+          ["og-meera", coOwner],
+        ] as const)
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES (${memberId}, ${orgId}, 'owners-group', 'person', ${person},
+              ${person === owner ? "owner" : "member"}, ${stamp})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            agent_id, role, joined_at)
+          VALUES ('og-cos', ${orgId}, 'owners-group', 'agent', ${lead}, 'member', ${stamp})`;
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+            started_at, status, event_ids, audience)
+          VALUES ('wake-og', ${orgId}, ${lead}, 'cos-thread', 'test', ${NOW}, 'running',
+            '["msg-og"]', 'owner_only')`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+            created_at)
+          VALUES ('m-og', ${orgId}, 'owners-group', 1, 'human', ${owner}, 'og-rhea', 'owner',
+            'text', 'Check Zoya mail.', '[]', 'posted', ${stamp})`;
+        const groupEvent = {
+          _tag: "chat.message",
+          orgId,
+          agentId: lead,
+          eventId: "msg-og",
+          receivedAt: stamp,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: owner, memberId: "og-rhea" },
+          chatId: "owners-group",
+          messageId: "m-og",
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('msg-og', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(groupEvent)},
+            0, 0, 'claimed', 'wake-og')`;
+        const listed = yield* (yield* KinConnections).tools(scope, {});
+        assert.include(listed.note ?? "", OTHERS_OWN_MAILBOXES(["Zoya"], false));
+        assert.notInclude(listed.note ?? "", "mailboxPerson");
+        const namedRefusal = yield* Effect.flip(
+          callTool(mail.account, "mail_search", { query: "Tidewater" }),
+        );
+        assert.strictEqual(namedRefusal.message, SOMEONE_ELSES_MAILBOX("Zoya", false));
+        assert.notInclude(namedRefusal.message, "mailboxPerson");
+        const directOnly = yield* Effect.flip(
+          callTool("mail", "mail_search", { mailboxPerson: "Zoya", query: "Tidewater" }),
+        );
+        assert.strictEqual(directOnly.message, "Ask for a mailbox read in your own direct chat.");
       }),
     ),
   );
@@ -14259,6 +14379,77 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         assert.include(fake.sent()[0]!.body, "two slots are held");
       }),
     ),
+  );
+
+  it.effect(
+    "two mailbox holders in a group: only the asker confirms a reply; a non-holder stops it",
+    () =>
+      withTaps((fake, { openFloor, latest, press, ended }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const other = KinPersonId.make("nira");
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${other}, ${orgId}, 'nira', 'Nira', ${stamp}, 'member')`;
+          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES ('desk', ${orgId}, 'team_group', 'Desk', 0, ${stamp})`;
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, agent_id, role, joined_at) VALUES
+          ('desk-person', ${orgId}, 'desk', 'person', ${member}, NULL, 'member', ${stamp}),
+          ('desk-nira', ${orgId}, 'desk', 'person', ${other}, NULL, 'owner', ${stamp}),
+          ('desk-lead', ${orgId}, 'desk', 'agent', NULL, ${lead}, 'member', ${stamp})`;
+          const handTo = (
+            person: KinPersonId,
+          ) => sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+            SELECT org_id, ${person}, 'mailbox', connection_id, ${owner}, 0
+            FROM kin_connections WHERE account_label = ${ACCOUNTS}`;
+          const { threadId } = fake.deliver({
+            to: ACCOUNTS,
+            from: BRIGHTWELL,
+            subject: "Pickup",
+            body: "Friday?",
+            at: NOW,
+          });
+          const ask = Effect.gen(function* () {
+            yield* wake({
+              person: member,
+              chatId: "desk",
+              says: "Reply that Friday works and book the pickup.",
+            });
+            yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE status = 'running'`;
+            yield* sql`UPDATE kin_chats SET last_seq = ${wakes} WHERE chat_id = 'desk'`;
+            yield* openFloor("desk");
+            return yield* callTool(ACCOUNTS, "mail_reply", { threadId, body: "Friday works." });
+          });
+          yield* handTo(member);
+          assert.include(yield* Effect.flip(ask), { reason: "not_allowed" });
+          assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_connection_asks`, []);
+          yield* handTo(other);
+          yield* ask;
+          const card = yield* latest;
+          assert.deepStrictEqual(decodeCard(card.state).addressedTo, {
+            kind: "person",
+            personId: member,
+          });
+          assert.deepStrictEqual(card.awaiting, [member]);
+          yield* callTool(ACCOUNTS, "calendar_save_event", {
+            title: "Pickup",
+            start: "2026-11-20T10:00:00Z",
+            end: "2026-11-20T11:00:00Z",
+          });
+          const calendar = yield* latest;
+          assert.notStrictEqual(calendar.widgetId, card.widgetId);
+          assert.deepStrictEqual(calendar.awaiting, [member]);
+          assert.deepStrictEqual(
+            yield* sql`SELECT 1 FROM kin_asks WHERE recipient = 'owner_level'`,
+            [],
+          );
+          yield* Effect.flip(press(other, card, "other"));
+          assert.lengthOf(fake.sent(), 0);
+          yield* press(member, card, "confirm");
+          assert.strictEqual(yield* ended(card.widgetId), "sent");
+          assert.lengthOf(fake.sent(), 1);
+        }),
+      ),
   );
 
   it.effect("a member's mail card drawn before cards named whose it was stays hers alone", () =>

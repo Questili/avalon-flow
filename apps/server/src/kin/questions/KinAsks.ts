@@ -524,11 +524,20 @@ const make = Effect.gen(function* () {
     if (outside !== undefined || privatePerson !== null) {
       const direct = yield* personOfChat(orgId, askerChatId);
       const asker = yield* confinedAsker({ orgId, agentId, wakeupId }, direct);
+      // After outside text alone: the asker, or with no asker the books holders (owners for an
+      // issue); `open` posts only a money card for them outside the asking chat.
+      const outsideOnly =
+        privatePerson === null &&
+        (typeof input.to === "string"
+          ? asker === input.to
+          : asker === null &&
+            ("holders" in input.to ? input.to.holders === "books" : input.to.level === "owner"));
       if (
-        typeof input.to !== "string" ||
-        asker !== input.to ||
-        (privatePerson !== null && privatePerson !== asker) ||
-        direct !== asker
+        !outsideOnly &&
+        (typeof input.to !== "string" ||
+          asker !== input.to ||
+          (privatePerson !== null && privatePerson !== asker) ||
+          direct !== asker)
       )
         return yield* invalid(OUTSIDE_ASK);
     }
@@ -1108,7 +1117,10 @@ const make = Effect.gen(function* () {
       (owner &&
         input.source === "agent" &&
         handover === undefined &&
-        !plans.some((one) => one !== undefined && isCompanyAskPlan(one.plan))) ||
+        !plans.some(
+          (one) =>
+            one !== undefined && (isCompanyAskPlan(one.plan) || one.plan.kind === "issue_invoice"),
+        )) ||
       (card.extras?.send !== undefined && !(input.source === "host" && sendsMail(card)))
     )
       return yield* invalid("This action can't run from an ask.");
@@ -1150,9 +1162,14 @@ const make = Effect.gen(function* () {
     const recipient = owner ? "owner_level" : "person";
     const personNameForCard = owner ? "the owners" : name;
     const now = yield* Clock.currentTimeMillis;
-    // A confined turn learns nothing of asks in chats it can't read: it sees only its own chat's.
+    // A confined turn learns nothing of asks in chats it can't read: it sees its own chat's, and
+    // what confined turns sent elsewhere from it, so a repeat revises its routed card.
     const confined = outside !== undefined || privatePerson !== null;
-    const seen = confined ? sql`AND chat_id = ${asked}` : sql``;
+    const seen = confined
+      ? sql`AND (chat_id = ${asked} OR (asker_chat_id = ${asked} AND EXISTS (SELECT 1
+          FROM kin_event_outside o WHERE o.org_id = kin_asks.org_id
+            AND o.event_id IN ('ask-source:' || kin_asks.ask_id, 'ask-private:' || kin_asks.ask_id))))`
+      : sql``;
     // Kin's own cards never count against an agent's five, nor a connection's Confirm card.
     const counted = sql`AND ${sql.literal(agentsOwn)} AND NOT EXISTS (SELECT 1 FROM kin_card_plans p
       WHERE p.org_id = kin_asks.org_id AND p.widget_id = kin_asks.widget_id
@@ -1255,7 +1272,11 @@ const make = Effect.gen(function* () {
       askerChatId = asked ?? home.chatId;
       waitingPerson = person;
       if (input.source === "agent") {
-        if ((outside !== undefined || privatePerson !== null) && home.chatId !== askerChatId)
+        // After outside text only a money card leaves the asking chat (`agentSource`).
+        if (
+          home.chatId !== askerChatId &&
+          (privatePerson !== null || (outside !== undefined && !isMoneyAsk(card)))
+        )
           return yield* notAllowed;
       } else if (
         outside !== undefined &&

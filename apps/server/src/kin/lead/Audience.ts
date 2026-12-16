@@ -9,6 +9,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { liveScopes } from "../access/liveScopes.ts";
+import { ruleMakers } from "../arrivals/ruleMakers.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { ownerRoutineSetter, personalSetter } from "../scheduled/personal.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
@@ -535,7 +536,7 @@ const turnActors = Effect.fnUntraced(function* (
   if (behind === undefined) return undefined;
   const actors = new Set<string>(behind.askers);
   let unowned = false;
-  for (const one of yield* dueSetters(turn)) {
+  for (const one of [...(yield* dueSetters(turn)), ...(yield* ruleMakers(turn))]) {
     if (one.setter === null) unowned = true;
     else actors.add(one.setter);
     for (const person of one.also) actors.add(person);

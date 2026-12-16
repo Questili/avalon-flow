@@ -57,6 +57,10 @@ export function KinHostStatus(props: {
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
   const now = useNowMinuteMs();
+  // A teammate handed the company reads this too: marking handled and the phone's Connections
+  // page are owner level, and Agents opens only with the agents handover.
+  const ownerLevel = useAtomValue(kinClient.hostRestartHandled.permissionAtom(environmentId));
+  const canOpenAgents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const handled = useAtomCommand(kinClient.hostRestartHandled, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -88,7 +92,7 @@ export function KinHostStatus(props: {
       case null:
         return null;
       case "open_connections":
-        return (
+        return !ownerLevel ? null : (
           <Button
             size="compact"
             tone="outline"
@@ -98,7 +102,7 @@ export function KinHostStatus(props: {
         );
       case "mark_handled": {
         const episode = row.episode;
-        return episode === null ? null : (
+        return !ownerLevel || episode === null ? null : (
           <Button
             size="compact"
             tone="outline"
@@ -207,7 +211,7 @@ export function KinHostStatus(props: {
               {row.action === null ? null : (
                 <Text className="text-sm text-foreground-muted">{row.action}</Text>
               )}
-              {row.control === "mark_handled" ? (
+              {row.control === "mark_handled" && ownerLevel ? (
                 <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
               ) : null}
               <Text textRole="caption" className="text-foreground-muted">
@@ -258,12 +262,14 @@ export function KinHostStatus(props: {
                   <Text className="font-t3-medium text-foreground">{notice.status}</Text>
                   {notice.action === null ? null : <Quiet text={notice.action} />}
                   {notice.openAgents ? (
-                    <Button
-                      size="compact"
-                      tone="outline"
-                      label={m(COPY.openAgents)}
-                      onPress={() => navigation.navigate("KinAgents", props.target)}
-                    />
+                    canOpenAgents ? (
+                      <Button
+                        size="compact"
+                        tone="outline"
+                        label={m(COPY.openAgents)}
+                        onPress={() => navigation.navigate("KinAgents", props.target)}
+                      />
+                    ) : null
                   ) : notice.active === undefined ? null : (
                     control(notice.active)
                   )}

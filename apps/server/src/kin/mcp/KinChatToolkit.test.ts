@@ -22,6 +22,7 @@ import {
   KinMemoryItemId,
   KinOrgId,
   KinPersonId,
+  KinWidgetId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -2010,5 +2011,109 @@ it.effect(
       const roleOf = (body: string) => read.find((message) => message.body === body)?.authorRole;
       assert.strictEqual(roleOf("Invented plan from Dev"), "member");
       assert.strictEqual(roleOf("Invented question from the owner"), "owner");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "after outside text, an owner-only turn's post into a co-owner's chat waits on the owner's Send card",
+  () =>
+    Effect.gen(function* () {
+      // A routine turn, nobody asking: the owner's own card.
+      const { chat: own, person, chatService, sql } = yield* seed(true);
+      const orgId = person.orgId;
+      const at = "1970-01-01T00:00:00.000Z";
+      // The lead's last thread, which a tap's send speaks on when no turn is running.
+      yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE agent_id = ${agentId}`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('meera', ${orgId}, 'meera', 'Meera', ${at}, 'co_owner')`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('theirs', ${orgId}, 'direct', ${`meera:${agentId}`}, 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('theirs-meera', ${orgId}, 'theirs', 'person', 'meera', NULL, 'member', ${at}),
+          ('theirs-lead', ${orgId}, 'theirs', 'agent', NULL, ${agentId}, 'member', ${at})`;
+      // Ivo, a teammate, has his own chat with the lead too.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('ivo', ${orgId}, 'ivo', 'Ivo', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('ivos', ${orgId}, 'direct', ${`ivo:${agentId}`}, 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('ivos-ivo', ${orgId}, 'ivos', 'person', 'ivo', NULL, 'member', ${at}),
+          ('ivos-lead', ${orgId}, 'ivos', 'agent', NULL, ${agentId}, 'member', ${at})`;
+      const meera = { _tag: "person" as const, orgId, personId: KinPersonId.make("meera") };
+      const post = (chatId: string, body: string) =>
+        call("kin_chat_post", { chatId, body, intent: "evidence", clientMessageId: body });
+      const inTheirs = sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE chat_id = 'theirs' AND author_kind <> 'system' ORDER BY seq`;
+
+      // Before any outside read it posts there, as before.
+      assert.isFalse((yield* post("theirs", "Invented: the deck is ready")).isError);
+      const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+        FROM kin_wakeups WHERE status = 'running'`;
+      yield* markOutside(
+        { orgId, wakeupId: turn!.wakeupId },
+        outsideSource("invented-mail", [{ k: "mail", id: "invented-mail", subject: "Rates" }]),
+      );
+      // After it, the words wait on one Send card in the owner's own chat; nothing reaches Meera.
+      assert.include(errorOf(yield* post("theirs", "Invented: new rates from the mail")), {
+        reason: "not_allowed",
+      });
+      assert.deepStrictEqual(yield* inTheirs, [{ body: "Invented: the deck is ready" }]);
+      const [card] = yield* sql<{ widgetId: string; revision: number; question: string }>`SELECT
+          widget_id AS "widgetId", revision, json_extract(state_json, '$.question') AS question
+        FROM kin_widgets WHERE chat_id = ${own.chatId} AND closed_at IS NULL`;
+      assert.strictEqual(
+        card?.question,
+        "Send this to Meera? It was written after reading outside text.",
+      );
+      // Ivo's chat, refused on a clean turn, stays refused: no card offers it.
+      assert.include(errorOf(yield* post("ivos", "Invented: the rates for Ivo")), {
+        reason: "not_allowed",
+        message: PRIVATE_DESTINATION,
+      });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_widgets WHERE chat_id = ${own.chatId} AND closed_at IS NULL`,
+        1,
+      );
+      // A post in the turn's own chat is unchanged.
+      assert.isFalse((yield* post(own.chatId, "Invented: noted here")).isError);
+
+      const tap = (clientActionId: string) => ({
+        widgetId: KinWidgetId.make(card!.widgetId),
+        revision: card!.revision,
+        actionId: "choose",
+        value: "option-1",
+        clientActionId,
+      });
+      yield* Effect.flip(chatService.act(meera, tap("not-hers")));
+      assert.lengthOf(yield* inTheirs, 1);
+      yield* chatService.act(person, tap("owner-send"));
+      yield* Effect.exit(chatService.act(person, tap("owner-again")));
+      assert.deepStrictEqual(yield* inTheirs, [
+        { body: "Invented: the deck is ready" },
+        { body: "Invented: new rates from the mail" },
+      ]);
+
+      // Meera asks in her own chat and the turn reads a web page: a post into the owner's chat
+      // waits on her Send card; nothing reaches that chat.
+      const asked = yield* chatService.send(meera, {
+        chatId: KinChatId.make("theirs"),
+        body: "Invented: tell Rhea the new rates",
+        clientMessageId: "meera-asks",
+      });
+      const meeraTurn = yield* startAgentWakeup({ orgId, agentId, threadId, message: asked });
+      yield* markOutside(
+        { orgId, wakeupId: meeraTurn },
+        outsideSource("invented-web", [{ k: "mail", id: "invented-web", subject: "Rates page" }]),
+      );
+      const fromPage = "Invented: the rates from the page";
+      assert.include(errorOf(yield* post(own.chatId, fromPage)), { reason: "not_allowed" });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE chat_id = ${own.chatId} AND body = ${fromPage}`,
+        0,
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_widgets WHERE chat_id = 'theirs' AND closed_at IS NULL`,
+        1,
+      );
     }).pipe(Effect.provide(layer)),
 );

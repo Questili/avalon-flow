@@ -148,5 +148,22 @@ it.effect("after reading outside text, a turn asks nobody in another chat; nothi
         },
       ],
     );
+    // Nobody asked this turn: once Zoya holds the books, a card for her own chat posts there.
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+      VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, 0)`;
+    const posted = yield* gate.askTo(
+      { _tag: "agent", orgId, agentId, threadId, ownerPersonId: rhea.personId, wakeupId },
+      zoya.personId,
+      {
+        chatId: theirs.chatId,
+        clientMessageId: "ask-zoya-books",
+        question: "Use the vendor from the mail?",
+        options: [{ label: "Use it" }, { label: "Not this" }],
+        untilAnswered: true,
+      },
+      (widget) => Effect.sync(() => bound.push(widget)),
+    );
+    assert.strictEqual((posted as KinWidget).chatId, theirs.chatId);
+    assert.lengthOf(bound, 1);
   }).pipe(Effect.provide(layer)),
 );
