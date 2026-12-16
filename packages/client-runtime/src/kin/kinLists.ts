@@ -2071,6 +2071,10 @@ export const kinListEditDraftOf = (def: KinListDefinition): KinListEditDraft => 
   team: def.team === true,
 });
 
+/** Older hosts only sent the open count. Restore does not require an empty list. */
+export const kinListOffersArchiveOrRestore = (def: KinListDefinition, ownerLevel: boolean) =>
+  ownerLevel || def.archivedAt !== null || (def.canArchive ?? def.open === 0);
+
 /** Whether the list's settings offer "paid in parts": a list with amounts that isn't Invoices. */
 export const kinListCanTogglePayments = (def: KinListDefinition) =>
   def.amount && !def.builtIn && def.list !== "invoices";

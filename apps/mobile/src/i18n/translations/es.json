@@ -16321,7 +16321,7 @@
   "c4ae3553bcda1aaa": "El flujo de trabajo continúa desde aquí.",
   "bc3cfdcfa09a5ab4": "El flujo de trabajo se detiene esta vez y no se hace nada más.",
   "09534de63bd5c762": "¿Detener las ejecuciones pendientes?",
-  "8706eab7ee5f3d8d": "Las ejecuciones en espera de este flujo se detienen y no se hace nada más por ellas. Sigue en pausa.",
+  "c2b211875827cdf6": "Las ejecuciones en espera y los pasos fallidos se detienen y no se hace nada más con ellos. El flujo sigue en pausa.",
   "b54c06b9defb5da8": "¿Quitar este flujo de trabajo?",
   "11ab479d1f5f88f5": "Sale de este espacio y se detienen las ejecuciones en espera. Se conserva su historial y tu Chief puede recuperarlo.",
   "d9e1765307098ba6": "Iniciado",
