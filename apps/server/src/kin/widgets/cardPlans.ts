@@ -48,6 +48,8 @@ const MAIL_ACTIONS = {
  * and none carries a draw, so no agent's ask can carry one.
  */
 export const KIN_CARD_ACTIONS = {
+  "money.bank_alert_record": "bank_alert_record",
+  "money.bank_alert_dismiss": "bank_alert_dismiss",
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
@@ -853,23 +855,26 @@ export const isRuleHeld = Schema.is(RuleHeldPlan);
  * A bank alert set aside (`work/statements/bankAlertCard.ts`): Record writes the figures it read
  * as the bank's entry; Dismiss records nothing.
  */
-const BankAlertPlan = Schema.Struct({
-  kind: Schema.Literals(["bank_alert_record", "bank_alert_dismiss"]),
-  alertId: Schema.String,
-  address: Schema.String,
-  bankName: Schema.String,
-  alert: Schema.Struct({
-    direction: Schema.Literals(["debit", "credit"]),
-    amountMinor: Schema.Number,
-    currency: Schema.String,
-    account: Schema.String,
-    date: Schema.String,
-    reference: Schema.String,
-    counterparty: Schema.NullOr(Schema.String),
-    balanceMinor: Schema.NullOr(Schema.Number),
-    sentAt: Schema.Number,
+const BankAlertPlan = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("bank_alert_dismiss"), alertId: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("bank_alert_record"),
+    alertId: Schema.String,
+    address: Schema.String,
+    bankName: Schema.String,
+    alert: Schema.Struct({
+      direction: Schema.Literals(["debit", "credit"]),
+      amountMinor: Schema.Number,
+      currency: Schema.String,
+      account: Schema.String,
+      date: Schema.String,
+      reference: Schema.String,
+      counterparty: Schema.NullOr(Schema.String),
+      balanceMinor: Schema.NullOr(Schema.Number),
+      sentAt: Schema.Number,
+    }),
   }),
-});
+]);
 export type BankAlertPlan = typeof BankAlertPlan.Type;
 export const isBankAlertPlan = Schema.is(BankAlertPlan);
 export const CardPlan = Schema.Union([

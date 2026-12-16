@@ -37,7 +37,7 @@ export const readApprovedAlert = Effect.fn("KinBankAlerts.readApproved")(functio
   if (notVouched === undefined) return yield* readAlert(mail, accounts, fallbackCurrency, reader);
   // Never recorded by itself: what it reads goes on a card for a person to record (`bankAlertCard.ts`).
   const reading = yield* readAlert(mail, accounts, fallbackCurrency, reader);
-  if (reading._tag !== "alert") return rejected("unverified");
+  if (reading._tag !== "alert") return reading.unsure ? reading : rejected("unverified");
   const domain = address.slice(address.lastIndexOf("@") + 1);
   return {
     _tag: "rejected",
@@ -62,6 +62,7 @@ const readAlert = Effect.fn("KinBankAlerts.readAlert")(function* (
     return rejected(printed.size === 0 ? "unparsed" : "other_account");
 
   const proposal = yield* reader.read({ subject: mail.subject, text: mail.text });
+  if (proposal === "unsure") return { _tag: "rejected", reason: "unparsed", unsure: true } as const;
   if (proposal === "not_one_transaction") return rejected("unparsed");
   const alert = verifyBankAlert(mail.text, proposal, fallbackCurrency, sentAt);
   if (alert === null) return rejected("unparsed");

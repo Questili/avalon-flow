@@ -24,7 +24,7 @@ import {
 } from "./bankList.ts";
 import { printedAccountEndings } from "./bankAlertGuard.ts";
 import { reportEnding } from "./endingReplay.ts";
-import { askAboutAlert } from "./bankAlertCard.ts";
+import { askAboutAlert, DISMISSED_ALERT, SHOWN_ALERT } from "./bankAlertCard.ts";
 import { authenticationRejection, readApprovedAlert } from "./bankAlertMailReading.ts";
 import {
   companyAlertMailbox,
@@ -95,6 +95,7 @@ export type AlertReading =
   | {
       readonly _tag: "rejected";
       readonly reason: AlertRejection;
+      readonly unsure?: true;
       /** An unverified alert's figures, read for its card and never recorded without a tap. */
       readonly alert?: BankAlert;
       /** The sender check failed, rather than couldn't be done. */
@@ -308,6 +309,7 @@ const retryableOnApproval = (sql: SqlClient.SqlClient, now: number) =>
 
 const unparsedRetry = (sql: SqlClient.SqlClient, now: number) =>
   sql`outcome = 'unparsed' AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now}
+    AND COALESCE(reference, '') NOT IN (${SHOWN_ALERT}, ${DISMISSED_ALERT})
     AND COALESCE(reference, '') < ${PARSER_MARKER}`;
 
 const unverifiedRetry = (sql: SqlClient.SqlClient, now: number) =>
@@ -407,7 +409,6 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
         | "removed";
     }
   >();
-  let unread = false;
   for (const message of input.messages) {
     const sentAt = message.date === null ? Number.NaN : Date.parse(message.date);
     const alertId = alertIdOf(input.connectionId, input.threadId, message);
@@ -438,10 +439,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
         reader,
       ).pipe(
         Effect.catchTags({
-          BankAlertReaderUnavailable: () => {
-            unread = true;
-            return Effect.succeed("unread" as const);
-          },
+          BankAlertReaderUnavailable: () => Effect.succeed("unread" as const),
         }),
       );
       reads.set(alertId, { message, address, sender, reading });
@@ -467,17 +465,16 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (!(yield* bankAlertMailbox(orgId, input.connectionId))) return;
+      let unread = false;
       const results = new Set<string>();
       const current = yield* sendersOf(orgId);
       const written = yield* ledgerOf;
       const ledgerMoved = written.id !== ledger.id || written.currency !== ledger.currency;
       for (const [alertId, { message, address, sender, reading: read, discovery }] of reads) {
         // Read in a currency the list no longer keeps: read again, as an unread one is.
-        const reading =
-          ledgerMoved && typeof read !== "string" && read._tag === "alert" && read.unlabelled
-            ? "unread"
-            : read;
-        if (reading === "unread") unread = true;
+        const currencyChanged =
+          ledgerMoved && typeof read !== "string" && read._tag === "alert" && read.unlabelled;
+        const reading = currencyChanged ? "unread" : read;
         const seen = yield* seenAlert(alertId);
         if (skip(seen)) continue;
         const authorized = address === undefined ? undefined : current.get(address);
@@ -489,8 +486,20 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           sender_address: address ?? null,
           sent_at: Number.isFinite(parsedTime) ? parsedTime : null,
         };
-        if (reading === "unread" && !revoked) {
-          // No model was reachable: kept to be read again, as an older parser's would be.
+        if (!revoked && (reading === "unread" || (reading._tag === "rejected" && reading.unsure))) {
+          // A concurrent ledger change needs a fresh reading, not a decision from a person.
+          const shown =
+            !currencyChanged &&
+            address !== undefined &&
+            authorized !== undefined &&
+            (yield* askAboutAlert(orgId, {
+              alertId,
+              address,
+              date: message.date,
+              subject: message.subject,
+            }));
+          const reference = shown ? SHOWN_ALERT : reading === "unread" ? UNREAD_ALERT_MARKER : null;
+          if (!shown) unread = true;
           if (seen === undefined) {
             yield* sql`INSERT INTO kin_bank_alerts ${sql.insert({
               org_id: orgId,
@@ -500,12 +509,16 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               seen_at: input.now,
               ...identity,
               outcome: "unparsed",
-              reference: UNREAD_ALERT_MARKER,
+              reference,
             })}`;
             tally.rejected++;
+          } else if (shown) {
+            yield* sql`UPDATE kin_bank_alerts SET outcome = 'unparsed', reference = ${reference}
+              WHERE org_id = ${orgId} AND alert_id = ${alertId}`;
+            if (seen.recId) results.add(seen.recId);
           } else {
             // A held or re-added row stays retryable by its own rule.
-            yield* sql`UPDATE kin_bank_alerts SET reference = ${UNREAD_ALERT_MARKER}
+            yield* sql`UPDATE kin_bank_alerts SET reference = ${reference}
               WHERE org_id = ${orgId} AND alert_id = ${alertId} AND outcome = 'unparsed'`;
           }
           continue;
@@ -630,17 +643,13 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           reading.alert !== undefined &&
           address !== undefined &&
           authorized !== undefined &&
-          (yield* askAboutAlert(
-            orgId,
-            {
-              alertId,
-              address,
-              bankName: authorized.bankName,
-              alert: reading.alert,
-              checkFailed: reading.checkFailed === true,
-            },
-            input.now,
-          ))
+          (yield* askAboutAlert(orgId, {
+            alertId,
+            address,
+            bankName: authorized.bankName,
+            alert: reading.alert,
+            checkFailed: reading.checkFailed === true,
+          }))
         )
           yield* sql`UPDATE kin_bank_alerts SET reference = ${SENDER_CHECK_MARKER}
             WHERE org_id = ${orgId} AND alert_id = ${alertId}`;

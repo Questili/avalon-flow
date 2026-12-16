@@ -17,6 +17,7 @@ export const fixtureBankAlertReader = BankAlertReader.BankAlertReader.of({
       const [, currency, amount, direction, account, day, month, year, reference] = fixture;
       return {
         kind: "transaction",
+        status: "completed",
         direction: direction === "debited" ? "debit" : "credit",
         amount: amount!,
         currency: currency!,
