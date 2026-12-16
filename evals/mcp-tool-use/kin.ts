@@ -3126,6 +3126,19 @@ export const checkDelivery = (expected: boolean | undefined, run: SampleRun, che
   });
 };
 
+/** `expect.replyShape`: how the chat lays out the visible reply, read by the chat's own `kinPageShape`. */
+export const ReplyShape = Schema.Literals(["bubble", "page"]);
+
+export const checkReplyShape = (
+  expected: typeof ReplyShape.Type | undefined,
+  visible: string,
+  checks: Check[],
+) => {
+  if (expected === undefined) return;
+  const shape = kinPageShape(visible.trim());
+  checks.push({ check: `replyShape ${expected}: ${shape}`, pass: shape === expected });
+};
+
 export const kinVisibleText = (visible: string, calls: ReadonlyArray<Call>) => {
   // A Kin card's question is posted to the chat and stands for the turn's message, so it counts.
   return [

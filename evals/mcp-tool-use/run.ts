@@ -295,6 +295,7 @@ const McpToolUseExpect = Schema.Struct({
   ),
   /** Counts on the agent's visible text, graded pass, within margin or fail. See margin.ts. */
   limits: Schema.optional(Margin.Limits),
+  replyShape: Schema.optional(Kin.ReplyShape),
   delivered: Schema.optional(Schema.Boolean),
   /** Case-sensitive regexes on the final answer: the last response's text, once the turn ended. */
   finalTextMust: Schema.optional(Schema.Array(Schema.String)),
@@ -3080,6 +3081,7 @@ export const gradeSample = (
   }
   checks.push(...Margin.limitChecks(expect.limits, visible, run.deliveredBubbles?.length));
   Kin.checkDelivery(expect.delivered, run, checks);
+  Kin.checkReplyShape(expect.replyShape, visible, checks);
   for (const p of expect.finalTextMust ?? [])
     add(
       `finalTextMust /${p}/`,
