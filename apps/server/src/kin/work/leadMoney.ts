@@ -49,7 +49,8 @@ import {
 } from "../gendocs/receiptProposals.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { turnAsker, turnChat } from "../lead/Audience.ts";
-import { outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { fileReadThisTurn, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { setUpAsked } from "../shell/setUp.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
@@ -152,14 +153,24 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
  */
 /**
  * The owner or co-owner whose own typed words, in their own chat with this agent, are all that woke
- * a turn that read no outside text: what they ask of the company's set-up applies with no card.
+ * a turn that read no outside text and no attached file (a photo, such as a logo, is fine): what
+ * they ask of the company's set-up applies with no card. The set-up turn's changes are the agent's
+ * own suggestions, not an ask, so they keep their cards; a co-owner's first word counts as one too.
  */
 export const ownerTypedAsk = Effect.fn("KinOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
   if ((yield* outsideStamp(lead)) !== undefined) return undefined;
+  if ((yield* fileReadThisTurn(lead)) === "file") return undefined;
   const typed = yield* ownTypedTurn(lead);
   if (typed === null) return undefined;
   const personId = KinPersonId.make(typed.personId);
-  return (yield* ownerLevel(lead.orgId, personId)) ? { ...typed, personId } : undefined;
+  if (!(yield* ownerLevel(lead.orgId, personId))) return undefined;
+  const setUp = yield* setUpAsked({
+    ...typed,
+    orgId: lead.orgId,
+    agentId: lead.agentId,
+    owner: true,
+  });
+  return setUp ? undefined : personId;
 });
 
 /** The yes option's id on an `askOwner` card: it is listed first. */
@@ -1590,7 +1601,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     if (typist !== undefined) {
       // Applied as Confirm applies it, as theirs; an older unanswered card can't undo it.
       changed = yield* (yield* SqlClient.SqlClient).withTransaction(
-        Effect.andThen(store, applyChange(lead.orgId, changeId, typist.personId, now)),
+        Effect.andThen(store, applyChange(lead.orgId, changeId, typist, now)),
       );
       yield* (yield* KinLevelGate).closeReplaced(
         lead,

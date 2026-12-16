@@ -667,8 +667,9 @@ export const changeLines = (current: KinCompanyProfileData, patch: ProfilePatch)
 };
 
 /**
- * Whether the patch changes bank details or a tax id: what goes on invoices and where clients pay.
- * Text an earlier turn read can sit unmarked in chat or memory, so these always wait on a Confirm.
+ * Whether the patch changes bank details, a tax id or the documents' footer: what every invoice,
+ * quote and receipt prints, and where clients pay. Text an earlier turn read can sit unmarked in
+ * chat or memory, so these always wait on a Confirm.
  */
 export const changesInvoiceFacts = (current: KinCompanyProfileData, patch: ProfilePatch) => {
   const {
@@ -679,9 +680,12 @@ export const changesInvoiceFacts = (current: KinCompanyProfileData, patch: Profi
     sac: _sac,
     lutNumber: _lutNumber,
     lutDate: _lutDate,
+    brand,
     ...rest
   } = patch;
-  return changeLines(current, rest).length !== changeLines(current, patch).length;
+  const { footer: _footer, ...look } = brand ?? {};
+  const others = brand === undefined ? rest : { ...rest, brand: look };
+  return changeLines(current, others).length !== changeLines(current, patch).length;
 };
 
 /** An agent's change, stored as asked against the profile at `baseRev`; the same one twice is one. */

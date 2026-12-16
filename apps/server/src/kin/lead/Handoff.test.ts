@@ -2489,6 +2489,40 @@ it.effect(
     ),
 );
 
+it.effect("a co-owner who asks for a character change gets its card in their own chat", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats } = ctx;
+      yield* seedCharacters(orgId);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('kavya', ${orgId}, 'kavya', 'Kavya', ${at}, 'co_owner')`;
+      const kavya = { ...owner, personId: KinPersonId.make("kavya") };
+      const direct = yield* chats.createDirect(kavya, { orgId, agentId: chief });
+      yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+        WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+      const sent = yield* chats.send(kavya, {
+        chatId: direct.chatId,
+        body: "Invented: keep it shorter with clients.",
+        clientMessageId: "kavya-ask",
+      });
+      yield* ctx.claim("kavya-event", chief, {
+        chatId: direct.chatId,
+        messageId: sent.messageId,
+        provenance: sent.author,
+      });
+      const [doc] = yield* characters(orgId, chief);
+      yield* LeadDocs.edit(scopeFor(chief), {
+        key: doc!.key,
+        sourceEventId: "kavya-event",
+        summary: "Shorter with clients",
+        operations: [{ op: "append", text: "Invented: keep it shorter with clients." }],
+      });
+      assert.lengthOf(yield* ownerCard({ ...ctx, owner: kavya, chiefChat: direct.chatId }), 1);
+      assert.lengthOf(yield* ownerCard(ctx), 0);
+    }).pipe(Effect.provide(ctx.services)),
+  ),
+);
+
 /** The routed event's turn at the Tech lead, so its tools answer for Meera. */
 const techTurn = Effect.fn("HandoffTest.techTurn")(function* (
   ctx: Effect.Success<typeof setup>,

@@ -99,6 +99,10 @@ export const markFileRead = Effect.fn("KinOutsideContent.markFileRead")(function
   yield* stampEvent(turn.orgId, fileReadKey(turn.wakeupId), kind);
 });
 
+/** What this turn read from a file someone attached: "file" or "photo", else undefined. */
+export const fileReadThisTurn = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
+  storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
+
 export const expenseFileRefusal = Effect.fn("KinOutsideContent.expenseFileRefusal")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
 ) {

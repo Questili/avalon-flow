@@ -1348,6 +1348,8 @@ export const move = Effect.fn("KinDocs.move")(function* (
     Effect.gen(function* () {
       const records = yield* KinRecords;
       const row = yield* docRow(orgId, ref, writerSees(writer));
+      // An agent's character is filed, labelled and kept by its page, never moved or archived.
+      if (row.originKey.startsWith(CHARACTER_ORIGIN)) return yield* notDeletable(row);
       const files =
         patch.projectId !== undefined || patch.partyId !== undefined || patch.company !== undefined;
       if (files && writer.view !== undefined) {

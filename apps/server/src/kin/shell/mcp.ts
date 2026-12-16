@@ -26,7 +26,6 @@ import {
   shellChangeLines,
 } from "./changes.ts";
 import { get, listSectionsRefusal, shellRefusal } from "./KinShell.ts";
-import { setUpAsked } from "./setUp.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const SECTION_IDS = ["clients", "deals", "money", "invoices"] as const;
@@ -103,14 +102,7 @@ const runPropose = Effect.fnUntraced(function* (
     baseRev: shell.rev,
     now,
   };
-  const typed = yield* ownerTypedAsk(lead);
-  // The set-up turn's changes are the agent's own suggestions, not an ask: each keeps its card.
-  // A co-owner's first word counts as one too, which only keeps the card.
-  const typist =
-    typed === undefined ||
-    (yield* setUpAsked({ ...typed, orgId: lead.orgId, agentId: lead.agentId, owner: true }))
-      ? undefined
-      : typed.personId;
+  const typist = yield* ownerTypedAsk(lead);
   if (typist !== undefined) {
     // Applied as Confirm applies it, as theirs; an older unanswered card can't undo it.
     const replaced = yield* (yield* SqlClient.SqlClient).withTransaction(

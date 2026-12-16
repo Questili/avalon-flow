@@ -37,7 +37,7 @@ import {
   redoRefused,
   redraftWaits,
 } from "../questions/askPerson.ts";
-import { effectiveAudience, turnChat, turnPeople } from "../lead/Audience.ts";
+import { effectiveAudience, turnAsker, turnChat, turnPeople } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -1063,7 +1063,7 @@ const putBackOrShow = Effect.fnUntraced(function* (
 
 /** A change to a character `Docs` held: the owner's card, and the line the agent passes on. */
 const heldForOwner = Effect.fnUntraced(function* (lead: Lead, written: Docs.HeldWrite) {
-  const { owner } = yield* holdCharacterCard(lead, written);
+  const { owner } = yield* holdCharacterCard(lead, written, (yield* turnAsker(lead)) ?? undefined);
   const sql = yield* SqlClient.SqlClient;
   const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${lead.orgId} AND person_id = ${owner}`;

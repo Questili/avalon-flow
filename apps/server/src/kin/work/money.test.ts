@@ -100,7 +100,7 @@ import { aboutTotal, addUp, dayIn, financialYearOf, formatMinor, parseAmount } f
 import { aboutInHome, type RecordedRate } from "./recordedRate.ts";
 import { budgetFlags, budgetsAnswer, budgetsView } from "./budgets.ts";
 import { cashAnswer, cashPosition, outlook, outlookAnswer } from "./moneyAnswers.ts";
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markFileRead, markOutside } from "../lead/OutsideContent.ts";
 import { MATCH_MOVED, partnersOwed } from "./partnersOwed.ts";
 import {
   dates as datesView,
@@ -347,6 +347,16 @@ const pulseTurn = (n: number, factKey: string) =>
         0, 0, 'claimed', ${`wake-${n}`})`;
     return `event-${n}`;
   });
+
+/** The owner's hello to the lead at seq 1, before any `turn` from 2 on: not their set-up turn. */
+const saidHello = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+      author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+      created_at, attachments_json)
+    VALUES ('msg-hello', ${orgId}, 'lead-chat', 1, 'human', ${ownerId}, 'lead-chat-owner',
+      'owner', 'text', 'Hi', '[]', 'posted', ${at}, '[]')`;
+});
 
 /** The owner, one lead with its direct chat in India's time zone, and a second org. */
 const seed = Effect.gen(function* () {
@@ -8443,6 +8453,7 @@ describe("the company profile", () => {
         const rows = sql<{ widgetId: string | null; applied: number; declined: number }>`
           SELECT widget_id AS "widgetId", applied_at IS NOT NULL AS applied,
             declined_at IS NOT NULL AS declined FROM kin_profile_changes ORDER BY rowid`;
+        yield* saidHello;
         // A card a turn nobody typed made, still unanswered.
         const pulse = yield* pulseTurn(1, "invented-fact");
         yield* LeadMoney.profile(scope, {
@@ -8530,9 +8541,20 @@ describe("the company profile", () => {
           ["Invented Studio", "ABCD0123456", 2],
         );
 
+        // The documents' footer prints on every invoice: a card too.
+        const footer = yield* turn(5, "Footer: Invented Studio, registered in Pune");
+        const printed = yield* LeadMoney.profile(scope, {
+          sourceEventId: footer,
+          set: { brand: { footer: "Invented Studio, registered in Pune" } },
+        });
+        assert.deepStrictEqual(
+          [printed.proposed, printed.changed],
+          [["Document footer: none → Invented Studio, registered in Pune"], undefined],
+        );
+
         // Their own words in a turn that read a mail go on a card, and change nothing yet.
-        const mailed = yield* turn(5, "Our trade name is Invented");
-        yield* markOutside({ orgId, wakeupId: "wake-5" }, "mail:invented");
+        const mailed = yield* turn(6, "Our trade name is Invented");
+        yield* markOutside({ orgId, wakeupId: "wake-6" }, "mail:invented");
         const asked = yield* LeadMoney.profile(scope, {
           sourceEventId: mailed,
           set: { tradeName: "Invented" },
@@ -8542,8 +8564,30 @@ describe("the company profile", () => {
           [["Trade name: Invented Studio → Invented"], undefined],
         );
         assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 2);
-        assert.lengthOf(yield* rows, 5);
+        assert.lengthOf(yield* rows, 6);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the owner's set-up turn, and a turn that read an attached file, keep the card", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const asked = (n: number) =>
+        LeadMoney.profile(scope, {
+          sourceEventId: `event-${n}`,
+          set: { address: `${n} Invented Road` },
+        });
+      // The owner's first word to the company's first agent: its changes are suggestions.
+      yield* turn(1, "Hi");
+      assert.deepStrictEqual((yield* asked(1)).proposed, ["Address: none → 1 Invented Road"]);
+      yield* turn(2, "Our address is in the attached file", ["address.pdf"]);
+      yield* markFileRead({ orgId, wakeupId: "wake-2" }, "file");
+      assert.deepStrictEqual((yield* asked(2)).proposed, ["Address: none → 2 Invented Road"]);
+      assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
+      // A photo, such as a logo sent in the chat, still lets their own ask apply at once.
+      yield* turn(3, "Here is our shopfront; we moved to 3 Invented Road", ["shopfront.jpg"]);
+      yield* markFileRead({ orgId, wakeupId: "wake-3" }, "photo");
+      assert.deepStrictEqual((yield* asked(3)).changed, ["Address: none → 3 Invented Road"]);
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

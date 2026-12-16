@@ -306,7 +306,7 @@ says), and typing "yes" in the chat doesn't count:
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing an agent's character;
-- changing the company's bank details or tax ids, since they go on every invoice.
+- changing the company's bank details, tax ids or document footer, since they go on every invoice.
 
 Other company details, and which sections are on, change as soon as you or a co-owner ask in your
 own chat with the agent. When a teammate asks, a schedule or a mail started the turn, or the agent read

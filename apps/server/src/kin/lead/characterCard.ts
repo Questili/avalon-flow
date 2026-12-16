@@ -149,6 +149,8 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
     readonly version: { readonly version: number; readonly body: string };
     readonly held: { readonly after?: string | null; readonly body: string };
   },
+  /** Who asked in this turn: a co-owner or Agents holder gets the card in their own chat. */
+  asker?: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const service = yield* Effect.serviceOption(KinChatService);
@@ -192,7 +194,9 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
       }));
       const actions = plans.map(characterShown);
       const draft = characterChange(version.body, held.body);
-      return yield* askAgentCard(lead, lead.ownerPersonId, {
+      const to =
+        asker !== undefined && (yield* holds(orgId, asker, "agents")) ? asker : lead.ownerPersonId;
+      return yield* askAgentCard(lead, to, {
         clientMessageId: `kin-character-held:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
         detail: `${read === undefined ? `${wants}. It only changes if you apply it.` : `${wants} after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.`}\n\n${draft}`,
