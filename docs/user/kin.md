@@ -452,12 +452,23 @@ projects, pin project notes, restore document versions,
 undo changes to team-readable memory they manage, save goals, read budgets and draft invoices with
 Money.
 
-Everything a key changes, and every message it sends, shows as from your coding agent. Some things
-stay a tap in Avalon Flow itself
-and have no way in through a key: answering cards (Confirm, choices), sending money or
-mail out of the company, recording or changing money (an invoice draft aside), people and their
-access, connections, sign-ins and keys, updates, backups and company settings, and deleting or
-archiving anything.
+On the web, open **Settings → Profile → Coding agent keys**. When you make a key with
+**Everything you can do**, you can check **Let this agent confirm or dismiss cards for me**.
+It's off by default. Existing keys and keys made on a phone can't answer cards. To change your
+choice, remove the key and make a new one.
+
+Only tick this box for a coding agent you trust to ask an agent for something and then confirm
+the card itself without anyone at the app.
+
+Your agent can then confirm, choose an option or dismiss a card in **Needs You** if you could
+do it yourself at that moment. This can include sending mail or recording a payment. The chat
+and history show that your coding agent acted for you. Cards that ask for a secret and signed
+approvals still need you in the app.
+
+A key can't manage keys, people, roles or handovers, or enter a connection's secret. It has no
+direct tools to send money or mail, record or change money (apart from invoice drafts), manage
+connections or sign-ins, update or back up Avalon Flow, change company settings, or delete or
+archive things.
 
 Task tools follow what you can see and do in Work, including your tasks on private projects. A task
 shows its project's key even if you can't open that project. Search follows your app's access. The

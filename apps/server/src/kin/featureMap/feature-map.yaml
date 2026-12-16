@@ -2612,6 +2612,7 @@ features:
         record_number,
         list_waiting,
         list_needs_you,
+        answer_card,
         list_chats,
         read_chat,
         ask_agent,
@@ -2652,10 +2653,11 @@ features:
       person's Work permissions, including for private tasks. A task row names its project by key
       even if the person can't open the project. The older client, project, doc and money tools
       still leave out private entries and entries under a private client or project. A tool whose
-      section is off or whose switch the person lacks is not listed. Answering cards, money or mail leaving the company,
-      people and access, connections and keys, the host and settings, and deleting or archiving have
-      no tool, and the repository refuses any key-marked write that drops anything or touches a
-      money list but making an invoice draft: the server's MCP instructions say so. The key shows
+      section is off or whose switch the person lacks is not listed. When making an Everything key
+      on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss
+      a card they can answer now, including a payment confirmation. Secret cards, signed approvals,
+      people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes
+      money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows
       once; the address and the setup lines, with the key left to fill, stay on their own section.
       At most three live keys, 30 days each. Settings → Profile on the web shows the same section.
     proof:

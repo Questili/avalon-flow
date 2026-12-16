@@ -813,6 +813,7 @@ export const KinChoiceCardState = Schema.Struct({
     Schema.Struct({
       personId: KinPersonId,
       name: KinTrimmedText.check(Schema.isMaxLength(200)),
+      codingAgent: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
   /** An agent's open question: it takes taps until the question closes, not for a day. */
@@ -825,6 +826,7 @@ export const KinChoiceCardState = Schema.Struct({
     Schema.Struct({
       personId: KinPersonId,
       name: KinTrimmedText.check(Schema.isMaxLength(200)),
+      codingAgent: Schema.optionalKey(Schema.Literal(true)),
       at: IsoDateTime,
     }),
   ),

@@ -10,6 +10,21 @@ export const CodingAgentCall = Context.Reference<string | undefined>(
   { defaultValue: () => undefined },
 );
 
+/** Only around the app's act method for an opted-in key. Direct keyed writes never get this. */
+export const CodingAgentTap = Context.Reference<
+  { readonly sessionId: string; readonly label: string } | undefined
+>("t3/kin/work/keyCall/CodingAgentTap", { defaultValue: () => undefined });
+
+export const tapper = Effect.fnUntraced(function* (name: string) {
+  const key = yield* CodingAgentTap;
+  return key === undefined
+    ? { name }
+    : {
+        name: `${name.slice(0, 100)}'s coding agent “${key.label}”`,
+        codingAgent: true as const,
+      };
+});
+
 /** The key a write is marked with: the writer's own, else the call's. */
 export const markedKey = Effect.fnUntraced(function* (writer: {
   readonly codingAgentKey?: string | undefined;

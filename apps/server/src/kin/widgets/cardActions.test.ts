@@ -1,3 +1,5 @@
+import { answerCard } from "../tasksKey/chat.ts";
+import { holderOf } from "../tasksKey/TasksKeys.ts";
 import { legacyAskCall } from "../questions/legacyAsk.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -3635,6 +3637,27 @@ it.effect("a payment card records only an owner-level tap, once, on the figures 
       // The card drawn before that money came in records nothing: its figures moved.
       yield* kin.tap(owner, second, "option-1", "stale-tap").pipe(Effect.exit);
       assert.strictEqual(yield* paid(), 500_00);
+
+      // A fresh receipt confirmed through an opted-in key bears that key in both histories.
+      const sessionId = AuthSessionId.make("invented-receipts");
+      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+        VALUES (${sessionId}, 'kin-coding-agent-cards', '["kin:tasks"]', 'bearer-access-token', ${at}, '2099-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at, made_by_session_id)
+        VALUES (${sessionId}, ${orgId}, ${owner.personId}, 'Work laptop', 0, ${MON + 60_000}, 'owner')`;
+      const holder = Option.getOrThrow(yield* holderOf(sessionId));
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'dev-in-finance'`;
+      const card = yield* kin.widget(yield* cardFor(3, "200"));
+      yield* answerCard(holder, { card: card.widgetId, revision: card.revision, option: 1 });
+      assert.strictEqual(yield* paid(), 700_00);
+      assert.deepStrictEqual(
+        yield* sql`SELECT actor_id, via FROM kin_operations
+        WHERE target = ${card.widgetId} AND operation = 'money.confirm'`,
+        [{ actor_id: owner.personId, via: `key:${sessionId}` }],
+      );
+      assert.isNotEmpty(
+        yield* sql`SELECT 1 FROM kin_record_changes
+        WHERE org_id = ${orgId} AND coding_agent_key = ${sessionId}`,
+      );
     }).pipe(Effect.provide(layer)),
   ),
 );

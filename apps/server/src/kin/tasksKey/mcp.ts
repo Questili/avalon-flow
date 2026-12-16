@@ -7,6 +7,7 @@ import {
   KinChatId,
   KinChatKind,
   KinMessageId,
+  KinWidgetId,
   KinDay,
   KinDocumentLine,
   KinFieldValue,
@@ -697,7 +698,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("open_invoice", {
     ...shared,
     description:
-      "Open one invoice by its key: client, amount, state, due day, notes and its lines. Issuing it, sending it and recording a payment stay a tap in Avalon Flow.",
+      "Open one invoice by its key: client, amount, state, due day, notes and its lines. This tool only reads. For a pending confirmation, check list_needs_you.",
     parameters: Schema.Struct({
       key: KinRecordKey.annotate({ description: "The invoice's key." }),
     }),
@@ -860,7 +861,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("list_waiting", {
     ...shared,
-    description: `What waits on the person now, as their Needs you list shows it: cards to answer, their late or due tasks, and news, each saying what it is; anything about an entry the key can't reach is left out, and what clients owe is money_summary's. Cards are answered by the person in Avalon Flow, never here. ${TaskPaging}`,
+    description: `What waits on the person now, as their Needs you list shows it: cards to answer, their late or due tasks, and news, each saying what it is; anything about an entry the key can't reach is left out, and what clients owe is money_summary's. Use list_needs_you for the full cards and any available answers. ${TaskPaging}`,
     parameters: Schema.Struct({ cursor: TaskCursor }),
     success: Schema.Struct({
       waiting: Schema.Array(
@@ -902,7 +903,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("read_chat", {
     ...shared,
-    description: `Read one of the person's chats or a task's discussion chat (pass either chat or task), newest messages first, with who said each, attached files, and when. Cards show their words and state, never a way to answer. ${TaskPaging}`,
+    description: `Read one of the person's chats or a task's discussion chat (pass either chat or task), newest messages first, with who said each, attached files, and when. To answer a card, check list_needs_you. ${TaskPaging}`,
     parameters: Schema.Struct({
       chat: Schema.optional(ChatId),
       task: Schema.optional(TaskKey),
@@ -932,7 +933,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("list_needs_you", {
     ...shared,
-    description: `Read the cards waiting for this person in Needs You: their full words, choices, who asked, where and when. Answering stays a tap in Avalon Flow. ${TaskPaging}`,
+    description: `Read the cards waiting for this person in Needs You: their full words, choices, who asked, where and when. Cards with a card id and revision can be answered with answer_card. ${TaskPaging}`,
     parameters: Schema.Struct({ cursor: TaskCursor, limit: chatLimit(20) }),
     success: Schema.Struct({
       ...Page,
@@ -940,6 +941,8 @@ export const TasksKeyToolkit = Toolkit.make(
       cards: Schema.Array(
         Schema.Struct({
           ...ChatCard.fields,
+          card: Schema.optional(KinWidgetId),
+          revision: Schema.optional(Schema.Int),
           chat: KinChatId,
           chatName: Schema.String,
           since: Schema.String,
@@ -952,6 +955,24 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.Destructive, false)
     .annotate(Tool.Idempotent, true)
     .annotate(Tool.OpenWorld, false),
+  Tool.make("answer_card", {
+    ...shared,
+    description:
+      "Answer a card from list_needs_you on the person's behalf. Use the card and revision shown there. To confirm or choose, pass the option number (1 is the first); to dismiss, pass 'dismiss'. Never enter secrets. If the card changed, read it again before answering.",
+    parameters: Schema.Struct({
+      card: KinWidgetId,
+      revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+      option: Schema.Union([
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+        Schema.Literal("dismiss"),
+      ]),
+    }),
+    success: Schema.Struct({ answered: Schema.Boolean }),
+  })
+    .annotate(Tool.Readonly, false)
+    .annotate(Tool.Destructive, true)
+    .annotate(Tool.Idempotent, true)
+    .annotate(Tool.OpenWorld, true),
   Tool.make("send_message", {
     ...shared,
     description: `Send a message and/or files to an existing teammate/group chat (chat) or a task's discussion chat (task; lazily creates the task chat if the task has teammates on it). Marked as from their coding agent. Files are base64-encoded and stored in the company's attachment store. No card answers. Use ask_agent for direct chats with agents.`,
@@ -1360,7 +1381,7 @@ const TASKS_ONLY_TOOLS = new Set<string>([
 
 /** The one standing line an outside agent reads on connecting: who it acts as, and what it can't. */
 export const TASKS_KEY_INSTRUCTIONS =
-  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Name people and agents as list_people gives them; what an agent does for the person (remember, remind, draft) goes through ask_agent, then get_agent_reply reads its answer. Use list_chats and read_chat for chat or task discussion history, send_message (with chat or task, and optional files) to post to a teammate, group, or task discussion, list_needs_you for cards waiting on the person, and search for records or chat names. These stay a tap in Avalon Flow and have no tool here: answering a card (Confirm, a choice, an approval, Post it); anything that sends money or mail out of the company or records money as paid or received; people, roles, places and invitations (Settings → Team); connections, sign-ins and coding agent keys (Settings → Connections, Settings → Profile); updates, backups and the company's settings (Settings → Company details); deleting or archiving anything. When asked for one of these, say it is a tap in Avalon Flow and where, and don't look for a tool.";
+  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Name people and agents as list_people gives them; what an agent does for the person (remember, remind, draft) goes through ask_agent, then get_agent_reply reads its answer. Use list_chats and read_chat for chat or task discussion history, send_message (with chat or task, and optional files) to post to a teammate, group, or task discussion, list_needs_you for cards waiting on the person, and search for records or chat names. Only if this key was made to answer cards, use answer_card to confirm, choose or dismiss a card with an id and revision from list_needs_you. Otherwise the person taps it in Needs You in Avalon Flow. Secret cards and signed approvals always stay in the app. These have no direct tool here: sending money or mail out of the company or recording money as paid or received; people, roles, handovers, places and invitations (Settings → Team); connections, sign-ins and coding agent keys (Settings → Connections, Settings → Profile); updates, backups and the company's settings (Settings → Company details); deleting or archiving anything. Without an answerable card, say where the person can do it in Avalon Flow. Never manage keys or people, change roles or handovers, or enter a connection secret.";
 /** Listed, and callable, only for a person whose own screens open Money or Memory now. */
 const ownerWithMoney = (holder: TasksKeyHolder) =>
   Effect.zipWith(readsMoney(holder), readsMemory(holder), (money, owner) => money && owner);
@@ -1505,6 +1526,11 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
   list_needs_you: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.listCards")((input) =>
       asHolder((holder) => Chat.listCards(holder, input)),
+    ),
+  ),
+  answer_card: McpToolAccess.reads(
+    Effect.fn("KinTasksKeyTools.answerCard")((input) =>
+      asHolder((holder) => Chat.answerCard(holder, input)),
     ),
   ),
   send_message: McpToolAccess.reads(
@@ -1820,6 +1846,7 @@ const listed = toolVisibility(
   Effect.fnUntraced(function* (name, method) {
     const caller = yield* Effect.serviceOption(TasksKeyCaller);
     if (Option.isNone(caller)) return false;
+    if (name === "answer_card" && !caller.value.holder.answerCards) return false;
     if (REMOVED_KEY_TOOLS.has(name)) return method === "tools/call";
     if (caller.value.holder.reach === "tasks" && !TASKS_ONLY_TOOLS.has(name)) return false;
 
