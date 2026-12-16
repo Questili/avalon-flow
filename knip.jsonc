@@ -145,6 +145,8 @@
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
       "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      // T3's CI runs it; Avalon Flow budgets startup bytes instead (scripts/kin-bundle-budget.ts).
+      "ignore": ["scripts/verify-eager-chunks.ts"],
     },
     "apps/docs": {
       // The blume CLI loads its config and component overrides by file name.

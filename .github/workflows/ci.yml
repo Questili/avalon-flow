@@ -200,13 +200,11 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
+      # Stands in for T3's startup chunk count: Avalon Flow groups its startup chunks by name
+      # (kinWebStartupChunks), so that check finds no main entry. This one budgets their bytes.
       - name: Check web bundle size budget
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/kin-bundle-budget.ts
-
-      - name: Check the web app's startup chunk budget
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node apps/web/scripts/verify-eager-chunks.ts
 
       # Release-only otherwise; build-exe rejects imports a single-executable cannot resolve.
       - name: Build CLI single-executable
