@@ -60,6 +60,8 @@ export type ConnectionRow = {
   readonly personId?: string | null;
   /** A company mailbox a turn reaches for its calendar alone (`turnMailboxes`), never stored. */
   readonly calendarOnly?: true;
+  /** The one host inside the owner's own network an owner allowed it to reach. */
+  readonly insideHost?: string | null;
 };
 
 export type ToolRow = {
@@ -139,7 +141,7 @@ const connectionColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "co
   instructions_accepted_digest AS "instructionsAcceptedDigest", created_at AS "createdAt",
   updated_at AS "updatedAt", listed_at AS "listedAt", last_ok_at AS "lastOkAt",
   last_error AS "lastError", paused_at AS "pausedAt", removed_at AS "removedAt",
-  teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
+  teammates_allowed AS "teammatesAllowed", person_id AS "personId", inside_host AS "insideHost"`;
 
 const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connectionId",
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",
@@ -323,6 +325,7 @@ export const connectionView = (
   ...(row.kind === "remote" && row.personId == null
     ? { teammatesAllowed: row.teammatesAllowed !== 0 }
     : {}),
+  ...(row.insideHost == null ? {} : { reachesInside: true as const }),
   state: row.state,
   paused: row.pausedAt !== null,
   accountLabel: row.accountLabel,
