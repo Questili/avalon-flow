@@ -55,6 +55,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
@@ -11351,6 +11352,32 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           FROM kin_connection_asks ORDER BY proposed_at DESC LIMIT 1`;
         assert.strictEqual(ask?.entry, "rec_w7");
         assert.lengthOf(fake.sent(), 0);
+
+        const warnings: unknown[] = [];
+        const sent = yield* tap(cards.at(-1)!.widgetId, member).pipe(
+          Effect.provideService(Statement.CurrentTransformer, (statement) =>
+            Effect.succeed(
+              /SELECT key FROM kin_records\s+WHERE org_id = \? AND record_id = \?/.test(
+                statement.compile()[0],
+              )
+                ? sql.unsafe("SELECT * FROM missing_task_fixture")
+                : statement,
+            ),
+          ),
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Warn") warnings.push(message);
+              }),
+            ]),
+          ),
+        );
+        assert.deepStrictEqual(sent, { state: "sent", reason: null });
+        assert.lengthOf(fake.sent(), 1);
+        assert.deepStrictEqual(yield* sql`SELECT note FROM kin_client_touches`, [
+          { note: OWN_MAIL_TOUCH },
+        ]);
+        assert.include(JSON.stringify(warnings), "Kin couldn't read the task key for sent mail");
       }),
     ),
   );

@@ -4362,6 +4362,12 @@ export const countryWorded = <A, E, R>(lead: Lead, saved: boolean, call: Effect.
             answeringChooser:
               asker !== null &&
               (yield* ownerLevel(lead.orgId, KinPersonId.make(asker)).pipe(
+                Effect.tapError((error) =>
+                  Effect.logWarning("Kin couldn't check who can choose the company country", {
+                    orgId: lead.orgId,
+                    error: error._tag,
+                  }),
+                ),
                 Effect.orElseSucceed(() => false),
               )),
           });

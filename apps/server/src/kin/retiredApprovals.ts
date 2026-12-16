@@ -71,6 +71,12 @@ export const makeKinRetiredApprovalHandlers = Effect.fn("makeKinRetiredApprovalH
         person !== undefined &&
         (yield* ownerLevel(orgId, person.personId).pipe(
           Effect.provideContext(kin.value),
+          Effect.tapError((error) =>
+            Effect.logWarning("Kin couldn't check the owner level for the audit log", {
+              orgId,
+              error: error._tag,
+            }),
+          ),
           Effect.orElseSucceed(() => false),
         ));
       if (identity.owner.orgId !== orgId || !level || person === undefined) {

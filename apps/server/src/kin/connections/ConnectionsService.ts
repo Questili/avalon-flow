@@ -8730,6 +8730,13 @@ const make = Effect.gen(function* () {
         ? []
         : yield* sql<{ key: string }>`SELECT key FROM kin_records
             WHERE org_id = ${orgId} AND record_id = ${row.entryRecordId}`.pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Kin couldn't read the task key for sent mail", {
+                orgId,
+                askId,
+                reason: error.reason._tag,
+              }),
+            ),
             Effect.orElseSucceed(() => []),
           );
     if (prepared._tag === "email")
