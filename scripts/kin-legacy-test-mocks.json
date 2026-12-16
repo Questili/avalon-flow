@@ -312,7 +312,6 @@
     "apps/server/src/http.kin.test.ts",
     "apps/server/src/kin/chat/attachmentTile.test.ts",
     "apps/server/src/kin/tasksKey/TasksKeys.test.ts",
-    "apps/server/src/kin/work/cardAnswers.test.ts",
     "apps/server/src/kin/work/statements/bankAlerts.test.ts",
     "apps/server/src/kin/work/statements/debitBill.test.ts",
     "apps/server/src/kin/work/statements/debitRepaid.test.ts",
@@ -323,6 +322,7 @@
   "10": [
     "apps/mobile/src/features/chats/components/KinMessageSheet.test.tsx",
     "apps/mobile/src/features/chats/components/KinWorkingSheet.test.tsx",
+    "apps/server/src/kin/work/cardAnswers.test.ts",
     "apps/server/src/mcp/McpHttpServer.kin.test.ts"
   ],
   "11": [
