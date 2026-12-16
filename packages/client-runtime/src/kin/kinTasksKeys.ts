@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
+import { mFallback, msg, type M } from "gt-i18n";
 import { kinNow } from "./kinNow.ts";
 import {
   KIN_TASKS_KEY_PATH,
@@ -124,11 +125,13 @@ function expiresText(expiresAt: Date, now: Date): string {
 export function kinTasksKeyRows(
   keys: readonly KinTasksKey[],
   now: Date = kinNow(),
+  resolve: M = mFallback,
 ): readonly KinTasksKeyRow[] {
   return keys.map((key) => ({
     sessionId: key.sessionId,
     label: key.label,
     line: [
+      ...(key.answerCards ? [resolve(msg("can answer cards"))] : []),
       `Made ${formatKinTime(new Date(key.createdAt), now)}`,
       expiresText(new Date(key.expiresAt), now),
       key.lastUsedAt === null
