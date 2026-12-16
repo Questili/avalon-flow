@@ -24,7 +24,7 @@ import { holderLine, noticeHolder } from "./holderNotice.ts";
 import { LOOKED_AFTER_SENSES } from "./senses/deals.ts";
 import { type SenseContext, type SensedFact } from "./senses/shared.ts";
 import { DAY_MS, HOUR_MS } from "./thresholds.ts";
-import { forHolder, markTold, untold } from "./told.ts";
+import { forHolder, markCounted, markTold, untold } from "./told.ts";
 import type { KinShell as Shell } from "@t3tools/contracts";
 import { sectionOn } from "../shell/KinShell.ts";
 import { morningMoneyLines } from "./morningMoney.ts";
@@ -404,10 +404,12 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     });
     const needsYouFit = fit(needsYou);
     const clientsFit = fit(clients);
-    // Told is what a line on the page names; one past a section's cut ("and 3 more") stays untold.
-    const named = [needsYouFit, clientsFit].flatMap((lines) =>
-      lines.slice(0, SHOWN).flatMap((one) => (one.fact === undefined ? [] : [one.fact])),
-    );
+    // Told is what a line on the page names. One past a section's cut ("and 3 more") is counted
+    // for today, so no notice repeats it this morning, and tomorrow's message names it.
+    const factsOf = (lines: ReadonlyArray<{ readonly fact?: KinPulseFact }>) =>
+      lines.flatMap((one) => (one.fact === undefined ? [] : [one.fact]));
+    const named = [needsYouFit, clientsFit].flatMap((lines) => factsOf(lines.slice(0, SHOWN)));
+    const counted = [needsYouFit, clientsFit].flatMap((lines) => factsOf(lines.slice(SHOWN)));
     const steps = !clientsOn
       ? []
       : yield* sql<{
@@ -505,6 +507,7 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       at,
       zone: ctx.zone,
     });
+    yield* markCounted({ orgId, personId, eventId: messageId, facts: counted, at, zone: ctx.zone });
     sent.push({ personId, day });
   }
   return sent;
