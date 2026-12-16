@@ -704,7 +704,9 @@ function MoneyReadyBody(
   const agent = useKinAskAgent(target);
   const canAddLead =
     useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId)) && ownerLevel;
-  const scopeNote = kinScopeNote("money", scope, m);
+  // A teammate keeping the books reads the whole ledger, so "only shared figures" isn't true for them.
+  const keepsBooks = useAtomValue(kinClient.workPaymentRecord.permissionAtom(target.environmentId));
+  const scopeNote = keepsBooks ? null : kinScopeNote("money", scope, m);
   // Before anything is tracked, one sentence says what Money will show; the bank leads the way in.
   const first =
     props.inline || !view.empty || !scope.all ? null : agent !== null ? null : canAddLead ? (

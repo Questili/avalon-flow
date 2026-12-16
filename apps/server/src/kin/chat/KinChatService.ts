@@ -215,7 +215,7 @@ import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { CodingAgentTap, tapper } from "../work/keyCall.ts";
 import { captureChatPromises } from "../work/chatPromises.ts";
-import { canManageGroup, memberReads, teammateWipeBlock } from "./sharing.ts";
+import { canManageGroup, chatShared, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
@@ -661,6 +661,8 @@ export type KinChatServiceShape = {
       readonly forChat?: true;
       /** Kin's own unprompted card: it waits in Needs you but never rings. */
       readonly silent?: true;
+      /** Kin's card about a mail rule, written for the chat as its proposal is (`mailRuleAudience`). */
+      readonly mailRule?: true;
     },
   ) => Effect.Effect<KinWidget, ServiceError>;
   /** A card Kin fills from stored rows, such as a doc card; no tap answers it. */
@@ -1315,6 +1317,12 @@ const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
     );
   /** A person's words are the chat's; a lead's are the owner's alone on an owner-only turn. */
+  // A mail rule card stays owner-only in an owner's direct chat; a teammate's own reads as shared.
+  const mailRuleAudience = (orgId: KinOrgId, chatId: KinChatId) =>
+    chatShared(sql, { orgId, chatId }).pipe(
+      Effect.map((shared): WriteAudience => (shared ? "chat" : "owner")),
+      Effect.mapError(toPersistenceSqlError("KinChatService.mailRuleAudience")),
+    );
   const authorAudience = (identity: Identity) =>
     identity._tag === "agent"
       ? sharedTurn(identity).pipe(
@@ -1743,7 +1751,8 @@ const make = Effect.gen(function* () {
       readonly floorRunId?: string | null;
       readonly clientId: { readonly kind: "send" | "act"; readonly id: string } | null;
       readonly forChat?: boolean;
-      readonly serverMailRule?: true;
+      /** A mail rule card's write audience (`mailRuleAudience`). */
+      readonly serverMailRule?: WriteAudience;
       readonly relay?: KinMessageRelay | undefined;
       readonly passedOn?: KinMessageOrigin | undefined;
       readonly keySource?: string | undefined;
@@ -1766,8 +1775,8 @@ const make = Effect.gen(function* () {
     const message = yield* repo.insertMessage({
       orgId: identity.orgId,
       audience:
-        input.serverMailRule === true
-          ? "owner"
+        input.serverMailRule !== undefined
+          ? input.serverMailRule
           : input.forChat === true
             ? "chat"
             : yield* authorAudience(identity),
@@ -1776,7 +1785,10 @@ const make = Effect.gen(function* () {
       placeReplyFigures: input.placeReplyFigures,
       ...(input.pictureRefs === undefined ? {} : { pictureRefs: input.pictureRefs }),
       ...(identity._tag === "agent" && identity.hostPosted === true
-        ? { serverPosted: input.serverMailRule === true ? ("mail_rule" as const) : (true as const) }
+        ? {
+            serverPosted:
+              input.serverMailRule !== undefined ? ("mail_rule" as const) : (true as const),
+          }
         : {}),
       chatId: input.chatId,
       messageId,
@@ -2528,7 +2540,7 @@ const make = Effect.gen(function* () {
     const at = yield* now;
     const updated = yield* repo.updateWidget({
       ...widget,
-      audience: "owner",
+      audience: yield* mailRuleAudience(identity.orgId, widget.chatId),
       expectedRevision: widget.revision,
       state,
       closedAt: at,
@@ -3466,9 +3478,10 @@ const make = Effect.gen(function* () {
       readonly askPersonId?: KinPersonId;
       readonly forChat?: true;
       readonly silent?: true | undefined;
+      readonly mailRule?: true;
     },
   ) {
-    const mailRule = input.type === KIN_MAIL_RULE_CARD_TYPE;
+    const mailRule = input.type === KIN_MAIL_RULE_CARD_TYPE || input.mailRule === true;
     if (mailRule && identity.hostPosted !== true) return yield* notAllowed;
     // A proposal can name a lead before its first turn has a runtime thread.
     const member = yield* mailRule
@@ -3528,7 +3541,9 @@ const make = Effect.gen(function* () {
       clientId: { kind: "send", id: input.clientMessageId },
       publish: false,
       ...(identity.hostPosted === true ? { serverCard: true } : {}),
-      ...(mailRule ? { serverMailRule: true } : {}),
+      ...(mailRule
+        ? { serverMailRule: yield* mailRuleAudience(identity.orgId, input.chatId) }
+        : {}),
       ...(input.forChat === true ? { forChat: true } : {}),
       silent: input.silent ?? (held ? true : undefined),
     });
@@ -3553,7 +3568,7 @@ const make = Effect.gen(function* () {
     yield* repo.insertWidget({
       ...widget,
       audience: mailRule
-        ? "owner"
+        ? yield* mailRuleAudience(identity.orgId, input.chatId)
         : input.forChat === true
           ? "chat"
           : yield* authorAudience(identity),
@@ -6019,6 +6034,7 @@ const make = Effect.gen(function* () {
               ? { askPersonId: input.addressedTo.personId }
               : {}),
             ...(input.forChat === true ? { forChat: true as const } : {}),
+            ...(input.mailRule === true ? { mailRule: true as const } : {}),
             silent: input.silent,
           }),
         ),
@@ -6234,7 +6250,7 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const closed = yield* repo.updateWidget({
           ...older,
-          audience: "owner",
+          audience: yield* mailRuleAudience(identity.orgId, older.chatId),
           state: { ...state, decision: { status: "replaced" } } satisfies KinMailRuleCardState,
           expectedRevision: older.revision,
           closedAt: at,

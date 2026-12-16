@@ -39,10 +39,13 @@ import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
 import { wakeupOfActiveRun, wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
 import { socialSeatThread } from "../social/seat.ts";
+import { typedSql } from "../chat/keySent.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { seatOf } from "./characterDefaults.ts";
 import {
   HELPER_SESSION_REFUSAL,
   HELPER_TOOLS,
+  helperAsker,
   isHelperTurn,
   KinResearchHelper,
 } from "./helperTurn.ts";
@@ -215,6 +218,20 @@ const followsOthersAnswer = Effect.fn("KinAgentSession.followsOthersAnswer")(fun
   return rows.length > 0;
 });
 
+/** Whether `person` typed a chat message this turn answers: a schedule or card tap asks no shell. */
+const typedInTurn = Effect.fnUntraced(function* (turn: Turn, person: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND ${sql.literal(typedSql("m"))} AND m.kind IS NOT 'widget_action'
+      AND m.author_person_id = ${person}
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message' LIMIT 1`;
+  return rows.length > 0;
+});
+
 /**
  * Why a thread's built-in tools (shell, edits, web, sub-agents) may not run now, or `undefined`
  * when they may. A delegated task follows its asking turn, including its provenance.
@@ -223,10 +240,20 @@ export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal"
   function* (threadId: ThreadId) {
     const { work, turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
-    if (work === "task" && (yield* isHelperTurn(turn))) return HELPER_SESSION_REFUSAL;
+    // A helper started for one owner-level asker has the shell their own chat would give them.
+    const helper = work === "task" && (yield* isHelperTurn(turn));
+    const asker = helper ? yield* helperAsker(turn) : undefined;
+    if (
+      helper &&
+      (asker === undefined ||
+        !(yield* ownerLevel(turn.orgId, asker)) ||
+        !(yield* typedInTurn(turn, asker)))
+    )
+      return HELPER_SESSION_REFUSAL;
     if ((yield* approvalOf(turn))._tag !== "none") return SESSION_REFUSAL.approved;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
-    if ((yield* effectiveAudience(turn)) !== "owner_only") return SESSION_REFUSAL.shared;
+    if (asker === undefined && (yield* effectiveAudience(turn)) !== "owner_only")
+      return SESSION_REFUSAL.shared;
     if (yield* followsOthersAnswer(turn)) return ANSWER_REFUSAL;
     if (yield* outsideRead(turn)) return SESSION_REFUSAL.outside;
     if (taskRoot !== undefined && (yield* outsideRead(taskOutsideTurn(turn, taskRoot))))

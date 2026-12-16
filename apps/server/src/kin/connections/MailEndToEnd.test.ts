@@ -160,6 +160,7 @@ import { approvedWords } from "../lead/approvedDraft.ts";
 import { approvalDedupeKey, approvalEventId } from "../questions/approval.ts";
 import {
   inheritPrivacy,
+  memoryPrivateTo,
   PRIVATE_NOTES,
   PRIVATE_WRITE,
   privateRefusal,
@@ -11134,6 +11135,61 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.strictEqual(
           yield* privateRefusal(scheduled, "kin_journal", {}),
           PRIVATE_NOTES("Meera"),
+        );
+        // Her own check-in, and the owner's own brief, write as her schedule does; and save to
+        // memory private to its person. A check-in someone else set keeps the short list.
+        fake.addAccount({ provider: "google", address: ARJUN_OWN, name: "Arjun" });
+        yield* connectOwn(fake, owner, ARJUN_OWN);
+        const checkIn = (id: string, saidBy: string, chat: string, mailbox: string) =>
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+                source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
+                updated_at, check_in)
+              VALUES (${`task-${id}`}, ${orgId}, ${id}, ${lead}, ${chat}, 'settings', ${saidBy},
+                'owner_only', 'hash', 'inbox', 0, 0, 1)`;
+            yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+                received_at, queued_at, state)
+              VALUES (${`pulse-${id}`}, ${orgId}, ${lead}, 'pulse', 'P2', ${JSON.stringify({
+                ...event,
+                eventId: `pulse-${id}`,
+                dedupeKey: id,
+                factKeys: [],
+                // The company's brief names no person; a teammate's own check-in names them.
+                ...(chat === "cos-owner" ? { chatId: undefined, origin: undefined } : {}),
+                checkIn: {
+                  scheduleId: id,
+                  title: "Check-in",
+                  what: "Look over the day.",
+                  slot: id,
+                },
+              })}, 0, 0, 'queued')`;
+            yield* wake({ eventId: `pulse-${id}` });
+            yield* callTool(mailbox, "mail_search", { query: "kickoff" });
+            return { orgId, agentId: lead, wakeupId: `wake-${wakes}` };
+          });
+        const brief = yield* checkIn("checkin-morning", owner, "cos-owner", ARJUN_OWN);
+        const hers = yield* checkIn("checkin-meera", member, chatId, MEERA);
+        for (const [turn, person, name] of [
+          [brief, owner, "Arjun"],
+          [hers, member, "Meera"],
+        ] as const) {
+          assert.strictEqual(yield* privateTo(turn), person);
+          for (const tool of [
+            "record_update",
+            "record_create",
+            "doc_create",
+            "bills_add",
+            "files_save",
+          ])
+            assert.isUndefined(yield* privateRefusal(turn, tool, {}), `${name}: ${tool}`);
+          assert.strictEqual(yield* memoryPrivateTo(turn), person);
+          assert.strictEqual(yield* privateRefusal(turn, "kin_journal", {}), PRIVATE_NOTES(name));
+        }
+        const others = yield* checkIn("checkin-for-meera", owner, chatId, MEERA);
+        assert.strictEqual(yield* privateTo(others), member);
+        assert.strictEqual(
+          yield* privateRefusal(others, "record_update", {}),
+          PRIVATE_WRITE("Meera"),
         );
         // A reminder it set runs as a turn of hers too, before its prompt is read.
         yield* wake({ person: owner });

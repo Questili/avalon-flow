@@ -411,10 +411,12 @@ describe("kinSettingsGroups", () => {
     ]);
     expect(kinPhoneSettingsRows({ ...ROLES.member, aiAccounts: true }).company).toEqual([
       "watches",
+      "mailRules",
     ]);
-    // Clients on or off, a teammate's Company is What Kin checked alone: no read-only Deals.
-    expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["watches"]);
-    expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["watches"]);
+    // Clients on or off, a teammate's Company is What Kin checked and their own mail rules (the
+    // row draws only for a mailbox holder): no read-only Deals.
+    expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["watches", "mailRules"]);
+    expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["watches", "mailRules"]);
   });
 
   it("opens a Company address only for the owner level; anything else lands on the profile", () => {

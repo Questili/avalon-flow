@@ -185,6 +185,21 @@ it.effect(
         task("failed", { completedAt: DateTime.makeUnsafe("2026-11-16T10:00:02.000Z") }),
       );
       assert.lengthOf(refused, 1);
+
+      // A shared turn's helper is charged like any task, and never gets an owner's card.
+      const shared = ThreadId.make("kin-shared:tech");
+      yield* identity.registerAgentThread({ orgId: owner.orgId, agentId, threadId: shared });
+      const sharedChild = ThreadId.make("invented-shared-child");
+      const before = yield* sql`SELECT 1 FROM kin_widgets WHERE type = 'task'`;
+      yield* tasks.observe(
+        task("completed", {
+          id: NodeId.make("invented-shared-task"),
+          threadId: shared,
+          childThreadId: sharedChild,
+        }),
+      );
+      assert.deepStrictEqual(charges.at(-1), { threadId: sharedChild, turns: 1 });
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_widgets WHERE type = 'task'`, before.length);
     }).pipe(Effect.provide(layer)),
 );
 

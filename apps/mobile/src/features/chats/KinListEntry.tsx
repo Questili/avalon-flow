@@ -900,7 +900,8 @@ export function KinListEntryBody(
           busy={busy}
           onMakePdf={props.onMake}
         />
-      ) : !canChange ? null : (
+      ) : !canChange && !(recordsPayment && canPay) ? null : (
+        // Recording a payment is its own gate: a teammate keeping the books has it without `canChange`.
         <View className="gap-2">
           {finish === null ? null : (
             <Button
