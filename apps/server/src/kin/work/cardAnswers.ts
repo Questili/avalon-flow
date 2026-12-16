@@ -48,6 +48,8 @@ import {
   isFactCard,
   isPrivateShare,
   isQuiet,
+  isRuleHeld,
+  isBankAlertPlan,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
@@ -181,6 +183,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan?.kind === "undo_repaid" ||
     (input.plan !== undefined &&
       (isQuiet(input.plan) ||
+        isRuleHeld(input.plan) ||
+        isBankAlertPlan(input.plan) ||
         isCharacterPlan(input.plan) ||
         isPrivateShare(input.plan) ||
         isFactCard(input.plan)))

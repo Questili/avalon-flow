@@ -655,13 +655,19 @@ ${UPI_DEBIT}`),
       "unverified",
     ],
   ] satisfies ReadonlyArray<readonly [string, AlertMail, AlertRejection]>)(
-    "never calls the reader for %s",
+    "never records %s by itself",
     ([, input, reason]) =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(
-          yield* read(input, transaction, "INR", () => assert.fail("reader called")),
-          { _tag: "rejected", reason },
-        );
+        if (reason !== "unverified")
+          return assert.deepStrictEqual(
+            yield* read(input, transaction, "INR", () => assert.fail("reader called")),
+            { _tag: "rejected", reason },
+          );
+        // An unconfirmed sender's figures are read for its card, and it stays unverified.
+        const reading = yield* read(input, transaction);
+        assert.strictEqual(reading._tag, "rejected");
+        assert.strictEqual(reading._tag === "rejected" && reading.reason, "unverified");
+        assert.strictEqual(reading._tag === "rejected" && reading.alert?.account, "4821");
       }),
   );
 });

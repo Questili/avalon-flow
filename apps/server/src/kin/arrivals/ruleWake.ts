@@ -32,6 +32,7 @@ import { textLocale } from "../work/companyProfile.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import { companyRuleMailbox, directRuleLead, ruleSetter } from "./ruleAccess.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
+import { askAboutFailedSenders, askAboutLimit } from "./ruleHeldCard.ts";
 import { holdRuleMail, pendingRuleMail } from "./ruleLifecycle.ts";
 import { monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
 import { mailRulePhrase, matchMailRule } from "./ruleMatch.ts";
@@ -286,6 +287,9 @@ export const recordManualRuleMail = Effect.fn("KinMailRules.recordManualMail")(f
 
 const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: number) {
   const sql = yield* SqlClient.SqlClient;
+  const ruleMatch = Option.getOrUndefined(decodeMatch(rule.matchJson));
+  if (rule.state === "on" && ruleMatch !== undefined)
+    yield* askAboutFailedSenders(rule, kinMailRuleMatchLine(ruleMatch), at);
   const pending = pendingRuleMail(sql, rule.orgId, [rule.ruleId]);
   const [first, ...rest] = yield* sql<WakeMail & { total: number }>`
     SELECT ${sql.literal(mailColumns)}, COUNT(*) OVER () AS total
@@ -327,17 +331,15 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
         zone,
         locale: yield* textLocale(rule.orgId),
       });
-      yield* notice(
-        rule,
-        `limit:${limit.month}`,
-        mailRuleLimitNotice({
-          match: destination.match,
-          mailbox: destination.mailbox.label,
-          monthlyCap: rule.monthlyCap,
-          until,
-        }),
-        at,
-      );
+      const words = mailRuleLimitNotice({
+        match: destination.match,
+        mailbox: destination.mailbox.label,
+        monthlyCap: rule.monthlyCap,
+        until,
+      });
+      const label = kinMailRuleMatchLine(destination.match);
+      if (!(yield* askAboutLimit(rule, { label, month: limit.month, notice: words }, at)))
+        yield* notice(rule, `limit:${limit.month}`, words, at);
     }
     return;
   }
@@ -439,7 +441,7 @@ export const checkRuleWake = Effect.fn("KinMailRules.checkQueuedWake")(function*
               filter,
               { ...row, hasFile: row.hasFile === null ? null : row.hasFile === 1 },
               { subject: "defer" },
-            ) === "match",
+            ) !== "no_match",
         );
         if (!stillMatches) return { dropped: true as const };
       }

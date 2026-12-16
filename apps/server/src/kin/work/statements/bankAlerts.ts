@@ -24,6 +24,7 @@ import {
 } from "./bankList.ts";
 import { printedAccountEndings } from "./bankAlertGuard.ts";
 import { reportEnding } from "./endingReplay.ts";
+import { askAboutAlert } from "./bankAlertCard.ts";
 import { authenticationRejection, readApprovedAlert } from "./bankAlertMailReading.ts";
 import {
   companyAlertMailbox,
@@ -91,7 +92,12 @@ export type AlertReading =
       /** The mail printed no currency, so the alert is in the bank list's (or the company's). */
       readonly unlabelled: boolean;
     }
-  | { readonly _tag: "rejected"; readonly reason: AlertRejection };
+  | {
+      readonly _tag: "rejected";
+      readonly reason: AlertRejection;
+      /** An unverified alert's figures, read for its card and never recorded without a tap. */
+      readonly alert?: BankAlert;
+    };
 
 const writer: Writer = { actor: { _tag: "system" }, via: "import" };
 
@@ -221,7 +227,7 @@ const existingEntry = Effect.fn("KinBankAlerts.existing")(function* (
   return undefined;
 });
 
-const recordAlert = Effect.fn("KinBankAlerts.record")(function* (
+export const recordAlert = Effect.fn("KinBankAlerts.record")(function* (
   orgId: KinOrgId,
   owner: KinPersonId,
   sender: ApprovedSender,
@@ -610,6 +616,25 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               seen_at: input.now,
               ...result,
             })}`;
+        if (
+          result.outcome === "unverified" &&
+          !revoked &&
+          typeof reading !== "string" &&
+          reading._tag === "rejected" &&
+          reading.alert !== undefined &&
+          address !== undefined &&
+          authorized !== undefined
+        )
+          yield* askAboutAlert(
+            orgId,
+            {
+              alertId,
+              address,
+              bankName: authorized.bankName,
+              alert: reading.alert,
+            },
+            input.now,
+          );
       }
       for (const recId of results) yield* reportEnding(orgId, recId);
       if (input.recheckedThread && !unread) {
