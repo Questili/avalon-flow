@@ -1770,7 +1770,7 @@ it.effect.each<{
     overdue: true,
     page: true,
     written: ["Two things need you today."],
-    stored: ["Two things need you today.\n\n```kin_visual Tuesday morning\nf_testpage01\n```"],
+    stored: ["```kin_visual Tuesday morning\nf_testpage01\n```\n\nTwo things need you today."],
   },
   {
     name: "its own page on the figures' day",
@@ -1778,7 +1778,7 @@ it.effect.each<{
     page: true,
     written: ["A steady week; Orbit's renewal is the one call."],
     stored: [
-      "A steady week; Orbit's renewal is the one call.\n\n```kin_visual Tuesday morning\nf_testpage01\n```",
+      "```kin_visual Tuesday morning\nf_testpage01\n```\n\nA steady week; Orbit's renewal is the one call.",
     ],
   },
   {
@@ -5496,7 +5496,7 @@ it.effect.each([false, true])(
         (yield* posted).map((post) => post.body),
         [
           page
-            ? `${text}\n\n\`\`\`kin_visual Afternoon\nf_testpage02\n\`\`\``
+            ? `\`\`\`kin_visual Afternoon\nf_testpage02\n\`\`\`\n\n${text}`
             : "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.",
         ],
       );

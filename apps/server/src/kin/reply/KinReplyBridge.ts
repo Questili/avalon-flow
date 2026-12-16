@@ -939,27 +939,46 @@ const make = Effect.gen(function* () {
     text: string,
   ) {
     if (wake.replied || kinIsPage(text)) return text;
-    // Beside its page the text is the takeaway: a line or two, never a heading over the page.
-    if (yield* postedPage(wake, true)) return text;
+    // Plain text reaches the chat only without the send-only voice, so the voice is not asked here.
+    const scheduled = scheduledWake(wake.orgId, wake.wakeupId, {
+      ...wake.lane,
+      voice: "send",
+    }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orElseSucceed(() => false),
+    );
+    // Beside its page the text is the takeaway, never a heading over the page. A schedule's page
+    // leads its one message, the takeaway its caption and the push's line (`kinPageGist`).
+    const pages = yield* pendingPages(wake);
+    if (pages.length > 0)
+      return !text.includes(KIN_FIGURE_SCHEME) && (yield* scheduled)
+        ? [...pages.map((page) => `![${page.title}](${KIN_FIGURE_SCHEME}${page.id})`), text].join(
+            "\n\n",
+          )
+        : text;
     const brief = yield* briefIn(wake);
     if (brief !== undefined) return kinAsPage(text, SEEDED_BRIEFS.has(brief.scheduleId));
     // Any other schedule's turn (a teammate's own check-in, a scheduled run) that sent text in
-    // place of its page: its labels become headings, and a single thing stays as written. Plain
-    // text reaches the chat only without the send-only voice, so the voice is not asked here.
-    return (yield* scheduledWake(wake.orgId, wake.wakeupId, { ...wake.lane, voice: "send" }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => false),
-    ))
-      ? kinAsPage(text, false)
-      : text;
+    // place of its page: its labels become headings, and a single thing stays as written.
+    return (yield* scheduled) ? kinAsPage(text, false) : text;
   });
-  // A page (`kin_visual`) this turn made in its chat; `pending` only one not yet under a reply.
-  const postedPage = (wake: Wake, pending = false) =>
+  // A page (`kin_visual`) this turn made in its chat.
+  const postedPage = (wake: Wake) =>
     sql`SELECT 1 FROM kin_turn_figures WHERE org_id = ${wake.orgId}
       AND wakeup_id = ${wake.wakeupId} AND chat_id = ${wake.lane.chatId} AND kind = 'visual'
-      AND (${pending ? 1 : 0} = 0 OR message_id IS NULL) LIMIT 1`.pipe(
+      LIMIT 1`.pipe(
       Effect.map((rows) => rows.length > 0),
       Effect.orElseSucceed(() => false),
+    );
+  // The pages this turn made that no reply holds yet.
+  const pendingPages = (wake: Wake) =>
+    sql<{ id: string; title: string | null }>`SELECT figure_id AS id,
+        json_extract(embed_json, '$.title') AS title FROM kin_turn_figures
+      WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
+        AND chat_id = ${wake.lane.chatId} AND kind = 'visual' AND message_id IS NULL
+      ORDER BY created_at, rowid`.pipe(
+      Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
+      Effect.orElseSucceed(() => []),
     );
   // A schedule's turn that said something without its page: the text stood in for it (the page
   // repair above), and Health counts the miss.
