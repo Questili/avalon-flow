@@ -112,8 +112,9 @@ const hold = Effect.fn("KinFiles.hold")(function* (
   );
   return {
     id: change.id,
-    pending:
-      "Added to the Files card. Add the other requested steps now. Nothing changes until Apply.",
+    pending: askerHolds
+      ? "Added to the Files card. Add the other requested steps now. Nothing changes until Apply."
+      : "Added to a Files card for an owner or whoever holds Files to apply. Tell the asker it waits for them.",
   };
 });
 

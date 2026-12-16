@@ -1963,8 +1963,10 @@ test("after outside text, files_trash and files_restore join the Files Apply car
       );
       const first = yield* Organise.trash(scope, { id: trashLater });
       const second = yield* Organise.restore(scope, { id: restoreLater });
-      assert.isTrue("pending" in first);
-      assert.isTrue("pending" in second);
+      const holderNote =
+        "Added to a Files card for an owner or whoever holds Files to apply. Tell the asker it waits for them.";
+      assert.strictEqual("pending" in first ? first.pending : undefined, holderNote);
+      assert.strictEqual("pending" in second ? second.pending : undefined, holderNote);
       assert.isUndefined((yield* files.get(orgId, owner, { id: trashLater })).item.trashed);
       assert.isDefined((yield* files.get(orgId, owner, { id: restoreLater })).item.trashed);
       const holderWaiting = yield* asks.waiting(person(zoya));
@@ -1992,6 +1994,24 @@ test("after outside text, files_trash and files_restore join the Files Apply car
       assert.isDefined((yield* files.get(orgId, owner, { id: trashLater })).item.trashed);
       assert.isUndefined((yield* files.get(orgId, owner, { id: restoreLater })).item.trashed);
       assert.isEmpty(yield* asks.waiting(person(rhea)));
+
+      // When an asker who holds Files calls after outside text, keep the shorter self-apply text.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+      const ownerWake = "files-owner-wakeup";
+      yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES (${orgId}, ${finance}, ${ownerWake}, 'finance-thread', 'fixture', 3, 'running',
+          '["files-owner-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('files-owner-event', ${orgId}, ${finance}, 'chat.message', 'P0',
+          json_object('chatId', 'files-owner-chat', 'messageId', 'files-ask'), 3, 3, 'claimed', ${ownerWake})`;
+      yield* markOutside({ orgId, wakeupId: ownerWake }, "mail");
+      const ownCard = yield* Organise.trash(scope, { id: restoreLater });
+      assert.strictEqual(
+        "pending" in ownCard ? ownCard.pending : undefined,
+        "Added to the Files card. Add the other requested steps now. Nothing changes until Apply.",
+      );
     }).pipe(Effect.provide(Layer.merge(identity, Layer.succeed(KinFiles, files))));
   }).pipe(Effect.provide(Chat.layerWithWork.pipe(Layer.provideMerge(chatEnvironment)))));
 

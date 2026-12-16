@@ -463,6 +463,8 @@ export const KinCheckIn = Schema.Struct({
   runNowPending: Schema.Boolean,
   /** Not sent today, the company's day, because this brief came instead. */
   coveredToday: Schema.optional(KinCoveringBrief),
+  /** Why this check-in is held off until turned on (e.g., set after reading outside text). */
+  pauseNote: Schema.optional(Schema.String),
   /**
    * Kin's own counts added to its page; only the weekly brief has it, empty when none is on.
    * Absent from older hosts and on every other check-in.

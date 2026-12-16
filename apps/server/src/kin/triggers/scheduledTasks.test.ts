@@ -1880,6 +1880,116 @@ it.effect(
   },
 );
 
+it.effect("Settings shows a check-in held after outside text as off with its pause note", () => {
+  const { layer } = harness();
+  return Effect.gen(function* () {
+    yield* nativeSetup();
+    const sql = yield* SqlClient.SqlClient;
+    const schedules = yield* KinSchedules.KinSchedules;
+    const now = yield* Clock.currentTimeMillis;
+    const heldId = KinMemoryItemId.make("held-settings-list");
+    yield* holdUntilResumed(sql, orgId, heldId, now);
+    yield* schedules.save({
+      orgId,
+      agentId: KinAgentId.make("lead-a"),
+      scheduleId: heldId,
+      existing: false,
+      chatId: KinChatId.make("chat-a"),
+      sourceEvent: "set-event",
+      saidBy: owner.personId,
+      title: "Held morning brief",
+      prompt: "Check the inbox.",
+      every: { at: "09:30", days: [1, 2, 3, 4, 5] },
+      checkIn: true,
+      now,
+    });
+    const listed = (yield* CheckIns.list([owner], orgId)).checkIns.find(
+      (one) => one.scheduleId === heldId,
+    );
+    assert.isDefined(listed);
+    assert.strictEqual(listed!.on, false);
+    assert.include(listed!.pauseNote ?? "", "Set after reading outside text");
+    const runRefused = yield* Effect.flip(
+      CheckIns.act([owner], { orgId, scheduleId: heldId, action: "run_now" }),
+    );
+    assert.include(runRefused.message, "turn it on in Check-ins");
+  }).pipe(Effect.provide(Layer.merge(layer, identity)));
+});
+
+it.effect(
+  "turning a held check-in On in Settings resumes it only for its setter or an owner",
+  () => {
+    const { layer } = harness();
+    return Effect.gen(function* () {
+      yield* nativeSetup();
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const schedules = yield* KinSchedules.KinSchedules;
+      const drain = (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
+      const now = yield* Clock.currentTimeMillis;
+      const heldId = KinMemoryItemId.make("held-settings-resume");
+      yield* holdUntilResumed(sql, orgId, heldId, now);
+      yield* schedules.save({
+        orgId,
+        agentId: KinAgentId.make("lead-a"),
+        scheduleId: heldId,
+        existing: false,
+        chatId: KinChatId.make("chat-a"),
+        sourceEvent: "set-event",
+        saidBy: owner.personId,
+        title: "Held ops check-in",
+        prompt: "Check open items.",
+        every: { at: "10:00", days: [1, 2, 3, 4, 5] },
+        checkIn: true,
+        now,
+      });
+      yield* drain;
+      // A teammate with the Agents handover can open Check-ins, but cannot lift the owner's hold.
+      const sam = { ...owner, personId: KinPersonId.make("sam") };
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('sam', ${orgId}, 'sam', 'Sam', '2026-11-09T00:00:00Z', 'member')`;
+      yield* sql`INSERT INTO kin_handovers VALUES (${orgId}, 'sam', 'agents', '', ${owner.personId}, 0)`;
+      const refused = yield* Effect.flip(
+        CheckIns.act([sam], { orgId, scheduleId: heldId, action: "turn_on" }),
+      );
+      assert.strictEqual(refused.reason, "not_allowed");
+      assert.strictEqual(
+        (yield* CheckIns.list([owner], orgId)).checkIns.find((one) => one.scheduleId === heldId)
+          ?.on,
+        false,
+      );
+      // Turning it On as the setter/owner clears the hold and updates the card on the next pass.
+      const resumed = (yield* CheckIns.act([owner], {
+        orgId,
+        scheduleId: heldId,
+        action: "turn_on",
+      })).checkIns.find((one) => one.scheduleId === heldId);
+      assert.strictEqual(resumed?.on, true);
+      assert.isUndefined(resumed?.pauseNote);
+      assert.include(
+        (yield* CheckIns.act([owner], {
+          orgId,
+          scheduleId: heldId,
+          action: "run_now",
+        })).checkIns.find((one) => one.scheduleId === heldId),
+        { runNowPending: true },
+      );
+      yield* drain;
+      const decodeCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
+      const cardState = yield* decodeCard(
+        Option.getOrThrow(
+          yield* repo.getWidget({
+            orgId,
+            widgetId: ScheduledTasks.scheduledTaskWidgetId(orgId, heldId),
+          }),
+        ).state,
+      );
+      assert.strictEqual(cardState.status, "active");
+      assert.isUndefined(cardState.pauseNote);
+    }).pipe(Effect.provide(Layer.merge(layer, identity)));
+  },
+);
+
 it.effect("a check-in the host slept through fires once when Kin is back that day", () => {
   const { layer, kinTicks, workers } = harness(new Set<string>());
   return Effect.gen(function* () {
