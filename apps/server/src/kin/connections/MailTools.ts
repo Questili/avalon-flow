@@ -523,7 +523,9 @@ const readTools = (vendor: MailVendor) => {
   return [...reads, ...attachmentTools];
 };
 
-/** The tools that send: every call is a card the owner confirms. */
+const sendConfirm =
+  "Nothing is sent until the mailbox's own person, the asker it was handed to or an owner taps Confirm on the full draft. Use this for drafts too: Cancel drops them.";
+
 const sendTools = (vendor: MailVendor) => {
   const words = vendor.words;
   const calendarId = {
@@ -534,7 +536,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.send,
       title: "Send an email",
-      description: `Send a new plain-text email from this ${vendor.mailService} account. Pick the account, and from among its addresses, by what each is for. Nothing is sent until the owner taps Confirm on a card showing it in full. So a draft someone asked not to send yet goes here too: it waits on that card, and Cancel drops it.`,
+      description: `Send a new plain-text email from this ${vendor.mailService} account. Pick the account, and from among its addresses, by what each is for. ${sendConfirm}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -557,7 +559,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.reply,
       title: "Reply in a mail thread",
-      description: `Reply in ${words.aThread} of this account, to whoever wrote last. It goes from the address the mail was sent to, in the same ${words.sameThread}, quoting the last message. Nothing is sent until the owner taps Confirm on a card showing it in full. So a draft someone asked not to send yet goes here too: it waits on that card, and Cancel drops it.`,
+      description: `Reply in ${words.aThread} of this account, to whoever wrote last. It goes from the address the mail was sent to, in the same ${words.sameThread}, quoting the last message. ${sendConfirm}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -606,7 +608,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.declineEvent,
       title: "Decline a calendar invitation",
-      description: `Decline an event on this account's ${words.calendar} that someone else invited this account to (one occurrence, or a whole series using its seriesId). ${words.inviter} emails the organizer your decline, so nothing is declined until the calendar's owner taps Confirm on a card showing it.`,
+      description: `Decline an event on this account's ${words.calendar} that someone else invited this account to (one occurrence, or a whole series using its seriesId). ${words.inviter} emails the organizer your decline, so nothing is declined until the person named on the card taps Confirm.`,
       inputSchema: {
         type: "object",
         properties: {

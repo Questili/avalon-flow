@@ -306,7 +306,13 @@ const readHeld = Effect.fn("KinMailDigest.read")(function* (
       gone.push(row.arrivalId);
       continue;
     }
-    const guarded = message === undefined ? undefined : guardedMail(message, thread!);
+    // Classification also catches bare codes. Never quote their subject or file names.
+    const signIn = row.mailClass === "sign_in";
+    const guarded = signIn
+      ? { subject: "Sign-in code or link", text: WITHHELD_MAIL }
+      : message === undefined
+        ? undefined
+        : guardedMail(message, thread!);
     const line = mailLine(mailbox.label, mailbox.account, {
       from: message?.from ?? row.from,
       threadId: row.threadId,
@@ -331,9 +337,11 @@ const readHeld = Effect.fn("KinMailDigest.read")(function* (
               date: message.date ?? null,
               subject: guarded.subject,
               text: guarded.text,
-              attachments: (message.body?.attachments ?? [])
-                .filter((file) => file.inline !== true)
-                .map((file) => file.name),
+              attachments: signIn
+                ? []
+                : (message.body?.attachments ?? [])
+                    .filter((file) => file.inline !== true)
+                    .map((file) => file.name),
             },
           }),
     });
@@ -462,10 +470,14 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
         const counts = whyHealthState(sql).handlerErrors;
         counts.set(orgId, (counts.get(orgId) ?? 0) + 1);
       }
-      // Never dropped: a mail a wake, as before digests; what the cap leaves waits for the next pass.
-      const woken = yield* wakeablePlaybookMail(
-        reads.map((one) => one.mail).filter((mail) => fallback.has(mail.arrivalId)),
-      );
+      // A failed sign-in notice gets neither a direct wake nor another digest attempt.
+      const ordinary: Array<PlaybookMail> = [];
+      for (const { mail } of reads) {
+        if (!fallback.has(mail.arrivalId)) continue;
+        if (mail.mailClass === "sign_in") settled.push(mail.arrivalId);
+        else ordinary.push(mail);
+      }
+      const woken = yield* wakeablePlaybookMail(ordinary);
       yield* wakeMatches(orgId, now, woken);
       settled.push(...woken.map((mail) => mail.arrivalId));
       yield* release(orgId, settled);
