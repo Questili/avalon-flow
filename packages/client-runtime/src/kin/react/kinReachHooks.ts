@@ -5,7 +5,12 @@ import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
-import { KIN_REACH_COPY, kinReachProblem, type KinReachInput } from "../kinReach.ts";
+import {
+  KIN_REACH_COPY,
+  kinReachAgents,
+  kinReachProblem,
+  type KinReachInput,
+} from "../kinReach.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
 
@@ -34,7 +39,7 @@ export function makeKinReachHooks<R, ER>(app: KinHookApp<R, ER>) {
     const input: KinReachInput | null =
       heldReach === null || heldPeople === null || heldLeads === null
         ? null
-        : { reach: heldReach, people: heldPeople.people, agents: heldLeads.leads };
+        : { reach: heldReach, people: heldPeople.people, agents: kinReachAgents(heldLeads) };
     const set = useAtomCommand(kinClient.reachSet, { reportFailure: false });
     const [busy, setBusy] = useState(false);
     const [note, setNote] = useState<{ readonly text: string; readonly failed: boolean } | null>(

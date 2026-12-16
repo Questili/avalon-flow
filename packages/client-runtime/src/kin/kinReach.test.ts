@@ -6,6 +6,7 @@ import {
   kinAgentReach,
   kinPersonReach,
   kinReachPairKey,
+  kinReachAgents,
   kinReachProblem,
   kinReachRows,
   kinReachShared,
@@ -97,6 +98,15 @@ describe("who can message whom", () => {
     // An owner or a co-owner can't be restricted: their page offers nothing.
     expect(kinPersonReach(input, meera)).toBeNull();
     expect(kinPersonReach(input, rhea)).toBeNull();
+  });
+
+  it("names agents for a teammate handed people, whose agent list holds only who they may message", () => {
+    const { agents } = ambermill([]);
+    expect(kinReachAgents({ leads: agents })).toEqual(agents);
+    // A people holder's `leads` is empty: their messageable agents name the restrictions.
+    expect(kinReachAgents({ leads: [], messageable: agents, contacts: [] })).toEqual(agents);
+    expect(kinReachAgents({ leads: [], contacts: agents })).toEqual(agents);
+    expect(kinReachAgents({ leads: [] })).toEqual([]);
   });
 
   it("lists every restriction in the company with who set it and when, a person first", () => {

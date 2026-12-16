@@ -854,8 +854,12 @@ export const kinFoldCount = (count: number | null, one: string, many: string): s
  * folded, the link while they haven't joined, and removing access last. Once they have joined, a
  * link for another device sits with their devices.
  */
-export function kinTeammatePage(teammate: KinTeammate, viewer: KinPersonAccess) {
-  const offered = kinTeammateActions(teammate, viewer);
+export function kinTeammatePage(
+  teammate: KinTeammate,
+  viewer: KinPersonAccess,
+  managesPeople = false,
+) {
+  const offered = kinTeammateActions(teammate, viewer, managesPeople);
   const devices = offered.remove && teammate.state === "joined";
   const folds: ReadonlyArray<KinTeammateFold> =
     teammate.personId === null
