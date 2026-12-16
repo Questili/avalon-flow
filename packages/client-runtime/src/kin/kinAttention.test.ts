@@ -396,8 +396,8 @@ describe("kinAttention", () => {
         "BNK-2, $600.00 received 17 Nov, fits 2 open invoices equally, and Avalon Flow can't tell which: INV-2: same amount from Tidewater Freight; INV-3: same amount from Tidewater Freight. Nothing is recorded until one is chosen on a card.",
       ],
       [
-        "$4,500 to Acme Hosting, due 2026-11-18, in 2 days. It is marked paid by an owner-level tap on its page in Money.",
-        "$4,500 to Acme Hosting, due Nov 18, in 2 days. It is marked paid by an owner-level tap on its page in Money.",
+        "$4,500 to Acme Hosting, due 2026-11-18, in 2 days. It isn't marked paid yet; an owner-level tap on its page in Money marks it paid.",
+        "$4,500 to Acme Hosting, due Nov 18, in 2 days. It isn't marked paid yet; an owner-level tap on its page in Money marks it paid.",
       ],
       [
         "BNK-9, ₹12,400 paid 24 Nov, names Zoya and adds up exactly to their 3 oldest owed expenses: EXP-4, EXP-7 and EXP-9. They aren't marked repaid until it is confirmed on a card.",
