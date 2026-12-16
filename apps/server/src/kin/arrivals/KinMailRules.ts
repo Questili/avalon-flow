@@ -128,8 +128,14 @@ export class KinMailRules extends Context.Service<
   }
 >()("t3/kin/arrivals/KinMailRules") {}
 
-type RuleRow = Omit<KinMailRule, "match" | "atLimit" | "month" | "setterDemoted" | "lastRanAt"> & {
+type RuleRow = Omit<
+  KinMailRule,
+  "match" | "atLimit" | "month" | "setterDemoted" | "lastRanAt" | "lead" | "mailboxLabel"
+> & {
   readonly demoted: 0 | 1;
+  readonly mailboxLabel: string | null;
+  readonly leadName: string | null;
+  readonly leadRetired: 0 | 1;
   readonly lastStartedAt: number | null;
   readonly matchJson: string;
   readonly contentHash: string;
@@ -191,6 +197,11 @@ const make = Effect.gen(function* () {
     r.content_sha256 AS "contentHash", r.state, r.paused_why AS "pausedWhy",
     r.monthly_cap AS "monthlyCap", r.month, r.fired, r.last_wake_at AS "lastWakeAt",
     r.created_at AS "createdAt", r.updated_at AS "updatedAt",
+    (SELECT COALESCE(c.account_label, c.label) FROM kin_connections c WHERE c.org_id = r.org_id
+      AND c.connection_id = r.connection_id AND c.removed_at IS NULL) AS "mailboxLabel",
+    (SELECT l.name FROM kin_leads l WHERE l.org_id = r.org_id AND l.agent_id = r.agent_id) AS "leadName",
+    EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = r.org_id AND a.agent_id = r.agent_id
+      AND a.retired_at IS NOT NULL) AS "leadRetired",
     (SELECT MAX(w.started_at) FROM kin_mail_rule_runs run
       JOIN kin_wakeups w ON w.org_id = run.org_id AND w.wakeup_id = run.wakeup_id
       WHERE run.org_id = r.org_id AND run.rule_id = r.rule_id AND run.outcome IS NOT 'held'
@@ -228,6 +239,9 @@ const make = Effect.gen(function* () {
       activation: _activation,
       demoted,
       lastStartedAt,
+      leadName,
+      leadRetired,
+      mailboxLabel,
       ...view
     } = row;
     return {
@@ -235,6 +249,10 @@ const make = Effect.gen(function* () {
       // The wake's own check (`ruleMaker`): on the team, no longer reading the mailbox.
       ...(demoted === 1 ? { setterDemoted: true as const } : {}),
       ...(lastStartedAt === null ? {} : { lastRanAt: iso(lastStartedAt) }),
+      ...(mailboxLabel === null ? {} : { mailboxLabel }),
+      ...(leadName === null
+        ? {}
+        : { lead: { name: leadName, ...(leadRetired === 1 ? { retired: true as const } : {}) } }),
       match,
       wordingChanged: match === null,
       ...period,

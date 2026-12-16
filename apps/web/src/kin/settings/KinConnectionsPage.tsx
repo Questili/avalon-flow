@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 
 import { KinConnectionsSettings } from "../KinConnections";
+import { KinMailRulesBlock } from "./KinMailRules";
 import { kinClient } from "../kinClient";
 import { KinMyMailbox } from "../KinMyMailbox";
 import { KinOwnConnections } from "../KinOwnConnections";
@@ -12,7 +13,7 @@ import { KinSettingsPage } from "./KinSettingsLayout";
 
 /**
  * Settings → Connections, on the shared anatomy; an account opens as its own page within it. A
- * teammate's holds only their own mailboxes and key connections.
+ * teammate's holds only their own mailboxes, their mail rules and key connections.
  */
 export function KinConnectionsPage() {
   const target = kinNewLeadTarget(useKinHost());
@@ -30,6 +31,7 @@ function ConnectionsFor(props: {
   return (
     <KinSettingsPage>
       <KinMyMailbox environmentId={props.environmentId} orgId={props.orgId} />
+      <KinMailRulesBlock environmentId={props.environmentId} orgId={props.orgId} mine />
       <KinOwnConnections environmentId={props.environmentId} orgId={props.orgId} />
     </KinSettingsPage>
   );

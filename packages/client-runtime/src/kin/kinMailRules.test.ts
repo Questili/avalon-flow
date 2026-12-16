@@ -33,6 +33,7 @@ import {
   kinMailRulePageView,
   kinMailRulePermissions,
   kinMailRulePreviewView,
+  kinMailRuleMailboxName,
   kinMailRuleRowView,
   kinMailRuleResumeSend,
   kinMailRuleRunNowAnswer,
@@ -177,7 +178,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
       {
         label: "Paused",
         tone: "quiet",
-        detail: "Paused by an owner.",
+        detail: "Paused by someone on the team.",
         needsLead: false,
       },
     ],
@@ -222,7 +223,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
       {
         label: "Paused",
         tone: "quiet",
-        detail: "Paused by an owner.",
+        detail: "Paused by someone on the team.",
         needsLead: true,
       },
     ],
@@ -264,8 +265,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
       {
         label: "Held",
         tone: "attention",
-        detail:
-          "Held: Meera turned this on and is no longer an owner. An owner can turn it on again.",
+        detail: "Held: Meera set it up and can no longer read this mailbox.",
         needsLead: false,
       },
     ],
@@ -274,8 +274,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
       {
         label: "Held",
         tone: "attention",
-        detail:
-          "Held: Meera turned this on and is no longer an owner. An owner can turn it on again.",
+        detail: "Held: Meera set it up and can no longer read this mailbox.",
         needsLead: false,
       },
     ],
@@ -284,8 +283,7 @@ describe("kinMailRuleState: the state → sentence table", () => {
       {
         label: "Held",
         tone: "attention",
-        detail:
-          "Held: the person who set it up turned this on and is no longer an owner. An owner can turn it on again.",
+        detail: "Held: the person who set it up can no longer read this mailbox.",
         needsLead: false,
       },
     ],
@@ -310,8 +308,32 @@ describe("kinMailRuleRowView: one line per rule under its mailbox", () => {
       title: "From junipercold.example, with a file",
       does: "Finance: File the bill under Juniper Cold Chain and tell me the amount.",
       counts: "12 of 30 this month · last ran 26 Nov, 10:42",
+      by: null,
       state: { label: "On", tone: "ok", detail: null, needsLead: false },
     });
+  });
+
+  it("says whose a rule is only to someone who didn't set it", () => {
+    const rule = makeRule();
+    const row = (viewer: KinPersonId) =>
+      kinMailRuleRowView(rule, { leads: LEADS, now: NOW, words: WORDS, viewer }).by;
+    expect(row(rule.saidBy)).toBeNull();
+    expect(row("someone-else" as KinPersonId)).toBe(`Set by: ${rule.setterName}`);
+  });
+
+  it("names the lead and mailbox the host gives when the reader can't list them", () => {
+    const rule = makeRule({
+      agentId: "agt_unlisted" as KinAgentId,
+      state: "paused",
+      pausedWhy: "person",
+      lead: { name: "Dispatch" },
+      mailboxLabel: "ops@tidewater.example",
+    });
+    const row = kinMailRuleRowView(rule, { leads: [], now: NOW, words: WORDS });
+    expect(row.does.startsWith("Dispatch: ")).toBe(true);
+    expect(row.state.needsLead).toBe(false);
+    expect(kinMailRuleMailboxName(rule.connectionId, [], [rule])).toBe("ops@tidewater.example");
+    expect(kinMailRuleMailboxName("gone", [], [rule])).toBe("A mailbox no longer connected");
   });
 
   it("says a rule that never ran hasn't, and names a lead it can't find plainly", () => {
@@ -371,6 +393,7 @@ describe("kinMailRuleRowView: one line per rule under its mailbox", () => {
       title: "From junipercold.example, with a file",
       does: "Finance: File the bill under Juniper Cold Chain and tell me the amount.",
       counts: "Removed 25 Nov",
+      by: null,
       // The group and the date say it, so the row carries no second "Removed".
       state: { label: "Removed", tone: "ok", detail: null, needsLead: false },
     });
@@ -449,25 +472,30 @@ describe("kinMailRulePageView: one rule's page", () => {
 });
 
 describe("mail rule permissions: owner level sees and acts, a teammate sees nothing", () => {
-  it("guards every RPC Settings calls at owner level, New rule's create too", () => {
-    for (const method of Object.values(KIN_MAIL_RULE_METHODS))
-      expect(kinRpcAccess(method), method).toBe("owner_level");
+  it("guards every RPC Settings calls at owner level, a mailbox holder's own rules aside", () => {
+    const holders = ["list", "pause", "resume", "remove", "history"];
+    for (const [name, method] of Object.entries(KIN_MAIL_RULE_METHODS))
+      expect(kinRpcAccess(method), method).toBe(
+        holders.includes(name) ? "handover:mailbox" : "owner_level",
+      );
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.create");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.setLimit");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.update");
   });
 
   it.each([
-    ["owner", "granted"],
-    ["co_owner", "granted"],
-    ["member", "refused"],
-  ] as const)("%s's list permission is %s", (kind, expected) => {
+    ["owner", [], "granted"],
+    ["co_owner", [], "granted"],
+    ["member", [], "refused"],
+    ["member", [{ thing: "mailbox", scope: "conn_ops" }], "granted"],
+  ] as const)("%s holding %j: list permission is %s", (kind, handovers, expected) => {
     expect(
       kinPermission({
         sessionKnown: true,
         scopesGranted: true,
         kind,
         access: kinRpcAccess(KIN_MAIL_RULE_METHODS.list),
+        handovers,
         failed: false,
       }),
     ).toBe(expected);
@@ -888,7 +916,7 @@ describe("kinMailRuleHistoryRows: what matched, when, and what happened", () => 
         holdReason: "setter_demoted" as const,
         runOutcome: "held" as const,
       },
-      "Held: the person who set it up is no longer an owner",
+      "Held: the person who set it up couldn't read this mailbox",
       "attention",
     ],
     [

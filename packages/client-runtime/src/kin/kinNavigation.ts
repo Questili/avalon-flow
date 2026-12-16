@@ -427,8 +427,8 @@ export type KinPhoneSettingsRow =
 /**
  * The phone's Settings rows above its briefs (You) and below them (Company): the same for an owner
  * and a co-owner, standing rules included when `rules` allows, and Memory, where the docked list
- * shows no way in until something waits; a teammate has You and What Kin checked. Set-up pages
- * live on the computer.
+ * shows no way in until something waits; a teammate has You, What Kin checked and their own mail
+ * rules (the row shows only to a mailbox holder). Set-up pages live on the computer.
  */
 export function kinPhoneSettingsRows(input: {
   readonly ownerLevel: boolean;
@@ -456,7 +456,7 @@ export function kinPhoneSettingsRows(input: {
           "host",
           "stop",
         ]
-      : ["watches"],
+      : ["watches", "mailRules"],
   };
 }
 

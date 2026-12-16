@@ -452,13 +452,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         }
         for (const method of [
           "kin.mailRules.create",
-          "kin.mailRules.pause",
           "kin.mailRules.setLimit",
           "kin.mailRules.update",
-          "kin.mailRules.resume",
-          "kin.mailRules.remove",
-          "kin.mailRules.list",
-          "kin.mailRules.history",
           "kin.mailRules.preview",
           "kin.mailRules.runNow",
         ] as const) {
@@ -467,6 +462,24 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(kinRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
+        // A mailbox holder sees and turns off their own rules; the service refuses anyone else's.
+        for (const method of [
+          "kin.mailRules.pause",
+          "kin.mailRules.resume",
+          "kin.mailRules.remove",
+          "kin.mailRules.list",
+          "kin.mailRules.history",
+        ] as const) {
+          assert.include(table.coOwner, method);
+          assert.notInclude(table.member, method);
+          assert.strictEqual(kinRpcAccess(method), "handover:mailbox");
+          assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
+        }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'mailbox', 'any-mailbox', 'kin-default-owner', 0)`;
+        assert.isTrue(yield* allowed("meera", "kin.mailRules.list"));
+        assert.isFalse(yield* allowed("meera", "kin.mailRules.setLimit"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         for (const method of [
           "kin.chat.pins",
           "kin.chat.pin",
