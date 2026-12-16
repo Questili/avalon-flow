@@ -31,6 +31,7 @@ import {
   type KinAuthor,
   type KinRole,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -42,7 +43,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Chat from "../chat/KinChatRepository.ts";
 import { startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import * as Memory from "../memory/Memory.ts";
-import { indexIsStale, outsideIndexRef } from "../memory/buildIndex.ts";
+import { buildIndex, indexIsStale, outsideIndexRef } from "../memory/buildIndex.ts";
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
 import { salesRules } from "../sales/instructions.ts";
 import { instructions } from "./instructions.ts";
@@ -100,6 +101,7 @@ import {
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { recordedAudience } from "./Audience.ts";
 import { wakeupRun } from "./Audience.testkit.ts";
+import { withRuns } from "../triggers/deferralRuns.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { recordPersonalSetup } from "../scheduled/personal.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
@@ -1465,7 +1467,7 @@ it.effect("a carried turn's change list holds only what changed", () =>
       [
         deltaStart,
         PROMPT_HEADINGS.seatNow,
-        '- You: 0 open\n- Colleague: 0 open\n- "Fixture": 1 open\n- "Teammate": 0 open',
+        `- You: 0 open\n- Colleague: 0 open\n- "Fixture": 1 open\n- "Teammate": 0 open\nMemory index: As of ${originalIndexAt}`,
         PROMPT_HEADINGS.work,
         NOTHING_NOW,
       ].join("\n\n"),
@@ -1707,9 +1709,68 @@ it.effect(
 );
 
 it.effect(
-  "keeps the cached standing block byte-identical across consecutive fresh turns as the clock, chat and open work move",
-  () =>
-    Effect.gen(function* () {
+  "keeps the cached standing block byte-identical across consecutive fresh turns as the clock, chat, reminders and open work move",
+  () => {
+    const armedDue = "2026-11-28T09:00:00.000Z";
+    const startedDue = "2026-11-29T09:00:00.000Z";
+    const armedHead = decodeHead({
+      ...task("rem-armed", "owner").head,
+      kind: "deferral",
+      path: "deferrals/rem-armed.md",
+      title: "Invented armed reminder",
+      due: armedDue,
+      every: undefined,
+      what: undefined,
+    });
+    const startedHead = decodeHead({
+      ...task("rem-started", "owner").head,
+      kind: "deferral",
+      path: "deferrals/rem-started.md",
+      title: "Invented started reminder",
+      due: startedDue,
+      every: undefined,
+      what: undefined,
+    });
+    const heads = [...notes, armedHead, startedHead];
+    const projectedMemory = Layer.effect(
+      Memory.Memory,
+      Effect.gen(function* () {
+        const base = yield* Memory.Memory;
+        const sql = yield* SqlClient.SqlClient;
+        return Memory.Memory.of({
+          ...base,
+          readPromptSnapshot: (org, head, options, rulesHead) =>
+            Effect.gen(function* () {
+              const snapshot = yield* base.readPromptSnapshot(org, head, options, rulesHead);
+              const items = yield* withRuns(org, heads).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(
+                  (cause) =>
+                    new Memory.MemoryError({ orgId: org, operation: "promptSnapshot", cause }),
+                ),
+              );
+              const bodies = new Map(heads.map((item) => [item.path, noteBody]));
+              const runsChanged = items.some((item, at) => item !== heads[at]);
+              const index = runsChanged
+                ? buildIndex(
+                    items.map((item) => ({ ...item, body: noteBody })),
+                    {},
+                    yield* Clock.currentTimeMillis,
+                    "UTC",
+                  )
+                : buildIndex(
+                    heads.map((item) => ({ ...item, body: noteBody })),
+                    {},
+                    Date.parse(timestamp),
+                    "UTC",
+                  );
+              return { ...snapshot, index, items, bodies };
+            }),
+        });
+      }),
+    );
+
+    return Effect.gen(function* () {
       const { ownerInput } = yield* richPromptFixture;
       const repo = yield* Chat.KinChatRepository;
       const sql = yield* SqlClient.SqlClient;
@@ -1738,6 +1799,13 @@ it.effect(
           operations_json, actor_kind, via, origin_key, created_at)
         VALUES (${orgId}, 'rec-pb-1', 1, '## When this applies\nOverdue invoices.\n', 'Invoice follow-up',
           'created', 'seed', '[]', 'system', 'import', 'seed-pb-1', 0)`;
+      yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due, snapshot_json, updated_at)
+        VALUES (${orgId}, 'rem-armed', 'armed', ${Date.parse(armedDue)}, 'remind', '{}', ${firstAt}),
+          (${orgId}, 'rem-started', 'started', ${Date.parse(startedDue)}, 'remind', '{}', ${firstAt})`;
+
+      // An unchanged armed reminder keeps head identity; a started reminder rebuilds the index with live clock.
+      const [armedProjected] = yield* withRuns(orgId, [armedHead]);
+      expect(armedProjected).toBe(armedHead);
 
       const lane = { chatId: direct, mode: "reply" as const };
       const firstBuilt = yield* prompt.build({ ...(yield* ownerInput("fresh-1")), lane });
@@ -1820,7 +1888,7 @@ it.effect(
       expect(`${standing1.text}\n\n${turn1.text}`).toBe(firstBuilt);
       expect(`${standing2.text}\n\n${turn2.text}`).toBe(secondBuilt);
 
-      // Standing sections sit above TURN_DIVIDER; no clock or live count/status appears there.
+      // Standing sections sit above TURN_DIVIDER; no clock, As of timestamp, or live count/status appears there.
       for (const heading of [
         PROMPT_HEADINGS.character,
         PROMPT_HEADINGS.standingRules,
@@ -1833,6 +1901,8 @@ it.effect(
       ]) {
         expect(standing1.text).toContain(heading);
       }
+      expect(standing1.text).toContain("Invented armed reminder");
+      expect(standing1.text).not.toContain("As of ");
       expect(standing1.text).not.toContain("Owner time:");
       expect(standing1.text).not.toContain("06:30");
       expect(standing1.text).not.toContain("06:40");
@@ -1843,10 +1913,12 @@ it.effect(
       expect(standing1.text).not.toContain("off now");
       expect(standing1.text).not.toContain(PROMPT_HEADINGS.seatNow);
 
-      // Clock, live counts, new message and open work sit below TURN_DIVIDER once.
+      // Clock, index As of, live counts, new message and open work sit below TURN_DIVIDER once.
       expect(turn1.text.startsWith(`${TURN_DIVIDER}\n\n`)).toBe(true);
       expect(turn1.text).toContain("Owner time: 2026-11-27T06:30:00+00:00");
       expect(turn2.text).toContain("Owner time: 2026-11-27T06:40:00+00:00");
+      expect(turn1.text).toContain("Memory index: As of 2026-11-27T06:30:00.000Z");
+      expect(turn2.text).toContain("Memory index: As of 2026-11-27T06:40:00.000Z");
       expect(turn1.text).toContain("- You: 2 open");
       expect(turn2.text).toContain("- You: 3 open");
       expect(turn2.text).toContain("working now");
@@ -1874,7 +1946,21 @@ it.effect(
         "utf8",
       );
       expect(firstDiff).toBeGreaterThan(cachedPrefixBytes);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(
+      Effect.provide(
+        KinLeadPrompt.layer.pipe(
+          Layer.provideMerge(
+            Layer.merge(
+              repository,
+              projectedMemory.pipe(Layer.provide(Layer.merge(memory, database))),
+            ),
+          ),
+          Layer.provideMerge(database),
+          Layer.merge(teamMemory({ KIN_TEAM_MEMORY: "on" })),
+        ),
+      ),
+    );
+  },
 );
 
 it.effect(

@@ -15,6 +15,7 @@ import {
   PROMPT_HEADINGS,
   REPLY_SHAPE,
   SHARED_TURN_LINE,
+  indexAsOfLine,
   indexLines,
   ownMailboxLine,
   ownMailboxUnreadLine,
@@ -390,21 +391,22 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
     entries: Effect.fnUntraced(function* (ctx) {
       const seat = yield* ctx.getSeat();
-      const snapshot = yield* ctx.getSnapshot();
+      const snapshot = ctx.ownerOnly ? yield* ctx.getSnapshot() : undefined;
       const lines = snapshot === undefined ? 0 : indexLines(snapshot.index);
       const indexSize =
         lines >= INDEX_NEARLY_FULL
           ? `Memory index size: ${lines}/${ctx.limits.indexMaxLines} lines`
           : undefined;
-      if (seat === undefined || (seat.now.length === 0 && indexSize === undefined)) return [];
+      const indexAsOf = snapshot === undefined ? undefined : indexAsOfLine(snapshot.index);
+      const body = [
+        ...(seat?.now ?? []),
+        ...(indexSize === undefined ? [] : [indexSize]),
+        ...(indexAsOf === undefined ? [] : [`Memory index: ${indexAsOf}`]),
+      ];
+      if (body.length === 0) return [];
       return [
         partEntry(sharedPart("seatNow", PROMPT_HEADINGS.seatNow)),
-        partEntry(
-          sharedPart(
-            "seatNow",
-            [...seat.now, ...(indexSize === undefined ? [] : [indexSize])].join("\n"),
-          ),
-        ),
+        partEntry(sharedPart("seatNow", body.join("\n"))),
       ];
     }),
   },

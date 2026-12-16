@@ -138,6 +138,7 @@ import {
   SHARED_TURN_LINE,
   TURN_DIVIDER,
   UNREAD_RULE,
+  withoutIndexDate,
   type DeltaSection,
 } from "./context/constants.ts";
 import {
@@ -2922,7 +2923,6 @@ const renderFull = (parts: ReadonlyArray<PromptPart>, ownerOnly: boolean) =>
     })
     .join("\n\n");
 
-const withoutIndexDate = (index: string) => index.replace(/^As of [^\n]*(?:\n|$)/, "");
 const decodeIndex = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
 const memoryLines = (index: string) => {
   const text = withoutIndexDate(Option.getOrElse(decodeIndex(index), () => ""));
@@ -3039,9 +3039,16 @@ type SessionDeltaSnapshot = Pick<
     readonly recentChatChangeSeqs?: ReadonlyArray<number>;
   };
 
+const seatNowWithoutIndexDate = (text: string) =>
+  text.replace(/(?:\n|^)Memory index: As of [^\n]*/, "");
+const comparableSection = (key: string, text: string) =>
+  key === "work"
+    ? workWithoutClock(text)
+    : key === "seatNow"
+      ? seatNowWithoutIndexDate(text)
+      : text;
 const promptDigest = sha256Hex;
-const sectionDigest = (key: string, text: string) =>
-  promptDigest(key === "work" ? workWithoutClock(text) : text);
+const sectionDigest = (key: string, text: string) => promptDigest(comparableSection(key, text));
 const indexDigests = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 export const snapshotSignatures = (snapshot: Pick<SessionDeltaSnapshot, "sections" | "index">) => ({
@@ -3093,9 +3100,7 @@ export const renderSessionDelta = (
         before === undefined ||
         (prior.hashed
           ? sectionDigest(section, text) !== before
-          : section === "work"
-            ? workWithoutClock(text) !== workWithoutClock(before)
-            : text !== before)
+          : comparableSection(section, text) !== comparableSection(section, before))
       ) {
         delta.push(text);
         workInDelta ||= section === "work";

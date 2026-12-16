@@ -23,7 +23,12 @@ import {
   makeLeadContextRegistry,
   scopesForLeadTurn,
 } from "./context/registry.ts";
-import { LEAD_CONTEXT_SCOPES, type LeadContextProvider } from "./context/types.ts";
+import {
+  LEAD_CONTEXT_SCOPES,
+  type LeadContext,
+  type LeadContextProvider,
+} from "./context/types.ts";
+import { seatAndHeaderProviders } from "./context/seatAndHeader.ts";
 
 const { layer } = makePromptFixture();
 
@@ -238,4 +243,34 @@ it.effect(
       expect(err).toBeInstanceOf(KinLeadPromptError);
       expect(err.reason).toBe("Required provider fatal fault");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("seat.now still emits the memory capacity warning when loading the seat fails", () =>
+  Effect.gen(function* () {
+    const seatNow = seatAndHeaderProviders.find((provider) => provider.id === "seat.now");
+    if (seatNow?.entries === undefined) throw new Error("expected seat.now provider");
+    const nearlyFullIndex = Array.from({ length: 170 }, (_, i) => `- [claim] Item ${i}`).join("\n");
+    const makeContext = (ownerOnly: boolean) =>
+      ({
+        ownerOnly,
+        getSeat: () => Effect.undefined,
+        getSnapshot: () =>
+          Effect.succeed({
+            rules: "",
+            index: nearlyFullIndex,
+            items: [],
+            bodies: new Map(),
+          }),
+        limits: { budgetLowPercent: 20, indexMaxLines: 200, recentBodyOther: 1_000 },
+      }) as unknown as LeadContext;
+
+    const ownerEntries = yield* seatNow.entries(makeContext(true));
+    expect(ownerEntries.map((entry) => entry.text)).toEqual([
+      PROMPT_HEADINGS.seatNow,
+      "Memory index size: 170/200 lines",
+    ]);
+
+    const sharedEntries = yield* seatNow.entries(makeContext(false));
+    expect(sharedEntries).toEqual([]);
+  }),
 );
