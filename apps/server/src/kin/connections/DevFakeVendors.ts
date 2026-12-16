@@ -157,7 +157,7 @@ const connectFakeAccounts = Effect.fn("KinDevFakeMail.connect")(
 );
 
 /** A mail whose text holds this makes the fake digest helper fail, as an unreachable model would. */
-export const FAKE_DIGEST_FAILS = "[fake-digest-fails]";
+const FAKE_DIGEST_FAILS = "[fake-digest-fails]";
 
 /** The rig's digest helper: a line a mail from the mail's own fields, no model. */
 const fakeMailDigester = KinMailDigester.of({

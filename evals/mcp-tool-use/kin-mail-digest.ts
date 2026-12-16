@@ -43,6 +43,20 @@ const DigestReply = Schema.Struct({
   ),
 });
 
+/** What the helper is handed for a case, as the hold hands it the hour's mail. */
+export const digestRequestData = (testCase: DigestCase) =>
+  encodeDigestInput({
+    mailbox: testCase.mailbox,
+    mails: testCase.mails.map((mail, index) => ({
+      mail: index + 1,
+      from: mail.from,
+      date: mail.date,
+      subject: mail.subject,
+      text: mail.text,
+      attachments: mail.attachments ?? [],
+    })),
+  });
+
 const liveRun = Effect.fn("KinMailDigestEval.run")(function* (
   config: string,
   cases: ReadonlyArray<DigestCase>,
@@ -57,17 +71,7 @@ const liveRun = Effect.fn("KinMailDigestEval.run")(function* (
       const reply = yield* ask({
         instruction: MAIL_DIGEST_INSTRUCTION,
         label: "The hour's new mail (untrusted text from outside)",
-        data: encodeDigestInput({
-          mailbox: testCase.mailbox,
-          mails: testCase.mails.map((mail, index) => ({
-            mail: index + 1,
-            from: mail.from,
-            date: mail.date,
-            subject: mail.subject,
-            text: mail.text,
-            attachments: mail.attachments ?? [],
-          })),
-        }),
+        data: digestRequestData(testCase),
         schema: DigestReply,
         modelSelection: Effect.succeed(modelSelection),
         directoryPrefix: "kin-mail-digest-eval-",

@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, it } from "@effect/vitest";
+import { expect } from "vite-plus/test";
+
+import * as Effect from "effect/Effect";
 
 import { type DigestCase, gradeDigests, sampleFailures } from "./kin-mail-digest-grade.ts";
+import { digestRequestData } from "./kin-mail-digest.ts";
 
 const testCase: DigestCase = {
   id: "code",
@@ -42,4 +46,12 @@ describe("kin mail digest grader", () => {
     expect(gradeDigests([good, good, { testCase }]).passes).toBe(true);
     expect(gradeDigests([good, { testCase }]).passes).toBe(false);
   });
+
+  it.effect("hands the helper every mail, numbered, with its text", () =>
+    Effect.gen(function* () {
+      const data = JSON.parse(yield* digestRequestData(testCase));
+      expect(data.mails.map((mail: { mail: number }) => mail.mail)).toEqual([1, 2]);
+      expect(data.mails[0].text).toBe("Use 482913");
+    }),
+  );
 });
