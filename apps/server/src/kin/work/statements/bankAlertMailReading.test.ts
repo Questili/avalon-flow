@@ -219,6 +219,14 @@ ${UPI_DEBIT}`),
       },
     ],
     [
+      "an explicit debit line beside a neutral amount and a numbered card help line",
+      mail(
+        "Your account XX1234 was debited.\nAmount: INR 66,000.00\nINR 66,000.00 debited from account XX1234.\nDate: 18-Nov-2026\nReference number: IMPS987654\nFor transactions debited from your credit card XX5678, contact Cards.",
+      ),
+      { ...imps, counterparty: null, balance: null },
+      { amountMinor: 6_600_000, currency: "INR", counterparty: null, balanceMinor: null },
+    ],
+    [
       "card spend on an account",
       mail("Card spend: 1,234.00 on account **4821 on 18-11-26. Reference 632211110001."),
       { ...transaction, amount: "1,234.00", currency: null, counterparty: null, balance: null },
@@ -547,6 +555,11 @@ ${UPI_DEBIT}`),
     [
       "a credit card purchase named on its own line",
       "Credit Card XX1234\nTransaction type: Purchase\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card spend beside an account label that names a way",
+      "Your Credit Card XX1234 was used for a purchase.\nAccount debit: Yes\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
       { ...imps, counterparty: null, balance: null },
     ],
     [

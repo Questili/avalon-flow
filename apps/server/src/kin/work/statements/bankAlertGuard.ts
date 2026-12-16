@@ -14,8 +14,8 @@ const CARD_NAME = /\b(?:debit|credit)\s+card\b/gi;
 // A credit card's spend is the card's debt, not money out of a bank account.
 const CARD_DEBT =
   /\bdebited\s+from\s+(?:your\s+)?credit\s+card\b|\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
-const ACCOUNT = /\b(?:account|acct|a\/c)\b/i;
-const CARD = /\bcard\b/i;
+// A help or offer line names a card but prints no number.
+const CARD_NOTE = /^(?=.*\bcards?\b)\D*$/is;
 const BALANCE = /\b(?:balance|bal)\b/i;
 const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
@@ -186,33 +186,44 @@ export const verifyBankAlert = (
     moneyOf(figure).every(({ code, minor }) => code === currency && minor === amountMinor);
   // A labelled layout's amount line may name no way: then the mail as a whole must, one way
   // only, with nothing in it negated or not yet done, and no other money in it.
-  const mailWay = () => {
-    if (NOT_MOVED.test(text)) return null;
+  const mailWay = (said: string) => {
+    if (NOT_MOVED.test(text) || CARD_DEBT.test(said)) return null;
     if (figures.some((f) => f.moneyLike && !BALANCE.test(f.block) && !isAmount(f))) return null;
-    const blocks = text.split(BLOCK).filter((block) => !BALANCE.test(block));
-    // Beside a card spend, only a line about the account itself, naming no card, can say the way.
-    if (CARD_DEBT.test(text))
-      return wayOf(blocks.filter((block) => ACCOUNT.test(block) && !CARD.test(block)).join("\n"));
-    const way = wayOf(blocks.join("\n"));
+    const way = wayOf(
+      said
+        .split(BLOCK)
+        .filter((block) => !BALANCE.test(block))
+        .join("\n"),
+    );
     // The bank may confirm the credit back in another language. Never override a conflicting way.
     return way ?? (returned ? "credit" : null);
   };
-  const at = figures.find(({ printed, block, currencies, moneyLike }) => {
-    const named = [...currencies, ...currencyLabels];
-    return (
-      printed === read.amount &&
-      moneyLike &&
-      (movedWay(block) === direction ||
-        (wayOf(block) === null && !BALANCE.test(block) && mailWay() === direction)) &&
-      (read.currency === null ||
-        (named.some((token) => currencyCode(token) === currency) &&
-          named.every(
-            (token) =>
-              currencyCode(token) === currency ||
-              (currencyCode(token) === undefined && !/\p{Sc}/u.test(token)),
-          )))
+  const amountIn = (said: string) =>
+    figures.find(({ printed, block, currencies, moneyLike }) => {
+      const named = [...currencies, ...currencyLabels];
+      return (
+        printed === read.amount &&
+        moneyLike &&
+        (movedWay(block) === direction ||
+          (wayOf(block) === null && !BALANCE.test(block) && mailWay(said) === direction)) &&
+        (read.currency === null ||
+          (named.some((token) => currencyCode(token) === currency) &&
+            named.every(
+              (token) =>
+                currencyCode(token) === currency ||
+                (currencyCode(token) === undefined && !/\p{Sc}/u.test(token)),
+            )))
+      );
+    });
+  // Only when the whole mail gives no amount: read it again without its card help and offer lines.
+  const at =
+    amountIn(text) ??
+    amountIn(
+      text
+        .split(BLOCK)
+        .filter((block) => !CARD_NOTE.test(block))
+        .join("\n"),
     );
-  });
   if (at === undefined) return null;
 
   // Every other figure that a line about money moving prints must be this same movement, or the
