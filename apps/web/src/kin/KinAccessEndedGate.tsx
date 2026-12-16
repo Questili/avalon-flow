@@ -14,8 +14,9 @@ import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
 
 // Lazy: the sweep reaches the outbox, which a host that never ends a session need not load.
+const loadKinSessionEnd = () => import("./kinSessionEnd");
 const startKinSessionEnds = () =>
-  void import("./kinSessionEnd").then((ends) => ends.startKinSessionEnds());
+  void loadKinSessionEnd().then((ends) => ends.startKinSessionEnds());
 
 /** A Kin teammate whose session ended hears that, and whom to ask, before any pairing form. */
 function KinAccessEndedGate(props: { readonly children: ReactNode }) {
@@ -92,7 +93,7 @@ export function KinOwnerSessionGate(props: {
     };
     // A storage note or signed-out session read need not change the connection or inbox.
     if (environmentId === null && primary !== null) {
-      void import("./kinSessionEnd")
+      void loadKinSessionEnd()
         .then(({ endKinSession }) => endKinSession(primary, "sign_out"))
         .then(leave, leave);
     } else {
