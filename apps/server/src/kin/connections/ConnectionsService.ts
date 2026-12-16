@@ -1276,11 +1276,13 @@ export class KinConnections extends Context.Service<
      * Server use only (the arrival feed, never an agent tool): the Inbox's change record after
      * the stored position, ids only. `off` when the owner hasn't marked its mail reads Read.
      * These reads reach a company mailbox, or the own mailbox of the person `own` names.
+     * `from`: a cursor not yet stored, to read the next page from.
      */
     readonly changes: (
       orgId: KinOrgId,
       connectionId: string,
       own?: string,
+      from?: MailCursor,
     ) => Effect.Effect<KinMailChanges, KinChatError>;
     /** Each message's headers, read once by id; a message that fails to read is `unreadable`. */
     readonly arrivals: (
@@ -4594,6 +4596,7 @@ const make = Effect.gen(function* () {
     orgId: KinOrgId,
     connectionId: string,
     own?: string,
+    from?: MailCursor,
   ) {
     const row = yield* liveOrOwn(orgId, connectionId, own);
     const provider = mailProviderOf(row);
@@ -4608,9 +4611,10 @@ const make = Effect.gen(function* () {
         FROM kin_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${connectionId}
         ORDER BY connection_id`;
     const cursor =
-      stored?.mailCursor == null
+      from ??
+      (stored?.mailCursor == null
         ? undefined
-        : Option.getOrUndefined(readMailCursor(stored.mailCursor));
+        : Option.getOrUndefined(readMailCursor(stored.mailCursor)));
     const now = yield* Clock.currentTimeMillis;
     const mailbox = mailboxOf(row);
     const read = {

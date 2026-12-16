@@ -564,14 +564,15 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
   const row = yield* connectionById(orgId, connectionId);
   if (row === undefined || row.personId !== personId) return;
   if (Option.isSome(deps.budget) && !(yield* deps.budget.value.admit(orgId, "P2")).allowed) return;
-  let found = yield* deps.connections.changes(orgId, connectionId, personId);
-  if (found._tag === "off") return;
+  const first = yield* deps.connections.changes(orgId, connectionId, personId);
+  if (first._tag === "off") return;
+  let found = first;
   // New since the last read: older mail a change names was moved or relabelled, not new.
   const since = found.floor + MAIL_FEED_WINDOW.marginMs - OWN_LAG_MS;
   const named = new Set(found.changes.map((change) => change.messageId));
+  // The cursor is kept only with the wake below: a failed page loses no earlier page's mail.
   for (let page = 1; page < OWN_PAGES && found.more; page++) {
-    yield* deps.connections.changesSeen(orgId, connectionId, found.cursor, personId);
-    const next = yield* deps.connections.changes(orgId, connectionId, personId);
+    const next = yield* deps.connections.changes(orgId, connectionId, personId, found.cursor);
     if (next._tag === "off") return;
     found = next;
     for (const change of found.changes) named.add(change.messageId);

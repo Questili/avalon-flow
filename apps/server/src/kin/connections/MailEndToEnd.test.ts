@@ -1922,6 +1922,60 @@ it.effect("an owner's turn and the company's digest never see a member's own mai
   ),
 );
 
+it.effect("a failed later page of a member's own mail loses none of the earlier pages", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const connections = yield* KinConnections;
+      const given: Array<ReadonlyArray<DigestMail>> = [];
+      const { own, pass } = yield* ownDigestSetUp(fake, given);
+      yield* TestClock.adjust("2 minutes");
+      deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara"]);
+      yield* TestClock.adjust("1 hour");
+      const readAt = sql<{ at: number }>`SELECT updated_at AS at FROM kin_connection_cursors
+        WHERE org_id = ${orgId} AND connection_id = ${own}`;
+      const before = yield* readAt;
+      // Page one names Tara's mail and says more follows; page two fails.
+      let pages = 0;
+      yield* digestOwnMail(
+        {
+          connections: {
+            readThread: connections.readThread,
+            arrivals: connections.arrivals,
+            changesSeen: connections.changesSeen,
+            changes: (org, connectionId, person, from) =>
+              ++pages === 1
+                ? connections
+                    .changes(org, connectionId, person, from)
+                    .pipe(
+                      Effect.map((found) =>
+                        found._tag === "read" ? { ...found, more: true } : found,
+                      ),
+                    )
+                : Effect.fail(new KinChatError({ reason: "not_found", message: "Page two." })),
+          },
+          digester: readingDigester(given),
+          budget: Option.none(),
+          chats: Option.some(yield* ChatService.KinChatService),
+          retryAt: new Map(),
+        },
+        yield* Clock.currentTimeMillis,
+      );
+      assert.strictEqual(pages, 2);
+      assert.lengthOf(yield* digestEvents, 0);
+      assert.deepStrictEqual(yield* readAt, before);
+
+      yield* pass;
+      const events = yield* digestEvents;
+      assert.lengthOf(events, 1);
+      assert.deepStrictEqual(
+        events[0]?._tag === "pulse" ? events[0].outside?.map((line) => line.subject) : [],
+        ["Dinner plans with Tara"],
+      );
+    }),
+  ),
+);
+
 it.effect.each(["signed out", "paused", "removed", "her leaving"] as const)(
   "a member's own mail isn't read with the mailbox %s",
   (how) =>
