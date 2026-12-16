@@ -1990,6 +1990,71 @@ it.effect(
   },
 );
 
+it.effect.each(["earlier", "later", "days", "resume", "native time", "native resume"] as const)(
+  "changing a check-in after its new slot waits for the next one (%s)",
+  (change) => {
+    const { layer, kinTicks, workers } = harness();
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const zone = KinSchedules.hostTimeZone();
+      yield* sql`UPDATE kin_trigger_settings SET time_zone=${zone} WHERE org_id=${orgId}`;
+      yield* sql`UPDATE kin_leads SET models_json=${MODELS} WHERE org_id=${orgId}`;
+      const opens = KinSchedules.timeOnDayOf(start, zone, "15:25");
+      yield* TestClock.setTime(opens - MINUTE_MS);
+      const today = DateTime.toParts(DateTime.makeZonedUnsafe(opens, { timeZone: zone })).weekDay;
+      const input = {
+        orgId,
+        agentId: KinAgentId.make("lead-a"),
+        title: "Afternoon round",
+        what: "Review open work.",
+        at: "15:30",
+        days: [0, 1, 2, 3, 4, 5, 6],
+      };
+      const initial = yield* CheckIns.save([owner], {
+        ...input,
+        at:
+          change === "earlier" || change === "native time"
+            ? "16:30"
+            : change === "later"
+              ? "14:30"
+              : input.at,
+        days: change === "days" ? input.days.filter((day) => day !== today) : input.days,
+      });
+      const { scheduleId } = initial.checkIns[0]!;
+      const taskId = KinSchedules.scheduleTaskId(orgId, scheduleId);
+      const toggle = (action: "turn_off" | "turn_on") =>
+        CheckIns.act([owner], { orgId, scheduleId, action }).pipe(Effect.andThen(reconcileNative));
+      const tasks = yield* ScheduledTaskService.ScheduledTaskService;
+      if (change === "resume") yield* toggle("turn_off");
+      if (change === "native resume") yield* tasks.setEnabled({ id: taskId, enabled: false });
+      yield* TestClock.setTime(opens + MINUTE_MS);
+      if (change === "resume") yield* toggle("turn_on");
+      else if (change === "native resume") yield* tasks.setEnabled({ id: taskId, enabled: true });
+      else if (change === "native time") {
+        const task = (yield* tasks.list()).tasks.find((row) => row.id === taskId)!;
+        yield* tasks.upsert({
+          ...task,
+          requireExisting: true,
+          schedule: { type: "fixed_time", timeOfDay: "15:25", weekdays: input.days },
+        });
+      } else yield* CheckIns.save([owner], { ...input, scheduleId });
+      const tick = kinTicks.get("kin-scheduled-tasks")!;
+      const fires = sql<{ id: string }>`SELECT fire_id AS id FROM kin_trigger_inbox
+        WHERE org_id=${orgId} AND fire_id LIKE ${`ns:${taskId}:%`}`;
+      yield* TestClock.setTime(opens + 5 * MINUTE_MS);
+      yield* tick;
+      assert.isEmpty(yield* fires);
+      const next = Date.parse((yield* KinSchedules.readNativeTask(sql, taskId))!.nextRunAt!);
+      assert.strictEqual(next, KinSchedules.timeOnDayOf(opens + DAY_MS, zone, "15:25"));
+      yield* TestClock.setTime(next);
+      yield* workers.get("scheduled-tasks")!;
+      yield* tick;
+      assert.deepStrictEqual(yield* fires, [{ id: `ns:${taskId}:${next}:scheduled` }]);
+    }).pipe(Effect.provide(Layer.merge(layer, identity)));
+  },
+);
+
 it.effect("a check-in the host slept through fires once when Kin is back that day", () => {
   const { layer, kinTicks, workers } = harness(new Set<string>());
   return Effect.gen(function* () {

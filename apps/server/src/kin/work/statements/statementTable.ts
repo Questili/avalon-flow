@@ -191,6 +191,19 @@ const AMOUNT =
   /^(?<pre>[+-]|\()?\s*(?:₹|rs\.?|inr|[$€£¥]|c)?\s*(?<sign>[+-])?\s*(?<num>\d{1,3}(?:,\d{2,3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)\s*(?<post>\)|-)?\s*(?<mark>cr|dr|c|d)?\.?$/i;
 
 /**
+ * A decimal comma as `AMOUNT` reads it, a point: one comma and one or two digits ("12,00"), or
+ * three-digit point groups before one ("1.234,56"). Anything else, and yen, stays as printed.
+ */
+const pointDecimal = (text: string, digits: number) =>
+  digits === 0
+    ? text
+    : text.replace(/\d[\d.,]*\d/g, (num) =>
+        /^(?:\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+,\d+)$/.test(num)
+          ? num.replaceAll(".", "").replace(",", ".")
+          : num,
+      );
+
+/**
  * An amount as statements print it, in minor units of a currency with `digits` of them:
  * "1,23,456.78", "(500.00)", "1,200.00 Cr", "-45", "₹ 99"; "1,500" in yen.
  */
@@ -201,7 +214,7 @@ export const parseAmount = (
 ): ParsedAmount | undefined => {
   const said = text.trim().replace(/ /g, " ");
   if (said === "" || said.length > 40) return undefined;
-  const found = AMOUNT.exec(said);
+  const found = AMOUNT.exec(pointDecimal(said, digits));
   if (found?.groups === undefined) return undefined;
   const { pre, sign, num, post, mark } = found.groups;
   const [whole, fraction = ""] = num!.replace(/,/g, "").split(".");
@@ -228,7 +241,8 @@ const SHAPES = [0, 1, 2, 3, 4].map((digits) =>
 );
 /** Only something printed as money: with paise or grouping, so a cheque number never reads as one. */
 export const looksLikeMoney = (text: string, digits = 2) =>
-  (SHAPES[digits] ?? SHAPES[2]!).test(text) && parseAmount(text, digits) !== undefined;
+  (SHAPES[digits] ?? SHAPES[2]!).test(pointDecimal(text, digits)) &&
+  parseAmount(text, digits) !== undefined;
 
 /** The line naming a date, the narration and an amount: the columns the rows sit under. */
 export const isHeaderLine = (line: string) =>
@@ -454,7 +468,12 @@ const placeCells = (line: Line, header: Header, digits: number): Map<Role, Array
     // A bare integer is money only right under a money column, as a yen amount is; never a
     // cheque number.
     const whole = /^\d{1,15}$/.test(cell.text.trim());
-    if (whole || looksLikeMoney(cell.text, digits)) {
+    // A number money only by its decimal comma ("2026,11") printed where a Reference starts stays
+    // the reference.
+    const underReference =
+      pointDecimal(cell.text, digits) !== cell.text &&
+      byLeft.some((column) => column.role === "reference" && Math.abs(column.x! - cell.x!) <= 4);
+    if (whole || (looksLikeMoney(cell.text, digits) && !underReference)) {
       const right = cell.right ?? cell.x;
       const center = (cell.x + right) / 2;
       const numeric = byLeft.filter((column) => NUMERIC_ROLES.has(column.role));
@@ -584,7 +603,7 @@ const FORWARD_LABEL = new RegExp(
 const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statement["kind"]) => {
   const inline = (labels: string) =>
     new RegExp(
-      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?[\d,]+${digits === 0 ? "" : String.raw`\.\d{${digits}}`}\s*(?:cr|dr)?)`,
+      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?${digits === 0 ? String.raw`[\d,]+` : String.raw`(?:(?:\d{1,3}(?:\.\d{3})+${digits > 2 ? "" : String.raw`|\d+`}),\d{${digits}}(?!\d|[.,]\d)|[\d,]+\.\d{${digits}})`}\s*(?:cr|dr)?)`,
       "gi",
     );
   const stated = inline(

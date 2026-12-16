@@ -27476,5 +27476,7 @@
   "c1130c03d2e967e4": "Zawsze widzi zadania udostępnione zespołowi. Każde zostaje, dopóki go nie wyłączysz.",
   "b64f8b362fc11a3b": ["Wysyła z ", ["name"]],
   "e4dca5b9ccb53ffb": ["Prowadzi: ", ["projects"]],
-  "bba7e095c8d9db46": "Czyta i wysyła z tej wspólnej skrzynki."
+  "bba7e095c8d9db46": "Czyta i wysyła z tej wspólnej skrzynki.",
+  "1a2a74a70186c67c": "Warunek tej reguły, poczta od nadawcy, którego rachunek został już zapisany, nie jest już obsługiwany. Wybierz nadawcę, frazę z tematu, plik lub rodzaj poczty, aby go zastąpić.",
+  "b1104ba59db21fa5": "Wybierz filtr, który zastąpi nieobsługiwany już warunek."
 }

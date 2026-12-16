@@ -21,6 +21,7 @@ export const rules: Record<string, string> = {
   InsideWindow:
     "The minute Avalon Flow picks for a check-in is inside its window; one Avalon Flow only noticed after the window closed comes at once, never later still.",
   StaysMoved: "A check-in you moved stays where you put it.",
+  NoBackdatedCatchUp: "A slot before you saved the current schedule is never caught up.",
   FiresWhenUp:
     "If Avalon Flow is running at any time in the window, that day's check-in happens, even when the host woke too late for T3's scheduler.",
   FactNeverAbsent:
@@ -49,6 +50,11 @@ export const variants = [
     what: "following your time zone re-keys check-ins you moved",
   },
   { name: "handle-hides-task", breaks: "HandleKeepsTask", what: "holding a fact closes the task" },
+  {
+    name: "ignore-save",
+    breaks: "NoBackdatedCatchUp",
+    what: "catch-up treats a slot before the edit as missed",
+  },
   {
     name: "no-catch-up",
     breaks: "FiresWhenUp",
@@ -118,6 +124,7 @@ const checkInState = (vars: Vars) => {
   if (ofDay(vars["skipped"], day) === true) return `${name}Skipped as “nothing new”, fact untold`;
   if (Number(ofDay(vars["queued"], day)) !== 0) return `${name}Check-in on its way`;
   if (ofDay(vars["ran"], day) === true) return `${name}Nothing to check in about`;
+  if (day < Number(vars["firstDay"])) return `${name}Waiting for the next scheduled day`;
   const into = clock % DAY;
   const slot = Number(vars["slot"]);
   if (into > slot + 5) return `${name}Window passed, no check-in`;

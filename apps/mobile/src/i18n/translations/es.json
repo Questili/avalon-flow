@@ -16605,5 +16605,7 @@
   "c1130c03d2e967e4": "Siempre ve las tareas compartidas con el equipo. Cada una sigue hasta que la desactives.",
   "b64f8b362fc11a3b": ["Envía desde ", ["name"]],
   "e4dca5b9ccb53ffb": ["Lidera ", ["projects"]],
-  "bba7e095c8d9db46": "Lee y envía desde este buzón compartido."
+  "bba7e095c8d9db46": "Lee y envía desde este buzón compartido.",
+  "1a2a74a70186c67c": "La condición de esta regla, correo de un remitente cuya factura ya se archivó, ya no es compatible. Elige un remitente, una frase del asunto, un archivo o un tipo de correo para reemplazarla.",
+  "b1104ba59db21fa5": "Elige un filtro para reemplazar la condición que ya no es compatible."
 }

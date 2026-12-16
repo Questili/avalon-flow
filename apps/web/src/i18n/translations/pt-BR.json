@@ -25773,5 +25773,7 @@
   "c1130c03d2e967e4": "Sempre vê as tarefas compartilhadas com a equipe. Cada item fica até você desativá-lo.",
   "b64f8b362fc11a3b": ["Envia de ", ["name"]],
   "e4dca5b9ccb53ffb": ["Lidera ", ["projects"]],
-  "bba7e095c8d9db46": "Lê e envia desta caixa compartilhada."
+  "bba7e095c8d9db46": "Lê e envia desta caixa compartilhada.",
+  "1a2a74a70186c67c": "A condição desta regra, e-mail de um remetente cuja conta já foi arquivada, não é mais compatível. Escolha um remetente, uma frase do assunto, um arquivo ou um tipo de e-mail para substituí-la.",
+  "b1104ba59db21fa5": "Escolha um filtro para substituir a condição que não é mais compatível."
 }

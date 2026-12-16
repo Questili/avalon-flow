@@ -236,6 +236,7 @@ export type RunOptions = {
   readonly file?: string | undefined;
   /** CSV has already resolved every client. Explicit New decisions carry the name the owner distinguished. */
   readonly checkedClients?: ReadonlyMap<string, CheckedClient>;
+  readonly checkedContacts?: Readonly<Record<string, { readonly id: string }>> | undefined;
 };
 
 export class KinImport extends Context.Service<
@@ -671,8 +672,18 @@ const make = Effect.gen(function* () {
       list: "clients" | "contacts",
       given: { readonly notes?: string | undefined; readonly fields: Record<string, FieldValue> },
       checked?: CheckedClient,
+      contactId?: string,
     ) {
       const had = yield* byKey(orgId, key);
+      if (
+        contactId !== undefined &&
+        (had?.recordId !== contactId ||
+          had.state === "dropped" ||
+          !checked ||
+          !("recordId" in checked) ||
+          had.partyId !== checked.recordId)
+      )
+        return yield* invalid("The contact changed since the check.");
       if (
         checked &&
         (!("recordId" in checked) ||
@@ -1361,6 +1372,7 @@ const make = Effect.gen(function* () {
               fields: given,
             },
             options.checkedClients?.get(spec.client),
+            options.checkedContacts?.[spec.source]?.id,
           ),
         );
         if (matched !== undefined) counts.contacts.matched += 1;
