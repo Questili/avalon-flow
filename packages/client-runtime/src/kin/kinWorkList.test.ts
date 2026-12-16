@@ -1231,4 +1231,154 @@ describe("createKinWorkFollowedRead", () => {
     expect(reads).toHaveBeenCalledTimes(2);
     expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-2", "W-3"]);
   });
+
+  it("discards an in-flight read when a stream epoch reset arrives mid-read", async () => {
+    let workRows = kinWorkRowsStart(100, 1);
+    const resolvers: Array<(result: AtomCommandResult<KinWorkListResult, unknown>) => void> = [];
+    const seen: Array<ReadonlyArray<KinRecord>> = [];
+    const follower = createKinWorkFollowedRead({
+      read: () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        }),
+      rows: () => workRows,
+      onChange: (records) => seen.push(records),
+    });
+    const input = { orgId, owner, open: true, limit: 20 };
+    follower.update(input);
+    expect(resolvers).toHaveLength(1);
+
+    // Epoch resets while the first read is still in flight (held is still null).
+    workRows = kinWorkRowsStart(3, 2);
+    follower.update(input);
+    expect(resolvers).toHaveLength(2);
+
+    // Stale epoch-1 response resolves late and must be discarded.
+    resolvers[0]!(AsyncResult.success(page(1, 1, 1, 100)));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen).toHaveLength(0);
+
+    // Epoch-2 response applies cleanly.
+    resolvers[1]!(AsyncResult.success(page(5, 1, 1, 3)));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen.at(-1)?.map((r) => r.key)).toEqual(["W-5"]);
+  });
+});
+
+describe("createKinPagedList across stream epoch resets", () => {
+  type Item = { readonly id: string; readonly label: string };
+  function genericHarness() {
+    const waiting: Array<(result: KinPage<Item>) => void> = [];
+    const list = createKinPagedList<{ readonly text: string }, Item>({
+      initial: { text: "" },
+      sameFilter: (a, b) => a.text === b.text,
+      idOf: (row) => row.id,
+      onChange: () => {},
+      schedule: (run) => {
+        run();
+        return () => {};
+      },
+      read: () =>
+        new Promise((resolve) => {
+          waiting.push((value) => resolve(AsyncResult.success(value)));
+        }),
+    });
+    const answerAt = async (index: number, value: KinPage<Item>) => {
+      waiting[index]?.(value);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const rowsOf = (label: string, seq: number): KinPage<Item> => ({
+      rows: [{ id: "c-1", label }],
+      total: 1,
+      nextCursor: null,
+      seq,
+    });
+    return { list, waiting, answerAt, rowsOf };
+  }
+
+  it("re-reads at 100 -> reset to 3 -> change at 4 and shows the change", async () => {
+    const h = genericHarness();
+    h.list.start();
+    await h.answerAt(0, h.rowsOf("Initial at 100", 100));
+    h.list.changed({ seq: 100, epoch: 1 });
+    expect(h.waiting).toHaveLength(1);
+
+    // Role switch resets the stream to personal sequence 3 in epoch 2.
+    h.list.changed({ seq: 3, epoch: 2 });
+    expect(h.waiting).toHaveLength(2);
+    await h.answerAt(1, h.rowsOf("Reset at 3", 3));
+    expect(h.list.getState()).toMatchObject({ seq: 3, refreshing: false });
+    expect(h.list.getState().records[0]?.label).toBe("Reset at 3");
+
+    // Change at personal sequence 4 must trigger one more read and show the updated row.
+    h.list.changed({ seq: 4, epoch: 2 });
+    expect(h.waiting).toHaveLength(3);
+    await h.answerAt(2, h.rowsOf("Changed at 4", 4));
+    expect(h.list.getState()).toMatchObject({ seq: 4, refreshing: false });
+    expect(h.list.getState().records[0]?.label).toBe("Changed at 4");
+  });
+
+  it("re-reads once when a reset lands on the identical sequence number", async () => {
+    const h = genericHarness();
+    h.list.start();
+    await h.answerAt(0, h.rowsOf("Epoch 1 at 100", 100));
+    h.list.changed({ seq: 100, epoch: 1 });
+    expect(h.waiting).toHaveLength(1);
+
+    // Same sequence number (100), new epoch (2): still triggers exactly one re-read.
+    h.list.changed({ seq: 100, epoch: 2 });
+    expect(h.waiting).toHaveLength(2);
+    await h.answerAt(1, h.rowsOf("Epoch 2 at 100", 100));
+    expect(h.list.getState().records[0]?.label).toBe("Epoch 2 at 100");
+
+    // Repeating the same (seq, epoch) does not re-read again.
+    h.list.changed({ seq: 100, epoch: 2 });
+    expect(h.waiting).toHaveLength(2);
+  });
+
+  it("handles two back-to-back resets with one read each and discards stale in-flight results", async () => {
+    const h = genericHarness();
+    h.list.start();
+    await h.answerAt(0, h.rowsOf("Epoch 1", 100));
+    h.list.changed({ seq: 100, epoch: 1 });
+
+    // Reset 1 starts read #1 (index 1); before it settles, reset 2 starts read #2 (index 2).
+    h.list.changed({ seq: 3, epoch: 2 });
+    expect(h.waiting).toHaveLength(2);
+    h.list.changed({ seq: 1, epoch: 3 });
+    expect(h.waiting).toHaveLength(3);
+
+    // Epoch-2 read resolves late and must be discarded.
+    await h.answerAt(1, h.rowsOf("Stale Epoch 2", 3));
+    expect(h.list.getState().records[0]?.label).toBe("Epoch 1");
+    expect(h.waiting).toHaveLength(3);
+
+    // Epoch-3 read resolves and commits.
+    await h.answerAt(2, h.rowsOf("Fresh Epoch 3", 1));
+    expect(h.list.getState()).toMatchObject({ seq: 1, refreshing: false });
+    expect(h.list.getState().records[0]?.label).toBe("Fresh Epoch 3");
+  });
+
+  it("queues a lower-numbered same-epoch change that arrives while the reset read is in flight", async () => {
+    const h = genericHarness();
+    h.list.start();
+    await h.answerAt(0, h.rowsOf("Epoch 1", 100));
+    h.list.changed({ seq: 100, epoch: 1 });
+
+    // Reset starts read #1 (state.seq is still 100 from epoch 1 while it runs).
+    h.list.changed({ seq: 3, epoch: 2 });
+    expect(h.waiting).toHaveLength(2);
+    // Change 4 in epoch 2 arrives before read #1 settles.
+    h.list.changed({ seq: 4, epoch: 2 });
+    expect(h.waiting).toHaveLength(2);
+
+    // Read #1 resolves at seq 3 -> triggers the queued read #2 for seq 4.
+    await h.answerAt(1, h.rowsOf("Reset at 3", 3));
+    expect(h.waiting).toHaveLength(3);
+    await h.answerAt(2, h.rowsOf("Updated at 4", 4));
+    expect(h.list.getState().records[0]?.label).toBe("Updated at 4");
+  });
 });

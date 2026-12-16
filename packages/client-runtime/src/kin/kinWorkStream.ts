@@ -114,6 +114,26 @@ export type KinWorkListsCovered =
   | "any"
   | { readonly except: ReadonlyArray<string> };
 
+/** A change number paired with its stream epoch so readers never compare numbers across a reset. */
+export interface KinWorkMark {
+  readonly seq: number;
+  readonly epoch: number;
+}
+
+/** Either a bare sequence number (non-stream callers) or a stream-epoch-tagged mark. */
+export type KinWorkChange = number | KinWorkMark;
+
+/** The current Work stream epoch (0 for older hosts that do not stream row epochs). */
+export const kinWorkEpoch = (
+  live: { readonly rows?: { readonly epoch: number } | null | undefined } | null | undefined,
+): number => live?.rows?.epoch ?? 0;
+
+export const kinWorkChangeSeq = (change: KinWorkChange): number =>
+  typeof change === "number" ? change : change.seq;
+
+export const kinWorkChangeEpoch = (change: KinWorkChange): number | null =>
+  typeof change === "number" ? null : change.epoch;
+
 /**
  * Moves only when a change since the first number could touch a read over `lists`: a change named
  * with one of them, or one that said nothing of its list. `"any"` moves on every change.
@@ -131,6 +151,14 @@ export function kinWorkListsMoved(
           )
         : lists.map((l) => live.lists[l] ?? 0);
   return Math.max(live.unnamed, live.unlisted, ...named);
+}
+
+/** `kinWorkListsMoved` paired with its stream epoch, for readers that hold their own high-water mark. */
+export function kinWorkListsMark(
+  live: Pick<KinWorkLive, "lists" | "unlisted" | "unnamed" | "rows">,
+  lists: KinWorkListsCovered,
+): KinWorkMark {
+  return { seq: kinWorkListsMoved(live, lists), epoch: kinWorkEpoch(live) };
 }
 
 /**

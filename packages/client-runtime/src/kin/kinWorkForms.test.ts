@@ -394,6 +394,43 @@ describe("createKinWorkPageWatch", () => {
     await Promise.resolve();
     expect([teammate.rereads(), teammate.asked()]).toEqual([1, 1]);
   });
+
+  it("re-reads on epoch reset to lower or identical seq and discards in-flight old-epoch newest()", async () => {
+    let rereads = 0;
+    const pendingNewest: Array<(seq: number | null) => void> = [];
+    const watch = createKinWorkPageWatch({
+      own: "C-1" as KinRecordKey,
+      reread: () => {
+        rereads += 1;
+      },
+      newest: () =>
+        new Promise((resolve) => {
+          pendingNewest.push(resolve);
+        }),
+    });
+    const page1 = { of: {}, seq: 100, held: new Set(["C-1"]) };
+    watch.changed({ changed: { "W-77": 101 }, unnamed: 0, epoch: 1 }, page1);
+    expect(pendingNewest).toHaveLength(1);
+    expect(rereads).toBe(0);
+
+    // Epoch 2 resets to personal seq 3 while epoch 1's newest() is still in flight.
+    watch.changed({ changed: {}, unnamed: 3, epoch: 2 }, page1);
+    expect(rereads).toBe(1);
+
+    // Stale epoch-1 newest() resolves late and must be discarded (no extra reread).
+    pendingNewest[0]!(101);
+    await Promise.resolve();
+    expect(rereads).toBe(1);
+
+    // Change to this page at seq 4 in epoch 2 triggers reread even while page1 (seq 100) is still shown.
+    watch.changed({ changed: { "C-1": 4 }, unnamed: 3, epoch: 2 }, page1);
+    expect(rereads).toBe(2);
+
+    // New page object lands at seq 4; reset to identical seq 4 in epoch 3 still rereads once.
+    const page2 = { of: {}, seq: 4, held: new Set(["C-1"]) };
+    watch.changed({ changed: {}, unnamed: 4, epoch: 3 }, page2);
+    expect(rereads).toBe(3);
+  });
 });
 
 describe("kinWorkReadState", () => {

@@ -43,6 +43,7 @@ import { kinFailure } from "./kinAnswers.ts";
 import { kinNowMs } from "./kinNow.ts";
 import type { KinLink } from "./kinHost.ts";
 import { kinWorkRefOf } from "./kinWorkClients.ts";
+import { kinWorkChangeEpoch, kinWorkChangeSeq, type KinWorkChange } from "./kinWorkStream.ts";
 
 export const KIN_WORK_PAGE = 50;
 
@@ -175,6 +176,10 @@ export function createKinPagedList<
   let announced: number | null = null;
   /** One announced meanwhile has to read, whatever its number. */
   let announcedForce = false;
+  /** The latest stream epoch seen; null when callers pass bare sequence numbers. */
+  let currentEpoch: number | null = null;
+  /** The stream epoch `state.seq` was read in; differs from `currentEpoch` while a reset read is in flight. */
+  let stateEpoch: number | null = null;
   /** The filter the rows on screen were read for; null with none. */
   let shownFor: Filter | null = null;
   let cancelTyping: (() => void) | null = null;
@@ -189,6 +194,7 @@ export function createKinPagedList<
     if (kinWorkDenied(failed)) options.took?.(filter, from, null);
     shownFor = null;
     cursor = null;
+    stateEpoch = null;
     set({ ...emptyState<Filter, Row>(state.filter), loading: false, failed });
   };
 
@@ -198,7 +204,8 @@ export function createKinPagedList<
     const force = announcedForce;
     announced = null;
     announcedForce = false;
-    if (seen !== null) changed(seen, force);
+    if (seen !== null)
+      changed(currentEpoch === null ? seen : { seq: seen, epoch: currentEpoch }, force);
   };
 
   /**
@@ -207,6 +214,7 @@ export function createKinPagedList<
    */
   const load = async (want: number, restarts = 0) => {
     const mine = ++generation;
+    const readEpoch = currentEpoch;
     running = true;
     const { filter } = state;
     const records: Array<Row> = [];
@@ -247,6 +255,7 @@ export function createKinPagedList<
     cursor = next;
     drifted = false;
     shownFor = state.filter;
+    stateEpoch = readEpoch;
     for (const [from, page] of pages) options.took?.(filter, from, page);
     set({
       records,
@@ -270,9 +279,26 @@ export function createKinPagedList<
     void load(Math.max(state.records.length, KIN_WORK_PAGE), restarts);
   };
 
-  /** The host announced change number `seq`; `force` reads again whatever the number. */
-  function changed(seq: number, force = false) {
-    const behind = force || state.seq === null || seq > state.seq || state.stale;
+  /** The host announced `change`; an epoch reset discards any in-flight read and forces one re-read. */
+  function changed(change: KinWorkChange, force = false) {
+    const seq = kinWorkChangeSeq(change);
+    const epoch = kinWorkChangeEpoch(change);
+    const epochChanged = epoch !== null && currentEpoch !== null && epoch !== currentEpoch;
+    if (epoch !== null && currentEpoch === null) {
+      currentEpoch = epoch;
+      if (state.seq !== null && stateEpoch === null) stateEpoch = epoch;
+    }
+    if (epochChanged) {
+      currentEpoch = epoch;
+      announced = null;
+      announcedForce = false;
+      generation += 1;
+      running = false;
+      if (cancelTyping !== null) return;
+      return reread();
+    }
+    const staleEpoch = currentEpoch !== null && stateEpoch !== null && stateEpoch !== currentEpoch;
+    const behind = force || staleEpoch || state.seq === null || seq > state.seq || state.stale;
     if (!behind) return;
     if (running) {
       announced = Math.max(announced ?? 0, seq);
@@ -281,7 +307,8 @@ export function createKinPagedList<
     }
     // Still typing: the read that follows the pause will be current anyway.
     if (cancelTyping !== null) return;
-    const caught = force || state.stale || state.seq === null ? null : options.catchUp?.(state);
+    const caught =
+      force || staleEpoch || state.stale || state.seq === null ? null : options.catchUp?.(state);
     if (caught === undefined || caught === null) return reread();
     drifted ||= caught.moved;
     const same =
@@ -299,6 +326,7 @@ export function createKinPagedList<
     generation += 1;
     running = false;
     announced = null;
+    announcedForce = false;
     cancelTyping?.();
     cancelTyping = null;
   };
@@ -436,14 +464,19 @@ export function createKinWorkList(options: {
     catchUp: (state) => (kinWorkByMove(state.filter) ? null : follow.catchUp(state.records)),
   });
   const current = () => movesFor !== null && kinWorkSameFilter(movesFor, list.getState().filter);
+  const markOf = (change: KinWorkChange): KinWorkChange => {
+    if (typeof change !== "number") return change;
+    const epoch = options.rows?.()?.epoch;
+    return epoch === undefined ? change : { seq: change, epoch };
+  };
   return {
     ...list,
     /** Each row's step from the last `byMove` read; empty from an older host or another read. */
     moves: (): ReadonlyMap<string, KinWorkRowMove> => (current() ? moves : new Map()),
     /** The groups' counts from the last `byMove` read; null from an older host or another read. */
     counts: () => (current() ? counts : null),
-    /** The host announced `seq`: rows it sent apply in place, and anything else reads again. */
-    changed: (seq: number) => list.changed(seq, follow.newEpoch()),
+    /** The host announced `change`: rows it sent apply in place, and anything else reads again. */
+    changed: (change: KinWorkChange) => list.changed(markOf(change), follow.newEpoch()),
     resume: () => (follow.newEpoch() ? list.refresh() : list.resume()),
   };
 }
@@ -499,9 +532,14 @@ export function createKinListEntries<Filter extends { readonly text: string }>(o
     took: (filter, cursor, page) =>
       options.took?.(cursor === undefined ? {} : { cursor }, filter, page),
   });
+  const markOf = (change: KinWorkChange): KinWorkChange => {
+    if (typeof change !== "number") return change;
+    const epoch = options.rows()?.epoch;
+    return epoch === undefined ? change : { seq: change, epoch };
+  };
   return {
     ...list,
-    changed: (seq: number) => list.changed(seq, follow.newEpoch()),
+    changed: (change: KinWorkChange) => list.changed(markOf(change), follow.newEpoch()),
     resume: () => (follow.newEpoch() ? list.refresh() : list.resume()),
   };
 }
@@ -589,6 +627,8 @@ function kinWorkPageFollower(
   options?: { readonly ignoreTotal?: boolean | undefined },
 ) {
   let held: { readonly input: KinWorkListInput; readonly page: KinWorkHeldPage } | null = null;
+  /** Epoch of the read in flight, so an epoch reset landing mid-read is detected while `held` is null. */
+  let readEpoch: number | null = null;
   /** Counts reads from the top: an answer to one since overtaken is not the page shown. */
   let reads = 0;
   return {
@@ -599,7 +639,10 @@ function kinWorkPageFollower(
     ) => {
       const sent = rows();
       const top = input.cursor === undefined ? ++reads : reads;
-      if (input.cursor === undefined) held = null;
+      if (input.cursor === undefined) {
+        held = null;
+        readEpoch = sent?.epoch ?? null;
+      }
       const before = held;
       const result = await read(input);
       if (top !== reads) return result;
@@ -656,10 +699,11 @@ function kinWorkPageFollower(
         moved: patched.moved,
       };
     },
-    /** The stream started over since the page was read: it reads again. */
+    /** The stream started over since the page (or in-flight read) started: it reads again. */
     newEpoch: () => {
       const now = rows();
-      return held !== null && now !== null && held.page.epoch !== now.epoch;
+      const activeEpoch = held?.page.epoch ?? readEpoch;
+      return activeEpoch !== null && now !== null && activeEpoch !== now.epoch;
     },
   };
 }
@@ -685,6 +729,7 @@ export function createKinWorkFollowedRead(options: {
 }) {
   const follow = kinWorkPageFollower(options.rows, { ignoreTotal: true });
   let asked: KinWorkListInput | null = null;
+  let askedEpoch: number | null = null;
   let shown: ReadonlyArray<KinRecord> | null = null;
   let failed: Cause.Cause<unknown> | null = null;
   let generation = 0;
@@ -704,9 +749,13 @@ export function createKinWorkFollowedRead(options: {
   };
   return {
     /** Wants `input` as of a change to Work; reads only what the stream couldn't bring. */
-    update: (input: KinWorkListInput) => {
+    update: (input: KinWorkListInput, epoch?: number | null) => {
+      const epochChanged =
+        epoch !== undefined && epoch !== null && askedEpoch !== null && epoch !== askedEpoch;
+      if (epoch !== undefined && epoch !== null) askedEpoch = epoch;
       const same = asked !== null && JSON.stringify(input) === JSON.stringify(asked);
-      const caught = !same || shown === null || follow.newEpoch() ? null : follow.catchUp(shown);
+      const caught =
+        !same || shown === null || epochChanged || follow.newEpoch() ? null : follow.catchUp(shown);
       asked = input;
       if (caught === null) return void read(input);
       const before = shown;
@@ -729,6 +778,7 @@ export function createKinWorkFollowedRead(options: {
     dispose: () => {
       generation += 1;
       asked = null;
+      askedEpoch = null;
       shown = null;
     },
   };

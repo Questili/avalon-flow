@@ -529,6 +529,29 @@ describe("createKinWorkItemWatch", () => {
     h.watch.changed(live([{ seq: 5 }, { seq: 8, key: "W-1" }]), { seq: 5 });
     expect(h.rereads()).toBe(1);
   });
+
+  it("re-reads on an epoch reset to a lower or identical number and clears stale held seq", () => {
+    const h = watching();
+    const oldHeld = { seq: 100 };
+    h.watch.changed({ changed: { "W-1": 100 }, unnamed: 0, epoch: 1 }, oldHeld);
+    expect(h.rereads()).toBe(0);
+
+    // Reset to lower personal sequence 3 in epoch 2 forces one reread.
+    h.watch.changed({ changed: {}, unnamed: 3, epoch: 2 }, oldHeld);
+    expect(h.rereads()).toBe(1);
+
+    // Change at 4 in epoch 2 while oldHeld (seq 100) has not refreshed yet still triggers reread.
+    h.watch.changed({ changed: { "W-1": 4 }, unnamed: 3, epoch: 2 }, oldHeld);
+    expect(h.rereads()).toBe(2);
+
+    // Once the new-epoch copy lands at seq 4, repeating seq 4 is quiet.
+    h.watch.changed({ changed: { "W-1": 4 }, unnamed: 3, epoch: 2 }, { seq: 4 });
+    expect(h.rereads()).toBe(2);
+
+    // Reset to the identical sequence number (4) in epoch 3 still forces one reread.
+    h.watch.changed({ changed: {}, unnamed: 4, epoch: 3 }, { seq: 4 });
+    expect(h.rereads()).toBe(3);
+  });
 });
 
 describe("kinWorkStatusOffer", () => {

@@ -84,7 +84,14 @@ import {
   mapPage,
   type KinPagedListState,
 } from "../kinWorkList.ts";
-import { kinWorkListsMoved, type KinWorkLive } from "../kinWorkStream.ts";
+import {
+  kinWorkChangeEpoch,
+  kinWorkChangeSeq,
+  kinWorkEpoch,
+  kinWorkListsMark,
+  type KinWorkChange,
+  type KinWorkLive,
+} from "../kinWorkStream.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
 
 /** The app's own host and environment reads Work's hooks go through. */
@@ -237,13 +244,19 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
   /** The open-task counts the profiles carry follow Work's task changes while Team is open. */
   function useKinOpenCounts({ environmentId, orgId }: KinScreenTarget) {
     const work = useKinWork({ environmentId, orgId });
-    const seq =
-      work._tag === "ready" && !work.stale ? kinWorkListsMoved(work.live, ["work"]) : null;
+    const mark =
+      work._tag === "ready" && !work.stale ? kinWorkListsMark(work.live, ["work"]) : null;
+    const seq = mark?.seq ?? null;
+    const epoch = mark?.epoch ?? null;
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the profiles again when the host's Work stream says a task moved
     useEffect(() => {
-      if (followOpenCounts(`${environmentId}:${orgId}`, seq))
+      if (
+        seq !== null &&
+        epoch !== null &&
+        followOpenCounts(`${environmentId}:${orgId}`, { seq, epoch })
+      )
         registry.refresh(kinClient.profiles({ environmentId, input: { orgId } }));
-    }, [seq, environmentId, orgId]);
+    }, [seq, epoch, environmentId, orgId]);
   }
 
   function useKinProfileResult(environmentId: EnvironmentId | null, orgId: KinOrgId | null) {
@@ -331,13 +344,14 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
       ...alsoKeys.map((also) => live?.changed[also] ?? 0),
     );
     const unnamed = live?.unnamed ?? 0;
+    const epoch = live?.rows?.epoch;
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the open task from the host again when the host announces a change to it
     useEffect(() => {
       watch.changed(
-        { changed: { [key]: named }, unnamed },
+        { changed: { [key]: named }, unnamed, epoch },
         heldSeq === null ? null : heldSeq === undefined ? {} : { seq: heldSeq },
       );
-    }, [watch, key, named, unnamed, heldSeq]);
+    }, [watch, key, named, unnamed, epoch, heldSeq]);
   }
 
   /** Which environments this app can open a thread in, as a task card decides it. */
@@ -356,8 +370,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
   function useKinPagedList<Filter extends { readonly text: string }, Row>(
     initial: Filter,
     make: (onChange: (state: KinPagedListState<Filter, Row>) => void) => Paged<Filter, Row>,
-    /** The host's latest change number; null while what is held may be behind. */
-    seq: number | null,
+    /** The host's latest change number (and stream epoch when from Work); null while behind. */
+    change: KinWorkChange | null,
     keep?: {
       readonly keeper: KinPagedKeeper<Filter, Row>;
       readonly key: string;
@@ -378,6 +392,8 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     );
     const [list] = useState(() => kept?.list ?? make(setState));
     const keeper = keep?.keeper ?? null;
+    const seq = change === null ? null : kinWorkChangeSeq(change);
+    const epoch = change === null ? null : kinWorkChangeEpoch(change);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list's reads from the host when it shows (or catches a kept one up), and abandons what is in flight when it leaves
     useEffect(() => {
       if (!active) return;
@@ -392,15 +408,15 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     }, [active, keeper, kept, list, resumed]);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, so it reads again only when the rows are behind
     useEffect(() => {
-      if (seq !== null) list.changed(seq);
-    }, [list, seq]);
+      if (seq !== null) list.changed(epoch === null ? seq : { seq, epoch });
+    }, [list, seq, epoch]);
     return { state, list };
   }
 
   /** The clients list: late first, then no next step, then by name, a page at a time. */
   function useKinClientsList(
     { environmentId, orgId }: KinScreenTarget,
-    seq: number | null,
+    change: KinWorkChange | null,
     /** Where it starts; read once, as the list is made. */
     initial: KinClientsFilter,
     /** Read once too: a screen whose answer changes mounts the list again. */
@@ -424,7 +440,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
               (value) => ({ ...value, rows: value.parties }),
             ),
         }),
-      seq,
+      change,
       {
         keeper: clientLists,
         key: JSON.stringify([environmentId, orgId, initial, elsewhere.prospectsElsewhere === true]),
@@ -436,7 +452,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
   /** The projects list: under way, done or dropped, soonest target first. */
   function useKinProjectsList(
     { environmentId, orgId }: KinScreenTarget,
-    seq: number | null,
+    change: KinWorkChange | null,
     view: KinProjectsFilter["view"] = "open",
     active = true,
     /** Where it starts: one client's projects, when its page opened it. */
@@ -470,7 +486,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
               (value) => ({ ...value, rows: value.projects }),
             ),
         }),
-      seq,
+      change,
       {
         keeper: projectLists,
         key: JSON.stringify([environmentId, orgId, view, party?.key ?? null, forTask]),
@@ -484,8 +500,17 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
   function useKinWorkHistory(
     { environmentId, orgId }: KinScreenTarget,
     key: KinRecordKey,
-    seq: number | null,
+    change: KinWorkChange | null,
   ) {
+    const live = Option.getOrNull(
+      AsyncResult.value(useAtomValue(kinWorkLiveAtom({ environmentId, orgId }))),
+    );
+    const mark =
+      change === null
+        ? null
+        : typeof change === "number"
+          ? { seq: change, epoch: kinWorkEpoch(live) }
+          : change;
     return useKinPagedList<typeof NO_WORDS, KinWorkHistoryItem>(
       NO_WORDS,
       (onChange) =>
@@ -504,7 +529,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
               (value) => ({ ...value, rows: value.items, total: value.items.length }),
             ),
         }),
-      seq,
+      mark,
     );
   }
 

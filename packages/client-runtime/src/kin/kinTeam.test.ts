@@ -810,6 +810,13 @@ describe("kinOpenCountsFollower", () => {
       ["a", 2, true], // the stream started over
     ];
     expect(steps.map(([key, seq]) => follow(key, seq))).toEqual(steps.map(([, , read]) => read));
+
+    // A stream epoch reset landing on the identical sequence number still triggers one refresh.
+    const markFollow = kinOpenCountsFollower();
+    expect(markFollow("a", { seq: 5, epoch: 1 })).toBe(true);
+    expect(markFollow("a", { seq: 5, epoch: 1 })).toBe(false);
+    expect(markFollow("a", { seq: 5, epoch: 2 })).toBe(true);
+    expect(markFollow("a", { seq: 5, epoch: 2 })).toBe(false);
   });
 });
 
