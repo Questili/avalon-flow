@@ -11,6 +11,7 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
+import { defaultSelection, reviewCard } from "./statementCard.ts";
 import { readStatementFile, TOO_LARGE } from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
 import { READER_LIMITS, readerEnv, readIsolated, runReader } from "./statementReader.ts";
@@ -1352,6 +1353,129 @@ describe("statement files", () => {
       );
       if (swapped._tag !== "read") return assert.fail(swapped._tag);
       assert.strictEqual(swapped.statement.check.status, "adds_up");
+    });
+  });
+
+  // A €12,00 debit was read as €1,200 with balances scaled alike, so "It adds up" and a match
+  // started ticked. The file's own amounts decide its decimal mark, never one cell alone.
+  describe("a statement's decimal mark", () => {
+    const forward = (balances: string, debit: string, delimiter = ";") =>
+      text(
+        [
+          "Currency: EUR",
+          ["B/F", "C/F"].join(delimiter),
+          balances,
+          ["Date", "Description", "Debit", "Credit"].join(delimiter),
+          ["2026-11-20", "Harbor", debit, ""].join(delimiter),
+        ].join("\n"),
+      );
+    const outcome = async (bytes: Uint8Array) => {
+      const read = await readStatementFile(bytes);
+      if (read._tag !== "read") return { tag: read._tag, ...("reason" in read ? read : {}) };
+      const review = {
+        statement: read.statement,
+        format: read.format,
+        source: "file" as const,
+        known: new Map(),
+        matches: new Map(),
+      };
+      return {
+        tag: read._tag,
+        amounts: read.statement.rows.map((row) => row.amountMinor),
+        opening: read.statement.openingMinor,
+        closing: read.statement.closingMinor,
+        check: read.statement.check.status,
+        line: read.statement.check.line,
+        ticked: defaultSelection(review).ticked,
+        summary: reviewCard("st_fixture", review, []).summary,
+      };
+    };
+
+    it("reads a decimal comma, balances included, and says so on the card", async () => {
+      const comma = await outcome(forward("100,00;88,00", "12,00"));
+      assert.deepInclude(comma, {
+        amounts: [1_200],
+        opening: 10_000,
+        closing: 8_800,
+        check: "adds_up",
+        ticked: "all",
+      });
+      assert.include(comma.line, "€100.00");
+      assert.include(comma.summary?.join("\n"), "12,00 is €12.00");
+      // Thousands grouped with a point or a space, in a comma-separated file.
+      const grouped = await outcome(
+        text(
+          [
+            "Currency: EUR",
+            '"Opening Balance: 10.000,00"',
+            '"Closing Balance: 7.530,88"',
+            "Date,Description,Debit,Credit,Balance",
+            '2026-11-20,Harbor,"1.234,56",,"8.765,44"',
+            '2026-11-21,Quay,"1 234,56",,"7 530,88"',
+          ].join("\n"),
+        ),
+      );
+      assert.deepInclude(grouped, {
+        amounts: [123_456, 123_456],
+        opening: 1_000_000,
+        closing: 753_088,
+        check: "adds_up",
+      });
+    });
+
+    it("reads a decimal point, whole numbers and Indian grouping as before", async () => {
+      for (const [balances, debit] of [
+        ["100.00;88.00", "12.00"],
+        ["100;88", "12"],
+      ] as const)
+        assert.deepInclude(await outcome(forward(balances, debit)), {
+          amounts: [1_200],
+          opening: 10_000,
+          closing: 8_800,
+          check: "adds_up",
+          ticked: "all",
+        });
+      const indian = await outcome(
+        text(
+          [
+            "Currency: INR",
+            '"Opening Balance: 1,25,000.00"',
+            '"Closing Balance: 1,00,000.00"',
+            "Date,Description,Debit,Credit,Balance",
+            '2026-11-20,Rent,"25,000.00",,"1,00,000.00"',
+          ].join("\n"),
+        ),
+      );
+      assert.deepInclude(indian, { amounts: [2_500_000], opening: 12_500_000, check: "adds_up" });
+      assert.notInclude(indian.summary?.join("\n"), "comma");
+    });
+
+    it("refuses a file whose amounts disagree on their decimal mark", async () => {
+      const mixed = await outcome(forward("100.00;88.00", "12,00"));
+      assert.strictEqual(mixed.tag, "unreadable");
+      assert.include(
+        "reason" in mixed ? mixed.reason : "",
+        "Amounts such as 12,00 and 100.00 don't agree on whether a comma or a point starts the decimals",
+      );
+      // "1,200" beside "12,00" would be three decimals in a currency with two.
+      assert.strictEqual((await outcome(forward("100,00;88,00", "1,200"))).tag, "unreadable");
+    });
+
+    it("reads three digits after a lone mark as thousands in a currency with two decimals", async () => {
+      // As every file read before: "1,200" euros is twelve hundred, and the review stays ticked.
+      assert.deepInclude(await outcome(forward("10,000;8,800", "1,200")), {
+        amounts: [120_000],
+        opening: 1_000_000,
+        check: "adds_up",
+        ticked: "all",
+      });
+      // A file grouping with a point reads the same, where it was read a thousand times too small.
+      assert.deepInclude(await outcome(forward("10.000;8.800", "1.200")), {
+        amounts: [120_000],
+        opening: 1_000_000,
+        check: "adds_up",
+        ticked: "all",
+      });
     });
   });
 
