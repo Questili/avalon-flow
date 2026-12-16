@@ -218,17 +218,22 @@ const checkedSource = Effect.fn("SpaceProcesses.checkedSource")(function* (
   return source;
 });
 
-/** Whether the workflow reads a private list, so its work must stay with owner-level people. */
+/**
+ * Whether the workflow reads a private list, so its work must stay with owner-level people, and
+ * when a team list it reads was last shared.
+ */
 export const validateInputs = Effect.fn("SpaceProcesses.validateInputs")(function* (
   orgId: KinOrgId,
   process: Process,
 ) {
   if ("list" in process.start) {
-    return { owners: (yield* checkedSource(orgId, process)).owners === true };
+    const source = yield* checkedSource(orgId, process);
+    const since = source.owners ? undefined : source.customDef?.teamSince;
+    return { owners: source.owners === true, sharedSince: since ?? undefined };
   } else if (referencedFields(process).size) {
     return yield* invalid("Choose a record change to use record fields in this workflow.");
   }
-  return { owners: false };
+  return { owners: false, sharedSince: undefined };
 });
 
 type SafeLinks = ReadonlyMap<string, string>;

@@ -26,7 +26,8 @@ import * as Deals from "../../work/deals.ts";
 import * as LeadWork from "../../work/leadWork.ts";
 import * as KinWork from "../../work/ownerWork.ts";
 import * as OwnerDocs from "../../work/ownerDocs.ts";
-import { defineList, proposalFor } from "../../work/registers.ts";
+import { defineList, listDef, proposalFor } from "../../work/registers.ts";
+import { updateList } from "../../work/ownerMoney.ts";
 import * as KinShell from "../../shell/KinShell.ts";
 import * as KinSpaces from "../KinSpaces.ts";
 import { control, propose } from "./lifecycle.ts";
@@ -1899,6 +1900,75 @@ it.effect(
         );
         const found = yield* OwnerDocs.search([zoya], { orgId, text: "Lumen", closed: true });
         assert.deepStrictEqual(found.hits, []);
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect.each(["settings", "chat"] as const)(
+  "a private-list workflow waits for its maker once its list is shared (%s)",
+  (path) =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { create } = yield* calendar(ctx);
+        const { orgId, sql } = ctx;
+        yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+        yield* forZoya(ctx);
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+          VALUES ('meera', ${orgId}, 'meera', 'Invented Meera', 'co_owner', ${at})`;
+        yield* scopesNamed(orgId);
+        const vendors = yield* proposalFor(orgId, {
+          name: "Vendors",
+          fields: [{ label: "Renewal", type: "date" }],
+        });
+        yield* defineList(orgId, vendors, 0);
+        const { id } = yield* activated(ctx, {
+          name: "Renewals",
+          start: { when: "date", list: `list:${vendors.id}`, field: "renewal", days: 0 },
+          steps: [
+            {
+              action: "createTask",
+              with: { title: "Restricted vendor debrief", notes: "Private terms, draft" },
+            },
+          ],
+        });
+        const made = sql<{ title: string; sensitive: number; shared: number }>`SELECT title,
+          sensitive, team_shared AS shared FROM kin_records
+          WHERE org_id = ${orgId} AND register_id = 'work' ORDER BY rowid`;
+        yield* create("Before", "2026-11-02", vendors.id);
+        yield* drain(orgId);
+        const onlyMe = { title: "Restricted vendor debrief", sensitive: 1, shared: 0 };
+        assert.deepStrictEqual(yield* made, [onlyMe]);
+
+        yield* TestClock.adjust("1 minute");
+        if (path === "settings") {
+          const meera = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("meera") }];
+          const { rev } = (yield* listDef(orgId, vendors.id))!;
+          yield* updateList(meera, { orgId, list: vendors.id, rev, team: true });
+        } else {
+          const share = yield* proposalFor(orgId, { list: vendors.id, team: true });
+          yield* defineList(orgId, share, Date.parse("2026-11-02T14:01:00Z"));
+        }
+        yield* TestClock.adjust("1 minute");
+        yield* create("After", "2026-11-02", vendors.id);
+        yield* drain(orgId);
+
+        // Nothing made under the old approval; the run waits and the maker hears why.
+        assert.deepStrictEqual(yield* made, [onlyMe]);
+        const zoya = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") }];
+        assert.deepStrictEqual((yield* KinWork.list(zoya, { orgId, list: "work" })).records, []);
+        const held = (yield* cards(person(ctx))).find((card) => card.id === id)!;
+        assert.include(held, { status: "paused", pending: true });
+        assert.include(held.summary, 'Create a team task titled "Restricted vendor debrief"');
+        assert.include(
+          (yield* messages(ctx)).at(-1),
+          "“Renewals” is paused: its list is now shared with the team",
+        );
+
+        // Resuming is the new approval, and the waiting run makes the team task.
+        yield* act(ctx, id, held.rev, "activate", "approve-team");
+        yield* drain(orgId);
+        assert.deepStrictEqual(yield* made, [onlyMe, { ...onlyMe, sensitive: 0, shared: 1 }]);
+        assert.lengthOf((yield* KinWork.list(zoya, { orgId, list: "work" })).records, 1);
       }).pipe(Effect.provide(TestClock.layer())),
     ),
 );

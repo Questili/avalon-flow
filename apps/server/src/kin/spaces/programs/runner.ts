@@ -11,6 +11,7 @@ import { checkProcessSpace } from "../KinSpaces.ts";
 import { evaluate } from "./values.ts";
 import { decide, type Checkpoint } from "./decide.ts";
 import { sendPrivate } from "./message.ts";
+import { escape } from "./describe.ts";
 import { eventSource } from "./validate.ts";
 import { enqueueDates } from "./dates.ts";
 import { eventInputs, validateInputs } from "./source.ts";
@@ -44,7 +45,7 @@ const enqueue = Effect.fn("SpaceProcesses.timers")(function* (orgId: KinOrgId, n
 });
 
 interface Result {
-  status: "queued" | "waiting" | "done" | "failed" | "review" | "skipped" | "stopped";
+  status: "queued" | "waiting" | "done" | "failed" | "review" | "skipped" | "stopped" | "held";
   outcome: string;
   next?: number;
   checkpoint?: Checkpoint;
@@ -67,10 +68,14 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
   const process = yield* decode(job.body);
   // Read in this step's transaction, as the entry is, so a list shared or closed meanwhile agrees.
   // A source that no longer resolves is refused by eventInputs below, as before.
-  const owners = yield* validateInputs(orgId, process).pipe(
-    Effect.map((source) => source.owners),
-    Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
+  const { owners, sharedSince } = yield* validateInputs(orgId, process).pipe(
+    Effect.catchTags({
+      KinChatError: () => Effect.succeed({ owners: false, sharedSince: undefined }),
+    }),
   );
+  // Shared since it was turned on, its list would show what it makes to more people than approved.
+  if (sharedSince !== undefined && sharedSince > job.changed_at)
+    return { status: "held", outcome: "Waiting for its maker to turn it on again" } as const;
   const won = eventSource(process.start) === "deals";
   const fields: Values | string | null =
     job.event_seq === null
@@ -215,6 +220,25 @@ const advance = Effect.fn("SpaceProcesses.advance")(function* (orgId: KinOrgId, 
       });
     }),
   );
+  if (result.status === "held") {
+    // The run waits, unstarted, for the maker to read the wider audience and resume.
+    yield* sql`UPDATE kin_process_runs SET status='queued',outcome=${result.outcome},updated_at=${now} WHERE ${where}`;
+    yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now}
+      WHERE org_id=${orgId} AND process_id=${job.process_id} AND status='active'`;
+    yield* sendPrivate({
+      orgId,
+      personId: job.person_id,
+      agentId: job.agent_id,
+      token: `shared:${job.process_id}:${job.rev}`,
+      text: `“${escape((yield* decode(job.body)).name, "”")}” is paused: its list is now shared with the team, so its tasks would be team tasks, not Only me. Resume it in its Space if that’s right.`,
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't tell a maker their workflow paused", { cause }),
+      ),
+    );
+    yield* (yield* KinRefreshObserver).touch(orgId, "shell");
+    return true;
+  }
   const checkpoint =
     result.status === "failed"
       ? job.checkpoint
