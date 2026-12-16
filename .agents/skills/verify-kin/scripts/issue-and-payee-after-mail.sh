@@ -8,6 +8,7 @@ q() { kv db "$1" | tail -1; }
 numbered() { q "select count(*) from kin_issued_numbers n join kin_records r on r.org_id = n.org_id and r.record_id = n.record_id where r.key = '$1'"; }
 tap() { kv as "$1" rpc kin.widgets.act "{\"widgetId\":\"$2\",\"revision\":$(card_revision "$2"),\"actionId\":\"choose\",\"value\":\"option-1\",\"clientActionId\":\"$3-$RUN\"}" 2>&1; }
 FINANCE="$(kv people | awk -F'\t' '$1 == "finance" { print $3 }')"
+[[ -n "$FINANCE" ]] || fail "kv people lists no finance agent"
 # A pulse Kin queued for Finance (a fact the last change set off) joins the owner's next message in
 # one turn, and a turn that isn't wholly an owner's ask keeps nothing it makes: let it run alone.
 idle() {

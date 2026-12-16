@@ -8760,7 +8760,7 @@
   "c78f941fb7ddf58d": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "7b7b7987fa461b91": "Limits sind auf dem Computer von Avalon Flow ausgeschaltet.",
-  "b679486bad73767b": "Um sie einzuschalten, frag die Person, die den Computer von Avalon Flow eingerichtet hat.",
+  "cecb7f260b6d2f03": "Um sie einzuschalten, setze KIN_AGENT_WORK_LIMITS=true dort, wo Avalon Flow installiert ist.",
   "67d60b5a28d6623a": "Neue Liste",
   "bd00c756e373fda6": "Behalte alles im Blick, was einen Namen und ein paar Angaben hat. Die Liste erscheint hier unter Listen, und Agenten können etwas hinzufügen.",
   "bb3fb21e1082762a": "Liste erstellen",
