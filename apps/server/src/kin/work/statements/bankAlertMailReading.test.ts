@@ -134,6 +134,12 @@ describe("an authenticated bank alert mail", () => {
       },
     ],
     [
+      "bank debit made by debit card",
+      mail(UPI_DEBIT.replace("debited from account", "debited from Debit Card")),
+      transaction,
+      { amountMinor: 125_000, currency: "INR" },
+    ],
+    [
       "repeated UPI debit",
       mail(`${UPI_DEBIT}
 
@@ -314,8 +320,7 @@ ${UPI_DEBIT}`),
       [
         ["-500.00", -50_000],
         ["\u2212500.00", -50_000],
-        // Read without its sign, the balance stays what main records.
-        ["500.00", 50_000],
+        ["500.00", -50_000],
       ] as const
     ).map(
       ([balance, balanceMinor]) =>
@@ -500,6 +505,11 @@ ${UPI_DEBIT}`),
       "a request to pay",
       "ZOYA has requested INR 500.00 to be debited from Account: XX1234 on 18-Nov-2026. Reference number: IMPS987654",
       { ...imps, amount: "500.00", balance: null, counterparty: null },
+    ],
+    [
+      "a debit from the credit card itself",
+      UPI_DEBIT.replace("debited from account", "debited from Credit Card"),
+      transaction,
     ],
     [
       "a credit card spend read as money in",
