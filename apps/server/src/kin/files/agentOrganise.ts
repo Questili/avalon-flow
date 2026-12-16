@@ -1,4 +1,5 @@
 import {
+  type KinAskId,
   KinChatError,
   KinFileId,
   KinFileName,
@@ -6,7 +7,6 @@ import {
   type KinOrgId,
   type KinWidgetId,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
@@ -15,8 +15,7 @@ import * as Schema from "effect/Schema";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { outsideRead } from "../lead/OutsideContent.ts";
 import { holds } from "../people/KinHandovers.ts";
-import { plansOf, sealPlans, type FilingPlan } from "../widgets/cardPlans.ts";
-import { choiceCardState } from "../widgets/choiceCard.ts";
+import { plansOf, type FilingPlan } from "../widgets/cardPlans.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
 import { writeActor } from "./agentActor.ts";
 import * as DocItems from "./docItems.ts";
@@ -43,35 +42,26 @@ const hold = Effect.fn("KinFiles.hold")(function* (
       message: "Open Files to make this change.",
     });
   const chat = service.value;
-  const personId = (yield* holds(orgId, actor.forPerson, "files"))
-    ? actor.forPerson
-    : ownerPersonId;
-  const { chatId } = yield* chat.createDirect(
-    { _tag: "person", orgId, personId },
-    { orgId, agentId },
-  );
-  const clientMessageId = `files:${wakeupId}`;
+  const askerHolds = yield* holds(orgId, actor.forPerson, "files");
+  const personId = askerHolds ? actor.forPerson : ownerPersonId;
+  const to = askerHolds ? actor.forPerson : ({ holders: "files" } as const);
+  const clientId = `files:${wakeupId}`;
   const files = yield* KinFiles;
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      const [open] = yield* sql<{ widgetId: KinWidgetId; revision: number }>`
-        SELECT w.widget_id AS "widgetId", w.revision FROM kin_messages m
-        JOIN kin_widgets w ON w.org_id = m.org_id AND w.widget_id = m.widget_id
-        WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.author_agent_id = ${agentId}
-          AND m.client_message_id = ${"send:" + clientMessageId}`;
+      const [open] = yield* sql<{ askId: KinAskId; widgetId: KinWidgetId; revision: number }>`
+        SELECT a.ask_id AS "askId", w.widget_id AS "widgetId", w.revision
+        FROM kin_asks a
+        JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
+        WHERE a.org_id = ${orgId} AND a.agent_id = ${agentId} AND a.ending IS NULL
+          AND w.closed_at IS NULL AND json_extract(a.request_key, '$[2]') = ${clientId}
+        ORDER BY a.serial DESC LIMIT 1`;
       const prior = open && (yield* plansOf(orgId, open.widgetId)).get("option-1");
       const changes = [...(prior?.kind === "filing" ? prior.changes : []), change];
       const { detail, seal } = yield* files.filing(orgId, actor, personId, changes);
-      const input = {
-        question: "Apply these changes in Files?",
-        detail: "I read outside text. Check the names and folders before applying.\n\n" + detail,
-        options: [{ label: "Apply" }, { label: "Leave as is" }],
-        actions: [
-          { label: "Apply", line: "Make the changes shown in Files" },
-          { label: "Leave as is", line: "Keep the files where they are" },
-        ],
-      };
-      const now = yield* Clock.currentTimeMillis;
+      const question = "Apply these changes in Files?";
+      const fullDetail =
+        "I read outside text. Check the names and folders before applying.\n\n" + detail;
       const plan = {
         kind: "filing" as const,
         agentId,
@@ -80,50 +70,50 @@ const hold = Effect.fn("KinFiles.hold")(function* (
         changes,
         seal,
       };
-      const bind = Effect.fn("KinFiles.bindFiling")(
-        function* ({ widgetId }: { widgetId: KinWidgetId }) {
-          yield* sql`DELETE FROM kin_card_plans WHERE org_id = ${orgId} AND widget_id = ${widgetId}`;
-          yield* sealPlans({
-            orgId,
-            chatId,
-            widgetId,
-            now,
-            plans: [true, false].map((apply, index) => ({
-              optionId: `option-${index + 1}`,
-              plan: { ...plan, apply },
-            })),
-          });
+      const choices = [true, false].map((apply) => ({
+        plan: { ...plan, apply },
+        label: apply ? "Apply" : "Leave as is",
+        line: apply ? "Make the changes shown in Files" : "Keep the files where they are",
+      }));
+      const render = () => ({
+        question,
+        detail: fullDetail,
+        options: choices.map(({ label }) => ({ label })),
+        plans: choices,
+        blocks: {
+          v: 1 as const,
+          show: [{ type: "text" as const, text: fullDetail, fallback: question }],
+          ask: [],
+          buttons: choices.map(({ label }, i) => ({
+            id: `option-${i + 1}`,
+            label,
+            does: "answer" as const,
+          })),
         },
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
+      });
       if (open)
-        yield* chat.reviseChoice({
+        yield* chat.reviseHostAsk({
           orgId,
-          widgetId: open.widgetId,
+          askId: open.askId,
           expectedRevision: open.revision,
-          state: choiceCardState(input),
-          rebind: bind,
+          render,
         });
       else
-        yield* bind(
-          yield* chat.ask(
-            {
-              _tag: "agent",
-              orgId,
-              agentId,
-              ownerPersonId,
-              threadId: lead.threadId,
-              hostPosted: true,
-            },
-            { ...input, chatId, clientMessageId, forChat: true },
-          ),
-        );
+        yield* chat.openHostAsk({
+          source: "host",
+          orgId,
+          agentId,
+          to,
+          about: [],
+          clientId,
+          render,
+        });
     }),
   );
   return {
     id: change.id,
     pending:
-      "Added to the owner's Files card. Add the other requested steps now. Nothing changes until Apply.",
+      "Added to the Files card. Add the other requested steps now. Nothing changes until Apply.",
   };
 });
 

@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- temp folder for the Files catalogue fixture.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import {
   KIN_CHOICE_UNDO_ACTION,
@@ -14,6 +18,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinFiles, make as makeFiles } from "../files/KinFiles.ts";
+import * as BlobStore from "../storage/BlobStore.ts";
 import * as Bills from "../work/bills.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -58,8 +64,24 @@ import {
 } from "./cardPlans.ts";
 
 const tidewater = Effect.updateService(KinIdentity, (identity) => ({ ...identity, owner: rhea }));
+const withFiles = Layer.effect(
+  KinFiles,
+  Effect.gen(function* () {
+    const root = yield* Effect.acquireRelease(
+      Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-cat-files-"))),
+      (dir) => Effect.promise(() => NodeFS.promises.rm(dir, { recursive: true, force: true })),
+    );
+    return yield* makeFiles({
+      stateDir: root,
+      attachmentsDir: NodePath.join(root, "attachments"),
+    }).pipe(Effect.provide(BlobStore.layer(BlobStore.hostBlobsDir(root))));
+  }),
+);
+
 /** A suggestion's tap reaches Connections only to resume one, which no fixture does. */
-const withConnections = Layer.merge(layer, Layer.mock(KinConnections)({}));
+const withConnections = withFiles.pipe(
+  Layer.provideMerge(Layer.merge(layer, Layer.mock(KinConnections)({}))),
+);
 
 type Env = Effect.Success<ReturnType<typeof seed>> & {
   readonly lead: Effect.Success<ReturnType<typeof askTurn>>;
@@ -384,6 +406,46 @@ const KIN_CARD_FIXTURES = {
       change: gone(null),
       again: gone(removedAt).pipe(Effect.as({ input, ctx: hostCtx })),
       witness: env.records.get(orgId, client.key).pipe(Effect.map((row) => row?.ownerId)),
+    };
+  }),
+  "files.filing": Effect.fn("test.filing")(function* (env: Env) {
+    yield* env.sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND thing = 'files'`;
+    const files = yield* KinFiles;
+    const unfiled = (yield* files.list(orgId, { _tag: "system" }, {})).items.find(
+      (item) => item.kind === "folder" && item.name === "Unfiled",
+    )!;
+    const folderId = yield* files.newFolderId(orgId);
+    const changes = [{ op: "make" as const, parentId: unfiled.id, name: "Filed", id: folderId }];
+    const actor = {
+      _tag: "agent" as const,
+      agentId: env.lead.agentId,
+      wakeupId: env.lead.wakeupId,
+      people: [rhea.personId],
+    };
+    const draw = () =>
+      files.filing(orgId, actor, rhea.personId, changes).pipe(
+        Effect.map(({ seal }) => ({
+          input: {
+            plan: {
+              kind: "filing" as const,
+              agentId: env.lead.agentId,
+              wakeupId: env.lead.wakeupId,
+              people: [rhea.personId],
+              changes,
+              seal,
+              apply: true,
+            },
+          },
+          ctx: hostCtx,
+        })),
+      );
+    const ready = yield* draw();
+    return {
+      ready,
+      change: env.sql`UPDATE kin_files SET name = 'Inbox'
+        WHERE org_id = ${orgId} AND file_id = ${unfiled.id}`.pipe(Effect.asVoid),
+      again: draw(),
+      witness: env.sql`SELECT file_id FROM kin_files WHERE org_id = ${orgId} AND file_id = ${folderId}`,
     };
   }),
   "people.handover": Effect.fn("test.handover")(function* (env: Env) {
@@ -1055,7 +1117,12 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
       yield* sql.withTransaction(entry.run(offered.plan, ctx)).pipe(Effect.exit);
       assert.strictEqual(JSON.stringify(yield* witness), once, `${name} applied once`);
     }
-  }).pipe(tidewater, Effect.provide(connectionsStub.pipe(Layer.provideMerge(layer)))),
+  }).pipe(
+    tidewater,
+    Effect.provide(
+      withFiles.pipe(Layer.provideMerge(connectionsStub.pipe(Layer.provideMerge(layer)))),
+    ),
+  ),
 );
 
 // Kin's own cards' actions are the host's alone: no agent turn seals one, through the catalogue,
@@ -1134,6 +1201,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "bills.sender": ["books", false],
       "bills.duplicate": ["books", true],
       "people.leaver": ["people", true],
+      "files.filing": ["files", true],
       // Giving or taking back a handover is never itself handed over.
       "people.handover": ["owner_level", true],
       "relay.send": ["turn_people", false],

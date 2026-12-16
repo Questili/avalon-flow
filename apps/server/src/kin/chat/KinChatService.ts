@@ -648,6 +648,9 @@ export type KinChatServiceShape = {
     { askId: KinAskId; widgetId: KinWidgetId; messageId: KinMessageId; retry: boolean },
     ServiceError
   >;
+  readonly reviseHostAsk: (
+    input: Parameters<Asks.KinAsks["Service"]["revise"]>[0],
+  ) => Effect.Effect<{ readonly askId: KinAskId; readonly revision: number }, ServiceError>;
   readonly sweepAsks: (orgId: KinOrgId, now: number) => Effect.Effect<void, ServiceError>;
   readonly ask: (
     identity: AgentIdentity,
@@ -5994,6 +5997,9 @@ const make = Effect.gen(function* () {
       if (row === undefined) return yield* notFound;
       return { askId: opened.askId, ...row, retry: opened.retry };
     }, Effect.mapError(askError)),
+    reviseHostAsk: Effect.fn("KinChatService.reviseHostAsk")((input) =>
+      asks.revise(input).pipe(Effect.mapError(askError)),
+    ),
     sweepAsks: Effect.fn("KinChatService.sweepAsks")((orgId, at) =>
       asks
         .expire(orgId, at)

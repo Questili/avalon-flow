@@ -45,6 +45,7 @@ import { setAlertDismissed } from "./statements/bankAlertCard.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import {
   archiveCards,
+  type FilingPlan,
   isCharacterPlan,
   isConnectionNotePlan,
   isFactCard,
@@ -59,6 +60,35 @@ import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
 
+export const runFilingChoice = Effect.fn("KinCardAnswers.filing")(function* (
+  input: Pick<Parameters<ChoiceAnswerHandler>[0], "orgId" | "personId" | "via"> & {
+    readonly plan: FilingPlan;
+  },
+) {
+  const { orgId, personId, plan } = input;
+  if (input.via !== "tap" || !(yield* holds(orgId, personId, "files")))
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "Ask an owner to review the Files card.",
+    });
+  if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+  const { agentId, wakeupId, people } = plan;
+  const files = yield* Effect.serviceOption(KinFiles);
+  if (Option.isNone(files))
+    return yield* new KinChatError({
+      reason: "unavailable",
+      message: "Open Files to make this change.",
+    });
+  yield* files.value.filing(
+    orgId,
+    { _tag: "agent", agentId, wakeupId, people },
+    personId,
+    plan.changes,
+    plan.seal,
+  );
+  return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+});
+
 /**
  * The owner's answer on a choice card Kin asked for itself, run in the tap's transaction. Work
  * that takes long, such as a receipt's PDF, starts once the tap commits.
@@ -68,30 +98,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   scope: Scope.Scope,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (input.plan?.kind === "filing") {
-    const { orgId, personId, plan } = input;
-    if (input.via !== "tap" || !(yield* holds(orgId, personId, "files")))
-      return yield* new KinChatError({
-        reason: "not_allowed",
-        message: "Ask an owner to review the Files card.",
-      });
-    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
-    const { agentId, wakeupId, people } = plan;
-    const files = yield* Effect.serviceOption(KinFiles);
-    if (Option.isNone(files))
-      return yield* new KinChatError({
-        reason: "unavailable",
-        message: "Open Files to make this change.",
-      });
-    yield* files.value.filing(
-      orgId,
-      { _tag: "agent", agentId, wakeupId, people },
-      personId,
-      plan.changes,
-      plan.seal,
-    );
-    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
-  }
+  if (input.plan?.kind === "filing") return yield* runFilingChoice({ ...input, plan: input.plan });
   if (input.plan?.kind === "agent_create") return yield* runAgentCreation(input, input.plan);
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;

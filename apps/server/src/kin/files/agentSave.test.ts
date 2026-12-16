@@ -11,12 +11,18 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   AuthSessionId,
+  KIN_CHOICE_CARD_ACTION,
   KinChatError,
   KinChatId,
   KinFileItem,
   KinOrgId,
-  type KinPersonId,
+  KinPersonId,
 } from "@t3tools/contracts";
+import * as Chat from "../chat/layer.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
+import { KinAsks } from "../questions/KinAsks.ts";
+import { runFilingChoice } from "../work/cardAnswers.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { chatPeople, refusedOverFiles, sendFiles } from "./chatFiles.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
@@ -1878,7 +1884,7 @@ test("an outside read leaves filing to one owner tap and one undo batch", () =>
 
 test("after outside text, files_trash and files_restore join the Files Apply card", () =>
   Effect.gen(function* () {
-    const { files, roleOf, upload } = yield* setup;
+    const { files, sql, roleOf, upload } = yield* setup;
     const unfiled = yield* roleOf("unfiled");
     const { scope, identity } = yield* seedFilesTurn(false);
     const { id: toTrash } = yield* upload(owner, unfiled, "Old.txt", "stale notes");
@@ -1904,7 +1910,90 @@ test("after outside text, files_trash and files_restore join the Files Apply car
     yield* files.filing(orgId, actor, rhea, changes as never, seal);
     assert.isDefined((yield* files.get(orgId, owner, { id: toTrash })).item.trashed);
     assert.isUndefined((yield* files.get(orgId, owner, { id: toRestore })).item.trashed);
-  }));
+
+    // A teammate without the files handover asks after outside text: one Apply card goes to
+    // owners and files holders; the files holder sees and applies it, a teammate without it cannot.
+    const zoya = KinPersonId.make("zoya");
+    const person = (personId: KinPersonId) => ({ _tag: "person" as const, orgId, personId });
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', '2026-11-01T00:00:00Z', 'member')`;
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, ${zoya}, 'files', ${rhea}, 1)`;
+    yield* sql`UPDATE kin_people SET sees_clients = 1
+      WHERE org_id = ${orgId} AND person_id IN (${meera}, ${zoya})`;
+    const sharedFolder = yield* clientFolder(files, sql);
+    const { id: trashLater } = yield* upload(owner, sharedFolder, "Archive.txt", "old");
+    const { id: restoreLater } = yield* upload(owner, sharedFolder, "Recover.txt", "keep");
+    yield* files.trash(orgId, owner, [restoreLater]);
+    const at = "2026-11-03T00:00:00Z";
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+      VALUES ('owner-chat-agent', ${orgId}, 'files-owner-chat', 'agent', ${finance}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+      VALUES ('files-team-chat', ${orgId}, 'team_group', 1, ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('team-meera', ${orgId}, 'files-team-chat', 'person', ${meera}, 'member', ${at}),
+        ('team-rhea', ${orgId}, 'files-team-chat', 'person', ${rhea}, 'owner', ${at})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+      VALUES ('team-agent', ${orgId}, 'files-team-chat', 'agent', ${finance}, 'member', ${at})`;
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+        author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES ('files-team-ask', ${orgId}, 'files-team-chat', 1, 'human', ${meera},
+        'team-meera', 'member', 'text', 'Clean up those two files.', '[]', 'posted', ${at})`;
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+    const teamWake = "files-team-wakeup";
+    yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, thread_id, model, started_at,
+        status, event_ids, audience)
+      VALUES (${orgId}, ${finance}, ${teamWake}, 'finance-thread', 'fixture', 2, 'running',
+        '["files-team-event"]', 'shared')`;
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+        queued_at, state, wakeup_id)
+      VALUES ('files-team-event', ${orgId}, ${finance}, 'chat.message', 'P0',
+        json_object('chatId', 'files-team-chat', 'messageId', 'files-team-ask'), 2, 2, 'claimed', ${teamWake})`;
+    yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, chat_id)
+      VALUES (${orgId}, 'finance-thread', ${finance}, 1, 'files-owner-chat')`;
+    yield* markOutside({ orgId, wakeupId: teamWake }, "mail");
+    yield* Effect.gen(function* () {
+      const chat = yield* KinChatService;
+      const asks = yield* KinAsks;
+      const ctx = yield* Effect.context<SqlClient.SqlClient | KinFiles>();
+      yield* chat.attachChoiceAnswers((input) =>
+        input.plan?.kind === "filing"
+          ? runFilingChoice({ ...input, plan: input.plan }).pipe(Effect.provide(ctx))
+          : Effect.undefined,
+      );
+      const first = yield* Organise.trash(scope, { id: trashLater });
+      const second = yield* Organise.restore(scope, { id: restoreLater });
+      assert.isTrue("pending" in first);
+      assert.isTrue("pending" in second);
+      assert.isUndefined((yield* files.get(orgId, owner, { id: trashLater })).item.trashed);
+      assert.isDefined((yield* files.get(orgId, owner, { id: restoreLater })).item.trashed);
+      const holderWaiting = yield* asks.waiting(person(zoya));
+      assert.lengthOf(holderWaiting, 1);
+      const askId = holderWaiting[0]!.askId!;
+      for (const who of [rhea, ravi, zoya])
+        assert.deepStrictEqual(
+          (yield* asks.waiting(person(who))).map((row) => row.askId),
+          [askId],
+        );
+      assert.isEmpty(yield* asks.waiting(person(meera)));
+      assert.include(yield* Effect.flip(chat.readAsk([person(meera)], askId)), {
+        reason: "not_found",
+      });
+      const { widget } = yield* chat.readAsk([person(zoya)], askId);
+      const tap = {
+        widgetId: widget.widgetId,
+        revision: widget.revision,
+        actionId: KIN_CHOICE_CARD_ACTION,
+        value: "option-1",
+        clientActionId: "apply-files",
+      };
+      assert.include(yield* Effect.flip(chat.act([person(meera)], tap)), { reason: "not_found" });
+      yield* chat.act([person(zoya)], tap);
+      assert.isDefined((yield* files.get(orgId, owner, { id: trashLater })).item.trashed);
+      assert.isUndefined((yield* files.get(orgId, owner, { id: restoreLater })).item.trashed);
+      assert.isEmpty(yield* asks.waiting(person(rhea)));
+    }).pipe(Effect.provide(Layer.merge(identity, Layer.succeed(KinFiles, files))));
+  }).pipe(Effect.provide(Chat.layerWithWork.pipe(Layer.provideMerge(chatEnvironment)))));
 
 test("an outside read allows a filing card from a tap, never from an automatic wake", () =>
   Effect.gen(function* () {
