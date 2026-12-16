@@ -264,6 +264,8 @@ export type Writer = {
   };
   /** The cards a person's tap settles itself: closing the entry leaves them to the tap. */
   readonly answering?: ReadonlyArray<string>;
+  /** A tap on a card whose action was checked for its handover: it keeps the entry it names. */
+  readonly keepsOnTap?: true;
   /** An agent's write with no turn of its own, made from what one read: that turn's stamp. */
   readonly outside?: string;
   /**
@@ -2139,10 +2141,16 @@ const make = Effect.gen(function* () {
     } satisfies StoredRepeat;
   });
 
-  /** Who keeps a suggestion: an owner-level person now, or an agent one asked in person. */
+  /**
+   * Who keeps a suggestion: an owner-level person now, a person whose checked card tap keeps it,
+   * or an agent one asked in person.
+   */
   const mayKeep = Effect.fn("KinRecords.mayKeep")(function* (orgId: KinOrgId, writer: Writer) {
     if (writer.actor._tag === "person")
-      return yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql);
+      return (
+        writer.keepsOnTap === true ||
+        (yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql))
+      );
     if (writer.actor._tag === "agent" && writer.wakeupId !== undefined)
       return yield* ownerLevelAsked(orgId, writer.actor.agentId, writer.wakeupId).pipe(provideSql);
     return false;

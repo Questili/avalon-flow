@@ -927,7 +927,9 @@ const recordBillEntry = define({
     if (outcome !== undefined) return yield* new CardStale({ why: outcome.text, outcome });
   }),
   run: Effect.fn("KinActionCatalogue.runBill")(function* (plan: BillPlan, ctx: TapCtx) {
-    return yield* recordBill(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // `check` held the tap to the Books handover; keeping this bill is what the tap was let do.
+    const writer = { ...tapWriter(ctx), keepsOnTap: true as const };
+    return yield* recordBill(ctx.tap.orgId, plan, writer, ctx.records);
   }),
 });
 
