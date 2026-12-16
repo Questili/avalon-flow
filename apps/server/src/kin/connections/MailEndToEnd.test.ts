@@ -59,6 +59,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
 import { DAY_MS, HOUR_MS } from "../durations.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
@@ -13508,7 +13509,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
     const mail = fake.deliver({
       to: address,
       from: BRIGHTWELL,
-      subject: "Tidewater venue",
+      subject: "Tidewater venue $450",
       body: "The boathouse is booked.",
       at: NOW - 60_000,
     });
@@ -13536,8 +13537,22 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
     withTaps((fake, { turn, latest, press, gates }) =>
       Effect.gen(function* () {
         const { id, mail, reads } = yield* zoyaMailbox(fake, gates);
+        const untitled = fake.deliver({
+          to: mail.account,
+          from: BRIGHTWELL,
+          subject: "",
+          body: "Tidewater",
+          at: NOW,
+        });
         yield* turn;
         const args = { mailboxPerson: "Zoya", query: "Tidewater" };
+        const blocked = yield* Effect.flip(
+          callTool("mail", "mail_search", {
+            ...args,
+            query: "Tidewater venue $450",
+          }),
+        );
+        assert.strictEqual(blocked.message, REFUSAL_WORDS.askUnreadable);
         const request = yield* callTool("mail", "mail_search", args);
         args.query = "another search";
         assert.isUndefined(request.quoted);
@@ -13581,15 +13596,39 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         assert.notStrictEqual(second.widgetId, card.widgetId);
         assert.include(
           JSON.stringify(decodeKinAskBlocks(decodeCard(second.state).blocks)?.show),
-          "Tidewater venue",
+          "Tidewater venue $450",
         );
         assert.lengthOf(reads, before);
         const threadDone = yield* queue.changes(orgId);
         yield* press(member, second, "allow-thread");
         yield* threadDone;
         assert.include((yield* readAnswer(second)).text, "The boathouse is booked.");
+        yield* turn;
+        yield* callTool("mail", "mail_read_thread", { ...thread, threadId: untitled.threadId });
+        assert.include(decodeCard((yield* latest).state).detail, "(no subject)");
         assert.lengthOf(reads, before + 1);
         assert.isEmpty(fake.sent());
+      }),
+    ),
+  );
+
+  it.effect("a restart during one mailbox read tells the asker no mail was shared", () =>
+    withTaps((fake, { turn, latest, gates }) =>
+      Effect.gen(function* () {
+        const { reads } = yield* zoyaMailbox(fake, gates);
+        yield* turn;
+        yield* callTool("mail", "mail_search", { mailboxPerson: "Zoya", query: "Tidewater" });
+        const card = yield* latest;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_asks SET ending = 'answered', ended_at = ${NOW}
+          WHERE widget_id = ${card.widgetId}`;
+        yield* sql`UPDATE kin_connection_asks SET state = 'sending', decided_by = ${member},
+          decided_at = ${NOW}, dispatched_at = ${NOW} WHERE widget_id = ${card.widgetId}`;
+        yield* (yield* KinConnections).interruptedSends(orgId, NOW + 1);
+        const answer = yield* readAnswer(card);
+        assert.include(answer.text, "No mail was shared");
+        assert.isUndefined(answer.source);
+        assert.isEmpty(reads);
       }),
     ),
   );

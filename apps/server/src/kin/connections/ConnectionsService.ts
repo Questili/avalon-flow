@@ -274,7 +274,7 @@ import {
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
-import { viewVisible } from "../work/teamView.ts";
+import { unreadableBy, viewVisible } from "../work/teamView.ts";
 import {
   attachmentOf,
   namedEntry,
@@ -6010,6 +6010,13 @@ const make = Effect.gen(function* () {
           "not_allowed",
           "One person must ask for another person's mailbox in their own chat.",
         );
+      // The subject comes from their own mail, but the search words come from someone else.
+      if (
+        search &&
+        !(yield* ownerLevel(orgId, target)) &&
+        (yield* unreadableBy(orgId, target, value.trim())) !== undefined
+      )
+        return yield* fail("not_allowed", REFUSAL_WORDS.askUnreadable);
       const rows = (yield* personConnections(orgId, target)).filter(
         (row) => mailProviderOf(row) !== undefined,
       );
@@ -6035,7 +6042,8 @@ const make = Effect.gen(function* () {
       const args = search
         ? { query: value.trim(), ...(max === undefined ? {} : { max }) }
         : { threadId: value.trim() };
-      let detail = `Search ${row.accountLabel} for “${value.trim()}” (up to ${max ?? 10} results).`;
+      const mailbox = row.accountLabel ?? row.label;
+      let detail = `Search ${mailbox} for “${value.trim()}” (up to ${max ?? 10} results).`;
       if (!search) {
         // Only a subject this mailbox returned to this asker can describe the thread before a tap.
         const [thread] = yield* sql<{
@@ -6047,12 +6055,12 @@ const make = Effect.gen(function* () {
           AND k.chat_id = ${askerChatId} AND k.decided_by = ${target}
           AND json_extract(k.payload_json, '$.mailboxPerson') = ${target}
           AND json_extract(t.value, '$.threadId') = ${value.trim()} ORDER BY k.rowid DESC LIMIT 1`;
-        if (!thread?.subject)
+        if (thread === undefined)
           return yield* fail(
             "not_allowed",
             "First ask for a mail_search to identify the thread by subject.",
           );
-        detail = `Read the thread “${thread.subject}” in ${row.accountLabel}.`;
+        detail = `Read the thread “${thread.subject.trim() || "(no subject)"}” in ${mailbox}.`;
       }
       const askId = `ask_${NodeCrypto.randomUUID()}`;
       const payload = encodePrepared({ _tag: "call", mailboxPerson: target, args });
@@ -9085,6 +9093,7 @@ const make = Effect.gen(function* () {
           ),
         );
         if (moved === undefined || row.widgetId === null) continue;
+        if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",

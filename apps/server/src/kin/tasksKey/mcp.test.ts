@@ -1519,6 +1519,15 @@ it.effect("only an opted-in key answers once as its person's coding agent, with 
     });
     const appOnly = "This key can't answer that card. Open Needs You in Avalon Flow.";
     refusedLike(toolResult(yield* agent("tools/call", call(widget.widgetId))), appOnly);
+    const mailbox = yield* ask("mailbox", zoya.personId);
+    yield* sealPlans({
+      orgId,
+      chatId: widget.chatId,
+      widgetId: mailbox.widgetId,
+      now: 0,
+      plans: [{ optionId: "option-1", plan: { kind: "mail_read", connectionAskId: "read-once" } }],
+    });
+    refusedLike(toolResult(yield* agent("tools/call", call(mailbox.widgetId))), appOnly);
     const route = yield* ask("route", zoya.personId);
     yield* sealPlans({
       orgId,
