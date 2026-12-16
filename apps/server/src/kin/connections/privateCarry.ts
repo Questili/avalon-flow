@@ -15,6 +15,17 @@ import { mailboxPerson } from "./turnMailbox.ts";
 
 type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string };
 
+/** Whatever turn `eventId` wakes is `personId`'s alone (`inheritCarried`). */
+export const markEventPrivate = Effect.fn("KinPrivateCarry.markEvent")(function* (
+  orgId: KinOrgId,
+  eventId: string,
+  personId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_private_events (org_id, event_id, person_id)
+    VALUES (${orgId}, ${eventId}, ${personId}) ON CONFLICT DO NOTHING`;
+});
+
 /** An event a private turn makes to wake another (a hand-off) is private to the same person. */
 export const carryPrivacy = Effect.fn("KinPrivateCarry.carry")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
@@ -22,9 +33,7 @@ export const carryPrivacy = Effect.fn("KinPrivateCarry.carry")(function* (
 ) {
   const personId = yield* privateTo(turn);
   if (personId === null) return;
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_private_events (org_id, event_id, person_id)
-    VALUES (${turn.orgId}, ${eventId}, ${personId}) ON CONFLICT DO NOTHING`;
+  yield* markEventPrivate(turn.orgId, eventId, personId);
 });
 
 /** Before a turn's prompt is read: one woken by a private turn's hand-off is that person's too. */

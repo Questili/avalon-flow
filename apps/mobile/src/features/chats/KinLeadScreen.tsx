@@ -192,7 +192,10 @@ function KinLeadBody(props: {
         <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
         >
           {lead !== null ? (
             <>
