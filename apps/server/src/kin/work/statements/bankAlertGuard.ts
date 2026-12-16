@@ -12,10 +12,14 @@ const CREDIT = /\b(?:credit(?:ed)?|received|deposit(?:ed)?|paid in|money (?:in|a
 // "Debit card" and "credit card" name a card, not a way money moved.
 const CARD_NAME = /\b(?:debit|credit)\s+card\b/gi;
 // A credit card's spend is the card's debt, not money out of a bank account.
-const CARD_DEBT =
-  /\bdebited\s+from\s+(?:your\s+)?credit\s+card\b|\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
-// A help or offer line names a card but prints no number.
-const CARD_NOTE = /^(?=.*\bcards?\b)\D*$/is;
+const CARD_DEBITED = String.raw`\bdebited\s+from\s+(?:your\s+)?credit\s+card\b`;
+const CARD_SPENT = String.raw`\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b`;
+const CARD_DEBT = new RegExp(`${CARD_DEBITED}|${CARD_SPENT}`, "i");
+// A help line also says "debited from your credit card", but it names no card number.
+const CARD_DEBT_NUMBERED = new RegExp(
+  String.raw`${CARD_DEBITED}(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*[*x•]*\d|${CARD_SPENT}`,
+  "i",
+);
 const BALANCE = /\b(?:balance|bal)\b/i;
 const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
@@ -186,11 +190,11 @@ export const verifyBankAlert = (
     moneyOf(figure).every(({ code, minor }) => code === currency && minor === amountMinor);
   // A labelled layout's amount line may name no way: then the mail as a whole must, one way
   // only, with nothing in it negated or not yet done, and no other money in it.
-  const mailWay = (said: string) => {
-    if (NOT_MOVED.test(text) || CARD_DEBT.test(said)) return null;
+  const mailWay = (cardDebt: RegExp) => {
+    if (NOT_MOVED.test(text) || cardDebt.test(text)) return null;
     if (figures.some((f) => f.moneyLike && !BALANCE.test(f.block) && !isAmount(f))) return null;
     const way = wayOf(
-      said
+      text
         .split(BLOCK)
         .filter((block) => !BALANCE.test(block))
         .join("\n"),
@@ -198,14 +202,14 @@ export const verifyBankAlert = (
     // The bank may confirm the credit back in another language. Never override a conflicting way.
     return way ?? (returned ? "credit" : null);
   };
-  const amountIn = (said: string) =>
+  const amountBy = (cardDebt: RegExp) =>
     figures.find(({ printed, block, currencies, moneyLike }) => {
       const named = [...currencies, ...currencyLabels];
       return (
         printed === read.amount &&
         moneyLike &&
         (movedWay(block) === direction ||
-          (wayOf(block) === null && !BALANCE.test(block) && mailWay(said) === direction)) &&
+          (wayOf(block) === null && !BALANCE.test(block) && mailWay(cardDebt) === direction)) &&
         (read.currency === null ||
           (named.some((token) => currencyCode(token) === currency) &&
             named.every(
@@ -215,15 +219,8 @@ export const verifyBankAlert = (
             )))
       );
     });
-  // Only when the whole mail gives no amount: read it again without its card help and offer lines.
-  const at =
-    amountIn(text) ??
-    amountIn(
-      text
-        .split(BLOCK)
-        .filter((block) => !CARD_NOTE.test(block))
-        .join("\n"),
-    );
+  // Only when that finds no amount: read the mail again, letting a card help line pass.
+  const at = amountBy(CARD_DEBT) ?? amountBy(CARD_DEBT_NUMBERED);
   if (at === undefined) return null;
 
   // Every other figure that a line about money moving prints must be this same movement, or the

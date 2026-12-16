@@ -563,6 +563,11 @@ ${UPI_DEBIT}`),
       { ...imps, counterparty: null, balance: null },
     ],
     [
+      "a credit card spend whose card ending wraps to the next line",
+      "Your Credit Card ending in\n1234 was used for a purchase at CAFE.\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
       "an account only another line names",
       `${labelledDebit}\nYour loan account XX9876 EMI is due on 05-12-2026.`,
       { ...imps, account: "9876" },
