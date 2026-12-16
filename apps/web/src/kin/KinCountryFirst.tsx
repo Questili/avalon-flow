@@ -1,9 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { useRouter } from "@tanstack/react-router";
 
 import { Button } from "../components/ui/button";
 import { Label } from "../components/ui/label";
+import { kinClient } from "./kinClient";
 import { openKinSettings } from "./kinSettingsAddress";
 import { useKinCountryNeeded } from "./useKinMoney";
 import { useKinOwnerLevel, useKinPlaceReach } from "./useKinOwnerLevel";
@@ -35,13 +37,15 @@ export function KinCountryFirst(props: {
 }) {
   const needed = useKinCountryNeeded(props);
   const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const canChoose = useAtomValue(kinClient.companyProfileSet.permissionAtom(props.environmentId));
   const reach = useKinPlaceReach(props.environmentId);
   if (!needed || (!ownerLevel && reach?.money !== true)) return props.children;
-  const notice = ownerLevel ? (
-    <KinWorkNotice {...KIN_MONEY.countryFirst} action={<ChooseCountry />} />
-  ) : (
-    <KinWorkNotice {...KIN_MONEY.countryFirstMember} />
-  );
+  const notice =
+    ownerLevel || canChoose ? (
+      <KinWorkNotice {...KIN_MONEY.countryFirst} action={<ChooseCountry />} />
+    ) : (
+      <KinWorkNotice {...KIN_MONEY.countryFirstMember} />
+    );
   if (props.waiting === undefined) return notice;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
@@ -61,14 +65,16 @@ export function KinCountryFirstField(props: {
 }) {
   const needed = useKinCountryNeeded(props);
   const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const canChoose =
+    useAtomValue(kinClient.companyProfileSet.permissionAtom(props.environmentId)) || ownerLevel;
   if (!needed || props.money === false) return props.children;
   return (
     <div className="flex flex-col items-start gap-1.5">
       <Label>{props.label}</Label>
       <p className="text-xs text-muted-foreground">
-        {ownerLevel ? KIN_MONEY.countryFirst.detail : KIN_MONEY.countryFirstMember.detail}
+        {canChoose ? KIN_MONEY.countryFirst.detail : KIN_MONEY.countryFirstMember.detail}
       </p>
-      {ownerLevel ? <ChooseCountry inForm /> : null}
+      {canChoose ? <ChooseCountry inForm /> : null}
     </div>
   );
 }

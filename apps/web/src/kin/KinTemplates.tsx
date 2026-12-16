@@ -47,6 +47,7 @@ import {
   useKinRecipes,
   type KinPreviewFile,
 } from "./useKinMoney";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
@@ -55,7 +56,8 @@ type Ask = { readonly kind: "undo" | "clear" | "set"; readonly template: KinTemp
 /** The templates Kin makes documents from, one row each, opening what can be done with it. */
 export function KinTemplatesSection(props: KinWorkTarget) {
   const { environmentId, orgId } = props;
-  const allowed = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
+  // The host keeps kin.docs.recipes with owners even when a teammate manages the company.
+  const allowed = useKinOwnerLevel(environmentId);
   const canUndo = useAtomValue(kinClient.undoRecipe.permissionAtom(environmentId));
   const canLabel = useAtomValue(kinClient.labelRecipe.permissionAtom(environmentId));
   const canDefault = useAtomValue(kinClient.setDefaultRecipe.permissionAtom(environmentId));
