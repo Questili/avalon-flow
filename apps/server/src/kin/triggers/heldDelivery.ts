@@ -20,6 +20,7 @@ import type { KinPushSender } from "../push/KinPushSender.ts";
 import { aboutOf, noteAbout } from "../push/pushAbout.ts";
 import { factsStand } from "../pulse/factState.ts";
 import { reservedByCheckIn } from "../pulse/leftForCheckIn.ts";
+import { settleStranded } from "../pulse/told.ts";
 import { heldGivenBody, isGivenHeld, TASK_NEWS } from "../work/assignNotices.ts";
 import { makeTriggerPipeline, type SourceEvent } from "../runtime/TriggerPipeline.ts";
 import {
@@ -56,6 +57,7 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
   const now = yield* Clock.currentTimeMillis;
   yield* deliverNews(orgId, now, push);
   yield* deliverDms(orgId, now, push);
+  yield* settleStranded(orgId, now);
   const rows = yield* sql<{
     holdId: string;
     chatId: string;
