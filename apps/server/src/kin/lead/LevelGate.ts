@@ -52,6 +52,8 @@ import {
 import * as KinLevels from "./KinLevels.ts";
 import { directKey } from "./LeadAccess.ts";
 import { markNoticesRead, OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { privateTo } from "../connections/privateTurn.ts";
+import { holds } from "../people/handoverRows.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
@@ -558,13 +560,23 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** After an outside read a turn asks into no chat but its own, as `KinAsks.open` refuses. */
+  /**
+   * After an outside read a turn asks into no chat but its own, as `KinAsks.open` refuses, except
+   * a books holder's own chat when they asked or nobody did (`unconfirmedFacts.propose`).
+   */
   const notAfterOutside = Effect.fn("KinLevelGate.notAfterOutside")(
-    function* (agent: AgentIdentity, chatId: KinChatId) {
+    function* (agent: AgentIdentity, chatId: KinChatId, personId: KinPersonId) {
       if (agent.wakeupId === undefined) return;
       const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
       if ((yield* outsideStamp(turn)) === undefined) return;
       if ((yield* turnChat(turn))?.chatId === chatId) return;
+      const asker = yield* turnAsker(turn);
+      if (
+        (yield* privateTo(turn)) === null &&
+        (asker === null || asker === personId) &&
+        (yield* holds(agent.orgId, personId, "books"))
+      )
+        return;
       return yield* new KinChatError({ reason: "invalid_state", message: OUTSIDE_ASK });
     },
     Effect.provideService(SqlClient.SqlClient, sql),
@@ -785,7 +797,7 @@ const make = Effect.gen(function* () {
         "gated ask to",
         agent,
         input.chatId,
-        notAfterOutside(agent, input.chatId).pipe(
+        notAfterOutside(agent, input.chatId, personId).pipe(
           Effect.andThen(askHeld(agent, personId, input, bind)),
         ),
         {

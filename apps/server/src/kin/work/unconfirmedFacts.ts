@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { shortHash } from "../shortHash.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { effectiveAudience, turnAsker, turnChat } from "../lead/Audience.ts";
@@ -669,7 +670,14 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
             ? undefined
             : yield* directChatWith(sql, orgId, who.personId, lead.agentId);
         const here = (yield* turnChat({ ...lead, wakeupId: lead.wakeupId }))?.chatId;
-        if (there === undefined || there !== here)
+        // An expense's payee or funder goes to its books holder's own chat when they asked, or
+        // nobody did (a mail rule, a schedule); a teammate's ask still stays in their chat.
+        const asker = yield* turnAsker(lead);
+        const books =
+          held.every((one) => isExpense(one.field)) &&
+          (yield* privateTo(lead)) === null &&
+          (asker === null || asker === who?.personId);
+        if (there === undefined || (there !== here && !books))
           return `Not kept: ${record.key} (${describe(held)}). ${OUTSIDE_ASK} ${name} can set it on ${record.title}'s page.`;
       }
 

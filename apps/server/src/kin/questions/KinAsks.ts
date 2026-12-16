@@ -524,11 +524,20 @@ const make = Effect.gen(function* () {
     if (outside !== undefined || privatePerson !== null) {
       const direct = yield* personOfChat(orgId, askerChatId);
       const asker = yield* confinedAsker({ orgId, agentId, wakeupId }, direct);
+      // After outside text alone: the asker, or with no asker the books holders (owners for an
+      // issue); `open` posts only a money card for them outside the asking chat.
+      const outsideOnly =
+        privatePerson === null &&
+        (typeof input.to === "string"
+          ? asker === input.to
+          : asker === null &&
+            ("holders" in input.to ? input.to.holders === "books" : input.to.level === "owner"));
       if (
-        typeof input.to !== "string" ||
-        asker !== input.to ||
-        (privatePerson !== null && privatePerson !== asker) ||
-        direct !== asker
+        !outsideOnly &&
+        (typeof input.to !== "string" ||
+          asker !== input.to ||
+          (privatePerson !== null && privatePerson !== asker) ||
+          direct !== asker)
       )
         return yield* invalid(OUTSIDE_ASK);
     }
@@ -1108,7 +1117,10 @@ const make = Effect.gen(function* () {
       (owner &&
         input.source === "agent" &&
         handover === undefined &&
-        !plans.some((one) => one !== undefined && isCompanyAskPlan(one.plan))) ||
+        !plans.some(
+          (one) =>
+            one !== undefined && (isCompanyAskPlan(one.plan) || one.plan.kind === "issue_invoice"),
+        )) ||
       (card.extras?.send !== undefined && !(input.source === "host" && sendsMail(card)))
     )
       return yield* invalid("This action can't run from an ask.");
@@ -1255,7 +1267,11 @@ const make = Effect.gen(function* () {
       askerChatId = asked ?? home.chatId;
       waitingPerson = person;
       if (input.source === "agent") {
-        if ((outside !== undefined || privatePerson !== null) && home.chatId !== askerChatId)
+        // After outside text only a money card leaves the asking chat (`agentSource`).
+        if (
+          home.chatId !== askerChatId &&
+          (privatePerson !== null || (outside !== undefined && !isMoneyAsk(card)))
+        )
           return yield* notAllowed;
       } else if (
         outside !== undefined &&

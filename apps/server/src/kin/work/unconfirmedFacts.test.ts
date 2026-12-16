@@ -1146,5 +1146,71 @@ it.effect(
       yield* answer(card!.widgetId, booksMate, true);
       assert.strictEqual((yield* stored(exp.key)).field("vendor"), "New Host");
       assert.strictEqual((yield* stored(exp.key)).field("fundedBy"), `person:${mateId}`);
+
+      const vendor = (value: string, sourceEventId: string) =>
+        LeadWork.update(scope, { key: exp.key, sourceEventId, fields: { vendor: value } });
+      const ask = (value: string) =>
+        Effect.flatMap(turn(`Use ${value} from the mail`, "mate", { outside: true }), (id) =>
+          vendor(value, id),
+        );
+      // Meera, without the books, asking in the team chat: refused, as before.
+      const noBooks = yield* Effect.flip(ask("Mate Host"));
+      assert.isTrue(isChatError(noBooks) && noBooks.reason === "not_allowed");
+      assert.lengthOf(yield* cards, 0);
+
+      // Meera is a co-owner from here, so holds the books; Ivo, a teammate, holds nothing.
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+          expires_at)
+        VALUES ('mate-session', ${mateId}, '[]', 'bearer-access-token', ${at},
+          '9999-12-31T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mate-session', ${orgId}, ${mateId}, 0)`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('mate-chat', ${orgId}, 'direct', 'mate:lead', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, agent_id, role, joined_at)
+        VALUES ('mate-chat-mate', ${orgId}, 'mate-chat', 'person', ${mateId}, NULL, 'owner', ${at}),
+          ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', NULL, ${lead}, 'member', ${at})`;
+      const outsider = KinPersonId.make("ivo");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${outsider}, ${orgId}, 'ivo', 'Ivo', ${at}, 'member')`;
+
+      // Nobody typed the ask (the agent's own words woke it, in Meera's chat): Rhea's card, in
+      // her own chat, where the bank alerts go.
+      const unasked = yield* vendor(
+        "Agent Host",
+        yield* turn("Vendor from the forwarded mail", "mate alone", {
+          author: "agent",
+          outside: true,
+        }),
+      );
+      assert.notInclude(unasked.unconfirmed ?? "", "Not kept");
+      const [forBooks] = yield* cards;
+      assert.deepInclude(forBooks, { chatId: "lead-chat", awaiting: JSON.stringify([ownerId]) });
+      assert.include(forBooks!.detail, "Asked after reading: a web page");
+      assert.strictEqual(
+        (yield* Effect.flip(answer(forBooks!.widgetId, outsider, true))).reason,
+        "not_allowed",
+      );
+      yield* answer(forBooks!.widgetId, ownerId, true);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "Agent Host");
+      assert.isDefined(yield* Effect.flip(answer(forBooks!.widgetId, ownerId, true)));
+
+      // Meera asking in a chat only owners read: her card waits in her own chat with the lead.
+      const inGroup = yield* turn("Use Books Host from the mail", "mate", { outside: true });
+      yield* sql`UPDATE kin_wakeups SET audience = 'owner_only' WHERE wakeup_id =
+        (SELECT wakeup_id FROM kin_events WHERE event_id = ${inGroup})`;
+      assert.notInclude((yield* vendor("Books Host", inGroup)).unconfirmed ?? "", "Not kept");
+      const [hers] = yield* cards;
+      assert.deepInclude(hers, { chatId: "mate-chat", awaiting: JSON.stringify([mateId]) });
+      assert.strictEqual(
+        (yield* Effect.flip(answer(hers!.widgetId, outsider, true))).reason,
+        "not_allowed",
+      );
+      yield* answer(hers!.widgetId, mateId, true);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "Books Host");
+      assert.lengthOf(yield* cards, 0);
     }).pipe(Effect.provide(layer)),
 );

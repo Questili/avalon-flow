@@ -299,7 +299,7 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
           reason: "not_found",
           message: "Avalon Flow record not found.",
         });
-      // After someone's own mailbox, words for a chat others read wait on that person's Send card.
+      // After someone's own mailbox, or outside text, words for another chat wait on a Send card.
       if (agent.turnWakeupId !== undefined) {
         const held = yield* holdPrivateShare(
           { ...agent, wakeupId: agent.turnWakeupId },
