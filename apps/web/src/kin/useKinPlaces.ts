@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createKinWorkFollowedRead } from "@t3tools/client-runtime/kin/kinWorkList";
+import {
+  kinWorkChangeEpoch,
+  kinWorkChangeSeq,
+  type KinWorkChange,
+} from "@t3tools/client-runtime/kin/kinWorkStream";
 import type { KinPersonId, KinRecord } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import type * as Cause from "effect/Cause";
@@ -37,12 +42,14 @@ const localDayEnd = (nowMs: number) => {
 export function useKinMyDueTasks(
   { environmentId, orgId }: KinWorkTarget,
   me: KinPersonId | null,
-  seq: number | null,
+  change: KinWorkChange | null,
 ): {
   readonly records: ReadonlyArray<KinRecord> | null;
   readonly state: KinReadState;
   readonly retry: () => void;
 } {
+  const seq = change === null ? null : kinWorkChangeSeq(change);
+  const epoch = change === null ? null : kinWorkChangeEpoch(change);
   const dayEnd = localDayEnd(useNowMinuteMs());
   const [held, setHeld] = useState<{
     readonly me: string | undefined;
@@ -68,14 +75,17 @@ export function useKinMyDueTasks(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows your due tasks on the host: applies what Work's stream sent, reads when it can't, and again when the day turns
   useEffect(() => {
     if (me === null || seq === null) return;
-    follower.update({
-      orgId,
-      owner: { _tag: "person", personId: me },
-      open: true,
-      dueBy: new Date(dayEnd).toISOString(),
-      limit: 20,
-    });
-  }, [follower, orgId, me, dayEnd, seq]);
+    follower.update(
+      {
+        orgId,
+        owner: { _tag: "person", personId: me },
+        open: true,
+        dueBy: new Date(dayEnd).toISOString(),
+        limit: 20,
+      },
+      epoch,
+    );
+  }, [follower, orgId, me, dayEnd, seq, epoch]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandons a read in flight when the page leaves
   useEffect(() => follower.dispose, [follower]);
   const retry = () => {

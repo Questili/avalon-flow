@@ -51,6 +51,8 @@ export interface WorkInput {
   readonly space?: KinSpaceId;
   /** The workflow reads a private list: its tasks carry "Only me", seen by owner level and their holder. */
   readonly owners?: boolean;
+  /** This run's earlier steps' tokens: what they made, this run may go on to change or link. */
+  readonly earlier?: ReadonlyArray<string>;
   readonly effect: PendingAction;
 }
 
@@ -147,11 +149,16 @@ const sharedListDef = Effect.fn("ProcessWork.sharedListDef")(function* (
  * or a suggestion, matching the source guards in `eventInputs`.
  */
 const ordinaryRecord = Effect.fn("ProcessWork.ordinaryRecord")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
+  input: WorkInput,
   key: string,
 ) {
-  const row = yield* workflowRecord(orgId, personId, { key });
+  const { orgId, personId } = input;
+  const found = yield* workflowRecord(orgId, personId, { key });
+  // An Only me task an earlier step of this same run made stays this run's to change or link.
+  const row =
+    found === null && (yield* madeThisRun(input, key))
+      ? yield* workflowRecord(orgId, personId, { key }, undefined, true)
+      : found;
   const missing = refuse("not_found", `No entry ${key} a workflow can use.`);
   if (!row) return yield* missing;
   if (row.registerId === "work" || row.registerId === "projects") {
@@ -226,29 +233,45 @@ const alreadyDone = Effect.fn("ProcessWork.alreadyDone")(function* (orgId: KinOr
   return rows.length > 0;
 });
 
+const originOf = (input: WorkInput, token: string) =>
+  input.processId !== undefined &&
+  input.space !== undefined &&
+  PROCESS_ID.test(input.processId) &&
+  SPACE_ID.test(input.space)
+    ? `process:wf:${input.processId}:${input.space}:${token}`
+    : `process:${token}`;
+
+const madeThisRun = Effect.fn("ProcessWork.madeThisRun")(function* (input: WorkInput, key: string) {
+  const origins = (input.earlier ?? []).map((token) => originOf(input, token));
+  if (origins.length === 0) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${input.orgId} AND key = ${key}
+    AND origin_key IN ${sql.in(origins)} LIMIT 1`;
+  return rows.length > 0;
+});
+
+/**
+ * A run's writes: an agent via lead with no turn or chat, which is how `eventInputs` tells a
+ * date a run wrote from one a person (or an agent in a turn or chat) wrote.
+ */
+export const runWriter = (personId: KinPersonId, agentId: KinAgentId): Writer => ({
+  actor: { _tag: "agent", agentId },
+  // `KinRecordChangeVia` is a closed set; the operation's own `via` names the process.
+  via: "lead",
+  askedBy: personId,
+  teamShared: true,
+});
+
 const stepOf = (input: WorkInput) => {
   const { orgId, personId, agentId, token } = input;
-  const writer: Writer = {
-    actor: { _tag: "agent", agentId },
-    // `KinRecordChangeVia` is a closed set; the operation's own `via` names the process.
-    via: "lead",
-    askedBy: personId,
-    teamShared: true,
-  };
+  const writer = runWriter(personId, agentId);
   const caller: OperationCaller = {
     orgId,
     actor: { kind: "agent", agentId, personId },
     via: `process:${token}`,
     opId: `process:${token}`,
   };
-  const originKey =
-    input.processId !== undefined &&
-    input.space !== undefined &&
-    PROCESS_ID.test(input.processId) &&
-    SPACE_ID.test(input.space)
-      ? `process:wf:${input.processId}:${input.space}:${token}`
-      : `process:${token}`;
-  return { writer, caller, originKey };
+  return { writer, caller, originKey: originOf(input, token) };
 };
 
 const LEFT = "The person this task was for has left the company, so it went to you.";
@@ -401,7 +424,7 @@ const updateRecord = Effect.fn("ProcessWork.updateRecord")(function* (input: Wor
     execute: Effect.fn("ProcessWork.updateRecordWrite")(function* () {
       yield* liveIdentity(input);
       if (yield* alreadyDone(input.orgId, opId)) return key;
-      const row: RecordRow = yield* ordinaryRecord(input.orgId, input.personId, key);
+      const row: RecordRow = yield* ordinaryRecord(input, key);
       if (
         title !== undefined &&
         input.effect.computedTitle &&
@@ -450,8 +473,8 @@ const linkRecords = Effect.fn("ProcessWork.linkRecords")(function* (input: WorkI
     args: { action: "linkRecords", key, other },
     execute: Effect.fn("ProcessWork.linkRecordsWrite")(function* () {
       yield* liveIdentity(input);
-      const one = yield* ordinaryRecord(input.orgId, input.personId, key);
-      const two = yield* ordinaryRecord(input.orgId, input.personId, other);
+      const one = yield* ordinaryRecord(input, key);
+      const two = yield* ordinaryRecord(input, other);
       const records = yield* KinRecords;
       // Linking twice changes nothing, so a retried step needs no record of its own.
       for (const [from, to] of [

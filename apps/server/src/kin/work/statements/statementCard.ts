@@ -261,7 +261,7 @@ const missingLine = (missing: ReadonlyArray<Missing>, currency: string) =>
     )
     .join(
       ", ",
-    )}${missing.length > 4 ? `, and ${missing.length - 4} more` : ""}. They stay recorded until you undo them.`;
+    )}${missing.length > 4 ? `, and ${missing.length - 4} more` : ""}. These rows stay in Bank transactions, where you can correct them.`;
 
 export const defaultSelection = (review: Review): KinStatementSelection => ({
   revision: 0,
