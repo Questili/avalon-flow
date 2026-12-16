@@ -71,7 +71,7 @@ export const kinDraftAtom = Atom.family((key: string) =>
     },
     (_ctx, text: string) =>
       useComposerDraftStore.getState().setPrompt(kinAttachmentTarget(key), text),
-  ).pipe(Atom.keepAlive, Atom.withLabel("kin:draft")),
+  ).pipe(Atom.withLabel("kin:draft")),
 );
 
 /**
