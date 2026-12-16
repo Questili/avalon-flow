@@ -271,11 +271,10 @@ const alreadyRelayed = (name: string, files: ReadonlyArray<string>) =>
 const relayFileSetMatches = (
   requested: ReadonlySet<string>,
   sentFileIds: ReadonlySet<string> | undefined,
-  existingAttachmentCount: number,
 ): boolean => {
   if (requested.size === 0) return true;
-  if (sentFileIds !== undefined) return [...requested].every((id) => sentFileIds.has(id));
-  return existingAttachmentCount > 0;
+  if (sentFileIds === undefined) return false;
+  return [...requested].every((id) => sentFileIds.has(id));
 };
 /**
  * Whether only the owner could have put this in front of the lead: their own words in its own
@@ -1181,10 +1180,7 @@ const make = Effect.gen(function* () {
         );
         const existingNames = existingAttachments.map((one) => one.name);
         const sentFileIds = requestedIds.size === 0 ? undefined : yield* storedRelayFileIds();
-        if (
-          existing.body !== input.text ||
-          !relayFileSetMatches(requestedIds, sentFileIds, existingAttachments.length)
-        )
+        if (existing.body !== input.text || !relayFileSetMatches(requestedIds, sentFileIds))
           return yield* alreadyRelayed(to.name, existingNames);
         return {
           to: to.name,
@@ -1203,16 +1199,21 @@ const make = Effect.gen(function* () {
       const sent = yield* Effect.gen(function* () {
         const result = yield* attach(
           (attachments) =>
-            postTo({ ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) }, to.personId, {
-              chatId: direct.chatId,
-              clientMessageId: messageId,
-              body: input.text,
-              intent: "answer",
-              urgent: input.urgent,
-              heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
-              ...sentBy,
-              ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
-            }),
+            postTo(
+              { ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) },
+              to.personId,
+              {
+                chatId: direct.chatId,
+                clientMessageId: messageId,
+                body: input.text,
+                intent: "answer",
+                urgent: input.urgent,
+                heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
+                ...sentBy,
+                ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
+              },
+              fileIds.length > 0 ? () => recordRelayFiles() : undefined,
+            ),
           (posted) => (isHeld(posted) ? [] : (posted.attachments ?? [])),
         );
         return { _tag: "posted" as const, posted: result.posted };
@@ -1243,7 +1244,6 @@ const make = Effect.gen(function* () {
               yield* arrivesNote(chat, ctx, to.name, posted, messageId, "owner").pipe(access);
           }),
         );
-      else if (fileIds.length > 0) yield* recordRelayFiles();
       const postedNames = isHeld(posted) ? [] : (posted.attachments ?? []).map((one) => one.name);
       return {
         to: to.name,
@@ -1390,7 +1390,7 @@ const make = Effect.gen(function* () {
         existing.chatId !== chatId ||
         existing.body !== body ||
         waiting?.personId !== to.personId ||
-        !relayFileSetMatches(requestedIds, sentFileIds, existingAttachments.length)
+        !relayFileSetMatches(requestedIds, sentFileIds)
       )
         return yield* alreadyRelayed(to.name, existingNames);
       return {

@@ -2700,14 +2700,21 @@ it.effect.each(["member", "owner"] as const)(
       assert.deepStrictEqual(subset.value.files, ["Call notes.md", "Rates.md"]);
       assert.strictEqual(storedCopies.length, copiesAfterPair);
 
+      // Missing receipt row (e.g. pre-upgrade row): never claim an unverified file as sent,
+      // answer truthfully with what was actually delivered; plain-text retry still replays.
       yield* sql`DELETE FROM kin_lead_tool_calls
           WHERE org_id = ${orgId} AND wakeup_id = ${pairWakeup} AND call_key GLOB 'kin-relay:*'`;
-      const preUpgradeRetry = yield* relay(pairWakeup, "Both files for Lumen Grove.", [
-        notes.id,
+      const missingReceiptWithFile = yield* relay(pairWakeup, "Both files for Lumen Grove.", [
         rates.id,
       ]);
-      assert.isTrue(preUpgradeRetry.ok, JSON.stringify(preUpgradeRetry.value));
-      assert.deepStrictEqual(preUpgradeRetry.value.files, ["Call notes.md", "Rates.md"]);
+      assert.isFalse(missingReceiptWithFile.ok);
+      assert.strictEqual(
+        missingReceiptWithFile.value.message,
+        "You already sent Zoya Sheikh a message this turn with Call notes.md, Rates.md. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.",
+      );
+      const missingReceiptPlain = yield* relay(pairWakeup, "Both files for Lumen Grove.");
+      assert.isTrue(missingReceiptPlain.ok, JSON.stringify(missingReceiptPlain.value));
+      assert.deepStrictEqual(missingReceiptPlain.value.files, ["Call notes.md", "Rates.md"]);
       assert.strictEqual(storedCopies.length, copiesAfterPair);
       assert.deepStrictEqual(yield* filesInZoyas, [
         ["Call notes.md"],
