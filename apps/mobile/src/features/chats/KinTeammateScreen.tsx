@@ -37,6 +37,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_HAND_OVER } from "@t3tools/client-runtime/kin/kinHandOver";
+import { KIN_BRIEFS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { kinActiveDevices } from "@t3tools/client-runtime/kin/kinDevices";
 import {
@@ -208,7 +209,11 @@ function KinTeammateDetails(props: {
   const { teammate, actions } = props;
   const m = useMessages();
   const navigation = useNavigation();
-  const offered = kinTeammateActions(teammate, props.viewer);
+  // A teammate handed `people` links, cancels and removes teammates, never owners.
+  const managesPeople = useAtomValue(
+    kinClient.inviteCreate.permissionAtom(props.target.environmentId),
+  );
+  const offered = kinTeammateActions(teammate, props.viewer, managesPeople);
   const profiles = useKinProfiles(props.target.environmentId, props.target.orgId).held;
   const shell = useKinShell(props.target.environmentId);
   const named = useKinSectionNamed(props.target.environmentId);
@@ -268,7 +273,7 @@ function KinTeammateDetails(props: {
   };
 
   const shown = problem ?? props.problem;
-  const page = kinTeammatePage(teammate, props.viewer);
+  const page = kinTeammatePage(teammate, props.viewer, managesPeople);
   const away = profile === null ? null : kinAwayLine(profile, { mine: false });
   const linkSection =
     offered.link === null ? null : (
@@ -530,6 +535,8 @@ function KinTeammatePlaces(props: {
   const { target, personId, places } = props;
   const { environmentId, orgId } = target;
   const named = useKinSectionNamed(environmentId);
+  // A teammate handed `people` sees what a member can see; only owners switch it.
+  const maySetPlaces = useAtomValue(kinClient.personSetPlaces.permissionAtom(environmentId));
   const mayHand = useAtomValue(kinClient.handoverGive.permissionAtom(environmentId));
   const team = Option.getOrNull(
     AsyncResult.value(useAtomValue(kinClient.people({ environmentId, input: { orgId } }))),
@@ -618,6 +625,23 @@ function KinTeammatePlaces(props: {
           })),
         ]),
   ];
+  if (!maySetPlaces)
+    return (
+      <ListSection title={KIN_TEAM_COPY.canSee} footer={KIN_TEAM_COPY.sharedAlways}>
+        {KIN_PLACE_SWITCHES.map((entry, index) => (
+          <View
+            key={entry.place}
+            className={index === 0 ? undefined : "border-t border-border-subtle"}
+          >
+            <ListRowLayout
+              label={named(entry.label)}
+              description={named(entry.detail)}
+              detail={places[entry.place] ? KIN_BRIEFS.on : KIN_BRIEFS.off}
+            />
+          </View>
+        ))}
+      </ListSection>
+    );
   return (
     <ListSection
       title={handovers === null ? KIN_TEAM_COPY.canSee : m(KIN_HANDOVER_COPY.title)}

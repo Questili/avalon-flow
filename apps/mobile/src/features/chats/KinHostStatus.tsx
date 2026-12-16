@@ -57,6 +57,7 @@ export function KinHostStatus(props: {
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
   const now = useNowMinuteMs();
+  const canMark = useAtomValue(kinClient.hostRestartHandled.permissionAtom(environmentId));
   const handled = useAtomCommand(kinClient.hostRestartHandled, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -98,7 +99,7 @@ export function KinHostStatus(props: {
         );
       case "mark_handled": {
         const episode = row.episode;
-        return episode === null ? null : (
+        return !canMark || episode === null ? null : (
           <Button
             size="compact"
             tone="outline"
@@ -207,7 +208,7 @@ export function KinHostStatus(props: {
               {row.action === null ? null : (
                 <Text className="text-sm text-foreground-muted">{row.action}</Text>
               )}
-              {row.control === "mark_handled" ? (
+              {row.control === "mark_handled" && canMark ? (
                 <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
               ) : null}
               <Text textRole="caption" className="text-foreground-muted">

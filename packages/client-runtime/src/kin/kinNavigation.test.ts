@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { KinAccessMeResult } from "@t3tools/contracts";
+import {
+  KinAccessMeResult,
+  kinAccessAllows,
+  kinRpcAccess,
+  type KinHandoverThing,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { kinPlaceReach } from "./kinJoin.ts";
@@ -415,6 +420,42 @@ describe("kinSettingsGroups", () => {
     // Clients on or off, a teammate's Company is What Kin checked alone: no read-only Deals.
     expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["watches"]);
     expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["watches"]);
+  });
+
+  it("gives a teammate on the phone the Company rows of what an owner handed them", () => {
+    // Each flag is the permission atom the phone reads, from the host's own access table.
+    const rowsFor = (held: ReadonlyArray<KinHandoverThing>) => {
+      const allows = (method: string) =>
+        kinAccessAllows(
+          "member",
+          kinRpcAccess(method)!,
+          held.map((thing) => ({ thing })),
+        );
+      return kinPhoneSettingsRows({
+        ownerLevel: false,
+        team: allows("kin.people.createInvite"),
+        agents: allows("kin.lead.create"),
+        rules: allows("kin.memory.saveRules"),
+        company: allows("kin.work.companyProfile"),
+        aiAccounts: true,
+      }).company;
+    };
+    expect(rowsFor([])).toEqual(["watches"]);
+    expect(rowsFor(["books", "files"])).toEqual(["watches"]);
+    expect(rowsFor(["people"])).toEqual(["team", "watches"]);
+    expect(rowsFor(["agents"])).toEqual(["agents", "rules", "watches"]);
+    expect(rowsFor(["company"])).toEqual(["company", "watches", "host", "stop"]);
+    // Connections are set up on the computer, for owners too: the phone lists no page for them.
+    expect(rowsFor(["connections"])).toEqual(["watches"]);
+    expect(rowsFor(["people", "agents", "company", "connections"])).toEqual([
+      "team",
+      "agents",
+      "rules",
+      "company",
+      "watches",
+      "host",
+      "stop",
+    ]);
   });
 
   it("opens a Company address only for the owner level; anything else lands on the profile", () => {
