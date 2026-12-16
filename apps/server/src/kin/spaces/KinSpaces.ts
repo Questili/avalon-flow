@@ -1988,7 +1988,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       };
     }),
   });
-  return outcome.value;
+  const result: KinSpaceShapeResult = outcome.value;
+  return result;
 }, settled);
 
 /** How many of a person's changes to a space one read carries; `before` reads on from there. */
