@@ -126,7 +126,7 @@ export function readInventory(root = REPO_ROOT): Inventory {
         webRoutes.set(`settings/${settings[1]}`, path);
     }
   }
-  const places = read(root, "apps/web/src/kin/kinPlaces.ts");
+  const places = read(root, "apps/web/src/kin/kinPlaceSearch.ts");
   const validator = places.slice(places.indexOf("export function validateKinPlaceSearch"));
   const webParams = new Set(
     [...validator.slice(0, validator.indexOf("\n}")).matchAll(/\{ (\w+)(?::|\s*\})/g)].map(
