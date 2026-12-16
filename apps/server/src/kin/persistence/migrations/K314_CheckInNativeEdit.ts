@@ -11,6 +11,7 @@ export default Effect.gen(function* () {
   const [native] =
     yield* sql`SELECT 1 FROM sqlite_schema WHERE name='scheduled_tasks' AND type='table'`;
   if (!native) return;
+  // Rebuilding T3’s scheduled_tasks drops this trigger. Recreate it when upgrading those hosts.
   yield* sql`CREATE TRIGGER IF NOT EXISTS kin_check_in_native_edit
     AFTER UPDATE OF schedule_json, enabled ON scheduled_tasks
     WHEN NEW.schedule_json IS NOT OLD.schedule_json OR (OLD.enabled=0 AND NEW.enabled=1)
