@@ -456,6 +456,9 @@ On the web, open **Settings → Profile → Coding agent keys**. When you make a
 It's off by default. Existing keys and keys made on a phone can't answer cards. To change your
 choice, remove the key and make a new one.
 
+Only tick this box for a coding agent you trust to ask an agent for something and then confirm
+the card itself without anyone at the app.
+
 Your agent can then confirm, choose an option or dismiss a card in **Needs You** if you could
 do it yourself at that moment. This can include sending mail or recording a payment. The chat
 and history show that your coding agent acted for you. Cards that ask for a secret and signed

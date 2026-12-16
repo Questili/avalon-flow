@@ -90,7 +90,7 @@ export function KinTasksKeysSection(
   const listed = Option.getOrNull(AsyncResult.value(result));
   const keys = listed?.keys ?? null;
   const live = keys?.filter((key) => !removed.has(key.sessionId)) ?? null;
-  const rows = live === null ? null : kinTasksKeyRows(live);
+  const rows = live === null ? null : kinTasksKeyRows(live, undefined, m);
   const refresh = () => appAtomRegistry.refresh(query);
   const removal = asking === null ? null : kinTasksKeyRemoveCopy(asking.label, holder);
   const guide =
@@ -201,6 +201,7 @@ export function KinTasksKeysSection(
               <KinSettingsRow
                 key={row.sessionId}
                 title={row.label}
+                wrap
                 detail={`${row.reach} · ${row.line}`}
                 control={
                   canRemove && row.canRemove ? (

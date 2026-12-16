@@ -1519,6 +1519,45 @@ it.effect("only an opted-in key answers once as its person's coding agent, with 
     });
     const appOnly = "This key can't answer that card. Open Needs You in Avalon Flow.";
     refusedLike(toolResult(yield* agent("tools/call", call(widget.widgetId))), appOnly);
+    const route = yield* ask("route", zoya.personId);
+    yield* sealPlans({
+      orgId,
+      chatId: widget.chatId,
+      widgetId: route.widgetId,
+      now: 0,
+      plans: [
+        {
+          optionId: "option-1",
+          plan: {
+            kind: "let_talk",
+            answer: "let",
+            personId: zoya.personId,
+            personName: "Zoya",
+            agentId,
+            agentName: "Guide",
+            fromName: "Finance",
+            messageId: route.messageId,
+            chatId: widget.chatId,
+            draw: {
+              agentId,
+              wakeupId: "route",
+              ceiling: "owner",
+              people: [zoya.personId],
+              askers: [zoya.personId],
+            },
+          },
+        },
+      ],
+    });
+    refusedLike(toolResult(yield* agent("tools/call", call(route.widgetId))), appOnly);
+    const profile = yield* ask("company", zoya.personId);
+    yield* sql`INSERT INTO kin_profile_changes
+      (org_id, change_id, agent_id, wakeup_id, patch_json, base_rev, widget_id, proposed_at)
+      VALUES (${orgId}, 'company', ${agentId}, 'company', '{}', 0, ${profile.widgetId}, 0)`;
+    refusedLike(
+      toolResult(yield* agent("tools/call", call(profile.widgetId))),
+      "Changing company details is a tap in Avalon Flow, under Settings → Company details.",
+    );
     const secret = yield* ask("private", zoya.personId);
     yield* sql`UPDATE kin_widgets SET type = 'secret_request', state_json = ${JSON.stringify({
       type: "secret_request",

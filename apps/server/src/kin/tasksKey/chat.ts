@@ -600,16 +600,33 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
   );
 });
 
-// Both listing and answering read the host's sealed plans, never an action supplied by the key.
+const refused = new KinChatError({
+  reason: "not_allowed",
+  message: "This key can't answer that card. Open Needs You in Avalon Flow.",
+});
+
+// Inspect the stored card, not an action supplied by the key. Company details have no sealed plan.
 const answerable = Effect.fn("KinTasksKeyChat.answerable")(function* (widget: KinWidget) {
-  if (widget.type !== "choice" || widget.closedAt !== null) return false;
+  if (widget.type !== "choice" || widget.closedAt !== null) return refused;
+  const sql = yield* SqlClient.SqlClient;
+  const [profile] = yield* sql`SELECT 1 FROM kin_profile_changes
+    WHERE org_id = ${widget.orgId} AND widget_id = ${widget.widgetId}`;
+  if (profile !== undefined)
+    return new KinChatError({
+      reason: "not_allowed",
+      message:
+        "Changing company details is a tap in Avalon Flow, under Settings → Company details.",
+    });
   const plans = yield* plansOf(widget.orgId, widget.widgetId);
-  return ![...plans.values()].some(
+  return [...plans.values()].some(
     (plan) =>
       plan.kind === "handover" ||
+      plan.kind === "let_talk" ||
       plan.kind === "leaver" ||
       (plan.kind === "recommend" && plan.change.kind === "lead_access"),
-  );
+  )
+    ? refused
+    : (true as const);
 });
 
 export const answerCard = Effect.fn("KinTasksKeyChat.answerCard")(function* (
@@ -620,17 +637,15 @@ export const answerCard = Effect.fn("KinTasksKeyChat.answerCard")(function* (
     readonly option: number | "dismiss";
   },
 ) {
-  const refused = new KinChatError({
-    reason: "not_allowed",
-    message: "This key can't answer that card. Open Needs You in Avalon Flow.",
-  });
   if (!holder.answerCards || holder.reach !== "everything") return yield* refused;
   const service = yield* KinChatService;
   const repo = yield* KinChatRepository;
   return yield* keyed(holder, (people) =>
     Effect.gen(function* () {
       const found = yield* repo.getWidget({ orgId: holder.orgId, widgetId: input.card });
-      if (Option.isNone(found) || !(yield* answerable(found.value))) return yield* refused;
+      if (Option.isNone(found)) return yield* refused;
+      const allowed = yield* answerable(found.value);
+      if (allowed !== true) return yield* allowed;
       const card = yield* decodeChoice(found.value.state);
       const blocks = decodeKinAskBlocks(card.blocks);
       const index = input.option === "dismiss" ? null : input.option - 1;
@@ -723,7 +738,7 @@ export const listCards = Effect.fn("KinTasksKeyChat.listCards")(function* (
           const card = cardText(widget);
           const chat = byChat.get(item.chatId);
           return {
-            ...(holder.answerCards && (yield* answerable(widget))
+            ...(holder.answerCards && (yield* answerable(widget)) === true
               ? { card: widget.widgetId, revision: widget.revision }
               : {}),
             chat: item.chatId,
