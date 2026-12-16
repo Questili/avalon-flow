@@ -250,15 +250,21 @@ const madeThisRun = Effect.fn("ProcessWork.madeThisRun")(function* (input: WorkI
   return rows.length > 0;
 });
 
+/**
+ * A run's writes: an agent via lead with no turn or chat, which is how `eventInputs` tells a
+ * date a run wrote from one a person (or an agent in a turn or chat) wrote.
+ */
+export const runWriter = (personId: KinPersonId, agentId: KinAgentId): Writer => ({
+  actor: { _tag: "agent", agentId },
+  // `KinRecordChangeVia` is a closed set; the operation's own `via` names the process.
+  via: "lead",
+  askedBy: personId,
+  teamShared: true,
+});
+
 const stepOf = (input: WorkInput) => {
   const { orgId, personId, agentId, token } = input;
-  const writer: Writer = {
-    actor: { _tag: "agent", agentId },
-    // `KinRecordChangeVia` is a closed set; the operation's own `via` names the process.
-    via: "lead",
-    askedBy: personId,
-    teamShared: true,
-  };
+  const writer = runWriter(personId, agentId);
   const caller: OperationCaller = {
     orgId,
     actor: { kind: "agent", agentId, personId },

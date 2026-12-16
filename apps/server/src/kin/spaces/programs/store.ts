@@ -136,20 +136,29 @@ export const watchingList = Effect.fn("SpaceProcesses.watchingList")(function* (
   const sql = yield* SqlClient.SqlClient;
   const ref = "list:" + list;
   // A list may also be a write target inside a branch or routine, not just the trigger.
-  const candidates = yield* sql<{ id: string; body: string }>`SELECT p.process_id AS id,v.body
+  const candidates = yield* sql<{
+    id: string;
+    body: string;
+    space: string;
+  }>`SELECT p.process_id AS id,v.body,p.space_id AS space
     FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
     WHERE p.org_id=${orgId} AND p.status='active' AND instr(v.body,${ref})>0
     ORDER BY p.process_id`;
-  const watching: Array<{ readonly id: string; readonly name: string }> = [];
+  const watching: Array<Watching> = [];
   for (const row of candidates) {
     const def = yield* decode(row.body);
     if (dependencies(def).includes(ref) && !(closing && runsOnPrivateList(def, ref)))
-      watching.push({ id: row.id, name: def.name });
+      watching.push({ id: row.id, name: def.name, space: row.space });
   }
   return watching;
 });
+type Watching = {
+  readonly id: string;
+  readonly name: string;
+  readonly space: string;
+};
 
-/** Pauses the active workflows `watchingList` names, and returns their names. */
+/** Pauses the active workflows `watchingList` finds, and returns them. */
 export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
   orgId: KinOrgId,
   list: string,
@@ -161,7 +170,7 @@ export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
   for (const row of watching)
     yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${row.id} AND status='active'`;
-  return watching.map((row) => row.name);
+  return watching;
 });
 
 export const hasArchivedList = Effect.fn("SpaceProcesses.hasArchivedList")(function* (

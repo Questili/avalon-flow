@@ -11,6 +11,9 @@ import {
   KinChatId,
   KinPersonId,
   KinRecordKey,
+  KinMemberId,
+  KinMessageId,
+  KinWidgetId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -23,6 +26,7 @@ import { startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
 import { CodingAgentCall } from "../../work/keyCall.ts";
 import * as Deals from "../../work/deals.ts";
+import * as LeadMoney from "../../work/leadMoney.ts";
 import * as LeadWork from "../../work/leadWork.ts";
 import * as KinWork from "../../work/ownerWork.ts";
 import * as OwnerDocs from "../../work/ownerDocs.ts";
@@ -35,6 +39,7 @@ import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
 import { tick } from "./runner.ts";
 import { cards } from "./store.ts";
+import { runWriter } from "./work.ts";
 type ControlAction = Parameters<typeof control>[1]["action"];
 const act = (
   ctx: Ctx,
@@ -1830,6 +1835,116 @@ it.effect("date starts skip inaccessible records and false conditions without qu
 );
 
 it.effect(
+  "a date start passes over entries another workflow made, scheduled or already queued",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { create } = yield* calendar(ctx);
+        const { orgId, sql } = ctx;
+        yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+        const list = yield* proposalFor(orgId, {
+          name: "Members",
+          team: true,
+          fields: [{ label: "Renewal", type: "date" }],
+        });
+        yield* defineList(orgId, list, 0);
+        const key = `list:${list.id}` as const;
+        const dated = yield* activated(ctx, {
+          ...onDate,
+          start: { when: "date", list: key, field: "renewal", days: 0 },
+        });
+        const maker = yield* activated(ctx, {
+          name: "Start trial",
+          start: { when: "button" },
+          steps: [
+            {
+              action: "createEntry",
+              with: { list: key, title: "By workflow", renewal: "2026-11-03" },
+            },
+          ],
+        });
+        yield* act(ctx, maker.id, maker.rev, "run", "trial");
+        yield* drain(orgId);
+        yield* create("By person", "2026-11-03", list.id);
+        yield* TestClock.adjust("24 hours");
+        yield* drain(orgId);
+        assert.lengthOf(yield* tasks(ctx, "Call By person"), 1);
+        assert.isEmpty(yield* tasks(ctx, "Call By workflow"));
+        assert.lengthOf(yield* runs(ctx, dated.id), 1);
+
+        // A run queued for it anyway is passed over when it executes.
+        yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,event_seq,status,due_at,created_at,updated_at)
+        SELECT ${orgId},${dated.id},1,'date:queued',c.seq,'queued',0,0,0
+        FROM kin_records r JOIN kin_record_changes c USING(org_id,record_id)
+        WHERE r.org_id=${orgId} AND r.title='By workflow' ORDER BY c.seq DESC LIMIT 1`;
+        yield* drain(orgId);
+        assert.isEmpty(yield* tasks(ctx, "Call By workflow"));
+        assert.deepInclude(
+          (yield* runs(ctx, dated.id)).find((one) => one.runId === "date:queued"),
+          { status: "skipped" },
+        );
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+);
+
+it.effect("a date start follows who last wrote the date, a person or a workflow run", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create, records, writer } = yield* calendar(ctx);
+      const { orgId, personId } = ctx;
+      yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+      const list = yield* proposalFor(orgId, {
+        name: "Members",
+        team: true,
+        fields: [{ label: "Renewal", type: "date" }],
+      });
+      yield* defineList(orgId, list, 0);
+      const key = `list:${list.id}` as const;
+      const dated = yield* activated(ctx, {
+        ...onDate,
+        start: { when: "date", list: key, field: "renewal", days: 0 },
+      });
+      const maker = yield* activated(ctx, {
+        name: "Start trial",
+        start: { when: "button" },
+        steps: ["Person edits", "Run edits"].map((title) => ({
+          action: "createEntry",
+          with: { list: key, title, renewal: "2026-11-20" },
+        })),
+      });
+      yield* act(ctx, maker.id, maker.rev, "run", "trial");
+      yield* drain(orgId);
+      const made = yield* create("Run dates", "2026-11-20", list.id);
+      // No step edits an existing entry's date yet, so these write as a run's steps would.
+      const byRun = runWriter(personId, chief);
+      const redate = (title: string, by: Writer) =>
+        Effect.gen(function* () {
+          const [row] = yield* ctx.sql<{ key: string; rev: number }>`SELECT key, rev
+            FROM kin_records WHERE org_id = ${orgId} AND title = ${title}`;
+          yield* records.update(
+            orgId,
+            by,
+            row!.key,
+            { fields: { renewal: "2026-11-03" } },
+            row!.rev,
+          );
+        });
+      yield* redate("Person edits", writer);
+      yield* redate("Run edits", byRun);
+      yield* redate(made.title, byRun);
+      yield* TestClock.adjust("24 hours");
+      yield* drain(orgId);
+      yield* TestClock.adjust("24 hours");
+      yield* drain(orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call Person edits"), 1);
+      assert.isEmpty(yield* tasks(ctx, "Call Run edits"));
+      assert.isEmpty(yield* tasks(ctx, "Call Run dates"));
+      assert.lengthOf(yield* runs(ctx, dated.id), 1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect(
   "date starts read only safe team date fields and bound work for a 20,000-entry list",
   () =>
     run((ctx) =>
@@ -3195,6 +3310,144 @@ it.effect("a task a workflow gives a teammate still carries the workflow it came
         { orgId, key },
       );
       assert.deepStrictEqual(forZoyaDetail.workflow, {});
+    }),
+  ),
+);
+
+it.effect("closing a list names only the workflows its owner can open, and counts the rest", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId, sql, chat } = ctx;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES (${meera}, ${orgId}, 'meera', 'Invented Meera', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
+      const list = yield* proposalFor(orgId, {
+        name: "Bookings",
+        team: true,
+        fields: [{ label: "Room", type: "text" }],
+      });
+      yield* defineList(orgId, list, 0);
+      const watch = (name: string): Process => ({
+        name,
+        start: { when: "created", list: `list:${list.id}` },
+        steps: [{ action: "createTask", with: { title: "Review schedule" } }],
+      });
+      yield* activated(ctx, watch("Invented front desk"));
+      const space = "mine-inventedrota00001";
+      yield* sql`INSERT INTO kin_space_shapes (org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+        VALUES (${orgId},${space},${meera},1,'{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[{"type":"slot","id":"tasks","slot":"taskQueue"}]}]}','person:meera','rpc',1)`;
+      yield* (yield* KinChatService).createDirect(
+        { _tag: "person", orgId, personId: meera },
+        { orgId, agentId: chief },
+      );
+      const hers = { orgId, personId: meera, space };
+      const flow = yield* propose({ ...hers, agentId: chief }, "mine", {
+        draft: watch("Private personal rota"),
+      });
+      yield* control(hers, {
+        id: flow.workflow.id!,
+        rev: flow.rev,
+        action: "activate",
+        requestId: "on",
+      });
+      // Owners see Projects' workflow cards, but not the Space once Clients is off.
+      const project = yield* propose({ ...hers, space: "projects", agentId: chief }, "proj", {
+        draft: watch("Invented project rota"),
+      });
+      yield* control(
+        { ...hers, space: "projects" },
+        { id: project.workflow.id!, rev: project.rev, action: "activate", requestId: "on" },
+      );
+      // A team Space on a list that is then closed opens for no one.
+      const other = yield* proposalFor(orgId, {
+        name: "Rooms",
+        team: true,
+        fields: [{ label: "Floor", type: "text" }],
+      });
+      yield* defineList(orgId, other, 0);
+      const owner = KinSpaces.personCaller(
+        [{ _tag: "person", orgId, personId }],
+        orgId,
+        "kin.spaces.shape",
+      );
+      if (!("person" in owner)) return yield* owner;
+      const rooms = "team-inventedrooms0001";
+      yield* KinSpaces.shape(owner, {
+        orgId,
+        space: "tasks",
+        team: true,
+        rev: 0,
+        create: { id: rooms, name: "Rooms", list: `list:${other.id}` },
+      });
+      const roomFlow = yield* propose({ ...actor(ctx), space: rooms }, "rooms", {
+        draft: watch("Invented room desk"),
+      });
+      yield* control(
+        { ...person(ctx), space: rooms },
+        { id: roomFlow.workflow.id!, rev: roomFlow.rev, action: "activate", requestId: "on" },
+      );
+      const { rev: shellRev } = yield* (yield* KinShell.KinShell).get(orgId);
+      yield* KinShell.set(orgId, personId, shellRev, [{ id: "clients", on: false }]);
+      yield* defineList(orgId, yield* proposalFor(orgId, { list: other.id, team: false }), 0);
+
+      const threadId = ThreadId.make("chief-thread");
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("fixture"),
+        requestNamespace: "fixture",
+        issuedAt: 0,
+        capabilities: new Set(),
+        client: undefined,
+        thread: {
+          threadId,
+          providerSessionId: "fixture",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      };
+      const message = yield* (yield* KinChatService).send(
+        { _tag: "person", orgId, personId },
+        { chatId: chat, body: "Stop sharing Bookings.", clientMessageId: "msg-close" },
+      );
+      const wakeupId = yield* startAgentWakeup({ orgId, agentId: chief, threadId, message });
+      const sourceEventId = "event:" + wakeupId;
+      const asked = yield* LeadMoney.define(scope, { sourceEventId, list: list.id, team: false });
+      const [card] = yield* sql<{ id: string; state: string }>`SELECT widget_id AS id,
+        state_json AS state FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${chat}`;
+      const counted = "Invented front desk, 3 other workflows";
+      assert.include(card!.state, `These workflows will pause: ${counted}.`);
+      yield* (yield* KinChatService).act(
+        { _tag: "person", orgId, personId },
+        {
+          widgetId: KinWidgetId.make(card!.id),
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          clientActionId: "close-yes",
+        },
+      );
+      const [tap] = yield* sql<{ id: KinMessageId; member: string }>`SELECT message_id AS id,
+        author_member_id AS member FROM kin_messages
+        WHERE org_id = ${orgId} AND widget_id = ${card!.id} AND kind = 'widget_action'`;
+      const yes = yield* startAgentWakeup({
+        orgId,
+        agentId: chief,
+        threadId,
+        event: (base) => ({
+          ...base,
+          _tag: "widget.action",
+          provenance: { _tag: "human", personId, memberId: KinMemberId.make(tap!.member) },
+          chatId: chat,
+          messageId: tap!.id,
+          actionId: "choose",
+        }),
+      });
+      const done = yield* LeadMoney.define(scope, {
+        sourceEventId: "event:" + yes,
+        proposal: asked.proposal!,
+      });
+      assert.include(done.next, `need a team list: ${counted}.`);
+      for (const hidden of ["Private personal rota", "Invented project rota", "Invented room desk"])
+        assert.notInclude(card!.state + done.next, hidden);
     }),
   ),
 );
