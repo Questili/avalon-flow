@@ -1021,7 +1021,9 @@ describe("customized Money Space and secondary orgs", () => {
     {
       await using screen = await mountHome({ orgId: secondary });
       await expect.element(page.getByText("Clients owe you")).toBeVisible();
-      await expect.element(page.getByText("Only figures shared with the team.")).toBeVisible();
+      await expect
+        .element(page.getByText("Figures shared with you and from your projects."))
+        .toBeVisible();
       expect(screen.container.textContent).not.toContain("In the bank");
       expect(screen.container.textContent).not.toContain("Ishan Varde is owed");
       expect(screen.container.textContent).not.toContain("Next 30 days");

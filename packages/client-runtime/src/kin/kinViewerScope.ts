@@ -33,7 +33,10 @@ export function kinScopeNote(
   if (scope.all) return null;
   switch (place) {
     case "money":
-      return resolve(msg("Only figures shared with the team."));
+      // Can see Money also shows their projects' money; leading a project alone opens none.
+      return scope.money
+        ? resolve(msg("Figures shared with you and from your projects."))
+        : resolve(msg("Only figures shared with the team."));
     case "clients":
     case "projects":
       return "Only what you can see. Private clients don't show here.";
@@ -59,12 +62,14 @@ export function kinNothingShown(
   switch (place) {
     case "money":
       return {
-        title: resolve(msg("Nothing shared with you")),
-        detail: resolve(
-          msg(
-            "An owner shares invoices, payments and expenses with the team. None are shared yet.",
-          ),
-        ),
+        title: resolve(msg("Nothing here")),
+        detail: scope.money
+          ? resolve(msg("Figures shared with you or from your projects show here."))
+          : resolve(
+              msg(
+                "An owner shares invoices, payments and expenses with the team. None are shared yet.",
+              ),
+            ),
       };
     case "clients":
       return {
@@ -93,6 +98,22 @@ export function kinNothingShown(
         detail: "Search finds only what you can see. Try other words.",
       };
   }
+}
+
+/**
+ * Money's empty page below the owner level. Someone keeping the books reads the whole ledger but
+ * its labelled entries and bank rows, so an empty page there is not "nothing tracked".
+ */
+export function kinMoneyNothingShown(
+  scope: KinViewerScope,
+  keepsBooks: boolean,
+  resolve: M = mFallback,
+): { readonly title: string; readonly detail: string } | null {
+  if (scope.all || !keepsBooks) return kinNothingShown("money", scope, resolve);
+  return {
+    title: resolve(msg("Nothing to show yet")),
+    detail: resolve(msg("Labelled entries and bank rows stay with the owners.")),
+  };
 }
 
 /** "Nobody owes you anything right now" is a fact only for the owner level. */
