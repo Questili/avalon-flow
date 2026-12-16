@@ -59,6 +59,7 @@ import {
   applyChange,
   attachChangeCard,
   changeLines,
+  changesInvoiceFacts,
   countryFirst,
   proposeChange,
   readProfile,
@@ -1582,7 +1583,10 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       baseRev: rev,
       now,
     });
-    const typist = lines.length > 0 ? yield* ownerTypedAsk(lead) : undefined;
+    const typist =
+      lines.length > 0 && !changesInvoiceFacts(current, patch)
+        ? yield* ownerTypedAsk(lead)
+        : undefined;
     if (typist !== undefined) {
       // Applied as Confirm applies it, as theirs; an older unanswered card can't undo it.
       changed = yield* (yield* SqlClient.SqlClient).withTransaction(
@@ -1597,8 +1601,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       const chat = yield* turnChat(lead);
       if (chat === undefined) return yield* invalid("There is no owner chat to confirm this in.");
       yield* store;
-      // Bank details and tax ids go on invoices: anyone else's ask, or one after outside text,
-      // changes them only by an owner's Confirm.
+      // Bank details and tax ids go on invoices: they change only by the owner's own Confirm.
       const stamp = yield* outsideStamp(lead);
       const read =
         stamp === undefined

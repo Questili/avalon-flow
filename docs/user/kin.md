@@ -305,10 +305,11 @@ says), and typing "yes" in the chat doesn't count:
 - posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
-- changing an agent's character.
+- changing an agent's character;
+- changing the company's bank details or tax ids, since they go on every invoice.
 
-Company details, and which sections are on, change as soon as you or a co-owner ask in your own
-chat with the agent. When a teammate asks, a schedule or a mail started the turn, or the agent read
+Other company details, and which sections are on, change as soon as you or a co-owner ask in your
+own chat with the agent. When a teammate asks, a schedule or a mail started the turn, or the agent read
 a mail or web page first, the change waits on a card.
 
 Comments and reviews an agent posts on GitHub don't wait for a card: they go out as soon as the

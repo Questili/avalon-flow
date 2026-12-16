@@ -8435,7 +8435,7 @@ describe("the company profile", () => {
   );
 
   it.effect(
-    "an owner's own typed ask applies at once as Confirm would; after outside text it is a card",
+    "an owner's own typed ask applies at once as Confirm would, except bank details and tax ids; after outside text it is a card",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -8451,21 +8451,16 @@ describe("the company profile", () => {
         });
         const [older] = yield* rows;
 
-        const typed = yield* turn(2, "Our PAN is ABCDE1234F, account 1234567890");
-        const set = { pan: "ABCDE1234F", bank: { accountNumber: "1234567890" } };
-        const done = yield* LeadMoney.profile(scope, { sourceEventId: typed, set });
+        const typed = yield* turn(2, "We moved: 2 Invented Road");
+        const moved = { address: "2 Invented Road" };
+        const done = yield* LeadMoney.profile(scope, { sourceEventId: typed, set: moved });
         assert.deepStrictEqual(
           [done.changed, done.proposed, done.rev],
-          [["Bank account number: none → 1234567890", "PAN: none → ABCDE1234F"], undefined, 1],
+          [["Address: none → 2 Invented Road"], undefined, 1],
         );
         // The profile it answers with is the one as it now stands.
-        assert.propertyVal(done.profile, "pan", "ABCDE1234F");
+        assert.propertyVal(done.profile, "address", "2 Invented Road");
         assert.include(done.next, "Say in one line what changed");
-        const after = yield* OwnerMoney.companyProfile(people, { orgId });
-        assert.deepStrictEqual(
-          [after.pan, after.bank.accountNumber, after.address, after.rev],
-          ["ABCDE1234F", "1234567890", null, 1],
-        );
         // Stored and applied as Confirm applies it, as theirs; the older card can't undo it.
         assert.deepStrictEqual(yield* rows, [
           { widgetId: older!.widgetId, applied: 0, declined: 1 },
@@ -8476,37 +8471,78 @@ describe("the company profile", () => {
             FROM kin_company_profile WHERE org_id = ${orgId}`,
           [{ kind: "person", id: ownerId }],
         );
-        const late = yield* Effect.flip(
+        const tap = (widgetId: string) =>
           answerChange({
             orgId,
-            widgetId: older!.widgetId!,
+            widgetId,
             personId: ownerId,
             confirmed: true,
             via: "tap",
             now: NOW,
-          }),
+          });
+        assert.include(
+          (yield* Effect.flip(tap(older!.widgetId!))).message,
+          "replaced by a newer one",
         );
-        assert.include(late.message, "replaced by a newer one");
         // Asked again, nothing is different: nothing changes and nothing is asked.
-        const again = yield* LeadMoney.profile(scope, { sourceEventId: typed, set });
+        const again = yield* LeadMoney.profile(scope, { sourceEventId: typed, set: moved });
         assert.deepStrictEqual(
           [again.changed, again.proposed, again.rev],
           [undefined, undefined, 1],
         );
 
+        // Bank details and tax ids the owner typed still wait on the card: they go on invoices.
+        const bank = yield* turn(3, "Our PAN is ABCDE1234F, account 1234567890");
+        const paid = yield* LeadMoney.profile(scope, {
+          sourceEventId: bank,
+          set: { pan: "ABCDE1234F", bank: { accountNumber: "1234567890" } },
+        });
+        assert.deepStrictEqual(
+          [paid.proposed, paid.changed],
+          [["Bank account number: none → 1234567890", "PAN: none → ABCDE1234F"], undefined],
+        );
+        const unchanged = yield* OwnerMoney.companyProfile(people, { orgId });
+        assert.deepStrictEqual(
+          [unchanged.pan, unchanged.bank.accountNumber, unchanged.rev],
+          [null, null, 1],
+        );
+        // Both kinds in one ask: nothing applies at once, one card shows all of it.
+        const both = yield* turn(4, "We're Invented Studio now, IFSC ABCD0123456");
+        const mixed = yield* LeadMoney.profile(scope, {
+          sourceEventId: both,
+          set: { tradeName: "Invented Studio", bank: { ifsc: "ABCD0123456" } },
+        });
+        assert.deepStrictEqual(
+          [mixed.proposed, mixed.changed],
+          [["Bank IFSC: none → ABCD0123456", "Trade name: none → Invented Studio"], undefined],
+        );
+        const [, , replaced, card] = yield* rows;
+        assert.deepStrictEqual(
+          [replaced!.declined, card!.applied, card!.declined],
+          [1, 0, 0],
+          "the newer card replaces the bank card",
+        );
+        assert.isNull((yield* OwnerMoney.companyProfile(people, { orgId })).tradeName);
+        yield* tap(card!.widgetId!);
+        const confirmed = yield* OwnerMoney.companyProfile(people, { orgId });
+        assert.deepStrictEqual(
+          [confirmed.tradeName, confirmed.bank.ifsc, confirmed.rev],
+          ["Invented Studio", "ABCD0123456", 2],
+        );
+
         // Their own words in a turn that read a mail go on a card, and change nothing yet.
-        const mailed = yield* turn(3, "Our trade name is Invented");
-        yield* markOutside({ orgId, wakeupId: "wake-3" }, "mail:invented");
+        const mailed = yield* turn(5, "Our trade name is Invented");
+        yield* markOutside({ orgId, wakeupId: "wake-5" }, "mail:invented");
         const asked = yield* LeadMoney.profile(scope, {
           sourceEventId: mailed,
           set: { tradeName: "Invented" },
         });
         assert.deepStrictEqual(
           [asked.proposed, asked.changed],
-          [["Trade name: none → Invented"], undefined],
+          [["Trade name: Invented Studio → Invented"], undefined],
         );
-        assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 1);
-        assert.lengthOf(yield* rows, 3);
+        assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 2);
+        assert.lengthOf(yield* rows, 5);
       }).pipe(Effect.provide(layer)),
   );
 

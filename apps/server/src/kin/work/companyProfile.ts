@@ -666,6 +666,24 @@ export const changeLines = (current: KinCompanyProfileData, patch: ProfilePatch)
   ];
 };
 
+/**
+ * Whether the patch changes bank details or a tax id: what goes on invoices and where clients pay.
+ * Text an earlier turn read can sit unmarked in chat or memory, so these always wait on a Confirm.
+ */
+export const changesInvoiceFacts = (current: KinCompanyProfileData, patch: ProfilePatch) => {
+  const {
+    bank: _bank,
+    gstin: _gstin,
+    pan: _pan,
+    placeOfSupply: _placeOfSupply,
+    sac: _sac,
+    lutNumber: _lutNumber,
+    lutDate: _lutDate,
+    ...rest
+  } = patch;
+  return changeLines(current, rest).length !== changeLines(current, patch).length;
+};
+
 /** An agent's change, stored as asked against the profile at `baseRev`; the same one twice is one. */
 export const proposeChange = Effect.fn("KinCompanyProfile.proposeChange")(function* (input: {
   readonly orgId: KinOrgId;
