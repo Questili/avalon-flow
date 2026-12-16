@@ -9,7 +9,7 @@ it("keeps shared Kin refusals byte-identical", () => {
     ownerOnly: "Only an owner can do that.",
     manageConnections: "Only an owner manages connections.",
     confirmSend: "Only an owner confirms what Avalon Flow sends, so nothing was sent.",
-    confirmPayment: "Only an owner confirms money received.",
+    confirmPayment: "Only an owner, or a teammate who keeps the books, confirms money received.",
     shareItem: "Only the owner lets the team know an item",
     askUnreadable: "That person can't read what this card shows; ask an owner instead.",
     cardChanged: "This card changed or was answered. Look at it again.",

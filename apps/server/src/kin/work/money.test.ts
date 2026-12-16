@@ -57,6 +57,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import { booksReceiptCard } from "../chat/privateCards.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
@@ -4585,10 +4586,27 @@ describe("the owner's taps", () => {
       const audited = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_audit
         WHERE org_id = ${orgId} AND event = 'execution_finished'`;
       const auditedBefore = (yield* audited)[0]!.n;
-      assert.include(yield* Effect.flip(tap("zoya")), {
+      const refusal = {
         reason: "not_allowed",
-        message: "Only an owner confirms money received.",
-      });
+        message: "Only an owner, or a teammate who keeps the books, confirms money received.",
+      };
+      assert.include(yield* Effect.flip(tap("zoya")), refusal);
+      // Keeping the books opens it to a reader of its chat while every teammate reading it does.
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, 'zoya', 'books', ${ownerId}, 0)`;
+      assert.include(yield* Effect.flip(tap("zoya")), refusal);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('arjun', ${orgId}, 'arjun', 'Arjun', ${at})`;
+      for (const person of ["zoya", "arjun"])
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at) VALUES (${`lead-chat-${person}`}, ${orgId}, 'lead-chat',
+            'person', ${person}, 'member', ${at})`;
+      const card = KinWidgetId.make(proposal!.widgetId);
+      assert.isFalse(yield* booksReceiptCard(orgId, KinPersonId.make("zoya"), card));
+      assert.include(yield* Effect.flip(tap("zoya")), refusal);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'lead-chat-arjun'`;
+      assert.isTrue(yield* booksReceiptCard(orgId, KinPersonId.make("zoya"), card));
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'lead-chat-zoya'`;
       assert.deepStrictEqual(yield* read(), before);
       assert.deepStrictEqual(yield* governed, []);
       const tapped = yield* tap(ownerId);

@@ -147,7 +147,12 @@ import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshH
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { holds } from "../people/handoverRows.ts";
-import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
+import {
+  booksReceiptCard,
+  cardsForViewer,
+  OPEN_CARD_HANDOVERS,
+  sendTapRefused,
+} from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
@@ -986,7 +991,21 @@ export const waitingFor = Effect.fn("KinChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<KinChatId>()),
   );
-  return combined.filter((item) => visible.has(item.chatId));
+  const shown = combined.filter((item) => visible.has(item.chatId));
+  // A payment's receipt card waits only on someone who may answer it (`booksReceiptCard`).
+  return yield* Effect.gen(function* () {
+    if (yield* ownerLevel(identity.orgId, identity.personId)) return shown;
+    return yield* Effect.filter(shown, ({ widgetId }) =>
+      widgetId === null
+        ? Effect.succeed(true)
+        : booksReceiptCard(identity.orgId, identity.personId, widgetId).pipe(
+            Effect.map((answers) => answers !== false),
+          ),
+    );
+  }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
+    Effect.orElseSucceed(() => shown),
+  );
 });
 
 /** Someone else's row leaving a viewer's list: its ids and that it is settled, nothing it says. */
