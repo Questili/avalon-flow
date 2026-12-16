@@ -894,6 +894,13 @@ leave an unsent copy in the mailbox's **Drafts** folder—the card warns when th
 happened, so check **Drafts** and delete any stray draft there so it doesn't go out by mistake.
 From Tasks, open the card with **Review**.
 
+Other services connect at their public `https://` address. If you add one whose address is inside
+your own network (this computer, your office network or your tailnet), Avalon Flow asks once
+whether that connection may reach it. **Allow** lets that one connection reach that one address,
+and nothing else gains it. Only an owner can allow it. The connection's page then says it reaches
+an address inside your network. Removing the connection takes the permission away; a different
+address is asked about again.
+
 ### Company connections and teammate access
 
 Each company connection under **Settings → Connections**, other than mail, has a **Teammates can

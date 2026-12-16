@@ -317,7 +317,9 @@ export function KinConnectionPage(props: {
           ? m(COPY.pausedDetail)
           : mail || connection.url === null
             ? undefined
-            : connection.urlHost
+            : connection.reachesInside === true
+              ? COPY.reachesInside(connection.urlHost, m)
+              : connection.urlHost
       }
     >
       {stopped ? (

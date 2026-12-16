@@ -244,7 +244,11 @@ function ConnectionRecord(props: {
                   icon="link"
                   label={status.label}
                   description={status.detail}
-                  detail={connection.urlHost}
+                  detail={
+                    connection.reachesInside === true
+                      ? COPY.reachesInside(connection.urlHost, m)
+                      : connection.urlHost
+                  }
                 />
               )}
             </View>

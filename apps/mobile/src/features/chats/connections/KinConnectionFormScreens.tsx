@@ -24,6 +24,7 @@ import { TextInput, View } from "react-native";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText as Text } from "../../../components/ui/AppText";
+import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -116,7 +117,7 @@ function AddForm(props: {
     setChangingClient(false);
   };
 
-  const connect = async (typed?: string) => {
+  const connect = async (typed?: string, allowInside?: string) => {
     if (busy || view === null || setup) return;
     setBusy(true);
     setProblem(null);
@@ -132,8 +133,14 @@ function AddForm(props: {
             return { ok: false as const, problem: "The sign-in was closed before it finished." };
           return actions.signInFinish(response);
         })()
-      : await actions.add({ ...shown, key: typed ?? shown.key }, view.services);
+      : await actions.add({ ...shown, key: typed ?? shown.key }, view.services, allowInside);
     setBusy(false);
+    if (!outcome.ok && "insideHost" in outcome)
+      return Dialog.confirm({
+        title: COPY.insideAsk(outcome.insideHost, m),
+        confirmText: m(COPY.insideAllow),
+        onConfirm: () => void connect(typed, outcome.insideHost),
+      });
     if (!outcome.ok) return setProblem(outcome.problem);
     leave();
     navigation.goBack();
