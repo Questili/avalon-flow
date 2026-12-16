@@ -402,3 +402,39 @@ jobs:
       - name: Clean up dev fixture
         if: always()
         run: node scripts/kin-verify.ts --instance ci-fcp down --wipe || true
+
+  phone-bundle-budget:
+    name: Kin phone bundle size budget
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    # Nightly rather than per-PR: exporting both iOS and Android Hermes bundles takes several minutes.
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+          save-vite-plus: "false"
+
+      - name: Export phone bundles
+        env:
+          EXPO_NO_DOTENV: "1"
+          EXPO_OFFLINE: "1"
+          EXPO_NO_TELEMETRY: "1"
+          APP_VARIANT: production
+        run: |
+          cd apps/mobile
+          ./node_modules/.bin/expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/kin-phone-export"
+
+      - name: Check phone bundle size budget
+        run: node scripts/kin-bundle-budget.ts --skip-web --phone-export "$RUNNER_TEMP/kin-phone-export"
