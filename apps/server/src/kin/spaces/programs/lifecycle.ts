@@ -314,7 +314,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   } else {
     const [running] =
       yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
-      AND status IN ('queued','waiting','review') LIMIT 1`;
+      AND (status IN ('queued','waiting','review') OR (status='failed' AND version=${existing.version})) LIMIT 1`;
     if (running)
       return yield* invalid(
         "Finish or decline the pending runs first. Pausing does not discard them.",
@@ -386,7 +386,7 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
     const stopped =
       yield* sql`UPDATE kin_process_runs SET status='stopped',question=NULL,checkpoint=NULL,due_at=NULL,
       updated_at=${now},outcome=${action === "stop" ? "Stopped by you" : "Workflow removed"}
-      WHERE org_id=${orgId} AND process_id=${id} AND status IN ('queued','waiting','review') RETURNING run_id`;
+      WHERE org_id=${orgId} AND process_id=${id} AND (status IN ('queued','waiting','review') OR (status='failed' AND version=${row.version})) RETURNING run_id`;
     if (action === "stop" && !stopped.length) return yield* stale;
     yield* sql`UPDATE kin_space_processes SET status=${action === "remove" ? "removed" : row.status},
       rev=rev+1,next_at=NULL,changed_at=${now} WHERE org_id=${orgId} AND process_id=${id}`;
