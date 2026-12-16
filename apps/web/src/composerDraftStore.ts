@@ -2809,6 +2809,15 @@ function verifyPersistedAttachments(
   } catch {
     refused = true;
   }
+  // Storage that refused the write may refuse the read too: then nothing is known to be saved.
+  let stored: ReadonlyArray<PersistedComposerImageAttachment> = [];
+  if (refused) {
+    try {
+      stored = readStoredComposerDraftState()?.draftsByThreadKey[threadKey]?.attachments ?? [];
+    } catch {
+      stored = [];
+    }
+  }
   set((state) => {
     const current = state.draftsByThreadKey[threadKey];
     if (!current) {
@@ -2820,10 +2829,7 @@ function verifyPersistedAttachments(
     // Old bytes can have the same id as an edit, so a refused write keeps only what still matches.
     const retainedIds =
       refused && current.keepUnsavedImageMarkers
-        ? retainedPhotoIds(
-            current.persistedAttachments,
-            readStoredComposerDraftState()?.draftsByThreadKey[threadKey]?.attachments ?? [],
-          )
+        ? retainedPhotoIds(current.persistedAttachments, stored)
         : null;
     const confirmedAttachments = ownedAttachments.filter(({ id, dataUrl }) =>
       retainedIds === null ? savedUrls.get(id) === dataUrl : retainedIds.has(id),

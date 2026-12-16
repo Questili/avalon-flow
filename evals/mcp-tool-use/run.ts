@@ -3105,10 +3105,7 @@ export const gradeSample = (
   for (const [t, n] of Object.entries(expect.minCalls ?? {}))
     add(`minCalls ${t} >= ${n}`, count(t) >= n);
   for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
-    add(
-      `maxCalls ${t} <= ${n}`,
-      (t === "*" ? nonNoopAttempts.length : count(t, nonNoopCalls)) <= n,
-    );
+    add(`maxCalls ${t} <= ${n}`, (t === "*" ? attempted.length : count(t, nonNoopCalls)) <= n);
   for (const call of expect.callsAtMostOnce ?? [])
     add(
       `callsAtMostOnce ${label(call)}`,

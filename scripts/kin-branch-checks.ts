@@ -823,19 +823,17 @@ export const kinBranchChecks = Effect.fn("kinBranchChecks")(function* (
       survivalRef,
     ]);
     const merged: Array<Merged> = [];
+    // Filtered here, not by a pathspec: an upstream sync changes more paths than a command line holds.
+    const changedFiles = new Set(changed);
     for (const line of merges) {
       const [sha, ...subject] = line.split(" ");
       const pr = /#(\d+)/.exec(subject.join(" "))?.[1];
       if (sha === undefined || pr === undefined) continue;
-      const diff = (yield* git(root, [
-        "diff",
-        "-U0",
-        `${sha}^1`,
-        sha,
-        "--",
-        ...changed,
-      ])).toString();
-      merged.push({ pr: Number(pr), files: addedLines(diff) });
+      const diff = (yield* git(root, ["diff", "-U0", `${sha}^1`, sha])).toString();
+      merged.push({
+        pr: Number(pr),
+        files: new Map([...addedLines(diff)].filter(([file]) => changedFiles.has(file))),
+      });
     }
     const files = new Set(merged.flatMap((one) => [...one.files.keys()]));
     const tipText = new Map<string, string | undefined>();
