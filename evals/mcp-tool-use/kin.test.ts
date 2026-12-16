@@ -25,6 +25,7 @@ import {
 } from "../../apps/server/src/kin/reply/classify.ts";
 import { UPDATE_REFUSALS, UPDATE_SHOWN } from "../../apps/server/src/kin/reply/turnVoice.ts";
 import { EVENING_RULE, MORNING_RULE } from "../../apps/server/src/kin/pulse/prompt.ts";
+import { PROMPT_HEADINGS, TURN_DIVIDER } from "../../apps/server/src/kin/lead/context/constants.ts";
 import {
   ASKED,
   ASKED_FOR_OWNER_CONFIRM,
@@ -391,6 +392,25 @@ it("gives no shared or outside seat's case the owner's standing rules", () => {
   );
   for (const testCase of [room, review]) assert.notMatch(testCase.prompt, /^# Standing rules/);
   assert.strictEqual(review.setup.world?.kinSeat, "outside-review");
+});
+
+// The seat, colleagues and people sections are standing text, rendered before the divider. A
+// carry case keeps its earlier turns' layout, so moving only its latest turn would change the carry.
+it("types no seat, colleagues or people section after a single turn's divider", () => {
+  const late = [PROMPT_HEADINGS.seat, PROMPT_HEADINGS.colleagues, PROMPT_HEADINGS.people];
+  const cases = NodeFS.readdirSync(new URL("./cases/", import.meta.url))
+    .filter((file) => file.endsWith(".ndjson"))
+    .flatMap((file) => kinCases(file))
+    .filter((testCase) => testCase.setup.carry === undefined);
+  assert.isNotEmpty(cases);
+  for (const testCase of cases) {
+    const blocks = testCase.prompt.split("\n\n");
+    const divider = blocks.indexOf(TURN_DIVIDER);
+    if (divider < 0) continue;
+    for (const block of blocks.slice(divider + 1))
+      for (const heading of late)
+        assert.isFalse(block.startsWith(`${heading}\n`) || block === heading, testCase.id);
+  }
 });
 
 it("grades Kin calls as the agent made them and a card as its message", () => {

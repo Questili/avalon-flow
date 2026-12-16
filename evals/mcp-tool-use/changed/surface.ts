@@ -53,7 +53,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "f0fc3775c52c1074";
+export const REVIEWED_RUNNER = "91c9d2099fe238ba";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -156,6 +156,18 @@ const PLACE_SOURCES = sources([
   "apps/server/src/kin/featureMap/places.ts",
 ]);
 const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"]);
+/**
+ * kin.ts `recordCreateRefusal`: CreateInput's decode (its checks, transforms and messages; the
+ * record_create schema hash covers only its advertised shape), LISTS' names and fields, and the
+ * calendar readers that judge `due` and `at`.
+ */
+const RECORD_CREATE_SOURCES = sources([
+  "apps/server/src/kin/work/leadWork.ts",
+  "apps/server/src/kin/work/leadFields.ts",
+  "apps/server/src/kin/work/leadSchemas.ts",
+  "apps/server/src/kin/work/lists.ts",
+  "packages/contracts/src/kinMoney.ts",
+]);
 const QUOTED_MESSAGE = /BEGIN QUOTE: (?:owner|co-owner|member human|guest human) message/;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -201,6 +213,8 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
     later["kin/connections/callArguments.ts"] = hash(CALL_ARGUMENTS_SOURCE + KIN_CALL_REFUSAL);
   // kin_place runs the matcher over the generated map, whether or not the case has mocks.
   if (tools.has("kin_place")) later["kin/featureMap/placeTool.ts"] = PLACE_SOURCES;
+  // A record_create the real service would refuse answers with that refusal, not the mock.
+  if (tools.has("record_create")) later.recordCreateRefusal = RECORD_CREATE_SOURCES;
   if (tools.has("tool_search")) later["mcp/McpToolExposure.ts"] = TOOL_EXPOSURE_SOURCE;
   if (tools.has("t3_theme_read")) later.THEME_GUIDE = hash(THEME_GUIDE);
   if (tools.has("request_secret")) later.SECRET_REQUEST_UNSAVED_NOTE = hashJson(unsavedSecretNote);
