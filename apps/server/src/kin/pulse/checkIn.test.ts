@@ -31,7 +31,7 @@ import { PulseHandleInput, runHandle } from "./mcp.ts";
 import { buildPulseSection, checkInIndex } from "./prompt.ts";
 import { toldBy } from "./told.ts";
 import { missedCheckIns, missedSlot } from "./checkInCatchUp.ts";
-import { nextCheckIn } from "./leftForCheckIn.ts";
+import * as Left from "./leftForCheckIn.ts";
 import { turnAudience, turnChat } from "../lead/Audience.ts";
 import { scheduleRows } from "../scheduled/rows.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
@@ -812,10 +812,10 @@ describe("pulse check-ins", () => {
   it.effect("does not promise a next check-in while the company is stopped", () =>
     Effect.gen(function* () {
       const sql = yield* nextAfternoon;
-      assert.equal((yield* nextCheckIn(orgId, chief))?.title, "afternoon");
+      assert.equal((yield* Left.nextCheckIn(orgId, chief))?.title, "afternoon");
       yield* sql`INSERT INTO kin_org_state (org_id, paused, paused_at, paused_by)
         VALUES (${orgId}, 1, ${SLOT}, ${owner})`;
-      assert.isUndefined(yield* nextCheckIn(orgId, chief));
+      assert.isUndefined(yield* Left.nextCheckIn(orgId, chief));
     }).pipe(Effect.provide(layer)),
   );
 
@@ -836,7 +836,7 @@ describe("pulse check-ins", () => {
       yield* sql`UPDATE scheduled_tasks SET next_run_at = ${DateTime.formatIso(
         DateTime.makeUnsafe(SLOT + HOUR),
       )} WHERE title = 'meera'`;
-      assert.equal((yield* nextCheckIn(orgId, chief))?.title, "afternoon");
+      assert.equal((yield* Left.nextCheckIn(orgId, chief))?.title, "afternoon");
       // It is theirs in Scheduled, as their routine; the owner's check-in isn't listed there.
       const theirs = yield* scheduleRows(sql, orgId, { owner: mate });
       assert.deepStrictEqual(
@@ -1499,6 +1499,68 @@ describe("pulse check-ins", () => {
         ["Invented first night line.\n\nInvented second night line."],
       );
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["check-in", "fallback", "fallback with another line"] as const)(
+    "only one route gets a held line when %s wins between selection and delivery",
+    (winner) =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* TestClock.setTime(SLOT);
+        const sql = yield* SqlClient.SqlClient;
+        const words = "Invented tables expected Wednesday.";
+        yield* sql`INSERT INTO kin_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+          VALUES ('earlier',${orgId},'chat-cos',${owner},'memory','Earlier notice','owner',NULL,${SLOT - 2 * DAY},${SLOT}),
+            ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},${words},'chat',${chief},${SLOT - DAY},${SLOT})`;
+        const posted: string[] = [];
+        const run = checkIn(SLOT).pipe(
+          Effect.provideService(KinEventQueue.KinEventQueue, yield* KinEventQueue.KinEventQueue),
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.orDie,
+          Effect.asVoid,
+        );
+        const chat = {
+          dismissArrival: () => Effect.die("No arrival note"),
+          notice: ({ body }: { body: string }) =>
+            Effect.gen(function* () {
+              posted.push(body);
+              if (body === "Earlier notice" && winner === "check-in") yield* sql.afterCommit(run);
+              return {} as never;
+            }),
+        };
+        if (winner === "check-in") {
+          yield* deliverHeld(orgId, chat);
+        } else {
+          if (winner === "fallback with another line")
+            yield* sql`INSERT INTO kin_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+              VALUES ('later',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "later")},'Next day','chat',${chief},${SLOT},${SLOT + DAY})`;
+          const read = Left.leftOpen;
+          using _during = vi
+            .spyOn(Left, "leftOpen")
+            .mockImplementationOnce((...args) =>
+              read(...args).pipe(Effect.tap(() => deliverHeld(orgId, chat).pipe(Effect.orDie))),
+            );
+          assert.strictEqual(
+            (yield* checkIn(SLOT))._tag,
+            winner === "fallback" ? "nothing_new" : "queued",
+          );
+        }
+        const events = yield* sql<{
+          id: string;
+        }>`SELECT event_id AS id FROM kin_events WHERE org_id=${orgId} AND state='queued'`;
+        const given = yield* Left.leftGiven(
+          orgId,
+          events.map((row) => row.id),
+        );
+        assert.deepStrictEqual(
+          posted,
+          winner === "check-in" ? ["Earlier notice"] : ["Earlier notice", words],
+        );
+        assert.deepStrictEqual(
+          given.map((line) => line.said),
+          winner === "check-in" ? [words] : winner === "fallback" ? [] : ["Next day"],
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a check-in carries new outside lines, matched ones first, as metadata", () =>
