@@ -13,6 +13,7 @@ import {
   compare,
   completedStagesOf,
   didNotFinish,
+  doctorFindings,
   exitOf,
   type Findings,
   finding,
@@ -21,10 +22,12 @@ import {
   gates,
   isBaselineEligible,
   lookbookFindings,
+  modelFindings,
   notCheckedOf,
   readUiFuzzOutcome,
   releaseEntryFrom,
   releasesToMigrate,
+  resolveAgainst,
   restoreDrill,
   rowsLost,
   run,
@@ -328,6 +331,57 @@ describe("kin release check", () => {
     assert.deepStrictEqual(listed.toSorted(), files.toSorted());
   });
 
+  it("keeps model failures but cannot credit an unchecked rule as fixed", () => {
+    const failed = "FAIL  RuleA: counterexample";
+    assert.isTrue(finished(modelFindings("send", { code: 1, output: failed })));
+    const found = modelFindings("send", {
+      code: 1,
+      output: failed + "\nERROR RuleB: TLC could not check it.",
+    });
+    const prior = finding("models", "send", "RuleB", "-", "rule broken");
+    assert.deepStrictEqual(found[0], finding("models", "send", "RuleA", "-", "rule broken"));
+    assert.deepStrictEqual(compare(found, [prior], finished(found) ? ["models"] : []).notChecked, [
+      prior,
+    ]);
+  });
+
+  it("distinguishes a crashed doctor from the expected migration commit mismatch", () => {
+    assert.deepStrictEqual(
+      doctorFindings("from a", { code: 1, output: "- started on a, checkout is now b" }),
+      [],
+    );
+    assert.isFalse(finished(doctorFindings("from a", { code: 1, output: "doctor: not running" })));
+  });
+
+  it("rejects an explicit partial findings file while accepting an environment skip", () => {
+    const dir = tempDir("kin-against-");
+    try {
+      const file = NodePath.join(dir, "findings.json");
+      const report = (status: "not run" | "skipped") =>
+        reportOf(
+          "full",
+          stagesOf("full").map((name) =>
+            name === "restore" ? stage(name, status) : stage(name, "pass"),
+          ),
+        );
+      NodeFS.writeFileSync(file, JSON.stringify(report("skipped")));
+      assert.deepStrictEqual(resolveAgainst(file, "b", []).notChecked, ["restore"]);
+      NodeFS.writeFileSync(file, JSON.stringify(report("not run")));
+      assert.throws(() => resolveAgainst(file, "b", []), /partial/);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects an explicit partial release commit", () => {
+    const commit = NodeChildProcess.execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+    const entry = { commit, date: "2026-11-16", findings: [] };
+    assert.throws(() => resolveAgainst("HEAD", "b", [{ ...entry, partial: true }]), /partial/);
+    assert.deepStrictEqual(resolveAgainst("HEAD", "b", [entry]).findings, []);
+  });
+
   it("makes each look book screen that changed, is new, is missing or wasn't captured a finding", () => {
     const captured = [
       "captured 41 screens of 31f384d14f in 540 s at /tmp/lookbook/new",
@@ -348,6 +402,8 @@ describe("kin release check", () => {
         ["missing", "docs-wide.png"],
       ],
     );
+    assert.isTrue(finished(lookbookFindings("", compared, 1)));
+    assert.isFalse(finished(lookbookFindings("", "comparison crashed", 1)));
     assert.deepStrictEqual(lookbookFindings("captured 41 screens", "same 41 · changed 0"), []);
   });
 
@@ -489,6 +545,53 @@ describe("kin release check", () => {
       });
       assert.strictEqual(third.status, 76, third.stdout);
       assert.include(third.stdout, "entered");
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("never trusts empty or stale ui-fuzz role summaries even on exit zero", () => {
+    const dir = tempDir("kin-ui-stale-");
+    try {
+      const roles = ["owner", "member", "lead", "coowner"];
+      for (const role of roles) {
+        const path = NodePath.join(dir, role, "trace");
+        NodeFS.mkdirSync(path, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(path, "trace.jsonl"),
+          JSON.stringify({
+            action: "Click",
+            state: { url: "http://localhost/home" },
+            violations: [],
+          }) + "\n",
+        );
+      }
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "run.json"),
+        JSON.stringify({
+          summary: Object.fromEntries(roles.map((role) => [role, { exit: 0, modelTurns: 0 }])),
+        }),
+      );
+      const { summary } = summarizeUiFuzz(dir, { roles, quiet: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "summary.json"),
+        JSON.stringify({
+          owner: {},
+          member: { ...summary.member, violations: { old: { count: 1, first: 0 } } },
+          lead: { ...summary.lead, actions: 2 },
+          coowner: summary.coowner,
+        }),
+      );
+      const { findings } = readUiFuzzOutcome({ out: dir, roles });
+      assert.deepStrictEqual(
+        findings.map((one) => [one.role, one.check]),
+        [
+          ["owner", "summary"],
+          ["member", "summary"],
+          ["lead", "summary"],
+        ],
+      );
+      assert.isFalse(finished(findings));
     } finally {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
@@ -742,26 +845,19 @@ describe("kin release check", () => {
         NodeFS.writeFileSync(NodePath.join(traceDir, "trace.jsonl"), sampleTrace());
       }
       writeRunJson(staleSummaryDir, { owner: 0, coowner: 0, lead: 0, member: 2 });
+      const { summary } = summarizeUiFuzz(staleSummaryDir, { roles, quiet: true });
       NodeFS.writeFileSync(
         NodePath.join(staleSummaryDir, "summary.json"),
-        JSON.stringify(
-          Object.fromEntries(
-            roles.map((role) => [
-              role,
-              {
-                states: 2,
-                actions: 1,
-                violations: role === "member" ? { noSheetOnSheet: 1 } : {},
-              },
-            ]),
-          ),
-        ),
+        JSON.stringify({
+          ...summary,
+          member: { ...summary.member, violations: { noSheetOnSheet: 1 } },
+        }),
       );
       const outcome = readUiFuzzOutcome({ out: staleSummaryDir, roles });
       assert.isFalse(finished(outcome.findings));
       assert.deepStrictEqual(
         outcome.findings.map((one) => `${one.check}:${one.step}:${one.role}`),
-        ["bombadil:run:member"],
+        ["summary:read:member", "bombadil:run:member"],
       );
     } finally {
       NodeFS.rmSync(staleSummaryDir, { recursive: true, force: true });

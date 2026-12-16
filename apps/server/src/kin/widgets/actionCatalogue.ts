@@ -61,6 +61,7 @@ import { storedRows } from "../recommend/ledger.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { TapHandover } from "../work/tapHandover.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { paymentChange } from "../work/leadMoney.ts";
 import { type Lead, viewOf } from "../work/leadWork.ts";
@@ -927,7 +928,9 @@ const recordBillEntry = define({
     if (outcome !== undefined) return yield* new CardStale({ why: outcome.text, outcome });
   }),
   run: Effect.fn("KinActionCatalogue.runBill")(function* (plan: BillPlan, ctx: TapCtx) {
-    return yield* recordBill(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // `check` held the tap to the Books handover; keeping this bill is what the tap was let do.
+    const writer = { ...tapWriter(ctx), keepsOnTap: true as const };
+    return yield* recordBill(ctx.tap.orgId, plan, writer, ctx.records);
   }),
 });
 
@@ -1083,8 +1086,10 @@ const duplicateBillEntry = define({
     plan: DuplicateBillPlan,
     ctx: TapCtx,
   ) {
+    // `check` held the tap to the Books handover; inside this answer, holding it is enough.
     return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
       Effect.provideService(KinRecords, ctx.records),
+      Effect.provideService(TapHandover, CARD_HANDOVERS.bill_duplicate),
     );
   }),
 });
@@ -1933,7 +1938,8 @@ const issueEntry = define({
         ? "No amount yet"
         : formatMoney({ minor: row.amountMinor, currency: row.currency });
     const zone = yield* ownerZone(orgId);
-    const day = dayText(dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone));
+    const shownDay = dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone);
+    const day = dayText(shownDay);
     const printed = yield* printedInputs(orgId, row.recordId);
     const client = row.partyTitle ?? billToNameOf(parseFields(row.fieldsJson)) ?? "No client";
     const stamp = yield* outsideStamp(lead);
@@ -1943,6 +1949,8 @@ const issueEntry = define({
       key: row.key,
       rev: row.rev,
       number,
+      // An undated draft is issued on the day its card shows, even when tapped after midnight.
+      ...(row.dateAt === null ? { day: shownDay } : {}),
       draw: ctx.turn.drawn,
     };
     const cell = (text: string) => capText(text, 200);
@@ -2010,12 +2018,12 @@ const issueEntry = define({
     const writer = tapWriter(ctx);
     const issued = yield* (
       made === undefined
-        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number)
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number, plan.day)
         : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
           ? Effect.fail(
               new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
             )
-          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number).pipe(
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number, plan.day).pipe(
               Effect.provideService(KinWorkspace, workspace.value),
               Effect.provideService(FileSystem.FileSystem, files.value),
               Effect.provideService(ServerConfig, config.value),
@@ -2023,7 +2031,7 @@ const issueEntry = define({
     ).pipe(Effect.provideService(KinRecords, ctx.records));
     return {
       title: "Issued",
-      text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}.${made === undefined ? "" : " Its documents are being made again with the number."}`,
     };
   }),
 });

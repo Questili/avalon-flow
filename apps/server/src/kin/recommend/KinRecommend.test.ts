@@ -2731,6 +2731,36 @@ it.effect.each(["bank", "mailbox", "accounts"] as const)(
     ),
 );
 
+it.effect.each([
+  { name: "keeps the bank it arrived as", siblingGone: false, bank: "Harbor Bank" },
+  {
+    name: "follows the sender once that bank has no address",
+    siblingGone: true,
+    bank: "Different",
+  },
+] as const)("an unread bank alert $name after its sender changes banks", (variant) =>
+  runBank(({ ctx }) =>
+    Effect.gen(function* () {
+      const { mail, pass, replay, entries } = yield* endingMail(ctx);
+      yield* pass([mail("4821")]).pipe(Effect.provideService(BankAlertReader, unavailableReader));
+      yield* BankSenders.add(ctx.orgId, ctx.owner.personId, {
+        address: harborAddress,
+        bankName: "Different",
+        accounts: ["4821"],
+      });
+      if (variant.siblingGone)
+        yield* BankSenders.remove(ctx.orgId, ctx.owner.personId, siblingAddress);
+      yield* replay;
+      yield* replay;
+      assert.deepStrictEqual(
+        yield* ctx.sql`SELECT outcome, bank, account FROM kin_bank_alerts WHERE org_id = ${ctx.orgId}`,
+        [{ outcome: "recorded", bank: variant.bank, account: "4821" }],
+      );
+      assert.lengthOf(yield* entries, 1);
+    }),
+  ),
+);
+
 it.effect(
   "new bank ending: Yes during a poll also releases the late other_account exactly once",
   () =>

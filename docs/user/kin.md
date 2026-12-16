@@ -147,8 +147,8 @@ Opening a chat clears its unread dot and takes its notifications away. A **New**
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still
 correct or take back what it said until you reply, react to it or answer its card. A chat you have
 read stays up in Chats for 12 hours after its last message before moving under **Settled**; change
-that under **Settings → Notifications → Settle read chats** (on the phone, **Settings → Chats →
-Settle read chats**).
+that under **Settings → Profile → Chats → Move read chats to Settled** (on the phone, **Settings →
+Chats**).
 
 ### Adding a teammate (owners)
 
@@ -1259,7 +1259,7 @@ switches it off. A teammate can't pass one on, and one never opens what another 
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
 for that teammate, and a mail goes when that teammate taps **Confirm** on its card in their own
-chat; a mail carrying a quote or invoice still waits for an owner. That teammate can also ask their agent for a mail rule on it, turn it on with one tap, and pause or remove it under **Settings → Connections**; if the mailbox is taken back, the rule is held until it is handed back, and they can still see and remove it there. It pauses if they leave, and owners see and can turn off every rule. Every teammate's agent reads the
+chat; a mail carrying a quote or invoice still waits for an owner. A file their agent saves from it is filed in **From mail** for the owners, and the teammate gets their own copy in **Unfiled**, which opens for them while they hold the mailbox. That teammate can also ask their agent for a mail rule on it, turn it on with one tap, and pause or remove it under **Settings → Connections**; if the mailbox is taken back, the rule is held until it is handed back, and they can still see and remove it there. It pauses if they leave, and owners see and can turn off every rule. Every teammate's agent reads the
 company calendar, and adds or changes an event once the teammate who asked taps **Confirm**. Turning on **Keeps the books** also
 turns on **Can see Money**, and turning Money off turns the books off.
 

@@ -231,8 +231,9 @@ async function takeBackPush(environmentId: EnvironmentId) {
   const team = (live ?? cached)?.orgs.find((org) => orgIds.includes(org.orgId))?.name ?? null;
   const answer = async () => {
     if (orgIds.length === 0) return null;
-    const token = await deviceToken();
-    // Only an unsupported platform has no token. A failed lookup must reach the unconfirmed path.
+    // A phone that can't read its token (no Google Play services) is taken back by its session.
+    const token = await deviceToken().catch(() => undefined);
+    // Only an unsupported platform has no token.
     if (token === null) return "no token" as const;
     if (!isConnected(environmentId)) return null;
     await fenced;
@@ -241,7 +242,7 @@ async function takeBackPush(environmentId: EnvironmentId) {
         const result = await runAtomCommand(
           appAtomRegistry,
           kinClient.unregisterPush,
-          { environmentId, input: { orgId, token } },
+          { environmentId, input: token === undefined ? { orgId } : { orgId, token } },
           { reportFailure: false },
         );
         return result._tag === "Success";

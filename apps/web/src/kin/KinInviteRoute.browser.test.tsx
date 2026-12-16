@@ -200,6 +200,16 @@ describe("the invite page", () => {
     expect(screen.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
   });
 
+  it("is one main landmark, so a screen reader can jump to it", async () => {
+    using _link = visitInvite("landmark");
+    using host = inviteHost();
+    const router = inviteRouter();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+
+    host.accept.resolve(new Response(null, { status: 409 }));
+    await expect.element(screen.getByRole("main").getByText("You're already in")).toBeVisible();
+  });
+
   it("names the company before spending the invite", async () => {
     using _link = visitInvite("company");
     using _phone = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");

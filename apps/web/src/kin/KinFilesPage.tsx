@@ -117,6 +117,7 @@ import { cn } from "../lib/utils";
 import { KinFilesDisplayControls } from "./KinFilesDisplayControls";
 import { KinConfirm } from "./KinConfirm";
 import { kinClient } from "./kinClient";
+import { kinTakeLostFocus } from "./kinFocus";
 import { KinFileSendDialog } from "./KinFileSendDialog";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -218,6 +219,7 @@ export function KinFilesPage(
   const { canChange, canEmpty, canLabel } = changes;
   const found = useKinFilesSearch(props, m);
   const starter = useKinWhatWeSellStart(props);
+  const openedRow = useRef<HTMLButtonElement | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const place = trash ? "trash" : (props.folderId ?? "top");
 
@@ -389,7 +391,12 @@ export function KinFilesPage(
     const at = scroller.current;
     if (props.hidden || at === null || listed === null) return;
     at.scrollTop = scrolled.get(place) ?? 0;
-  }, [props.hidden, place, listed]);
+    if (props.selected === null && openedRow.current !== null) {
+      const row = openedRow.current;
+      openedRow.current = null;
+      kinTakeLostFocus(row.isConnected ? row : at.querySelector<HTMLElement>('[role="searchbox"]'));
+    }
+  }, [props.hidden, place, listed, props.selected]);
 
   const upload = async (files: ReadonlyArray<File>) => {
     if (folder === null || files.length === 0) return;
@@ -604,7 +611,10 @@ export function KinFilesPage(
       onOwnersOnly={(on) => void ownersOnly(item, on)}
       onSend={!recent && canPost && kinFileSendable(item) ? () => setSending(item) : null}
       selected={props.selected !== null && fileKey(item) === props.selected}
-      onAct={(action) => void act(action, item)}
+      onAct={(action, row) => {
+        if (row && item.kind !== "folder") openedRow.current = row;
+        void act(action, item);
+      }}
     />
   );
 
@@ -1112,7 +1122,7 @@ function FileRow(props: {
   /** Send to chat, for a file this person may post; null where it isn't offered. */
   readonly onSend: (() => void) | null;
   readonly selected?: boolean;
-  readonly onAct: (action: KinFileAction) => void;
+  readonly onAct: (action: KinFileAction, row?: HTMLButtonElement) => void;
 }) {
   const m = useMessages();
   const { item, grid } = props;
@@ -1155,7 +1165,7 @@ function FileRow(props: {
               .join(", ") || undefined
           }
           aria-current={props.selected === true ? true : undefined}
-          onClick={() => props.onAct("open")}
+          onClick={(event) => props.onAct("open", event.currentTarget)}
         >
           <RowName
             grid={grid}

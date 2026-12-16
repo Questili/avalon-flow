@@ -781,8 +781,22 @@ export type KinConnectionActivity =
       }>;
     }
   | { readonly _tag: "unsupported"; readonly connectionId: KinConnectionId };
+/**
+ * A message the feed named that a person's own digest couldn't hand on yet: its read failed for a
+ * moment, or their chat couldn't be opened. `since` is the floor it was new against; `first` when.
+ */
+const MailOwed = Schema.Struct({
+  messageId: Schema.String,
+  since: Schema.Number,
+  first: Schema.Number,
+});
+export type MailOwed = typeof MailOwed.Type;
 /** Where a mailbox's change feed stands: the vendor's position, and when it was last read. */
-const MailCursor = Schema.Struct({ position: Schema.String, at: Schema.Number });
+const MailCursor = Schema.Struct({
+  position: Schema.String,
+  at: Schema.Number,
+  owed: Schema.optionalKey(Schema.Array(MailOwed)),
+});
 export type MailCursor = typeof MailCursor.Type;
 const MailCursorJson = Schema.fromJsonString(MailCursor);
 const readMailCursor = Schema.decodeOption(MailCursorJson);
@@ -807,6 +821,8 @@ export type KinMailChanges =
       readonly changes: ReadonlyArray<MailChange>;
       /** What `changesSeen` keeps once these are handled. */
       readonly cursor: MailCursor;
+      /** What the stored cursor still owes (`MailOwed`); the new `cursor` carries none. */
+      readonly owed?: ReadonlyArray<MailOwed>;
       readonly more: boolean;
       /** A stretch the feed couldn't see: its position was too old or the vendor forgot it. */
       readonly gap: { readonly from: number; readonly to: number } | null;
@@ -3727,9 +3743,8 @@ const make = Effect.gen(function* () {
         AND person_id = ${personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* notFound;
       const own = yield* personConnections(orgId, personId).pipe(provideSql);
-      const company = (yield* ownerLevel(orgId, personId).pipe(provideSql))
-        ? yield* liveConnections(orgId).pipe(provideSql)
-        : [];
+      // Every teammate's chat reads the company calendars (`turnMailboxes`), so Dates shows them too.
+      const company = yield* liveConnections(orgId).pipe(provideSql);
       return [...own, ...company].flatMap((row) => {
         const provider = mailProviderOf(row);
         return provider !== undefined && row.pausedAt === null ? [{ row, provider }] : [];
@@ -4682,17 +4697,19 @@ const make = Effect.gen(function* () {
     const [stored] = yield* sql<{ mailCursor: string | null }>`SELECT mail_cursor AS "mailCursor"
         FROM kin_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${connectionId}
         ORDER BY connection_id`;
-    const cursor =
-      from ??
-      (stored?.mailCursor == null
+    const kept =
+      stored?.mailCursor == null
         ? undefined
-        : Option.getOrUndefined(readMailCursor(stored.mailCursor)));
+        : Option.getOrUndefined(readMailCursor(stored.mailCursor));
+    const cursor =
+      from ?? (kept === undefined ? undefined : { position: kept.position, at: kept.at });
     const now = yield* Clock.currentTimeMillis;
     const mailbox = mailboxOf(row);
     const read = {
       _tag: "read",
       addresses: [...(row.accountLabel === null ? [] : [row.accountLabel]), ...mailbox.addresses],
       ownUntil: yield* ownUntil(orgId, row.accountLabel).pipe(provideSql),
+      owed: kept?.owed ?? [],
     } as const;
     const afresh = (gap: { readonly from: number; readonly to: number } | null) =>
       withSignIn(orgId, row, (force) =>
@@ -5485,11 +5502,23 @@ const make = Effect.gen(function* () {
       return { person, company: reach.company };
     }).pipe(provideSql);
     const asker = yield* admit;
-    const origin =
+    const keyOf = (saver: ReadonlyArray<string>) =>
       "mail-attachment:" +
       sha256Hex(
-        toJson([row.connectionId, row.accountLabel, row.personId ?? null, messageId, attachmentId]),
+        toJson([
+          row.connectionId,
+          row.accountLabel,
+          row.personId ?? null,
+          messageId,
+          attachmentId,
+          ...saver,
+        ]),
       );
+    const origin = keyOf([]);
+    // A company mailbox handed to this person below the owner level: the company's copy files
+    // under From mail as any other, and their own, keyed to them, opens for them while they hold it.
+    const held = row.personId == null && !asker.company;
+    const mine = held ? keyOf([asker.person]) : origin;
     const docServices = <A, E>(effect: Effect.Effect<A, E, KinRecords | SqlClient.SqlClient>) =>
       effect.pipe(provideSql, Effect.provideService(KinRecords, records));
     const answer = (doc: Docs.Written) =>
@@ -5502,8 +5531,8 @@ const make = Effect.gen(function* () {
         ],
       });
     const mark = shown(turn, row.connectionId, { k: "service", label: row.label });
-    const retry = docServices(Docs.savedFile(orgId, origin));
-    const existing = yield* retry;
+    const saved = (key: string) => docServices(Docs.savedFile(orgId, key));
+    const existing = yield* saved(mine);
     if (existing !== undefined) return answer(existing);
 
     const file = yield* withSignIn(orgId, row, (force) =>
@@ -5525,13 +5554,16 @@ const make = Effect.gen(function* () {
     const config = yield* ServerConfig.pipe(Effect.provide(files));
     const extension = attachmentFileExtension(file.name);
     const sha256 = sha256Hex(file.bytes);
-    const base = createDeterministicAttachmentId(
-      KIN_MAIL_FILE_OWNER,
-      toJson([orgId, origin, sha256]),
-    );
-    if (base === null) return yield* unavailable;
-    const storedId = `${base}-${extension.slice(1)}`;
-    const target = path.join(config.attachmentsDir, `${storedId}${extension}`);
+    const stored = (key: string) => {
+      const base = createDeterministicAttachmentId(
+        KIN_MAIL_FILE_OWNER,
+        toJson([orgId, key, sha256]),
+      );
+      return base === null ? undefined : { base, storedId: `${base}-${extension.slice(1)}` };
+    };
+    const company = stored(origin);
+    const own = stored(mine);
+    if (company === undefined || own === undefined) return yield* unavailable;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const current = yield* admit;
@@ -5540,58 +5572,72 @@ const make = Effect.gen(function* () {
             "not_allowed",
             "Avalon Flow can no longer read this mailbox. Nothing was saved.",
           );
-        const again = yield* retry;
+        const again = yield* saved(mine);
         if (again !== undefined) return answer(again);
         yield* mark;
         const chat = yield* turnChat(turn).pipe(provideSql);
         // Owner level: labelled private. A member: her own draft (`draftDoc`), as doc_create files it.
         const team = asker.company ? undefined : { people: [asker.person], askers: [asker.person] };
-        const written = yield* docServices(
-          Docs.fileVersion(
-            orgId,
-            {
-              actor: { _tag: "agent", agentId: turn.agentId },
-              via: "lead",
-              wakeupId: turn.wakeupId,
-              askedBy: asker.person,
-              ...(chat === undefined ? {} : { chatId: KinChatId.make(chat.chatId) }),
-              ...(team === undefined ? {} : { view: team }),
-            },
-            { audience: asker.company ? "owner_only" : "shared" },
-            {
-              docOrigin: origin,
-              originKey: origin,
-              title: file.name,
-              summary: "Saved from a mail attachment.",
-              owner: { _tag: "person", personId: asker.person },
-              sensitive: asker.company,
-              file: {
-                attachmentId: storedId,
-                name: file.name,
-                mimeType: file.mimeType,
-                bytes: file.bytes.byteLength,
-                sha256,
-                pages: null,
-                recipe: null,
-                inputsHash: sha256,
-                workerId: KinWorkerId.make(base),
-                number: null,
-                draft: false,
-                source: {
-                  kind: "mail",
-                  from: file.from,
-                  date: file.date,
-                  untrusted: true,
-                  ...(row.personId == null ? {} : { privateTo: asker.person }),
+        const copy = Effect.fn("KinConnections.saveAttachmentCopy")(function* (
+          key: string,
+          { base, storedId }: { readonly base: string; readonly storedId: string },
+          heldBy: boolean,
+        ) {
+          const written = yield* docServices(
+            Docs.fileVersion(
+              orgId,
+              {
+                actor: { _tag: "agent", agentId: turn.agentId },
+                via: "lead",
+                wakeupId: turn.wakeupId,
+                askedBy: asker.person,
+                ...(chat === undefined ? {} : { chatId: KinChatId.make(chat.chatId) }),
+                ...(team === undefined ? {} : { view: team }),
+              },
+              { audience: asker.company ? "owner_only" : "shared" },
+              {
+                docOrigin: key,
+                originKey: key,
+                title: file.name,
+                summary: "Saved from a mail attachment.",
+                owner: { _tag: "person", personId: asker.person },
+                sensitive: asker.company,
+                file: {
+                  attachmentId: storedId,
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  bytes: file.bytes.byteLength,
+                  sha256,
+                  pages: null,
+                  recipe: null,
+                  inputsHash: sha256,
+                  workerId: KinWorkerId.make(base),
+                  number: null,
+                  draft: false,
+                  source: {
+                    kind: "mail",
+                    from: file.from,
+                    date: file.date,
+                    untrusted: true,
+                    ...(row.personId == null ? {} : { privateTo: asker.person }),
+                    ...(heldBy
+                      ? { heldBy: { personId: asker.person, connectionId: row.connectionId } }
+                      : {}),
+                  },
                 },
               },
-            },
-          ),
-        );
-        // There is no upload to claim or extract; the file becomes readable only at the SQL commit.
-        yield* fileSystem.makeDirectory(config.attachmentsDir, { recursive: true });
-        yield* fileSystem.writeFile(target, file.bytes);
-        return answer(written);
+            ),
+          );
+          // There is no upload to claim or extract; the file becomes readable only at the SQL commit.
+          yield* fileSystem.makeDirectory(config.attachmentsDir, { recursive: true });
+          yield* fileSystem.writeFile(
+            path.join(config.attachmentsDir, `${storedId}${extension}`),
+            file.bytes,
+          );
+          return written;
+        });
+        if (held && (yield* saved(origin)) === undefined) yield* copy(origin, company, false);
+        return answer(yield* copy(mine, own, held));
       }),
     );
   });

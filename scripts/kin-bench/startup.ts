@@ -32,6 +32,7 @@ import {
   writeState,
   type Instance,
 } from "../kin-verify/instance.ts";
+import { firstPaintMedian } from "./stats.ts";
 import { chromePath } from "../kin-verify/web.ts";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 
@@ -1281,7 +1282,7 @@ async function main() {
           if (coldOnly) {
             samples.push(cold);
             log(
-              `run ${run + 1} ${screen}: cold fcp ${(cold.fcpMs ?? 0).toFixed(0)} visible ${cold.visibleMs.toFixed(0)} responsive ${cold.responsiveMs.toFixed(0)} script ${cold.scriptEncodedB} (${cold.scriptRequests}) ws ${cold.wsPayloadB} heap ${cold.heapMB.toFixed(1)}MB`,
+              `run ${run + 1} ${screen}: cold fcp ${cold.fcpMs?.toFixed(0) ?? "missing"} visible ${cold.visibleMs.toFixed(0)} responsive ${cold.responsiveMs.toFixed(0)} script ${cold.scriptEncodedB} (${cold.scriptRequests}) ws ${cold.wsPayloadB} heap ${cold.heapMB.toFixed(1)}MB`,
             );
           } else {
             const warm = await measure(
@@ -1338,7 +1339,6 @@ async function main() {
   }
   NodeFS.writeFileSync(NodePath.join(out, "samples.json"), JSON.stringify(samples, null, 1));
   const keys = [
-    "fcpMs",
     "visibleMs",
     "responsiveMs",
     "scriptEncodedB",
@@ -1363,9 +1363,17 @@ async function main() {
   for (const screen of screens)
     for (const mode of modes) {
       const group = samples.filter((sample) => sample.screen === screen && sample.mode === mode);
-      summary[`${screen}-${mode}`] = Object.fromEntries(
-        keys.map((key) => [key, median(group.map((sample) => Number(sample[key] ?? 0)))]),
-      );
+      const name = `${screen}-${mode}`;
+      summary[name] = {
+        fcpMs: firstPaintMedian(
+          name,
+          group.map((sample) => sample.fcpMs),
+          runs,
+        ),
+        ...Object.fromEntries(
+          keys.map((key) => [key, median(group.map((sample) => Number(sample[key] ?? 0)))]),
+        ),
+      };
     }
   NodeFS.writeFileSync(NodePath.join(out, "summary.json"), JSON.stringify(summary, null, 1));
   console.table(summary);

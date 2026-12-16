@@ -2,7 +2,11 @@ import { KinListId, type KinListDefinition, type KinSpaceView } from "@t3tools/c
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSpaceArchiveImpact, kinSpaceSourceLists } from "./kinTeamLayout.ts";
+import {
+  kinSpaceArchiveImpact,
+  kinSpaceArchiveReceipt,
+  kinSpaceSourceLists,
+} from "./kinTeamLayout.ts";
 
 const spaceView = (patch: Partial<KinSpaceView> = {}): KinSpaceView => ({
   space: "team-ops00001" as KinSpaceView["space"],
@@ -168,4 +172,19 @@ describe("kinSpaceArchiveImpact", () => {
     );
     expect(kinSpaceArchiveImpact(empty, mFallback)).toBe("Nothing runs from this Space.");
   });
+});
+
+it("uses the archive result, including names with punctuation, and preserves older host receipts", () => {
+  const result = { ok: true as const, rev: 2, receipt: "Host receipt" };
+  expect(kinSpaceArchiveReceipt(result, true, mFallback)).toBe("Host receipt");
+  expect(kinSpaceArchiveReceipt({ ...result, pausedWorkflows: [] }, false, mFallback)).toBe(
+    "Space archived.",
+  );
+  expect(
+    kinSpaceArchiveReceipt(
+      { ...result, pausedWorkflows: ['Send "Thanks"', "Check, then file"] },
+      true,
+      mFallback,
+    ),
+  ).toBe('Team space archived. Paused: Send "Thanks", Check, then file');
 });

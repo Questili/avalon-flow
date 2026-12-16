@@ -405,7 +405,8 @@ export function createMobileThemeVariables(
     "--color-update": c.updateSurface,
     "--color-update-foreground": c.updateForeground,
     "--color-input": c.surface,
-    "--color-input-border": c.input,
+    // A field's edge: 3:1 against its fill and the page (WCAG 1.4.11), darkened only as needed.
+    "--color-input-border": themeColorWithContrast(c.input, [c.surface, c.canvas, groupedCard], 3),
     "--color-sidebar-search": c.sidebarControlSurface,
     "--color-placeholder": themeColorWithContrast(c.placeholder, textSurfaces),
     "--color-icon": c.text,

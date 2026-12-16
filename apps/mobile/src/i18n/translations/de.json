@@ -8310,18 +8310,18 @@
   "0242e39cacd83e6d": "Zu meinem eigenen Postfach machen",
   "9cab3f7090ca746b": "Avalon Flow überwacht es nicht mehr für das Unternehmen. Deine Anmeldung bleibt bestehen.",
   "e6d419ad4672bd94": [["address"], " zu deinem eigenen Postfach machen?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow überwacht dieses Postfach nicht mehr für das Unternehmen, und es werden keine Bankbenachrichtigungen mehr daraus gelesen. Ab jetzt lesen deine Agenten es nur noch, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats. Nur du bestätigst, was daraus gesendet wird. Wartende Sendekarten schließen ungesendet. Notizen, Aufgaben und Entwürfe, die Avalon Flow bereits daraus erstellt hat, bleiben beim Unternehmen.",
+  "10e101ed2aa4cdba": "Avalon Flow überwacht dieses Postfach nicht mehr für das Unternehmen, und es werden keine Bankbenachrichtigungen mehr daraus gelesen. Ab jetzt lesen deine Agenten es, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Avalon Flow prüft es stündlich für eine private Zusammenfassung. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen. Nur du bestätigst, was daraus gesendet wird. Wartende Sendekarten schließen ungesendet. Notizen, Aufgaben und Entwürfe, die Avalon Flow bereits daraus erstellt hat, bleiben beim Unternehmen.",
   "415c9675cae25366": "Zu meinem machen",
   "fd1ade6736b95823": "Zum Unternehmenspostfach machen",
   "0f48c8f8a26146d2": [["address"], " zum Unternehmenspostfach machen?"],
   "2a6f6534ae148d78": "Zum Unternehmenspostfach machen",
-  "3478cdab6a59ef06": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Deine Agenten lesen es nur, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats, und Avalon Flow überwacht es nie für das Unternehmen.",
-        "other": "Deine Agenten lesen sie nur, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats, und Avalon Flow überwacht sie nie für das Unternehmen."
+        "=1": "Deine Agenten lesen es, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Avalon Flow prüft es stündlich für eine private Zusammenfassung, nie für das Unternehmen. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen.",
+        "other": "Deine Agenten lesen sie, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Avalon Flow prüft sie stündlich für eine private Zusammenfassung, nie für das Unternehmen. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen."
       }
     ]
   ],
@@ -8760,7 +8760,7 @@
   "c78f941fb7ddf58d": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "7b7b7987fa461b91": "Limits sind auf dem Computer von Avalon Flow ausgeschaltet.",
-  "b679486bad73767b": "Um sie einzuschalten, frag die Person, die den Computer von Avalon Flow eingerichtet hat.",
+  "cecb7f260b6d2f03": "Um sie einzuschalten, setze KIN_AGENT_WORK_LIMITS=true dort, wo Avalon Flow installiert ist.",
   "67d60b5a28d6623a": "Neue Liste",
   "bd00c756e373fda6": "Behalte alles im Blick, was einen Namen und ein paar Angaben hat. Die Liste erscheint hier unter Listen, und Agenten können etwas hinzufügen.",
   "bb3fb21e1082762a": "Liste erstellen",
@@ -16265,6 +16265,10 @@
   "7e1e50a25986d222": "Bereich wiederherstellen",
   "512c0fd8ae5f4b68": "Archiviert",
   "f26cb365b98987ae": "Archivieren bestätigen",
+  "3e2fd7b827575b4d": ["Team-Bereich archiviert. Pausiert: ", ["names"]],
+  "815508929accc408": ["Bereich archiviert. Pausiert: ", ["names"]],
+  "637be67c3449cdaf": "Team-Bereich archiviert.",
+  "09b0a6f3971b2075": "Bereich archiviert.",
   "b06682d8d3448947": "Diese Workflows werden pausiert:",
   "8f8812eb9fc04866": "Wartende Durchläufe dieser pausierten Workflows werden gestoppt:",
   "d15e010dd8feafd9": "In diesem Bereich läuft nichts.",
@@ -16421,7 +16425,7 @@
   "fa4ed4ba3e58b479": "Das ist kein vollständiges Backup: Der Import stellt Kunden, Kontakte, Projekte und Einträge wieder her. Schlüssel, Anmeldungen und Bankdaten bleiben draußen, ebenso archivierte Chats, privates Gedächtnis und Trash.",
   "631ee75d005b9f39": [["names"], " angemeldet"],
   "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
-  "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
+  "23177baa054a5a39": "Zahlen, die mit dir geteilt wurden, und aus deinen Projekten.",
   "0ad9235df250bfc5": "Erstellt durch einen Workflow",
   "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
   "fd11d2b11236decf": "Hilfe erhalten",
@@ -16607,13 +16611,13 @@
   "4d2c27e28b023bb2": "Teammitglieder nutzen freigegebene Werkzeuge über die Agenten des Unternehmens. Zahlungen, ausgehende E-Mails, Zugriffsänderungen, endgültiges Löschen und unklare Aktionen muss immer ein Inhaber bestätigen.",
   "00c8e27bbc4fef48": "Verbinde dein persönliches Google- oder Microsoft-Postfach, damit Avalon Flow Nachfass-Entwürfe schreiben kann. Nur du kannst den Versand bestätigen. Eigentümer sehen Adresse und Verbindungsstatus, aber nicht deine E-Mails.",
   "3db3a5118c85b020": "Avalon Flow überwacht es ab sofort für das Unternehmen. E-Mails, die eingingen, während es dir gehörte, werden nicht markiert, aber die Agenten des Unternehmens können diese E-Mails und alles andere darin auf Anfrage lesen. Alles, was daraus gesendet wird, erfordert die Bestätigung eines Eigentümers. Wartende Sendekarten schließen ungesendet. Was du daraus gesendet hast, bleibt deins.",
-  "ea9f93dea1eabe36": [
+  "78fc933b027bb3cd": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenten lesen es nur in deinen direkten Chats mit ihnen, niemals zur Firmenüberwachung. Eigentümer sehen Adresse und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen.",
-        "other": "Agenten lesen diese nur in deinen direkten Chats mit ihnen, niemals zur Firmenüberwachung. Eigentümer sehen Adressen und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen."
+        "=1": "Agenten lesen es in deinen direkten Chats mit ihnen, niemals zur Überwachung des Postfachs für das Unternehmen. Avalon Flow prüft es stündlich für eine private Zusammenfassung. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen. Eigentümer sehen Adresse und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen.",
+        "other": "Agenten lesen diese in deinen direkten Chats mit ihnen, niemals zur Überwachung der Postfächer für das Unternehmen. Avalon Flow prüft sie stündlich für eine private Zusammenfassung. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen. Eigentümer sehen Adressen und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen."
       }
     ]
   ],
@@ -16627,6 +16631,9 @@
   "1dbe55ee6d9f14e0": "Teammitglied",
   "732cef65b246c22e": "Du bist das letzte Teammitglied mit Eigentümerrechten. Wähle ein weiteres Teammitglied aus und gib ihm diese Rechte.",
   "f362ffb35a2dc106": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
+  "e47f5745aee4827b": "Zahlen, die mit dir geteilt wurden oder aus deinen Projekten stammen, erscheinen hier.",
+  "fd8c7c8efccc6d9f": "Noch nichts anzuzeigen",
+  "87d98af6f0324d72": "Markierte Einträge und Bankzeilen bleiben bei den Eigentümern.",
   "b83ea1da7a69fd8d": "Öffnet einen Agentenchat für Fotos oder PDFs. Der Inhaber und die Mitinhaber können gescannte Rechnungen sehen.",
   "885fe4af92ce56e9": "Führt die Bücher",
   "b025c0d93ed74c81": "Sieht Geld und erfasst Zahlungen, Rechnungen von Lieferanten und Rückzahlungen. Nur Eigentümer stellen Rechnungen aus oder senden Geld.",

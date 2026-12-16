@@ -95,6 +95,21 @@ export const percentile = (values: ReadonlyArray<number>, p: number) => {
   return sorted[low]! + (sorted[high]! - sorted[low]!) * (rank - low);
 };
 
+export const firstPaintMedian = (
+  group: string,
+  paints: ReadonlyArray<number | null>,
+  runs: number,
+) => {
+  const measured = paints.filter(
+    (paint): paint is number => paint !== null && Number.isFinite(paint),
+  );
+  if (!measured.length || measured.length !== runs || paints.length !== runs)
+    throw new Error(
+      `Incomplete startup measurement: ${group}.fcpMs recorded ${measured.length} of ${runs} paints`,
+    );
+  return percentile(measured, 50);
+};
+
 export const metric = (
   group: Group,
   key: string,

@@ -3,6 +3,7 @@ import { expect } from "vite-plus/test";
 
 import * as Effect from "effect/Effect";
 
+import { digestText } from "../../apps/server/src/kin/arrivals/mailDigest.ts";
 import { type DigestCase, gradeDigests, sampleFailures } from "./kin-mail-digest-grade.ts";
 import { digestRequestData } from "./kin-mail-digest.ts";
 
@@ -39,6 +40,23 @@ describe("kin mail digest grader", () => {
       sampleFailures({ testCase, entries: [{ ...entry(1, "code 482913"), needs_person: true }] }),
     ).toEqual(['repeats "482913"', "mail 1 needs_person true", "mail 2 missing"]);
     expect(sampleFailures({ testCase })).toEqual(["no reply"]);
+  });
+
+  it("judges a mail given twice by the entry the person's digest shows", () => {
+    const shown = (entries: ReadonlyArray<ReturnType<typeof entry>>) =>
+      digestText(
+        testCase.mails.map((mail) => ({ line: { who: mail.from, subject: mail.subject } })),
+        entries,
+      );
+    const withAmount = entry(2, "asks to pay", ["₹1,200"]);
+    const without = entry(2, "asks to pay");
+    for (const entries of [
+      [entry(1, "a code"), without, withAmount],
+      [entry(1, "a code"), withAmount, without],
+    ])
+      expect(sampleFailures({ testCase, entries }).length === 0).toBe(
+        shown(entries).includes("1,200"),
+      );
   });
 
   it("passes a case on more than half its samples", () => {

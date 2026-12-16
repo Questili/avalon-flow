@@ -10,7 +10,7 @@ import {
   type KinSpaceBar,
   type KinSpaceSetBarInput,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -56,16 +56,35 @@ const fixture = vi.hoisted(() => ({
 }));
 
 // The directory as the host keeps it: a save here, or on another device, is read again.
-vi.mock(import("./kinNavSpaces"), async (importOriginal) => {
+vi.mock(import("./kinClient"), async (importOriginal) => {
   const directory = Atom.make({
     spaces: [] as ReadonlyArray<Listed>,
     bar: undefined as unknown,
     answered: true,
   });
   fixture.directory = directory.pipe(Atom.keepAlive);
+  const original = await importOriginal();
+  const read = Atom.make((get) => {
+    const held = get(fixture.directory as typeof directory);
+    return held.answered ? AsyncResult.success(held) : AsyncResult.initial();
+  });
+  const inbox = Atom.make(
+    AsyncResult.success({
+      value: { chats: [{ chatId: "studio", archivedAt: null, unread: 2 }], waiting: [] },
+    }),
+  );
+  return {
+    ...original,
+    kinClient: {
+      ...original.kinClient,
+      inbox: () => inbox as never,
+      spacesList: () => read as never,
+    },
+  };
+});
+vi.mock(import("./kinNavSpaces"), async (importOriginal) => {
   return {
     ...(await importOriginal()),
-    useKinNavDirectory: () => useAtomValue(fixture.directory as typeof directory) as never,
     useKinNewSpaceAsk: () => (fixture.chief ? fixture.ask : null),
     useKinSetBar: () => ({ allowed: true, save: fixture.setBar }),
   };
@@ -102,11 +121,6 @@ vi.mock(import("./useKinScheduled"), async (importOriginal) => {
     },
   } as never;
 });
-vi.mock(import("./kinListSwitch"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  kinInboxUnreadAtom: Atom.family((_: EnvironmentId) => Atom.make(2)),
-}));
-
 import "~/index.css";
 import { KinPhoneBar } from "./KinPhoneBar";
 import { render } from "../../test/render";
@@ -428,6 +442,30 @@ describe("KinNav's Spaces", () => {
     expect(pinnedNames()).toEqual(["Money", "Tasks", "Clients"]);
   });
 
+  it("keeps ⌘2 on Tasks when More spaces hides it but Money is pinned", async () => {
+    setup(true, {
+      spaces: SPACES,
+      bar: {
+        team: { rev: 1, tabs: ["clients"] },
+        personal: { rev: 3, tabs: ["space:proof-studio", "space:money"] },
+      },
+    });
+    await using _viewport = keepViewport();
+    await page.viewport(1280, 800);
+    await using screen = await draw("space/proof-studio");
+    const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
+    await expect
+      .element(nav.getByRole("button", { name: "More spaces" }))
+      .toHaveAttribute("aria-expanded", "false");
+    using _commands = {
+      [Symbol.dispose]: registerKinListCommands(screen.router!, appAtomRegistry),
+    };
+    await userEvent.keyboard("{Meta>}{Control>}2{/Control}{/Meta}");
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(placesPath("space/tasks")),
+    );
+  });
+
   it("lists the pinned Spaces, every other one under More spaces, then the utilities", async () => {
     setup(true, {
       spaces: SPACES,
@@ -697,6 +735,7 @@ describe("KinNav's Spaces", () => {
     appAtomRegistry.set(fixture.directory as Atom.Writable<unknown>, {
       spaces: SPACES,
       bar: { ...ROOMY, personal: { rev: 3, tabs: ["space:studio-desk", "tasks"] } },
+      answered: true,
     });
     await vi.waitFor(() => expect(pinnedNames()).toEqual(["Studio desk", "Tasks"]));
     await expect

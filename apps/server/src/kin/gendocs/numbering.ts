@@ -293,7 +293,8 @@ export const numberPreview = Effect.fn("KinNumbers.preview")(function* (
 /**
  * Issues the entry `key`: the next number in its list's series for today in the owner's zone,
  * written to its `number` field, its state moved from draft to issued and its date set if it
- * had none. Asking again returns the number it has and changes nothing.
+ * had none: to `cardDay`, the day an Issue card showed, else today. Asking again returns the
+ * number it has and changes nothing.
  */
 export const issue = Effect.fn("KinNumbers.issue")(function* (
   orgId: KinOrgId,
@@ -302,6 +303,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
   /** What the entry's documents come to (`amounts.ts`): the amount and tax it is issued with. */
   documented?: Documented,
   confirmedNumber?: string,
+  cardDay?: string,
 ) {
   yield* byAPerson(orgId, writer);
   const sql = yield* SqlClient.SqlClient;
@@ -383,7 +385,9 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
       if (def.fields.some((field) => field.key === "number"))
         yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', ${number})
             WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
-      const dated = row.dateAt === null && def.builtIn === null ? endOfDay(day, zone) : row.dateAt;
+      const issueDay = cardDay ?? day;
+      const dated =
+        row.dateAt === null && def.builtIn === null ? endOfDay(issueDay, zone) : row.dateAt;
       // Allowed, as the owner may need it, but never silent: its number follows later-dated ones.
       const [later] =
         dated === null
@@ -401,7 +405,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
           : `${number} is dated ${shownDay(dayIn(dated, zone))}, before ${later.number} (${shownDay(dayIn(later.dateAt, zone))}), which was issued first: its number comes after entries dated later.`;
       const dueDays =
         def.id === "invoices" && row.dueAt === null ? yield* paymentDays(orgId, row) : undefined;
-      const issuedDay = dated === null ? day : dayIn(dated, zone);
+      const issuedDay = dated === null ? issueDay : dayIn(dated, zone);
       const updated = yield* records.update(
         orgId,
         writer,
@@ -412,7 +416,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
             : { dueAt: endOfDay(addDays(issuedDay, dueDays), zone), dueAllDay: true }),
           ...(row.state === "open" && issuedOwes(def) ? { state: "waiting" as const } : {}),
           ...(row.dateAt === null && def.builtIn === null
-            ? { dateAt: endOfDay(day, zone), dateAllDay: true }
+            ? { dateAt: endOfDay(issueDay, zone), dateAllDay: true }
             : {}),
           ...priced,
         },

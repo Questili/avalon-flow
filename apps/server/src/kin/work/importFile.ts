@@ -1471,9 +1471,10 @@ const fileOf = Effect.fn("KinImportFile.file")(function* (
 
 const linesOf = (lines: ReadonlyArray<string>) => Stream.fromIterable(lines);
 const leftOutOf = (omissions: ReadonlyMap<number | null, ReadonlyArray<string>>) => {
-  const all = [...omissions].flatMap(([line, reasons]) =>
-    reasons.map((reason): KinImportLeftOut => ({ line, reason })),
-  );
+  // In file order, so the check and the import list the same rows the same way.
+  const all = [...omissions]
+    .toSorted(([a], [b]) => (a ?? 0) - (b ?? 0))
+    .flatMap(([line, reasons]) => reasons.map((reason): KinImportLeftOut => ({ line, reason })));
   return { leftOut: all.slice(0, LISTED), more: Math.max(0, all.length - LISTED) };
 };
 

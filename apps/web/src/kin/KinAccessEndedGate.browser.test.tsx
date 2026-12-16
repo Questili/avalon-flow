@@ -145,7 +145,17 @@ it("closes the owner's company in this tab once another tab of the browser signs
   appAtomRegistry
     .ensureNode(environmentCatalog.stateAtom(EnvironmentId.make("invented-host")))
     .setInitialValue(AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE }));
-  const ended = vi.fn();
+  startKinSessionEnds();
+  const events: string[] = [];
+  using _adapter = {
+    [Symbol.dispose]: kinSessionEnds.register({
+      name: "tab cache",
+      evict: ({ orgId, reason }) => {
+        events.push(`${orgId}:${reason}`);
+      },
+    }),
+  };
+  const ended = vi.fn(() => events.push("left"));
   await using screen = await render(
     <AppAtomRegistryProvider>
       <KinOwnerSessionGate onEnded={ended}>
@@ -162,7 +172,8 @@ it("closes the owner's company in this tab once another tab of the browser signs
   );
   await expect.element(screen.getByText(/Invented invoice INV-2/)).not.toBeInTheDocument();
   expect(document.body.textContent).not.toContain("Harbourline");
-  expect(ended).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+  expect(events).toEqual(["invented-host:sign_out", "left"]);
 });
 
 it("asks the host when the owner's connection drops, and closes the company only if it says signed out", async () => {
@@ -200,5 +211,5 @@ it("asks the host when the owner's connection drops, and closes the company only
     state.setInitialValue(AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "offline" })),
   );
   await expect.element(screen.getByText(/Invented quote QT-9/)).not.toBeInTheDocument();
-  expect(ended).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
 });

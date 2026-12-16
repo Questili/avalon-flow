@@ -22,7 +22,6 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { isOwnerHimself, KIN_OWN_REFUSAL, kinOwnTurn, ownerLevel } from "../people/KinAccess.ts";
-import { sha256Hex } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import { reviewAccessRefused } from "./askedFor.ts";
 import { blocksKey, boundReview, headKey, POSTING, receiptOf } from "./boundReview.ts";
@@ -44,7 +43,7 @@ import {
   reclaimable,
   writesTo,
 } from "./GitHubWatch.ts";
-import { DiffSelection, reviewText } from "./reviewDiff.ts";
+import { reviewText } from "./reviewDiff.ts";
 import type { Trigger } from "./githubTriggers.ts";
 import {
   CHECKS_OFFER,
@@ -620,7 +619,7 @@ const decodeRange = Schema.decodeUnknownOption(
     from: Schema.NullOr(Schema.String),
     whole: Schema.NullOr(Schema.Number),
     plan: Schema.NullOr(
-      Schema.fromJsonString(Schema.Struct({ selection: Schema.optional(DiffSelection) })),
+      Schema.fromJsonString(Schema.Struct({ selection: Schema.optional(Schema.Unknown) })),
     ),
   }),
 );
@@ -670,11 +669,11 @@ export const readReviewDiff = Effect.fn("KinGitHubReviewAsk.diff")(function* (
     },
   );
   if (read === undefined) return yield* refuse(DIFF_REFUSAL.unread);
-  // A review queued before compact diffs still has offsets into the original text.
-  const { baseRef, plan } = range.value;
-  if (plan?.selection && plan.selection.digest !== sha256Hex(read.text))
-    return yield* refuse(DIFF_REFUSAL.unread);
-  const text = plan === null ? read.text : reviewText(read.text, baseRef, plan.selection);
+  // A review queued before compact diffs reads the original text; one queued with a selection
+  // of a merge's range, before re-reviews of merges read the whole PR, can't be read on.
+  const { plan } = range.value;
+  if (plan?.selection !== undefined) return yield* refuse(DIFF_REFUSAL.unread);
+  const text = plan === null ? read.text : reviewText(read.text);
   const from = Math.min(input.from ?? 0, text.length);
   const to = pieceEnd(text, Math.min(text.length, from + DIFF_CAP));
   return {
