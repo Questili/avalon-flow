@@ -1931,11 +1931,17 @@ it.effect.each(["signed out", "paused", "removed", "her leaving"] as const)(
         const given: Array<ReadonlyArray<DigestMail>> = [];
         const { own, pass } = yield* ownDigestSetUp(fake, given);
         yield* TestClock.adjust("2 minutes");
-        deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara"]);
+        const [tara] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara"]);
         const now = yield* Clock.currentTimeMillis;
-        if (how === "signed out")
+        const thread = Effect.gen(function* () {
+          return yield* (yield* KinConnections).readThread(orgId, own, tara!.threadId, member);
+        });
+        assert.lengthOf(yield* thread, 1);
+        if (how === "signed out") {
           yield* sql`UPDATE kin_connections SET state = 'needs_sign_in'
             WHERE org_id = ${orgId} AND connection_id = ${own}`;
+          assert.lengthOf(yield* thread, 0);
+        }
         if (how === "paused")
           yield* sql`UPDATE kin_connections SET paused_at = ${now}
             WHERE org_id = ${orgId} AND connection_id = ${own}`;

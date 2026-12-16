@@ -4695,6 +4695,7 @@ const make = Effect.gen(function* () {
     const row = yield* liveOrOwn(orgId, connectionId, own);
     const provider = mailProviderOf(row);
     if (provider === undefined || row.pausedAt !== null) return [];
+    if (own !== undefined && row.state !== "active") return [];
     // The server reads no more than an agent may: the owner's own Read setting for the tool.
     const readable = (yield* toolsOf(orgId, row.connectionId).pipe(provideSql)).some(
       (tool) => tool.name === MAIL_TOOL.read && tool.mode === "read" && tool.removedAt === null,
