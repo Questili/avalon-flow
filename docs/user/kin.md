@@ -278,7 +278,7 @@ and a way to message it.
 
 - **Model.** Each agent runs on one model, with one effort, for everything it does. A change
   applies from its next reply. Medium or High effort is recommended: Low is too shallow, and
-  anything above High tends to over-think. You can also say it in a chat: "run Finance on Sonnet". New agents start on the company default, set under
+  anything above High tends to over-think. You can also say it in a chat: "run Finance on Sonnet"; that change waits on a card for you to tap **Change**. New agents start on the company default, set under
   **Settings → Agents**. If a model goes away from your server, the agent runs on the
   default and its page says so. The page also shows what the agent has spent this month.
 - **Character.** Read it, **Edit** it, open its **History** to bring an older one back, or **Ask it
