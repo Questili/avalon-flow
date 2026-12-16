@@ -1,6 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 
 import { KinConnectionsSettings } from "../KinConnections";
+import { kinClient } from "../kinClient";
 import { KinMyMailbox } from "../KinMyMailbox";
 import { KinOwnConnections } from "../KinOwnConnections";
 import { kinNewLeadTarget } from "../KinNewLeadButton";
@@ -21,7 +23,10 @@ function ConnectionsFor(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
 }) {
-  if (useKinOwnerLevel(props.environmentId)) return <KinConnectionsSettings />;
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  // The owner level, or a teammate handed `connections`, as the host gates `kin.connections.add`.
+  const manages = useAtomValue(kinClient.connectionAdd.permissionAtom(props.environmentId));
+  if (ownerLevel || manages) return <KinConnectionsSettings />;
   return (
     <KinSettingsPage>
       <KinMyMailbox environmentId={props.environmentId} orgId={props.orgId} />

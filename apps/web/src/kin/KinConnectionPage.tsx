@@ -71,6 +71,7 @@ import {
   KinSettingsStatus,
 } from "./settings/KinSettingsLayout";
 import { useNowMinuteMs } from "./useKinClock";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 
 const makeKey = Schema.decodeSync(KinConnectionKey);
 
@@ -107,6 +108,8 @@ export function KinConnectionPage(props: {
   const detail = Option.getOrNull(AsyncResult.value(useAtomValue(detailAtom)));
   const reload = useAtomRefresh(detailAtom);
   const nowMs = useNowMinuteMs();
+  // Recent use lists every call's arguments, owners' included, so the host keeps it to owners.
+  const ownerLevel = useKinOwnerLevel(environmentId);
   const setModes = useAtomCommand(kinClient.connectionSetToolModes, { reportFailure: false });
   const setAudience = useAtomCommand(kinClient.connectionSetToolAudience, { reportFailure: false });
   const canSetAudience = useAtomValue(
@@ -604,17 +607,19 @@ export function KinConnectionPage(props: {
         )}
       </KinSettingsSection>
 
-      <KinSettingsSection title={m(COPY.callsTitle)}>
-        <CallsPage
-          environmentId={environmentId}
-          input={ref}
-          before={null}
-          earlier={earlierCalls}
-          onEarlier={() => setEarlierCalls(earlierCalls + 1)}
-          nowMs={nowMs}
-          rows={rows}
-        />
-      </KinSettingsSection>
+      {ownerLevel ? (
+        <KinSettingsSection title={m(COPY.callsTitle)}>
+          <CallsPage
+            environmentId={environmentId}
+            input={ref}
+            before={null}
+            earlier={earlierCalls}
+            onEarlier={() => setEarlierCalls(earlierCalls + 1)}
+            nowMs={nowMs}
+            rows={rows}
+          />
+        </KinSettingsSection>
+      ) : null}
 
       <KinSettingsSection title={m(MAIL.pauseOrRemove)} problem={problemAt("end")}>
         <KinSettingsRow
