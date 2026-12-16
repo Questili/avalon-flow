@@ -8413,6 +8413,9 @@
   "46e41d41b4371a88": "Back",
   "f798e6bd2d9d6740": "This file isn't here any more",
   "004caec5cbf3444f": "It may have been deleted, or it isn't shared with you.",
+  "a4620bf76d66be52": "Allow",
+  "02698e07f4c5dd40": [["host"], " is inside your own network. Allow this connection to reach it?"],
+  "1b7a4a7cd9f3f476": [["host"], ", an address inside your network"],
   "8bec121532fc4933": "This folder isn't here any more",
   "683d465eeb9755ec": "Go to Files",
   "317efee891654e75": "This file is too large to show here.",
@@ -14936,7 +14939,6 @@
   "b8621dc367f22530": "T3 Code reads these from each agent, system-wide. Pick which agents to allow.",
   "16d1331d666983ae": "You can change this for each agent in web or desktop Settings → Providers.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Allow",
   "25c7d7571a5d3ccf": "Don't allow",
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], "% left"],
   "10dd7f02db88e9bd": [
