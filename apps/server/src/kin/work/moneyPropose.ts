@@ -42,7 +42,7 @@ const built = {
   apply_credit: [],
   record_bill: [],
   mark_repaid: [],
-  mark_bill_paid: [],
+  mark_bill_paid: ["day"],
   correct_payment: ["amount", "day", "invoice"],
   invoice_amount: ["amount"],
   owed_expense: ["amount", "day", "person"],
@@ -81,11 +81,7 @@ const select = (input: Input) => {
   if (!accepts(input, extra)) {
     if (extra.length > 0) return { refusal: fields(extra) };
     const fromWords =
-      kind === "mark_repaid"
-        ? (["person", "amount", "day", "keys"] as const)
-        : kind === "mark_bill_paid"
-          ? (["day"] as const)
-          : undefined;
+      kind === "mark_repaid" ? (["person", "amount", "day", "keys"] as const) : undefined;
     if (fromWords !== undefined && accepts(input, fromWords)) return { refusal: notBuilt };
     return { refusal: fields([]) };
   }
@@ -160,13 +156,15 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
   const primary =
     plan.kind === "record_payment" && "bankKey" in plan
       ? plan.bankKey
-      : "key" in plan
-        ? plan.key
-        : plan.kind === "owed_expense"
-          ? owedAbout(plan)
-          : plan.kind === "repay_partner"
-            ? plan.entries[0]?.key
-            : undefined;
+      : plan.kind === "mark_bill_paid"
+        ? (plan.key ?? plan.bill.key)
+        : "key" in plan
+          ? plan.key
+          : plan.kind === "owed_expense"
+            ? owedAbout(plan)
+            : plan.kind === "repay_partner"
+              ? plan.entries[0]?.key
+              : undefined;
   const hasLongFacts = prepared.line.length > 200;
   const line = hasLongFacts ? "See the exact figures above." : prepared.line;
   const label = prepared.button;

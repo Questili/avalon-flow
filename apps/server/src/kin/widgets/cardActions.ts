@@ -425,7 +425,9 @@ const actionOf = (plan: RunPlan): RunInput => ({
           ? [plan.bankKey, ...(plan.splits?.map((part) => part.key) ?? [plan.key])].join(" ")
           : plan.kind === "apply_credit"
             ? `${plan.receipt} ${plan.key}`
-            : plan.key,
+            : plan.kind === "mark_bill_paid"
+              ? (plan.key ?? plan.bill.key)
+              : plan.key,
 });
 /** The same action on the same thing at the same revision, whoever drew it and whatever it's labelled. */
 const sameAction = (a: CardPlan, b: CardPlan) =>

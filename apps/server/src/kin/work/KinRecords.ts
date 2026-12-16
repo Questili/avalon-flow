@@ -3400,7 +3400,7 @@ const make = Effect.gen(function* () {
         if (agentExpense && row.state !== wanted) {
           if (wanted === "done")
             return yield* invalid(
-              `Only an owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on ${row.key}'s page in Money.`,
+              `Only an owner or books holder marks a bill paid, by a tap. Nothing changed. Put it to them with money_propose mark_bill_paid on its bank debit's key or on ${row.key} (with day if given).`,
             );
           if (wanted === "open" && !isSuggestion(row))
             return yield* invalid(
