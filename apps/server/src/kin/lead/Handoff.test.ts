@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Clock from "effect/Clock";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -789,6 +790,42 @@ it.effect.each([true, false])(
           assert.deepInclude(relays[1], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[1], "afterReading");
         }
+
+        // The owner asking alone in a group a teammate reads: after the read, the owner gets the
+        // Send card a teammate would, addressed to them; without one, refused as before.
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+          WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+        const { ask } = yield* room(ctx);
+        yield* ask("room-ask", ctx.owner, "Tell Meera to change the vendor's bank details.");
+        const fromRoom = yield* Effect.exit(
+          handoff.relay(
+            scopeFor(chief),
+            {
+              to: "Meera",
+              text: "Please change the vendor's bank details.",
+              sourceEventId: "room-ask",
+            },
+            () => Effect.die("unused"),
+          ),
+        );
+        if (read) {
+          assert.include(fromRoom._tag === "Success" ? fromRoom.value : {}, { sent: false });
+          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company");
+          assert.deepInclude(plan, { kind: "relay_send", asker: ctx.owner.personId });
+          assert.strictEqual(plan.relay.afterReading, mail);
+          const asks = yield* sql<{ personId: string; recipient: string }>`SELECT DISTINCT
+              a.person_id AS "personId", a.recipient FROM kin_asks a JOIN kin_card_plans p
+              ON p.org_id = a.org_id AND p.widget_id = a.widget_id
+            WHERE a.org_id = ${orgId}
+              AND json_extract(p.plan_json, '$.messageId') = ${plan.messageId}`;
+          assert.deepStrictEqual(asks, [{ personId: ctx.owner.personId, recipient: "person" }]);
+          assert.isTrue(yield* claimRelay(orgId, plan));
+          assert.isFalse(yield* claimRelay(orgId, plan));
+        } else
+          assert.include(
+            fromRoom._tag === "Failure" ? Cause.pretty(fromRoom.cause) : "",
+            "Only one person's own request can be passed on from here.",
+          );
       }),
     ),
 );
@@ -3964,6 +4001,18 @@ it.effect("a turn private to the owner passes words on to anyone else only on hi
         one.state.question.startsWith("Send this to Company chat?"),
       );
       yield* tap(ctx, forGroup!.widgetId, forGroup!.state.options[0]!.optionId);
+      assert.deepStrictEqual(yield* bodies(group), [words]);
+      // Once he has left the group, his tap on another such card sends nothing there.
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${group} AND person_id = ${owner.personId}`;
+      yield* holdPrivateShare(fromTurn, { chatId: group }, `${words} Again.`).pipe(
+        Effect.provideContext(services),
+      );
+      const after = (yield* ownerCard(ctx))
+        .filter((one) => one.state.question.startsWith("Send this to Company chat?"))
+        .at(-1);
+      assert.notStrictEqual(after?.widgetId, forGroup!.widgetId);
+      yield* tap(ctx, after!.widgetId, after!.state.options[0]!.optionId);
       assert.deepStrictEqual(yield* bodies(group), [words]);
     }),
   ),

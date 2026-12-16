@@ -100,7 +100,11 @@ export const askRequest = (
   agentId: lead.agentId,
   wakeupId: lead.wakeupId,
   askerChatId,
-  to,
+  // Issuing stays with owners: no handover answers it (`CARD_HANDOVERS`).
+  to:
+    tool === "kin_issue" && typeof to !== "string" && "holders" in to
+      ? { level: "owner" as const }
+      : to,
   clientId: tool,
   toolInput,
 });
@@ -132,7 +136,9 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     if (company) {
       target =
         asker === null
-          ? { level: "owner" }
+          ? source !== undefined && privatePerson === null
+            ? { holders: "books" }
+            : { level: "owner" }
           : (yield* holds(lead.orgId, asker, "books"))
             ? asker
             : { holders: "books" };
@@ -147,8 +153,15 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     target = found.item.id;
   }
 
+  // After outside text alone, a company card goes to an asker who may decide it, in their own chat
+  // with the agent, or with no asker to the books holders, where bank-alert cards go.
+  const companyCard =
+    company &&
+    privatePerson === null &&
+    (asker === null ? typeof target !== "string" : target === asker);
   if (
     confined &&
+    !companyCard &&
     (asker === null ||
       target !== asker ||
       direct !== asker ||
