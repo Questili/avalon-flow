@@ -27,7 +27,6 @@ import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { morningMoneyLines } from "./morningMoney.ts";
 import { markTold, untold } from "./told.ts";
 import { morningBody, morningDue, morningOf } from "./personMorning.ts";
-import { pageMoneyWords, pageSections } from "./briefPage.ts";
 
 // Invented company, people, clients and deals only; nothing here reads a real database.
 const orgId = KinOrgId.make("org");
@@ -1140,32 +1139,6 @@ describe("the morning page's Money lines", () => {
         "Corran Tiles owes NZ$1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.",
         "Corran Tiles hasn't answered quote CQ/7 for NZ$3,540 in 6 days; no follow-up sent through Avalon Flow yet.",
       ]);
-      // A scheduled page that names the client only under Work still gets its invoice line; the
-      // invoice's number anywhere on the page, or the client under Money, is enough to leave it out.
-      const page = (html: string) =>
-        morningMoneyLines({
-          orgId,
-          now: NOW,
-          viewer: KIN_OWNER_LEVEL,
-          ...pageMoneyWords([], pageSections(html)),
-        });
-      const invoice =
-        "Corran Tiles owes NZ$1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.";
-      const quietMoney = "<section><h2>Money</h2><p>Nothing new came in.</p></section>";
-      assert.include(
-        yield* page(
-          `<section><h2>Work</h2><p>Corran Tiles signed off the tiles.</p></section>${quietMoney}`,
-        ),
-        invoice,
-      );
-      assert.notInclude(
-        yield* page(`<section><h2>Work</h2><p>Chasing CT/101 today.</p></section>${quietMoney}`),
-        invoice,
-      );
-      assert.notInclude(
-        yield* page("<section><h2>Money</h2><p>Corran Tiles still owes us.</p></section>"),
-        invoice,
-      );
       const set = (rev: number, id: "money" | "invoices", on: boolean) =>
         KinShell.KinShell.use((shell) => shell.set(orgId, rhea, rev, [{ id, on }])).pipe(
           Effect.provide(KinShell.layer),

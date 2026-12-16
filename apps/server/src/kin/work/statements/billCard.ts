@@ -1,14 +1,21 @@
-import { KinChatError, type KinChoiceOutcome, type KinOrgId } from "@t3tools/contracts";
+import {
+  type KinAskBlock,
+  KinChatError,
+  type KinChoiceOutcome,
+  type KinOrgId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { cutLine } from "../../text.ts";
 import { retell } from "../../pulse/KinPulse.ts";
 import type { BillPaidPlan, BillPlan, CardDraw } from "../../widgets/cardPlans.ts";
+import { dayText } from "../../gendocs/receiptProposals.ts";
 import { homeCurrency } from "../companyProfile.ts";
 import type { KinRecords, Writer } from "../KinRecords.ts";
 import { fieldText, parseFields } from "../lists.ts";
 import { dayIn, formatMoney } from "../money.ts";
-import { byKey, endOfDay, ownerZone } from "../recordRows.ts";
+import { byKey, endOfDay, isSuggestion, ownerZone } from "../recordRows.ts";
 import { shortDay } from "./bankKnown.ts";
 import { bankStates, findBankList } from "./bankList.ts";
 import { keyRow } from "./creditPayment.ts";
@@ -18,7 +25,19 @@ const refuse = (message: string) => new KinChatError({ reason: "invalid_state", 
 const dueText = (day: string | null) => (day === null ? "No date" : shortDay(day));
 const amount = (plan: Pick<BillPlan, "amountMinor" | "currency">) =>
   formatMoney({ minor: plan.amountMinor, currency: plan.currency });
+const paidAmount = (plan: Pick<BillPaidPlan, "amountMinor" | "currency">) =>
+  plan.amountMinor === null
+    ? "No amount"
+    : formatMoney({ minor: plan.amountMinor, currency: plan.currency });
 const lineVendor = (vendor: string) => cutLine(vendor, 112);
+
+export const hasBankDebit = (
+  plan: BillPaidPlan,
+): plan is BillPaidPlan & {
+  readonly recordId: string;
+  readonly key: string;
+  readonly rev: number;
+} => plan.recordId !== undefined && plan.key !== undefined && plan.rev !== undefined;
 
 export const drawBill = Effect.fn("KinBillCard.draw")(function* (
   orgId: KinOrgId,
@@ -102,32 +121,72 @@ export const recordBill = Effect.fn("KinBillCard.record")(function* (
 
 export const drawBillPaid = Effect.fn("KinBillCard.drawPaid")(function* (
   orgId: KinOrgId,
-  target: string,
+  input: { readonly target: string; readonly day?: string },
   draw: CardDraw,
 ) {
-  const key = target.trim().toUpperCase();
-  const bank = yield* keyRow(orgId, key);
+  const key = input.target.trim().toUpperCase();
   const def = yield* findBankList(orgId);
-  if (bank === undefined || def === undefined || bank.registerId !== def.id)
+  const bank = def === undefined ? undefined : yield* keyRow(orgId, key);
+  if (bank !== undefined && def !== undefined && bank.registerId === def.id) {
+    if (input.day !== undefined)
+      return yield* refuse(
+        "A bank debit carries its own date; leave day out when targeting a bank debit. Nothing was asked.",
+      );
+    const match = yield* billMatch(orgId, bank.recordId);
+    if (match === undefined)
+      return yield* refuse(`${bank.key} does not match one bill to pay. Nothing was asked.`);
+    return {
+      kind: "mark_bill_paid",
+      recordId: match.debit.recordId,
+      key: match.debit.key,
+      rev: match.debit.rev,
+      amountMinor: match.debit.amountMinor,
+      currency: match.debit.currency,
+      day: match.debit.date,
+      bill: {
+        recordId: match.bill.recordId,
+        key: match.bill.key,
+        rev: match.bill.rev,
+        vendor: match.bill.vendor ?? match.bill.title,
+      },
+      draw,
+    } satisfies BillPaidPlan;
+  }
+
+  const bill = yield* byKey(orgId, key);
+  if (bill === undefined || bill.registerId !== "expenses")
     return yield* refuse(
-      "mark_bill_paid's target is one Bank transactions debit's key, such as BNK-4.",
+      "mark_bill_paid's target is an open Expenses bill (such as EXP-4) or a matching Bank transactions debit (such as BNK-4).",
     );
-  const match = yield* billMatch(orgId, bank.recordId);
-  if (match === undefined)
-    return yield* refuse(`${bank.key} does not match one bill to pay. Nothing was asked.`);
+  if (isSuggestion(bill))
+    return yield* refuse(
+      `${bill.key} is a suggested bill to pay; record it first with money_propose record_bill before marking it paid. Nothing was asked.`,
+    );
+  if (bill.state === "dropped")
+    return yield* refuse(`${bill.key} is void, so it can't be marked paid. Nothing was asked.`);
+  if (bill.state === "done")
+    return yield* refuse(`${bill.key} is already paid. Nothing was asked.`);
+  if (bill.state !== "open")
+    return yield* refuse(`${bill.key} isn't an open bill to pay. Nothing was asked.`);
+
+  const zone = yield* ownerZone(orgId);
+  const today = dayIn(yield* Clock.currentTimeMillis, zone);
+  const day = input.day ?? today;
+  if (day > today)
+    return yield* refuse(
+      `A bill can't be marked paid on ${day}, which is after today (${today}). Nothing was asked.`,
+    );
+
   return {
     kind: "mark_bill_paid",
-    recordId: match.debit.recordId,
-    key: match.debit.key,
-    rev: match.debit.rev,
-    amountMinor: match.debit.amountMinor,
-    currency: match.debit.currency,
-    day: match.debit.date,
+    amountMinor: bill.amountMinor,
+    currency: bill.currency ?? (yield* homeCurrency(orgId)),
+    day,
     bill: {
-      recordId: match.bill.recordId,
-      key: match.bill.key,
-      rev: match.bill.rev,
-      vendor: match.bill.vendor ?? match.bill.title,
+      recordId: bill.recordId,
+      key: bill.key,
+      rev: bill.rev,
+      vendor: fieldText(parseFields(bill.fieldsJson), "vendor") ?? bill.title,
     },
     draw,
   } satisfies BillPaidPlan;
@@ -135,7 +194,26 @@ export const drawBillPaid = Effect.fn("KinBillCard.drawPaid")(function* (
 
 export const billPaidLabel = (plan: BillPaidPlan) => `Mark ${plan.bill.key} paid`;
 export const billPaidLine = (plan: BillPaidPlan) =>
-  `${plan.key}, ${amount(plan)} paid ${shortDay(plan.day)}, for the bill ${plan.bill.key} from ${lineVendor(plan.bill.vendor)}`;
+  hasBankDebit(plan)
+    ? `${plan.key}, ${paidAmount(plan)} paid ${shortDay(plan.day)}, for the bill ${plan.bill.key} from ${lineVendor(plan.bill.vendor)}`
+    : `${plan.bill.key} from ${lineVendor(plan.bill.vendor)}, ${paidAmount(plan)}, paid ${dayText(plan.day)} (no bank line)`;
+
+export const billPaidBlocks = (plan: BillPaidPlan): ReadonlyArray<KinAskBlock> | undefined => {
+  if (hasBankDebit(plan)) return undefined;
+  const note = "Marks this bill paid only; In the bank doesn't move.";
+  return [
+    {
+      type: "table",
+      rows: [
+        { label: "Bill", value: `${plan.bill.key} · ${lineVendor(plan.bill.vendor)}` },
+        { label: "Amount", value: paidAmount(plan) },
+        { label: "Paid on", value: dayText(plan.day) },
+      ],
+      fallback: billPaidLine(plan),
+    },
+    { type: "text", text: note, fallback: note },
+  ];
+};
 
 export const markBillPaid = Effect.fn("KinBillCard.markPaid")(function* (
   orgId: KinOrgId,
@@ -143,6 +221,36 @@ export const markBillPaid = Effect.fn("KinBillCard.markPaid")(function* (
   writer: Writer,
   records: KinRecords["Service"],
 ) {
+  if (!hasBankDebit(plan)) {
+    const current = yield* records.get(orgId, plan.bill.key);
+    if (
+      current === undefined ||
+      current.recordId !== plan.bill.recordId ||
+      current.rev !== plan.bill.rev ||
+      current.state !== "open" ||
+      current.confirmed !== 1
+    )
+      return undefined;
+    const dateAt = endOfDay(plan.day, yield* ownerZone(orgId));
+    const preserveDue = current.dueAt === null && current.dateAt !== null;
+    yield* records.update(
+      orgId,
+      writer,
+      plan.bill.key,
+      {
+        state: "done",
+        dateAt,
+        dateAllDay: true,
+        ...(preserveDue ? { dueAt: current.dateAt, dueAllDay: current.dateAllDay === 1 } : {}),
+      },
+      plan.bill.rev,
+    );
+    return {
+      title: MARKED_BILL_PAID,
+      text: `${plan.bill.key} is marked paid on ${dayText(plan.day)}. In the bank did not change.`,
+    } satisfies KinChoiceOutcome;
+  }
+
   const def = yield* findBankList(orgId);
   const match = yield* billMatch(orgId, plan.recordId);
   if (
