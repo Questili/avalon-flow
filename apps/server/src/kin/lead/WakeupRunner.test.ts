@@ -542,7 +542,7 @@ const presentFixtureSession = Layer.succeed(KinSessionFileProbe, {
 const carryServices = (
   boot = "fixture-boot",
   recipes: () => ReadonlyArray<StoredRecipe> = () => [],
-  present = presentFixtureSession,
+  present: Layer.Layer<KinSessionFileProbe> | Layer.Layer<never> = presentFixtureSession,
 ) =>
   Layer.mergeAll(
     KinSessionContext.layer.pipe(Layer.provide(present)),
@@ -557,7 +557,7 @@ const carryHarness = (
   options: Parameters<typeof harness>[0] = {},
   boot?: string,
   recipes?: () => ReadonlyArray<StoredRecipe>,
-  present?: typeof presentFixtureSession,
+  present?: Layer.Layer<KinSessionFileProbe> | Layer.Layer<never>,
 ) =>
   harnessWith(
     {
@@ -4194,6 +4194,46 @@ describe("WakeupRunner", () => {
     },
   );
 
+  it.effect.each([
+    ["kept", true],
+    ["missing", false],
+  ] as const)(
+    "a fenced thread asks its fence for the session, and starts fresh when it isn't there (%s)",
+    ([_scenario, kept]) =>
+      Effect.gen(function* () {
+        yield* seedCarry;
+        yield* wake("tidewater-first");
+        const [first] = yield* carryRows;
+        const stored = yield* (yield* KinSessionContext).previous({
+          orgId,
+          agentId,
+          threadId: first!.threadId,
+        });
+        const asked: Array<string> = [];
+        (yield* KinSessionContext).trackFence(first!.threadId, (session) =>
+          Effect.sync(() => {
+            asked.push(session);
+            return kept;
+          }),
+        );
+        yield* wake("tidewater-second");
+        assert.deepStrictEqual(asked, [stored!.nativeSessionId]);
+        const next = (yield* carryRows).at(-1);
+        assert.strictEqual(next?.status, "completed");
+        assert.strictEqual(next?.sent, kept ? "carried" : "fresh");
+        assert.strictEqual(next?.reason, kept ? null : "no_file");
+        assert.deepStrictEqual(yield* sessions(), kept ? [1, 1] : [1, 2]);
+        if (!kept) {
+          const sent = carriedSend(yield* carryProjection);
+          assert.isTrue(sent.run.freshContext);
+          assert.strictEqual(sent.text, "Wake up");
+        }
+      }).pipe(
+        Effect.provide(carryHarness(undefined, undefined, undefined, Layer.empty)),
+        provideDeterministicTestRuntime,
+      ),
+  );
+
   it.effect("with the switch off, every turn is fresh with the full prompt", () =>
     Effect.gen(function* () {
       const sql = yield* seedCarry;
@@ -5416,6 +5456,38 @@ describe("WakeupRunner", () => {
       assert.notInclude(forked.stamp, "invented-host.example");
     });
   });
+
+  it.effect(
+    "an outside wake never copies a fenced session, which its copy's fence can't see",
+    () => {
+      const fixture = outsideFixture();
+      return Effect.gen(function* () {
+        const sql = yield* seedCarry;
+        fixture.use(sql);
+        yield* wake("tidewater-first");
+        yield* wake("tidewater-work");
+        const [first] = yield* carryRows;
+        yield* sql`UPDATE kin_wakeups SET cache_measurement = '{"read":30000,"written":3000}'
+        WHERE wakeup_id = ${first!.wakeupId}`;
+        yield* sql`UPDATE kin_wakeups SET carry_json = json_set(carry_json, '$.missed', json('false'))
+        WHERE kind = 'turn'`;
+        (yield* KinSessionContext).trackFence(first!.threadId, () => Effect.succeed(true));
+        yield* (yield* KinEventQueue.KinEventQueue).enqueue(forkEvent("outside-one"));
+        yield* Fiber.join(yield* run());
+        assert.include((yield* carryRows).at(-1), { sent: "fresh", reason: "fenced" });
+      }).pipe(
+        Effect.provide(
+          carryHarness(
+            { prepare: fixture.prepare, settings: { kinSessionFork: true } },
+            undefined,
+            undefined,
+            Layer.empty,
+          ),
+        ),
+        provideDeterministicTestRuntime,
+      );
+    },
+  );
 
   it.effect("two outside wakes after a saved summary send it no more often than today", () => {
     const fixture = outsideFixture();

@@ -24,9 +24,13 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../../config.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { agentFenceSwitchedOn, agentFenceToggle } from "./switch.ts";
-import { SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
+import { KEPT_CLAUDE_PROJECTS, SAFE_ID_PATTERN } from "../../../../../ops/kin/agent/protocol.ts";
 
-export const EXPECTED_FENCE_VERSION = 5;
+export const EXPECTED_FENCE_VERSION = 6;
+/** The oldest installed runner this server still uses. A version 5 runner keeps no Claude sessions. */
+const OLDEST_FENCE_VERSION = 5;
+const KEEPS_SESSIONS_FROM = 6;
+const NATIVE_SESSION_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
@@ -154,6 +158,8 @@ export interface AgentFenceShape {
     input: AgentFenceWrapInput,
   ) => Effect.Effect<AgentScopeCommand, AgentFenceUnavailableError>;
   readonly oomKilled: (threadId: string, runId?: string) => Effect.Effect<boolean>;
+  /** Whether the thread's fenced Claude runs kept this session, asked of a short run in its own sandbox. */
+  readonly keptSession: (threadId: string, sessionId: string) => Effect.Effect<boolean>;
   readonly clear: (threadId: string, runId?: string) => Effect.Effect<void>;
   /** Decorates an AgentScope so calls carrying `fence` route through this service; unfenced calls pass through untouched. */
   readonly decorateScope: (inner: AgentScopeShape) => AgentScopeShape;
@@ -345,7 +351,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
             "the agent fence version file (/etc/kin-agent/version) is missing or unreadable (re-run sudo /root/kin-ops/ops/kin/host/setup.sh)";
           return { backend: "none", label: agentFenceLabel("none", reason), reason };
         }
-        if (fenceVersion !== EXPECTED_FENCE_VERSION) {
+        if (fenceVersion < OLDEST_FENCE_VERSION || fenceVersion > EXPECTED_FENCE_VERSION) {
           const reason = `the installed agent fence is version ${fenceVersion}, but Avalon Flow needs version ${EXPECTED_FENCE_VERSION} (re-run sudo /root/kin-ops/ops/kin/host/setup.sh)`;
           return { backend: "none", label: agentFenceLabel("none", reason), reason };
         }
@@ -620,6 +626,41 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     },
   );
 
+  // The check runs in the thread's own sandbox, which shows it no other thread's folder.
+  const keptSession: AgentFenceShape["keptSession"] = Effect.fn("AgentFence.keptSession")(
+    function* (threadId, sessionId) {
+      if (!NATIVE_SESSION_ID.test(sessionId)) return false;
+      const current = yield* detectStatus();
+      if (
+        current.backend === "none" ||
+        (current.backend === "linux-runner" && (current.fenceVersion ?? 0) < KEEPS_SESSIONS_FROM)
+      )
+        return false;
+      const check = yield* wrap({
+        command: "/bin/sh",
+        args: [
+          "-c",
+          `for f in ${KEPT_CLAUDE_PROJECTS}/*/"$1".jsonl; do [ -s "$f" ] && exit 0; done; exit 1`,
+          "sh",
+          sessionId,
+        ],
+        cwd: ".",
+        fence: { thread: threadId, run: `${threadId}:kept-session`, provider: "none" },
+      });
+      const result = yield* runner.run({
+        command: check.command,
+        args: check.args,
+        timeout: "30 seconds",
+      });
+      return result.code === 0;
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.ensuring(clear(threadId, `${threadId}:kept-session`)),
+        Effect.orElseSucceed(() => false),
+      ),
+  );
+
   const decorateScope = (inner: AgentScopeShape): AgentScopeShape => ({
     wrap: Effect.fn("AgentFence.decorateScope.wrap")(function* (input) {
       if (input.fence === undefined) {
@@ -653,6 +694,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     probe,
     wrap,
     oomKilled,
+    keptSession,
     clear,
     decorateScope,
   } satisfies AgentFenceShape;

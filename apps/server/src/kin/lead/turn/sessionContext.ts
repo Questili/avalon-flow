@@ -114,6 +114,8 @@ const make = Effect.gen(function* () {
         }),
     );
   const projects = new Map<ThreadId, string>();
+  // A fenced thread's sessions sit in its own sandbox, out of the server's reach: the fence answers.
+  const fenced = new Map<ThreadId, (sessionId: string) => Effect.Effect<boolean>>();
   const transcript = Effect.fn("KinSessionContext.transcript")(function* (
     thread: ThreadId,
     id: string,
@@ -153,8 +155,15 @@ const make = Effect.gen(function* () {
       return source;
     },
     trackConfig: (thread: ThreadId, root: string) => projects.set(thread, root),
+    trackFence: (thread: ThreadId, kept: (sessionId: string) => Effect.Effect<boolean>) => {
+      projects.delete(thread);
+      fenced.set(thread, kept);
+    },
+    fenced: (thread: ThreadId) => fenced.has(thread),
     present: (session: SeenSession) => {
       if (Option.isSome(probe)) return probe.value.present(session);
+      const kept = fenced.get(session.threadId);
+      if (kept !== undefined) return kept(session.nativeSessionId);
       if (Option.isNone(fs) || session.transcriptPath === null) return Effect.succeed(false);
       return fs.value.stat(session.transcriptPath).pipe(
         Effect.map((info) => info.type === "File" && Number(info.size) > 0),
@@ -197,6 +206,7 @@ const make = Effect.gen(function* () {
         contexts.delete(thread);
         disposables.delete(thread);
         projects.delete(thread);
+        fenced.delete(thread);
         const sql = yield* SqlClient.SqlClient;
         yield* sql`DELETE FROM kin_session_seen WHERE thread_id = ${thread}`;
       },

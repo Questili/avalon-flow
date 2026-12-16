@@ -105,6 +105,14 @@ case "$(pwd -P)/" in
     ;;
 esac
 
+# A Claude run's sessions are kept across runs (the runner links them here); its newest four stay.
+for project in "${HOME:-/nonexistent}"/.claude/projects/*/; do
+  [ -d "$project" ] || continue
+  ls -t -- "$project" | grep -E '^[0-9a-f-]{36}\.jsonl$' | tail -n +5 | while IFS= read -r old; do
+    rm -rf -- "$project$old" "$project${old%.jsonl}"
+  done || true
+done
+
 { echo 300 >/proc/self/oom_score_adj; } 2>/dev/null || true
 
 exec "$@"

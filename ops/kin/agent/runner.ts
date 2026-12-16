@@ -23,6 +23,7 @@ import {
   DEFAULT_AGENT_ROOT,
   FrameReader,
   FRAME_MAX_BYTES,
+  KEPT_CLAUDE_PROJECTS,
   MAX_ARGV_ENTRIES,
   SAFE_ENV_KEY_PATTERN,
   SAFE_ID_PATTERN,
@@ -1210,6 +1211,22 @@ export async function executeRequest(
     closeDirHandle(homeTmp);
     const homeDir = home.path;
     const homeTmpDir = homeTmp.path;
+    // A Claude run's sessions outlive its home, in its thread's own folder, so the thread's next
+    // run can resume one. Only that thread's sandbox reaches the folder; the runner never reads it.
+    if (req.kind === "run" && req.provider === "claude") {
+      const kept = NodePath.join(realWorkDir, KEPT_CLAUDE_PROJECTS);
+      try {
+        NodeFS.mkdirSync(kept, { mode: 0o700 });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      }
+      const claudeHome = makeDirIn(home, ".claude");
+      try {
+        NodeFS.symlinkSync(kept, entryIn(claudeHome, "projects"));
+      } finally {
+        closeDirHandle(claudeHome);
+      }
+    }
 
     // A temporary peer folder made as the agent user (H1) proves cross-run isolation.
     let selftestPeerFile: string | undefined;

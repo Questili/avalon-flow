@@ -1174,6 +1174,58 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
     }
   });
 
+  it("keeps a Claude thread's newest sessions for its next run, out of every other thread's reach", async () => {
+    const root = makeIsolatedTmpDir("krt-kept-");
+    for (const thread of ["thread-a", "thread-b"])
+      NodeFS.mkdirSync(NodePath.join(root, "work", thread), { recursive: true, mode: 0o700 });
+    const session = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const keptA = NodePath.join(root, "work", "thread-a", ".claude-projects", "-work");
+    const launch = (thread: string, script: string) =>
+      runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread,
+        run: `${thread}-run`,
+        argv: ["/bin/sh", "-c", `echo "HOME=$HOME"; ${script}`],
+        cwd: NodePath.join(root, "work", thread),
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "claude",
+      });
+    try {
+      const first = await launch(
+        "thread-a",
+        `p="$HOME/.claude/projects/-work"; mkdir -p "$p"; for n in 1 2 3 4 5 6; do
+          f="$p/${session(0).slice(0, -1)}$n.jsonl"; echo "turn $n" >"$f"; mkdir "\${f%.jsonl}"
+          touch -d "@$((1700000000 + n))" "$f"; done`,
+      );
+      expect(first.code, first.stderr).toBe(0);
+      const second = await launch(
+        "thread-a",
+        `ls "$HOME/.claude/projects/-work"; cat "$HOME/.claude/projects/-work/${session(6)}.jsonl"`,
+      );
+      expect(second.code, second.stderr).toBe(0);
+      const homeOf = (out: string) => /HOME=(.*)/.exec(out)?.[1];
+      expect(homeOf(second.stdout)).not.toBe(homeOf(first.stdout));
+      // The next run resumes from the kept folder; past the newest four, older sessions go.
+      expect(second.stdout).toContain("turn 6");
+      expect(NodeFS.readdirSync(keptA).toSorted()).toEqual(
+        [3, 4, 5, 6].flatMap((n) => [session(n), `${session(n)}.jsonl`]),
+      );
+      const other = await launch(
+        "thread-b",
+        `ls -A "$HOME/.claude/projects"; cat ${keptA}/${session(6)}.jsonl && echo A_SEEN || echo A_HIDDEN`,
+      );
+      expect(other.code, other.stderr).toBe(0);
+      expect(other.stdout).toContain("A_HIDDEN");
+      expect(other.stdout).not.toContain("turn 6");
+      expect(other.stdout).not.toContain(session(6));
+      expect(NodeFS.readdirSync(NodePath.join(root, "homes"))).toEqual([]);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("hands 10,000 arguments over through files: multibyte text, a newline-only argument, over 128 KiB together", async () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-manyargs-"));
     const ownDir = NodePath.join(root, "work", "many-thread");

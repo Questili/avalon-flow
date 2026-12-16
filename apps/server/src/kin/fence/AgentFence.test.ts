@@ -64,6 +64,8 @@ function makeLayer(options: {
     readonly stdout: string;
     readonly stderr: string;
   };
+  /** Sees each command the fence runs; a number it returns is that command's exit code. */
+  readonly onRun?: (input: ProcessRunner.ProcessRunInput) => number | undefined;
 }) {
   const configLayer = Layer.effect(
     ServerConfig.ServerConfig,
@@ -83,7 +85,8 @@ function makeLayer(options: {
       options.env ?? { PATH: "/usr/bin:/bin", KIN_AGENT_FENCE: "on" },
     ),
     Layer.succeed(ProcessRunner.ProcessRunner, {
-      run: () => {
+      run: (input) => {
+        const code = options.onRun?.(input);
         const out = options.runnerOutput ?? {
           code: 0,
           stdout:
@@ -91,7 +94,7 @@ function makeLayer(options: {
           stderr: "",
         };
         return Effect.succeed({
-          code: ChildProcessSpawner.ExitCode(out.code),
+          code: ChildProcessSpawner.ExitCode(code ?? out.code),
           stdout: out.stdout,
           stderr: out.stderr,
           timedOut: false,
@@ -254,6 +257,70 @@ describe("AgentFence", () => {
         fixture.cleanup();
       }
     }),
+  );
+
+  it.effect(
+    "asks a thread's own sandbox whether it kept a session, and a version 5 runner kept none",
+    () =>
+      Effect.gen(function* () {
+        const fixture = makeTempFixture(true);
+        try {
+          NodeFS.writeFileSync(fixture.socketPath, "");
+          const asked: Array<Record<string, unknown>> = [];
+          let exitCode = 0;
+          const fence = yield* AgentFence.pipe(
+            Effect.provide(
+              makeLayer({
+                fixture,
+                platform: "linux",
+                onRun: ({ args }) => {
+                  const request = args[args.indexOf("--request-file") + 1]!;
+                  asked.push(JSON.parse(NodeFS.readFileSync(request, "utf8")));
+                  return exitCode;
+                },
+              }),
+            ),
+          );
+          const session = "0b6f6a3e-6f63-4d5e-9b1a-2d6c4c1f8e21";
+          // An old runner still runs fenced turns, fresh every time, and is never asked.
+          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=5\n");
+          expect((yield* fence.status).fenceVersion).toBe(5);
+          expect(yield* fence.keptSession("thread-a", session)).toBe(false);
+          expect(asked).toEqual([]);
+
+          NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
+          expect(yield* fence.keptSession("thread-a", session)).toBe(true);
+          // A transcript that isn't there (a cleaned folder, a first run after the upgrade).
+          exitCode = 1;
+          expect(yield* fence.keptSession("thread-b", session)).toBe(false);
+          expect(yield* fence.keptSession("thread-a", "../thread-b/kept")).toBe(false);
+          expect(asked).toHaveLength(2);
+          const workOf = (thread: string) =>
+            `/var/lib/kin-agent/work/${agentFenceFolderId(thread, "t")}`;
+          // Each question runs in that thread's own folder, offline, with no sign-in.
+          for (const [request, thread] of [
+            [asked[0], "thread-a"],
+            [asked[1], "thread-b"],
+          ] as const) {
+            expect(request).toMatchObject({
+              cwd: workOf(thread),
+              provider: "none",
+              internet: { mode: "none", trusted: [] },
+              env: {},
+            });
+            expect(request?.argv).toEqual([
+              "/bin/sh",
+              "-c",
+              expect.stringContaining(".claude-projects/*/"),
+              "sh",
+              session,
+            ]);
+          }
+          expect(NodeFS.readdirSync(fixture.runtimeDir)).toEqual([]);
+        } finally {
+          fixture.cleanup();
+        }
+      }),
   );
 
   it.effect("removes request files and OOM markers no run owns when the service starts", () =>
@@ -488,11 +555,11 @@ describe("AgentFence", () => {
           expect(wrongVerStatus.reason).toContain("version 99");
           expect(wrongVerStatus.reason).toContain(`version ${EXPECTED_FENCE_VERSION}`);
           // A version 4 runner would hand fenced runs plaintext sign-ins instead of decoys.
-          expect(EXPECTED_FENCE_VERSION).toBe(5);
+          expect(EXPECTED_FENCE_VERSION).toBe(6);
           NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=4\n");
           const v4Status = yield* missingFence.status;
           expect(v4Status.backend).toBe("none");
-          expect(v4Status.reason).toContain("version 4, but Avalon Flow needs version 5");
+          expect(v4Status.reason).toContain("version 4, but Avalon Flow needs version 6");
 
           // 3. Mismatched MCP port (ServerConfig.layerTest uses port 3773).
           NodeFS.writeFileSync(

@@ -1,5 +1,6 @@
 import type { HookCallback, HookCallbackMatcher, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -35,6 +36,7 @@ import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 import { shellOutsideRead } from "../shellOutsideRead.ts";
 import { HELPER_SESSION_REFUSAL } from "../../helperTurn.ts";
 import { isKinUnfencedLaunch, KinUnfencedLaunch, launchInFence } from "../../../fence/scope.ts";
+import { AgentFence } from "../../../fence/AgentFence.ts";
 import type { KinProvider } from "./provider.ts";
 
 const DRIVER = "claudeAgent";
@@ -520,7 +522,14 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
         yield* Effect.serviceOption(SessionContext.KinSessionContext),
       );
       const settings = yield* Effect.serviceOption(ServerSettingsService);
-      const cache = cacheSessionsOf(Option.getOrUndefined(yield* Effect.serviceOption(KinServer)));
+      const kin = Option.getOrUndefined(yield* Effect.serviceOption(KinServer));
+      const cache = cacheSessionsOf(kin);
+      const fence =
+        kin === undefined
+          ? undefined
+          : Option.getOrUndefined(
+              Option.flatMap(kin.services, (services) => Context.getOption(services, AgentFence)),
+            );
       let reportedMissingContext = false;
       const runHook = Effect.runPromiseWith(yield* Effect.context<never>());
       return ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
@@ -592,12 +601,16 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
             (plan.seat === "owner" || (plan.seat === "confined" && plan.abilities === "lookup")) &&
             context !== undefined
           ) {
+            const fenced = plan.fence;
+            // A fenced run's sessions stay in its thread's own fence folder, which only the fence reads.
+            if (fenced !== undefined && fence !== undefined)
+              context.trackFence(plan.thread, (id) => fence.keptSession(fenced.thread, id));
             const home = options.env?.HOME ?? (yield* HostProcess.HomeDirectory);
             const configured = options.env?.CLAUDE_CONFIG_DIR?.trim();
             const root = configured
               ? path.resolve(options.cwd ?? ".", configured)
               : path.join(home, ".claude");
-            context.trackConfig(plan.thread, path.join(root, "projects"));
+            if (fenced === undefined) context.trackConfig(plan.thread, path.join(root, "projects"));
           }
           const ttl = options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL;
           const block =

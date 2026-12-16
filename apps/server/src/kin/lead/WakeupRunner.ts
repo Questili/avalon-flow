@@ -3353,6 +3353,8 @@ const make = Effect.gen(function* () {
                   reason = "fork_large";
                 else if (sent === "carried" || sent === "refill") {
                   if (!stored?.nativeSessionId || facts.contextTokens === null) reason = "unseen";
+                  // A copy runs in its own fence folder, which can't see the session it would copy.
+                  else if (sessionContext?.fenced(carryThreadId) === true) reason = "fenced";
                   else if (yield* forkMissStreak(orgId, agentId)) reason = "fork_missed";
                   else {
                     forkSource = stored.nativeSessionId;
