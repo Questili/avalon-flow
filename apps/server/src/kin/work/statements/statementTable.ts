@@ -267,12 +267,12 @@ const markOf = (text: string, digits: number): DecimalMark | undefined => {
   return after === 3 ? undefined : last;
 };
 
-export type DecimalRead =
+type DecimalRead =
   | { readonly mark: DecimalMark }
   | { readonly mark: "mixed"; readonly examples: readonly [string, string] };
 
 /** A file's decimal mark from every amount it prints, never one cell's; a point unless shown. */
-export const decimalIn = (texts: Iterable<string>, digits: number): DecimalRead => {
+const decimalIn = (texts: Iterable<string>, digits: number): DecimalRead => {
   const seen = new Map<DecimalMark, string>();
   for (const text of texts) {
     const mark = markOf(text, digits);
