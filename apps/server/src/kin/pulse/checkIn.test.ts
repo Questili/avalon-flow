@@ -7,6 +7,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinWakeupId,
+  RunId,
   type KinPulseOutsideLine,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -23,6 +24,7 @@ import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { classify, type ArrivalHeaders } from "../arrivals/classify.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
+import { clearStopRequest } from "../lead/KinStop.ts";
 import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { coveredToday, looseOffsetMs, queueCheckIn } from "./checkIn.ts";
@@ -1522,7 +1524,7 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each(["posted", "said nothing"] as const)(
+  it.effect.each(["posted", "said nothing", "relayed elsewhere"] as const)(
     "a check-in that ended without settling still tells its left line once (%s)",
     (ending) =>
       Effect.gen(function* () {
@@ -1539,14 +1541,16 @@ describe("pulse check-ins", () => {
           VALUES ('w-left', ${orgId}, ${chief}, 'test', ${SLOT}, 'interrupted', '[]', 'owner_only')`;
         yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = 'w-left'
           WHERE org_id = ${orgId} AND state = 'queued'`;
-        if (ending === "posted")
+        // A relay to someone else is no telling in the check-in's own chat.
+        const where = ending === "relayed elsewhere" ? `chat-${finance}` : "chat-cos";
+        if (ending !== "said nothing")
           yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
               person_id, agent_id, role, joined_at)
-            VALUES ('lead-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${SLOT})`.pipe(
+            VALUES ('lead-cos', ${orgId}, ${where}, 'agent', NULL, ${chief}, 'member', ${SLOT})`.pipe(
             Effect.andThen(sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
               author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
               kind, body, mentions_json, status, created_at, posting_wakeup_id)
-            VALUES ('told', ${orgId}, 'chat-cos', 9, 'agent', ${chief}, ${owner}, 'thread',
+            VALUES ('told', ${orgId}, ${where}, 9, 'agent', ${chief}, ${owner}, 'thread',
               'lead-cos', 'member', 'text',
               ${`Afternoon. ${words}`}, '[]', 'posted', ${DateTime.formatIso(DateTime.makeUnsafe(SLOT))},
               'w-left')`),
@@ -1564,6 +1568,41 @@ describe("pulse check-ins", () => {
           FROM kin_held_posts WHERE hold_id = 'left'`;
         assert.isNotNull(row?.delivered);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a stopped check-in whose interrupt fails keeps its left line", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* TestClock.setTime(SLOT);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+        VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},'Invented tables expected Wednesday.','chat',${chief},${SLOT - DAY},${SLOT})`;
+      assert.strictEqual((yield* checkIn(SLOT))._tag, "queued");
+      // A stop marks the event done before it interrupts the turn, which is still running.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('w-left', ${orgId}, ${chief}, 'test', ${SLOT}, 'running', '[]', 'owner_only')`;
+      yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = 'w-left',
+          json = json_set(json, '$._stopRequest', json_object('runId', 'run-left'))
+        WHERE org_id = ${orgId} AND state = 'queued'`;
+      const posted: string[] = [];
+      const chat = {
+        dismissArrival: () => Effect.die("No arrival note"),
+        notice: ({ body }: { body: string }) =>
+          Effect.sync(() => posted.push(body)).pipe(Effect.as({} as never)),
+      };
+      yield* deliverHeld(orgId, chat);
+      yield* deliverHeld(orgId, chat);
+      // The interrupt failed: the turn has its event back and goes on to tell the line itself.
+      yield* clearStopRequest(orgId, KinWakeupId.make("w-left"), RunId.make("run-left"));
+      assert.deepStrictEqual(posted, []);
+      assert.deepStrictEqual(
+        yield* sql`SELECT e.state, h.delivered_at AS delivered FROM kin_pulse_told t
+          JOIN kin_events e ON e.event_id = t.event_id
+          JOIN kin_held_posts h ON t.fact_key = 'left:' || h.hold_id`,
+        [{ state: "claimed", delivered: null }],
+      );
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect.each([

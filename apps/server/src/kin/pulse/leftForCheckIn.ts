@@ -22,7 +22,7 @@ import { teammateScheduleSql } from "../scheduled/personal.ts";
  */
 
 /** The told key a check-in reserves a left line by. */
-const LEFT = "left:";
+export const LEFT = "left:";
 export const isLeftKey = (key: string) => key.startsWith(LEFT);
 const holdOf = (key: string) => key.slice(LEFT.length);
 
@@ -124,33 +124,4 @@ export const settleLeft = Effect.fn("KinLeftForCheckIn.settle")(function* (input
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE kin_held_posts SET delivered_at = ${yield* Clock.currentTimeMillis}
     WHERE org_id = ${input.orgId} AND hold_id IN ${sql.in(holds)} AND delivered_at IS NULL`;
-});
-
-/**
- * Left lines a check-in reserved but never settled: its turn ended without `settleLeft` (a restart
- * after it posted, a stopped turn, a failed ledger write). As settling would: told if its turn
- * posted, else given back for the sweep or the next check-in.
- */
-export const settleStranded = Effect.fn("KinLeftForCheckIn.stranded")(function* (
-  orgId: KinOrgId,
-  now: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ holdId: string; eventId: string; posted: number }>`SELECT
-      h.hold_id AS "holdId", e.event_id AS "eventId",
-      EXISTS (SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
-        AND m.posting_wakeup_id = e.wakeup_id AND m.author_kind = 'agent' AND m.status = 'posted') AS posted
-    FROM kin_held_posts h
-    JOIN kin_pulse_told t ON t.org_id = h.org_id AND t.fact_key = ${LEFT} || h.hold_id
-    JOIN kin_events e ON e.org_id = t.org_id AND e.event_id = t.event_id AND e.state = 'done'
-    WHERE h.org_id = ${orgId} AND h.delivered_at IS NULL
-    ORDER BY h.hold_id, e.event_id`;
-  const told = rows.filter((row) => row.posted === 1).map((row) => row.holdId);
-  if (told.length > 0)
-    yield* sql`UPDATE kin_held_posts SET delivered_at = ${now}
-      WHERE org_id = ${orgId} AND hold_id IN ${sql.in(told)} AND delivered_at IS NULL`;
-  for (const row of rows)
-    if (row.posted !== 1 && !told.includes(row.holdId))
-      yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId}
-        AND event_id = ${row.eventId} AND fact_key = ${`${LEFT}${row.holdId}`}`;
 });
