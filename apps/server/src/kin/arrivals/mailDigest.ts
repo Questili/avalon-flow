@@ -209,12 +209,24 @@ const helperLine = (text: string, chars: number) =>
 
 const shortLine = (text: string) => cutLine(text.slice(0, LINE_CHARS * 4), LINE_CHARS);
 
+/**
+ * @public The helper's entry for each of `count` mails by number, as the person's digest shows it:
+ * the last it gave for a number stands, and a number outside 1 to `count` is dropped.
+ */
+export const entryByMail = (entries: ReadonlyArray<DigestEntry>, count: number) => {
+  const byMail = new Map<number, DigestEntry>();
+  for (const entry of entries)
+    if (Number.isInteger(entry.mail) && entry.mail >= 1 && entry.mail <= count)
+      byMail.set(entry.mail, entry);
+  return byMail;
+};
+
 /** @public The digest as the agent reads it; its eval prints the same. */
 export const digestText = (
   mails: ReadonlyArray<{ readonly line: Pick<KinPulseOutsideLine, "who" | "subject"> }>,
   entries: ReadonlyArray<DigestEntry>,
 ) => {
-  const byNumber = new Map(entries.map((entry) => [entry.mail, entry]));
+  const byNumber = entryByMail(entries, mails.length);
   const lines = mails.map(({ line }, index) => {
     const entry = byNumber.get(index + 1);
     const head = `${index + 1}. ${shortLine(line.who ?? "(no sender)")}: ${shortLine(line.subject ?? "(no subject)")}`;
@@ -383,9 +395,8 @@ const helperEntries = Effect.fn("KinMailDigest.helperEntries")(function* (
       for (let at = 0; at < chunk.length; at++) missed.add(start + at);
       continue;
     }
-    for (const entry of read)
-      if (Number.isInteger(entry.mail) && entry.mail >= 1 && entry.mail <= chunk.length)
-        entries.set(start + entry.mail - 1, entry);
+    for (const [mail, entry] of entryByMail(read, chunk.length))
+      entries.set(start + mail - 1, entry);
   }
   return { entries, missed };
 });
