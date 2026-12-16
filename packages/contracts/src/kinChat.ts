@@ -1635,6 +1635,8 @@ export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatErr
   privateNow: Schema.optionalKey(Schema.Struct({ by: Schema.String })),
   /** On a company pause that couldn't stop everything: what still runs. */
   stillRunning: Schema.optionalKey(KinStillRunning),
+  /** On adding a connection whose address is inside the owner's own network: the host to allow. */
+  insideHost: Schema.optionalKey(Schema.String),
 }) {}
 
 export const KinChatPinId = kinEntityId("KinChatPinId");

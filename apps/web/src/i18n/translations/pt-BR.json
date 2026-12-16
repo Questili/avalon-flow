@@ -15463,6 +15463,12 @@
   "ceb444e5e6a5e6f0": "Abrir no navegador do sistema",
   "880ccf5aa9af9214": "Nenhuma pré-visualização ainda",
   "3131370acd047db2": "Digite uma URL acima ou execute um script de desenvolvimento. Os servidores locais iniciados por esta thread aparecem aqui automaticamente.",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " está dentro da sua própria rede. Permitir que esta conexão o acesse?"
+  ],
+  "a4620bf76d66be52": "Permitir",
+  "1b7a4a7cd9f3f476": [["host"], ", um endereço dentro da sua rede"],
   "b40c8b13dee08ca5": "Usados recentemente",
   "d27f4c181a424585": "Servidores locais",
   "455002c606a67b6d": "Selecione um servidor local ativo para abri-lo nesta aba do navegador.",
