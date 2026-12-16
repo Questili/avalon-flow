@@ -2508,6 +2508,38 @@ export function build(
         lines.push(`Create “${name}” in ${path(parent)}`);
         continue;
       }
+      if (change.op === "trash") {
+        const chain = yield* open(change.id);
+        const row = chain.at(-1)!;
+        if (!row.parentId || row.recordId !== null)
+          return yield* invalid("Open this item in Files to change it.");
+        yield* guardAgentFolder(orgId, agent, viewer, chain);
+        if (
+          !viewer.all &&
+          (filingRole(row.role) !== null ||
+            (yield* subtreeNow(draft, chain)).some((at) => filingRole(at.at(-1)!.role) !== null))
+        )
+          return yield* refused(OWNERS_ONLY);
+        yield* planTrash(draft, actor, viewer, batch, chain);
+        lines.push(`Move ${path(chain)} to Trash`);
+        continue;
+      }
+      if (change.op === "restore") {
+        const chain = yield* chainNow(draft, change.id);
+        const row = chain.at(-1);
+        if (
+          !chain.length ||
+          row === undefined ||
+          row.trashedAt === null ||
+          !(yield* seenNow(draft, viewer, [chain])).has(change.id)
+        )
+          return yield* notFound;
+        if (row.recordId !== null) return yield* invalid("Open this item in Files to change it.");
+        yield* guardAgentFolder(orgId, agent, viewer, chain);
+        const placed = yield* planRestore(draft, actor, batch, chain);
+        lines.push(`Restore “${row.name}” to ${placed.folder.name || "Files"}`);
+        continue;
+      }
       const chain = yield* open(change.id);
       const row = chain.at(-1)!;
       if (!row.parentId || row.recordId !== null)

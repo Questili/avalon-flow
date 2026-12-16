@@ -152,12 +152,11 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import {
   isOnlyToolListingOf,
   markOutside,
-  outsideRead,
   type OutsideReadItem,
   outsideSource,
   outsideStamp,
-  OUTSIDE_REFUSAL,
   rememberTextLinks,
+  renderSource,
   stampKey,
 } from "../lead/OutsideContent.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
@@ -171,6 +170,7 @@ import {
   connectionEverById,
   connectionView,
   liveConnections,
+  holdConnectionNoteCard,
   pausedRefusal as paused,
   isOwnService,
   peopleMailboxes,
@@ -693,6 +693,7 @@ export type KinKeyAsk = (ask: {
   readonly label: string;
   readonly connectionId: string;
   readonly reason: string;
+  readonly afterReading?: string;
 }) => Effect.Effect<
   | { readonly _tag: "value"; readonly key: Redacted.Redacted<string> }
   | {
@@ -9246,9 +9247,6 @@ const make = Effect.gen(function* () {
         reason: undefined,
       };
       if (!canManage) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
-      // Mail could ask to relabel an account; only a turn that read none of it may.
-      if (yield* outsideRead(turn).pipe(provideSql))
-        return yield* refuse(turn, entry, fail("not_allowed", OUTSIDE_REFUSAL));
       const found = yield* resolveConnection(turn.orgId, input.connection).pipe(provideSql);
       if (found._tag !== "found")
         return yield* refuse(
@@ -9260,16 +9258,44 @@ const make = Effect.gen(function* () {
           ),
         );
       const text = input.note.replace(/\s+/g, " ").trim();
+      const nextNote = text === "" ? null : text;
+      const label = found.row.accountLabel ?? found.row.label;
+      const stamp = yield* outsideStamp(turn).pipe(provideSql);
+      const mail = stamp === undefined ? yield* callPrivacy(turn).pipe(provideSql) : null;
+      if (stamp !== undefined || mail !== null) {
+        if ((found.row.note ?? null) === nextNote) {
+          yield* record(turn, { ...entry, connectionId: found.row.connectionId, status: "ok" });
+          return {
+            note:
+              nextNote === null
+                ? `${label} already has no note.`
+                : `${label} already says "${nextNote}".`,
+          };
+        }
+        yield* holdConnectionNoteCard(turn, {
+          connectionId: found.row.connectionId,
+          label,
+          before: found.row.note ?? null,
+          note: nextNote,
+          baseUpdatedAt: found.row.updatedAt,
+          after: stamp ?? null,
+        }).pipe(Effect.provideService(KinChatService, chatService), provideSql);
+        yield* record(turn, { ...entry, connectionId: found.row.connectionId, status: "ok" });
+        return {
+          note:
+            nextNote === null
+              ? `Not saved yet: this turn read outside text, so clearing the note on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`
+              : `Not saved yet: this turn read outside text, so saving "${nextNote}" on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`,
+        };
+      }
       const now = yield* Clock.currentTimeMillis;
-      yield* sql`UPDATE kin_connections SET note = ${text === "" ? null : text}, updated_at = ${now}
+      yield* sql`UPDATE kin_connections SET note = ${nextNote}, updated_at = ${now}
         WHERE org_id = ${turn.orgId} AND connection_id = ${found.row.connectionId}
           AND removed_at IS NULL`;
       yield* record(turn, { ...entry, connectionId: found.row.connectionId, status: "ok" });
       return {
         note:
-          text === ""
-            ? `Cleared the note on ${found.row.accountLabel ?? found.row.label}.`
-            : `Saved: ${found.row.accountLabel ?? found.row.label} is "${text}".`,
+          nextNote === null ? `Cleared the note on ${label}.` : `Saved: ${label} is "${nextNote}".`,
       };
     }),
   );
@@ -9294,9 +9320,7 @@ const make = Effect.gen(function* () {
     // The company's connections where only the owner level reads, else the person's own.
     if (keyRows.length === 0)
       return yield* refuse(turn, entry, fail("not_allowed", KEY_FROM_TEAMMATE));
-    if (yield* outsideRead(turn).pipe(provideSql))
-      return yield* refuse(turn, entry, fail("not_allowed", OUTSIDE_REFUSAL));
-    const asker = yield* secretAsker(turn).pipe(provideSql);
+    const asker = yield* secretAsker(turn, { allowAfterOutside: true }).pipe(provideSql);
     if (asker === undefined)
       return yield* refuse(turn, entry, fail("not_allowed", SECRET_REQUEST_REFUSAL));
     const found = resolveAmong(keyRows, input.connection);
@@ -9312,7 +9336,7 @@ const make = Effect.gen(function* () {
     const row = found.row;
     const person =
       row.personId == null
-        ? yield* secretAddressee(turn).pipe(provideSql)
+        ? yield* secretAddressee(turn, { allowAfterOutside: true }).pipe(provideSql)
         : row.personId === asker.personId && reach.alone === asker.personId
           ? asker.personId
           : undefined;
@@ -9325,12 +9349,18 @@ const make = Effect.gen(function* () {
         fail("invalid_state", "This connection signs in instead of using a key."),
       );
     const label = row.accountLabel ?? row.label;
+    const stamp = yield* outsideStamp(turn).pipe(provideSql);
+    const afterReading =
+      stamp === undefined
+        ? undefined
+        : renderSource(stamp, yield* ownerLevel(turn.orgId, person).pipe(provideSql), person);
     const answer = yield* ask({
       turn,
       person,
       label,
       connectionId: row.connectionId,
       reason: input.reason,
+      ...(afterReading === undefined ? {} : { afterReading }),
     });
     if (answer._tag === "unsaved") {
       yield* record(turn, { ...entry, connectionId: null, status: "ok" });

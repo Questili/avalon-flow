@@ -67,17 +67,20 @@ export const KinFilesSaveToolkit = Toolkit.make(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_trash", {
     ...shared,
-    description: "Bin for 30 days. After outside reads ask for a new message.",
+    description: "Bin for 30 days. Same owner card after outside reads.",
     parameters: Organise.ItemInput,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("files_restore", {
     ...shared,
-    success: Schema.Struct({
-      id: KinFileId,
-      folder: KinFileStep,
-      elsewhere: Schema.Boolean,
-      audience: KinFileAudience,
-    }),
+    success: Schema.Union([
+      Schema.Struct({
+        id: KinFileId,
+        folder: KinFileStep,
+        elsewhere: Schema.Boolean,
+        audience: KinFileAudience,
+      }),
+      shared.success,
+    ]),
     description: "Restore a file or folder from the bin. Find its ID with files_list, view trash.",
     parameters: Organise.ItemInput,
   }).annotate(McpSchema.EnabledWhen, enabled),

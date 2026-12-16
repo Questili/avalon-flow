@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { queuePersonPush } from "../push/personPost.ts";
+import { holdLine } from "../triggers/quietHold.ts";
 import * as Reach from "./Reach.ts";
 import { cutText } from "../text.ts";
 import type { RelayPlan } from "../widgets/cardPlans.ts";
@@ -20,7 +21,13 @@ import type { RelayPlan } from "../widgets/cardPlans.ts";
 /** A held relay's button and the line under it: what it does, and to whom. */
 export const relayShown = (plan: RelayPlan) =>
   plan.send
-    ? { button: `Send to ${plan.to.name}`, line: `Send these words to ${plan.to.name}` }
+    ? {
+        button: `Send to ${plan.to.name}`,
+        line:
+          plan.checkIn === undefined
+            ? `Send these words to ${plan.to.name}`
+            : `Leave these words for ${plan.to.name}'s next check-in`,
+      }
     : { button: "Don't send", line: `Don't send this to ${plan.to.name}` };
 
 /** The turn's receipt for a held relay; a tap moves it `tapped`, then `sending`, then `sent`. */
@@ -83,8 +90,12 @@ export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
     wakeupId: lead.wakeupId,
     ...input,
   }));
+  const where =
+    input.checkIn === undefined
+      ? `Goes to ${input.to.name} in their chat with this agent`
+      : `Waits for ${input.to.name}'s next check-in (${input.checkIn.when})`;
   const parts = [
-    `Goes to ${input.to.name} in their chat with this agent${input.relay.personName === undefined ? "" : `, shown as sent by ${input.relay.personName}`}. It was written after reading ${input.relay.afterReading ?? "text from outside"}, so it waits for you.`,
+    `${where}${input.relay.personName === undefined ? "" : `, shown as sent by ${input.relay.personName}`}. It was written after reading ${input.relay.afterReading ?? "text from outside"}, so it waits for you.`,
     input.body,
   ];
   const labels = plans.map((plan) => relayShown(plan).button);
@@ -150,6 +161,23 @@ export const sendHeldRelay = Effect.fn("KinRelayCard.send")(function* (
     ...(plan.relay.personName === undefined ? {} : { personName: plan.relay.personName }),
     ...(plan.relay.afterReading === undefined ? {} : { afterReading: plan.relay.afterReading }),
   };
+  if (plan.checkIn !== undefined) {
+    yield* holdLine({
+      orgId,
+      chatId: KinChatId.make(plan.chatId),
+      personId: KinPersonId.make(plan.to.personId),
+      key: plan.messageId,
+      body: plan.body,
+      audience: "chat",
+      at: plan.checkIn.at,
+      deferred: "check_in",
+      wakeupId: plan.wakeupId,
+      agentId: KinAgentId.make(plan.agentId),
+      relay,
+      ...(plan.waits === true ? { waits: true as const } : {}),
+    });
+    return;
+  }
   // As a relay held through quiet hours arrives: the agent's message, its pictures decided by
   // the turn that wrote it.
   const sent = yield* chat.notice({
