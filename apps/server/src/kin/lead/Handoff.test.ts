@@ -3883,3 +3883,88 @@ it.effect("a turn private to the owner passes words on to anyone else only on hi
     }),
   ),
 );
+
+it.effect("after outside text, a check-in relay waits on the Send card before being queued", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats, services, chiefChat } = ctx;
+      const { postTo } = Context.get(services, KinLevelGate);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
+      const meeraChat = (yield* chats.createDirect(
+        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+        { orgId, agentId: chief },
+      )).chatId;
+      const [meeraMember] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+          FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${meeraChat}
+            AND person_id = 'meera'`;
+      yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+            project_id, workspace_strategy_json, model_selection_json, runtime_mode,
+            interaction_mode, created_by, creation_source, created_at, updated_at,
+            last_run_status, run_count, next_run_at)
+          VALUES ('task-check-in-card', 'Afternoon check-in', 'Check in', 1,
+            '{"type":"fixed_time","timeOfDay":"15:30","weekdays":[1,2,3,4,5]}', 'project', '{}',
+            '{}', 'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0,
+            '2026-11-17T23:30:00.000Z')`;
+      yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+            source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
+            updated_at, check_in)
+          VALUES ('task-check-in-card', ${orgId}, 'checkin-afternoon', ${chief}, ${chiefChat},
+            'kin-seed', ${owner.personId}, 'owner_only', 'hash', 'inbox', 0, 0, 1)`;
+      const asked = yield* chats.send(
+        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+        {
+          chatId: meeraChat,
+          body: "Leave the kickoff note for Rhea's check-in.",
+          clientMessageId: "meera-checkin-outside",
+        },
+      );
+      yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+          WHERE org_id = ${orgId} AND wakeup_id = ${`${chief}-wake`}`;
+      yield* sql`UPDATE kin_wakeups SET audience = NULL WHERE wakeup_id = ${`${chief}-wake`}`;
+      yield* ctx.claim("meera-checkin-ev", chief, {
+        provenance: { _tag: "human", personId: "meera", memberId: meeraMember!.memberId },
+        chatId: meeraChat,
+        messageId: asked.messageId,
+      });
+      const [ownerRow] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${owner.personId}`;
+      yield* markOutside({ orgId, wakeupId: `${chief}-wake` }, "mail");
+      const relayed = yield* handoff
+        .relay(
+          scopeFor(chief),
+          {
+            to: ownerRow!.name,
+            text: "Kickoff moved to Tuesday 11:00.",
+            sourceEventId: "meera-checkin-ev",
+            checkIn: true,
+          },
+          postTo,
+        )
+        .pipe(Effect.provideContext(services));
+      assert.isFalse(relayed.sent);
+      const queuedBefore = yield* sql`SELECT 1 FROM kin_held_posts
+          WHERE org_id = ${orgId} AND kind GLOB 'kin-relay:*:checkin-*'`;
+      assert.lengthOf(queuedBefore, 0);
+      const [card] = yield* sql<{ widgetId: KinWidgetId }>`SELECT widget_id AS "widgetId"
+          FROM kin_card_plans WHERE org_id = ${orgId}
+            AND json_extract(plan_json, '$.kind') = 'relay_send'
+            AND json_extract(plan_json, '$.send') = 1`;
+      assert.isDefined(card);
+      yield* chats.act(
+        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+        {
+          widgetId: card!.widgetId,
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          clientActionId: `${card!.widgetId}:option-1`,
+        },
+      );
+      const queuedAfter = yield* sql<{ body: string }>`SELECT body
+          FROM kin_held_posts WHERE org_id = ${orgId} AND kind GLOB 'kin-relay:*:checkin-*'`;
+      assert.lengthOf(queuedAfter, 1);
+      assert.include(queuedAfter[0]!.body, "Kickoff moved to Tuesday 11:00.");
+    }),
+  ),
+);

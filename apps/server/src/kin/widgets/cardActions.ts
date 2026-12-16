@@ -24,6 +24,8 @@ import { recommendShown, runRecommend } from "../recommend/card.ts";
 import { quietShown, runQuiet } from "../lead/quietRunCard.ts";
 import { ruleHeldShown, runRuleHeld } from "../arrivals/ruleHeldCard.ts";
 import { characterShown, runCharacterCard } from "../lead/characterCard.ts";
+import { profileShown, runProfileCard } from "../lead/peopleUpdate.ts";
+import { connectionNoteShown, runConnectionNoteCard } from "../connections/ConnectionRows.ts";
 import { privateShareShown, runPrivateShare } from "../lead/privateShare.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
 import { handoverShown, runHandover } from "../people/handoverCard.ts";
@@ -78,6 +80,8 @@ import {
   cardHandover,
   isAnswered,
   isCharacterPlan,
+  isConnectionNotePlan,
+  isProfilePlan,
   isQuiet,
   isRuleHeld,
   isBankAlertPlan,
@@ -175,6 +179,12 @@ const labelOf = (plan: PresentedPlan): string => {
     case "character_apply":
     case "character_keep":
       return characterShown(plan).label;
+    case "profile_apply":
+    case "profile_keep":
+      return profileShown(plan).label;
+    case "connection_note_apply":
+    case "connection_note_keep":
+      return connectionNoteShown(plan).label;
     case "private_send":
     case "private_keep":
       return privateShareShown(plan).label;
@@ -244,6 +254,12 @@ const lineOf = (plan: PresentedPlan): string => {
     case "character_apply":
     case "character_keep":
       return characterShown(plan).line;
+    case "profile_apply":
+    case "profile_keep":
+      return profileShown(plan).line;
+    case "connection_note_apply":
+    case "connection_note_keep":
+      return connectionNoteShown(plan).line;
     case "private_send":
     case "private_keep":
       return privateShareShown(plan).line;
@@ -375,6 +391,8 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
         isRuleHeld(sealed) ||
         isBankAlertPlan(sealed) ||
         isCharacterPlan(sealed) ||
+        isProfilePlan(sealed) ||
+        isConnectionNotePlan(sealed) ||
         isPrivateShare(sealed) ||
         isMailPlan(sealed)))
   )
@@ -534,6 +552,8 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     isRuleHeld(sealed) ||
     isBankAlertPlan(sealed) ||
     isCharacterPlan(sealed) ||
+    isProfilePlan(sealed) ||
+    isConnectionNotePlan(sealed) ||
     isPrivateShare(sealed)
   )
     return undefined;
@@ -686,6 +706,8 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (isQuiet(plan)) return yield* runQuiet(tap, plan);
   if (isRuleHeld(plan)) return yield* runRuleHeld(tap, plan);
   if (isCharacterPlan(plan)) return yield* runCharacterCard(tap, plan);
+  if (isProfilePlan(plan)) return yield* runProfileCard(tap, plan);
+  if (isConnectionNotePlan(plan)) return yield* runConnectionNoteCard(tap, plan);
   if (isPrivateShare(plan)) return yield* runPrivateShare(tap, plan);
   if (isAnswered(plan)) return yield* runAnswered(tap, plan, deps.chat);
   if (isTaken(plan))

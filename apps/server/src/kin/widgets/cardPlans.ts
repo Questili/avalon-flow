@@ -1,10 +1,12 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
+  KinDay,
   KinLeadCreateInput,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
+  KinPeopleUpdateProfileInput,
   KinSignedMoney,
   type KinOrgId,
   KinPersonId,
@@ -102,6 +104,8 @@ export const CARD_HANDOVERS = {
   bank_alert_dismiss: "books",
   recommend: "company",
   leaver: "people",
+  connection_note_apply: "connections",
+  connection_note_keep: "connections",
 } as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
 
 /** Only a card whose sealed actions all require the same handover can go to its holders. */
@@ -700,6 +704,13 @@ const RelayPlan = Schema.Struct({
   sourceChatId: Schema.optionalKey(Schema.String),
   /** A teammate's request passed on: the recipient's answer is awaited, as a sent one's is. */
   waits: Schema.optionalKey(Schema.Literal(true)),
+  /** Leave for the owner's next check-in on tap instead of posting immediately (`Handoff.ts`). */
+  checkIn: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.Number,
+      when: Schema.String,
+    }),
+  ),
 });
 export type RelayPlan = typeof RelayPlan.Type;
 /**
@@ -801,6 +812,46 @@ const CharacterPlan = Schema.Struct({
 });
 export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
+/**
+ * A person's profile edit or away date, held after outside text (`peopleUpdate.ts`, `awaySet.ts`):
+ * Apply writes on that person's tap, or on `asker`'s (still owner-level) tap for edits to someone
+ * else's profile, while `profile_updated_at` (or `away_until` when `baseAway` is set) still matches.
+ */
+const ProfilePlan = Schema.Struct({
+  kind: Schema.Literals(["profile_apply", "profile_keep"]),
+  personId: KinPersonId,
+  asker: Schema.optionalKey(KinPersonId),
+  name: Schema.String,
+  slot: Schema.Literals(["profile", "away"]),
+  baseUpdatedAt: Schema.NullOr(Schema.Number),
+  baseAway: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  patch: Schema.Struct({
+    displayName: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.displayName),
+    roleTags: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.roleTags),
+    skills: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.skills),
+    timeZone: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.timeZone),
+    workHours: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.workHours),
+    talkStyle: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.talkStyle),
+    awayUntil: Schema.optionalKey(Schema.NullOr(KinDay)),
+  }),
+  summary: Schema.String,
+});
+export type ProfilePlan = typeof ProfilePlan.Type;
+export const isProfilePlan = Schema.is(ProfilePlan);
+/**
+ * A connection's note change, held after outside text (`ConnectionsService.ts`): Apply writes the
+ * exact note on an owner's or Connections holder's tap while `updated_at` matches `baseUpdatedAt`.
+ */
+const ConnectionNotePlan = Schema.Struct({
+  kind: Schema.Literals(["connection_note_apply", "connection_note_keep"]),
+  connectionId: Schema.String,
+  label: Schema.String,
+  before: Schema.NullOr(Schema.String),
+  note: Schema.NullOr(Schema.String),
+  baseUpdatedAt: Schema.Number,
+});
+export type ConnectionNotePlan = typeof ConnectionNotePlan.Type;
+export const isConnectionNotePlan = Schema.is(ConnectionNotePlan);
 const FilingPlan = Schema.Struct({
   kind: Schema.Literal("filing"),
   apply: Schema.Boolean,
@@ -818,6 +869,8 @@ const FilingPlan = Schema.Struct({
       }),
       Schema.Struct({ op: Schema.Literal("rename"), id: Schema.String, name: Schema.String }),
       Schema.Struct({ op: Schema.Literal("move"), id: Schema.String, toId: Schema.String }),
+      Schema.Struct({ op: Schema.Literal("trash"), id: Schema.String }),
+      Schema.Struct({ op: Schema.Literal("restore"), id: Schema.String }),
     ]),
   ),
 });
@@ -932,6 +985,8 @@ export const CardPlan = Schema.Union([
   BillPaidPlan,
   QuietPlan,
   CharacterPlan,
+  ProfilePlan,
+  ConnectionNotePlan,
   PrivateSharePlan,
   CorrectPlan,
   InvoiceAmountPlan,
