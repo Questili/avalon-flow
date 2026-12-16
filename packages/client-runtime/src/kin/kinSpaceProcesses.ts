@@ -183,7 +183,7 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
           confirm: { title: c.confirmResume, detail: "summary" },
           primary: !process.review,
         },
-        ...(process.pending
+        ...(process.pending || process.canStopFailed
           ? [
               {
                 action: "stop" as const,

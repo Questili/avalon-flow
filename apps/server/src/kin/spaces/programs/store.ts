@@ -210,7 +210,7 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       AND version=${row.version} AND status NOT IN ('skipped','queued','executing') ORDER BY updated_at DESC,rowid DESC LIMIT 1`;
     // Like reviews, offer one unresolved step at a time, oldest attempt first.
     const [failed] =
-      peer || row.status !== "active"
+      peer || row.status === "draft"
         ? []
         : yield* sql<
             Pick<Outcome, "run_id" | "step" | "outcome">
@@ -231,7 +231,7 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       peer || row.status !== "paused"
         ? []
         : yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
-      AND version=${row.version} AND status IN ('queued','waiting','review','failed') LIMIT 1`;
+      AND status IN ('queued','waiting','review') LIMIT 1`;
     results.push({
       id,
       name: escape(def.name, '"'),
@@ -247,7 +247,8 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       ...(review?.question
         ? { review: { run: review.run_id + ":" + review.step, question: review.question } }
         : {}),
-      ...(failed ? { retry: failed.run_id + ":" + failed.step } : {}),
+      ...(failed && row.status === "active" ? { retry: failed.run_id + ":" + failed.step } : {}),
+      ...(failed && row.status === "paused" ? { canStopFailed: true as const } : {}),
       ...(row.status === "paused" && (yield* hasArchivedList(orgId, def))
         ? { listArchived: true as const }
         : {}),

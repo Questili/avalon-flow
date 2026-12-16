@@ -225,7 +225,16 @@ const advance = Effect.fn("SpaceProcesses.advance")(function* (orgId: KinOrgId, 
   yield* sql`UPDATE kin_process_runs SET status=${result.status},outcome=${result.outcome},step=step+${result.status === "failed" ? 0 : 1},
    review_rev=${result.status === "failed" ? job.review_rev : (result.reviewRev ?? null)},checkpoint=${checkpoint},figures=${figures},due_at=${result.next ?? null},question=${result.question ?? null},updated_at=${now}
    WHERE ${where}`;
-  // Keep at most 100 settled receipts; a failed step still needs its checkpoint for Retry.
+  // Failed runs have their own 100-row budget per version. Protect the handle on the
+  // card (oldest attempt), then keep the 99 most recent failures.
+  if (result.status === "failed") {
+    const failed = sql`org_id=${orgId} AND process_id=${job.process_id} AND version=${job.version} AND status='failed'`;
+    yield* sql`DELETE FROM kin_process_runs WHERE rowid IN (
+      SELECT rowid FROM kin_process_runs WHERE ${failed}
+        AND rowid != (SELECT rowid FROM kin_process_runs WHERE ${failed} ORDER BY updated_at,rowid LIMIT 1)
+        ORDER BY updated_at DESC,rowid DESC LIMIT 16 OFFSET 99)`;
+  }
+  // Keep at most 100 settled receipts; never evict a pending review or a wait.
   if (
     result.status === "done" ||
     result.status === "failed" ||

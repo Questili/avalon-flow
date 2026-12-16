@@ -873,7 +873,9 @@ it.effect(
         yield* tick(orgId);
         assert.strictEqual((yield* cards(person(ctx)))[0]?.retry, second!.runId + ":0");
         yield* act(ctx, id, rev, "pause", "pause");
-        assert.isTrue((yield* cards(person(ctx)))[0]?.pending);
+        const [paused] = yield* cards(person(ctx));
+        assert.isUndefined(paused?.pending);
+        assert.isTrue(paused?.canStopFailed);
         yield* act(ctx, id, rev + 1, "stop", "dismiss");
         yield* act(ctx, id, rev + 2, "activate", "resume");
         assert.isUndefined((yield* cards(person(ctx)))[0]?.retry);
@@ -889,6 +891,42 @@ it.effect(
         assert.strictEqual(edited.workflow.version, 2);
       }),
     ),
+);
+
+it.effect("a repeating failure keeps a bounded history without losing the offered Retry", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const { id, rev } = yield* activated(ctx, {
+        name: "Check rota",
+        start: { when: "button" },
+        steps: [{ action: "createTask", with: { title: "Check shift" } }],
+      });
+      yield* sql`CREATE TRIGGER fail_shift BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
+        BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+      yield* act(ctx, id, rev, "run", "first");
+      yield* tick(orgId);
+      const original = (yield* cards(person(ctx)))[0]?.retry;
+      assert.isDefined(original);
+      yield* act(ctx, id, rev, "retry", "still-broken", original);
+      yield* tick(orgId);
+      assert.strictEqual((yield* cards(person(ctx)))[0]?.retry, original);
+      yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<99)
+        SELECT ${orgId},${id},1,'failed:'||i,'failed',0,0 FROM n`;
+      yield* act(ctx, id, rev, "run", "new");
+      yield* tick(orgId);
+      const kept = yield* runs(ctx, id);
+      assert.lengthOf(kept, 100);
+      assert.strictEqual(kept.at(-1)?.status, "failed");
+      assert.strictEqual((yield* cards(person(ctx)))[0]?.retry, original);
+      yield* sql`DROP TRIGGER fail_shift`;
+      yield* act(ctx, id, rev, "retry", "fixed", original);
+      yield* tick(orgId);
+      assert.strictEqual(yield* workCount(ctx), 1);
+      assert.notStrictEqual((yield* cards(person(ctx)))[0]?.retry, original);
+    }),
+  ),
 );
 
 it.effect("a retry rechecks the won revision even if another win replaced it", () =>
