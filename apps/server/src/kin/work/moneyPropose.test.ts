@@ -1123,8 +1123,21 @@ it.effect(
       yield* chat.act(meera, tapOf(hers, "meera-again")).pipe(Effect.flip);
       assert.lengthOf(yield* numbered(), 2);
 
+      // The same proposal from three wake-ups: one open card in her chat, the latest.
+      const fourth = yield* issuable("Fourth audit", "invoice-4");
+      let repeat = meeraTurn;
+      for (const id of ["Issue the fourth draft", "Issue it again", "And once more"]) {
+        repeat = yield* after(repeat.wakeupId, id, owners, meera);
+        yield* proposeIssue(repeat, fourth.key);
+      }
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_asks WHERE org_id = ${orgId} AND chat_id = ${hers.chatId}
+          AND ending IS NULL`,
+        1,
+      );
+
       // A schedule's turn with nobody asking: the owners' card, in Rhea's chat; any owner taps it.
-      const routine = yield* after(meeraTurn.wakeupId, "issue-routine", direct.chatId);
+      const routine = yield* after(repeat.wakeupId, "issue-routine", direct.chatId);
       const third = yield* issuable("Third audit", "invoice-3");
       const unasked = yield* proposeIssue(routine, third.key);
       assert.strictEqual(unasked.where, "Waiting on you");

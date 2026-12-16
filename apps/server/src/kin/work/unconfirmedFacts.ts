@@ -663,12 +663,23 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
           .join(" and ");
       const uses = usedBy(given.map((one) => one.field));
       const heldField = (item: UnconfirmedItem) => held.some((one) => one.field === item.field);
+      // A books holder who never opened their chat with the agent gets it opened for the card,
+      // as a routed ask's is (`KinAsks.open`).
+      const directOf = Effect.fn("KinUnconfirmed.directOf")(function* (personId: KinPersonId) {
+        const found = yield* directChatWith(sql, orgId, personId, lead.agentId);
+        const chat = yield* Effect.serviceOption(KinChatService);
+        if (found !== undefined || !expense || Option.isNone(chat)) return found;
+        const opened = chat.value.createDirect(
+          { _tag: "person", orgId, personId },
+          { orgId, agentId: KinAgentId.make(lead.agentId) },
+        );
+        return (yield* Effect.option(opened)).pipe(
+          Option.map((one) => one.chatId),
+          Option.getOrUndefined,
+        );
+      });
       // Outside text is kept for no other chat's eyes: refused before anything of it is stored.
       if (stamp !== undefined && held.length > 0) {
-        const there =
-          who === undefined
-            ? undefined
-            : yield* directChatWith(sql, orgId, who.personId, lead.agentId);
         const here = (yield* turnChat({ ...lead, wakeupId: lead.wakeupId }))?.chatId;
         // An expense's payee or funder goes to its books holder's own chat when they asked, or
         // nobody did (a mail rule, a schedule); a teammate's ask still stays in their chat.
@@ -677,6 +688,12 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
           held.every((one) => isExpense(one.field)) &&
           (yield* privateTo(lead)) === null &&
           (asker === null || asker === who?.personId);
+        const there =
+          who === undefined
+            ? undefined
+            : books
+              ? yield* directOf(who.personId)
+              : yield* directChatWith(sql, orgId, who.personId, lead.agentId);
         if (there === undefined || (there !== here && !books))
           return `Not kept: ${record.key} (${describe(held)}). ${OUTSIDE_ASK} ${name} can set it on ${record.title}'s page.`;
       }
@@ -725,10 +742,7 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
         );
       const carded = older.filter((row) => row.proposal.items.every(fits));
       const latest = carded.at(-1);
-      const chatId =
-        who === undefined
-          ? undefined
-          : yield* directChatWith(sql, orgId, who.personId, lead.agentId);
+      const chatId = who === undefined ? undefined : yield* directOf(who.personId);
       const alreadyOpen =
         latest !== undefined &&
         latest.chatId === chatId &&

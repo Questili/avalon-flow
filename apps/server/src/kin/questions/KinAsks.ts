@@ -1162,9 +1162,14 @@ const make = Effect.gen(function* () {
     const recipient = owner ? "owner_level" : "person";
     const personNameForCard = owner ? "the owners" : name;
     const now = yield* Clock.currentTimeMillis;
-    // A confined turn learns nothing of asks in chats it can't read: it sees only its own chat's.
+    // A confined turn learns nothing of asks in chats it can't read: it sees its own chat's, and
+    // what confined turns sent elsewhere from it, so a repeat revises its routed card.
     const confined = outside !== undefined || privatePerson !== null;
-    const seen = confined ? sql`AND chat_id = ${asked}` : sql``;
+    const seen = confined
+      ? sql`AND (chat_id = ${asked} OR (asker_chat_id = ${asked} AND EXISTS (SELECT 1
+          FROM kin_event_outside o WHERE o.org_id = kin_asks.org_id
+            AND o.event_id IN ('ask-source:' || kin_asks.ask_id, 'ask-private:' || kin_asks.ask_id))))`
+      : sql``;
     // Kin's own cards never count against an agent's five, nor a connection's Confirm card.
     const counted = sql`AND ${sql.literal(agentsOwn)} AND NOT EXISTS (SELECT 1 FROM kin_card_plans p
       WHERE p.org_id = kin_asks.org_id AND p.widget_id = kin_asks.widget_id

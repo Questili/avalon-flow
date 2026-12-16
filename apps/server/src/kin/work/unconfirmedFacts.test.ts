@@ -1212,5 +1212,34 @@ it.effect(
       yield* answer(hers!.widgetId, mateId, true);
       assert.strictEqual((yield* stored(exp.key)).field("vendor"), "Books Host");
       assert.lengthOf(yield* cards, 0);
+
+      // Dev holds the books but never opened his chat with the lead: it opens for his card.
+      const { row: devs } = yield* records.create(orgId, rhea, {
+        list: "expenses",
+        title: "Courier, Nov 2026",
+        owner: { _tag: "person", personId: booksMate },
+        amount: { minor: 9000, currency: "USD" },
+        fields: { vendor: "Old Courier" },
+        originKey: "seed:exp-2",
+      });
+      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+          expires_at)
+        VALUES ('dev-session', ${booksMate}, '[]', 'bearer-access-token', ${at},
+          '9999-12-31T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('dev-session', ${orgId}, ${booksMate}, 0)`;
+      const courier = yield* LeadWork.update(scope, {
+        key: devs.key,
+        sourceEventId: yield* turn("Courier from the forwarded mail", "mate alone", {
+          author: "agent",
+          outside: true,
+        }),
+        fields: { vendor: "New Courier" },
+      });
+      assert.notInclude(courier.unconfirmed ?? "", "Not kept");
+      const [opened] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
+        WHERE direct_key = ${`${booksMate}:${lead}`}`;
+      const [his] = yield* cards;
+      assert.deepInclude(his, { chatId: opened!.chatId, awaiting: JSON.stringify([booksMate]) });
     }).pipe(Effect.provide(layer)),
 );
