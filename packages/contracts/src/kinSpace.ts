@@ -726,8 +726,10 @@ const SpaceProcess = Schema.Struct({
     Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
   ),
   review: Schema.optional(Schema.Struct({ run: Schema.String, question: Schema.String })),
-  /** The failed run and step a retry repeats, when the latest run failed. */
+  /** The next unresolved run and step a retry repeats, independent of the latest outcome. */
   retry: Schema.optional(Schema.String),
+  /** Failed steps can be stopped while paused, but are not waiting runs. */
+  canStopFailed: Schema.optional(Schema.Literal(true)),
   /** Paused with runs still waiting, which the owner may stop. */
   pending: Schema.optional(Schema.Literal(true)),
   /** The tasks it makes, as its summary says, are Only me. */
@@ -1046,6 +1048,31 @@ export const KinSpaceOpInput = Schema.Union([
 ]);
 export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 
+const ArchiveWorkflows = Schema.Array(
+  Schema.Struct({
+    id: KinSpaceId,
+    rev: NonNegativeInt,
+    name: Schema.String,
+    pending: Schema.optional(Schema.Literal(true)),
+  }),
+);
+
+export type KinSpaceArchiveWorkflows = typeof ArchiveWorkflows.Type;
+
+/** Active workflows and those already paused with work still waiting. */
+export function kinSpaceArchiveWorkflows(
+  processes: KinSpaceView["processes"],
+): KinSpaceArchiveWorkflows {
+  return (processes ?? [])
+    .filter((flow) => flow.status === "active" || (flow.status === "paused" && flow.pending))
+    .map(({ id, rev, name, status }) => ({
+      id,
+      rev,
+      name,
+      ...(status === "paused" ? { pending: true as const } : {}),
+    }));
+}
+
 export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
   processAction: Schema.optional(
@@ -1074,6 +1101,8 @@ export const KinSpaceShapeInput = Schema.Struct({
     Schema.Struct({ id: KinSpaceId, name: CustomLabel, list: Schema.optional(KinSpaceRegister) }),
   ),
   archive: Schema.optional(Schema.Boolean),
+  /** Active workflow ids shown on the archive confirmation. */
+  archiveActive: Schema.optional(Schema.Array(KinSpaceId)),
   field: Schema.optional(FieldEdit),
   editor: Schema.optional(
     Schema.Struct({ personId: KinPersonId, grant: Schema.Boolean, rev: NonNegativeInt }),
@@ -1129,6 +1158,7 @@ export const KinSpaceShapeResult = Schema.Union([
     ok: Schema.Literal(false),
     rev: NonNegativeInt,
     errors: Schema.Array(KinSpaceProblem),
+    archiveWorkflows: Schema.optional(ArchiveWorkflows),
   }),
 ]);
 export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;

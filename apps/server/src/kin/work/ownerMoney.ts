@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 import { pauseForList } from "../spaces/programs/store.ts";
 import { liveScopes } from "../access/liveScopes.ts";
@@ -123,10 +124,23 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
     team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]),
     team === undefined ? undefined : candidates.map((def) => def.id),
   );
+  // Visible open counts cannot establish emptiness. Check the same predicate as the
+  // write in one query, without exposing counts or details of private entries.
+  const empty = new Set<string>();
+  if (shared.size) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ id: string }>`SELECT g.register_id AS id FROM kin_registers g
+      WHERE g.org_id = ${input.orgId} AND g.register_id IN ${sql.in([...shared])}
+        AND NOT EXISTS (${ownerLevelListEntries(sql, input.orgId, sql`g.register_id`)})`;
+    for (const row of rows) empty.add(row.id);
+  }
   return {
     lists: candidates
       .filter((def) => team === undefined || shared.has(def.id) || open.has(def.id))
-      .map((def) => toDefinition(def, open.get(def.id) ?? 0, input.accept, def.id === bank)),
+      .map((def) => ({
+        ...toDefinition(def, open.get(def.id) ?? 0, input.accept, def.id === bank),
+        ...(shared.has(def.id) && def.archivedAt === null ? { canArchive: empty.has(def.id) } : {}),
+      })),
     billToByName: true,
   };
 }, workFailure);
@@ -144,10 +158,11 @@ export const announceTeamChange = Effect.fn("KinMoney.announceTeamChange")(funct
   for (const topic of ["workLists", "shell", "pulse"] as const) yield* refresh.touch(orgId, topic);
 });
 
-const ownerLevelListHasEntries = (sql: SqlClient.SqlClient, orgId: KinOrgId, list: string) =>
-  sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND register_id = ${list} LIMIT 1`.pipe(
-    Effect.map((rows) => rows.length > 0),
-  );
+const ownerLevelListEntries = (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  list: string | Statement.Fragment,
+) => sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND register_id = ${list} LIMIT 1`;
 
 const ownerLevelListHasPayments = (sql: SqlClient.SqlClient, orgId: KinOrgId, list: string) =>
   sql`SELECT 1 FROM kin_record_payments p
@@ -201,7 +216,7 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         if (restricted)
           return yield* ownerOnly("Only an owner can change a list's money or private fields.");
         if (input.archived === true && def.archivedAt === null) {
-          if (yield* ownerLevelListHasEntries(sql, input.orgId, def.id))
+          if ((yield* ownerLevelListEntries(sql, input.orgId, def.id)).length > 0)
             return yield* ownerOnly("Only an owner can archive a list that has entries.");
         }
       }

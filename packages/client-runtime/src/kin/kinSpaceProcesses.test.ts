@@ -63,6 +63,15 @@ describe("kinSpaceProcessButtons", () => {
       ],
     ],
     [
+      "a paused one with failed steps can stop them without resuming",
+      { ...base, status: "paused", canStopFailed: true },
+      [
+        ["activate", "summary"],
+        ["stop", "summary"],
+        ["remove", "summary"],
+      ],
+    ],
+    [
       "an active one whose last run failed offers to retry that step first",
       { ...base, status: "active", retry: "manual:a:2" },
       [

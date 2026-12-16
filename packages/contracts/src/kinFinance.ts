@@ -152,6 +152,8 @@ export const KinListDefinition = Schema.Struct({
   numbering: Schema.optional(KinNumberingRule),
   archivedAt: Schema.NullOr(IsoDateTime),
   rev: NonNegativeInt,
+  /** On a teammate's active team lists, whether the host would accept Archive. */
+  canArchive: Schema.optional(Schema.Boolean),
   /** Entries that are neither done nor dropped. */
   open: NonNegativeInt,
 });

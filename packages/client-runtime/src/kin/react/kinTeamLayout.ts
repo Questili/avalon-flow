@@ -1,8 +1,10 @@
 import { kinSpaceHome } from "../kinSpaceHome.ts";
+import { kinSpaceArchiveWorkflows } from "@t3tools/contracts";
 import type {
   KinListDefinition,
   KinShell,
   KinSpaceView,
+  KinSpaceArchiveWorkflows,
   KinSpaceShapeInput,
   KinSpaceShapeResult,
   KinSpaceOp,
@@ -77,10 +79,14 @@ export const kinSpaceSourceLists = (
   );
 
 /** Plain-words workflow impact shown before archiving a private or team Space. */
-export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
-  const processes = view.processes ?? [];
-  const active = processes.filter((flow) => flow.status === "active");
-  const waiting = processes.filter((flow) => flow.status === "paused" && flow.pending === true);
+export function kinSpaceArchiveImpact(
+  view: KinSpaceView | { readonly archiveWorkflows: KinSpaceArchiveWorkflows },
+  m: M,
+): string {
+  const workflows =
+    "archiveWorkflows" in view ? view.archiveWorkflows : kinSpaceArchiveWorkflows(view.processes);
+  const active = workflows.filter((flow) => !flow.pending);
+  const waiting = workflows.filter((flow) => flow.pending);
   const parts = [
     ...(active.length > 0
       ? [[m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")]
@@ -105,6 +111,9 @@ export function useTeamLayout(
   const personal = view.privateArchived !== undefined;
   const [action, setAction] = useState<"create" | "rename" | "archive" | "restore" | null>(
     personal ? (view.privateArchived ? "restore" : "archive") : null,
+  );
+  const [preview, setPreview] = useState<KinSpaceArchiveWorkflows>(() =>
+    kinSpaceArchiveWorkflows(view.processes),
   );
   const [name, setName] = useState("");
   const [source, setSource] = useState<KinSpaceRegister | null>(null);
@@ -136,7 +145,10 @@ export function useTeamLayout(
     pending.current = false;
     setBusy(false);
     if (!out.ok) return setProblem(out.problem);
-    if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? failure);
+    if (!out.value.ok) {
+      if (out.value.archiveWorkflows) setPreview(out.value.archiveWorkflows);
+      return setProblem(out.value.errors[0]?.message ?? failure);
+    }
     close(change.create?.id);
   };
   const fields = useTeamFields(
@@ -231,8 +243,11 @@ export function useTeamLayout(
                   custom
                     ? {
                         label: m(archived ? SPACE_MANAGE.restore : SPACE_MANAGE.archive),
-                        run: () =>
-                          archived ? void submit({ archive: false }) : setAction("archive"),
+                        run: () => {
+                          if (archived) return void submit({ archive: false });
+                          setPreview(kinSpaceArchiveWorkflows(view.processes));
+                          setAction("archive");
+                        },
                       }
                     : {
                         label: m(SPACE_MANAGE.create),
@@ -249,7 +264,8 @@ export function useTeamLayout(
     dialog: action
       ? {
           title: m(SPACE_MANAGE[action]),
-          impact: action === "archive" ? kinSpaceArchiveImpact(view, m) : null,
+          impact:
+            action === "archive" ? kinSpaceArchiveImpact({ archiveWorkflows: preview }, m) : null,
           hint:
             action === "restore"
               ? m(SPACE_MANAGE.restoreHint)
@@ -298,11 +314,16 @@ export function useTeamLayout(
           },
           save: () =>
             void submit(
-              retiring
-                ? { archive: action === "archive" }
-                : action === "create"
-                  ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
-                  : { ops: [{ op: "name", name: name.trim() }] },
+              action === "archive"
+                ? {
+                    archive: true,
+                    archiveActive: preview.filter((flow) => !flow.pending).map((flow) => flow.id),
+                  }
+                : action === "restore"
+                  ? { archive: false }
+                  : action === "create"
+                    ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
+                    : { ops: [{ op: "name", name: name.trim() }] },
             ),
         }
       : null,
