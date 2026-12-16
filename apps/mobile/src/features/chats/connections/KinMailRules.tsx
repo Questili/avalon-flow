@@ -22,9 +22,11 @@ import {
   kinMailRuleRunNowAnswer,
   kinMailRuleSetLimitSend,
   kinMailRulesRead,
+  kinMailRulesShown,
   type KinMailRuleLead,
   type KinMailRuleLineView,
   kinMailRuleList,
+  kinMailRuleMailboxName,
   KIN_MAIL_RULE_LIST as LIST,
 } from "@t3tools/client-runtime/kin/kinMailRules";
 import { makeKinMailRulesHooks } from "@t3tools/client-runtime/kin/react/kinMailRulesHooks";
@@ -65,7 +67,8 @@ import {
 } from "../components/KinWorkPieces";
 import { kinClient, retryKinAccess } from "../state/kinClient";
 import { kinHookApp } from "../state/kinHookApp";
-import { kinHostConnected } from "../state/useKinHost";
+import { kinHostConnected, useKinHostAt } from "../state/useKinHost";
+import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMailRulePhoneLines, kinPhoneBreakable } from "./kinMailRuleText";
 import {
   decodeConnectionId,
@@ -134,6 +137,12 @@ function RuleRows(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const now = useNowMinuteMs();
+  const host = useKinHostAt(props.target.environmentId);
+  // An owner reads everyone's rules: one someone else set says whose it is.
+  const viewer = kinFeedViewer(
+    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
+    props.target.orgId,
+  ).personId;
   return (
     <>
       {props.rules.map((rule) => {
@@ -142,6 +151,7 @@ function RuleRows(props: {
           now,
           limitsOn: props.limitsOn,
           resolve: m,
+          viewer,
         });
         return (
           <ListRow
@@ -229,11 +239,11 @@ export function KinMailRulesSection(
   );
 }
 
-/** Settings → Company → Mail rules: shown to the owner level unless the host predates rules. */
+/** Settings → Mail rules: for the owner level, and a teammate's own rules once they hold a company mailbox. */
 export function KinMailRulesSettingsRow(props: Target) {
   const navigation = useNavigation();
-  const { block } = useMailRules(props, undefined);
-  if (block._tag === "absent") return null;
+  const { block, can } = useMailRules(props, undefined);
+  if (!kinMailRulesShown(block, can)) return null;
   return (
     <SettingsRow
       labelWholeWords
@@ -269,10 +279,13 @@ function AllRules(props: { readonly target: Target }) {
       ),
     ),
   );
-  const mailboxName = (connectionId: string) => {
-    const found = connections?.connections.find((one) => one.connectionId === connectionId);
-    return found === undefined ? COPY.goneMailbox : (found.accountLabel ?? found.label);
-  };
+  // A teammate lists no connections: their rules carry the host's name for each mailbox.
+  const mailboxName = (connectionId: string) =>
+    kinMailRuleMailboxName(
+      connectionId,
+      connections?.connections ?? [],
+      block._tag === "ready" ? block.rules : [],
+    );
   const [query, setQuery] = useState("");
   const [pausedOpen, setPausedOpen] = useState(false);
   const total = block._tag === "ready" ? block.rules.length : 0;
@@ -608,7 +621,7 @@ function RulePage(props: {
 
   const mailbox =
     connection === null
-      ? COPY.goneMailbox
+      ? (rule.mailboxLabel ?? COPY.goneMailbox)
       : (connection.connection.accountLabel ?? connection.connection.label);
   const view = kinMailRulePageView(rule, {
     leads,
@@ -619,15 +632,15 @@ function RulePage(props: {
   });
   const active = leads.filter((lead) => lead.retired === undefined);
   const mustChoose = view.state.needsLead;
-  const lead = mustChoose
-    ? (active.find((one) => one.agentId === chosen) ?? null)
-    : (active.find((one) => one.agentId === rule.agentId) ?? null);
+  const leadId = mustChoose
+    ? (active.find((one) => one.agentId === chosen)?.agentId ?? null)
+    : rule.agentId;
 
   const pause = () => void settle("pause", COPY.pauseFailed, () => sends.pause(ruleId));
-  // The lead is either the rule's own, still active, or the one just picked above: no second ask.
+  // The rule's own lead (a teammate's leads list may not hold it), or the one just picked above.
   const resume = () => {
-    if (lead === null) return;
-    const agentId = lead.agentId as KinAgentId;
+    if (leadId === null) return;
+    const agentId = leadId as KinAgentId;
     void settle("resume", COPY.resumeFailed, () => sends.resume(rule, agentId));
   };
   const remove = () =>
@@ -785,7 +798,7 @@ function RulePage(props: {
               label={COPY.resume}
               description={COPY.resumeRow}
               loading={busy === "resume"}
-              disabled={busy !== null || lead === null}
+              disabled={busy !== null || leadId === null}
               onPress={resume}
             />
           ) : null}

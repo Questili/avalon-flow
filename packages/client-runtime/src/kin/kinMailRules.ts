@@ -144,9 +144,12 @@ export const KIN_MAIL_RULES = {
   },
   heldUntil: (day: string) => `Held until ${day}: its monthly limit.`,
   setterDemoted: (setter: string) =>
-    `Held: ${setter === "" ? "the person who set it up" : setter} turned this on and is no longer an owner. An owner can turn it on again.`,
+    setter === ""
+      ? "Held: the person who set it up can no longer read this mailbox."
+      : `Held: ${setter} set it up and can no longer read this mailbox.`,
+  editorDemoted: "Held: the person who last changed it can no longer read this mailbox.",
   pausedWhy: {
-    person: "Paused by an owner.",
+    person: "Paused by someone on the team.",
     left: (setter: string) =>
       setter === ""
         ? "Paused because the person who set it up left the team."
@@ -183,7 +186,7 @@ export const KIN_MAIL_RULES = {
     paused: "Held: the rule was paused",
     removed: "Held: the rule was removed",
     setter_left: "Held: the person who set it up left the team",
-    setter_demoted: "Held: the person who set it up is no longer an owner",
+    setter_demoted: "Held: the person who set it up couldn't read this mailbox",
     mailbox_unavailable: "Held: the mailbox was no longer connected",
     destination_unavailable: "Held: its lead or chat was no longer available",
     wording_changed: "Held: the rule was changed outside Avalon Flow",
@@ -289,8 +292,31 @@ const firstOfNextMonth = (month: string, words: KinMailRuleWords) => {
   });
 };
 
-const leadOf = (leads: ReadonlyArray<KinMailRuleLead>, agentId: string) =>
-  leads.find((lead) => lead.agentId === agentId) ?? null;
+/** A rule's mailbox, as the reader's connections name it, else as the host does on its rules. */
+export function kinMailRuleMailboxName(
+  connectionId: string,
+  connections: ReadonlyArray<{
+    readonly connectionId: string;
+    readonly accountLabel: string | null;
+    readonly label: string;
+  }>,
+  rules: ReadonlyArray<Pick<KinMailRule, "connectionId" | "mailboxLabel">>,
+): string {
+  const found = connections.find((one) => one.connectionId === connectionId);
+  if (found !== undefined) return found.accountLabel ?? found.label;
+  return (
+    rules.find((rule) => rule.connectionId === connectionId)?.mailboxLabel ??
+    KIN_MAIL_RULES.goneMailbox
+  );
+}
+
+/** The rule's lead from the reader's leads, else as the host names it: a teammate reads no leads. */
+const leadOf = (
+  leads: ReadonlyArray<KinMailRuleLead>,
+  rule: Pick<KinMailRule, "agentId" | "lead">,
+): KinMailRuleLead | null =>
+  leads.find((lead) => lead.agentId === rule.agentId) ??
+  (rule.lead === undefined ? null : { agentId: rule.agentId, ...rule.lead });
 const isRetired = (lead: KinMailRuleLead) => lead.retired !== undefined && lead.retired !== false;
 
 export interface KinMailRuleStateView {
@@ -335,6 +361,13 @@ export function kinMailRuleState(
         detail: copy.setterDemoted(rule.setterName.trim()),
         needsLead: false,
       };
+    if (rule.editorDemoted === true)
+      return {
+        label: copy.states.held,
+        tone: "attention",
+        detail: copy.editorDemoted,
+        needsLead: false,
+      };
     if (!rule.atLimit) return { label: copy.states.on, tone: "ok", detail: null, needsLead: false };
     return {
       label: copy.states.atLimit,
@@ -343,7 +376,7 @@ export function kinMailRuleState(
       needsLead: false,
     };
   }
-  const lead = leadOf(options.leads, rule.agentId);
+  const lead = leadOf(options.leads, rule);
   const needsLead = rule.pausedWhy === "agent" || lead === null || isRetired(lead);
   const why = copy.pausedWhy;
   const detail =
@@ -359,8 +392,10 @@ export function kinMailRuleState(
   return { label: copy.states.paused, tone: "quiet", detail, needsLead };
 }
 
-const leadName = (leads: ReadonlyArray<KinMailRuleLead>, agentId: string) =>
-  leadOf(leads, agentId)?.name ?? KIN_MAIL_RULES.goneLead;
+const leadName = (
+  leads: ReadonlyArray<KinMailRuleLead>,
+  rule: Pick<KinMailRule, "agentId" | "lead">,
+) => leadOf(leads, rule)?.name ?? KIN_MAIL_RULES.goneLead;
 
 export interface KinMailRuleRowView {
   readonly ruleId: string;
@@ -369,6 +404,8 @@ export interface KinMailRuleRowView {
   /** Which lead, and what it is asked to do, shortened at a word edge. */
   readonly does: string;
   readonly counts: string;
+  /** Whose rule it is, when that isn't the viewer: an owner reads everyone's. */
+  readonly by: string | null;
   readonly state: KinMailRuleStateView;
 }
 
@@ -382,6 +419,8 @@ export function kinMailRuleRowView(
     /** False while the host switches limits off: the count stands alone. */
     readonly limitsOn?: boolean | undefined;
     readonly resolve?: M | undefined;
+    /** The reader: a rule someone else set says whose it is. */
+    readonly viewer?: KinPersonId | null | undefined;
   },
 ): KinMailRuleRowView {
   const words = options.words ?? {};
@@ -393,12 +432,16 @@ export function kinMailRuleRowView(
   return {
     ruleId: rule.ruleId,
     title: kinMailRuleMatchLine(rule.match),
-    does: `${leadName(options.leads, rule.agentId)}: ${kinMailRuleWhatShort(rule.what)}`,
+    does: `${leadName(options.leads, rule)}: ${kinMailRuleWhatShort(rule.what)}`,
     counts: removed
       ? copy.removedOn(day(rule.updatedAt, options.now, words))
       : `${options.limitsOn === false ? copy.firedThisMonth(rule.fired) : copy.counts(rule.fired, rule.monthlyCap)} · ${
           ranAt === null ? copy.neverRan : copy.lastRan(when(ranAt, words))
         }`,
+    by:
+      options.viewer == null || rule.saidBy === options.viewer
+        ? null
+        : `${copy.facts.setBy}: ${rule.setterName.trim() || copy.goneSetter}`,
     // Under the Removed group the date says it; a second "Removed" beside it says nothing.
     state: removed ? { ...state, tone: "ok" } : state,
   };
@@ -442,7 +485,7 @@ export function kinMailRuleList(
     const text = [
       kinMailRuleMatchLine(rule.match),
       rule.what,
-      leadName(options.leads, rule.agentId),
+      leadName(options.leads, rule),
       options.mailboxName(rule.connectionId),
     ]
       .join(" ")
@@ -487,7 +530,7 @@ export function kinMailRulePageView(
   const copy = KIN_MAIL_RULES;
   const words = options.words ?? {};
   const match = rule.wordingChanged ? null : rule.match;
-  const lead = leadOf(options.leads, rule.agentId);
+  const lead = leadOf(options.leads, rule);
   const facts = [
     { label: copy.facts.mailbox, value: options.mailbox },
     ...(match === null
@@ -612,7 +655,9 @@ export function kinMailRuleActions(
   const sound = !rule.wordingChanged && rule.match !== null;
   const retired = kinMailRuleHasRetiredClass(rule.match);
   const canRun = sound && !retired;
-  const runnable = (rule.state === "on" && rule.setterDemoted !== true) || rule.state === "paused";
+  const runnable =
+    (rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true) ||
+    rule.state === "paused";
   const removed = rule.state === "removed";
   return {
     open: can.ready,
@@ -663,6 +708,13 @@ export function kinMailRulesRead(
     return { _tag: "absent" };
   return { _tag: "failed", text: kinFailureText(result.cause, KIN_MAIL_RULES.loadFailed) };
 }
+
+/** Shown with rules to list, or to a mailbox holder who could make one: never just an empty list. */
+export const kinMailRulesShown = (
+  block: KinMailRulesBlock,
+  can: KinMailRulePermissions,
+): block is Exclude<KinMailRulesBlock, { readonly _tag: "absent" }> =>
+  block._tag !== "absent" && (block._tag !== "empty" || can.resume);
 
 export interface KinMailRuleLineView {
   readonly key: string;
@@ -949,9 +1001,7 @@ export function kinMailRuleCardView(
   widget: KinWidget,
   options: {
     readonly nowMs: number;
-    /** False below the owner level; unknown offers the buttons, and the host decides. */
-    readonly ownerLevel?: boolean | undefined;
-    /** The viewer may only read this chat. */
+    /** The viewer may only read this chat. The card is in its asker's own chat: the host decides. */
     readonly readOnly?: boolean | undefined;
     /** The reader, so a card they turned on reads "by you". */
     readonly viewerPersonId?: KinPersonId | null | undefined;
@@ -1019,7 +1069,7 @@ export function kinMailRuleCardView(
       : [{ label: labels.limit, value: KIN_MAIL_RULES.capLine(card.monthlyCap) }]),
   ];
   const what = visible(card.what);
-  const answers = open && options.ownerLevel !== false && options.readOnly !== true;
+  const answers = open && options.readOnly !== true;
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,

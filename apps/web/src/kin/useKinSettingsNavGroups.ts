@@ -38,7 +38,8 @@ export function useKinSettingsSearchHidden() {
   const environmentId = kinHostTarget(kinHost)?.environmentId ?? null;
   const bank = useAtomValue(kinClient.bankSendersList.permissionAtom(environmentId));
   const bills = useAtomValue(kinClient.billSendersList.permissionAtom(environmentId));
-  const rules = useAtomValue(kinClient.mailRulesList.permissionAtom(environmentId));
+  // Anyone lists their own rules; search offers them to whoever holds a mailbox to make one in.
+  const rules = useAtomValue(kinClient.mailRuleResume.permissionAtom(environmentId));
   return (item: SettingsSearchItem) =>
     hidden(item) ||
     (!bank && item.id === "kin-bank-senders") ||
