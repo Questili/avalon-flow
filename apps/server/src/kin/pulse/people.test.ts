@@ -11,8 +11,12 @@ import {
   type KinPulseEvent,
   kinPulseApply,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -277,8 +281,21 @@ it.effect("Tasks' Needs you count rides the stream that asks for it and moves wi
       yield* seed;
       yield* KinPulse.tick(orgId, NOW);
       const events = yield* Queue.unbounded<KinPulseEvent>();
+      const clock = yield* Clock.Clock;
+      const scheduled = yield* Deferred.make<void>();
       yield* Pulse.subscribe(as(ownerId), { ...page, tasksNeedsYou: true }).pipe(
         Stream.runForEach((event) => Queue.offer(events, event)),
+        Effect.provideService(Clock.Clock, {
+          ...clock,
+          sleep: (duration) =>
+            Duration.equals(duration, Pulse.KIN_PULSE_SETTLE)
+              ? clock.sleep(duration).pipe(
+                  Effect.forkChild({ startImmediately: true }),
+                  Effect.tap(() => Deferred.succeed(scheduled, undefined)),
+                  Effect.flatMap(Fiber.join),
+                )
+              : clock.sleep(duration),
+        }),
         Effect.forkScoped,
       );
       // The Tasks screen's own count, as its Needs you heading reads it.
@@ -291,6 +308,7 @@ it.effect("Tasks' Needs you count rides the stream that asks for it and moves wi
 
       // A task late for the owner moves the count with no pulse tick, and only the count.
       yield* importTasks("pulse-people-count", [lateTask("t2", "Invented: book the caterer")]);
+      yield* Deferred.await(scheduled);
       yield* TestClock.adjust(Pulse.KIN_PULSE_SETTLE);
       const change = yield* Queue.take(events);
       if (change._tag !== "changed") return yield* Effect.die(new Error("No change."));

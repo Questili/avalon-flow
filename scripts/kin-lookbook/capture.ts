@@ -109,14 +109,19 @@ export const SCREENS: ReadonlyArray<Screen> = [
       await page.getByRole("dialog", { name: "New task" }).waitFor({ timeout: 10_000 });
     },
   },
-  { name: "projects", person: "owner", url: place("clients?tab=projects"), shows: "On track" },
+  {
+    name: "projects",
+    person: "owner",
+    url: place("space/projects"),
+    shows: "Lumen Grove patient booking app",
+  },
   {
     name: "project",
     person: "owner",
     url: place("clients?project=P-1"),
     shows: "Lumen Grove patient booking app",
   },
-  { name: "money", person: "owner", url: place("money"), shows: "Who owes us" },
+  { name: "money", person: "owner", url: place("space/money"), shows: "Owed" },
   { name: "clients", person: "owner", url: place("clients"), shows: "Harbourline Logistics" },
   {
     name: "client",
@@ -124,7 +129,7 @@ export const SCREENS: ReadonlyArray<Screen> = [
     url: place("clients?client=C-1"),
     shows: "Lumen Grove Clinics",
   },
-  { name: "docs", person: "owner", url: place("docs"), shows: "Playbooks" },
+  { name: "docs", person: "owner", url: place("files"), shows: "Recent files" },
   {
     name: "doc",
     person: "owner",
@@ -163,10 +168,10 @@ export const SCREENS: ReadonlyArray<Screen> = [
     act: async (page) => {
       await page
         .getByRole("dialog")
-        .getByRole("link", { name: /Chief of staff/ })
+        .getByRole("button", { name: "Open Chief of staff", exact: true })
         .first()
         .click({ timeout: 10_000 });
-      await page.getByText("Chief of staff").first().waitFor({ timeout: 10_000 });
+      await page.getByText("Character").first().waitFor({ timeout: 10_000 });
     },
   },
   {

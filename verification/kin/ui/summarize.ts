@@ -5,6 +5,13 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+export const bombadilAvailable = (binary: string, env: NodeJS.ProcessEnv = process.env) =>
+  NodeChildProcess.spawnSync(
+    "sh",
+    ["-c", 'bin=$(command -v "$0") && test -f "$bin" && test -x "$bin"', binary],
+    { env },
+  ).status === 0;
+
 export interface TraceViolation {
   readonly name?: string;
   readonly property?: string;

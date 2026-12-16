@@ -1180,7 +1180,8 @@ export function KinListEntry(
               busy={busy}
               onMakePdf={() => setMaking("pdf")}
             />
-          ) : (finish === null || !canChange) && give === null ? null : (
+          ) : (finish === null || !(canChange || (finish.pays !== null && canPay))) &&
+            give === null ? null : (
             <div className="flex flex-wrap items-center gap-2">
               {finish === null || !canChange ? null : (
                 <Button
@@ -1200,7 +1201,7 @@ export function KinListEntry(
                   {finish.label}
                 </Button>
               )}
-              {finish?.pays == null || !canPay || paying || !canChange ? null : (
+              {finish?.pays == null || !canPay || paying ? null : (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPaying(true)}>
                   {KIN_LISTS.entry.recordPayment}
                 </Button>

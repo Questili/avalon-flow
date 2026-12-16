@@ -78,7 +78,8 @@ export function materialYouPaletteToMobileThemeVariables(
     "--color-update": palette.primaryContainer,
     "--color-update-foreground": palette.onPrimaryContainer,
     "--color-input": palette.surfaceContainerLowest,
-    "--color-input-border": withAlpha(palette.outline, dark ? 0.42 : 0.5),
+    // Material 3 draws a field's edge in outline itself: 3:1 or more on its surfaces.
+    "--color-input-border": palette.outline,
     "--color-sidebar-search": palette.surfaceContainerLowest,
     "--color-placeholder": withAlpha(palette.onSurface, 0.62),
     "--color-icon": palette.onSurface,

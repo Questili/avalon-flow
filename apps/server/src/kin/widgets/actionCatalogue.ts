@@ -61,6 +61,7 @@ import { storedRows } from "../recommend/ledger.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { TapHandover } from "../work/tapHandover.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { paymentChange } from "../work/leadMoney.ts";
 import { type Lead, viewOf } from "../work/leadWork.ts";
@@ -927,7 +928,9 @@ const recordBillEntry = define({
     if (outcome !== undefined) return yield* new CardStale({ why: outcome.text, outcome });
   }),
   run: Effect.fn("KinActionCatalogue.runBill")(function* (plan: BillPlan, ctx: TapCtx) {
-    return yield* recordBill(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // `check` held the tap to the Books handover; keeping this bill is what the tap was let do.
+    const writer = { ...tapWriter(ctx), keepsOnTap: true as const };
+    return yield* recordBill(ctx.tap.orgId, plan, writer, ctx.records);
   }),
 });
 
@@ -1083,8 +1086,10 @@ const duplicateBillEntry = define({
     plan: DuplicateBillPlan,
     ctx: TapCtx,
   ) {
+    // `check` held the tap to the Books handover; inside this answer, holding it is enough.
     return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
       Effect.provideService(KinRecords, ctx.records),
+      Effect.provideService(TapHandover, CARD_HANDOVERS.bill_duplicate),
     );
   }),
 });
@@ -2026,7 +2031,7 @@ const issueEntry = define({
     ).pipe(Effect.provideService(KinRecords, ctx.records));
     return {
       title: "Issued",
-      text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}.${made === undefined ? "" : " Its documents are being made again with the number."}`,
     };
   }),
 });
