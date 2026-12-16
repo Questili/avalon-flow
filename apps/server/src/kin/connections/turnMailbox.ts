@@ -1,4 +1,9 @@
-import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinPersonId,
+  kinIsOwnerClientService,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -113,10 +118,17 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
     ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined);
   const live: ReadonlyArray<ConnectionRow> = outside ? [] : yield* liveConnections(turn.orgId);
   const held = company ? new Set<string>() : yield* heldMailboxes(turn, live);
-  const companyRows = live.filter((row) =>
+  const companyRows = live.flatMap((row): ReadonlyArray<ConnectionRow> =>
     row.kind === "builtin"
       ? company || held.has(row.connectionId)
-      : company || connectionAllowsTeammates(row),
+        ? [row]
+        : // The company calendar is everyone's: its mailbox is reached for calendar tools alone.
+          row.preset !== null && kinIsOwnerClientService(row.preset)
+          ? [{ ...row, calendarOnly: true }]
+          : []
+      : company || connectionAllowsTeammates(row)
+        ? [row]
+        : [],
   );
   const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
   // `alone`: the turn is one person's, mailbox or not (`mailboxPerson`, for keys and offers);

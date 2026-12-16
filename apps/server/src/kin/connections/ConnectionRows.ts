@@ -58,6 +58,8 @@ export type ConnectionRow = {
   readonly teammatesAllowed?: number | null;
   /** Whose own mailbox this is; null is the company's. */
   readonly personId?: string | null;
+  /** A company mailbox a turn reaches for its calendar alone (`turnMailboxes`), never stored. */
+  readonly calendarOnly?: true;
 };
 
 export type ToolRow = {

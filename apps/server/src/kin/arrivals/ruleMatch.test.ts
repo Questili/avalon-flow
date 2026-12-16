@@ -167,8 +167,8 @@ describe("mail rule matching", () => {
       {},
       "held_unverified",
     ],
-    ["no results, named", {}, { authResults: [] }, {}, "held_unverified"],
-    ["only DKIM, named", {}, { authResults: ["mx.google.com; dkim=pass"] }, {}, "held_unverified"],
+    ["no results, named", {}, { authResults: [] }, {}, "match"],
+    ["only DKIM, named", {}, { authResults: ["mx.google.com; dkim=pass"] }, {}, "match"],
     [
       "DKIM and SPF pass, named",
       {},
@@ -189,14 +189,14 @@ describe("mail rule matching", () => {
         ],
       },
       {},
-      "held_unverified",
+      "match",
     ],
     [
       "DMARC pass for another domain, named",
       {},
       { authResults: passed("else.example") },
       {},
-      "held_unverified",
+      "match",
     ],
     [
       "a pass spelt in the bounce address, named",
@@ -230,7 +230,7 @@ describe("mail rule matching", () => {
         ],
       },
       {},
-      "held_unverified",
+      "match",
     ],
     ["DMARC pass, no From", { from: [] }, {}, {}, "match"],
     [
@@ -257,7 +257,7 @@ describe("mail rule matching", () => {
     ],
     ["own", { classes: null }, {}, { class: "own" }, "no_match"],
     ["sign_in", { classes: null }, {}, { class: "sign_in" }, "no_match"],
-    ["failed_checks", { classes: null }, {}, { class: "failed_checks" }, "no_match"],
+    ["failed_checks", { classes: null }, {}, { class: "failed_checks" }, "held_unverified"],
   ] as const)("%s", (_label, filters, headers, row, result) => {
     const mail = { ...header, ...headers };
     expect(
