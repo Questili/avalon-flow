@@ -688,3 +688,39 @@ it.effect(
       }),
     ),
 );
+
+it.effect("a member archives their private Space in one tap without a workflow preview", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId, personId } = ctx;
+      const space = "mine-inventedrota00001";
+      const people = [{ _tag: "person" as const, orgId, personId }];
+      const caller = KinSpaces.personCaller(people, orgId, "kin.spaces.shape");
+      if (!("person" in caller)) return yield* caller;
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, ${space}, ${personId}, 1, '{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}', 'person:owner','rpc',1)`;
+      const made = yield* propose({ ...actor(ctx), space }, "private", { draft: reviewed });
+      const id = made.workflow.id!;
+      yield* control(
+        { ...person(ctx), space },
+        { id, rev: 1, action: "activate", requestId: "on" },
+      );
+      const page = KinSpaces.view(people, { orgId, space, homeOnly: true });
+      assert.strictEqual((yield* page).processes?.[0]?.id, id);
+      yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id=${personId}`;
+      // A role change normally pauses workflows. Recreate the same active member-owned
+      // row as the private chat archive fixture, without giving the member workflow access.
+      yield* sql`UPDATE kin_space_processes SET status='active' WHERE org_id=${orgId} AND process_id=${id}`;
+      assert.isUndefined((yield* page).processes);
+      const result = yield* KinSpaces.shape(caller, {
+        orgId,
+        space,
+        rev: 1,
+        archive: true,
+        archiveActive: [],
+      });
+      assert.isTrue(result.ok);
+      assert.strictEqual((yield* stored(ctx, id))?.status, "paused");
+    }),
+  ),
+);

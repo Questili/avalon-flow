@@ -1563,7 +1563,12 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
             return yield* invalid("This team already has 50 custom spaces.");
         } else if (!now.stored?.body) return yield* unknownSpace;
         // Old clients sent only the layout revision. Card taps check their sealed preview.
-        if (input.archive && screenPerson && input.archiveActive !== undefined) {
+        if (
+          input.archive &&
+          screenPerson &&
+          input.archiveActive !== undefined &&
+          (yield* seesWorkflows(viewer, caller.person))
+        ) {
           const fresh = yield* archiveWorkflows(caller.person, space);
           if (archiveAddsWorkflow(input.archiveActive, fresh))
             return {
