@@ -2305,19 +2305,14 @@ export const make = Effect.gen(function* () {
     const readEvents = Effect.fn("KinGitHubWatch.readEvents")(function* () {
       const collected: Array<typeof OwnEvent.Type> = [];
       const late: Array<typeof OwnEvent.Type> = [];
-      const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
       const take = (event: typeof OwnEvent.Type) => {
         const at = parsed(event.created_at);
         if (at >= since) collected.push(event);
-        else if (
-          at >= row.startedAt &&
-          event.type === "PullRequestEvent" &&
-          late.length < maxPages * EVENTS_PER_PAGE
-        )
-          late.push(event);
+        else if (at >= row.startedAt && event.type === "PullRequestEvent") late.push(event);
       };
       let nextEtag: string | null | undefined = undefined;
       let incomplete = false;
+      const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
       const subPagesPerPage = EVENTS_PER_PAGE / EVENTS_FALLBACK_PER_PAGE;
       for (let page = 1; page <= maxPages && collected.length < EVENTS_MAX; page++) {
         const headers =
@@ -2473,9 +2468,11 @@ export const make = Effect.gen(function* () {
     }
     const later =
       tally.later || ordered.slice(THREADS_PER_LOOK).some(due) || eventsResult.incomplete;
-    // A 304 has no replacement window. Otherwise forget events that fell off the bounded pages.
+    // A 304 has no replacement window, and a failed read only part of one: both keep what was
+    // remembered. A full read forgets events that fell off its pages.
     if (eventsResult.late !== undefined) {
-      if (seenNow.size > 0) lateSeen.set(orgId, seenNow);
+      const kept = eventsResult.incomplete ? new Set([...(previous ?? []), ...seenNow]) : seenNow;
+      if (kept.size > 0) lateSeen.set(orgId, kept);
       else lateSeen.delete(orgId);
     }
     if (later) weighed.set(orgId, read);

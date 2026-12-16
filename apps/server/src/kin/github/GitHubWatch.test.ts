@@ -3301,6 +3301,12 @@ describe("REST 512 KB output cap handling", () => {
       yield* look(github); // Unchanged (304) is not an empty event list.
       yield* show(true);
       assert.notInclude(github.world.calls, read);
+      // A failed events read is not an empty window either.
+      github.world.failing = ["users/invented-owner/events"];
+      yield* show(true);
+      github.world.failing = [];
+      yield* show(true);
+      assert.notInclude(github.world.calls, read);
       yield* show(false);
       yield* show(true);
       assert.include(github.world.calls, read);

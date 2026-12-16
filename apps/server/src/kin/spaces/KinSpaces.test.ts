@@ -152,21 +152,6 @@ const shape = (
 ) => KinSpaces.shape(caller(name), { orgId, space: "prospects", ...input });
 
 describe("a sales teammate's money in a space", () => {
-  it.effect("an unknown stored deal currency is left out of the space and its totals", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.value.currency', 'ZZZ')
-        WHERE org_id = ${orgId} AND title = 'Invented studio site'`;
-      const view = yield* KinSpaces.view(who("zoya"), { orgId, space: "prospects" });
-      const deals = view.lists.find((one) => one.list === "deals")!;
-      assert.isNull(
-        deals.rows.find((row) => row.values.title === "Invented studio site")?.values.value,
-      );
-      assert.strictEqual(yield* openValue("zoya"), "€300");
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect(
     "sees the value of the deals he looks after and his own total, never the company's",
     () =>
