@@ -37,6 +37,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
   const Cause = await import("effect/Cause");
   const { KinChatError } = await import("@t3tools/contracts");
   const granted = A.make("granted" as const);
+  const holdsMailbox = A.make(true);
   const { appAtomRegistry: registry } = await import("../../rpc/atomRegistry");
   const agents = A.make(() => R.success({ leads: [...host.leads] })).pipe(A.keepAlive);
   host.reread = () => registry.refresh(agents);
@@ -50,6 +51,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
       ...real.kinClient,
       agents: (() => agents) as unknown as typeof real.kinClient.agents,
       mailRulesList: fake(real.kinClient.mailRulesList, { permissionStateAtom: () => granted }),
+      mailRuleResume: fake(real.kinClient.mailRuleResume, { permissionAtom: () => holdsMailbox }),
       mailRules: (() => listed) as unknown as typeof real.kinClient.mailRules,
       mailRuleCreate: fake(real.kinClient.mailRuleCreate, {
         permissionAtom: () => allowed,

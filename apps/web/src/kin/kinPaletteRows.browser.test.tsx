@@ -109,6 +109,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   spacesSeen.atom = spaces;
   // What the host lets this person start; off, as for T3's own palette tests.
   const granted = Atom.make(false).pipe(Atom.keepAlive);
+  const canListRules = Atom.make(true);
   grants.atom = granted;
   const leads = Atom.make(
     AsyncResult.success({ leads: [{ agentId: "agent-chief", domain: "finance" }], contacts: [] }),
@@ -130,7 +131,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       billsAdd: gated(actual.kinClient.billsAdd),
       bankSendersList: gated(actual.kinClient.bankSendersList),
       billSendersList: gated(actual.kinClient.billSendersList),
-      mailRulesList: gated(actual.kinClient.mailRulesList),
+      mailRulesList: { ...actual.kinClient.mailRulesList, permissionAtom: () => canListRules },
+      mailRuleResume: gated(actual.kinClient.mailRuleResume),
       inviteCreate: gated(actual.kinClient.inviteCreate),
     } as never,
   };
