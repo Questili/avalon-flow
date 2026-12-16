@@ -7,9 +7,11 @@ import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 
+import { summarizeUiFuzz } from "../verification/kin/ui/summarize.ts";
 import {
   baselineOf,
   compare,
+  completedStagesOf,
   didNotFinish,
   exitOf,
   type Findings,
@@ -20,6 +22,8 @@ import {
   lookbookFindings,
   modelsRan,
   notCheckedOf,
+  readUiFuzzOutcome,
+  releaseEntryFrom,
   releasesToMigrate,
   restoreDrill,
   rowsLost,
@@ -465,5 +469,206 @@ describe("kin release check", () => {
     } finally {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("marks ui-fuzz unfinished on missing or empty traces, finishes on real traces, and decodes single-file traces", () => {
+    const roles = ["owner", "coowner", "lead", "member"] as const;
+    const writeRunJson = (dir: string, exits: Record<string, number>) => {
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "run.json"),
+        JSON.stringify({
+          people: {},
+          summary: Object.fromEntries(
+            roles.map((role) => [role, { exit: exits[role] ?? 0, seconds: 120, modelTurns: 0 }]),
+          ),
+        }),
+      );
+    };
+    const sampleTrace = (violation?: string) =>
+      [
+        JSON.stringify({ action: null, state: { url: "http://localhost:3773/kin/org/t/home" } }),
+        JSON.stringify({
+          action: "Click",
+          state: { url: "http://localhost:3773/kin/org/t/work" },
+          ...(violation ? { violations: [{ name: violation }] } : {}),
+        }),
+      ].join("\n") + "\n";
+
+    // (a) Four roles exit 2 with no trace files: must NOT finish, pass, or credit old UI findings FIXED.
+    const noTraces = tempDir("kin-ui-no-traces-");
+    try {
+      for (const role of roles) NodeFS.mkdirSync(NodePath.join(noTraces, role));
+      writeRunJson(noTraces, { owner: 2, coowner: 2, lead: 2, member: 2 });
+      const cli = NodeChildProcess.spawnSync(
+        process.execPath,
+        [
+          NodePath.resolve(import.meta.dirname, "../verification/kin/ui/summarize.ts"),
+          noTraces,
+          "--roles",
+          roles.join(","),
+        ],
+        { encoding: "utf8" },
+      );
+      assert.strictEqual(cli.status, 1, cli.stdout + cli.stderr);
+      const outcome = readUiFuzzOutcome({ out: noTraces, roles });
+      assert.isFalse(finished(outcome.findings));
+      assert.strictEqual(outcome.findings.length, 4);
+      const priorUi = finding("ui-fuzz", "property", "noSheetOnSheet", "owner", "violated");
+      const stages = stagesOf("full").map((name) =>
+        name === "ui-fuzz"
+          ? stage(name, "fail", `${outcome.findings.length} finding(s)`, {
+              complete: finished(outcome.findings),
+            })
+          : stage(name, "pass"),
+      );
+      const report = reportOf("full", stages, outcome.findings);
+      assert.isTrue(report.partial);
+      assert.deepStrictEqual(
+        report.notChecked.map((one) => one.stage),
+        ["ui-fuzz"],
+      );
+      const diff = compare(report.findings, [priorUi], completedStagesOf(report.stages));
+      assert.deepStrictEqual(diff.fixed, []);
+      assert.deepStrictEqual(diff.notChecked, [priorUi]);
+      assert.strictEqual(exitOf(report, new Set()), 1);
+      assert.notInclude(markdown(report, { ...diff, against: "prev" }, 1), "Deploy this commit");
+    } finally {
+      NodeFS.rmSync(noTraces, { recursive: true, force: true });
+    }
+
+    // (b) One role with an empty trace: must NOT finish.
+    const emptyOne = tempDir("kin-ui-empty-trace-");
+    try {
+      for (const role of roles) {
+        const traceDir = NodePath.join(emptyOne, role, "trace");
+        NodeFS.mkdirSync(traceDir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(traceDir, "trace.jsonl"),
+          role === "member" ? "" : sampleTrace(),
+        );
+      }
+      writeRunJson(emptyOne, { owner: 0, coowner: 0, lead: 0, member: 0 });
+      const { summary, problems } = summarizeUiFuzz(emptyOne, { roles, quiet: true });
+      assert.isUndefined(summary.member);
+      assert.strictEqual(problems.member, "empty trace");
+      const outcome = readUiFuzzOutcome({ out: emptyOne, roles });
+      assert.isFalse(finished(outcome.findings));
+      assert.deepStrictEqual(
+        outcome.findings.map((one) => one.role),
+        ["member"],
+      );
+    } finally {
+      NodeFS.rmSync(emptyOne, { recursive: true, force: true });
+    }
+
+    // (c) Four roles with real small traces: clean exit 0 finishes, and exit 2 WITH a trace violation
+    // finishes with a property finding that honours the existing baseline policy.
+    const realTraces = tempDir("kin-ui-real-traces-");
+    try {
+      for (const role of roles) {
+        const traceDir = NodePath.join(realTraces, role, "trace");
+        NodeFS.mkdirSync(traceDir, { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(traceDir, "trace.jsonl"),
+          role === "lead" ? sampleTrace("enabledNeverRefused") : sampleTrace(),
+        );
+      }
+      writeRunJson(realTraces, { owner: 0, coowner: 0, lead: 2, member: 0 });
+      const { summary, problems } = summarizeUiFuzz(realTraces, { roles, quiet: true });
+      assert.deepStrictEqual(problems, {});
+      assert.strictEqual(summary.owner?.actions, 1);
+      assert.strictEqual(summary.lead?.violations.enabledNeverRefused?.count, 1);
+      const outcome = readUiFuzzOutcome({ out: realTraces, roles });
+      assert.isTrue(finished(outcome.findings));
+      assert.deepStrictEqual(
+        outcome.findings.map((one) => `${one.role}:${one.check}:${one.step}`),
+        ["lead:property:enabledNeverRefused"],
+      );
+      assert.isFalse(gates(outcome.findings[0]!, false));
+      assert.isTrue(gates(outcome.findings[0]!, true));
+    } finally {
+      NodeFS.rmSync(realTraces, { recursive: true, force: true });
+    }
+
+    // Bombadil 0.8+ single-file binary trace at `<role>/trace` decoded via `bombadil trace <file> --json`.
+    const singleFile = tempDir("kin-ui-single-file-");
+    try {
+      const fakeBombadil = script(
+        NodePath.join(singleFile, "bombadil"),
+        [
+          'if [ "$1" = "trace" ] && [ "$3" = "--json" ]; then',
+          `  printf '%s\\n' '${JSON.stringify({ index: 0, metadata: { action: null, state: { url: "http://localhost:3773/kin/org/t/home" }, violations: [] } })}'`,
+          `  printf '%s\\n' '${JSON.stringify({ index: 1, metadata: { action: "Click", state: { url: "http://localhost:3773/kin/org/t/work" }, violations: [] } })}'`,
+          "  exit 0",
+          "fi",
+          "exit 1",
+        ].join("\n"),
+      );
+      for (const role of roles) {
+        NodeFS.mkdirSync(NodePath.join(singleFile, role));
+        NodeFS.writeFileSync(
+          NodePath.join(singleFile, role, "trace"),
+          Buffer.from([0x00, 0x42, 0x4f, 0x4d, 0x42]),
+        );
+      }
+      writeRunJson(singleFile, { owner: 0, coowner: 0, lead: 0, member: 0 });
+      const { summary, problems } = summarizeUiFuzz(singleFile, {
+        roles,
+        bombadil: fakeBombadil,
+        quiet: true,
+      });
+      assert.deepStrictEqual(problems, {});
+      assert.strictEqual(summary.owner?.states, 2);
+      assert.strictEqual(summary.owner?.actions, 1);
+      const outcome = readUiFuzzOutcome({ out: singleFile, roles, bombadil: fakeBombadil });
+      assert.isTrue(finished(outcome.findings));
+      assert.deepStrictEqual(outcome.findings, []);
+    } finally {
+      NodeFS.rmSync(singleFile, { recursive: true, force: true });
+    }
+  });
+
+  it("counts checkedBy stages in compare() and refuses partial runs as release baselines", () => {
+    const priorModel = finding("models", "send", "SentOnce", "-", "rule broken");
+    const stages = stagesOf("quick").map((name) =>
+      name === "models"
+        ? stage(name, "skipped", "checked by static's check:changed: send, reply, checkin", {
+            checkedBy: "static",
+          })
+        : stage(name, "pass"),
+    );
+    const complete = completedStagesOf(stages);
+    assert.include(complete, "models");
+    const diff = compare([], [priorModel], complete);
+    assert.deepStrictEqual(diff.fixed, [priorModel]);
+    assert.deepStrictEqual(diff.notChecked, []);
+
+    // If static itself did not finish, models is not complete either.
+    const staticIncomplete = stages.map((one) =>
+      one.stage === "static" ? stage("static", "fail", "1 finding(s)", { complete: false }) : one,
+    );
+    assert.notInclude(completedStagesOf(staticIncomplete), "models");
+
+    // Partial releases are skipped by baselineOf and rejected by releaseEntryFrom.
+    const record = [
+      { commit: "a1", date: "2026-11-16", mode: "full" as const, findings: [priorModel] },
+      { commit: "b2", date: "2026-12-15", mode: "full" as const, partial: true, findings: [] },
+    ];
+    assert.strictEqual(baselineOf(record, "c3"), "a1");
+
+    const partialReport = reportOf(
+      "full",
+      stagesOf("full").map((name) =>
+        name === "static" ? stage(name, "pass") : stage(name, "not run", "not in --only"),
+      ),
+    );
+    assert.throws(
+      () => releaseEntryFrom(partialReport, partialReport.commit, "findings.json"),
+      /refusing to mark .* released from a partial run/,
+    );
+    const completeReport = reportOf("quick", stages);
+    const entry = releaseEntryFrom(completeReport, completeReport.commit, "findings.json");
+    assert.strictEqual(entry.commit, completeReport.commit);
+    assert.isUndefined(entry.partial);
   });
 });

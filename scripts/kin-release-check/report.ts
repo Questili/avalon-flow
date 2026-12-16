@@ -1,5 +1,5 @@
 // The release check's Markdown summary and self-contained HTML page.
-import type { Findings, Recorded, compare } from "../kin-release-check.ts";
+import type { Findings, Recorded, StageResult, compare } from "../kin-release-check.ts";
 
 const short = (sha: string) => sha.slice(0, 12);
 
@@ -9,9 +9,23 @@ export type Comparison = ReturnType<typeof compare> & { readonly against: string
 export const runLabel = (report: Pick<Findings, "mode" | "partial">) =>
   report.partial ? `${report.mode}, partial` : report.mode;
 
+/** Stages whose checks ran to the end, directly or through another completed stage (`checkedBy`). */
+export const completedStagesOf = (stages: ReadonlyArray<StageResult>) => {
+  const done = (stage: StageResult["stage"], seen = new Set<StageResult["stage"]>()): boolean => {
+    if (seen.has(stage)) return false;
+    seen.add(stage);
+    const one = stages.find((result) => result.stage === stage);
+    return (
+      one !== undefined &&
+      (one.complete || (one.checkedBy !== undefined && done(one.checkedBy, seen)))
+    );
+  };
+  return stages.filter((one) => done(one.stage)).map((one) => one.stage);
+};
+
 /** Which stages were checked, which weren't and why, and whether this is a release verdict. */
 export const verdict = (report: Findings, exit: number) => {
-  const checked = report.stages.filter((one) => one.complete).map((one) => one.stage);
+  const checked = completedStagesOf(report.stages);
   return [
     `Checked to the end: ${checked.join(", ") || "nothing"}.`,
     ...report.notChecked.map((one) => `Not checked: ${one.stage} (${one.why}).`),

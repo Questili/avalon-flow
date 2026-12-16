@@ -27,8 +27,17 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { isBinaryTrace, readTraceLines, tracePathOf } from "../verification/kin/ui/summarize.ts";
 import { fakeHostEnv, HARNESS } from "./kin-release-check/fakeHost.ts";
-import { html, markdown, runLabel, verdict } from "./kin-release-check/report.ts";
+import {
+  completedStagesOf,
+  html,
+  markdown,
+  runLabel,
+  verdict,
+} from "./kin-release-check/report.ts";
+
+export { completedStagesOf };
 
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
 const RECORD = NodePath.join(ROOT, "ops", "kin", "releases.json");
@@ -131,14 +140,9 @@ export const selectedStages = (only: string | undefined, mode: Findings["mode"])
 
 /** The mode's stages that didn't run to the end, and why: a run with any is partial, not a verdict. */
 export const notCheckedOf = (mode: Findings["mode"], stages: ReadonlyArray<StageResult>) => {
-  const done = (stage: Stage): boolean => {
-    const one = stages.find((result) => result.stage === stage);
-    return (
-      one !== undefined && (one.complete || (one.checkedBy !== undefined && done(one.checkedBy)))
-    );
-  };
+  const done = new Set(completedStagesOf(stages));
   return stagesOf(mode)
-    .filter((stage) => !done(stage))
+    .filter((stage) => !done.has(stage))
     .map((stage) => {
       const one = stages.find((result) => result.stage === stage);
       const why =
@@ -155,9 +159,10 @@ export const notCheckedOf = (mode: Findings["mode"], stages: ReadonlyArray<Stage
 export const releasesToMigrate = (record: ReadonlyArray<Release>, sha: string) =>
   record.filter((one) => one.commit !== sha).slice(-MIGRATE_FROM);
 
-/** The release a run is compared with by default: the last one a check run recorded findings for. */
+/** The release a run is compared with by default: the last complete check run that recorded findings. */
 export const baselineOf = (record: ReadonlyArray<Release>, sha: string) =>
-  record.filter((one) => one.commit !== sha && one.findings !== undefined).at(-1)?.commit;
+  record.filter((one) => one.commit !== sha && one.findings !== undefined && !one.partial).at(-1)
+    ?.commit;
 
 /** Each table with fewer rows after the upgrade than before (a dropped one has none), less declared trims. */
 export const rowsLost = (
@@ -270,10 +275,13 @@ const readJson = <T>(path: string): T | undefined => {
     return undefined;
   }
 };
-const findingsFor = (sha: string) =>
+const findingsFor = (sha: string, options: { readonly allowPartial?: boolean } = {}) =>
   ["full", "quick"]
     .map((mode) => NodePath.join(checkDir(), short(sha), mode, "findings.json"))
-    .find((path) => readJson<Findings>(path)?.commit === sha);
+    .find((path) => {
+      const file = readJson<Findings>(path);
+      return file?.commit === sha && (options.allowPartial || !file.partial);
+    });
 
 interface Ran {
   readonly code: number;
@@ -997,6 +1005,133 @@ const migrate = async (ctx: Context): Promise<Finding[] | string> => {
   return found;
 };
 
+/** Reads UI stress results; missing/empty traces or incomplete role outputs mark the stage unfinished. */
+export const readUiFuzzOutcome = (options: {
+  readonly out: string;
+  readonly roles?: ReadonlyArray<string>;
+  readonly code?: number;
+  readonly output?: string;
+  readonly bombadil?: string;
+}): { readonly findings: Finding[]; readonly modelTurns: number } => {
+  const roles = options.roles ?? FUZZ_ROLES;
+  const output = options.output ?? "";
+  const found: Finding[] = [];
+  let modelTurns = 0;
+  // run.ts throws when any agent turn produced a token: the guard that keeps the fuzz free.
+  const tokens = /(\w+): (\d+) agent turns reached a model/.exec(output);
+  if (tokens) {
+    modelTurns += Number(tokens[2]);
+    found.push(
+      finding("ui-fuzz", "guard", "model tokens", tokens[1]!, "agent turns reached a model"),
+    );
+  }
+  const runJson = readJson<{ summary?: Record<string, { exit: number; modelTurns: number }> }>(
+    NodePath.join(options.out, "run.json"),
+  );
+  const summary = readJson<
+    Record<
+      string,
+      { states?: number; actions?: number; violations?: Record<string, { count: number }> }
+    >
+  >(NodePath.join(options.out, "summary.json"));
+  if (!runJson?.summary)
+    found.push(
+      didNotFinish("ui-fuzz", "runner", "run.json", "-", "missing or unreadable run.json"),
+    );
+  if (summary === undefined)
+    found.push(
+      didNotFinish("ui-fuzz", "runner", "summary.json", "-", "missing or unreadable summary.json"),
+    );
+  for (const role of roles) {
+    const one = runJson?.summary?.[role];
+    if (one !== undefined) modelTurns += one.modelTurns;
+    else if (runJson?.summary !== undefined)
+      found.push(
+        didNotFinish("ui-fuzz", "runner", "result", role, "missing role result in run.json"),
+      );
+
+    const roleDir = NodePath.join(options.out, role);
+    const tracePath = tracePathOf(roleDir);
+    const roleSummary = summary?.[role];
+    let traceError: string | undefined;
+    if (tracePath === undefined) {
+      traceError = "no trace file";
+    } else {
+      const needsDecode =
+        !isBinaryTrace(tracePath) || roleSummary === undefined || (roleSummary.states ?? 0) <= 0;
+      if (needsDecode) {
+        try {
+          const lines = readTraceLines(roleDir, options.bombadil);
+          if (lines.length === 0) traceError = "empty trace";
+        } catch (error) {
+          traceError = (error as Error).message;
+        }
+      }
+    }
+
+    if (traceError !== undefined) {
+      found.push(
+        didNotFinish(
+          "ui-fuzz",
+          "trace",
+          "read",
+          role,
+          one !== undefined ? `${traceError} (bombadil exit ${one.exit})` : traceError,
+        ),
+      );
+    } else if (roleSummary === undefined) {
+      if (summary !== undefined)
+        found.push(
+          didNotFinish(
+            "ui-fuzz",
+            "summary",
+            "read",
+            role,
+            one !== undefined
+              ? `missing role summary (bombadil exit ${one.exit})`
+              : "missing role summary",
+          ),
+        );
+    } else {
+      const violationNames = Object.keys(roleSummary.violations ?? {});
+      for (const property of violationNames)
+        found.push(finding("ui-fuzz", "property", property, role, "violated"));
+      if (one !== undefined && one.exit === 2 && violationNames.length === 0)
+        found.push(
+          didNotFinish(
+            "ui-fuzz",
+            "bombadil",
+            "run",
+            role,
+            "bombadil exited 2 with no violations in trace",
+          ),
+        );
+    }
+
+    if (one !== undefined && one.exit !== 0 && one.exit !== 2)
+      found.push(
+        didNotFinish(
+          "ui-fuzz",
+          "bombadil",
+          "run",
+          role,
+          one.exit === 1 ? "bombadil error" : `bombadil exited ${one.exit}`,
+        ),
+      );
+  }
+  if ((options.code ?? 0) !== 0 && found.length === 0)
+    found.push(
+      didNotFinish(
+        "ui-fuzz",
+        "runner",
+        "run",
+        "-",
+        output.trim().split("\n").at(-1) ?? `exit ${options.code}`,
+      ),
+    );
+  return { findings: found, modelTurns };
+};
+
 const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
   const bombadil = process.env.BOMBADIL ?? "bombadil";
   const which = NodeChildProcess.spawnSync("sh", ["-c", `command -v "$0"`, bombadil], { env });
@@ -1021,47 +1156,24 @@ const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
     "--time",
     ctx.fuzzTime,
   ]);
-  const found: Finding[] = [];
-  // run.ts throws when any agent turn produced a token: the guard that keeps the fuzz free.
-  const tokens = /(\w+): (\d+) agent turns reached a model/.exec(output);
-  if (tokens) {
-    ctx.report.modelTurns += Number(tokens[2]);
-    found.push(
-      finding("ui-fuzz", "guard", "model tokens", tokens[1]!, "agent turns reached a model"),
-    );
-  }
-  const runJson = readJson<{ summary: Record<string, { exit: number; modelTurns: number }> }>(
-    NodePath.join(out, "run.json"),
-  );
-  const summary = readJson<Record<string, { violations: Record<string, { count: number }> }>>(
-    NodePath.join(out, "summary.json"),
-  );
-  for (const [role, one] of Object.entries(runJson?.summary ?? {})) {
-    ctx.report.modelTurns += one.modelTurns;
-    if (one.exit === 1)
-      found.push(didNotFinish("ui-fuzz", "bombadil", "run", role, "bombadil error"));
-  }
-  for (const [role, one] of Object.entries(summary ?? {}))
-    for (const property of Object.keys(one.violations))
-      found.push(finding("ui-fuzz", "property", property, role, "violated"));
-  if (code !== 0 && found.length === 0)
-    found.push(
-      didNotFinish(
-        "ui-fuzz",
-        "runner",
-        "run",
-        "-",
-        output.trim().split("\n").at(-1) ?? `exit ${code}`,
-      ),
-    );
+  const { findings: found, modelTurns } = readUiFuzzOutcome({
+    out,
+    roles: FUZZ_ROLES,
+    code,
+    output,
+    bombadil,
+  });
+  ctx.report.modelTurns += modelTurns;
   // The taps before each violation survive the trace, which is deleted to save disk.
   for (const role of FUZZ_ROLES) {
     const dir = NodePath.join(out, role);
-    if (!NodeFS.existsSync(NodePath.join(dir, "trace", "trace.jsonl"))) continue;
-    const explained = await run(NodePath.join(dir, "explain.txt"), process.execPath, [
-      NodePath.join(ROOT, "verification", "kin", "ui", "explain.ts"),
-      dir,
-    ]);
+    if (tracePathOf(dir) === undefined) continue;
+    const explained = await run(
+      NodePath.join(dir, "explain.txt"),
+      process.execPath,
+      [NodePath.join(ROOT, "verification", "kin", "ui", "explain.ts"), dir],
+      { env: { ...env, BOMBADIL: bombadil } },
+    );
     if (explained.code !== 0)
       NodeFS.appendFileSync(
         NodePath.join(dir, "explain.txt"),
@@ -1261,7 +1373,7 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   report.blockedProviderCalls = blocked();
   report.notChecked = notCheckedOf(mode, report.stages);
   report.partial = report.notChecked.length > 0;
-  const complete = report.stages.filter((one) => one.complete).map((one) => one.stage);
+  const complete = completedStagesOf(report.stages);
   const diff = { ...compare(report.findings, against.findings, complete), against: against.label };
   const exit = exitOf(report, previousFingerprints);
   NodeFS.writeFileSync(NodePath.join(out, "findings.json"), `${JSON.stringify(report, null, 2)}\n`);
@@ -1273,24 +1385,48 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   return exit;
 };
 
+/** Builds a release-record entry from findings; refuses partial runs so they cannot replace the baseline. */
+export const releaseEntryFrom = (
+  findings: Findings,
+  sha: string,
+  file: string | undefined,
+  existingDate?: string,
+): Release => {
+  if (findings.commit !== sha)
+    throw new Error(`${file} is for ${short(findings.commit)}, not ${short(sha)}`);
+  const unchecked =
+    findings.notChecked.length > 0
+      ? findings.notChecked
+      : notCheckedOf(findings.mode, findings.stages);
+  if (findings.partial || unchecked.length > 0) {
+    const why = unchecked.map((one) => one.stage).join(", ");
+    throw new Error(
+      `refusing to mark ${short(sha)} released from a partial run (${runLabel({ ...findings, partial: true })}${why ? `; not checked: ${why}` : ""})`,
+    );
+  }
+  return {
+    commit: sha,
+    date: existingDate ?? new Date().toISOString().slice(0, 10),
+    mode: findings.mode,
+    findings: findings.findings.map(({ message: _message, ...rest }) => rest),
+  };
+};
+
 const markReleased = (commit: string, from: string | undefined) => {
   const sha = git("rev-parse", "--verify", `${commit}^{commit}`);
-  const file = from ?? findingsFor(sha);
+  const file = from ?? findingsFor(sha, { allowPartial: true });
   const findings = file === undefined ? undefined : readJson<Findings>(file);
   if (findings === undefined)
     throw new Error(
       `no findings for ${short(sha)}: run the release check on it first, or pass --from <findings.json>`,
     );
-  if (findings.commit !== sha)
-    throw new Error(`${file} is for ${short(findings.commit)}, not ${short(sha)}`);
   const record = readRecord();
-  const entry: Release = {
-    commit: sha,
-    date: record.find((one) => one.commit === sha)?.date ?? new Date().toISOString().slice(0, 10),
-    mode: findings.mode,
-    ...(findings.partial ? { partial: true } : {}),
-    findings: findings.findings.map(({ message: _message, ...rest }) => rest),
-  };
+  const entry = releaseEntryFrom(
+    findings,
+    sha,
+    file,
+    record.find((one) => one.commit === sha)?.date,
+  );
   // A release --add-release already recorded keeps its place: the record is in the order the host ran them.
   const at = record.findIndex((one) => one.commit === sha);
   if (at === -1) record.push(entry);
