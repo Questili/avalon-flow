@@ -2,14 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_PEOPLE_CHAT,
   kinNewChatList,
-  kinPeopleChatProblem,
   type KinNewChatAgent,
 } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinPersonSeed } from "@t3tools/client-runtime/kin/kinProfiles";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { KinPersonId } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useState, type ReactNode } from "react";
@@ -26,9 +22,9 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { useKinProfiles } from "./kinPictures";
-import { useKinMe } from "./KinProfileSheet";
+import { useKinMe } from "./useKinMe";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
-import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
+import { useOpenKinPeopleChat } from "./useOpenKinPeopleChat";
 import {
   kinPeoplePickAtom,
   openKinPeoplePicker,
@@ -36,27 +32,6 @@ import {
 } from "./kinPeoplePickerState";
 
 export { openKinPeoplePicker };
-
-/** Opens the viewer's chat with a teammate, made the first time; the problem when it can't. */
-export function useOpenKinPeopleChat() {
-  const navigate = useNavigate();
-  return async (target: KinPeopleChatTarget & { readonly personId: KinPersonId }) => {
-    const result = await runKinCommand(appAtomRegistry, kinClient.chatWithPerson, {
-      environmentId: target.environmentId,
-      input: { orgId: target.orgId, personId: target.personId },
-    });
-    if (result._tag !== "Success") return kinPeopleChatProblem(squashAtomCommandFailure(result));
-    void navigate({
-      to: "/kin/$environmentId/$orgId/$chatId",
-      params: {
-        environmentId: target.environmentId,
-        orgId: target.orgId,
-        chatId: result.value.chatId,
-      },
-    });
-    return null;
-  };
-}
 
 export function KinPeoplePickerHost() {
   const target = useAtomValue(kinPeoplePickAtom);

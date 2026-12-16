@@ -6,7 +6,7 @@ import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
 import { KinPausedLine } from "./KinPausedLine";
 import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
-import { openKinProfile } from "./KinProfileSheet";
+import { openKinProfile } from "./kinProfileState";
 import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinOwnsDirectChat } from "@t3tools/client-runtime/kin/kinClearChat";
 import { useAtomValue } from "@effect/atom-react";

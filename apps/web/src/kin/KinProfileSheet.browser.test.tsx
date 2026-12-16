@@ -106,7 +106,7 @@ vi.mock("./useKinOwnerLevel", () => ({
   useKinOwnerLevel: () => state.ownerLevel,
   useKinOwnerLevelKnown: () => state.ownerLevel,
 }));
-vi.mock("./KinPeopleChat", () => ({ useOpenKinPeopleChat: () => async () => null }));
+vi.mock("./useOpenKinPeopleChat", () => ({ useOpenKinPeopleChat: () => async () => null }));
 vi.mock("./kinClient", async (importOriginal) => {
   const original = await importOriginal<typeof import("./kinClient")>();
   const { AsyncResult: R, Atom } = await import("effect/reactivity");

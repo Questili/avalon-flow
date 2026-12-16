@@ -56,7 +56,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar, KinInitials } from "./KinAvatar";
 import { KinAwayRow } from "./KinAway";
 import { KinGithubLoginRow } from "./KinGithubLogin";
-import { useOpenKinPeopleChat } from "./KinPeopleChat";
+import { useOpenKinPeopleChat } from "./useOpenKinPeopleChat";
 import { kinSettingsSectionIn } from "./kinSettingsAddress";
 import type { KIN_PROFILE_SETTINGS_SEARCH_ITEMS } from "./kinSettingsSearch";
 
