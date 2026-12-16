@@ -176,6 +176,9 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
     token,
     effect,
     ...(keep ? { owners: true } : {}),
+    earlier: Array.from({ length: job.step }, (_, step) =>
+      shortHash([orgId, job.process_id, job.version, job.run_id, step].join(":"), 40),
+    ),
   });
   const saved = "Saved " + key + (note ? ". " + note : "");
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.

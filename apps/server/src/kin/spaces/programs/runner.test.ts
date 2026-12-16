@@ -2242,6 +2242,109 @@ it.effect("an Only me approval decides who its tasks are for, not its other step
   ),
 );
 
+/** Turned on from a card that said Only me, its list shared again before the yes. */
+const onlyMeAfterShare = Effect.fn("test.onlyMeAfterShare")(function* (
+  ctx: Ctx,
+  steps: Process["steps"],
+) {
+  const { rule, share, next } = yield* vendorRule(ctx, true);
+  const draft = yield* propose(actor(ctx), "wake-1", { draft: { ...rule, steps } });
+  const id = draft.workflow.id!;
+  yield* TestClock.adjust("1 minute");
+  yield* share(false);
+  const shown = (yield* cards(person(ctx))).find((one) => one.id === id)!;
+  assert.isTrue(shown.onlyMe);
+  yield* TestClock.adjust("1 minute");
+  yield* share(true);
+  yield* control(person(ctx), {
+    id,
+    rev: shown.rev,
+    action: "activate",
+    requestId: "on",
+    onlyMe: true,
+  });
+  yield* TestClock.adjust("1 minute");
+  return { id, next };
+});
+const debrief = {
+  action: "createTask",
+  with: { title: "Vendor debrief", notes: "Private terms" },
+  saveAs: "task",
+} as const;
+
+it.effect("an Only me run goes on to update the task it just made", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const renamed = yield* onlyMeAfterShare(ctx, [
+        debrief,
+        { action: "updateRecord", with: { key: { variable: "task" }, rev: 1, title: "Renamed" } },
+      ]);
+      yield* renamed.next("First");
+      const [made] = yield* sql<{ title: string; sensitive: number }>`SELECT title, sensitive
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'work'
+        ORDER BY rowid DESC LIMIT 1`;
+      assert.deepStrictEqual(made, { title: "Renamed", sensitive: 1 });
+      assert.deepInclude((yield* runs(ctx, renamed.id))[0], { status: "done" });
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect("an Only me run links an entry to its own task without showing it to the team", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const linked = yield* onlyMeAfterShare(ctx, [
+        debrief,
+        { action: "linkRecords", with: { key: { field: "key" }, other: { variable: "task" } } },
+      ]);
+      yield* linked.next("Second");
+      assert.deepInclude((yield* runs(ctx, linked.id))[0], { status: "done" });
+      const [pair] = yield* sql<{
+        entry: string;
+        task: string;
+      }>`SELECT e.key AS entry, t.key AS task
+        FROM kin_record_links l JOIN kin_records e ON e.org_id = l.org_id AND e.record_id = l.record_id
+        JOIN kin_records t ON t.org_id = l.org_id AND t.record_id = l.target
+        WHERE l.org_id = ${orgId} AND t.register_id = 'work'`;
+      assert.isDefined(pair);
+      const zoya = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") }];
+      const seen = JSON.stringify(yield* KinWork.get(zoya, { orgId, key: pair!.entry }));
+      assert.notInclude(seen, pair!.task);
+      assert.notInclude(seen, "Vendor debrief");
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
+it.effect("a run still can't touch a private task it didn't make", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId, sql } = ctx;
+      const { row } = yield* (yield* KinRecords).create(orgId, ownerWriter(personId), {
+        originKey: "owner:private",
+        list: "work",
+        title: "Owner's own",
+        sensitive: true,
+        owner: { _tag: "person", personId },
+      });
+      const touch = yield* activated(ctx, {
+        name: "Touch",
+        start: { when: "button" },
+        steps: [debrief, { action: "updateRecord", with: { key: row.key, rev: 1, title: "X" } }],
+      });
+      yield* act(ctx, touch.id, touch.rev, "run", "touch");
+      yield* drain(orgId);
+      assert.deepInclude((yield* runs(ctx, touch.id))[0], {
+        status: "failed",
+        outcome: `Step 2: No entry ${row.key} a workflow can use.`,
+      });
+      const [kept] = yield* sql<{ title: string }>`SELECT title FROM kin_records
+        WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+      assert.strictEqual(kept!.title, "Owner's own");
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
 it.effect("a list shared in the same millisecond a workflow is turned on keeps it Only me", () =>
   run((ctx) =>
     Effect.gen(function* () {
