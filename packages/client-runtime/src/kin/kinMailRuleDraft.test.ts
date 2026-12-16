@@ -292,16 +292,30 @@ describe("Edit: the form filled in from a rule, saved onto the same rule", () =>
     expect(offline).toEqual({ ok: false, problem: expect.any(String) });
   });
 
-  it("omits the retired known_biller condition from offered kinds and strips it on edit", () => {
+  it("omits the retired known_biller condition and asks for a filter to replace it on edit", () => {
     expect(KIN_MAIL_RULE_KINDS).not.toContain("known_biller");
     expect(Object.keys(KIN_MAIL_RULE_DRAFT.kindNames)).not.toContain("known_biller");
-    const retiredOnly = {
+    const retired = { from: [], subjectHas: [], withFile: null, classes: ["known_biller"] };
+    const draft = kinMailRuleDraftOf({ ...stored, match: retired } as unknown as KinMailRule);
+    expect(draft).toMatchObject({ kinds: [], retired: true });
+    expect(kinMailRuleDraftCheck(orgId, draft)).toEqual({
+      ok: false,
+      problems: { kinds: "Choose a filter to replace the condition that isn't supported anymore." },
+    });
+    const replaced = kinMailRuleDraftCheck(orgId, { ...draft, from: "juniper.example" });
+    expect(replaced.ok && replaced.input.match).toEqual({
+      from: [{ domain: "juniper.example" }],
+      subjectHas: [],
+      withFile: null,
+      classes: null,
+    });
+    // A still-valid condition beside the retired one is kept, as before.
+    const mixed = kinMailRuleDraftOf({
       ...stored,
-      match: { from: [], subjectHas: [], withFile: null, classes: ["known_biller"] },
-    } as unknown as KinMailRule;
-    const draft = kinMailRuleDraftOf(retiredOnly);
-    expect(draft.kinds).toEqual([]);
-    const checked = kinMailRuleDraftCheck(orgId, draft);
-    expect(checked.ok && checked.input.match.classes).toBeNull();
+      match: { ...retired, subjectHas: ["invoice"] },
+    } as unknown as KinMailRule);
+    expect(mixed.retired).toBeUndefined();
+    const kept = kinMailRuleDraftCheck(orgId, mixed);
+    expect(kept.ok && kept.input.match.subjectHas).toEqual(["invoice"]);
   });
 });

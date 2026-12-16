@@ -16644,5 +16644,7 @@
   "c1130c03d2e967e4": "Sie sehen immer Aufgaben, die mit dem Team geteilt sind. Jedes bleibt, bis du es ausschaltest.",
   "b64f8b362fc11a3b": ["Sendet von ", ["name"]],
   "e4dca5b9ccb53ffb": ["Leitet ", ["projects"]],
-  "bba7e095c8d9db46": "Liest und sendet aus diesem gemeinsamen Postfach."
+  "bba7e095c8d9db46": "Liest und sendet aus diesem gemeinsamen Postfach.",
+  "1a2a74a70186c67c": "Die Bedingung dieser Regel, Mail von einem Absender, dessen Rechnung schon abgelegt wurde, wird nicht mehr unterstützt. Wähle einen Absender, eine Betreffphrase, eine Datei oder eine Art von Mail als Ersatz.",
+  "b1104ba59db21fa5": "Wähle einen Filter als Ersatz für die Bedingung, die nicht mehr unterstützt wird."
 }
