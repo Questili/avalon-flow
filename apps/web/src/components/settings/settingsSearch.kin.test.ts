@@ -2,7 +2,16 @@ import { expect, it } from "vite-plus/test";
 
 import { kinSettingsShown } from "../../kin/kinNoCode";
 import { kinSettingsPageHolding, kinSettingsSearchHidden } from "../../kin/kinSettingsSearch";
-import { filterAvailableSettingsSearchItems, searchSettings } from "./settingsSearch";
+import { SPLIT_SETTINGS_PATHS as LAZY_SETTINGS_PATHS } from "../../kin/settingsScopeRouteSearch";
+import {
+  filterAvailableSettingsSearchItems,
+  searchSettings,
+  SPLIT_SETTINGS_PATHS,
+} from "./settingsSearch";
+
+it("loads settings redirects for exactly the paths that can move", () => {
+  expect(LAZY_SETTINGS_PATHS).toEqual(SPLIT_SETTINGS_PATHS);
+});
 
 it("finds Kin's own Profile settings only where a host runs Kin", () => {
   const availability = {
