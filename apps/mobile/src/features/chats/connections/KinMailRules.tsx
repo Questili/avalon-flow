@@ -631,15 +631,15 @@ function RulePage(props: {
   });
   const active = leads.filter((lead) => lead.retired === undefined);
   const mustChoose = view.state.needsLead;
-  const lead = mustChoose
-    ? (active.find((one) => one.agentId === chosen) ?? null)
-    : (active.find((one) => one.agentId === rule.agentId) ?? null);
+  const leadId = mustChoose
+    ? (active.find((one) => one.agentId === chosen)?.agentId ?? null)
+    : rule.agentId;
 
   const pause = () => void settle("pause", COPY.pauseFailed, () => sends.pause(ruleId));
-  // The lead is either the rule's own, still active, or the one just picked above: no second ask.
+  // The rule's own lead (a teammate's leads list may not hold it), or the one just picked above.
   const resume = () => {
-    if (lead === null) return;
-    const agentId = lead.agentId as KinAgentId;
+    if (leadId === null) return;
+    const agentId = leadId as KinAgentId;
     void settle("resume", COPY.resumeFailed, () => sends.resume(rule, agentId));
   };
   const remove = () =>
@@ -797,7 +797,7 @@ function RulePage(props: {
               label={COPY.resume}
               description={COPY.resumeRow}
               loading={busy === "resume"}
-              disabled={busy !== null || lead === null}
+              disabled={busy !== null || leadId === null}
               onPress={resume}
             />
           ) : null}

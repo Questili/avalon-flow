@@ -288,6 +288,15 @@ describe("kinMailRuleState: the state → sentence table", () => {
       },
     ],
     [
+      { editorDemoted: true, setterName: "Meera" },
+      {
+        label: "Held",
+        tone: "attention",
+        detail: "Held: the person who last changed it can no longer read this mailbox.",
+        needsLead: false,
+      },
+    ],
+    [
       { state: "proposed" },
       {
         label: "Not on yet",

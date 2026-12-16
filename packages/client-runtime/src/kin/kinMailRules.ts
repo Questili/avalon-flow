@@ -147,6 +147,7 @@ export const KIN_MAIL_RULES = {
     setter === ""
       ? "Held: the person who set it up can no longer read this mailbox."
       : `Held: ${setter} set it up and can no longer read this mailbox.`,
+  editorDemoted: "Held: the person who last changed it can no longer read this mailbox.",
   pausedWhy: {
     person: "Paused by someone on the team.",
     left: (setter: string) =>
@@ -358,6 +359,13 @@ export function kinMailRuleState(
         label: copy.states.held,
         tone: "attention",
         detail: copy.setterDemoted(rule.setterName.trim()),
+        needsLead: false,
+      };
+    if (rule.editorDemoted === true)
+      return {
+        label: copy.states.held,
+        tone: "attention",
+        detail: copy.editorDemoted,
         needsLead: false,
       };
     if (!rule.atLimit) return { label: copy.states.on, tone: "ok", detail: null, needsLead: false };
@@ -647,7 +655,9 @@ export function kinMailRuleActions(
   const sound = !rule.wordingChanged && rule.match !== null;
   const retired = kinMailRuleHasRetiredClass(rule.match);
   const canRun = sound && !retired;
-  const runnable = (rule.state === "on" && rule.setterDemoted !== true) || rule.state === "paused";
+  const runnable =
+    (rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true) ||
+    rule.state === "paused";
   const removed = rule.state === "removed";
   return {
     open: can.ready,

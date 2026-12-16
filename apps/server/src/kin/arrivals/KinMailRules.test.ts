@@ -1385,6 +1385,22 @@ it.effect(
       });
       assert.deepStrictEqual([resumed.state, resumed.saidBy], ["on", zoya]);
       assert.isArray((yield* rules.history(teammates, zoyaRef)).entries);
+      // An owner's pause and resume leave it Zoya's: hers to list, in her chat, run as her.
+      yield* rules.pause(owners, zoyaRef);
+      const ownerResumed = yield* rules.resume(owners, {
+        ...zoyaRef,
+        agentId,
+        chatId,
+        tapId: "owner-resume",
+      });
+      assert.deepStrictEqual(
+        [ownerResumed.state, ownerResumed.saidBy, ownerResumed.chatId],
+        ["on", zoya, zoyaChat],
+      );
+      assert.deepStrictEqual(
+        (yield* rules.list(teammates, { orgId })).rules.map(({ ruleId }) => ruleId),
+        [theirs.ruleId],
+      );
 
       // An owner's run of it still runs as Zoya: what she holds, never an owner's reach.
       assert.strictEqual((yield* rules.runNow(owners, zoyaRef)).status, "queued");

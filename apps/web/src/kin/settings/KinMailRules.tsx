@@ -621,8 +621,8 @@ export function KinMailRulePage(
     readonly ruleId: string;
     /** Opened from the Removed group: read from the removed list, and read-only. */
     readonly removed?: boolean;
-    /** The mailbox's address, as its row says it. */
-    readonly mailbox: string;
+    /** The mailbox's address, as its row says it; else the rule's own label. */
+    readonly mailbox?: string;
     readonly onGone: () => void;
   },
 ) {
@@ -710,7 +710,7 @@ export function KinMailRulePage(
 
   const view = kinMailRulePageView(rule, {
     leads,
-    mailbox: props.mailbox,
+    mailbox: props.mailbox ?? rule.mailboxLabel ?? COPY.goneMailbox,
     now,
     limitsOff: limitsOn ? undefined : offLines,
     resolve: m,
