@@ -83,7 +83,7 @@ function useNotificationPermission(): KinAlertPermission {
     if (typeof navigator !== "undefined" && navigator.permissions !== undefined) {
       void settlePromise(() => navigator.permissions.query({ name: "notifications" })).then(
         (result) => {
-          if (result._tag !== "Success") return;
+          if (result._tag !== "Success" || !permissionListeners.has(refresh)) return;
           status = result.value;
           status.addEventListener("change", refresh);
         },
