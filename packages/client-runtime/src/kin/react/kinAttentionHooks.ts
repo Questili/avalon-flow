@@ -32,6 +32,7 @@ import type { KinInboxScreenState } from "../kinScreenState.ts";
 import { kinAskAboutAgent, type KinScreenTarget } from "../kinScreenReads.ts";
 import { kinNeedsYouCount, kinTasksDealFactsOf } from "../kinTasksList.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
+import { kinWorkEpoch } from "../kinWorkStream.ts";
 import {
   type KinHookApp,
   type KinUseMoneyLive,
@@ -43,17 +44,26 @@ import {
 export interface KinAttentionUses {
   readonly useKinOpenChat: KinUseOpenChat;
   readonly useKinMoneyLive: KinUseMoneyLive;
-  readonly kinWorkLiveAtom: (
-    target: KinScreenTarget,
-  ) => Atom.Atom<AsyncResult.AsyncResult<{ readonly seq: number }, unknown>>;
+  readonly kinWorkLiveAtom: (target: KinScreenTarget) => Atom.Atom<
+    AsyncResult.AsyncResult<
+      {
+        readonly seq: number;
+        readonly rows?: { readonly epoch: number } | null | undefined;
+      },
+      unknown
+    >
+  >;
 }
 
 const noAttentionAtom: Atom.Atom<AsyncResult.AsyncResult<KinPulseScreenRead, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
-const noLiveAtom: Atom.Atom<AsyncResult.AsyncResult<{ readonly seq: number }, unknown>> = Atom.make(
-  AsyncResult.initial(),
-);
+const noLiveAtom: Atom.Atom<
+  AsyncResult.AsyncResult<
+    { readonly seq: number; readonly rows?: { readonly epoch: number } | null | undefined },
+    unknown
+  >
+> = Atom.make(AsyncResult.initial());
 const noStreamedAtom: Atom.Atom<boolean | null> = Atom.make(false);
 const noAnsweredAtom: Atom.Atom<ReadonlyArray<string>> = Atom.make<ReadonlyArray<string>>([]);
 const noGoalsAtom: Atom.Atom<AsyncResult.AsyncResult<KinGoalsResult, unknown>> = Atom.make(
@@ -106,8 +116,15 @@ export function makeKinAttentionHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinAt
       !ownerLevel &&
       streamed === false;
     const live = useAtomValue(reads ? uses.kinWorkLiveAtom(target) : noLiveAtom);
-    const seq = Option.getOrNull(AsyncResult.value(live))?.seq ?? null;
-    useRereadOnChange(seq, () => registry.refresh(atom));
+    const heldLive = Option.getOrNull(AsyncResult.value(live));
+    const change =
+      heldLive === null
+        ? null
+        : {
+            seq: heldLive.seq,
+            epoch: kinWorkEpoch(heldLive.rows === undefined ? null : { rows: heldLive.rows }),
+          };
+    useRereadOnChange(change, () => registry.refresh(atom));
     const answered = useAtomValue(kinReads.answered(target));
     // A section's own or Tasks' facts are the open list's, where the host streams it.
     const open = useKinOpen(enabled && !paged ? target : null);

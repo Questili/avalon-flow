@@ -1,4 +1,4 @@
-import * as Equal from "effect/Equal";
+import { turnThreadSql } from "../lead/turnThread.ts";
 import * as KinSpaces from "../spaces/KinSpaces.ts";
 import {
   KIN_DISMISSED_FIELD,
@@ -8,6 +8,7 @@ import {
   type KinSendAnswer,
   type KinPersonId,
   KinWidgetId,
+  type ThreadId,
   mentionsKinMoney,
 } from "@t3tools/contracts";
 import { KinFiles } from "../files/KinFiles.ts";
@@ -45,6 +46,7 @@ import { setAlertDismissed } from "./statements/bankAlertCard.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import {
   archiveCards,
+  sealPlans,
   type FilingPlan,
   isCharacterPlan,
   isConnectionNotePlan,
@@ -116,7 +118,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     });
     const [latest] = yield* archiveCards(orgId, input.widget.chatId, space);
     if (latest?.id !== input.widget.widgetId) return yield* unavailable;
-    const { snapshot: fresh } = yield* KinSpaces.retirement(person, space).pipe(
+    const { snapshot: fresh, card } = yield* KinSpaces.retirement(person, space).pipe(
       Effect.mapError(() => unavailable),
     );
     const stale = {
@@ -124,7 +126,48 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       text: "Nothing was archived. Ask again to review what will pause.",
       refused: true as const,
     };
-    if (fresh.archived || !Equal.equals(shown, { kind: "space_archive", ...fresh })) return stale;
+    if (fresh.archived || fresh.rev !== rev || fresh.name !== shown.name) return stale;
+    if (
+      KinSpaces.archiveAddsWorkflow(
+        shown.workflows.map((flow) => flow.id),
+        fresh.workflows,
+      )
+    ) {
+      const { chatId, messageId, widgetId } = input.widget;
+      const [author] = yield* sql<{
+        agentId: KinAgentId;
+        ownerPersonId: KinPersonId;
+        threadId: ThreadId | null;
+      }>`SELECT a.agent_id AS "agentId", a.owner_person_id AS "ownerPersonId",
+          ${turnThreadSql(sql, "l", sql`m.chat_id`)} AS "threadId"
+        FROM kin_messages m
+        JOIN kin_agents a ON a.org_id=m.org_id AND a.agent_id=m.author_agent_id
+        JOIN kin_leads l ON l.org_id=a.org_id AND l.agent_id=a.agent_id
+        WHERE m.org_id=${orgId} AND m.chat_id=${chatId} AND m.message_id=${messageId}
+          AND a.retired_at IS NULL AND a.paused_at IS NULL`;
+      if (!author?.threadId) return stale;
+      const next = yield* (yield* KinChatService).ask(
+        { ...author, _tag: "agent", orgId, threadId: author.threadId, hostPosted: true },
+        {
+          chatId,
+          clientMessageId: `archive:refresh:${widgetId}`,
+          question: card.question,
+          detail: card.detail,
+          options: [
+            { label: card.yes, kind: "yes" },
+            { label: card.no, kind: "no" },
+          ],
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: next.widgetId,
+        now: input.now,
+        plans: [{ optionId: "option-1", plan: { kind: "space_archive", ...fresh } }],
+      });
+      return { ...stale, text: "Nothing was archived. Review the updated list on the new card." };
+    }
     const result = yield* KinSpaces.shape(
       {
         people: [person],

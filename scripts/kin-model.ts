@@ -58,7 +58,7 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/pulse/checkIns.ts",
     "apps/server/src/kin/pulse/checkInSeeds.ts",
     "apps/server/src/kin/pulse/checkInCatchUp.ts",
-    "apps/server/src/kin/persistence/migrations/K313_CheckInNativeEdit.ts",
+    "apps/server/src/kin/persistence/migrations/K314_CheckInNativeEdit.ts",
     "apps/server/src/kin/pulse/KinPulse.ts",
     "apps/server/src/kin/triggers/scheduledTasks.ts",
     "apps/server/src/kin/triggers/KinTriggerSink.ts",

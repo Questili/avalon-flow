@@ -63,6 +63,15 @@ describe("kinSpaceProcessButtons", () => {
       ],
     ],
     [
+      "a paused one with failed steps can stop them without resuming",
+      { ...base, status: "paused", canStopFailed: true },
+      [
+        ["activate", "summary"],
+        ["stop", "summary"],
+        ["remove", "summary"],
+      ],
+    ],
+    [
       "an active one whose last run failed offers to retry that step first",
       { ...base, status: "active", retry: "manual:a:2" },
       [
@@ -137,6 +146,10 @@ describe("kinSpaceProcessAction", () => {
       action: "pause",
       requestId: "q2",
     });
+    // Turning on says the card showed Only me, so a list shared meanwhile can't widen the yes.
+    const paused = { ...base, status: "paused", onlyMe: true } as KinSpaceProcess;
+    expect(kinSpaceProcessAction(paused, "activate", "q4")).toMatchObject({ onlyMe: true });
+    expect(kinSpaceProcessAction(paused, "pause", "q5")).not.toHaveProperty("onlyMe");
   });
 });
 

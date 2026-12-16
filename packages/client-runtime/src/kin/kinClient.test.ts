@@ -43,6 +43,9 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { makeKinClient, type KinClientPlatform } from "./kinClient.ts";
+import { createKinWorkItemWatch } from "./kinWorkChanges.ts";
+import { createKinWorkPageWatch } from "./kinWorkForms.ts";
+import { createKinWorkEpochAtom } from "./kinWorkStream.ts";
 import { kinLatestStop } from "./react/kinStopPending.ts";
 import { createKinOwnerTimeZoneSync } from "./kinTimeZone.ts";
 
@@ -913,6 +916,306 @@ describe("Kin client wire deduplication", () => {
           yield* Effect.yieldNow;
           yield* Effect.yieldNow;
           expect(count("kin.leads.list")).toBe(2);
+          // A new epoch reads once, and its arrivals count from zero again: each agent batch after
+          // it still reads once, and a human edit still doesn't.
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 4 });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 4 });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(3);
+          const batch = (seq: number, owner: object) =>
+            Effect.gen(function* () {
+              yield* Queue.offer(work, {
+                _tag: "upsert",
+                seq,
+                list: "work",
+                record: {
+                  recordId: `r-${seq}`,
+                  key: KinRecordKey.make(`W-${100 + seq}`),
+                  title: `Task ${seq}`,
+                  state: "doing",
+                  owner,
+                  createdAt: "2026-11-19T05:00:00.000Z",
+                  updatedAt: "2026-11-19T05:00:02.000Z",
+                } as never,
+              });
+              yield* Queue.offer(work, { _tag: "synchronized", seq });
+              yield* Effect.yieldNow;
+              yield* Effect.yieldNow;
+              return count("kin.leads.list");
+            });
+          const agent = { _tag: "agent", agentId: "chief" };
+          expect(yield* batch(5, agent)).toBe(4);
+          expect(yield* batch(6, { _tag: "person", personId: "zoya" })).toBe(4);
+          expect(yield* batch(7, agent)).toBe(5);
+          expect(count("kin.spaces.list")).toBe(2);
+
+          // Role change switches to a lower personal sequence space (e.g. 100 -> snapshot 3 -> 4).
+          // Refresh state must be epoch-local so lower sequences still refresh and stale agent keys
+          // from the old epoch don't trigger a spurious fetch on a human edit.
+          expect(yield* batch(100, agent)).toBe(6);
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 3, team: true });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 3, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(7);
+          // W-200 was agent-owned at seq 100; a human edit to it in the new epoch must not refetch.
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 4,
+            list: "work",
+            record: {
+              recordId: "r-100",
+              key: KinRecordKey.make("W-200"),
+              title: "Reassigned to human during gap",
+              state: "doing",
+              owner: { _tag: "person", personId: "zoya" },
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:02.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 4, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(7);
+          // A visible agent task change at personal seq 5 (< 100) MUST refresh kin.leads.list.
+          expect(yield* batch(5, agent)).toBe(8);
+
+          // A reset landing in the middle of an unfinished burst fetches once for the reset, then
+          // each following agent batch still refreshes.
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 6,
+            list: "work",
+            record: {
+              recordId: "r-unfinished",
+              key: KinRecordKey.make("W-600"),
+              title: "Interrupted burst task",
+              state: "doing",
+              owner: agent,
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:02.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 2, team: true });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 2, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(9);
+          expect(yield* batch(3, agent)).toBe(10);
+          expect(yield* batch(4, agent)).toBe(11);
+        }),
+      ),
+  );
+
+  it.effect(
+    "mounted item, client and project readers do one RPC per reset and skip unrelated batches",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const work = yield* Queue.unbounded<KinWorkEvent>();
+          let itemSeq = 100;
+          let clientSeq = 100;
+          let projectSeq = 100;
+          const { kinClient, registry, count } = yield* setup({
+            "kin.access.me": () => Effect.succeed({ access: "owner", personId: "owner" }),
+            "kin.work.subscribe": () => Stream.fromQueue(work),
+            "kin.work.get": () => Effect.succeed({ seq: itemSeq, record: { key: "W-1" } }),
+            "kin.work.party": () => Effect.succeed({ seq: clientSeq, party: { key: "C-1" } }),
+            "kin.work.project": () => Effect.succeed({ seq: projectSeq, project: { key: "P-1" } }),
+            "kin.work.history": () => Effect.succeed({ items: [] }),
+          } as unknown as Answers);
+
+          const liveAtom = kinClient.workLive({ environmentId: env, input: { orgId: org } });
+          const epochAtom = createKinWorkEpochAtom(({ environmentId, orgId }) =>
+            kinClient.workLive({ environmentId, input: { orgId } }),
+          )({ environmentId: env, orgId: org });
+          let liveNotifications = 0;
+          let epochNotifications = 0;
+          const itemAtom = kinClient.workItem({
+            environmentId: env,
+            input: { orgId: org, key: KinRecordKey.make("W-1") },
+          });
+          const clientAtom = kinClient.workClient({
+            environmentId: env,
+            input: { orgId: org, key: KinRecordKey.make("C-1") },
+          });
+          const projectAtom = kinClient.workProject({
+            environmentId: env,
+            input: { orgId: org, key: KinRecordKey.make("P-1") },
+          });
+
+          const itemWatch = createKinWorkItemWatch({
+            key: KinRecordKey.make("W-1"),
+            reread: () => registry.refresh(itemAtom),
+          });
+          const clientWatch = createKinWorkPageWatch({
+            own: KinRecordKey.make("C-1"),
+            reread: () => registry.refresh(clientAtom),
+            newest: async () => 0,
+          });
+          const projectWatch = createKinWorkPageWatch({
+            own: KinRecordKey.make("P-1"),
+            reread: () => registry.refresh(projectAtom),
+            newest: async () => 0,
+          });
+
+          const notifyWatches = () => {
+            const live = Option.getOrNull(AsyncResult.value(registry.get(liveAtom)));
+            if (live === null) return;
+            const heldItem = Option.getOrNull(AsyncResult.value(registry.get(itemAtom)));
+            itemWatch.changed(
+              {
+                changed: { "W-1": live.changed["W-1"] ?? 0 },
+                unnamed: live.unnamed,
+                epoch: live.rows?.epoch,
+              },
+              heldItem === null ? null : { seq: (heldItem as { seq?: number }).seq },
+            );
+            const heldClient = Option.getOrNull(AsyncResult.value(registry.get(clientAtom)));
+            clientWatch.changed(
+              live,
+              heldClient === null
+                ? null
+                : {
+                    of: heldClient,
+                    seq: (heldClient as { seq: number }).seq,
+                    held: new Set(["C-1"]),
+                  },
+            );
+            const heldProject = Option.getOrNull(AsyncResult.value(registry.get(projectAtom)));
+            projectWatch.changed(
+              live,
+              heldProject === null
+                ? null
+                : {
+                    of: heldProject,
+                    seq: (heldProject as { seq: number }).seq,
+                    held: new Set(["P-1"]),
+                  },
+            );
+          };
+
+          const unmounts = [
+            registry.mount(liveAtom),
+            registry.mount(epochAtom),
+            registry.mount(itemAtom),
+            registry.mount(clientAtom),
+            registry.mount(projectAtom),
+            registry.subscribe(liveAtom, () => {
+              liveNotifications += 1;
+              notifyWatches();
+            }),
+            registry.subscribe(epochAtom, () => {
+              epochNotifications += 1;
+            }),
+            registry.subscribe(itemAtom, notifyWatches),
+            registry.subscribe(clientAtom, notifyWatches),
+            registry.subscribe(projectAtom, notifyWatches),
+          ];
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              for (const unmount of unmounts) unmount();
+            }),
+          );
+
+          yield* Effect.all([
+            settled(registry, itemAtom),
+            settled(registry, clientAtom),
+            settled(registry, projectAtom),
+          ]);
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 100 });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect([
+            count("kin.work.get"),
+            count("kin.work.party"),
+            count("kin.work.project"),
+          ]).toEqual([1, 1, 1]);
+          const liveAfterMount = liveNotifications;
+          const epochAfterMount = epochNotifications;
+
+          // Ordinary unrelated batch: 0 RPCs on mounted item/client/project readers, and 0 epoch notifications
+          // (whereas raw workLive notifies on every batch).
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 101,
+            list: "work",
+            record: {
+              recordId: "r-99",
+              key: KinRecordKey.make("W-99"),
+              title: "Other task",
+              state: "open",
+              owner: { _tag: "person", personId: "zoya" },
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:01.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 101 });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect([
+            count("kin.work.get"),
+            count("kin.work.party"),
+            count("kin.work.project"),
+          ]).toEqual([1, 1, 1]);
+          expect(liveNotifications).toBe(liveAfterMount + 1);
+          expect(epochNotifications).toBe(epochAfterMount);
+
+          // Stream reset (100 -> 3): MUST trigger exactly ONE RPC per mounted reader (not two!), and +1 epoch notification.
+          itemSeq = 3;
+          clientSeq = 3;
+          projectSeq = 3;
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 3, team: true });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 3, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect([
+            count("kin.work.get"),
+            count("kin.work.party"),
+            count("kin.work.project"),
+          ]).toEqual([2, 2, 2]);
+          expect(epochNotifications).toBe(epochAfterMount + 1);
+
+          // Relevant changes at lower sequences in the new epoch trigger +1 RPC each and 0 epoch notifications.
+          itemSeq = 4;
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 4,
+            list: "work",
+            record: {
+              recordId: "r-1",
+              key: KinRecordKey.make("W-1"),
+              title: "My task updated",
+              state: "doing",
+              owner: { _tag: "person", personId: "zoya" },
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:02.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 4, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect([
+            count("kin.work.get"),
+            count("kin.work.party"),
+            count("kin.work.project"),
+          ]).toEqual([3, 2, 2]);
+          expect(epochNotifications).toBe(epochAfterMount + 1);
+
+          // Reset to the identical sequence number (4) also triggers exactly ONE RPC per reader and +1 epoch notification.
+          clientSeq = 4;
+          projectSeq = 4;
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 4, team: true });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 4, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect([
+            count("kin.work.get"),
+            count("kin.work.party"),
+            count("kin.work.project"),
+          ]).toEqual([4, 3, 3]);
+          expect(epochNotifications).toBe(epochAfterMount + 2);
         }),
       ),
   );

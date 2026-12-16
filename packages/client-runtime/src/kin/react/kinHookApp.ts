@@ -13,6 +13,7 @@ import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import type { AtomCommand, AtomCommandOptions, AtomCommandResult } from "../../state/runtime.ts";
 import type { KinClient } from "../kinClient.ts";
 import type { KinMoneyLiveRead, KinScreenReads, KinScreenTarget } from "../kinScreenReads.ts";
+import type { KinWorkChange } from "../kinWorkStream.ts";
 
 /** What Kin's shared data hooks take from the app that renders them. */
 export interface KinHookApp<R, ER> {
@@ -92,14 +93,20 @@ export type KinUseMoneyLive = <P extends KinMoneyPart>(
   summaryOnly?: boolean,
 ) => KinMoneyLiveRead<P> | null | undefined;
 
-/** Reads again when Work says something changed; `seq` is null while that isn't known. */
-export function useRereadOnChange(seq: number | null, reread: () => void) {
-  const seen = useRef(seq);
+/** Reads again when Work says something changed; `change` is null while that isn't known. */
+export function useRereadOnChange(change: KinWorkChange | null, reread: () => void) {
+  const token =
+    change === null
+      ? null
+      : typeof change === "number"
+        ? String(change)
+        : `${change.epoch}:${change.seq}`;
+  const seen = useRef(token);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the host's figures again when the host announces a change to Work
   useEffect(() => {
-    if (seq === null || seq === seen.current) return;
+    if (token === null || token === seen.current) return;
     const first = seen.current === null;
-    seen.current = seq;
+    seen.current = token;
     if (!first) reread();
-  }, [seq, reread]);
+  }, [token, reread]);
 }
