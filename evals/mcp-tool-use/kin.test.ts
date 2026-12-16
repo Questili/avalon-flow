@@ -398,11 +398,12 @@ it("gives no shared or outside seat's case the owner's standing rules", () => {
 // carry case keeps its earlier turns' layout, so moving only its latest turn would change the carry.
 it("types no seat, colleagues or people section after a single turn's divider", () => {
   const late = [PROMPT_HEADINGS.seat, PROMPT_HEADINGS.colleagues, PROMPT_HEADINGS.people];
-  const cases = NodeFS.readdirSync(new URL("./cases/", import.meta.url))
+  const all = NodeFS.readdirSync(new URL("./cases/", import.meta.url))
     .filter((file) => file.endsWith(".ndjson"))
-    .flatMap((file) => kinCases(file))
-    .filter((testCase) => testCase.setup.carry === undefined);
-  assert.isNotEmpty(cases);
+    .flatMap((file) => kinCases(file));
+  const cases = all.filter((testCase) => testCase.setup.carry === undefined);
+  assert.strictEqual(all.length - cases.length, 42, "carry cases exempted");
+  assert.isTrue(cases.some((testCase) => testCase.prompt.split("\n\n").includes(TURN_DIVIDER)));
   for (const testCase of cases) {
     const blocks = testCase.prompt.split("\n\n");
     const divider = blocks.indexOf(TURN_DIVIDER);

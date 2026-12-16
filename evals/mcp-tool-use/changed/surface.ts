@@ -157,16 +157,24 @@ const PLACE_SOURCES = sources([
 ]);
 const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"]);
 /**
- * kin.ts `recordCreateRefusal`: CreateInput's decode (its checks, transforms and messages; the
- * record_create schema hash covers only its advertised shape), LISTS' names and fields, and the
- * calendar readers that judge `due` and `at`.
+ * kin.ts `recordCreateRefusal`: every file defining a schema, check, transform, constant or message
+ * CreateInput's decode reaches (the record_create schema hash covers only its advertised shape),
+ * plus LISTS and the calendar readers that judge `due` and `at`. Imports used only by other exports
+ * of these files are left out.
  */
 const RECORD_CREATE_SOURCES = sources([
-  "apps/server/src/kin/work/leadWork.ts",
+  "apps/server/src/kin/lead/eventIds.ts",
+  "apps/server/src/kin/work/goals.ts",
   "apps/server/src/kin/work/leadFields.ts",
   "apps/server/src/kin/work/leadSchemas.ts",
+  "apps/server/src/kin/work/leadSpine.ts",
+  "apps/server/src/kin/work/leadWork.ts",
   "apps/server/src/kin/work/lists.ts",
+  "apps/server/src/kin/work/nameMatch.ts",
+  "packages/contracts/src/baseSchemas.ts",
   "packages/contracts/src/kinMoney.ts",
+  "packages/contracts/src/kinPulse.ts",
+  "packages/contracts/src/kinWork.ts",
 ]);
 const QUOTED_MESSAGE = /BEGIN QUOTE: (?:owner|co-owner|member human|guest human) message/;
 
