@@ -1,5 +1,6 @@
 import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -13,6 +14,8 @@ import {
 import { outsideReview } from "../lead/outsideReview.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
+import { helperAsker, KinResearchHelper } from "../lead/helperTurn.ts";
+import { holds } from "../people/handoverRows.ts";
 import {
   connectionAllowsTeammates,
   liveConnections,
@@ -104,6 +107,9 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
       rows: [] as ReadonlyArray<ConnectionRow>,
       held: new Set<string>() as ReadonlySet<string>,
     };
+  const helper = yield* Effect.serviceOption(KinResearchHelper);
+  const asker = Option.isNone(helper) ? undefined : yield* helperAsker(turn);
+  if (asker !== undefined) return yield* askerMailboxes(turn, asker);
   const company = (yield* effectiveAudience(turn)) === "owner_only";
   const person = yield* readingPerson(turn);
   const own: ReadonlyArray<ConnectionRow> =
@@ -123,6 +129,27 @@ export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function*
   // `person`: theirs is connected and read here.
   const alone = yield* mailboxPerson(turn);
   return { company, person: own.length === 0 ? null : person, alone, rows, held };
+});
+
+/**
+ * A helper started for one asker opens the company mailboxes that person holds, whoever else is
+ * behind the turn; never anyone's own mailbox. Other connections are the turn's.
+ */
+const askerMailboxes = Effect.fnUntraced(function* (turn: Turn, asker: KinPersonId) {
+  const live = yield* liveConnections(turn.orgId);
+  const held = new Set<string>();
+  for (const row of live)
+    if (
+      row.kind === "builtin" &&
+      (yield* holds(turn.orgId, asker, "mailbox", row.connectionId).pipe(
+        Effect.orElseSucceed(() => false),
+      ))
+    )
+      held.add(row.connectionId);
+  const rows = live.filter((row) =>
+    row.kind === "builtin" ? held.has(row.connectionId) : connectionAllowsTeammates(row),
+  );
+  return { company: false, person: null, alone: null, rows, held: held as ReadonlySet<string> };
 });
 
 /** The company mailboxes among `live` that everyone behind a shared turn holds (`turnHolds`). */
@@ -225,7 +252,7 @@ export const SOMEONE_ELSES_MAILBOX = (owner: string) =>
   `That mailbox is ${owner}'s own and private to them: only ${owner}'s own ask, in their own chat with an agent, reads it. Nothing was read. ${ASK_THEM(owner)}`;
 /** Someone else's own mailbox and a name nothing answers to get these same words. */
 export const NOT_FOUND_HERE =
-  "No connection you can use here answers to that name; kin_connection_tools lists them. A person's own mailbox is read only when that person asks in their own chat with an agent.";
+  "No connection you can use here answers to that name; kin_connection_tools lists them. For a company mailbox only the person asking holds, start one helper for them (kin_helpers with forAsker) and pass on what it finds. A person's own mailbox is read only when that person asks in their own chat with an agent.";
 export const OTHERS_OWN_MAILBOXES = (owners: ReadonlyArray<string>) =>
   `${owners.join(", ")} ${owners.length === 1 ? "has an own mailbox" : "each have own mailboxes"} connected, private to ${owners.length === 1 ? "them" : "each"}: no one else's turn reads one. Asked about one, say whose it is and that it is private, never that it isn't connected. ${ASK_THEM(owners.length === 1 ? owners[0]! : "them")}`;
 const OWN_MAILBOXES_ELSEWHERE =

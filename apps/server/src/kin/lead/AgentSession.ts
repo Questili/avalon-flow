@@ -39,10 +39,12 @@ import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
 import { wakeupOfActiveRun, wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
 import { socialSeatThread } from "../social/seat.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { seatOf } from "./characterDefaults.ts";
 import {
   HELPER_SESSION_REFUSAL,
   HELPER_TOOLS,
+  helperAsker,
   isHelperTurn,
   KinResearchHelper,
 } from "./helperTurn.ts";
@@ -223,10 +225,15 @@ export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal"
   function* (threadId: ThreadId) {
     const { work, turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
-    if (work === "task" && (yield* isHelperTurn(turn))) return HELPER_SESSION_REFUSAL;
+    // A helper started for one owner-level asker has the shell their own chat would give them.
+    const helper = work === "task" && (yield* isHelperTurn(turn));
+    const asker = helper ? yield* helperAsker(turn) : undefined;
+    if (helper && (asker === undefined || !(yield* ownerLevel(turn.orgId, asker))))
+      return HELPER_SESSION_REFUSAL;
     if ((yield* approvalOf(turn))._tag !== "none") return SESSION_REFUSAL.approved;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
-    if ((yield* effectiveAudience(turn)) !== "owner_only") return SESSION_REFUSAL.shared;
+    if (asker === undefined && (yield* effectiveAudience(turn)) !== "owner_only")
+      return SESSION_REFUSAL.shared;
     if (yield* followsOthersAnswer(turn)) return ANSWER_REFUSAL;
     if (yield* outsideRead(turn)) return SESSION_REFUSAL.outside;
     if (taskRoot !== undefined && (yield* outsideRead(taskOutsideTurn(turn, taskRoot))))

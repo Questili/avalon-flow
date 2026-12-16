@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KinAgentId, ThreadId } from "@t3tools/contracts";
+import { KinAgentId, KinChatId, KinMemberId, KinPersonId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -301,5 +301,90 @@ helperJourney(
       assert.lengthOf(reads, 1);
       assert.notInclude(reads[0], "Private terms.");
       assert.include(reads[0], '"isError":true');
+    }),
+);
+
+helperJourney(
+  "in a group, a helper for the asker reads a mailbox only they hold, and one for another asker can't",
+  (ctx) =>
+    Effect.gen(function* () {
+      const { orgId, rhea, zoya, meera, sql } = ctx;
+      const lead = yield* ctx.agent("Finance", "finance", true);
+      const [row] = yield* sql<{ id: string }>`
+        SELECT connection_id AS id FROM kin_connections WHERE account_label = ${mailbox}`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'mailbox', ${row!.id}, ${rhea.personId}, 0)`;
+      const chatId = KinChatId.make("dispatch-desk");
+      yield* ctx.repo.createChat({
+        orgId,
+        chatId,
+        kind: "team_group",
+        title: "Dispatch desk",
+        directKey: null,
+        teamId: null,
+        lastMessageAt: null,
+        createdAt: "2026-11-27T12:00:00.000Z",
+        archivedAt: null,
+      });
+      const arjun = { _tag: "person", orgId, personId: KinPersonId.make("arjun") } as const;
+      for (const principal of [
+        zoya,
+        arjun,
+        meera,
+        { _tag: "agent", agentId: lead.agentId } as const,
+      ])
+        yield* ctx.repo.addMember({
+          orgId,
+          chatId,
+          memberId: KinMemberId.make(
+            principal._tag === "person" ? principal.personId : principal.agentId,
+          ),
+          principal,
+          role: "member",
+          joinedAt: "2026-11-27T12:00:00.000Z",
+          leftAt: null,
+          mutedUntil: null,
+        });
+      const mail = ctx.mail.deliver({
+        to: mailbox,
+        from: "depot@freight.example",
+        subject: "Pickup",
+        body: "Pickup moved to Friday at nine.",
+        at: started,
+      });
+      const context = yield* Effect.context<Layer.Success<typeof journeyLayer> | Scope.Scope>();
+      const reads: Array<string> = [];
+      const shells: Array<string | undefined> = [];
+      ctx.helperTasks.script = {
+        started: (child) =>
+          Effect.gen(function* () {
+            shells.push(yield* fullSessionRefusal(child));
+            const [read] = yield* ctx.play(
+              child,
+              [mailCall("mail_read_thread", { threadId: mail.threadId })],
+              { subagent: true },
+            );
+            reads.push(JSON.stringify(read));
+          }).pipe(Effect.provideContext(context), Effect.orDie),
+        ends: () => ({ status: "completed", summary: "Read the depot's mail." }),
+      };
+      for (const who of [zoya, arjun, meera]) {
+        const wakeupId = yield* ctx.ask(lead, "When is the depot pickup?", who, chatId);
+        yield* ctx.play(lead.threadId, [
+          {
+            name: "kin_helpers",
+            arguments: { forAsker: true, helpers: [{ title: "Pickup", brief: "Find the time" }] },
+          },
+        ]);
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+        yield* sql`DELETE FROM orchestration_v2_projection_subagents
+          WHERE subagent_id = 'node:helper-1'`;
+      }
+      // Zoya holds the mailbox; Arjun, in the same group, doesn't; Meera is an owner.
+      assert.include(reads[0], "Friday at nine.");
+      assert.notInclude(reads[1], "Friday at nine.");
+      assert.include(reads[2], "Friday at nine.");
+      // Only an owner's helper has a shell, as her own chat would give her.
+      assert.deepStrictEqual(shells, [HELPER_SESSION_REFUSAL, HELPER_SESSION_REFUSAL, undefined]);
     }),
 );

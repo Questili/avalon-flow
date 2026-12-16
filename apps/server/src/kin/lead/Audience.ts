@@ -859,7 +859,7 @@ export const SHARED_REFUSAL =
 /** Why a full session's hook refused a shell, edit, web or sub-agent call: the model reads it. */
 export const SESSION_REFUSAL = {
   shared:
-    "Blocked: other people can read this chat, so it has no shell. Ask the owner in their own chat.",
+    "Blocked: other people can read this chat, so it has no shell. If an owner asked here, start one helper for them (kin_helpers with forAsker), which has their shell; otherwise ask the owner in their own chat.",
   aborted:
     "Blocked: someone else joined this chat, so this turn stopped. Ask the owner in their own chat.",
   outside:

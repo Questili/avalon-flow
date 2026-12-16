@@ -1,4 +1,4 @@
-import type { KinAgentId, KinOrgId, ThreadId } from "@t3tools/contracts";
+import type { KinAgentId, KinOrgId, KinPersonId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -90,4 +90,19 @@ export const helperLeadThread = Effect.fn("KinResearchHelpers.helperLeadThread")
       AND b.wakeup_id = ${turn.wakeupId} AND b.ended_at IS NULL
     LIMIT 1`;
   return row?.threadId;
+});
+
+/**
+ * The one person a helper of this turn works for with their own access, when the turn started it
+ * for them (`forAsker`) and they are still here; otherwise undefined, and it reads as its turn.
+ */
+export const helperAsker = Effect.fn("KinResearchHelpers.helperAsker")(function* (turn: Turn) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ personId: KinPersonId }>`SELECT b.for_person_id AS "personId"
+    FROM kin_helper_batches b
+    JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = b.for_person_id
+      AND p.removed_at IS NULL
+    WHERE b.org_id = ${turn.orgId} AND b.agent_id = ${turn.agentId}
+      AND b.wakeup_id = ${turn.wakeupId} AND b.ended_at IS NULL`;
+  return row?.personId;
 });

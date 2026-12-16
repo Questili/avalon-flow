@@ -221,6 +221,7 @@ import AgentInstructions from "./migrations/K307_AgentInstructions.ts";
 import ResearchHelpers from "./migrations/K308_ResearchHelpers.ts";
 import Handovers from "./migrations/K309_Handovers.ts";
 import PrivateSchedules from "./migrations/K310_PrivateSchedules.ts";
+import HelperAsker from "./migrations/K311_HelperAsker.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -543,6 +544,7 @@ const migrations = {
   "308_ResearchHelpers": ResearchHelpers,
   "309_Handovers": Handovers,
   "310_PrivateSchedules": PrivateSchedules,
+  "311_HelperAsker": HelperAsker,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

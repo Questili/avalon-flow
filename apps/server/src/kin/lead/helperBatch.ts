@@ -22,7 +22,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
-import { aborted, effectiveAudience, turnChat } from "./Audience.ts";
+import { aborted, chatAsker, effectiveAudience, turnChat } from "./Audience.ts";
 import { KinResearchHelper } from "./helperTurn.ts";
 import { KinBudget } from "./KinBudget.ts";
 import { resolveLead } from "./LeadMemory.ts";
@@ -48,6 +48,7 @@ export const KinHelpersInput = Schema.Struct({
       }),
     ).check(Schema.isMinLength(1), Schema.isMaxLength(HELPER_LIMIT)),
   ),
+  forAsker: Schema.optional(Schema.Boolean),
   minutes: Schema.optional(
     Schema.Number.check(
       Schema.isInt(),
@@ -85,6 +86,10 @@ type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly w
 /** What each helper reads with, after its brief: Kin adds this, the lead never writes it. */
 const HELPER_LAST_WORD =
   "You are a research helper: read only, with the read tools you were given, such as kin_connection_tools and kin_connection_call (mail_search, mail_read_thread; name an attachment you couldn't open, with its mail), records_query, docs_search, doc_read, files_read, memory_search and kin_chat_read. You can't send, record or write anything. End with your findings as your last message: each with its source (mailbox, date, sender, subject, attachment name), then what you could not check.";
+
+/** What a helper started for one asker works with, after its brief. */
+const ASKER_LAST_WORD =
+  "You are a helper working for the one person who asked, with their own access: mailboxes they hold through kin_connection_tools and kin_connection_call, the other read tools you were given, and a shell only if they are an owner. You can't send or record anything. End with what you found or did as your last message; it goes back to the group as their ask's answer.";
 
 const REPORT_NEXT =
   "Write one doc with the report (doc_create), then reply once with its link. Say what was not covered.";
@@ -224,6 +229,11 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
   const lead = yield* resolveLead(scope).pipe(Effect.provideService(KinIdentity, identity));
   const turn: Turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId };
   if (input.helpers === undefined) return yield* pickUp(turn);
+  const forPerson = input.forAsker === true ? yield* chatAsker(turn) : null;
+  if (input.forAsker === true && (forPerson === null || input.helpers.length !== 1))
+    return yield* refused(
+      "A helper for the asker is one helper, for one person's message here; nobody or several people asked in this turn. Answer with what you may read yourself.",
+    );
   const orchestrator = yield* Effect.serviceOption(OrchestratorMcpService);
   if (Option.isNone(orchestrator))
     return yield* refused("Research helpers can't start here right now.");
@@ -244,8 +254,9 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql`INSERT INTO kin_helper_batches (org_id, wakeup_id, agent_id, chat_id,
-          started_at, deadline_at)
-        VALUES (${turn.orgId}, ${turn.wakeupId}, ${turn.agentId}, ${chatId}, ${now}, ${deadline})`;
+          started_at, deadline_at, for_person_id)
+        VALUES (${turn.orgId}, ${turn.wakeupId}, ${turn.agentId}, ${chatId}, ${now}, ${deadline},
+          ${forPerson})`;
       for (const [index, helper] of input.helpers!.entries())
         yield* sql`INSERT INTO kin_helpers (org_id, wakeup_id, ordinal, title, brief)
           VALUES (${turn.orgId}, ${turn.wakeupId}, ${index + 1}, ${helper.title}, ${helper.brief})`;
@@ -265,7 +276,7 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
     for (const [index, helper] of input.helpers!.entries()) {
       const started = yield* tasks
         .delegateTask(scope, {
-          task: `${helper.brief}\n\n${HELPER_LAST_WORD}`,
+          task: `${helper.brief}\n\n${forPerson === null ? HELPER_LAST_WORD : ASKER_LAST_WORD}`,
           title: helper.title,
           clientRequestId: `kin-helper:${turn.wakeupId}:${index + 1}`,
         })
