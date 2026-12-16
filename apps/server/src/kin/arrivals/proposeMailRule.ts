@@ -20,13 +20,21 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { typedSql } from "../chat/keySent.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { effectiveAudience, SHARED_THREAD_PREFIX, turnChat } from "../lead/Audience.ts";
+import {
+  aborted,
+  effectiveAudience,
+  peopleBehind,
+  SHARED_THREAD_PREFIX,
+  turnChat,
+} from "../lead/Audience.ts";
 import { agentsNamed, describeAgents } from "../lead/Handoff.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
 import { sealPlans, type MailRulePlan } from "../widgets/cardPlans.ts";
+import { ruleSetter } from "./ruleAccess.ts";
 import {
-  checkMailRuleOwner,
+  checkMailRuleMaker,
   companyMailRuleMailbox,
+  mailRuleReadersOnly,
   mailRuleDirectLead,
   mailRuleFilterKey,
   prepareMailRule,
@@ -61,10 +69,26 @@ const notTypedThisTurn = new KinChatError({
   message:
     "A mail rule can only be proposed from a message typed in this turn, so nothing was proposed.",
 });
+const cannotRead = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "The person asking can't read this mailbox, so nothing was proposed. A mail rule goes only on a company mailbox its asker can read.",
+});
 const directChatOnly = new KinChatError({
   reason: "not_allowed",
   message:
     "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
+});
+
+const alone = Effect.fn("KinMailRules.proposalAlone")(function* (
+  turn: Effect.Success<ReturnType<typeof resolveLead>>,
+  personId: KinPersonId,
+) {
+  const behind = yield* peopleBehind(turn);
+  return (
+    behind !== undefined &&
+    [...behind.readers, ...behind.askers].every((person) => person === personId)
+  );
 });
 
 const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
@@ -87,15 +111,18 @@ const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
       AND ${sql.literal(typedSql("m"))} AND m.kind = 'text' AND m.status = 'posted'`;
   if (source === undefined || (yield* turnChat(turn))?.chatId !== source.chatId)
     return yield* notTypedThisTurn;
-  yield* checkMailRuleOwner(turn.orgId, source.personId);
+  const asker = yield* ruleSetter(turn.orgId, source.personId);
+  if (asker === undefined) return yield* mailRuleReadersOnly;
   yield* mailRuleDirectLead(turn.orgId, source.personId, turn.agentId, source.chatId).pipe(
     Effect.catchTags({ KinChatError: () => directChatOnly }),
   );
-  if (
-    turn.threadId.startsWith(SHARED_THREAD_PREFIX) ||
-    (yield* effectiveAudience(turn)) !== "owner_only"
-  )
-    return yield* directChatOnly;
+  if (yield* aborted(turn)) return yield* directChatOnly;
+  // A teammate's own direct chat is always a shared turn: there, no one else may be behind it.
+  const theirs = asker.owner
+    ? !turn.threadId.startsWith(SHARED_THREAD_PREFIX) &&
+      (yield* effectiveAudience(turn)) === "owner_only"
+    : yield* alone(turn, source.personId);
+  if (!theirs) return yield* directChatOnly;
   return { _tag: "person" as const, orgId: turn.orgId, personId: source.personId };
 });
 
@@ -147,6 +174,9 @@ export const proposeMailRule = Effect.fn("KinMailRules.propose")(function* (
       };
       const { contentSha256, monthlyCap } = yield* prepareMailRule(input);
       const mailbox = yield* companyMailRuleMailbox(orgId, input.connectionId);
+      yield* checkMailRuleMaker(orgId, person.personId, input.connectionId).pipe(
+        Effect.catchTags({ KinChatError: () => cannotRead }),
+      );
       const now = yield* Clock.currentTimeMillis;
       const [open] = yield* sql<{ widgetId: KinWidgetId }>`
       SELECT w.widget_id AS "widgetId" FROM kin_widgets w
