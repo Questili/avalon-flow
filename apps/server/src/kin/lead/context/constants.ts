@@ -269,6 +269,12 @@ export const TURN_DIVIDER = "--- THIS TURN ---";
 export const GITHUB_ACCOUNTS_SHOWN = 12;
 export const INDEX_NEARLY_FULL = 160;
 
+const INDEX_AS_OF = /^(As of [^\r\n]+)(?:\r?\n|$)/;
+
+export const indexAsOfLine = (index: string): string | undefined => INDEX_AS_OF.exec(index)?.[1];
+
+export const withoutIndexDate = (index: string) => index.replace(/^As of [^\r\n]*(?:\r?\n|$)/, "");
+
 export const indexLines = (index: string) =>
   index.trim() === "" ? 0 : index.trimEnd().split("\n").length;
 

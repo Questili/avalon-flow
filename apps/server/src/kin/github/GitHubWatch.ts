@@ -69,6 +69,7 @@ import {
   type WatchRow,
 } from "./githubWatchStore.ts";
 import { gitHubApp } from "./KinGitHubApp.ts";
+import { type DiffSelection, reviewText, selectChanges } from "./reviewDiff.ts";
 import { KinGitHubHook } from "./appHook.ts";
 import {
   CHECKS_OFFER,
@@ -430,6 +431,12 @@ const decodeIssueSearch = Schema.decodeUnknownOption(
 const decodeComments = Schema.decodeUnknownOption(Schema.Array(Comment));
 const decodeChecks = Schema.decodeUnknownOption(CheckRuns);
 const decodePermission = Schema.decodeUnknownOption(Permission);
+const linear = Schema.is(
+  Schema.Struct({
+    total_commits: Schema.Int,
+    commits: Schema.Array(Schema.Struct({ parents: Schema.Tuple([Schema.Unknown]) })),
+  }),
+);
 const decodeCompare = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }));
 const decodeIssueEvents = Schema.decodeUnknownOption(Schema.Array(IssueEvent));
 const OpenPullNode = Schema.Struct({
@@ -1054,6 +1061,17 @@ export const diffGoesOn = (rest: number, from: number) =>
 const DIFF_CUT_SHORT =
   "…[GitHub's answer stopped here, so Avalon Flow couldn't read the rest of this diff: your review is partial]";
 
+const promptDiff = (text: string, partial: boolean, canReadOn = true) => {
+  if (text.length > DIFF_CAP) {
+    const cut = pieceEnd(text, DIFF_CAP);
+    const note = canReadOn
+      ? diffGoesOn(text.length - cut, cut)
+      : "…[Avalon Flow only shows the first part of this diff here.]";
+    return `${text.slice(0, cut)}\n${note}`;
+  }
+  return partial ? `${text}\n${DIFF_CUT_SHORT}` : text;
+};
+
 /** A PR's diff as the server reads it for a turn with no shell, its first `DIFF_CAP` characters. */
 export const readDiff = (
   get: (path: string, headers?: Record<string, string>) => Effect.Effect<ApiAnswer>,
@@ -1063,16 +1081,7 @@ export const readDiff = (
   wholeDiff(get, repo, at).pipe(
     Effect.map((read) => {
       if (read === undefined) return undefined;
-      const { text, partial } = read;
-      if (text.length > DIFF_CAP) {
-        const cut = pieceEnd(text, DIFF_CAP);
-        const note =
-          at.canReadOn === false
-            ? "…[Avalon Flow only shows the first part of this diff here.]"
-            : diffGoesOn(text.length - cut, cut);
-        return `${text.slice(0, cut)}\n${note}`;
-      }
-      return partial ? `${text}\n${DIFF_CUT_SHORT}` : text;
+      return promptDiff(reviewText(read.text, at.base), read.partial, at.canReadOn);
     }),
   );
 
@@ -1158,6 +1167,7 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
   /** With `askedBy`: the ask's chat and turn, where its result is told. */
   readonly asked?: { readonly chatId: KinChatId; readonly wakeupId: KinWakeupId } | undefined;
   readonly reReview?: ReReview | undefined;
+  readonly selection?: typeof DiffSelection.Type | undefined;
   readonly related?: KinGithubTrigger["related"];
   readonly conversation?: KinGithubTrigger["conversation"];
   readonly ownerAuthored?: true | undefined;
@@ -1275,6 +1285,9 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
             : { chatId: input.asked.chatId, askedIn: [input.asked.wakeupId] }),
         }),
       );
+      if (trigger.kind === "review" || trigger.kind === "review_request")
+        yield* sql`UPDATE kin_events SET json = json_set(json, '$._reviewDiff', json(${toJson({ selection: input.selection })}))
+          WHERE org_id = ${orgId} AND event_id = ${eventId}`;
       if (reask)
         yield* sql`UPDATE kin_events SET json = json_set(json, '$._reask', 1)
           WHERE org_id = ${orgId} AND event_id = ${eventId}`;
@@ -1889,8 +1902,26 @@ export const make = Effect.gen(function* () {
     const ahead =
       range.status === 200 &&
       Option.exists(decodeCompare(range.body), (found) => found.status === "ahead");
-    const since = ahead ? yield* readDiff(get, thread.repo, { base: from, headSha }) : undefined;
-    if (since !== undefined) return { diff: since, reReview: { from, whole: false } };
+    const since = ahead ? yield* wholeDiff(get, thread.repo, { base: from, headSha }) : undefined;
+    if (since !== undefined) {
+      let selection;
+      const noMerge = linear(range.body) && range.body.total_commits === range.body.commits.length;
+      if (
+        baseSha !== undefined &&
+        !noMerge &&
+        !since.partial &&
+        since.text.startsWith("diff --git ")
+      ) {
+        const before = yield* wholeDiff(get, thread.repo, { base: baseSha, headSha: from });
+        if (before && !before.partial) {
+          const after = yield* wholeDiff(get, thread.repo, { base: baseSha, headSha });
+          if (after && !after.partial)
+            selection = selectChanges(since.text, before.text, after.text);
+        }
+      }
+      const text = reviewText(since.text, baseRef, selection);
+      return { diff: promptDiff(text, since.partial), reReview: { from, whole: false }, selection };
+    }
     const whole = yield* readDiff(get, thread.repo, { base: baseSha ?? baseRef, headSha });
     return whole === undefined ? null : { diff: whole, reReview: { from, whole: true } };
   });
@@ -2151,6 +2182,7 @@ export const make = Effect.gen(function* () {
         happenedAt: moved === undefined ? happenedAt : (current.pull?.updatedAt ?? now),
         diff,
         reReview: moved?.reReview,
+        selection: moved?.selection,
         ownerAuthored,
         related: related?.map(({ author: _, ...item }) => item),
         conversation,

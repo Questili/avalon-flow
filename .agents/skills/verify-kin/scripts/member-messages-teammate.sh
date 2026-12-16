@@ -32,8 +32,9 @@ wait_alert() { for _ in $(seq 1 30); do [[ "$(alerts "$1")" != "0 0 0" ]] && ret
 kv clock advance 11m >/dev/null
 # Kin's own line to him alerts quietly, so these are hours outside his work.
 VAN="Proof $RUN: the van comes at nine."
-expect_in "$(kv tool chief kin_relay "{\"to\":\"Arjun Rao\",\"text\":\"$VAN\"}" --as-turn-of owner)" "kin_relay: ok" \
-  "the owner's relay to Arjun was refused"
+# Built first: macOS bash 3.2 brace-expands a comma'd JSON inside "$(…)" passed as an argument.
+relayed="$(kv tool chief kin_relay "{\"to\":\"Arjun Rao\",\"text\":\"$VAN\"}" --as-turn-of owner)"
+expect_in "$relayed" "kin_relay: ok" "the owner's relay to Arjun was refused"
 wait_alert "$VAN"
 [[ "$(alerts "$VAN")" == "1 0 1" ]] || fail "Kin's line to Arjun outside his hours wasn't one quiet alert ($(alerts "$VAN")), so the ring below proves nothing"
 kv as zoya rpc kin.messages.send "{\"chatId\":\"$chat\",\"clientMessageId\":\"pair-$RUN\",\"body\":\"Lunch at one? $RUN\"}" >/dev/null

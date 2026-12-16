@@ -78,7 +78,9 @@ for i in 1 2 3 4 5; do
   platform="$([[ $((i % 2)) == 1 ]] && echo linkedin || echo threads)"
   kv tool "$AGENT" social_draft "{\"group\":\"our own\",\"account\":\"$platform\",\"caption\":\"W$RUN post $i: behind the lens ✨\",\"at\":\"$(at $((40 + i * 2)))\"}" >/dev/null
 done
-kv tool "$AGENT" social_draft "{\"group\":\"$LUMEN_LABEL\",\"account\":\"facebook\",\"caption\":\"L$RUN: a 1BHK in warm light only\",\"at\":\"$(at 50)\"}" >/dev/null
+# Inside the 50h move below with room: Kin reads a post 2 minutes after its time, and the pass the
+# move wakes is the only one before its 5-minute tick.
+kv tool "$AGENT" social_draft "{\"group\":\"$LUMEN_LABEL\",\"account\":\"facebook\",\"caption\":\"L$RUN: a 1BHK in warm light only\",\"at\":\"$(at 48)\"}" >/dev/null
 [[ "$(kv social posts | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).filter(p=>p.content.includes(process.argv[1])).length)))' "$RUN")" == 0 ]] ||
   fail "a draft reached the service before any Confirm"
 

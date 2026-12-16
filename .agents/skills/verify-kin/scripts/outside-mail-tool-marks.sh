@@ -12,8 +12,10 @@ kv vendor set "{\"tools\":[
   {\"name\":\"ledger_share\",\"description\":\"Give a person access to the ledger.\",\"verdicts\":{\"sendsMoney\":\"no\",\"sendsMail\":\"no\",\"changesAccess\":\"yes\",\"irreversibleDelete\":\"no\"}}
 ]}" >/dev/null
 # A second live company connection to one vendor, or one added again at the same address, starts
-# not judged: an earlier run's goes first, and each run has its own address.
-for old in $(rows "select connection_id from kin_connections where label like 'Ledgerline %' and removed_at is null"); do
+# not judged: every company connection on the fake vendor's host goes first (an earlier run's, or
+# another script's, such as secret-value-nowhere's), and each run has its own address.
+HOST="$(node -e 'process.stdout.write(new URL(process.argv[1]).host)' "$(kv vendor url)")"
+for old in $(rows "select connection_id from kin_connections where url_host = '$HOST' and person_id is null and removed_at is null"); do
   kv as owner rpc kin.connections.remove "{\"connectionId\":\"$old\"}" >/dev/null
 done
 LABEL="Ledgerline $RUN"

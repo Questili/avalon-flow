@@ -37,7 +37,7 @@ import {
 export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
   {
     id: "company.playbooks",
-    priority: 310,
+    priority: 168,
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
     entries: Effect.fnUntraced(function* (ctx) {
       const playbooks = yield* playbookIndex(ctx.orgId).pipe(
@@ -94,7 +94,7 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
   },
   {
     id: "company.profile",
-    priority: 320,
+    priority: 170,
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
     entries: Effect.fnUntraced(function* (ctx) {
       const numbers = ctx.ownerOnly
@@ -155,7 +155,7 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
   },
   {
     id: "company.offerings",
-    priority: 330,
+    priority: 172,
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
     entries: Effect.fnUntraced(function* (ctx) {
       const offerings = yield* Effect.gen(function* () {

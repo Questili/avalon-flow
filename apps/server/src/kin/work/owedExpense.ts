@@ -246,14 +246,14 @@ export const owedNeedsNoCheck = Effect.fn("KinOwedExpense.needsNoCheck")(functio
     [MAIL_TOOL.search, MAIL_TOOL.list, MAIL_TOOL.read].map((tool) => `mcp:${id}/${tool}`),
   );
   const sql = yield* SqlClient.SqlClient;
-  // A thread and its attachment use the same tool. Missing or truncated arguments keep the card.
-  const [reads] = yield* sql<{ plain: number | null }>`SELECT MIN(CASE WHEN json_valid(args_json)
-      THEN json_type(args_json, '$.attachmentId') IS NULL ELSE 0 END) AS plain
+  // A thread or its attachment, all from their own mailbox. Missing or truncated arguments keep the card.
+  const [reads] = yield* sql<{ whole: number | null }>`SELECT
+      MIN(CASE WHEN json_valid(args_json) THEN 1 ELSE 0 END) AS whole
     FROM kin_operations
     WHERE org_id = ${lead.orgId} AND via = ${`turn:${lead.wakeupId}`}
       AND actor_kind = 'agent' AND actor_id = ${lead.agentId} AND status = 'ok'
       AND private_to = ${payer} AND operation IN ${sql.in(operations)}`;
-  return reads?.plain === 1;
+  return reads?.whole === 1;
 });
 
 export const recordOwedExpense = Effect.fn("KinOwedExpense.record")(function* (

@@ -9,13 +9,7 @@ import { socialRules } from "../../social/instructions.ts";
 import { isSocialDomain } from "../../social/seat.ts";
 import { groupRules, teamRules } from "../instructions.ts";
 import { quote } from "../quote.ts";
-import {
-  INDEX_NEARLY_FULL,
-  PROMPT_HEADINGS,
-  QUOTE_LABELS,
-  indexLines,
-  promptSectionPlaces,
-} from "./constants.ts";
+import { PROMPT_HEADINGS, QUOTE_LABELS, promptSectionPlaces } from "./constants.ts";
 import {
   LEAD_CONTEXT_SCOPES,
   memoryIndexPart,
@@ -54,23 +48,10 @@ export const memoryAndRulesProviders: ReadonlyArray<LeadContextProvider> = [
     entries: Effect.fnUntraced(function* (ctx) {
       const snapshot = yield* ctx.getSnapshot();
       if (snapshot === undefined) return [];
-      const lines = indexLines(snapshot.index);
-      const indexSize =
-        lines >= INDEX_NEARLY_FULL
-          ? `Memory index size: ${lines}/${ctx.limits.indexMaxLines} lines`
-          : undefined;
       return [
         partEntry(ownerPart(promptSectionPlaces.memoryIndex, PROMPT_HEADINGS.memoryIndex)),
         partEntry(memoryIndexPart(snapshot.index)),
         ...(snapshot.index === "" ? [partEntry(ownerPart("standing", "index unavailable"))] : []),
-        ...(indexSize === undefined
-          ? []
-          : [
-              partEntry({
-                ...ownerPart("standing", indexSize),
-                key: "Memory index size: nearly full",
-              }),
-            ]),
       ];
     }),
   },

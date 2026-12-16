@@ -36,6 +36,7 @@ import {
   ownMailboxOutOfTurn,
   turnMailboxes,
 } from "../connections/turnMailbox.ts";
+import { resolveConnection } from "../connections/ConnectionRows.ts";
 import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
@@ -159,6 +160,15 @@ const ownExpense: Condition = Effect.fnUntraced(function* (turn, args) {
   return field(args, "kind") === "owed_expense" && (yield* ownDirectTurn(turn, args));
 });
 
+/** A rule on a company mailbox every person behind the turn reads; `proposeMailRule` checks the rest. */
+const readsRuleMailbox: Condition = Effect.fnUntraced(function* (turn, args) {
+  const named = field(args, "connectionId");
+  if (typeof named !== "string") return false;
+  const found = yield* resolveConnection(turn.orgId, named);
+  if (found._tag !== "found") return false;
+  return yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", found.row.connectionId);
+});
+
 /** One person explicitly asked in chat (by message or card tap) in this turn. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
   return (yield* chatAsker(turn)) !== null;
@@ -228,7 +238,7 @@ const ownerLevelTools = {
   kin_receipt: "books",
   kin_connection_offer: "connections",
   kin_connection_note: "connections",
-  mail_rule: ownersKeep,
+  mail_rule: readsRuleMailbox,
   social_read: "connections",
   social_lookup: "connections",
   social_week: "connections",

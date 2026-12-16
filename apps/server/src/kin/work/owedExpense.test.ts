@@ -137,7 +137,11 @@ const texts = (blocks: { readonly show: ReadonlyArray<unknown> }) =>
     typeof block === "object" && block !== null && "text" in block ? [String(block.text)] : [],
   );
 
-const readReceipt = Effect.fn("test.readReceipt")(function* (wakeupId: string, attachment = false) {
+const readReceipt = Effect.fn("test.readReceipt")(function* (
+  wakeupId: string,
+  attachment = false,
+  mailbox = "home",
+) {
   const sql = yield* SqlClient.SqlClient;
   const args = {
     threadId: "receipt",
@@ -145,18 +149,42 @@ const readReceipt = Effect.fn("test.readReceipt")(function* (wakeupId: string, a
   };
   yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
       actor_id, via, target, status, private_to, args_json)
-    VALUES (${orgId}, ${attachment ? "pdf" : "thread"}, ${started}, 'mcp:home/mail_read_thread', 'read', 'agent',
-      ${agentId}, ${`turn:${wakeupId}`}, 'home', 'ok', ${rhea.personId}, ${JSON.stringify(args)})`;
+    VALUES (${orgId}, ${`${mailbox}-${attachment ? "pdf" : "thread"}`}, ${started},
+      ${`mcp:${mailbox}/mail_read_thread`}, 'read', 'agent', ${agentId}, ${`turn:${wakeupId}`},
+      ${mailbox}, 'ok', ${mailbox === "home" ? rhea.personId : null}, ${JSON.stringify(args)})`;
 });
 
-it.effect("a thread followed by its PDF receipt in her own mailbox still needs her tap", () =>
+it.effect("a thread followed by its PDF receipt in her own mailbox records without a card", () =>
   Effect.gen(function* () {
     const { direct } = yield* seed();
-    const lead = yield* askTurn("Record the charge from the PDF in my inbox", direct.chatId, rhea);
+    const lead = yield* askTurn(
+      "Record the taxi fare I paid, the receipt PDF is in my inbox",
+      direct.chatId,
+      rhea,
+    );
     yield* markOutside(lead, "home", [{ k: "mail", id: "home", own: rhea.personId }]);
     yield* markPrivate(lead, rhea.personId);
     yield* readReceipt(lead.wakeupId);
     yield* readReceipt(lead.wakeupId, true);
+    const recorded = yield* proposeMoney(lead, charge);
+    assert.include(recorded.note, "EXP-1 is recorded");
+    assert.deepStrictEqual(yield* openAsks, []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a PDF receipt read from a mailbox not her own still needs her tap", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    const lead = yield* askTurn(
+      "Record the charge, its PDF is in the company inbox",
+      direct.chatId,
+      rhea,
+    );
+    yield* markOutside(lead, "home", [{ k: "mail", id: "home", own: rhea.personId }]);
+    yield* markOutside(lead, "company", [{ k: "mail", id: "company" }]);
+    yield* markPrivate(lead, rhea.personId);
+    yield* readReceipt(lead.wakeupId);
+    yield* readReceipt(lead.wakeupId, true, "company");
     const proposed = yield* proposeMoney(lead, charge);
     assert.deepInclude((yield* openAsks)[0], { askId: proposed.askId, personId: rhea.personId });
     assert.deepStrictEqual(yield* ownExpenses, []);
