@@ -264,10 +264,10 @@ const decodeStoredAttachments = Schema.decodeUnknownOption(
 const decodeStoredFileIds = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
-const relayConflict = new KinChatError({
-  reason: "not_allowed",
-  message: "Chat operation not allowed.",
-});
+const alreadyRelayed = (name: string, files: ReadonlyArray<string>) =>
+  refuse(
+    `You already sent ${name} a message this turn${files.length > 0 ? ` with ${files.join(", ")}` : ""}. That earlier message was delivered; send a different message or file in a later turn.`,
+  );
 const relayFileSetMatches = (
   requested: ReadonlySet<string>,
   sentFileIds: ReadonlySet<string> | undefined,
@@ -1179,12 +1179,13 @@ const make = Effect.gen(function* () {
           decodeStoredAttachments(existing.attachments),
           () => [],
         );
-        const sentFileIds = yield* storedRelayFileIds();
+        const existingNames = existingAttachments.map((one) => one.name);
+        const sentFileIds = requestedIds.size === 0 ? undefined : yield* storedRelayFileIds();
         if (
           existing.body !== input.text ||
           !relayFileSetMatches(requestedIds, sentFileIds, existingAttachments.length)
         )
-          return yield* relayConflict;
+          return yield* alreadyRelayed(to.name, existingNames);
         return {
           to: to.name,
           sent: true as const,
@@ -1192,11 +1193,13 @@ const make = Effect.gen(function* () {
             unseen ?? `Sent in ${to.name}'s chat with you; their answer arrives there.`
           }${sentAs}`,
           ...named,
-          ...sentFiles(existingAttachments.map((one) => one.name)),
+          ...sentFiles(existingNames),
         };
       });
-      const existingOwner = yield* replayOwnerRelay();
-      if (existingOwner !== undefined) return existingOwner;
+      if (fileIds.length > 0) {
+        const existingOwner = yield* replayOwnerRelay();
+        if (existingOwner !== undefined) return existingOwner;
+      }
       const sent = yield* Effect.gen(function* () {
         const result = yield* attach(
           (attachments) =>
@@ -1223,7 +1226,7 @@ const make = Effect.gen(function* () {
             replayOwnerRelay().pipe(
               Effect.flatMap((replayed) =>
                 replayed === undefined
-                  ? Effect.fail(relayConflict)
+                  ? Effect.fail(alreadyRelayed(to.name, []))
                   : Effect.succeed({ _tag: "replayed" as const, result: replayed }),
               ),
             ),
@@ -1240,7 +1243,7 @@ const make = Effect.gen(function* () {
               yield* arrivesNote(chat, ctx, to.name, posted, messageId, "owner").pipe(access);
           }),
         );
-      else yield* recordRelayFiles();
+      else if (fileIds.length > 0) yield* recordRelayFiles();
       const postedNames = isHeld(posted) ? [] : (posted.attachments ?? []).map((one) => one.name);
       return {
         to: to.name,
@@ -1380,7 +1383,8 @@ const make = Effect.gen(function* () {
         decodeStoredAttachments(existing.attachments),
         () => [],
       );
-      const sentFileIds = yield* storedRelayFileIds();
+      const existingNames = existingAttachments.map((one) => one.name);
+      const sentFileIds = requestedIds.size === 0 ? undefined : yield* storedRelayFileIds();
       if (
         existing.authorKind === "human" ||
         existing.chatId !== chatId ||
@@ -1388,7 +1392,7 @@ const make = Effect.gen(function* () {
         waiting?.personId !== to.personId ||
         !relayFileSetMatches(requestedIds, sentFileIds, existingAttachments.length)
       )
-        return yield* relayConflict;
+        return yield* alreadyRelayed(to.name, existingNames);
       return {
         to: to.name,
         sent: true as const,
@@ -1397,13 +1401,9 @@ const make = Effect.gen(function* () {
           `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
         }${sentAs}`,
         ...named,
-        ...sentFiles(existingAttachments.map((one) => one.name)),
+        ...sentFiles(existingNames),
       };
     });
-    if (next === undefined) {
-      const existingNotice = yield* replayNoticeRelay();
-      if (existingNotice !== undefined) return existingNotice;
-    }
     // One step: the one ask about a routed request, and the message that carries it.
     const sent = sql.withTransaction(
       Effect.gen(function* () {
@@ -1435,8 +1435,10 @@ const make = Effect.gen(function* () {
             ...named,
           };
         }
-        const existingNotice = yield* replayNoticeRelay();
-        if (existingNotice !== undefined) return existingNotice;
+        if (fileIds.length > 0) {
+          const existingNotice = yield* replayNoticeRelay();
+          if (existingNotice !== undefined) return existingNotice;
+        }
         const replaced =
           input.urgent === undefined
             ? 0
@@ -1488,23 +1490,43 @@ const make = Effect.gen(function* () {
             asker,
             messageId,
           }).pipe(access));
-        const { posted } = yield* attach(
-          (attachments) =>
-            chat.notice({
-              orgId: ctx.orgId,
-              chatId,
-              audience: "chat",
-              messageId,
-              waitingFor: to.personId,
-              body,
-              from: ctx.agentId,
-              relay,
-              composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
-              ...(attachments.length === 0 ? {} : { attachments }),
-            }),
-          (posted) => posted.message.attachments ?? [],
+        const outcome = yield* Effect.gen(function* () {
+          const result = yield* attach(
+            (attachments) =>
+              chat.notice({
+                orgId: ctx.orgId,
+                chatId,
+                audience: "chat",
+                messageId,
+                waitingFor: to.personId,
+                body,
+                from: ctx.agentId,
+                relay,
+                composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
+                ...(attachments.length === 0 ? {} : { attachments }),
+              }),
+            (posted) => posted.message.attachments ?? [],
+          );
+          return { _tag: "posted" as const, posted: result.posted };
+        }).pipe(
+          Effect.catchIf(
+            (error) =>
+              isChatError(error) &&
+              error.reason === "not_allowed" &&
+              error.message === "Chat operation not allowed.",
+            () =>
+              replayNoticeRelay().pipe(
+                Effect.flatMap((replayed) =>
+                  replayed === undefined
+                    ? Effect.fail(alreadyRelayed(to.name, []))
+                    : Effect.succeed({ _tag: "replayed" as const, result: replayed }),
+                ),
+              ),
+          ),
         );
-        yield* recordRelayFiles();
+        if (outcome._tag === "replayed") return outcome.result;
+        const { posted } = outcome;
+        if (fileIds.length > 0) yield* recordRelayFiles();
         if (!quietBurst)
           yield* queuePersonPush(
             {

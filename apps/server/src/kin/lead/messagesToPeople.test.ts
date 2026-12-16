@@ -2592,7 +2592,10 @@ it.effect.each(["member", "owner"] as const)(
           ),
         ),
       );
-      const conflictMessage = "Chat operation not allowed.";
+      const alreadySentWithNotes =
+        "You already sent Zoya Sheikh a message this turn with Call notes.md. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.";
+      const alreadySentPlain =
+        "You already sent Zoya Sheikh a message this turn. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.";
       const relay = (turnWakeupId: string, text: string, fileIds?: ReadonlyArray<string>) =>
         call("kin_relay", {
           to: "Zoya Sheikh",
@@ -2624,27 +2627,56 @@ it.effect.each(["member", "owner"] as const)(
       assert.deepStrictEqual(filesThenPlain.value.files, ["Call notes.md"]);
       assert.strictEqual(storedCopies.length, copiesAfterFirst);
 
-      // Different file, superset, and different text all get the existing refusal with zero copies.
+      // Send-card tap path (relayCard.ts): same messageId and body with no attachments replays cleanly.
+      if (role === "member") {
+        const [posted] = yield* sql<{ messageId: string; body: string }>`SELECT
+              message_id AS "messageId", body FROM kin_messages
+            WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND author_kind <> 'human'
+            ORDER BY seq LIMIT 1`;
+        const tapped = yield* chats.notice({
+          orgId,
+          chatId: zoyasChat,
+          audience: "chat",
+          messageId: KinMessageId.make(posted!.messageId),
+          waitingFor: KinPersonId.make("zoya"),
+          body: posted!.body,
+          from: chief,
+        });
+        assert.deepStrictEqual(
+          (tapped.message.attachments ?? []).map((one) => one.name),
+          ["Call notes.md"],
+        );
+      }
+
+      // Different file, superset, and different text all explain that the turn already relayed.
       for (const [body, extraFiles] of [
         [text, [rates.id]],
         [text, [notes.id, rates.id]],
         ["Different follow-up words.", [notes.id]],
+        ["Different follow-up words.", undefined],
       ] as const) {
         const refused = yield* relay(wakeupId, body, extraFiles);
         assert.isFalse(refused.ok, `expected refusal for ${body} ${JSON.stringify(extraFiles)}`);
-        assert.strictEqual(refused.value.message, conflictMessage);
+        assert.strictEqual(refused.value.message, alreadySentWithNotes);
       }
       assert.deepStrictEqual(yield* filesInZoyas, [["Call notes.md"]]);
       assert.strictEqual(storedCopies.length, copiesAfterFirst);
 
-      // Plain-then-file in a fresh turn refuses the added file and copies nothing.
+      // Plain-then-file in a fresh turn writes no receipt row on the plain send, refuses the added file, and copies nothing.
       const plainWakeup = yield* openTurn("Tell Zoya the meeting moved.", `plain-relay-${role}`);
       const plainFirst = yield* relay(plainWakeup, "The meeting moved to Friday.");
       assert.isTrue(plainFirst.ok, JSON.stringify(plainFirst.value));
       assert.isUndefined(plainFirst.value.files);
+      const plainReceipts = yield* sql<{ callKey: string }>`SELECT call_key AS "callKey"
+          FROM kin_lead_tool_calls
+          WHERE org_id = ${orgId} AND wakeup_id = ${plainWakeup} AND call_key GLOB 'kin-relay:*'`;
+      assert.deepStrictEqual(plainReceipts, []);
       const plainPlusFile = yield* relay(plainWakeup, "The meeting moved to Friday.", [notes.id]);
       assert.isFalse(plainPlusFile.ok);
-      assert.strictEqual(plainPlusFile.value.message, conflictMessage);
+      assert.strictEqual(plainPlusFile.value.message, alreadySentPlain);
+      const plainDiffText = yield* relay(plainWakeup, "Actually Monday.");
+      assert.isFalse(plainDiffText.ok);
+      assert.strictEqual(plainDiffText.value.message, alreadySentPlain);
       assert.strictEqual(storedCopies.length, copiesAfterFirst);
 
       // Reordered same file set, subset, and pre-upgrade message without a receipt row all replay cleanly.
