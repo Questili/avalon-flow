@@ -3126,7 +3126,10 @@ export const checkDelivery = (expected: boolean | undefined, run: SampleRun, che
   });
 };
 
-/** `expect.replyShape`: how the chat lays out the visible reply, read by the chat's own `kinPageShape`. */
+/**
+ * `expect.replyShape`: how the chat lays out the visible reply. "bubble" is a reply the chat's
+ * own `kinReplyBubbles` splits into several, or a short one `kinPageShape` reads as a bubble.
+ */
 export const ReplyShape = Schema.Literals(["bubble", "page"]);
 
 export const checkReplyShape = (
@@ -3135,7 +3138,8 @@ export const checkReplyShape = (
   checks: Check[],
 ) => {
   if (expected === undefined) return;
-  const shape = kinPageShape(visible.trim());
+  const text = visible.trim();
+  const shape = kinReplyBubbles(text).length > 1 ? "bubble" : kinPageShape(text);
   checks.push({ check: `replyShape ${expected}: ${shape}`, pass: shape === expected });
 };
 
