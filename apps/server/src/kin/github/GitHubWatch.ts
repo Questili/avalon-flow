@@ -1805,6 +1805,8 @@ export const make = Effect.gen(function* () {
     } satisfies LookContext;
   });
 
+  /** PR events GitHub listed behind the cursors, each weighed once. */
+  const lateSeen = new Set<string>();
   /** Threads read since the org's cursors last moved, with what GitHub said of each then. */
   const weighed = new Map<KinOrgId, Map<string, number>>();
   /** Each agent PR's ETag as last read, so an unchanged one costs a conditional call. */
@@ -2313,6 +2315,12 @@ export const make = Effect.gen(function* () {
     // is skipped, never taken as the end of what is new.
     const readEvents = Effect.fn("KinGitHubWatch.readEvents")(function* () {
       const collected: Array<typeof OwnEvent.Type> = [];
+      const late: Array<typeof OwnEvent.Type> = [];
+      const take = (event: typeof OwnEvent.Type) => {
+        const at = parsed(event.created_at);
+        if (at >= since) collected.push(event);
+        else if (at >= row.startedAt && event.type === "PullRequestEvent") late.push(event);
+      };
       let nextEtag: string | null | undefined = undefined;
       let incomplete = false;
       const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
@@ -2327,6 +2335,7 @@ export const make = Effect.gen(function* () {
         if (page === 1 && answer.status === 304)
           return {
             events: collected,
+            late,
             nextEtag: answer.headers.etag ?? row.eventsEtag,
             incomplete: false,
           };
@@ -2364,7 +2373,7 @@ export const make = Effect.gen(function* () {
             }
             for (const event of decoded.value) {
               if (collected.length >= EVENTS_MAX) break;
-              if (parsed(event.created_at) >= since) collected.push(event);
+              take(event);
             }
             if (decoded.value.length < EVENTS_FALLBACK_PER_PAGE) {
               stop = true;
@@ -2382,17 +2391,41 @@ export const make = Effect.gen(function* () {
         if (page === 1) nextEtag = answer.headers.etag ?? row.eventsEtag;
         for (const event of decoded.value) {
           if (collected.length >= EVENTS_MAX) break;
-          if (parsed(event.created_at) >= since) collected.push(event);
+          take(event);
         }
         if (decoded.value.length < EVENTS_PER_PAGE) break;
       }
-      return { events: collected, nextEtag, incomplete };
+      return { events: collected, late, nextEtag, incomplete };
     });
     const eventsResult = yield* readEvents();
     for (const event of eventsResult.events) {
       const number =
         event.payload.issue?.number ?? event.payload.pull_request?.number ?? event.payload.number;
       if (number !== undefined) note(event.repo.name, number, false, parsed(event.created_at));
+    }
+    // GitHub can list an event long after its date, behind the cursors: a PR opened since the
+    // watch started whose first review was never decided is weighed once more.
+    const late = eventsResult.late.flatMap((event) => {
+      const number = event.payload.pull_request?.number ?? event.payload.number;
+      const seen = `${orgId}:${event.repo.name.toLowerCase()}#${number}:${event.created_at}`;
+      return number === undefined ||
+        lateSeen.has(seen) ||
+        !watched.has(event.repo.name.toLowerCase())
+        ? []
+        : [{ repo: event.repo.name, number, seen }];
+    });
+    if (late.length > 0) {
+      const decided = new Set(
+        (yield* sql<{ key: string }>`SELECT trigger_key AS key FROM kin_github_handled
+          WHERE org_id = ${orgId}
+            AND trigger_key IN ${sql.in(late.map((one) => `review:${keyOf(one.repo, one.number)}`))}`).map(
+          (found) => found.key,
+        ),
+      );
+      for (const one of late) {
+        lateSeen.add(one.seen);
+        if (!decided.has(`review:${keyOf(one.repo, one.number)}`)) note(one.repo, one.number);
+      }
     }
 
     // An agent's open PRs, for checks that fail with nothing else changing on the PR: each is
