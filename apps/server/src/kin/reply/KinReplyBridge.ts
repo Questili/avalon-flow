@@ -1783,7 +1783,7 @@ const make = Effect.gen(function* () {
           ? pending.to
           : asked === undefined
             ? yield* secretAddressee(wake)
-            : (yield* secretAsker(wake))?.personId === asked.person
+            : (yield* secretAsker(wake, { allowAfterOutside: true }))?.personId === asked.person
               ? asked.person
               : undefined;
       if (to === undefined) return;

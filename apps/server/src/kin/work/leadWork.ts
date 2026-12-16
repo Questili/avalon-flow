@@ -48,6 +48,7 @@ import {
   peopleBehind,
   turnAsker,
   turnChat,
+  turnHolds,
   turnPeople,
 } from "../lead/Audience.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
@@ -213,8 +214,10 @@ import {
 } from "./teamView.ts";
 import {
   type ContactField,
+  type ExpenseField,
   heldBack,
   heldContact,
+  heldExpense,
   type PrintedField,
   PRINTED_FIELDS,
   propose,
@@ -2210,6 +2213,26 @@ const contactAsked = (
   ];
 };
 
+/** An expense's payee (vendor or linked vendor party) or funder, beside what it holds. */
+const expenseAsked = (
+  written: Patch,
+  before: RecordRow,
+): ReadonlyArray<{ field: ExpenseField; value: string | null; before: string | null }> => {
+  const stored = parseFields(before.fieldsJson);
+  const fields = written.fields ?? {};
+  return [
+    ...(written.partyId === undefined
+      ? []
+      : [{ field: "partyId" as const, value: written.partyId, before: before.partyId }]),
+    ...(["vendor", FUNDED_BY] as const).flatMap((field) => {
+      if (!Object.hasOwn(fields, field)) return [];
+      const raw = fields[field];
+      const value = typeof raw === "string" ? raw : null;
+      return [{ field, value, before: fieldText(stored, field) }];
+    }),
+  ];
+};
+
 /** The fields a held value keeps out of a write: a contact's email or phone takes its list too. */
 const heldKeys = (held: ReadonlyArray<{ readonly field: string }>) =>
   new Set(
@@ -2219,12 +2242,14 @@ const heldKeys = (held: ReadonlyArray<{ readonly field: string }>) =>
   );
 
 /** A write without what waits for a person's tap (`unconfirmedFacts.ts`). */
-const withoutHeld = <P extends { readonly title?: string; readonly fields?: object }>(
+const withoutHeld = <
+  P extends { readonly title?: string; readonly partyId?: string | null; readonly fields?: object },
+>(
   patch: P,
   held: ReadonlyArray<{ readonly field: string }>,
 ): P => {
   const out = heldKeys(held);
-  const { title, fields, ...rest } = patch;
+  const { title, partyId, fields, ...rest } = patch;
   const left =
     fields === undefined
       ? {}
@@ -2232,6 +2257,7 @@ const withoutHeld = <P extends { readonly title?: string; readonly fields?: obje
   return {
     ...rest,
     ...(title === undefined || out.has("title") ? {} : { title }),
+    ...(partyId === undefined || out.has("partyId") ? {} : { partyId }),
     ...(Object.keys(left).length === 0 ? {} : { fields: left }),
   } as P;
 };
@@ -5064,13 +5090,17 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
       ? yield* heldBack(lead, printedAsked(input, before), before.recordId)
       : listOf(before.registerId) === "contacts"
         ? yield* heldContact(lead, contactAsked(input, before))
-        : [];
+        : before.registerId === "expenses"
+          ? yield* heldExpense(lead, expenseAsked(written, before))
+          : [];
+  const booksExpense =
+    before.registerId === "expenses" && team !== undefined && (yield* turnHolds(lead, "books"));
   // Who may make the whole change is decided as before; only then does a part wait for a tap.
   // A cleared number is checked under either name: invoices may still print it.
   const checksTax =
     before.registerId === "clients" &&
     (input[clientTaxNumberAlias] === true || input.gstin === null);
-  if ((held.length > 0 || checksTax) && team !== undefined)
+  if ((held.length > 0 || checksTax) && team !== undefined && !booksExpense)
     yield* viewGuard(
       lead.orgId,
       { people: team.people, askers: team.askers },
@@ -5078,15 +5108,19 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
     );
   if (checksTax) yield* checkPartyTax({ orgId: lead.orgId, taxNumber: input.gstin }, beforeFields);
   const seenBefore = yield* teamPairs(lead.orgId, [before.recordId]);
-  // `memberChangesContact` decided it, as their form's own write.
+  const remainder = held.length === 0 ? written : withoutHeld(written, held);
+  // `memberChangesContact` decided it, as their form's own write; a books holder's held expense
+  // change writes nothing here and waits on their confirm card.
   const applyUpdate = () =>
     records.update(
       lead.orgId,
-      contactFor === undefined || team === undefined
-        ? writer
-        : { ...unguardedOf(viewWriter(owned, team)), namesSeenBy: contactFor },
+      contactFor !== undefined && team !== undefined
+        ? { ...unguardedOf(viewWriter(owned, team)), namesSeenBy: contactFor }
+        : booksExpense && held.length > 0 && Object.keys(remainder).length === 0
+          ? unguardedOf(viewWriter(owned, team))
+          : writer,
       key,
-      held.length === 0 ? written : withoutHeld(written, held),
+      remainder,
       input.expectedRev,
     );
   const after = yield* throughRunner(

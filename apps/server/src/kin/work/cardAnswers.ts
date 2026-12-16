@@ -45,8 +45,10 @@ import * as CardActions from "../widgets/cardActions.ts";
 import {
   archiveCards,
   isCharacterPlan,
+  isConnectionNotePlan,
   isFactCard,
   isPrivateShare,
+  isProfilePlan,
   isQuiet,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
@@ -171,6 +173,12 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       yield* sql.afterCommit(afterTap(sendHeldRelay(input.orgId, input.plan), scope));
     return done;
   }
+  if (
+    input.plan !== undefined &&
+    (isProfilePlan(input.plan) || isConnectionNotePlan(input.plan)) &&
+    input.via !== "tap"
+  )
+    return yield* new KinChatError({ reason: "not_allowed", message: "Answer it on the card." });
   // Kin's own route, suggestion, sender, leaver, quiet-run, character and fact cards: no decision
   // to remember.
   if (
@@ -182,6 +190,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     (input.plan !== undefined &&
       (isQuiet(input.plan) ||
         isCharacterPlan(input.plan) ||
+        isProfilePlan(input.plan) ||
+        isConnectionNotePlan(input.plan) ||
         isPrivateShare(input.plan) ||
         isFactCard(input.plan)))
   )

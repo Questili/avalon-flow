@@ -43,6 +43,7 @@ import {
   markOutside,
   OUTSIDE_REFUSAL,
   outsideStamp,
+  outsideToolAllowed,
   REPO_READ_REFUSAL,
   stampKey,
 } from "../lead/OutsideContent.ts";
@@ -816,7 +817,7 @@ it.effect(
       const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
       FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
       yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
-      assert.strictEqual((yield* review({ repo: APP, number })).value.message, OUTSIDE_REFUSAL);
+      assert.isTrue((yield* review({ repo: APP, number })).ok);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -3705,6 +3706,36 @@ it.effect(
       const overResult = yield* review({ repo: EXACT });
       assert.isTrue(overResult.ok, JSON.stringify(overResult.value));
       assert.include(overResult.value.next, "has more than 100 open pull requests");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "after outside text, asking for a review and watching a repo are free with no card",
+  () => {
+    const { github, layer } = harness();
+    const pr = github.openItem({
+      repo: APP,
+      pull: true,
+      author: "dev-gh",
+      association: "MEMBER",
+      title: "Fix retry",
+    });
+    return Effect.gen(function* () {
+      const { sql, orgId, ask, review, directOf } = yield* ambermill(github);
+      const devChat = yield* directOf("dev");
+      yield* ask("dev", devChat, "Review my PR on app");
+      const [running] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+        FROM kin_wakeups WHERE org_id = ${orgId} AND agent_id = ${tech} AND status = 'running'`;
+      const turn = { orgId, agentId: tech, wakeupId: running!.wakeupId };
+      yield* markOutside(turn, "mail");
+      assert.isTrue(yield* outsideToolAllowed(turn, "kin_github_review_ask", { repo: APP }));
+      assert.isTrue(
+        yield* outsideToolAllowed(turn, "kin_github_watch", { repo: APP, watch: true }),
+      );
+      const result = yield* review({ repo: APP });
+      assert.isTrue(result.ok, JSON.stringify(result.value));
+      assert.deepStrictEqual(outcomes(result.value), [[`${APP}#${pr}`, "queued"]]);
     }).pipe(Effect.provide(layer));
   },
 );

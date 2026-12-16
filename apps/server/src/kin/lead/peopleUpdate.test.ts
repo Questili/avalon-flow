@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { KinAgentId, KinOrgId, KinPersonId, ThreadId } from "@t3tools/contracts";
+import { KinAgentId, KinOrgId, KinPersonId, KinWidgetId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -7,7 +7,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { updatePeople } from "./peopleUpdate.ts";
+import type { ActionTap } from "../widgets/cardActions.ts";
+import type { ProfilePlan } from "../widgets/cardPlans.ts";
+import { markOutside, outsideToolAllowed } from "./OutsideContent.ts";
+import { setAway } from "./awaySet.ts";
+import { runProfileCard, updatePeople } from "./peopleUpdate.ts";
 
 const orgId = KinOrgId.make("fixture-org");
 const agentId = KinAgentId.make("lead-a");
@@ -94,5 +98,66 @@ describe("people_update", () => {
         assert.strictEqual(zones.length, 0);
       }
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "after outside text, profile edits and away dates wait on a card instead of saving or refusing",
+    () =>
+      Effect.gen(function* () {
+        yield* setup("owner");
+        const sql = yield* SqlClient.SqlClient;
+        const t = turn("owner");
+        yield* markOutside(t, "mail");
+        assert.isTrue(
+          yield* outsideToolAllowed(t, "people_update", {
+            person: "me",
+            timeZone: "Asia/Kolkata",
+          }),
+        );
+        // Without KinChatService provided, holding a card cannot silently write the profile.
+        const profileExit = yield* Effect.exit(
+          updatePeople(t, { person: "me", timeZone: "Asia/Kolkata" }),
+        );
+        assert.isTrue(Exit.isFailure(profileExit));
+        const [ownerRow] = yield* sql<{ zone: string | null; away: string | null }>`
+          SELECT time_zone AS zone, away_until AS away FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = 'owner'`;
+        assert.isNull(ownerRow!.zone);
+        // Direct chat turn for away_set after outside text also holds instead of writing directly.
+        yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = 'owner:lead-a'
+          WHERE org_id = ${orgId} AND chat_id = 'group'`;
+        yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+          WHERE org_id = ${orgId} AND chat_id = 'group' AND person_id <> 'owner'`;
+        const awayExit = yield* Effect.exit(setAway(t, { until: "2026-12-20" }));
+        assert.isTrue(Exit.isFailure(awayExit));
+        const [afterAway] = yield* sql<{ away: string | null }>`
+          SELECT away_until AS away FROM kin_people WHERE org_id = ${orgId} AND person_id = 'owner'`;
+        assert.isNull(afterAway!.away);
+        // Tapping Apply works only for the person the profile belongs to, and saves both fields.
+        const tap = (personId: string) =>
+          ({
+            orgId,
+            personId: KinPersonId.make(personId),
+            via: "tap" as const,
+            widget: { widgetId: KinWidgetId.make("card-1") },
+          }) as unknown as ActionTap;
+        const plan: ProfilePlan = {
+          kind: "profile_apply",
+          personId: KinPersonId.make("owner"),
+          name: "Ravi",
+          slot: "profile",
+          baseUpdatedAt: null,
+          patch: { timeZone: "Asia/Kolkata", awayUntil: "2026-12-21" as never },
+          summary: "time zone",
+        };
+        const wrongPerson = yield* Effect.exit(runProfileCard(tap("mate"), plan));
+        assert.isTrue(Exit.isFailure(wrongPerson));
+        const applied = yield* runProfileCard(tap("owner"), plan);
+        assert.strictEqual(applied.title, "Applied");
+        const [finalRow] = yield* sql<{ zone: string | null; away: string | null }>`
+          SELECT time_zone AS zone, away_until AS away FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = 'owner'`;
+        assert.deepStrictEqual(finalRow, { zone: "Asia/Kolkata", away: "2026-12-21" });
+      }).pipe(Effect.provide(layer)),
   );
 });

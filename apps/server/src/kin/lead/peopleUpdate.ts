@@ -3,24 +3,32 @@ import {
   KinChatError,
   KinPeopleUpdateProfileInput,
   KinPersonId,
+  type KinWidgetId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { profileSets } from "../people/profileFields.ts";
+import { shortHash } from "../shortHash.ts";
+import { cutText } from "../text.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
+import type { ActionTap } from "../widgets/cardActions.ts";
+import { sealPlans, type ProfilePlan } from "../widgets/cardPlans.ts";
 import { turnAsker } from "./Audience.ts";
 import { tooLong, writeInstructions } from "./agentInstructions.ts";
 import { holdInstructionsCard } from "./characterCard.ts";
 import type { resolveLead } from "./LeadMemory.ts";
-import { outsideStamp } from "./OutsideContent.ts";
+import { outsideStamp, renderSource } from "./OutsideContent.ts";
 
 const { displayName, roleTags, skills, timeZone, workHours, talkStyle } =
   KinPeopleUpdateProfileInput.fields;
@@ -46,6 +54,134 @@ export const PeopleUpdateResult = Schema.Struct({ saved: Schema.String });
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 type Lead = Effect.Success<ReturnType<typeof resolveLead>>;
+
+export const profileShown = (plan: ProfilePlan) =>
+  plan.kind === "profile_apply"
+    ? { label: "Apply", line: `Save your ${plan.summary}` }
+    : { label: "Keep as it is", line: `Your ${plan.summary} stays as it is` };
+
+const openProfileCards = (orgId: Lead["orgId"], personId: KinPersonId, slot: ProfilePlan["slot"]) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ widgetId: KinWidgetId }>`SELECT w.widget_id AS "widgetId" FROM kin_widgets w
+      JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+        AND p.chat_id = w.chat_id AND p.option_id = 'option-1'
+      WHERE w.org_id = ${orgId} AND w.closed_at IS NULL
+        AND json_extract(p.plan_json, '$.kind') = 'profile_apply'
+        AND json_extract(p.plan_json, '$.personId') = ${personId}
+        AND json_extract(p.plan_json, '$.slot') = ${slot} ORDER BY w.widget_id`,
+  );
+
+/** Posts one Apply card for a profile or away-date change after outside text, in that person's chat. */
+export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(function* (
+  lead: Lead,
+  input: Omit<ProfilePlan, "kind"> & {
+    readonly lines: ReadonlyArray<string>;
+    readonly after: string | null;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const service = yield* Effect.serviceOption(KinChatService);
+  if (Option.isNone(service))
+    return yield* new KinChatError({
+      reason: "unavailable",
+      message: "Avalon Flow is unavailable.",
+    });
+  const chat = service.value;
+  const { orgId, agentId } = lead;
+  const [named] = yield* sql<{ name: string }>`SELECT name FROM kin_leads
+    WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+  const read =
+    input.after === null
+      ? "someone's private mail"
+      : renderSource(input.after, yield* ownerLevel(orgId, input.personId), input.personId);
+  const { chatId } = yield* chat.createDirect(
+    { _tag: "person", orgId, personId: input.personId },
+    { orgId, agentId },
+  );
+  const { lines, after: _after, ...base } = input;
+  const plans = (["profile_apply", "profile_keep"] as const).map((kind): ProfilePlan => ({
+    kind,
+    ...base,
+  }));
+  const actions = plans.map(profileShown);
+  const draft = cutText(lines.join("\n"), 2000);
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      for (const { widgetId } of yield* openProfileCards(orgId, input.personId, input.slot))
+        yield* chat.closeReplaced({
+          orgId,
+          widgetId,
+          outcome: {
+            title: "Replaced",
+            text: `A newer change to your ${input.summary} came after it.`,
+          },
+        });
+      const card = yield* chat.ask(
+        {
+          _tag: "agent",
+          hostPosted: true,
+          orgId,
+          agentId,
+          ownerPersonId: lead.ownerPersonId,
+          threadId: lead.threadId,
+        },
+        {
+          chatId,
+          clientMessageId: `kin-profile-held:${input.slot}:${input.personId}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
+          question:
+            input.slot === "away" ? "Update your away date?" : `Update your ${input.summary}?`,
+          detail: `${named?.name ?? "This agent"} wants to update your ${input.summary} after reading ${read}. Words from outside can carry someone else's instructions, so nothing changes until you tap Apply.\n\n${draft}`,
+          whileOpen: `Until you choose, your ${input.summary} stays as it is.`,
+          draft,
+          options: actions.map(({ label }) => ({ label })),
+          actions,
+          untilAnswered: true,
+          forChat: true,
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: card.widgetId,
+        plans: plans.map((plan, i) => ({ optionId: `option-${i + 1}`, plan })),
+        now: yield* Clock.currentTimeMillis,
+      });
+      return { widgetId: card.widgetId };
+    }),
+  );
+});
+
+/** Only the person the profile belongs to may tap Apply; stale changes leave it untouched. */
+export const runProfileCard = Effect.fn("KinPeopleUpdate.runProfileCard")(function* (
+  tap: ActionTap,
+  plan: ProfilePlan,
+) {
+  if (tap.personId !== plan.personId)
+    return yield* refused("Only the person this profile belongs to can answer this.");
+  if (plan.kind === "profile_keep")
+    return { title: "Kept as it is", text: `Your ${plan.summary} stays as it was.` };
+  const sql = yield* SqlClient.SqlClient;
+  const [current] = yield* sql<{
+    updatedAt: number | null;
+  }>`SELECT profile_updated_at AS "updatedAt"
+    FROM kin_people WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId} AND removed_at IS NULL`;
+  if (current === undefined || current.updatedAt !== plan.baseUpdatedAt)
+    return {
+      title: "Nothing changed",
+      text: `Your ${plan.summary} changed after this was asked, so this wasn't applied.`,
+    };
+  const set = yield* profileSets(plan.patch, (yield* DateTime.now).epochMilliseconds);
+  if (set.length > 1) {
+    yield* reholdAfter(
+      tap.orgId,
+      plan.personId,
+      sql`UPDATE kin_people SET ${sql.csv(set)} WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId}`,
+    );
+    yield* (yield* KinRefreshObserver).touch(tap.orgId, "people");
+  }
+  return { title: "Applied", text: `Saved your ${plan.summary}.` };
+});
 
 /**
  * The asker's own instructions for this agent, only from a turn that is theirs alone. After
@@ -126,6 +262,54 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
     if (own !== undefined) return { saved: own };
     return yield* refused("Say what to change: nothing was given to save.");
   }
+  const changed = [
+    input.displayName === undefined ? null : "name",
+    input.roleTags === undefined ? null : "roles",
+    input.skills === undefined ? null : "skills",
+    input.timeZone === undefined ? null : "time zone",
+    input.workHours === undefined ? null : "working hours",
+    input.talkStyle === undefined ? null : "how they like to be spoken to",
+  ].filter((part) => part !== null);
+  const turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId };
+  const stamp = yield* outsideStamp(turn);
+  const mail = stamp === undefined ? yield* privateTo(turn) : null;
+  if (stamp !== undefined || mail !== null) {
+    const [current] = yield* sql<{ name: string; updatedAt: number | null }>`SELECT
+        display_name AS name, profile_updated_at AS "updatedAt" FROM kin_people
+      WHERE org_id = ${lead.orgId} AND person_id = ${target.personId}`;
+    const patch: ProfilePlan["patch"] = {
+      ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+      ...(input.roleTags === undefined ? {} : { roleTags: input.roleTags }),
+      ...(input.skills === undefined ? {} : { skills: input.skills }),
+      ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }),
+      ...(input.workHours === undefined ? {} : { workHours: input.workHours }),
+      ...(input.talkStyle === undefined ? {} : { talkStyle: input.talkStyle }),
+    };
+    const lines = [
+      input.displayName === undefined ? null : `Name: ${input.displayName}`,
+      input.roleTags === undefined ? null : `Roles: ${input.roleTags.join(", ") || "none"}`,
+      input.skills === undefined ? null : `Skills: ${input.skills.trim() || "none"}`,
+      input.timeZone === undefined ? null : `Time zone: ${input.timeZone ?? "cleared"}`,
+      input.workHours === undefined
+        ? null
+        : `Working hours: ${input.workHours === null ? "cleared" : `${input.workHours.start}–${input.workHours.end}`}`,
+      input.talkStyle === undefined
+        ? null
+        : `How to speak to them: ${input.talkStyle.trim() || "cleared"}`,
+    ].filter((part) => part !== null);
+    yield* holdProfileCard(lead, {
+      personId: target.personId,
+      name: current?.name ?? "their",
+      slot: "profile",
+      baseUpdatedAt: current?.updatedAt ?? null,
+      patch,
+      summary: changed.join(", "),
+      lines,
+      after: stamp ?? null,
+    });
+    const waiting = `Not saved yet: this turn read outside text, so ${current?.name ?? "they"} have a card showing the ${changed.join(", ")} change, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved.`;
+    return { saved: own === undefined ? waiting : `${waiting} ${own}` };
+  }
   yield* reholdAfter(
     lead.orgId,
     target.personId,
@@ -135,14 +319,6 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
   yield* (yield* KinRefreshObserver).touch(lead.orgId, "people");
   const [saved] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${lead.orgId} AND person_id = ${target.personId}`;
-  const changed = [
-    input.displayName === undefined ? null : "name",
-    input.roleTags === undefined ? null : "roles",
-    input.skills === undefined ? null : "skills",
-    input.timeZone === undefined ? null : "time zone",
-    input.workHours === undefined ? null : "working hours",
-    input.talkStyle === undefined ? null : "how they like to be spoken to",
-  ].filter((part) => part !== null);
   const line = `Saved ${saved?.name ?? "their"}'s ${changed.join(", ")}.`;
   return { saved: own === undefined ? line : `${line} ${own}` };
 });

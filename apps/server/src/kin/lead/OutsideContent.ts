@@ -179,18 +179,10 @@ export const OUTSIDE_TOOLS = {
   kin_computer: "allowed",
   kin_place: "allowed",
   people_read: "allowed",
-  // Outside text could rename someone or move their hours. Their own instructions alone go to
-  // them as a card (`holdInstructionsCard`), written only on their tap.
-  people_update: (_turn, args) =>
-    Effect.succeed(
-      typeof field(args, "instructions") === "string" &&
-        Predicate.isObject(args) &&
-        Object.entries(args).every(
-          ([key, value]) =>
-            key === "instructions" || value === undefined || (key === "person" && value === "me"),
-        ),
-    ),
-  // Only the speaker's own date (`setAway`): it holds lines to them alone, on their profile to clear.
+  // After outside text, profile edits and own instructions wait on a card for the person they
+  // concern (`peopleUpdate.ts`).
+  people_update: "allowed",
+  // After outside text, the speaker's away date waits on a card for them (`awaySet.ts`).
   away_set: "allowed",
   // The event each makes carries the turn's stamp, so the turn it starts reads as outside.
   kin_hand_off: "allowed",
@@ -224,10 +216,10 @@ export const OUTSIDE_TOOLS = {
   // words, as kin_github_review_ask isn't: the key's ask doesn't open a repo.
   kin_github_read: notAfterCodingAgent,
   kin_github_link: "allowed",
-  // Outside text could start reviews in a person's name.
-  kin_github_review_ask: "refused",
-  // Outside text could tell Kin to stop watching a repo.
-  kin_github_watch: "refused",
+  // Normal repository and person checks stay (`reviewAsk.ts`, `SharedTools.ts`).
+  kin_github_review_ask: "allowed",
+  // Normal repository and Connections-holder checks stay (`handlers.ts`, `SharedTools.ts`).
+  kin_github_watch: "allowed",
   records_query: "allowed",
   record_get: "allowed",
   record_create: "allowed",
@@ -252,8 +244,8 @@ export const OUTSIDE_TOOLS = {
   files_make_folder: personFiling,
   files_rename: personFiling,
   files_move: personFiling,
-  files_trash: "refused",
-  files_restore: "refused",
+  files_trash: personFiling,
+  files_restore: personFiling,
   // Kept inside the company, marked untrusted and carrying the turn's outside-read mark.
   files_save: "allowed",
   doc_rewrite: "allowed",
@@ -301,10 +293,10 @@ export const OUTSIDE_TOOLS = {
   // `callOn` decides from the tool's marks and mode, as it does before any outside read.
   kin_connection_call: "allowed",
   kin_connection_offer: "allowed",
-  // Outside text could relabel which account is for what.
-  kin_connection_note: "refused",
-  // Outside text could ask for a key to be replaced with its own.
-  kin_connection_key: "refused",
+  // After outside text, waits on an Apply card for an owner or Connections holder (`ConnectionsService.ts`).
+  kin_connection_note: "allowed",
+  // Uses the existing key card where the person types the value (`ConnectionsService.ts`).
+  kin_connection_key: "allowed",
   // Only a card: nothing activates until an owner or co-owner taps Confirm on it.
   mail_rule: "allowed",
   // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
