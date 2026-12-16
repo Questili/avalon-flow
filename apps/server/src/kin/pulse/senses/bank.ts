@@ -17,6 +17,7 @@ import { endOfDay, owedInvoices, recordName, startOfDay } from "../../work/recor
 import { BANK_SENDER_RULE, liveHeldMail } from "../../work/statements/bankSenderRows.ts";
 import { bankKnown, shortDay } from "../../work/statements/bankKnown.ts";
 import { UNREAD_ALERT_MARKER } from "../../work/statements/bankAlerts.ts";
+import { DISMISSED_ALERT } from "../../work/statements/bankAlertCard.ts";
 import { billMatches, billPaidFactKey } from "../../work/statements/debitBill.ts";
 import { type RepaidMatch, repaidMatches } from "../../work/statements/debitRepaid.ts";
 import {
@@ -119,7 +120,7 @@ export const unreadableBankAlerts = Effect.fn("KinPulse.unreadableBankAlerts")(f
     SUM(CASE WHEN reference = ${UNREAD_ALERT_MARKER} THEN 1 ELSE 0 END) AS unread,
     SUM(CASE WHEN outcome = 'unverified' THEN 1 ELSE 0 END) AS unverified
     FROM kin_bank_alerts WHERE org_id = ${ctx.orgId} AND outcome IN ('unparsed', 'unverified')
-      AND sent_at BETWEEN ${ctx.at - 14 * DAY_MS} AND ${ctx.at}
+      AND COALESCE(reference, '') <> ${DISMISSED_ALERT} AND sent_at BETWEEN ${ctx.at - 14 * DAY_MS} AND ${ctx.at}
     HAVING COUNT(*) > 0`;
   if (alerts === undefined) return undefined;
   const when = (ms: number) =>

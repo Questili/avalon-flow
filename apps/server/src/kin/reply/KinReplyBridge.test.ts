@@ -1763,16 +1763,32 @@ it.effect.each<{
       `${ReplyBridge.QUIET_PAGE}\n\n## Money\n\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.`,
     ],
   },
+  // The turn was given Kin's lines for its page (`pulse.page-lines`): nothing follows the page.
   {
     name: "its own page, and an invoice overdue",
     scheduleId: "checkin-morning",
     overdue: true,
     page: true,
     written: ["Two things need you today."],
+    stored: ["```kin_visual Tuesday morning\nf_testpage01\n```\n\nTwo things need you today."],
+  },
+  {
+    name: "its own page on the figures' day",
+    scheduleId: "checkin-weekly",
+    page: true,
+    written: ["A steady week; Orbit's renewal is the one call."],
     stored: [
-      "Two things need you today.\n\n```kin_visual Tuesday morning\nf_testpage01\n```",
-      "## Money\n\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.",
+      "```kin_visual Tuesday morning\nf_testpage01\n```\n\nA steady week; Orbit's renewal is the one call.",
     ],
+  },
+  // Left as a card of its own, the page would arrive without ringing.
+  {
+    name: "its own page and nothing said after it",
+    scheduleId: "checkin-morning",
+    overdue: true,
+    page: true,
+    written: [],
+    stored: ["```kin_visual Tuesday morning\nf_testpage01\n```\n\nTuesday morning"],
   },
   {
     name: "an afternoon check-in",
@@ -5489,7 +5505,7 @@ it.effect.each([false, true])(
         (yield* posted).map((post) => post.body),
         [
           page
-            ? `${text}\n\n\`\`\`kin_visual Afternoon\nf_testpage02\n\`\`\``
+            ? `\`\`\`kin_visual Afternoon\nf_testpage02\n\`\`\`\n\n${text}`
             : "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.",
         ],
       );

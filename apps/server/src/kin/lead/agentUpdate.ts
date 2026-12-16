@@ -1,4 +1,5 @@
 import {
+  KinAgentId,
   KinChatError,
   KinLeadCreateInput,
   type KinWidgetId,
@@ -144,24 +145,32 @@ export const updateAgent = Effect.fn("KinAgentUpdate.update")(function* (
     yield* isDevServer,
   );
   if (typeof model === "string") return yield* refused("invalid_state", model);
-  yield* update({
-    editor: { _tag: "person", personId: asker },
-    orgId: lead.orgId,
-    agentId: agent.agentId,
-    fields: { model },
-  }).pipe(
-    Effect.provideService(ServerSettingsService, settings.value),
-    Effect.catchTags({
-      KinLeadProvisionError: (error) =>
-        Effect.fail(
-          refused(error.reason === "not_found" ? "not_found" : "invalid_state", error.message),
-        ),
-    }),
-  );
   const effort = model.options?.find((option) => EFFORT_OPTIONS.has(option.id))?.value;
-  return {
-    saved: `${agent.name} runs on ${model.model}${typeof effort === "string" ? ` at ${effort} effort` : ""} from its next reply.`,
+  const runsOn = `${model.model}${typeof effort === "string" ? ` at ${effort} effort` : ""}`;
+  const plan = {
+    kind: "agent_create" as const,
+    request: `${lead.wakeupId}:model:${agent.agentId}`,
+    name: agent.name,
+    domain: agent.domain,
+    charter: "",
+    agentId: agent.agentId,
+    model,
   };
+  yield* askAgentCard(lead, asker, {
+    clientMessageId: `kin-agent-model:${lead.wakeupId}:${agent.agentId}`,
+    question: `Run ${agent.name} on ${runsOn}?`,
+    detail: `Now: ${agent.model.model}`,
+    whileOpen: "The model changes only if you choose Change.",
+    plans: [
+      { ...plan, create: true },
+      { ...plan, create: false },
+    ],
+    actions: [
+      { label: "Change", line: `${agent.name} runs on ${runsOn} from its next reply` },
+      { label: "Not now", line: `${agent.name} stays on ${agent.model.model}` },
+    ],
+  });
+  return { saved: "Asked on a card. The model has not changed yet." };
 });
 
 /** The first holder to answer settles the request in every recipient's chat. */
@@ -179,7 +188,24 @@ export const runAgentCreation = Effect.fn("KinAgentUpdate.create")(function* (
     WHERE w.org_id = ${orgId} AND w.closed_at IS NULL AND w.widget_id <> ${tap.widget.widgetId}
       AND p.option_id = 'option-1' AND json_extract(p.plan_json, '$.kind') = 'agent_create'
       AND json_extract(p.plan_json, '$.request') = ${plan.request} ORDER BY w.widget_id`;
-  if (plan.create) {
+  if (plan.create && plan.model !== undefined) {
+    const settings = yield* Effect.serviceOption(ServerSettingsService);
+    if (Option.isNone(settings))
+      return yield* refused("unavailable", "Agent settings are unavailable.");
+    yield* update({
+      editor: { _tag: "person", personId },
+      orgId,
+      agentId: KinAgentId.make(plan.agentId!),
+      fields: { model: plan.model },
+    }).pipe(
+      Effect.provideService(ServerSettingsService, settings.value),
+      Effect.catchTags({
+        KinLeadProvisionError: (e) => Effect.fail(refused("invalid_state", e.message)),
+        ServerSettingsError: () =>
+          Effect.fail(refused("unavailable", "Agent settings are unavailable.")),
+      }),
+    );
+  } else if (plan.create) {
     const settings = yield* Effect.serviceOption(ServerSettingsService);
     const unavailable = refused("unavailable", "Agent settings are unavailable.");
     if (Option.isNone(settings)) return yield* unavailable;
@@ -198,9 +224,17 @@ export const runAgentCreation = Effect.fn("KinAgentUpdate.create")(function* (
     );
     yield* seedCharacters(orgId);
   }
-  const outcome = plan.create
-    ? { title: "Created", text: `${plan.name} is ready.` }
-    : { title: "Not created", text: "The agents stayed as they were." };
+  const outcome =
+    plan.model !== undefined
+      ? plan.create
+        ? {
+            title: "Changed",
+            text: `${plan.name} runs on ${plan.model.model} from its next reply.`,
+          }
+        : { title: "Not changed", text: `${plan.name} stays on its model.` }
+      : plan.create
+        ? { title: "Created", text: `${plan.name} is ready.` }
+        : { title: "Not created", text: "The agents stayed as they were." };
   for (const { widgetId } of others) yield* chat.closeReplaced({ orgId, widgetId, outcome });
   return outcome;
 });

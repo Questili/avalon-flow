@@ -44,6 +44,12 @@ export const SOLO_ALLOWED_CALENDAR_TOOLS: ReadonlySet<string> = new Set([
   MAIL_TOOL.saveEvent,
   MAIL_TOOL.deleteEvent,
 ]);
+/** What a company mailbox reached for its calendar alone offers: read, add, change, delete. */
+export const CALENDAR_TOOLS: ReadonlySet<string> = new Set([
+  MAIL_TOOL.events,
+  MAIL_TOOL.event,
+  ...SOLO_ALLOWED_CALENDAR_TOOLS,
+]);
 /** Reads that answer for every account of a provider at once when the agent names the provider. */
 export const ACROSS_ACCOUNTS: ReadonlySet<string> = new Set([
   MAIL_TOOL.list,
@@ -557,6 +563,8 @@ export interface MailProvider {
     tool: string,
     args: Readonly<Record<string, unknown>>,
     now: number,
+    /** Senders whose threads it leaves out, as if absent (`quietBankSenderAddresses`). */
+    hidden?: ReadonlySet<string>,
   ) => Call<McpSchema.CallToolResult>;
   /** `floor`: only messages the vendor received after it count (`KinConnectionRows.ownUntil`). */
   readonly activity: (
