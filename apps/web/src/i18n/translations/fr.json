@@ -4228,7 +4228,7 @@
   "c78f941fb7ddf58d": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce téléphone. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "a99a18b3c434a921": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "7b7b7987fa461b91": "Les limites sont désactivées sur l’ordinateur d’Avalon Flow.",
-  "b679486bad73767b": "Pour les activer, demandez à la personne qui a installé l'ordinateur d'Avalon Flow.",
+  "cecb7f260b6d2f03": "Pour les activer, définissez KIN_AGENT_WORK_LIMITS=true là où Avalon Flow est installé.",
   "67d60b5a28d6623a": "Nouvelle liste",
   "bd00c756e373fda6": "Suivez tout ce qui a un nom et quelques détails. Elle apparaît ici sous Listes, et les agents peuvent y ajouter des éléments.",
   "bb3fb21e1082762a": "Créer la liste",

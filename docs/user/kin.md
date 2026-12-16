@@ -147,8 +147,8 @@ Opening a chat clears its unread dot and takes its notifications away. A **New**
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still
 correct or take back what it said until you reply, react to it or answer its card. A chat you have
 read stays up in Chats for 12 hours after its last message before moving under **Settled**; change
-that under **Settings → Notifications → Settle read chats** (on the phone, **Settings → Chats →
-Settle read chats**).
+that under **Settings → Profile → Chats → Move read chats to Settled** (on the phone, **Settings →
+Chats**).
 
 ### Adding a teammate (owners)
 
