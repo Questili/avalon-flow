@@ -11,6 +11,9 @@ import {
   KinChatId,
   KinPersonId,
   KinRecordKey,
+  KinMemberId,
+  KinMessageId,
+  KinWidgetId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -23,6 +26,7 @@ import { startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
 import { KinRecords, type Writer } from "../../work/KinRecords.ts";
 import { CodingAgentCall } from "../../work/keyCall.ts";
 import * as Deals from "../../work/deals.ts";
+import * as LeadMoney from "../../work/leadMoney.ts";
 import * as LeadWork from "../../work/leadWork.ts";
 import * as KinWork from "../../work/ownerWork.ts";
 import * as OwnerDocs from "../../work/ownerDocs.ts";
@@ -1901,6 +1905,104 @@ it.effect(
         assert.deepStrictEqual(found.hits, []);
       }).pipe(Effect.provide(TestClock.layer())),
     ),
+);
+
+it.effect("closing a list names only the workflows its owner can open, and counts the rest", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId, sql, chat } = ctx;
+      const meera = KinPersonId.make("meera");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES (${meera}, ${orgId}, 'meera', 'Invented Meera', 'co_owner', ${at})`;
+      yield* scopesNamed(orgId);
+      const list = yield* proposalFor(orgId, {
+        name: "Bookings",
+        team: true,
+        fields: [{ label: "Room", type: "text" }],
+      });
+      yield* defineList(orgId, list, 0);
+      const watch = (name: string): Process => ({
+        name,
+        start: { when: "created", list: `list:${list.id}` },
+        steps: [{ action: "createTask", with: { title: "Review schedule" } }],
+      });
+      yield* activated(ctx, watch("Invented front desk"));
+      const space = "mine-inventedrota00001";
+      yield* sql`INSERT INTO kin_space_shapes (org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
+        VALUES (${orgId},${space},${meera},1,'{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[{"type":"slot","id":"tasks","slot":"taskQueue"}]}]}','person:meera','rpc',1)`;
+      yield* (yield* KinChatService).createDirect(
+        { _tag: "person", orgId, personId: meera },
+        { orgId, agentId: chief },
+      );
+      const hers = { orgId, personId: meera, space };
+      const flow = yield* propose({ ...hers, agentId: chief }, "mine", {
+        draft: watch("Private personal rota"),
+      });
+      yield* control(hers, {
+        id: flow.workflow.id!,
+        rev: flow.rev,
+        action: "activate",
+        requestId: "on",
+      });
+
+      const threadId = ThreadId.make("chief-thread");
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("fixture"),
+        requestNamespace: "fixture",
+        issuedAt: 0,
+        capabilities: new Set(),
+        client: undefined,
+        thread: {
+          threadId,
+          providerSessionId: "fixture",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      };
+      const message = yield* (yield* KinChatService).send(
+        { _tag: "person", orgId, personId },
+        { chatId: chat, body: "Stop sharing Bookings.", clientMessageId: "msg-close" },
+      );
+      const wakeupId = yield* startAgentWakeup({ orgId, agentId: chief, threadId, message });
+      const sourceEventId = "event:" + wakeupId;
+      const asked = yield* LeadMoney.define(scope, { sourceEventId, list: list.id, team: false });
+      const [card] = yield* sql<{ id: string; state: string }>`SELECT widget_id AS id,
+        state_json AS state FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${chat}`;
+      const counted = "Invented front desk, 1 workflow you can't open";
+      assert.include(card!.state, `These workflows will pause: ${counted}.`);
+      yield* (yield* KinChatService).act(
+        { _tag: "person", orgId, personId },
+        {
+          widgetId: KinWidgetId.make(card!.id),
+          revision: 1,
+          actionId: "choose",
+          value: "option-1",
+          clientActionId: "close-yes",
+        },
+      );
+      const [tap] = yield* sql<{ id: KinMessageId; member: string }>`SELECT message_id AS id,
+        author_member_id AS member FROM kin_messages
+        WHERE org_id = ${orgId} AND widget_id = ${card!.id} AND kind = 'widget_action'`;
+      const yes = yield* startAgentWakeup({
+        orgId,
+        agentId: chief,
+        threadId,
+        event: (base) => ({
+          ...base,
+          _tag: "widget.action",
+          provenance: { _tag: "human", personId, memberId: KinMemberId.make(tap!.member) },
+          chatId: chat,
+          messageId: tap!.id,
+          actionId: "choose",
+        }),
+      });
+      const done = yield* LeadMoney.define(scope, {
+        sourceEventId: "event:" + yes,
+        proposal: asked.proposal!,
+      });
+      assert.include(done.next, `need a team list: ${counted}.`);
+      assert.notInclude(card!.state + done.next, "Private personal rota");
+    }),
+  ),
 );
 
 it.effect(

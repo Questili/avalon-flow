@@ -134,20 +134,55 @@ export const watchingList = Effect.fn("SpaceProcesses.watchingList")(function* (
   const sql = yield* SqlClient.SqlClient;
   const ref = "list:" + list;
   // A list may also be a write target inside a branch or routine, not just the trigger.
-  const candidates = yield* sql<{ id: string; body: string }>`SELECT p.process_id AS id,v.body
+  const candidates = yield* sql<{
+    id: string;
+    body: string;
+    maker: KinPersonId;
+    space: string;
+  }>`SELECT p.process_id AS id,v.body,p.person_id AS maker,p.space_id AS space
     FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
     WHERE p.org_id=${orgId} AND p.status='active' AND instr(v.body,${ref})>0
     ORDER BY p.process_id`;
-  const watching: Array<{ readonly id: string; readonly name: string }> = [];
+  const watching: Array<Watching> = [];
   for (const row of candidates) {
     const def = yield* decode(row.body);
     if (dependencies(def).includes(ref) && !(closing && runsOnPrivateList(def, ref)))
-      watching.push({ id: row.id, name: def.name });
+      watching.push({ id: row.id, name: def.name, maker: row.maker, space: row.space });
   }
   return watching;
 });
+type Watching = {
+  readonly id: string;
+  readonly name: string;
+  readonly maker: KinPersonId;
+  readonly space: string;
+};
 
-/** Pauses the active workflows `watchingList` names, and returns their names. */
+/**
+ * The names of the `watching` workflows that every one of `people` (owner-level) can open, as
+ * `saved` lets them: their own, or in a team Space. The others are only counted.
+ */
+export function namesFor(watching: ReadonlyArray<Watching>, people: ReadonlyArray<string>) {
+  const open = watching.filter(
+    (one) =>
+      people.length > 0 &&
+      people.every(
+        (person) =>
+          person === one.maker ||
+          one.space.startsWith("team-") ||
+          Object.hasOwn(KIN_SPACE_PRESETS, one.space),
+      ),
+  );
+  const hidden = watching.length - open.length;
+  return [
+    ...open.map((one) => one.name),
+    ...(hidden === 0
+      ? []
+      : [`${hidden} ${hidden === 1 ? "workflow" : "workflows"} you can't open`]),
+  ].join(", ");
+}
+
+/** Pauses the active workflows `watchingList` finds, and returns them. */
 export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
   orgId: KinOrgId,
   list: string,
@@ -159,7 +194,7 @@ export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
   for (const row of watching)
     yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${row.id} AND status='active'`;
-  return watching.map((row) => row.name);
+  return watching;
 });
 
 export const hasArchivedList = Effect.fn("SpaceProcesses.hasArchivedList")(function* (
