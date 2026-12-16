@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { T, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -27,6 +27,7 @@ import { useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import { Checkbox } from "../components/ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -272,6 +273,7 @@ function KinTasksKeyDialog(props: {
   const [made, setMade] = useState<KinTasksKeysIssueResult | null>(null);
   const [label, setLabel] = useState("");
   const [reach, setReach] = useState<KinTasksKeyReach>("tasks");
+  const [answerCards, setAnswerCards] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const labelId = useId();
@@ -284,7 +286,12 @@ function KinTasksKeyDialog(props: {
     setProblem(null);
     const outcome = await issue({
       environmentId: props.environmentId,
-      input: { orgId: props.orgId, label: checked.label, reach },
+      input: {
+        orgId: props.orgId,
+        label: checked.label,
+        reach,
+        ...(reach === "everything" && answerCards ? { answerCards: true } : {}),
+      },
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) {
@@ -343,9 +350,10 @@ function KinTasksKeyDialog(props: {
                     aria-labelledby={reachId}
                     value={reach}
                     disabled={busy}
-                    onValueChange={(value) =>
-                      setReach(value === "everything" ? "everything" : "tasks")
-                    }
+                    onValueChange={(value) => {
+                      setReach(value === "everything" ? "everything" : "tasks");
+                      setAnswerCards(false);
+                    }}
                   >
                     {KIN_TASKS_KEY_REACHES.map((choice) => (
                       <label
@@ -362,6 +370,18 @@ function KinTasksKeyDialog(props: {
                       </label>
                     ))}
                   </RadioGroup>
+                  {reach === "everything" ? (
+                    <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent">
+                      <Checkbox
+                        checked={answerCards}
+                        disabled={busy}
+                        onCheckedChange={setAnswerCards}
+                      />
+                      <span>
+                        <T>Let this agent confirm or dismiss cards for me</T>
+                      </span>
+                    </label>
+                  ) : null}
                   <p className="text-xs text-muted-foreground">{KIN_TASKS_KEYS_COPY.reachFixed}</p>
                 </div>
                 {problem === null ? null : (

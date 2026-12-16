@@ -10,6 +10,7 @@ import type { Fragment } from "effect/sql/Statement";
 export const KEY_SENT = "key:";
 /** How the repository stores a key's send id (`KinChatRepository.storedClientId("send", …)`). */
 export const KEY_SENT_STORED = `send:${KEY_SENT}`;
+const KEY_ACT_STORED = `act:${KEY_SENT}`;
 
 /** Whether a stored request or origin id carries a key's request id (`…key:<session>:…`). */
 export const isKeyRequest = (stored: string) =>
@@ -25,11 +26,12 @@ export const keySentClientId = (sessionId: string, request: string) =>
 
 /** Whether a stored client id is a key's send. */
 export const isKeySent = (stored: string | null | undefined) =>
-  stored?.startsWith(KEY_SENT_STORED) === true;
+  stored?.startsWith(KEY_SENT_STORED) === true || stored?.startsWith(KEY_ACT_STORED) === true;
 
 /** SQL over a trusted column name, for `sql.literal`: that message was sent through a key. */
 export const keySentSql = (column: string) =>
-  `(substr(COALESCE(${column}, ''), 1, ${KEY_SENT_STORED.length}) = '${KEY_SENT_STORED}')`;
+  `(substr(COALESCE(${column}, ''), 1, ${KEY_SENT_STORED.length}) = '${KEY_SENT_STORED}'
+    OR substr(COALESCE(${column}, ''), 1, ${KEY_ACT_STORED.length}) = '${KEY_ACT_STORED}')`;
 
 /** The client id of the copy "take private" posts as a person's words (`KinHandoff.takePrivate`). */
 export const takenPrivateClientId = (messageId: string) => `private:${messageId}`;

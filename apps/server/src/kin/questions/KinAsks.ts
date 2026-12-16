@@ -31,6 +31,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { tapper } from "../work/keyCall.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -269,6 +270,7 @@ const encodeStrings = Schema.encodeEffect(StringList);
 const StoredAnswer = Schema.Struct({
   personId: KinPersonId,
   name: Schema.String,
+  codingAgent: Schema.optionalKey(Schema.Literal(true)),
   button: Schema.String,
   dismissed: Schema.optionalKey(Schema.Literal(true)),
   words: Schema.optionalKey(Schema.String),
@@ -818,6 +820,7 @@ const make = Effect.gen(function* () {
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),
+                  ...(answer.saved.codingAgent ? { codingAgent: true as const } : {}),
                 },
                 ...(answer.via !== "tap"
                   ? {}
@@ -1777,7 +1780,7 @@ const make = Effect.gen(function* () {
     const name = (yield* personName(row.orgId, input.personId)) ?? row.personName;
     const saved = {
       personId: input.personId,
-      name,
+      ...(yield* tapper(name)),
       button: option.label,
       ...(dismissed ? { dismissed: true as const } : {}),
       ...(input.words === undefined ? {} : { words: input.words }),
