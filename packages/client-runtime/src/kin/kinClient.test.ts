@@ -913,6 +913,39 @@ describe("Kin client wire deduplication", () => {
           yield* Effect.yieldNow;
           yield* Effect.yieldNow;
           expect(count("kin.leads.list")).toBe(2);
+          // A new epoch reads once, and its arrivals count from zero again: each agent batch after
+          // it still reads once, and a human edit still doesn't.
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 4 });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 4 });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(3);
+          const batch = (seq: number, owner: object) =>
+            Effect.gen(function* () {
+              yield* Queue.offer(work, {
+                _tag: "upsert",
+                seq,
+                list: "work",
+                record: {
+                  recordId: `r-${seq}`,
+                  key: KinRecordKey.make(`W-${100 + seq}`),
+                  title: `Task ${seq}`,
+                  state: "doing",
+                  owner,
+                  createdAt: "2026-11-19T05:00:00.000Z",
+                  updatedAt: "2026-11-19T05:00:02.000Z",
+                } as never,
+              });
+              yield* Queue.offer(work, { _tag: "synchronized", seq });
+              yield* Effect.yieldNow;
+              yield* Effect.yieldNow;
+              return count("kin.leads.list");
+            });
+          const agent = { _tag: "agent", agentId: "chief" };
+          expect(yield* batch(5, agent)).toBe(4);
+          expect(yield* batch(6, { _tag: "person", personId: "zoya" })).toBe(4);
+          expect(yield* batch(7, agent)).toBe(5);
+          expect(count("kin.spaces.list")).toBe(2);
         }),
       ),
   );

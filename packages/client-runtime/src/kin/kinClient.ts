@@ -749,6 +749,7 @@ export function makeKinClient<R, ER>(
       >,
     ) => {
       let lastArrival = 0;
+      let lastEpoch: number | undefined;
       let agentWorkMoved = 0;
       const seenAgentKeys = new Set<string>();
       const trigger = kinWorkRefreshOn(["work"], kinRefreshOn("leads"), (held, get) => {
@@ -761,6 +762,11 @@ export function makeKinClient<R, ER>(
             (lead.tracking ?? []).flatMap((item) => (item.key === undefined ? [] : [item.key])),
           ) ?? [],
         );
+        // A new epoch starts its arrivals again from zero.
+        if (held.rows.epoch !== lastEpoch) {
+          lastEpoch = held.rows.epoch;
+          lastArrival = 0;
+        }
         let nextArrival = lastArrival;
         for (const entry of held.rows.entries.values()) {
           if (entry.arrival <= lastArrival) continue;
