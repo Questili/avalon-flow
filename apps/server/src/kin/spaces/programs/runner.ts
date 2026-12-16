@@ -66,14 +66,11 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
   yield* checkProcessSpace(actor);
   const process = yield* decode(job.body);
   // Read in this step's transaction, as the entry is, so a list shared or closed meanwhile agrees.
-  // A source that no longer resolves is refused by eventInputs below, as before. Its tasks stay
-  // Only me when that was approved, even if the list has been shared since.
-  const owners =
-    job.audience === "owners" ||
-    (yield* validateInputs(orgId, process).pipe(
-      Effect.map((source) => source.owners),
-      Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
-    ));
+  // A source that no longer resolves is refused by eventInputs below, as before.
+  const owners = yield* validateInputs(orgId, process).pipe(
+    Effect.map((source) => source.owners),
+    Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
+  );
   const won = eventSource(process.start) === "deals";
   const fields: Values | string | null =
     job.event_seq === null
@@ -171,12 +168,14 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
       outcome: "Sent a private message",
     } as const;
   }
+  // An approved Only me decides only who its tasks are for; every other write follows the live lists.
+  const keep = owners || (effect.action === "createTask" && job.audience === "owners");
   const { value: key, note } = yield* runStep({
     ...actor,
     processId: job.process_id,
     token,
     effect,
-    ...(owners ? { owners } : {}),
+    ...(keep ? { owners: true } : {}),
   });
   const saved = "Saved " + key + (note ? ". " + note : "");
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.

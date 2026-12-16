@@ -2080,6 +2080,45 @@ it.effect(
     ),
 );
 
+it.effect("an Only me approval decides who its tasks are for, not its other steps", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const { rule, share, next } = yield* vendorRule(ctx, true);
+      const log = yield* proposalFor(orgId, { name: "Renewal log", team: true });
+      yield* defineList(orgId, log, 0);
+      const draft = yield* propose(actor(ctx), "wake-1", {
+        draft: {
+          ...rule,
+          steps: [
+            { action: "createEntry", with: { list: `list:${log.id}`, title: "Renewal logged" } },
+            ...rule.steps,
+          ],
+        },
+      });
+      const id = draft.workflow.id!;
+      yield* TestClock.adjust("1 minute");
+      yield* share(false);
+      const shown = (yield* cards(person(ctx))).find((one) => one.id === id)!;
+      assert.isTrue(shown.onlyMe);
+      yield* TestClock.adjust("1 minute");
+      yield* share(true);
+      yield* control(person(ctx), {
+        id,
+        rev: shown.rev,
+        action: "activate",
+        requestId: "on",
+        onlyMe: true,
+      });
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* next("After"), { ...onlyMe, seen: 0 });
+      const logged = yield* sql<{ title: string }>`SELECT title FROM kin_records
+        WHERE org_id = ${orgId} AND register_id = ${log.id}`;
+      assert.deepStrictEqual(logged, [{ title: "Renewal logged" }]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
+);
+
 it.effect("a list shared in the same millisecond a workflow is turned on keeps it Only me", () =>
   run((ctx) =>
     Effect.gen(function* () {

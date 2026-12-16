@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KIN_SPACE_PRESETS } from "../presets.ts";
 import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
-import { onlyMeTasks, workflowSummary } from "./scope.ts";
+import { workflowCard } from "./scope.ts";
 import { dependencies, describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
 import { runsOnPrivateList, type Process } from "./model.ts";
@@ -222,6 +222,7 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
         ? []
         : yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
       AND status IN ('queued','waiting','review') LIMIT 1`;
+    const card = peer ? undefined : yield* workflowCard(person, def, kept(row));
     results.push({
       id,
       name: escape(def.name, '"'),
@@ -229,10 +230,8 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       status: row.status,
       ...(peer && row.orphaned && row.status !== "active" ? { canRemoveOther: true as const } : {}),
       ...(peer ? { otherMaker: row.maker ?? row.person_id } : {}),
-      ...(!peer && (yield* onlyMeTasks(person.orgId, def, kept(row)))
-        ? { onlyMe: true as const }
-        : {}),
-      summary: peer ? "" : yield* workflowSummary(person, def, "display", kept(row)),
+      ...(card?.onlyMe ? { onlyMe: true as const } : {}),
+      summary: card?.summary ?? "",
       manual: !peer && def.start.when === "button",
       ...(!peer && def.start.when === "recordButton" ? { recordList: def.start.list } : {}),
       ...(latest && latest.status !== "review"

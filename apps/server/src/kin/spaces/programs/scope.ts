@@ -77,33 +77,24 @@ const teammatesNamed = Effect.fn("SpaceProcesses.teammatesNamed")(function* (
   return rows.map((row) => `"${escape(row.name, '"')}"`);
 });
 
-/**
- * Whether the tasks it makes are Only me: its list is private now, or it is an active date
- * workflow `kept` that way when it was turned on, though its list has been shared since.
- */
-export const onlyMeTasks = Effect.fn("SpaceProcesses.onlyMeTasks")(function* (
-  orgId: KinOrgId,
-  process: Process,
-  kept: boolean,
-) {
-  if (kept && process.start.when === "date") return true;
-  return (yield* privateStartList(orgId, process)) !== null;
-});
-
 const listed = (items: readonly string[]) =>
   items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
-export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(function* (
+/**
+ * The summary, and whether the tasks it makes are Only me: its list is private now, or it is an
+ * active date workflow `kept` that way when it was turned on, though its list was shared since.
+ * Both come from one read of the list, so a share landing meanwhile cannot split them.
+ */
+const summarize = Effect.fn("SpaceProcesses.summarize")(function* (
   person: { orgId: KinOrgId; personId: KinPersonId },
   saved: Process,
   mode: "check" | "display",
-  /** Active and approved as Only me (`onlyMeTasks`). */
-  kept = false,
+  kept: boolean,
 ) {
   const process = yield* namedAssignees(person.orgId, saved);
   const words = yield* workflowWords(person.orgId, process);
   const { start } = process;
-  if (!("list" in start)) return describe(process, words);
+  if (!("list" in start)) return { summary: describe(process, words), onlyMe: false };
   const hidden = yield* privateStartList(person.orgId, saved);
   const onlyMe = hidden !== null || (kept && start.when === "date");
   let lead = "";
@@ -129,15 +120,34 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
             : "shared entries";
   const key = workflowClient(process);
   if (key === undefined)
-    return `${lead}Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process, words, onlyMe)}`;
+    return {
+      summary: `${lead}Checks eligible ${subject} across clients, including those outside this view. Page filters do not apply.\n${describe(process, words, onlyMe)}`,
+      onlyMe,
+    };
   const client = yield* availableClient(person.orgId, person.personId, key);
   if (!client) {
     const message =
       "This client is unavailable. Choose a current client before turning on this workflow.";
     if (mode === "check") return yield* new KinChatError({ reason: "not_allowed", message });
-    return message;
+    return { summary: message, onlyMe };
   }
   const { condition, ...rest } = process;
   const body = describe(clientEquality(condition) === key ? rest : process, words, onlyMe);
-  return `${lead}Only ${subject} linked to "${escape(client.title, '"')}" (${escape(key, ")")}), including those outside this view.\n${body}`;
+  return {
+    summary: `${lead}Only ${subject} linked to "${escape(client.title, '"')}" (${escape(key, ")")}), including those outside this view.\n${body}`,
+    onlyMe,
+  };
 });
+
+export const workflowSummary = (
+  person: { orgId: KinOrgId; personId: KinPersonId },
+  saved: Process,
+  mode: "check" | "display",
+) => summarize(person, saved, mode, false).pipe(Effect.map((card) => card.summary));
+
+/** A card's summary and Only me, for a workflow `kept` Only me when it was turned on. */
+export const workflowCard = (
+  person: { orgId: KinOrgId; personId: KinPersonId },
+  saved: Process,
+  kept: boolean,
+) => summarize(person, saved, "display", kept);
