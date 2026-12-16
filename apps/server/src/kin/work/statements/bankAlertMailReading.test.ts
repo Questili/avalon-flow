@@ -206,6 +206,19 @@ ${UPI_DEBIT}`),
       },
     ],
     [
+      "labelled debit above a card help line",
+      mail(
+        `Your account XX1234 was debited.\n${labelledDebit.replace("Amount debited", "Amount")}\nFor transactions debited from your credit card, contact Cards.`,
+      ),
+      imps,
+      {
+        amountMinor: 6_600_000,
+        currency: "INR",
+        counterparty: "Juniper Cold Chain",
+        balanceMinor: 7_599_900,
+      },
+    ],
+    [
       "card spend on an account",
       mail("Card spend: 1,234.00 on account **4821 on 18-11-26. Reference 632211110001."),
       { ...transaction, amount: "1,234.00", currency: null, counterparty: null, balance: null },
@@ -520,6 +533,11 @@ ${UPI_DEBIT}`),
       "a credit card spend read as money out of the bank",
       "Your Credit Card XX1234 was used for INR 500.00 at CAFE on 18-Nov-2026. Reference number: IMPS987654",
       { ...imps, amount: "500.00", balance: null, counterparty: null },
+    ],
+    [
+      "a labelled credit card spend",
+      `Your Credit Card XX1234 was used for a purchase.\n${labelledDebit.replace("Amount debited", "Amount")}`,
+      imps,
     ],
     [
       "an account only another line names",

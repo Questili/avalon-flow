@@ -185,14 +185,12 @@ export const verifyBankAlert = (
   // A labelled layout's amount line may name no way: then the mail as a whole must, one way
   // only, with nothing in it negated or not yet done, and no other money in it.
   const mailWay = () => {
-    if (NOT_MOVED.test(text) || CARD_DEBT.test(text)) return null;
+    if (NOT_MOVED.test(text)) return null;
     if (figures.some((f) => f.moneyLike && !BALANCE.test(f.block) && !isAmount(f))) return null;
-    const way = wayOf(
-      text
-        .split(BLOCK)
-        .filter((block) => !BALANCE.test(block))
-        .join("\n"),
-    );
+    const blocks = text.split(BLOCK).filter((block) => !BALANCE.test(block));
+    // A card line says nothing about the account, so another line must name the way.
+    const way = wayOf(blocks.filter((block) => !CARD_DEBT.test(block)).join("\n"));
+    if (way === null && blocks.some((block) => CARD_DEBT.test(block))) return null;
     // The bank may confirm the credit back in another language. Never override a conflicting way.
     return way ?? (returned ? "credit" : null);
   };
