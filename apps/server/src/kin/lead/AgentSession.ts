@@ -426,7 +426,8 @@ const visibleForDiscovery = Effect.fnUntraced(function* (name: string, threadId:
     if (
       !(yield* KinShell.sectionOnFor(owner.orgId, section).pipe(
         Effect.provideContext(services.value),
-        Effect.orElseSucceed(() => false),
+        // Discovery only accepts a boolean. Fail the request rather than cache a partial catalog.
+        Effect.orDie,
       ))
     )
       return false;
