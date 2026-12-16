@@ -540,6 +540,16 @@ ${UPI_DEBIT}`),
       imps,
     ],
     [
+      "a credit card debit wrapped over two lines",
+      "Amount debited from your\nCredit Card XX1234\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card purchase named on its own line",
+      "Credit Card XX1234\nTransaction type: Purchase\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
       "an account only another line names",
       `${labelledDebit}\nYour loan account XX9876 EMI is due on 05-12-2026.`,
       { ...imps, account: "9876" },

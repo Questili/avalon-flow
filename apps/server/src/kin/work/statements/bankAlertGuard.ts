@@ -14,6 +14,8 @@ const CARD_NAME = /\b(?:debit|credit)\s+card\b/gi;
 // A credit card's spend is the card's debt, not money out of a bank account.
 const CARD_DEBT =
   /\bdebited\s+from\s+(?:your\s+)?credit\s+card\b|\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
+const ACCOUNT = /\b(?:account|acct|a\/c)\b/i;
+const CARD = /\bcard\b/i;
 const BALANCE = /\b(?:balance|bal)\b/i;
 const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
@@ -188,9 +190,10 @@ export const verifyBankAlert = (
     if (NOT_MOVED.test(text)) return null;
     if (figures.some((f) => f.moneyLike && !BALANCE.test(f.block) && !isAmount(f))) return null;
     const blocks = text.split(BLOCK).filter((block) => !BALANCE.test(block));
-    // A card line says nothing about the account, so another line must name the way.
-    const way = wayOf(blocks.filter((block) => !CARD_DEBT.test(block)).join("\n"));
-    if (way === null && blocks.some((block) => CARD_DEBT.test(block))) return null;
+    // Beside a card spend, only a line about the account itself, naming no card, can say the way.
+    if (CARD_DEBT.test(text))
+      return wayOf(blocks.filter((block) => ACCOUNT.test(block) && !CARD.test(block)).join("\n"));
+    const way = wayOf(blocks.join("\n"));
     // The bank may confirm the credit back in another language. Never override a conflicting way.
     return way ?? (returned ? "credit" : null);
   };
