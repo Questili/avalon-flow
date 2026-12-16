@@ -1,4 +1,9 @@
-import { kinRouteModel, type KinAgentId, KinOrgId } from "@t3tools/contracts";
+import {
+  kinRouteModel,
+  type KinAgentId,
+  KinOrgId,
+  type KinPulseOutsideLine,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -163,7 +168,11 @@ const release = Effect.fn("KinMailDigest.release")(function* (
     WHERE org_id = ${orgId} AND arrival_id IN ${sql.in(arrivalIds)} AND state = 'looking'`;
 });
 
-const digestText = (mails: ReadonlyArray<PlaybookMail>, entries: ReadonlyArray<DigestEntry>) => {
+/** @public The digest as the agent reads it; its eval prints the same. */
+export const digestText = (
+  mails: ReadonlyArray<{ readonly line: Pick<KinPulseOutsideLine, "who" | "subject"> }>,
+  entries: ReadonlyArray<DigestEntry>,
+) => {
   const byNumber = new Map(entries.map((entry) => [entry.mail, entry]));
   return mails
     .map(({ line }, index) => {
