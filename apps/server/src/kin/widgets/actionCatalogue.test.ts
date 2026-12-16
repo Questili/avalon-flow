@@ -482,6 +482,7 @@ const KIN_CARD_FIXTURES = {
 /** A company mailbox's proposal waiting on its card, as `KinConnections.askFor` stores it. */
 const mailFixture = Effect.fn("test.mailFixture")(function* (env: Env, name: ActionName) {
   const askId = `ask_${name.replace(".", "_")}`;
+  const read = name === "mail.read";
   yield* env.sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind,
       url_host, auth, reach, state, created_at, updated_at)
     VALUES (${orgId}, 'juniper-mail', 'google', 'Gmail', 'builtin', '', 'oauth', 'closed',
@@ -489,7 +490,8 @@ const mailFixture = Effect.fn("test.mailFixture")(function* (env: Env, name: Act
     ON CONFLICT DO NOTHING`;
   yield* env.sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
       pin_digest, payload_json, agent_id, wakeup_id, chat_id, widget_id, proposed_at)
-    VALUES (${orgId}, ${askId}, 'juniper-mail', 'mail_send', 'pin', '{}', ${env.lead.agentId},
+    VALUES (${orgId}, ${askId}, 'juniper-mail', ${read ? "mail_search" : "mail_send"}, 'pin',
+      ${read ? JSON.stringify({ _tag: "call", mailboxPerson: meera.personId, args: { query: "venue" } }) : "{}"}, ${env.lead.agentId},
       ${env.lead.wakeupId}, ${env.direct.chatId}, ${`guard-${name}`}, ${started})`;
   const ctx: PrepareCtx = { by: "host", orgId };
   return {
@@ -813,6 +815,7 @@ const FIXTURES = {
         WHERE org_id = ${orgId} AND record_id = ${draft.recordId}`,
     };
   }),
+  "mail.read": (env: Env) => mailFixture(env, "mail.read"),
   "mail.send": (env: Env) => mailFixture(env, "mail.send"),
   "mail.cancel": (env: Env) => mailFixture(env, "mail.cancel"),
 } satisfies Record<ActionName, unknown>;
@@ -1108,6 +1111,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "money.owed_expense": ["turn_people", true],
       "money.repay_partner": ["books", true],
       "money.issue": ["owner_level", true],
+      "mail.read": ["turn_people", false],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
     },

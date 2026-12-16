@@ -851,9 +851,8 @@ Anyone can also connect their own mail under **Settings → Connections → Your
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
 person alone: when they ask in their own direct chat with it (or with another agent that passes the
-ask on), and when Avalon Flow prepares something for the person who set up the host. Never in a
-shared or group chat or for someone else: asked there, the agent tells them to ask in their own chat,
-and tells the owners whose mailbox it is and that it stays private to them. Avalon Flow never watches
+ask on), and when Avalon Flow prepares something for the person who set up the host. If someone else asks in their direct chat, only you can tap **Allow once** in yours to share the
+result of the search or thread read shown on the card, or **Not now** to decline. Avalon Flow never watches
 them for the company. Only they confirm what goes
 from them. An owner can move a company mailbox to their own account without signing in again.
 Open the account and choose **Make this my own mailbox**. To share your own mailbox instead,

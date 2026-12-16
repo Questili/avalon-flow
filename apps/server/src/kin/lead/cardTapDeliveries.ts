@@ -110,13 +110,15 @@ export const heldCallOutcome = Effect.fn("KinLeadDelivery.heldCallOutcome")(func
   const sql = yield* SqlClient.SqlClient;
   const [call] = yield* sql<{
     state: string;
+    mailboxPerson: string | null;
     reason: string | null;
     quoted: string | null;
     mayHaveGone: number | null;
     tool: string;
     connection: string;
     decider: string | null;
-  }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
+  }>`SELECT k.state, k.reason, json_extract(k.payload_json, '$.mailboxPerson') AS "mailboxPerson",
+      json_extract(k.result_json, '$.quoted') AS quoted,
       json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone", k.tool_name AS tool, COALESCE(c.label, 'the connection') AS connection,
       p.display_name AS decider
     FROM kin_connection_asks k
@@ -131,6 +133,7 @@ export const heldCallOutcome = Effect.fn("KinLeadDelivery.heldCallOutcome")(func
 export const heldCallText = (call: {
   /** A teammate's, told in the chat they asked from; or an owner's, told in the confirmer's. */
   readonly held?: "teammate" | "shared";
+  readonly mailboxPerson?: string | null;
   readonly state: string;
   readonly reason: string | null;
   readonly quoted: string | null;
@@ -139,6 +142,10 @@ export const heldCallText = (call: {
   readonly connection: string;
   readonly decider: string | null;
 }) => {
+  if (call.mailboxPerson != null && call.state !== "sent")
+    return call.state === "open" || call.state === "sending"
+      ? undefined
+      : "The mailbox read was not allowed. No mail was shared. Tell the person who asked.";
   const who = call.decider ?? "An owner";
   const what = `${call.tool} on ${call.connection}`;
   // In the confirmer's own chat they are the one reading: the chat it was asked in hears nothing.
@@ -232,6 +239,7 @@ export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [call] = yield* sql<{
     state: string;
+    mailboxPerson: string | null;
     reason: string | null;
     quoted: string | null;
     mayHaveGone: number | null;
@@ -245,7 +253,8 @@ export const heldCallIn = Effect.fn("KinLeadDelivery.heldCallIn")(function* (
     askerChatId: string;
     cardChatId: string;
     answer: string | null;
-  }>`SELECT k.state, k.reason, json_extract(k.result_json, '$.quoted') AS quoted,
+  }>`SELECT k.state, k.reason, json_extract(k.payload_json, '$.mailboxPerson') AS "mailboxPerson",
+      json_extract(k.result_json, '$.quoted') AS quoted,
       json_extract(k.result_json, '$.mayHaveGone') AS "mayHaveGone",
       CASE WHEN k.teammate_held = 1 THEN 'teammate' ELSE 'shared' END AS held,
       json_extract(k.result_json, '$.outside') AS outside, k.tool_name AS tool,
