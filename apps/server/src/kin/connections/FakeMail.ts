@@ -1281,7 +1281,8 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           name: file.name,
           contentType: file.mimeType,
           isInline: file.inline === true,
-          size: sizeOf(file),
+          // As Outlook counts a received file too: a little over its bytes.
+          size: sizeOf(file) + 264,
           ...(select === undefined || select.includes("contentBytes")
             ? { contentBytes: file.data }
             : {}),
