@@ -568,6 +568,16 @@ ${UPI_DEBIT}`),
       { ...imps, counterparty: null, balance: null },
     ],
     [
+      "a credit card debit with its card in brackets above the account's amount",
+      "INR 66,000.00 debited from your Credit Card (XX5678) at CAFE.\nAccount XX1234 | Amount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card debit stated without any number",
+      "Amount debited from your credit card\nCard: XX1234\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
       "an account only another line names",
       `${labelledDebit}\nYour loan account XX9876 EMI is due on 05-12-2026.`,
       { ...imps, account: "9876" },
