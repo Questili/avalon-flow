@@ -4055,6 +4055,10 @@ describe("Kin migrations", () => {
       const history = yield* kinHistory;
 
       assert.strictEqual(history.at(-1)?.migration_id, kinMigrations.at(-1)![0]);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA query_only = ON`;
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+      yield* sql`PRAGMA query_only = OFF`;
       assert.deepStrictEqual(yield* runKinMigrations(), []);
       assert.deepStrictEqual(yield* kinHistory, history);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
