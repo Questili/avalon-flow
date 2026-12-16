@@ -386,5 +386,30 @@ helperJourney(
       assert.include(reads[2], "Friday at nine.");
       // Only an owner's helper has a shell, as her own chat would give her.
       assert.deepStrictEqual(shells, [HELPER_SESSION_REFUSAL, HELPER_SESSION_REFUSAL, undefined]);
+
+      // What Meera's helper found is hers: Arjun's ask here doesn't pick it up.
+      yield* sql`UPDATE kin_helper_batches
+        SET started_at = CASE WHEN for_person_id = ${meera.personId} THEN 1 ELSE 0 END`;
+      const pickUp = (who: typeof meera) =>
+        Effect.gen(function* () {
+          const wakeupId = yield* ctx.ask(lead, "Pick up what the helpers found.", who, chatId);
+          const [picked] = yield* ctx.play(lead.threadId, [{ name: "kin_helpers", arguments: {} }]);
+          yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+          return JSON.stringify(picked);
+        });
+      assert.include(yield* pickUp(arjun), "one person's own access");
+      // A batch that began for the owners alone stays theirs once others join.
+      yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = 1
+        WHERE wakeup_id = (SELECT wakeup_id FROM kin_helper_batches
+          WHERE for_person_id = ${meera.personId})`;
+      assert.include(yield* pickUp(meera), "for the owners alone");
+
+      // An owner's helper the owner didn't type for (a schedule firing, a card tap) has no shell.
+      const untyped = yield* ctx.ask(lead, "Check the depot again.", zoya, chatId);
+      const child = ThreadId.make("task:helper-untyped");
+      yield* startHelper(ctx, lead, untyped, child);
+      yield* sql`UPDATE kin_helper_batches SET for_person_id = ${meera.personId}
+        WHERE wakeup_id = ${untyped}`;
+      assert.strictEqual(yield* fullSessionRefusal(child), HELPER_SESSION_REFUSAL);
     }),
 );

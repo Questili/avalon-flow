@@ -1097,6 +1097,15 @@ describe("KinConnections", () => {
           (yield* toolCalls(fake)).map((one) => one.name),
           ["query"],
         );
+        // Set to read, but marked as changing access: its call would wait on a card.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_connection_tools SET marks_json = json_object('digest', pin_digest,
+            'sendsMoney', 'no', 'sendsMail', 'no', 'changesAccess', 'yes',
+            'irreversibleDelete', 'no', 'source', 'code')
+          WHERE connection_id = ${id} AND tool_name = 'query'`;
+        const marked = yield* call(id, "query").pipe(asHelper, Effect.flip);
+        assert.strictEqual(marked.message, HELPER_REFUSAL);
+        assert.lengthOf(cards, 0);
       }),
     ),
   );

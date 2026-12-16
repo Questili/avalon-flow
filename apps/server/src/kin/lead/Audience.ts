@@ -491,7 +491,12 @@ export const chatAsker = Effect.fn("KinAudience.chatAsker")(function* (turn: Tur
       AND e.tag IN ('chat.message', 'widget.action')
     ORDER BY m.author_person_id`;
   const askers = new Set(typed.map((row) => row.personId));
-  for (const one of yield* dueSetters(turn)) if (one.setter !== null) askers.add(one.setter);
+  // As `turnActors`: a due item with no setter is nobody's ask, and whoever its words are from asks.
+  for (const one of yield* dueSetters(turn)) {
+    if (one.setter === null) return null;
+    askers.add(one.setter);
+    for (const person of one.also) askers.add(person);
+  }
   const here = yield* stillHere(turn.orgId, [...askers]);
   return here.length === 1 ? KinPersonId.make(here[0]!) : null;
 });

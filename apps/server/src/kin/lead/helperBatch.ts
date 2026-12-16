@@ -29,6 +29,7 @@ import { resolveLead } from "./LeadMemory.ts";
 import { inheritSession } from "./OutsideContent.ts";
 import { quote } from "./quote.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { forkParked } from "../../serverActivation.ts";
 
@@ -368,23 +369,34 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
 const pickUp = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
   const chatId = (yield* turnChat(turn))?.chatId ?? null;
-  const [batch] = yield* sql<{ wakeupId: string; ownersOnly: number }>`SELECT
-      b.wakeup_id AS "wakeupId",
-      COALESCE(w.audience = 'owner_only' AND w.shared_since IS NULL, 1) AS "ownersOnly"
+  const [batch] = yield* sql<{
+    wakeupId: string;
+    ownersOnly: number;
+    forPerson: string | null;
+  }>`SELECT b.wakeup_id AS "wakeupId", b.for_person_id AS "forPerson",
+      COALESCE(w.audience = 'owner_only', 1) AS "ownersOnly"
     FROM kin_helper_batches b
     LEFT JOIN kin_wakeups w ON w.org_id = b.org_id AND w.wakeup_id = b.wakeup_id
     WHERE b.org_id = ${turn.orgId} AND b.agent_id = ${turn.agentId} AND b.chat_id = ${chatId}
       AND b.ended_at IS NOT NULL
     ORDER BY b.started_at DESC LIMIT 1`;
   if (batch === undefined) return yield* refused("No helpers' findings wait in this chat.");
-  // Findings read for the owners alone stay with a turn only they read.
+  // A batch that began for the owners alone stays theirs, whoever joined since.
   if (batch.ownersOnly === 1 && (yield* effectiveAudience(turn)) !== "owner_only")
     return yield* refused(
       "Those helpers read for the owners alone, so only an owner's turn here picks up what they found.",
     );
-  yield* inheritSession({ ...turn, fromWakeupIds: [batch.wakeupId] });
+  if (batch.forPerson !== null && (yield* chatAsker(turn)) !== batch.forPerson)
+    return yield* refused(
+      "Those helpers worked with one person's own access, so only that person's ask here picks up what they found.",
+    );
   const [privateTo] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
     FROM kin_private_turns WHERE org_id = ${turn.orgId} AND wakeup_id = ${batch.wakeupId}`;
+  if (privateTo !== undefined && (yield* mailboxPerson(turn)) !== privateTo.personId)
+    return yield* refused(
+      "Those helpers read someone's own mailbox, so only that person's own chat picks up what they found.",
+    );
+  yield* inheritSession({ ...turn, fromWakeupIds: [batch.wakeupId] });
   if (privateTo !== undefined) yield* markPrivate(turn, privateTo.personId);
   const rows = yield* rowsOf(turn.orgId, batch.wakeupId);
   return {
