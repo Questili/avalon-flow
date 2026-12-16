@@ -11,10 +11,9 @@ import {
   kinKeyShown,
   kinCodingLanding,
   kinSettingHidden,
-  kinSettingsSearchHidden,
   kinSettingsShown,
 } from "./kinNoCode";
-import { KIN_SETTINGS_SEARCH_ITEMS } from "./kinSettingsSearch";
+import { KIN_SETTINGS_SEARCH_ITEMS, kinSettingsSearchHidden } from "./kinSettingsSearch";
 import { kinSettingsNavGroups } from "./useKinSettingsNavGroups";
 
 const SETTINGS_SEARCH_ITEMS = filterAvailableSettingsSearchItems({

@@ -13,7 +13,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { SidebarMenuButton } from "../components/ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
-import { openKinPeoplePicker } from "./KinPeopleChat";
+import { openKinPeoplePicker } from "./kinPeoplePickerState";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom, type KinLeadFormTarget } from "./kinLeadForm";
 import { openKinSettings } from "./kinSettingsAddress";

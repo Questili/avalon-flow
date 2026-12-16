@@ -1221,7 +1221,7 @@ const shownFieldType = ({ type, link }: Pick<KinListField, "type" | "link">) =>
   type === "link" && link === "list" ? "text" : type;
 
 /** What `kin.work.lists` sends this build beyond the first clients' shape. */
-export const KIN_LIST_ACCEPT = ["number", "yesno", "remindOn", "check"] as const;
+export { KIN_LIST_ACCEPT } from "./kinListAccept.ts";
 
 /** A yes or no field's two answers, as stored and as read. */
 export const KIN_YES_NO = [

@@ -33,17 +33,13 @@ import { KIN_WHY_ENGLISH } from "./kinWhy.ts";
  * developer asks, from one owner-level read. "Who can do what" goes after `allowances` once its
  * read lands.
  */
-export const KIN_DEVELOPER_SECTIONS = [
-  "chat",
-  "blocks",
-  "turns",
-  "messages",
-  "notifications",
-  "scheduled",
-  "held",
-  "allowances",
-] as const;
-export type KinDeveloperSection = (typeof KIN_DEVELOPER_SECTIONS)[number];
+import {
+  KIN_DEVELOPER_SECTIONS,
+  kinDeveloperSection,
+  type KinDeveloperSection,
+} from "./kinDeveloperSections.ts";
+
+export { KIN_DEVELOPER_SECTIONS, kinDeveloperSection, type KinDeveloperSection };
 
 export const KIN_DEVELOPER_SECTION_COPY = {
   chat: {
@@ -90,9 +86,6 @@ export const KIN_DEVELOPER_SECTION_COPY = {
   KinDeveloperSection,
   { readonly label: string; readonly heading: string; readonly empty: string }
 >;
-
-export const kinDeveloperSection = (value: string | null): KinDeveloperSection | null =>
-  KIN_DEVELOPER_SECTIONS.find((section) => section === value) ?? null;
 
 export const KIN_DEVELOPER_PANEL_COPY = {
   open: "Open developer panel",

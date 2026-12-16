@@ -3,7 +3,6 @@ import {
   kinCurrency,
   KIN_PROMISE_SENSES,
   KIN_PULSE_URGENT,
-  kinPulseFactRecord,
   type KinDay,
   type KinGoal,
   type KinPulseAside,
@@ -122,18 +121,7 @@ const URGENT = KIN_PULSE_URGENT;
 /** Open facts Needs you asks for: the rows it shows before "See all", and some to spare. */
 export const KIN_NEEDS_YOU_PAGE = 8;
 
-/** What a deal or prospect stopping moving reads as: Tasks lists these for whoever has it. */
-export const KIN_DEAL_SENSES: ReadonlySet<KinPulseFact["sense"]> = new Set<KinPulseFact["sense"]>([
-  "deal_no_next_step",
-  "deal_quiet",
-  "deal_date_passed",
-]);
-
-/** An entry of a list shown as a section that is late, due today, or off its check. */
-export const KIN_ENTRY_SENSES: ReadonlySet<KinPulseFact["sense"]> = new Set<KinPulseFact["sense"]>([
-  "entry_late",
-  "entry_check",
-]);
+import { KIN_DEAL_SENSES, KIN_ENTRY_SENSES } from "./kinOpenCounts.ts";
 
 /**
  * What the host says of each list entry that is late, due today or off its check, by its key, in
@@ -481,35 +469,7 @@ export function kinTasksAttention(
   };
 }
 
-/**
- * The read as it stands once these answers were tapped: a fact answered here leaves at once and
- * the live read brings it back, as handled or open again (after an Undo), when it changes.
- */
-export function kinAttentionShown(
-  read: KinPulseScreenRead | null,
-  answered: ReadonlySet<string>,
-): KinPulseScreenRead | null {
-  if (read === null || answered.size === 0) return read;
-  const gone = read.facts.filter((fact) => fact.handled === null && answered.has(fact.key));
-  if (gone.length === 0) return read;
-  const facts = read.facts.filter((fact) => fact.handled !== null || !answered.has(fact.key));
-  const { outline } = read;
-  if (outline === undefined) return { ...read, facts };
-  const money = gone.filter((fact) => fact.family === "money").length;
-  return {
-    ...read,
-    facts,
-    outline: {
-      ...outline,
-      open: Math.max(0, outline.open - gone.length),
-      money: Math.max(0, outline.money - money),
-      // As a full read would: an answered fact covers its task only once it is back as handled.
-      records: outline.records.filter(
-        (key) => !gone.some((fact) => kinPulseFactRecord(fact) === key),
-      ),
-    },
-  };
-}
+export { kinAttentionShown } from "./kinOpenCounts.ts";
 
 /**
  * What a tap on an answer leaves to say: nothing once it went through, and nothing when the fact

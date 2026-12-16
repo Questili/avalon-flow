@@ -89,7 +89,7 @@ vi.mock(import("./kinNavSpaces"), async (importOriginal) => {
     useKinSetBar: () => ({ allowed: true, save: fixture.setBar }),
   };
 });
-vi.mock(import("./useKinAttention"), async (importOriginal) => ({
+vi.mock(import("./useKinSidebarAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinTasksNeedsYou: () => 3,
 }));

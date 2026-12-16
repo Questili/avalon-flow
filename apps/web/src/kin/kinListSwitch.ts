@@ -13,7 +13,7 @@ import {
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
-import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { kinSeesClients } from "@t3tools/client-runtime/kin/kinSeesClients";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type EnvironmentId,
@@ -32,7 +32,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 
 import { kinClient } from "./kinClient";
 import { toggleKinDeveloperPanel } from "./kinDeveloperState";
-import { KIN_PLACE_PATH, KIN_SPACE_PATH } from "./kinPlaces";
+import { KIN_PLACE_PATH, KIN_SPACE_PATH } from "./kinPlacePaths";
 import type { KinWorkTarget } from "./useKinWork";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
 import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";

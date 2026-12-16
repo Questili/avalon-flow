@@ -5,6 +5,23 @@ import * as NodeFS from "node:fs";
 import { WEEK_MS } from "../durations.ts";
 import type { OutgoingMail } from "./MailProvider.ts";
 
+/** Real Gmail `Authentication-Results` stamp (RFC 8601, `mx.google.com; ...`). */
+export const gmailAuthStamp = (from: string, domain = from.split("@")[1] ?? "invented.example") =>
+  `mx.google.com; dkim=pass header.i=@${domain} header.s=sel1; spf=pass (google.com: domain of ${from} designates 203.0.113.5 as permitted sender) smtp.mailfrom=${from}; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=${domain}`;
+
+/** Real Exchange Online `Authentication-Results` stamp (`mx.microsoft.com 1; ...`, PR 1893). */
+export const outlookAuthStamp = (from: string, domain = from.split("@")[1] ?? "invented.example") =>
+  `mx.microsoft.com 1; spf=pass (sender IP is 203.0.113.9) smtp.mailfrom=${from}; dkim=pass (signature was verified) header.d=${domain};dmarc=pass action=none header.from=${domain};compauth=pass reason=100`;
+
+const parseSearchDayMs = (raw: string, endOfDay = false): number | undefined => {
+  if (/^\d+$/.test(raw)) return Number(raw) * 1000;
+  const isoDay = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(raw);
+  if (isoDay === null) return undefined;
+  const normalized = `${isoDay[1]}-${isoDay[2]!.padStart(2, "0")}-${isoDay[3]!.padStart(2, "0")}`;
+  const parsed = Date.parse(`${normalized}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
 /** A whole RFC 822 message as a mail to send, for a test that builds its own. */
 export const wholeMail = (raw: string, threadId: string | null): OutgoingMail => ({
   raw,
@@ -532,16 +549,60 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
   };
   const inbox = (state: FakeMailState, account: FakeMailAccount) =>
     state.messages.filter((one) => one.account === account.address);
-  const matches = (message: FakeMailMessage, words: string) =>
-    words
-      .split(/\s+/)
-      .filter((word) => word !== "" && !/^(?:(?:in|after|before):|received[<>]=)/.test(word))
-      .every((word) => {
-        const from = /^from:(.+)$/.exec(word)?.[1];
-        return from !== undefined
-          ? lower(message.from).includes(lower(from))
-          : lower(`${message.subject} ${message.body} ${message.from}`).includes(lower(word));
-      });
+  /** Gmail's search as far as a model's queries need it: phrases, OR, -term, (groups), fields. */
+  const term = (message: FakeMailMessage, word: string): boolean => {
+    if (word.startsWith("-") && word.length > 1) return !term(message, word.slice(1));
+    if (word.startsWith("(") && word.endsWith(")")) return matches(message, word.slice(1, -1));
+    const field = /^([a-z]+):(.+)$/i.exec(word);
+    const value = lower((field?.[2] ?? word).replace(/^"|"$/g, ""));
+    const names = lower((message.files ?? []).map((file) => file.name).join(" "));
+    switch (field === null ? "" : lower(field[1]!)) {
+      case "from":
+        return lower(message.from).includes(value);
+      case "to":
+        return lower([...message.to, ...message.cc].join(" ")).includes(value);
+      case "cc":
+        return lower(message.cc.join(" ")).includes(value);
+      case "subject":
+        return lower(message.subject).includes(value);
+      case "filename":
+        return names.includes(value);
+      case "has":
+        return value === "attachment" ? (message.files ?? []).length > 0 : true;
+      default:
+        return lower(
+          `${message.subject} ${message.body} ${message.from} ${message.to.join(" ")} ${names}`,
+        ).includes(lower(word.replace(/^"|"$/g, "")));
+    }
+  };
+  const matches = (message: FakeMailMessage, words: string): boolean => {
+    const tokens = (words.match(/-?(?:[a-z]+:)?(?:"[^"]*"|\([^)]*\)|\S+)/gi) ?? []).filter(
+      (word) =>
+        !/^(?:(?:in|after|before|newer_than|older_than|label|is|category):|received[<>]=?)/i.test(
+          word,
+        ) && !/^\{|\}$/.test(word),
+    );
+    const clauses: Array<Array<string>> = [];
+    tokens.forEach((word, index) => {
+      if (word === "OR") return;
+      if (index > 0 && tokens[index - 1] === "OR" && clauses.length > 0) clauses.at(-1)!.push(word);
+      else clauses.push([word]);
+    });
+    return clauses.every((any) => any.some((word) => term(message, word)));
+  };
+  /** `after:`/`before:` as epoch seconds or a date (2025/04/01), and `newer_than:`/`older_than:`. */
+  const bound = (query: string, which: "after" | "before") => {
+    const date = new RegExp(`${which}:(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})`).exec(query);
+    if (date !== null) return Date.UTC(+date[1]!, +date[2]! - 1, +date[3]!) / 1000;
+    const seconds = new RegExp(`${which}:(\\d+)(?![/\\d-])`).exec(query)?.[1];
+    if (seconds !== undefined) return Number(seconds);
+    const age = new RegExp(`${which === "after" ? "newer" : "older"}_than:(\\d+)([dmy])`).exec(
+      query,
+    );
+    if (age === null) return undefined;
+    const days = Number(age[1]) * ({ d: 1, m: 30, y: 365 } as const)[age[2] as "d" | "m" | "y"];
+    return Math.floor(now() / 1000) - days * 86_400;
+  };
 
   const authHeaders = (message: FakeMailMessage) =>
     (message.authResults ?? []).map((value) => ({ name: "Authentication-Results", value }));
@@ -931,19 +992,13 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           ],
         });
       if (path === `${GMAIL}/threads`) {
-        const after = Number(/after:(\d+)/.exec(url.searchParams.get("q") ?? "")?.[1] ?? 0);
-        const before = Number(
-          /before:(\d+)/.exec(url.searchParams.get("q") ?? "")?.[1] ?? Infinity,
-        );
-        const inboxOnly =
-          url.searchParams.get("labelIds") === "INBOX" ||
-          (url.searchParams.get("q") ?? "").includes("in:inbox");
+        const q = url.searchParams.get("q") ?? "";
+        const afterMs = (bound(q, "after") ?? 0) * 1000;
+        const beforeMs = (bound(q, "before") ?? Infinity) * 1000;
+        const inboxOnly = url.searchParams.get("labelIds") === "INBOX" || q.includes("in:inbox");
         const found = mine.filter(
           (one) =>
-            (!inboxOnly || !one.sent) &&
-            one.at >= after * 1000 &&
-            one.at < before * 1000 &&
-            matches(one, url.searchParams.get("q") ?? ""),
+            (!inboxOnly || !one.sent) && one.at >= afterMs && one.at < beforeMs && matches(one, q),
         );
         const ids = [...new Set(found.toSorted((a, b) => b.at - a.at).map((one) => one.threadId))];
         const page = pageOf(
@@ -1201,7 +1256,24 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
         const internet = odata(filter, "internetMessageId");
         const search = url.searchParams.get("$search")?.replace(/^"|"$/g, "");
         if (search !== undefined) {
-          const found = mine.filter((one) => matches(one, search)).toSorted((a, b) => b.at - a.at);
+          const geToken = /\breceived>=([^\s]+)/i.exec(search)?.[1];
+          const gtToken = /\breceived>([^=\s][^\s]*)/i.exec(search)?.[1];
+          const leToken = /\breceived<=([^\s]+)/i.exec(search)?.[1];
+          const ltToken = /\breceived<([^=\s][^\s]*)/i.exec(search)?.[1];
+          const geMs = geToken === undefined ? undefined : parseSearchDayMs(geToken, false);
+          const gtMs = gtToken === undefined ? undefined : parseSearchDayMs(gtToken, true);
+          const leMs = leToken === undefined ? undefined : parseSearchDayMs(leToken, true);
+          const ltMs = ltToken === undefined ? undefined : parseSearchDayMs(ltToken, false);
+          const found = mine
+            .filter(
+              (one) =>
+                (geMs === undefined || one.at >= geMs) &&
+                (gtMs === undefined || one.at > gtMs) &&
+                (leMs === undefined || one.at <= leMs) &&
+                (ltMs === undefined || one.at < ltMs) &&
+                matches(one, search),
+            )
+            .toSorted((a, b) => b.at - a.at);
           const page = pageOf(found, url.searchParams.get("$top"), url.searchParams.get("$skip"));
           const nextLink = new URL(url);
           nextLink.searchParams.set("$skip", page.next ?? "");

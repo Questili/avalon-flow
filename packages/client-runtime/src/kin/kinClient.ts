@@ -105,9 +105,9 @@ import {
   retryKinAccess,
 } from "./kinAccess.ts";
 import { KIN_BUSY } from "./kinAnswers.ts";
-import { readKinAskInPlace } from "./kinAskBlocks.ts";
+import { readKinAskInPlace } from "./kinAskRead.ts";
 import { previousKinDay } from "./kinCacheDaily.ts";
-import { KIN_LIST_ACCEPT } from "./kinLists.ts";
+import { KIN_LIST_ACCEPT } from "./kinListAccept.ts";
 import { kinReachPairKey } from "./kinReach.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
 import { makeKinScreenLive, makeKinLiveViewer } from "./kinScreenLive.ts";
@@ -139,12 +139,16 @@ import {
   kinWorkListLean,
   kinWorkLiveStream,
 } from "./kinWorkStream.ts";
-import { KIN_PERSON_TASKS, kinPersonTasksCount, kinTasksMostUrgent } from "./kinTasksList.ts";
+import {
+  KIN_PERSON_TASKS_SHOWN,
+  kinPersonTasksCount,
+  kinTasksMostUrgent,
+} from "./kinOpenCounts.ts";
 import { makeKinBankSenders } from "./kinBankSenders.ts";
-import { makeKinMailRules } from "./kinMailRules.ts";
+import { makeKinMailRules } from "./kinMailRulesRpc.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
 import { makeKinWatches } from "./kinWatches.ts";
-import { makeKinBlocks } from "./kinBlocks.ts";
+import { makeKinBlocks } from "./kinBlocksRpc.ts";
 import { makeKinWhy } from "./kinWhyClient.ts";
 import { makeKinOutsideMedia } from "./kinOutsideMedia.ts";
 
@@ -2296,7 +2300,7 @@ export function makeKinClient<R, ER>(
         return {
           total: page.total,
           count: kinPersonTasksCount(page, input.person),
-          records: kinTasksMostUrgent(page.records, KIN_PERSON_TASKS.shown),
+          records: kinTasksMostUrgent(page.records, KIN_PERSON_TASKS_SHOWN),
         };
       }),
       staleTimeMs: 30_000,

@@ -1,5 +1,11 @@
 import { KinSettingsIcon, useKinSettingsLabel } from "../../kin/KinSettingsIcon";
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  CircleDotIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -39,7 +45,6 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { useKinBrandProduct } from "../../kin/useKinListSwitch";
 import { KinSidebarBrand } from "../../kin/KinSidebarBrand";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
-import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -345,7 +350,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
           ) : null}
           {issuesSupported && !hiddenEntries.includes("issues") ? (
             <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
+              icon={<CircleDotIcon />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
               onClick={handleIssuesClick}
             />

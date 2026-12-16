@@ -8,8 +8,8 @@ import { peekPairingTokenFromUrl } from "../environments/primary";
 import { fetchSessionState } from "../environments/primary/auth";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { kinPrimaryAccessEndedAtom, kinPrimaryDroppedAtom } from "./kinPrimaryAccessEnded";
+import { KinRecoveryEntry } from "./KinRecoveryEntry";
 import { onKinSignOutElsewhere } from "./kinSignedOutHere";
-import { KinRecoveryEntry } from "./KinRecoveryCode";
 import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
 

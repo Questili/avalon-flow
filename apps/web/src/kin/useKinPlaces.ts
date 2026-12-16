@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { createKinWorkFollowedRead } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
   kinWorkChangeEpoch,
@@ -14,20 +13,12 @@ import { useEffect, useState } from "react";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
-import { kinPlacesAtom } from "./kinPlacesAtom";
-import { useKinOwnerLevel, useKinPlaceReach } from "./useKinOwnerLevel";
 import { kinWorkLiveAtom, type KinWorkTarget } from "./useKinWork";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import type { KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 
-/** The destinations this person has, and whether the host has said which places they reach. */
-export function useKinDestinations(target: KinWorkTarget) {
-  const { destinations } = useAtomValue(kinPlacesAtom(target));
-  const ownerLevel = useKinOwnerLevel(target.environmentId);
-  const reaches = useKinPlaceReach(target.environmentId);
-  return { destinations, known: ownerLevel || reaches !== null };
-}
+export { useKinDestinations } from "./useKinDestinations";
 
 const localDayEnd = (nowMs: number) => {
   const now = new Date(nowMs);

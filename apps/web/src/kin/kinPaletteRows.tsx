@@ -53,7 +53,7 @@ import { useKinBillReader, useKinCanScanBills } from "./useKinBills";
 import { useKinListsReach } from "./useKinMoney";
 import { useKinAccessMeAt } from "./useKinOwnerLevel";
 import { kinClient } from "./kinClient";
-import { useKinOpenBillsChat } from "./useKinOpenChat";
+import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";

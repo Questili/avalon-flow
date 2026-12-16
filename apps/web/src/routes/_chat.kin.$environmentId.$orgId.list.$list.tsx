@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 
 import { openKinDoc } from "../kin/KinFilePreview";
 import { KinListSectionPage } from "../kin/KinListSection";
-import { KIN_PLACE_PATH, validatedSearch } from "../kin/kinPlaces";
+import { KIN_PLACE_PATH, validatedSearch } from "../kin/kinPlaceSearch";
 import { KinWorkNotice } from "../kin/KinWorkParts";
 
 const isKey = Schema.is(KinRecordKey);
