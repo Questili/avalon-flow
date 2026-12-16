@@ -59,11 +59,9 @@ export function kinNothingShown(
   switch (place) {
     case "money":
       return {
-        title: resolve(msg("Nothing shared with you")),
+        title: resolve(msg("Nothing here")),
         detail: resolve(
-          msg(
-            "An owner shares invoices, payments and expenses with the team. None are shared yet.",
-          ),
+          msg("Figures shared with the team and your projects' quotes and invoices show here."),
         ),
       };
     case "clients":

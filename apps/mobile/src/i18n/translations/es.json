@@ -8321,18 +8321,18 @@
   "0242e39cacd83e6d": "Convertir en mi propio buzón",
   "9cab3f7090ca746b": "Avalon Flow deja de supervisarlo para la empresa. Tu inicio de sesión se mantiene.",
   "e6d419ad4672bd94": ["¿Convertir ", ["address"], " en tu propio buzón?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow dejará de supervisar este buzón para la empresa y no se leerán alertas bancarias de él. A partir de ahora tus agentes lo leerán solo cuando trabajen únicamente para ti: en tus propios chats con ellos y cuando Avalon Flow prepare algo para ti. Nunca en el turno de otra persona ni en un chat compartido o grupal. Solo tú confirmas qué se envía desde él. Las tarjetas pendientes de envío se cierran sin enviar. Las notas, tareas y borradores que Avalon Flow ya creó a partir de su correo siguen siendo de la empresa.",
+  "28cfd507c5f2cf32": "Avalon Flow dejará de supervisar este buzón para la empresa y no se leerán alertas bancarias de él. A partir de ahora tus agentes lo leen cuando trabajan únicamente para ti: en tus propios chats con ellos, cuando Avalon Flow prepara algo para ti y una vez por hora para un resumen que solo ves tú. Para la petición de otra persona solo se lee con tu «Allow once». Solo tú confirmas qué se envía desde él. Las tarjetas pendientes de envío se cierran sin enviar. Las notas, tareas y borradores que Avalon Flow ya creó a partir de su correo siguen siendo de la empresa.",
   "415c9675cae25366": "Hacerlo mío",
   "fd1ade6736b95823": "Convertir en buzón de la empresa",
   "0f48c8f8a26146d2": ["¿Convertir ", ["address"], " en el buzón de la empresa?"],
   "2a6f6534ae148d78": "Hacerlo de la empresa",
-  "3478cdab6a59ef06": [
+  "869ede1bd19f96c4": [
     [
       "count",
       "plural",
       {
-        "=1": "Tus agentes lo leen solo cuando trabajan únicamente para ti: en tus propios chats con ellos y cuando Avalon Flow prepara algo para ti. Nunca en el turno de otra persona ni en un chat compartido o grupal, y Avalon Flow nunca lo supervisa para la empresa.",
-        "other": "Tus agentes los leen solo cuando trabajan únicamente para ti: en tus propios chats con ellos y cuando Avalon Flow prepara algo para ti. Nunca en el turno de otra persona ni en un chat compartido o grupal, y Avalon Flow nunca los supervisa para la empresa."
+        "=1": "Tus agentes lo leen cuando trabajan únicamente para ti: en tus propios chats con ellos, cuando Avalon Flow prepara algo para ti y una vez por hora para un resumen que solo ves tú. Para la petición de otra persona solo se lee con tu «Allow once», y Avalon Flow nunca lo supervisa para la empresa.",
+        "other": "Tus agentes los leen cuando trabajan únicamente para ti: en tus propios chats con ellos, cuando Avalon Flow prepara algo para ti y una vez por hora para un resumen que solo ves tú. Para la petición de otra persona solo se leen con tu «Allow once», y Avalon Flow nunca los supervisa para la empresa."
       }
     ]
   ],
@@ -16385,7 +16385,6 @@
   "fa4ed4ba3e58b479": "No es una copia de seguridad completa: la importación recupera clientes, contactos, proyectos y entradas. Las claves, los inicios de sesión y los datos bancarios quedan fuera, igual que los chats archivados, la memoria privada y Trash.",
   "631ee75d005b9f39": [["names"], ": sesión iniciada"],
   "9ae4000ba3327b70": "Solo las cifras compartidas con el equipo.",
-  "0eea9719fe9b2c5f": "No hay nada compartido contigo",
   "0ad9235df250bfc5": "Creado por un flujo de trabajo",
   "01668d2f3d2961e4": ["Creado por el flujo de trabajo ", ["name"]],
   "fd11d2b11236decf": "Obtener ayuda",
@@ -16568,13 +16567,13 @@
   "4d2c27e28b023bb2": "El equipo usa las herramientas compartidas a través de los agentes de la empresa. Un propietario debe confirmar cada pago, envío de correo, cambio de acceso, eliminación permanente o acción de efecto incierto.",
   "00c8e27bbc4fef48": "Conecta tu buzón personal de Google o Microsoft para que Avalon Flow pueda redactar borradores de seguimiento. Solo tú puedes confirmar un envío. Propietarios ven la dirección y el estado de conexión, no tu correo.",
   "3db3a5118c85b020": "Avalon Flow empezará a supervisarlo para la empresa ahora. El correo que llegó mientras era tuyo no se marcará, pero los agentes de la empresa podrán leerlo, junto con todo lo demás que contenga, cuando se les pida. Lo que se envíe desde ahí necesitará la confirmación de un propietario. Las tarjetas pendientes de envío se cierran sin enviar. Lo que tú enviaste desde ahí sigue siendo tuyo.",
-  "ea9f93dea1eabe36": [
+  "2619581ce38f993d": [
     [
       "count",
       "plural",
       {
-        "=1": "Los agentes solo lo leen en tus chats directos con ellos, nunca para supervisión de la empresa. Propietarios ven la dirección y el estado de conexión, no tu correo. Solo tú puedes confirmar un envío.",
-        "other": "Los agentes solo los leen en tus chats directos con ellos, nunca para supervisión de la empresa. Propietarios ven las direcciones y el estado de conexión, no tu correo. Solo tú puedes confirmar un envío."
+        "=1": "Los agentes lo leen en tus chats directos con ellos y una vez por hora para un resumen que solo ves tú, nunca para supervisión de la empresa. Para la petición de otra persona solo se lee con tu «Allow once». Propietarios ven la dirección y el estado de conexión, no tu correo. Solo tú puedes confirmar un envío.",
+        "other": "Los agentes los leen en tus chats directos con ellos y una vez por hora para un resumen que solo ves tú, nunca para supervisión de la empresa. Para la petición de otra persona solo se leen con tu «Allow once». Propietarios ven las direcciones y el estado de conexión, no tu correo. Solo tú puedes confirmar un envío."
       }
     ]
   ],
@@ -16587,7 +16586,7 @@
   "aa087858aa40a47a": "Solo tus agentes las usan, y solo en tu propio chat con ellos: nunca en un grupo ni en el chat de otra persona. El propietario pueden ver cada una y quitarla, nunca su clave.",
   "1dbe55ee6d9f14e0": "Miembro del equipo",
   "732cef65b246c22e": "Eres la única persona con permisos de propietario. Elige a alguien más del equipo para darle esos permisos.",
-  "f362ffb35a2dc106": "Un propietario comparte facturas, pagos y gastos con el equipo. Todavía no hay nada compartido.",
+  "48de7088ff7b015b": "Aquí aparecen las cifras compartidas con el equipo y los presupuestos y facturas de tus proyectos.",
   "b83ea1da7a69fd8d": "Abre un chat con un agente para enviar fotos o PDF. El propietario pueden ver las facturas escaneadas.",
   "885fe4af92ce56e9": "Lleva la contabilidad",
   "b025c0d93ed74c81": "Ve Dinero y registra pagos, facturas de proveedores y reembolsos. Solo los propietarios emiten facturas o envían dinero.",

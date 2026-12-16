@@ -8351,18 +8351,18 @@
   "0242e39cacd83e6d": "En faire ma propre boîte mail",
   "9cab3f7090ca746b": "Avalon Flow cesse de la surveiller pour l'entreprise. Votre connexion reste active.",
   "e6d419ad4672bd94": ["Faire de ", ["address"], " votre propre boîte mail ?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow cessera de surveiller cette boîte mail pour l'entreprise et aucune alerte bancaire n'y sera lue. Désormais, vos agents ne la lisent que lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Jamais pour quelqu'un d'autre ni dans une discussion partagée ou de groupe. Vous seul confirmez ce qui en part. Les cartes en attente d'envoi sont fermées sans être envoyées. Les notes, tâches et brouillons déjà créés par Avalon Flow restent à l'entreprise.",
+  "28cfd507c5f2cf32": "Avalon Flow cessera de surveiller cette boîte mail pour l'entreprise et aucune alerte bancaire n'y sera lue. Désormais, vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux, lorsqu'Avalon Flow prépare quelque chose pour vous, et une fois par heure pour un résumé que vous seul voyez. Pour la demande de quelqu'un d'autre, elle n'est lue qu'avec votre « Allow once ». Vous seul confirmez ce qui en part. Les cartes en attente d'envoi sont fermées sans être envoyées. Les notes, tâches et brouillons déjà créés par Avalon Flow restent à l'entreprise.",
   "415c9675cae25366": "La rendre personnelle",
   "fd1ade6736b95823": "En faire la boîte mail de l'entreprise",
   "0f48c8f8a26146d2": ["Faire de ", ["address"], " la boîte mail de l'entreprise ?"],
   "2a6f6534ae148d78": "La passer à l'entreprise",
-  "3478cdab6a59ef06": [
+  "869ede1bd19f96c4": [
     [
       "count",
       "plural",
       {
-        "=1": "Vos agents ne la lisent que lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Jamais pour quelqu'un d'autre ni dans une discussion partagée ou de groupe, et Avalon Flow ne la surveille jamais pour l'entreprise.",
-        "other": "Vos agents ne les lisent que lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Jamais pour quelqu'un d'autre ni dans une discussion partagée ou de groupe, et Avalon Flow ne les surveille jamais pour l'entreprise."
+        "=1": "Vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux, lorsqu'Avalon Flow prépare quelque chose pour vous, et une fois par heure pour un résumé que vous seul voyez. Pour la demande de quelqu'un d'autre, elle n'est lue qu'avec votre « Allow once », et Avalon Flow ne la surveille jamais pour l'entreprise.",
+        "other": "Vos agents les lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux, lorsqu'Avalon Flow prépare quelque chose pour vous, et une fois par heure pour un résumé que vous seul voyez. Pour la demande de quelqu'un d'autre, elles ne sont lues qu'avec votre « Allow once », et Avalon Flow ne les surveille jamais pour l'entreprise."
       }
     ]
   ],
@@ -16441,7 +16441,6 @@
   "fa4ed4ba3e58b479": "Ce n'est pas une sauvegarde complète : l'import restaure les clients, contacts, projets et entrées. Les clés, les connexions et les coordonnées bancaires restent dehors, tout comme les discussions archivées, la mémoire privée et Trash.",
   "631ee75d005b9f39": [["names"], " connecté"],
   "9ae4000ba3327b70": "Seulement les chiffres partagés avec l'équipe.",
-  "0eea9719fe9b2c5f": "Rien n'est partagé avec vous",
   "0ad9235df250bfc5": "Créé par un workflow",
   "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]],
   "fd11d2b11236decf": "Obtenir de l’aide",
@@ -16628,13 +16627,13 @@
   "4d2c27e28b023bb2": "L’équipe utilise les outils partagés via les agents de l’entreprise. Un propriétaire doit confirmer chaque paiement, envoi d’e-mail, changement d’accès, suppression définitive ou action aux effets incertains.",
   "00c8e27bbc4fef48": "Connectez votre boîte personnelle Google ou Microsoft pour qu’Avalon Flow puisse rédiger des brouillons de relance. Vous seul pouvez confirmer un envoi. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails.",
   "3db3a5118c85b020": "Avalon Flow commence dès maintenant à la surveiller pour l'entreprise. Les e-mails reçus pendant qu'elle vous appartenait ne seront pas signalés, mais les agents de l'entreprise pourront les lire, ainsi que tout le reste, sur demande. Ce qui en part nécessite la confirmation d'un propriétaire. Les cartes en attente d'envoi sont fermées sans être envoyées. Ce que vous en avez envoyé reste à vous.",
-  "ea9f93dea1eabe36": [
+  "2619581ce38f993d": [
     [
       "count",
       "plural",
       {
-        "=1": "Les agents ne la lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
-        "other": "Les agents ne les lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
+        "=1": "Les agents la lisent dans vos discussions directes avec eux et une fois par heure pour un résumé que vous seul voyez, jamais pour surveiller l’entreprise. Pour la demande de quelqu’un d’autre, elle n’est lue qu’avec votre « Allow once ». Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
+        "other": "Les agents les lisent dans vos discussions directes avec eux et une fois par heure pour un résumé que vous seul voyez, jamais pour surveiller l’entreprise. Pour la demande de quelqu’un d’autre, elles ne sont lues qu’avec votre « Allow once ». Les propriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
       }
     ]
   ],
@@ -16647,7 +16646,7 @@
   "aa087858aa40a47a": "Seuls vos agents les utilisent, et seulement dans votre propre discussion avec eux : jamais dans un groupe ni dans la discussion de quelqu’un d’autre. Les propriétaires voient chacune et peuvent la supprimer, jamais voir sa clé.",
   "1dbe55ee6d9f14e0": "Membre de l’équipe",
   "732cef65b246c22e": "Vous êtes la seule personne propriétaire. Choisissez un membre de l’équipe pour lui donner ce rôle aussi.",
-  "f362ffb35a2dc106": "Un propriétaire partage les factures, paiements et dépenses avec l'équipe. Rien n'est encore partagé.",
+  "48de7088ff7b015b": "Les chiffres partagés avec l'équipe ainsi que les devis et factures de vos projets s'affichent ici.",
   "b83ea1da7a69fd8d": "Ouvre une discussion avec un agent pour envoyer des photos ou des PDF. Les propriétaires peuvent voir les factures numérisées.",
   "885fe4af92ce56e9": "Tient les comptes",
   "b025c0d93ed74c81": "Voit Argent et enregistre les paiements, les factures fournisseurs et les remboursements. Seuls les propriétaires émettent des factures ou envoient de l'argent.",

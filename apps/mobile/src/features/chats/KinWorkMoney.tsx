@@ -734,7 +734,7 @@ function MoneyReadyBody(
       {view.empty && (props.inline?.showEmpty ?? true) ? (
         <EmptyState
           variant="plain"
-          {...(kinNothingShown("money", scope, m) ?? KIN_MONEY.none)}
+          {...((keepsBooks ? null : kinNothingShown("money", scope, m)) ?? KIN_MONEY.none)}
           {...(first === null ? {} : { action: first })}
         />
       ) : null}

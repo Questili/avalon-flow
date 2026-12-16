@@ -3719,18 +3719,18 @@
   "0242e39cacd83e6d": "Gör den här till min egen inkorg",
   "9cab3f7090ca746b": "Avalon Flow slutar bevaka den åt företaget. Din inloggning finns kvar.",
   "e6d419ad4672bd94": ["Göra ", ["address"], " till din egen inkorg?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow slutar bevaka den här inkorgen åt företaget, och inga bankaviseringar läses från den. Framöver läser dina agenter den bara när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Aldrig i någon annans tur eller i en delad chatt eller gruppchatt. Bara du bekräftar vad som skickas från den. Kort som väntar på att skickas från den stängs utan att skickas. Anteckningar, uppgifter och utkast som Avalon Flow redan har skapat från dess mejl tillhör fortsatt företaget.",
+  "28cfd507c5f2cf32": "Avalon Flow slutar bevaka den här inkorgen åt företaget, och inga bankaviseringar läses från den. Framöver läser dina agenter den när de arbetar enbart för dig: i dina egna chattar med dem, när Avalon Flow förbereder något åt dig och en gång i timmen för en sammanfattning som bara du ser. För någon annans fråga läses den bara med ditt ”Allow once”. Bara du bekräftar vad som skickas från den. Kort som väntar på att skickas från den stängs utan att skickas. Anteckningar, uppgifter och utkast som Avalon Flow redan har skapat från dess mejl tillhör fortsatt företaget.",
   "415c9675cae25366": "Gör den till min",
   "fd1ade6736b95823": "Gör den här till företagets inkorg",
   "0f48c8f8a26146d2": ["Göra ", ["address"], " till företagets inkorg?"],
   "2a6f6534ae148d78": "Gör den till företagets",
-  "3478cdab6a59ef06": [
+  "869ede1bd19f96c4": [
     [
       "count",
       "plural",
       {
-        "=1": "Dina agenter läser den bara när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Aldrig i någon annans tur eller i en delad chatt eller gruppchatt, och Avalon Flow bevakar den aldrig åt företaget.",
-        "other": "Dina agenter läser dessa bara när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Aldrig i någon annans tur eller i en delad chatt eller gruppchatt, och Avalon Flow bevakar dem aldrig åt företaget."
+        "=1": "Dina agenter läser den när de arbetar enbart för dig: i dina egna chattar med dem, när Avalon Flow förbereder något åt dig och en gång i timmen för en sammanfattning som bara du ser. För någon annans fråga läses den bara med ditt ”Allow once”, och Avalon Flow bevakar den aldrig åt företaget.",
+        "other": "Dina agenter läser dessa när de arbetar enbart för dig: i dina egna chattar med dem, när Avalon Flow förbereder något åt dig och en gång i timmen för en sammanfattning som bara du ser. För någon annans fråga läses de bara med ditt ”Allow once”, och Avalon Flow bevakar dem aldrig åt företaget."
       }
     ]
   ],
@@ -25385,7 +25385,6 @@
     " än. Be den som sköter den att konfigurera det."
   ],
   "9ae4000ba3327b70": "Bara siffror som delas med teamet.",
-  "0eea9719fe9b2c5f": "Inget delat med dig",
   "0ad9235df250bfc5": "Skapad av ett arbetsflöde",
   "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
   "fd11d2b11236decf": "Få hjälp",
@@ -25568,13 +25567,13 @@
   "4d2c27e28b023bb2": "Teammedlemmar använder delade verktyg via företagets agenter. En ägare måste bekräfta varje betalning, mejlutskick, åtkomständring, permanent radering och åtgärd med oklar effekt.",
   "00c8e27bbc4fef48": "Anslut din personliga Google- eller Microsoft-brevlåda så att Avalon Flow kan skriva utkast till uppföljningar. Bara du kan bekräfta ett utskick. Ägare ser adress och anslutningsstatus, inte dina mejl.",
   "3db3a5118c85b020": "Avalon Flow börjar nu bevaka den åt företaget. Mejl som kom medan den var din flaggas inte, men företagets agenter kan ändå läsa de mejlen och allt annat i den på begäran. Det som skickas från den kräver bekräftelse från en ägare eller medägare. Kort som väntar på att skickas från den stängs utan att skickas. Det du har skickat från den förblir ditt.",
-  "ea9f93dea1eabe36": [
+  "2619581ce38f993d": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenter läser den bara i dina direktchattar med dem, aldrig för företagsövervakning. Ägare ser adress och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick.",
-        "other": "Agenter läser dem bara i dina direktchattar med dem, aldrig för företagsövervakning. Ägare ser adresser och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick."
+        "=1": "Agenter läser den i dina direktchattar med dem och en gång i timmen för en sammanfattning som bara du ser, aldrig för företagsövervakning. För någon annans fråga läses den bara med ditt ”Allow once”. Ägare ser adress och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick.",
+        "other": "Agenter läser dem i dina direktchattar med dem och en gång i timmen för en sammanfattning som bara du ser, aldrig för företagsövervakning. För någon annans fråga läses de bara med ditt ”Allow once”. Ägare ser adresser och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick."
       }
     ]
   ],
@@ -25587,7 +25586,7 @@
   "aa087858aa40a47a": "Bara dina agenter använder dessa, och bara i din egen chatt med dem: aldrig i en grupp eller i någon annans chatt. Ägarna kan se varje anslutning och ta bort den, men aldrig se nyckeln.",
   "1dbe55ee6d9f14e0": "Teammedlem",
   "732cef65b246c22e": "Du är den enda ägaren. Välj en teammedlem och gör även den personen till ägare.",
-  "f362ffb35a2dc106": "En ägare delar fakturor, betalningar och utgifter med teamet. Inget är delat än.",
+  "48de7088ff7b015b": "Siffror som delas med teamet och dina projekts offerter och fakturor visas här.",
   "964a5721055b7373": "Återställningskoder är för ägarna. Teammedlemmar: be ägaren om en ny inbjudningslänk.",
   "aa7db366f1090d94": "Endast en ägare kan glömma ett sparat lösenord för kontoutdrag.",
   "885fe4af92ce56e9": "Sköter bokföringen",

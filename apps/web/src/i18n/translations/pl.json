@@ -4369,18 +4369,18 @@
   "0242e39cacd83e6d": "Ustaw jako moją własną skrzynkę",
   "9cab3f7090ca746b": "Avalon Flow przestaje obserwować ją dla firmy. Twoje logowanie zostaje zachowane.",
   "e6d419ad4672bd94": ["Ustawić ", ["address"], " jako Twoją własną skrzynkę?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow przestanie obserwować tę skrzynkę dla firmy i nie będą z niej odczytywane powiadomienia bankowe. Od teraz Twoi agenci czytają ją tylko wtedy, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Nigdy w turze innej osoby ani w czacie wspólnym czy grupowym. Tylko Ty potwierdzasz, co z niej wychodzi. Karty czekające na wysłanie z niej zostaną zamknięte bez wysłania. Notatki, zadania i szkice, które Avalon Flow już utworzył z jej poczty, pozostają firmowe.",
+  "28cfd507c5f2cf32": "Avalon Flow przestanie obserwować tę skrzynkę dla firmy i nie będą z niej odczytywane powiadomienia bankowe. Od teraz Twoi agenci czytają ją, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi, gdy Avalon Flow coś dla Ciebie przygotowuje, i raz na godzinę do podsumowania, które widzisz tylko Ty. Na prośbę innej osoby jest czytana tylko po Twoim „Allow once”. Tylko Ty potwierdzasz, co z niej wychodzi. Karty czekające na wysłanie z niej zostaną zamknięte bez wysłania. Notatki, zadania i szkice, które Avalon Flow już utworzył z jej poczty, pozostają firmowe.",
   "415c9675cae25366": "Ustaw jako moją",
   "fd1ade6736b95823": "Ustaw jako skrzynkę firmową",
   "0f48c8f8a26146d2": ["Ustawić ", ["address"], " jako skrzynkę firmową?"],
   "2a6f6534ae148d78": "Ustaw jako firmową",
-  "3478cdab6a59ef06": [
+  "869ede1bd19f96c4": [
     [
       "count",
       "plural",
       {
-        "=1": "Twoi agenci czytają ją tylko wtedy, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Nigdy w turze innej osoby ani w czacie wspólnym czy grupowym, a Avalon Flow nigdy nie obserwuje jej dla firmy.",
-        "other": "Twoi agenci czytają je tylko wtedy, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Nigdy w turze innej osoby ani w czacie wspólnym czy grupowym, a Avalon Flow nigdy nie obserwuje ich dla firmy."
+        "=1": "Twoi agenci czytają ją, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi, gdy Avalon Flow coś dla Ciebie przygotowuje, i raz na godzinę do podsumowania, które widzisz tylko Ty. Na prośbę innej osoby jest czytana tylko po Twoim „Allow once”, a Avalon Flow nigdy nie obserwuje jej dla firmy.",
+        "other": "Twoi agenci czytają je, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi, gdy Avalon Flow coś dla Ciebie przygotowuje, i raz na godzinę do podsumowania, które widzisz tylko Ty. Na prośbę innej osoby są czytane tylko po Twoim „Allow once”, a Avalon Flow nigdy nie obserwuje ich dla firmy."
       }
     ]
   ],
@@ -27243,7 +27243,6 @@
     ". Poproś osobę, która go prowadzi, o konfigurację."
   ],
   "9ae4000ba3327b70": "Tylko kwoty udostępnione zespołowi.",
-  "0eea9719fe9b2c5f": "Nic ci nie udostępniono",
   "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
   "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]],
   "fd11d2b11236decf": "Uzyskaj pomoc",
@@ -27438,13 +27437,13 @@
   "4d2c27e28b023bb2": "Zespół korzysta z udostępnionych narzędzi za pośrednictwem agentów firmy. Właściciel musi potwierdzić każdą płatność, wysyłkę poczty, zmianę dostępu, trwałe usunięcie i działanie o niejasnych skutkach.",
   "00c8e27bbc4fef48": "Połącz swoją prywatną skrzynkę Google lub Microsoft, aby Avalon Flow mógł szkicować ponowienia. Tylko ty możesz potwierdzić wysyłkę. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę.",
   "3db3a5118c85b020": "Avalon Flow zaczyna od teraz obserwować ją dla firmy. Poczta, która przyszła, gdy była Twoja, nie zostanie oznaczona, ale firmowi agenci będą mogli na prośbę czytać tę pocztę oraz wszystko inne w skrzynce. Wszystko, co z niej wychodzi, wymaga potwierdzenia właściciela. Karty czekające na wysłanie zostaną zamknięte bez wysłania. To, co z niej wysłałeś, pozostaje Twoje.",
-  "ea9f93dea1eabe36": [
+  "2619581ce38f993d": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenci czytają ją tylko w twoich bezpośrednich czatach z nimi, nigdy do monitorowania firmy. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę.",
-        "other": "Agenci czytają je tylko w twoich bezpośrednich czatach z nimi, nigdy do monitorowania firmy. Właściciele widzą adresy i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę."
+        "=1": "Agenci czytają ją w twoich bezpośrednich czatach z nimi i raz na godzinę do podsumowania, które widzisz tylko ty, nigdy do monitorowania firmy. Na prośbę innej osoby jest czytana tylko po twoim „Allow once”. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę.",
+        "other": "Agenci czytają je w twoich bezpośrednich czatach z nimi i raz na godzinę do podsumowania, które widzisz tylko ty, nigdy do monitorowania firmy. Na prośbę innej osoby są czytane tylko po twoim „Allow once”. Właściciele widzą adresy i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę."
       }
     ]
   ],
@@ -27457,7 +27456,7 @@
   "aa087858aa40a47a": "Używają ich tylko twoi agenci i tylko w twoim własnym czacie z nimi: nigdy w grupie ani w czacie kogoś innego. Właściciele widzą każde z nich i mogą je usunąć, ale nigdy nie widzą klucza.",
   "1dbe55ee6d9f14e0": "Członek zespołu",
   "732cef65b246c22e": "Tylko Ty masz rolę właściciela. Wybierz osobę z zespołu i nadaj jej tę rolę.",
-  "f362ffb35a2dc106": "Właściciel udostępnia zespołowi faktury, płatności i wydatki. Nic jeszcze nie udostępniono.",
+  "48de7088ff7b015b": "Tutaj pojawiają się liczby udostępnione zespołowi oraz oferty i faktury Twoich projektów.",
   "964a5721055b7373": "Kody odzyskiwania są dla właścicieli. Członek zespołu? Poproś właściciela o nowy link z zaproszeniem.",
   "aa7db366f1090d94": "Zapisane hasło do wyciągu może zapomnieć tylko właściciel.",
   "885fe4af92ce56e9": "Prowadzi księgowość",

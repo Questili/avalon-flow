@@ -567,7 +567,7 @@ function MoneyHome(
         (!inline ||
           pageParts.some((part) => part === "owed" || part === "look" || part === "ledgers")) ? (
           <KinWorkNotice
-            {...(kinNothingShown("money", scope, m) ?? KIN_MONEY.none)}
+            {...((keepsBooks ? null : kinNothingShown("money", scope, m)) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
           />
         ) : null}

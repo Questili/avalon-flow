@@ -3758,18 +3758,18 @@
   "0242e39cacd83e6d": "Zu meinem eigenen Postfach machen",
   "9cab3f7090ca746b": "Avalon Flow überwacht es nicht mehr für das Unternehmen. Deine Anmeldung bleibt bestehen.",
   "e6d419ad4672bd94": [["address"], " zu deinem eigenen Postfach machen?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow überwacht dieses Postfach nicht mehr für das Unternehmen, und es werden keine Bankbenachrichtigungen mehr daraus gelesen. Ab jetzt lesen deine Agenten es nur noch, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats. Nur du bestätigst, was daraus gesendet wird. Wartende Sendekarten schließen ungesendet. Notizen, Aufgaben und Entwürfe, die Avalon Flow bereits daraus erstellt hat, bleiben beim Unternehmen.",
+  "28cfd507c5f2cf32": "Avalon Flow überwacht dieses Postfach nicht mehr für das Unternehmen, und es werden keine Bankbenachrichtigungen mehr daraus gelesen. Ab jetzt lesen deine Agenten es, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen, wenn Avalon Flow etwas für dich vorbereitet, und einmal pro Stunde für eine Zusammenfassung, die nur du siehst. Für die Anfrage einer anderen Person wird es nur mit deinem „Allow once“ gelesen. Nur du bestätigst, was daraus gesendet wird. Wartende Sendekarten schließen ungesendet. Notizen, Aufgaben und Entwürfe, die Avalon Flow bereits daraus erstellt hat, bleiben beim Unternehmen.",
   "415c9675cae25366": "Zu meinem machen",
   "fd1ade6736b95823": "Zum Unternehmenspostfach machen",
   "0f48c8f8a26146d2": [["address"], " zum Unternehmenspostfach machen?"],
   "2a6f6534ae148d78": "Zum Unternehmenspostfach machen",
-  "3478cdab6a59ef06": [
+  "869ede1bd19f96c4": [
     [
       "count",
       "plural",
       {
-        "=1": "Deine Agenten lesen es nur, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats, und Avalon Flow überwacht es nie für das Unternehmen.",
-        "other": "Deine Agenten lesen sie nur, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats, und Avalon Flow überwacht sie nie für das Unternehmen."
+        "=1": "Deine Agenten lesen es, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen, wenn Avalon Flow etwas für dich vorbereitet, und einmal pro Stunde für eine Zusammenfassung, die nur du siehst. Für die Anfrage einer anderen Person wird es nur mit deinem „Allow once“ gelesen, und Avalon Flow überwacht es nie für das Unternehmen.",
+        "other": "Deine Agenten lesen sie, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen, wenn Avalon Flow etwas für dich vorbereitet, und einmal pro Stunde für eine Zusammenfassung, die nur du siehst. Für die Anfrage einer anderen Person werden sie nur mit deinem „Allow once“ gelesen, und Avalon Flow überwacht sie nie für das Unternehmen."
       }
     ]
   ],
@@ -25647,7 +25647,6 @@
     " noch nicht bereit. Bitte die Person, die ihn betreibt, es einzurichten."
   ],
   "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
-  "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
   "0ad9235df250bfc5": "Erstellt durch einen Workflow",
   "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
   "fd11d2b11236decf": "Hilfe erhalten",
@@ -25833,13 +25832,13 @@
   "4d2c27e28b023bb2": "Teammitglieder nutzen freigegebene Werkzeuge über die Agenten des Unternehmens. Zahlungen, ausgehende E-Mails, Zugriffsänderungen, endgültiges Löschen und unklare Aktionen muss immer ein Inhaber bestätigen.",
   "00c8e27bbc4fef48": "Verbinde dein persönliches Google- oder Microsoft-Postfach, damit Avalon Flow Nachfass-Entwürfe schreiben kann. Nur du kannst den Versand bestätigen. Eigentümer sehen Adresse und Verbindungsstatus, aber nicht deine E-Mails.",
   "3db3a5118c85b020": "Avalon Flow überwacht es ab sofort für das Unternehmen. E-Mails, die eingingen, während es dir gehörte, werden nicht markiert, aber die Agenten des Unternehmens können diese E-Mails und alles andere darin auf Anfrage lesen. Alles, was daraus gesendet wird, erfordert die Bestätigung eines Eigentümers. Wartende Sendekarten schließen ungesendet. Was du daraus gesendet hast, bleibt deins.",
-  "ea9f93dea1eabe36": [
+  "2619581ce38f993d": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenten lesen es nur in deinen direkten Chats mit ihnen, niemals zur Firmenüberwachung. Eigentümer sehen Adresse und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen.",
-        "other": "Agenten lesen diese nur in deinen direkten Chats mit ihnen, niemals zur Firmenüberwachung. Eigentümer sehen Adressen und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen."
+        "=1": "Agenten lesen es in deinen direkten Chats mit ihnen und einmal pro Stunde für eine Zusammenfassung, die nur du siehst, niemals zur Firmenüberwachung. Für die Anfrage einer anderen Person wird es nur mit deinem „Allow once“ gelesen. Eigentümer sehen Adresse und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen.",
+        "other": "Agenten lesen diese in deinen direkten Chats mit ihnen und einmal pro Stunde für eine Zusammenfassung, die nur du siehst, niemals zur Firmenüberwachung. Für die Anfrage einer anderen Person werden sie nur mit deinem „Allow once“ gelesen. Eigentümer sehen Adressen und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen."
       }
     ]
   ],
@@ -25852,7 +25851,7 @@
   "aa087858aa40a47a": "Nur deine Agenten nutzen diese, und nur in deinem eigenen Chat mit ihnen: nie in einer Gruppe oder im Chat anderer. Der Inhaber und Mitinhaber sehen jede davon und können sie entfernen, nie aber ihren Schlüssel.",
   "1dbe55ee6d9f14e0": "Teammitglied",
   "732cef65b246c22e": "Du bist das letzte Teammitglied mit Eigentümerrechten. Wähle ein weiteres Teammitglied aus und gib ihm diese Rechte.",
-  "f362ffb35a2dc106": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
+  "48de7088ff7b015b": "Mit dem Team geteilte Zahlen sowie Angebote und Rechnungen deiner Projekte erscheinen hier.",
   "964a5721055b7373": "Wiederherstellungscodes sind für den Eigentümer. Teammitglieder: Bitte den Eigentümer um einen neuen Einladungslink.",
   "aa7db366f1090d94": "Nur ein Eigentümer kann ein gespeichertes Auszugs-Passwort vergessen.",
   "885fe4af92ce56e9": "Führt die Bücher",

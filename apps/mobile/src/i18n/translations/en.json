@@ -8161,18 +8161,18 @@
   "0242e39cacd83e6d": "Make this my own mailbox",
   "9cab3f7090ca746b": "Avalon Flow stops watching it for the company. Your sign-in stays.",
   "e6d419ad4672bd94": ["Make ", ["address"], " your own mailbox?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or in a shared or group chat. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
+  "28cfd507c5f2cf32": "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it when working for you alone: in your own chats with them, when Avalon Flow prepares something for you, and once an hour for a summary only you see. Someone else's ask reads it only with your Allow once. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
   "415c9675cae25366": "Make it mine",
   "fd1ade6736b95823": "Make this the company's mailbox",
   "0f48c8f8a26146d2": ["Make ", ["address"], " the company's mailbox?"],
   "2a6f6534ae148d78": "Make it the company's",
-  "3478cdab6a59ef06": [
+  "869ede1bd19f96c4": [
     [
       "count",
       "plural",
       {
-        "=1": "Your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
-        "other": "Your agents read these only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company."
+        "=1": "Your agents read it when working for you alone: in your own chats with them, when Avalon Flow prepares something for you, and once an hour for a summary only you see. Someone else's ask reads it only with your Allow once, and Avalon Flow never watches it for the company.",
+        "other": "Your agents read these when working for you alone: in your own chats with them, when Avalon Flow prepares something for you, and once an hour for a summary only you see. Someone else's ask reads them only with your Allow once, and Avalon Flow never watches them for the company."
       }
     ]
   ],
@@ -16079,7 +16079,6 @@
   "fa4ed4ba3e58b479": "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details stay out, and so do archived chats, private memory and the Trash.",
   "631ee75d005b9f39": [["names"], " signed in"],
   "9ae4000ba3327b70": "Only figures shared with the team.",
-  "0eea9719fe9b2c5f": "Nothing shared with you",
   "0ad9235df250bfc5": "Made by a workflow",
   "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
   "fd11d2b11236decf": "Get help",
@@ -16262,13 +16261,13 @@
   "4d2c27e28b023bb2": "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   "00c8e27bbc4fef48": "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners can see the address and connection status, not your mail.",
   "3db3a5118c85b020": "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
-  "ea9f93dea1eabe36": [
+  "2619581ce38f993d": [
     [
       "count",
       "plural",
       {
-        "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
-        "other": "Agents read these only in your direct chats with them, never for company monitoring. Owners can see the addresses and connection status, not your mail. Only you can confirm a send."
+        "=1": "Agents read it in your direct chats with them and once an hour for a summary only you see, never for company monitoring. Someone else's ask reads it only with your Allow once. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
+        "other": "Agents read these in your direct chats with them and once an hour for a summary only you see, never for company monitoring. Someone else's ask reads them only with your Allow once. Owners can see the addresses and connection status, not your mail. Only you can confirm a send."
       }
     ]
   ],
@@ -16281,7 +16280,7 @@
   "aa087858aa40a47a": "Only your agents use these, and only in your own chat with them: never in a group or anyone else's chat. Owners can see each one and remove it, never its key.",
   "1dbe55ee6d9f14e0": "Teammate",
   "732cef65b246c22e": "You’re the last owner. Choose a teammate to make them an owner too.",
-  "f362ffb35a2dc106": "An owner shares invoices, payments and expenses with the team. None are shared yet.",
+  "48de7088ff7b015b": "Figures shared with the team and your projects' quotes and invoices show here.",
   "b83ea1da7a69fd8d": "Opens an agent chat for photos or PDFs. Owners can see scanned bills.",
   "885fe4af92ce56e9": "Keeps the books",
   "b025c0d93ed74c81": "Sees Money, and records payments, bills and repayments. Only owners issue invoices or send money.",

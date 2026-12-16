@@ -22,7 +22,7 @@ describe("kinViewerScope", () => {
       expect(kinNothingOwed(scope)).toBe("Nobody owes you anything right now.");
     }
     const member = kinViewerScope(me("member"));
-    expect(kinNothingShown("money", member)?.title).toBe("Nothing shared with you");
+    expect(kinNothingShown("money", member)?.title).toBe("Nothing here");
     expect(kinNothingOwed(member)).toContain("An owner decides");
     // Before the host has said who this is, never overclaim.
     expect(kinNothingShown("clients", kinViewerScope(null))?.title).toBe("No clients you can see");
@@ -33,7 +33,7 @@ describe("kinViewerScope", () => {
     expect(lead.money).toBe(false);
     expect(kinScopeNote("money", lead)).toBe("Only figures shared with the team.");
     expect(kinNothingShown("money", lead)?.detail).toBe(
-      "An owner shares invoices, payments and expenses with the team. None are shared yet.",
+      "Figures shared with the team and your projects' quotes and invoices show here.",
     );
   });
 });
