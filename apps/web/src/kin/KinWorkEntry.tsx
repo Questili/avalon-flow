@@ -1200,7 +1200,7 @@ export function KinListEntry(
                   {finish.label}
                 </Button>
               )}
-              {finish?.pays == null || !canPay || paying ? null : (
+              {finish?.pays == null || !canPay || paying || !canChange ? null : (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPaying(true)}>
                   {KIN_LISTS.entry.recordPayment}
                 </Button>

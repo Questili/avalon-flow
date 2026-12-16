@@ -314,6 +314,9 @@ export const linkRecordGrants = (
       WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
         AND json_extract(r.fields_json, '$.draftFor') = ${personId}
     UNION ALL
+    SELECT 'books', h.thing FROM kin_handovers h
+      WHERE h.org_id = ${orgId} AND h.person_id = ${personId} AND h.thing = 'books'
+    UNION ALL
     SELECT 'files', COALESCE(MAX(seq), 0) FROM kin_file_changes WHERE org_id = ${orgId}`;
 
 export const teamLists = Effect.fn("KinTeamView.lists")(function* (orgId: KinOrgId) {
@@ -1388,10 +1391,21 @@ const roomWork = Effect.fn("KinTeamView.roomWork")(function* (
  * `PROJECT_LISTS`, quotes and invoices as drafts and only with the Money switch.
  */
 const teamWrites = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
-  sql`(${personSees(sql, personId)} AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
-    OR (r.assigned_by_person_id = ${personId} AND r.register_id <> 'docs')
-    OR (r.marked_by_person_id = ${personId} AND r.register_id <> 'docs')
+  sql`(${personSees(sql, personId)} AND ((NOT ${booksAloneShow(sql, personId)}
+      AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
+        OR (r.assigned_by_person_id = ${personId} AND r.register_id <> 'docs')
+        OR (r.marked_by_person_id = ${personId} AND r.register_id <> 'docs')))
     OR ${projectWrites(sql, personId)}))`;
+
+/**
+ * A money-list entry only the books show them (`inOwnProject`): none of a project of theirs, no
+ * expense they paid. Reading it is theirs; changing it stays an owner's, whoever holds it.
+ */
+const booksAloneShow = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
+  sql`(r.register_id IN ${sql.in(KIN_LISTS_NEVER_TEAM)} AND ${keepsBooks(sql, personId)}
+    AND NOT ${scopeLabelled(sql)} AND NOT ${bankRow(sql)}
+    AND NOT (r.project_id IS NOT NULL AND ${projectPerson(sql, personId)})
+    AND json_extract(r.fields_json, ${`$.${FUNDED_BY}`}) IS NOT ('person:' || ${personId}))`;
 
 const projectWrites = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
   sql`(${ownLabelOff(sql)} AND r.register_id IN ${sql.in(PROJECT_LISTS)}

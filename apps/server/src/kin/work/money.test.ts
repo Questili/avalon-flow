@@ -6736,6 +6736,16 @@ it.effect("a teammate keeping the books reads every invoice, but no bank row or 
     const shared = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.record_id = ${unfiled.recordId} AND ${seenBy(sql, both)}`;
     assert.deepStrictEqual(shared, []);
+    // Reading one isn't changing it, even an invoice they hold: its state stays an owner's.
+    yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = 'mate'
+      WHERE org_id = ${orgId} AND record_id = ${unfiled.recordId}`;
+    const mate = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("mate") }];
+    const change = yield* OwnerWork.update(mate, {
+      orgId,
+      key: unfiled.key,
+      state: "dropped",
+    }).pipe(Effect.flip);
+    assert.strictEqual(change.reason, "not_allowed");
     yield* sql`DELETE FROM kin_handovers WHERE person_id = 'mate'`;
     assert.deepStrictEqual(yield* read("mate"), []);
   }).pipe(Effect.provide(layer)),
