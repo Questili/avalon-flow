@@ -32,6 +32,7 @@
     "docs/user/kin*",
     "packages/contracts/src/kin*",
     "packages/shared/src/kin*",
+    "packages/provider-core/src/server/kinStructuredReply.ts",
     "packages/shared/src/__fixtures__/kinVisualSvg/**",
     "packages/client-runtime/src/kin*",
     "oxlint-plugin-t3code/rules/kin-*",

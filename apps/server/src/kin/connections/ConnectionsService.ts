@@ -146,6 +146,7 @@ import {
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { personOfChat } from "../questions/openQuestions.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import {
@@ -270,10 +271,10 @@ import {
   SERVICES,
   SIGN_IN_PRESETS,
 } from "./presets.ts";
-import { resultShownTexts, resultSource, resultText } from "./ResultText.ts";
+import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
-import { viewVisible } from "../work/teamView.ts";
+import { unreadableBy, viewVisible } from "../work/teamView.ts";
 import {
   attachmentOf,
   namedEntry,
@@ -898,6 +899,17 @@ const askBlocked = Effect.fnUntraced(function* (
     return "Avalon Flow can no longer read what this card was for, so nothing was sent.";
   if (connection === undefined || connection.pausedAt !== null)
     return "The connection is removed or paused, so nothing was sent.";
+  if (
+    prepared._tag === "call" &&
+    prepared.mailboxPerson !== undefined &&
+    (connection.personId !== prepared.mailboxPerson ||
+      confirm.by !== prepared.mailboxPerson ||
+      (yield* personOfChat(orgId, row.chatId)) !== heldAskersOf(row.askedBy)[0] ||
+      mailProviderOf(connection) === undefined ||
+      connection.state !== "active" ||
+      (row.toolName !== MAIL_TOOL.search && row.toolName !== MAIL_TOOL.read))
+  )
+    return "The mailbox read was not allowed.";
   if (!signedInAsShown(row, connection)) return accountMoved(connection, prepared._tag === "email");
   const [tool] = (yield* toolsOf(orgId, row.connectionId)).filter(
     (candidate) => candidate.name === row.toolName,
@@ -5959,6 +5971,169 @@ const make = Effect.gen(function* () {
     return undefined;
   });
 
+  // The requested mailbox never joins the turn's reachable connections, even after a tap.
+  const askForRead = Effect.fn("KinConnections.askForRead")(
+    function* (turn: Turn, input: CallInput, person: KinPersonId | null) {
+      const { orgId, agentId, wakeupId } = turn;
+      const { mailboxPerson, query, threadId, max, ...other } = input.arguments ?? {};
+      const search = input.tool === MAIL_TOOL.search;
+      const value = search ? query : threadId;
+      if (
+        typeof mailboxPerson !== "string" ||
+        !mailboxPerson.trim() ||
+        (!search && input.tool !== MAIL_TOOL.read) ||
+        typeof value !== "string" ||
+        !value.trim() ||
+        value.length > 500 ||
+        clean(value) !== value ||
+        /[\r\n\t]/.test(value) ||
+        (search ? threadId !== undefined : query !== undefined || max !== undefined) ||
+        (max !== undefined &&
+          !(typeof max === "number" && Number.isInteger(max) && max >= 1 && max <= 25)) ||
+        Object.keys(other).length > 0
+      )
+        return yield* fail(
+          "invalid_state",
+          "Ask for one mail_search with query or mail_read_thread with threadId only.",
+        );
+      const chat = yield* turnChat(turn);
+      if (
+        person === null ||
+        chat === undefined ||
+        Option.isSome(yield* Effect.serviceOption(KinResearchHelper))
+      )
+        return yield* fail("not_allowed", "Ask for a mailbox read in your own direct chat.");
+      const askerChatId = KinChatId.make(chat.chatId);
+      const { askRecipient } = yield* Effect.promise(() => import("../questions/askTool.ts"));
+      const { target, asker, direct } = yield* askRecipient(
+        { ...turn, wakeupId: KinWakeupId.make(wakeupId) },
+        askerChatId,
+        mailboxPerson,
+        false,
+      );
+      if (typeof target !== "string" || target === person || asker !== person || direct !== person)
+        return yield* fail(
+          "not_allowed",
+          "One person must ask for another person's mailbox in their own chat.",
+        );
+      // The subject comes from their own mail, but the search words come from someone else.
+      if (
+        search &&
+        !(yield* ownerLevel(orgId, target)) &&
+        (yield* unreadableBy(orgId, target, value.trim())) !== undefined
+      )
+        return yield* fail("not_allowed", REFUSAL_WORDS.askUnreadable);
+      const rows = (yield* personConnections(orgId, target)).filter(
+        (row) => mailProviderOf(row) !== undefined,
+      );
+      const row =
+        input.connection === "mail"
+          ? rows.length === 1
+            ? rows[0]
+            : undefined
+          : rows.find(
+              (one) => one.accountLabel?.toLowerCase() === input.connection.trim().toLowerCase(),
+            );
+      if (row === undefined || row.pausedAt !== null || row.state !== "active")
+        return yield* fail(
+          "not_allowed",
+          "Can't request one read here. Use mail for a single mailbox or name its address.",
+        );
+      const tool = (yield* toolsOf(orgId, row.connectionId)).find((one) => one.name === input.tool);
+      if (tool === undefined || !callable(tool) || tool.mode !== "read" || changed(tool))
+        return yield* fail("not_allowed", "That mailbox read isn't available.");
+      const [named] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+      WHERE org_id = ${orgId} AND person_id = ${person} AND removed_at IS NULL`;
+      if (named === undefined) return yield* unavailable;
+      const args = search
+        ? { query: value.trim(), ...(max === undefined ? {} : { max }) }
+        : { threadId: value.trim() };
+      const mailbox = row.accountLabel ?? row.label;
+      let detail = `Search ${mailbox} for “${value.trim()}” (up to ${max ?? 10} results).`;
+      if (!search) {
+        // Only a subject this mailbox returned to this asker can describe the thread before a tap.
+        const [thread] = yield* sql<{
+          subject: string;
+        }>`SELECT json_extract(t.value, '$.subject') AS subject
+        FROM kin_connection_asks k, json_each(k.result_json, '$.threads') t
+        WHERE k.org_id = ${orgId} AND k.connection_id = ${row.connectionId}
+          AND k.sign_in_gen = ${row.signInGen} AND k.tool_name = ${MAIL_TOOL.search} AND k.state = 'sent'
+          AND k.chat_id = ${askerChatId} AND k.decided_by = ${target}
+          AND json_extract(k.payload_json, '$.mailboxPerson') = ${target}
+          AND json_extract(t.value, '$.threadId') = ${value.trim()} ORDER BY k.rowid DESC LIMIT 1`;
+        if (thread === undefined)
+          return yield* fail(
+            "not_allowed",
+            "First ask for a mail_search to identify the thread by subject.",
+          );
+        detail = `Read the thread “${thread.subject.trim() || "(no subject)"}” in ${mailbox}.`;
+      }
+      const askId = `ask_${NodeCrypto.randomUUID()}`;
+      const payload = encodePrepared({ _tag: "call", mailboxPerson: target, args });
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
+      pin_digest, payload_json, agent_id, wakeup_id, chat_id, proposed_at, account,
+      sign_in_gen, teammate_held, asked_by)
+      VALUES (${orgId}, ${askId}, ${row.connectionId}, ${tool.name}, ${tool.pinDigest},
+        ${payload}, ${agentId}, ${wakeupId}, ${askerChatId}, ${now}, ${row.accountLabel},
+        ${row.signInGen}, 1, ${toJson([person])})`;
+      const catalogue = yield* Effect.promise(() => import("../widgets/actionCatalogue.ts"));
+      const allow = yield* catalogue.prepare(
+        "mail.read",
+        { connectionAskId: askId },
+        { by: "host", orgId },
+      );
+      const options = [
+        { label: allow.button, kind: "yes" },
+        { label: "Not now", kind: "no" },
+      ] as const;
+      const opened = yield* asks
+        .open({
+          source: "host",
+          orgId,
+          agentId,
+          askerChatId,
+          to: target,
+          about: [],
+          clientId: `kin-connection-ask:${askId}`,
+          render: () => ({
+            question: `${named.name} asks for one read of your mailbox. Share the result with them?`,
+            detail,
+            options,
+            blocks: {
+              v: 1,
+              show: [{ type: "text", text: detail, fallback: capText(detail, 600) }],
+              ask: [],
+              buttons: options.map(({ label }, i) => ({
+                id: `option-${i + 1}`,
+                label,
+                does: "answer" as const,
+              })),
+            },
+            plans: [{ plan: allow.plan, label: allow.button, line: allow.line }],
+          }),
+        })
+        .pipe(Effect.provideService(KinChatService, chatService));
+      yield* sql`UPDATE kin_connection_asks SET widget_id = (SELECT widget_id FROM kin_asks
+      WHERE org_id = ${orgId} AND ask_id = ${opened.askId}) WHERE org_id = ${orgId} AND ask_id = ${askId}`;
+      yield* record(turn, {
+        opId: askId,
+        connectionId: row.connectionId,
+        toolName: tool.name,
+        mode: tool.mode,
+        args,
+        reason: undefined,
+        status: "awaiting_approval",
+        privateTo: target,
+      });
+      return {
+        note: `Asked ${opened.where.personName} to allow one mailbox read. Nothing read yet. Their answer will reach you here.`,
+      };
+    },
+    provideSql,
+    sql.withTransaction,
+  );
+
   const call = leadOp("call", (scope, given: typeof KinConnectionCallInput.Type) =>
     Effect.gen(function* () {
       const read = readCallArguments(given.arguments, given.reason);
@@ -5978,6 +6153,7 @@ const make = Effect.gen(function* () {
         args: input.tool === MAIL_TOOL.saveAttachment ? undefined : args,
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
+      if (Object.hasOwn(args, "mailboxPerson")) return yield* askForRead(turn, input, reach.alone);
       const notHere = yield* ownOutOfTurn(turn, reach, input.connection);
       if (notHere !== undefined) return yield* refuse(turn, base, notHere);
       if (!ownerOnly && reach.rows.length === 0)
@@ -7218,7 +7394,11 @@ const make = Effect.gen(function* () {
       const drafted = Option.getOrUndefined(decodePrepared(row.payload));
       const connection = yield* connectionById(input.orgId, row.connectionId);
       // Refused before the tap counts, so the card stays open for after the sign-in.
-      if (connection !== undefined && (yield* signInLapsed(connection)))
+      if (
+        connection !== undefined &&
+        !(drafted?._tag === "call" && drafted.mailboxPerson !== undefined) &&
+        (yield* signInLapsed(connection))
+      )
         return yield* fail(
           "unavailable",
           `${connection.accountLabel ?? connection.label} needs signing in again in ${signInWhere(connection)}. Nothing was sent; send it again once it's back.`,
@@ -8253,7 +8433,11 @@ const make = Effect.gen(function* () {
         )
           return yield* stop(UNREADABLE_FILE, false);
         // A sign-in without what sending needs is told as a lapsed one, before anything leaves.
-        if (connection !== undefined && (yield* signInLapsed(connection))) {
+        if (
+          connection !== undefined &&
+          !(drafted?._tag === "call" && drafted.mailboxPerson !== undefined) &&
+          (yield* signInLapsed(connection))
+        ) {
           const email = prepared?._tag === "email";
           return yield* stop(
             `${connection.accountLabel ?? connection.label} needs signing in again in ${signInWhere(connection)}, so nothing was sent.${email ? " The same mail is below to Confirm once it's back." : ""}`,
@@ -8360,6 +8544,45 @@ const make = Effect.gen(function* () {
     const sending = yield* Effect.gen(function* () {
       if (prepared._tag === "call") {
         if (definition === undefined) return yield* unavailable;
+        if (prepared.mailboxPerson !== undefined) {
+          const provider = mailProviderOf(connection);
+          if (provider === undefined || definition.name !== row.toolName) return yield* unavailable;
+          const quiet = yield* quietBanks(orgId);
+          const result = yield* withSignIn(orgId, connection, (force) =>
+            readAsShown(tokenOf(orgId, connection, force)).pipe(
+              Effect.flatMap((token) =>
+                fenced(
+                  [row.connectionId],
+                  Effect.gen(function* () {
+                    yield* asShown;
+                    const live = yield* sql`SELECT 1 FROM kin_connections c JOIN kin_people p
+                  ON p.org_id = c.org_id AND p.person_id = c.person_id AND p.removed_at IS NULL
+                  JOIN kin_connection_asks k ON k.org_id = c.org_id AND k.connection_id = c.connection_id
+                  WHERE c.org_id = ${orgId} AND k.ask_id = ${askId} AND k.state = 'sending'
+                    AND c.person_id = k.decided_by AND c.removed_at IS NULL AND c.paused_at IS NULL
+                    AND c.state = 'active'`;
+                    if (!live.length)
+                      return yield* fail("not_allowed", "The mailbox read was not allowed.");
+                    yield* leaving;
+                    return yield* provider.call(
+                      http,
+                      token,
+                      mailboxOf(connection),
+                      row.toolName,
+                      prepared.args,
+                      yield* Clock.currentTimeMillis,
+                      quiet,
+                    );
+                  }),
+                ),
+              ),
+            ),
+          );
+          return {
+            quoted: resultText({ label: connection.label, tool: definition, result }).quoted,
+            ...(row.toolName === MAIL_TOOL.search ? { threads: threadSubjects(result) } : {}),
+          };
+        }
         const result = yield* withSignIn(orgId, connection, (force) =>
           attempt(
             readAsShown(target(orgId, connection, force)).pipe(
@@ -8452,6 +8675,8 @@ const make = Effect.gen(function* () {
         ? yield* Fiber.join(sending)
         : Result.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
     if (sent._tag === "Failure") {
+      if (prepared._tag === "call" && prepared.mailboxPerson !== undefined)
+        return yield* finish(true, "failed", "The mailbox read was not allowed.", null);
       const failure = answer === undefined ? sent.failure : answer.error;
       const ended = sendEnded(started || answer !== undefined, failure);
       // Never sent again on its own: the card says so, and a mail comes back only to Confirm anew.
@@ -8874,6 +9099,7 @@ const make = Effect.gen(function* () {
           ),
         );
         if (moved === undefined || row.widgetId === null) continue;
+        if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",
