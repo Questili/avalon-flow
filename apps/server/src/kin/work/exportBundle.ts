@@ -1,11 +1,13 @@
 import { capText } from "../text.ts";
 import {
   formatKinMoney,
+  KIN_AGENT_INSTRUCTIONS_MAX,
   KIN_EXPORT_HOLDS,
   KIN_EXPORT_LEAVES,
   KIN_EXPORT_ROUTE,
   KinChatError,
   type KinChatId,
+  type KinHandoverThing,
   type KinMessageId,
   KinAttachment,
   KinRoleTags,
@@ -42,8 +44,10 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
 import type {
+  ImportAgentInstruction,
   ImportClient,
   ImportEntry,
+  ImportHandover,
   ImportHeader,
   ImportList,
   ImportProject,
@@ -370,10 +374,16 @@ const make = Effect.fn("KinExport.make")(function* (
   const day = (ms: number | null, allDay: number) =>
     ms === null ? undefined : allDay === 1 ? dayIn(ms, zone) : iso(ms);
 
-  /** A field as `kin import` takes it; what it can't take (files, other people, lists of names) stays out. */
+  /** Built-in list array fields that hold old-company person/agent ids and cannot be ported raw. */
+  const UNPORTABLE_ARRAYS = new Set(["members", "attendees", "alsoOn"]);
+
+  /** A field as `kin import` takes it; what it can't take (files, other people, person-id lists) stays out. */
   const fieldsOf = (row: RecordRow, def: ListDef | undefined) => {
     const values: FieldValues = parseFields(row.fieldsJson);
-    const out: Record<string, string | { amount: string; currency: string }> = {};
+    const out: Record<
+      string,
+      string | ReadonlyArray<string> | { amount: string; currency: string }
+    > = {};
     const builtIn = LISTS[row.registerId as keyof typeof LISTS];
     for (const [key, value] of Object.entries(values)) {
       const spec = def?.fields.find((one) => one.key === key);
@@ -393,7 +403,16 @@ const make = Effect.fn("KinExport.make")(function* (
         spec === undefined || preset?.fields.some((one) => one.key === key) || def?.builtIn !== null
           ? key
           : (keyFor(spec.label) ?? key);
-      if (typeof value === "object" && !Array.isArray(value) && "currency" in value) {
+      if (Array.isArray(value)) {
+        if (def?.builtIn !== null && !UNPORTABLE_ARRAYS.has(key)) {
+          const items = value
+            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map((item) => item.trim())
+            .filter((item) => item.length <= 500)
+            .slice(0, 20);
+          if (items.length > 0) out[outKey] = items;
+        }
+      } else if (typeof value === "object" && "currency" in value) {
         out[outKey] = { amount: decimal(value.minor, value.currency), currency: value.currency };
       } else if (typeof value === "string") {
         if (spec?.type === "person") {
@@ -445,10 +464,22 @@ const make = Effect.fn("KinExport.make")(function* (
         const value = fields[key];
         return typeof value === "string" && value.trim() !== "" ? value : undefined;
       };
+      const tags = Array.isArray(fields.tags)
+        ? fields.tags
+            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map((item) => item.trim())
+            .filter((item) => item.length <= 60)
+            .slice(0, 20)
+        : [];
       const client: ImportClient = {
         source: row.key,
         name: row.title,
-        ...(row.category === "vendor" || row.category === "client" ? { kind: row.category } : {}),
+        ...(row.category === "vendor" || row.category === "client" || row.category === "prospect"
+          ? { kind: row.category }
+          : {}),
+        ...some("cameFrom", text("source")),
+        ...(tags.length === 0 ? {} : { tags }),
+        ...some("nickname", text("nickname")),
         ...(row.state === "dropped" ? { state: "dropped" as const } : {}),
         ...some("gstin", text("gstin")),
         ...(fields.accountsForTax === "true" || fields.accountsForTax === "false"
@@ -1184,10 +1215,75 @@ const make = Effect.fn("KinExport.make")(function* (
     "",
   ].join("\n");
 
+  // Active non-owner handovers (excluding removed mailboxes) and the exporting owner's own
+  // secret-screened agent instructions, so restore carries them when matched or reports them left out.
+  const handoverRows = Stream.unwrap(
+    sql<{
+      handle: string;
+      person: string;
+      thing: KinHandoverThing;
+      mailbox: string | null;
+    }>`SELECT p.handle, p.display_name AS person, h.thing,
+        CASE WHEN h.thing = 'mailbox' THEN COALESCE(c.account_label, c.label) END AS mailbox
+      FROM kin_handovers h
+      JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
+      LEFT JOIN kin_connections c ON h.thing = 'mailbox' AND c.org_id = h.org_id
+        AND c.connection_id = h.scope AND c.kind = 'builtin'
+        AND c.person_id IS NULL AND c.removed_at IS NULL
+      WHERE h.org_id = ${orgId}
+        AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+        AND (h.thing <> 'mailbox' OR c.connection_id IS NOT NULL)
+      ORDER BY p.person_id, h.thing, h.scope`.pipe(
+      Effect.map((rows) =>
+        Stream.fromIterable(
+          rows.map((row) => {
+            const handover: ImportHandover = {
+              handle: row.handle,
+              ...some("person", row.person),
+              thing: row.thing,
+              ...some("mailbox", row.mailbox),
+            };
+            return line({ handover });
+          }),
+        ),
+      ),
+    ),
+  );
+  const agentInstructionRows = Stream.unwrap(
+    Effect.gen(function* () {
+      const rows = yield* sql<{
+        agent: string;
+        domain: string | null;
+        body: string;
+      }>`SELECT a.display_name AS agent, l.domain, i.body
+        FROM kin_agent_instructions i
+        JOIN kin_agents a ON a.org_id = i.org_id AND a.agent_id = i.agent_id
+        LEFT JOIN kin_leads l ON l.org_id = i.org_id AND l.agent_id = i.agent_id
+        WHERE i.org_id = ${orgId} AND i.person_id = ${personId}
+          AND a.retired_at IS NULL AND trim(i.body) <> ''
+        ORDER BY i.agent_id`;
+      const kept: Array<string> = [];
+      for (const row of rows) {
+        const trimmed = row.body.trim();
+        if (trimmed === "" || trimmed.length > KIN_AGENT_INSTRUCTIONS_MAX) continue;
+        if (!(yield* safeToWrite("agent-instructions", trimmed, false))) continue;
+        const agentInstruction: ImportAgentInstruction = {
+          agent: row.agent,
+          ...some("domain", row.domain),
+          body: trimmed,
+        };
+        kept.push(line({ agentInstruction }));
+      }
+      return Stream.fromIterable(kept);
+    }),
+  );
+
   const lines = Stream.make(line(header)).pipe(
     Stream.concat(clientRows),
     Stream.concat(projectRows),
     Stream.concat(entryRows),
+    Stream.concat(handoverRows),
+    Stream.concat(agentInstructionRows),
   );
   const paths = new Set<string>();
   return zipStream(
