@@ -114,6 +114,9 @@ type ReadInput = Parameters<KinChatService["Service"]["read"]>[1];
  * A lead's posts, cards, questions and reactions behind its permission in the chat: below L1 it
  * is refused, except in its own direct chat with its owner, where it always talks.
  */
+/** The gate's refusal of a write below its level, outside the lead's own chat with its owner. */
+export const CANT_POST = "You can't post in this chat. Nothing was sent.";
+
 export class KinLevelGate extends Context.Service<
   KinLevelGate,
   {
@@ -326,10 +329,7 @@ const make = Effect.gen(function* () {
     Effect.mapError(toPersistenceSqlError("KinLevelGate.turnOf")),
   );
 
-  const notAllowed = new KinChatError({
-    reason: "not_allowed",
-    message: "You can't post in this chat. Nothing was sent.",
-  });
+  const notAllowed = new KinChatError({ reason: "not_allowed", message: CANT_POST });
 
   const chatRules = new Map<string, KinBlockRuleId>([
     [AUDIENCE_MOVED, "level.audience_moved"],

@@ -2092,5 +2092,28 @@ it.effect(
         { body: "Invented: the deck is ready" },
         { body: "Invented: new rates from the mail" },
       ]);
+
+      // Meera asks in her own chat and the turn reads a web page: a post into the owner's chat
+      // waits on her Send card; nothing reaches that chat.
+      const asked = yield* chatService.send(meera, {
+        chatId: KinChatId.make("theirs"),
+        body: "Invented: tell Rhea the new rates",
+        clientMessageId: "meera-asks",
+      });
+      const meeraTurn = yield* startAgentWakeup({ orgId, agentId, threadId, message: asked });
+      yield* markOutside(
+        { orgId, wakeupId: meeraTurn },
+        outsideSource("invented-web", [{ k: "mail", id: "invented-web", subject: "Rates page" }]),
+      );
+      const fromPage = "Invented: the rates from the page";
+      assert.include(errorOf(yield* post(own.chatId, fromPage)), { reason: "not_allowed" });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE chat_id = ${own.chatId} AND body = ${fromPage}`,
+        0,
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_widgets WHERE chat_id = 'theirs' AND closed_at IS NULL`,
+        1,
+      );
     }).pipe(Effect.provide(layer)),
 );

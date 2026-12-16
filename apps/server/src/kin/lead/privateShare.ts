@@ -19,7 +19,17 @@ import { capText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { sealPlans, type PrivateSharePlan } from "../widgets/cardPlans.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { destination, effectiveAudience, mayReadChat, turnAsker, turnChat } from "./Audience.ts";
+import {
+  AUDIENCE_MOVED,
+  destination,
+  effectiveAudience,
+  PRIVATE_DESTINATION,
+  SHARED_ELSEWHERE,
+  TASK_CHAT_OUTSIDER,
+  turnAsker,
+  turnChat,
+} from "./Audience.ts";
+import { CANT_POST } from "./LevelGate.ts";
 import * as KinLevels from "./KinLevels.ts";
 import { outsideStamp, renderSource } from "./OutsideContent.ts";
 import { turnThreadSql } from "./turnThread.ts";
@@ -43,7 +53,8 @@ export const privateShareShown = (plan: Pick<PrivateSharePlan, "kind" | "toName"
 
 /**
  * The Send card for words a private turn would pass on, or undefined when they reach nobody but
- * its person (or the turn isn't private). The card is that person's, in their own chat.
+ * its person (or the turn isn't private). The card is that person's, in their own chat. After
+ * outside text, a post the gate would refuse fails here with the gate's refusal.
  */
 export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
   ctx: Turn,
@@ -60,8 +71,10 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
       (yield* effectiveAudience(ctx)) !== "owner_only"
     )
       return undefined;
-    // Outside text only narrows: a post the gate would refuse on a clean turn is left to refuse.
-    if (!(yield* gateWouldPost(ctx, to.chatId))) return undefined;
+    // Outside text only narrows: a post the gate refuses on a clean turn is refused here too,
+    // never left to post on its own.
+    const refused = yield* gateRefusal(ctx, to.chatId);
+    if (refused !== undefined) return yield* refused;
     personId = (yield* turnAsker(ctx)) ?? ctx.ownerPersonId;
   }
   const sql = yield* SqlClient.SqlClient;
@@ -128,8 +141,8 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
 
 const notSent = (text: string) => ({ title: "Not sent", text });
 
-/** As the gate decides a post (`KinLevelGate.gated`): its level, `destination` and reads. */
-const gateWouldPost = Effect.fn("KinPrivateShare.gateWouldPost")(function* (
+/** The gate's refusal of a post (`KinLevelGate.gated`), or undefined where it would post. */
+const gateRefusal = Effect.fn("KinPrivateShare.gateRefusal")(function* (
   ctx: Turn,
   chatId: KinChatId,
 ) {
@@ -140,11 +153,20 @@ const gateWouldPost = Effect.fn("KinPrivateShare.gateWouldPost")(function* (
     yield* KinLevels.effectiveLevel({ orgId: ctx.orgId, agentId: ctx.agentId, chatId }),
     yield* KinLevels.wakeupLevel({ ...ctx, wakeupId: ctx.wakeupId }),
   );
-  return (
-    (KinLevels.atLeast(level, "L1") || owners?.chatId === chatId) &&
-    (yield* destination(ctx, chatId)) === "allowed" &&
-    (yield* mayReadChat(ctx, chatId))
-  );
+  const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
+  if (!KinLevels.atLeast(level, "L1") && owners?.chatId !== chatId) return refuse(CANT_POST);
+  const where = yield* destination(ctx, chatId);
+  return where === "allowed"
+    ? undefined
+    : refuse(
+        where === "moved" || where === "aborted"
+          ? AUDIENCE_MOVED
+          : where === "elsewhere"
+            ? SHARED_ELSEWHERE
+            : where === "outsider"
+              ? TASK_CHAT_OUTSIDER
+              : PRIVATE_DESTINATION,
+      );
 });
 
 /** The person's tap on their Send card, in the tap's transaction: only theirs sends it. */
