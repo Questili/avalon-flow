@@ -47,6 +47,8 @@ export const rules: Record<string, string> = {
     "A turn's request only reuses text its audience may see, never outside text, a hand-off answer or another chat's lines from an earlier wake, or a transcript from an aborted turn.",
   NudgeOnce:
     "A turn a trigger started that wrote text and sent nothing is asked once to send it or end with kin_skip, never twice.",
+  PageOwedPosts:
+    "A scheduled post the agent was asked once to send again with its page still arrives: as its next send, or as first written when its turn ends. Only your Stop or someone joining ends it first.",
 };
 
 export const variants = [
@@ -194,6 +196,11 @@ export const variants = [
     name: "nudge-loops",
     breaks: "NudgeOnce",
     what: "a turn a trigger started is asked to send again after the first nudge (no `nudged` mark)",
+  },
+  {
+    name: "skip-drops-page",
+    breaks: "PageOwedPosts",
+    what: "kin_skip is accepted while a scheduled post waits on its page, so the post is lost (the code before `4f693317483`)",
   },
   {
     name: "skip-silences",
@@ -354,6 +361,8 @@ export const step = (action: string, from: Vars, to: Vars) => {
       return "The agent writes its reply (held until the turn ends)";
     case "LeadSends":
       return "The agent sends you its message itself";
+    case "PageOwed":
+      return "The agent sends its scheduled post without a page; it is asked once to add one";
     case "Skip":
       return "The agent ends its turn quietly with kin_skip";
     case "PersonStops":
