@@ -7,7 +7,7 @@ project_more() {
   kv as "$1" web open "clients?project=P-1" >/dev/null
   kv as "$1" web wait "Tasks · " >/dev/null || fail "$1's project page never loaded"
   kv as "$1" web click --name "More Milestones, note for every task, history, details" >/dev/null
-  kv as "$1" web wait "Milestones" >/dev/null
+  kv as "$1" web wait "Add milestone" >/dev/null
 }
 for person in zoya arjun dev; do
   project_more "$person"
