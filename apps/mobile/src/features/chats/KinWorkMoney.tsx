@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
-  kinNothingShown,
+  kinMoneyNothingShown,
   kinScopeNote,
   kinViewerScope,
   type KinViewerScope,
@@ -734,7 +734,7 @@ function MoneyReadyBody(
       {view.empty && (props.inline?.showEmpty ?? true) ? (
         <EmptyState
           variant="plain"
-          {...((keepsBooks ? null : kinNothingShown("money", scope, m)) ?? KIN_MONEY.none)}
+          {...(kinMoneyNothingShown(scope, keepsBooks, m) ?? KIN_MONEY.none)}
           {...(first === null ? {} : { action: first })}
         />
       ) : null}

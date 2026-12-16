@@ -1405,7 +1405,7 @@ export const KIN_MY_MAILBOX_COPY = {
   makeMineTitle: (address: string, resolve: M = mFallback) =>
     resolve(msg`Make ${{ address }} your own mailbox?`),
   makeMineDetail: msg(
-    "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it when working for you alone: in your own chats with them, when Avalon Flow prepares something for you, and once an hour for a summary only you see. Someone else's ask reads it only with your Allow once. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
+    "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks it hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
   ),
   makeMineAction: msg("Make it mine"),
   makeCompanys: msg("Make this the company's mailbox"),
@@ -1429,9 +1429,9 @@ export const kinOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Your agents read it when working for you alone: in your own chats with them, when Avalon Flow prepares something for you, and once an hour for a summary only you see. Someone else's ask reads it only with your Allow once, and Avalon Flow never watches it for the company.",
+            "=1": "Your agents read it when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks it hourly for a private summary, never for the company. For someone else's request, tap Allow once to share one search or thread.",
             other:
-              "Your agents read these when working for you alone: in your own chats with them, when Avalon Flow prepares something for you, and once an hour for a summary only you see. Someone else's ask reads them only with your Allow once, and Avalon Flow never watches them for the company.",
+              "Your agents read these when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks them hourly for a private summary, never for the company. For someone else's request, tap Allow once to share one search or thread.",
           },
         )}`,
       )
@@ -1439,9 +1439,9 @@ export const kinOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Agents read it in your direct chats with them and once an hour for a summary only you see, never for company monitoring. Someone else's ask reads it only with your Allow once. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
+            "=1": "Agents read it in your direct chats with them, never for company monitoring. Avalon Flow checks it hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
             other:
-              "Agents read these in your direct chats with them and once an hour for a summary only you see, never for company monitoring. Someone else's ask reads them only with your Allow once. Owners can see the addresses and connection status, not your mail. Only you can confirm a send.",
+              "Agents read these in your direct chats with them, never for company monitoring. Avalon Flow checks them hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Owners can see the addresses and connection status, not your mail. Only you can confirm a send.",
           },
         )}`,
       );

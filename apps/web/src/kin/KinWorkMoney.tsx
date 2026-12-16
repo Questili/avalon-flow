@@ -16,7 +16,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import {
-  kinNothingShown,
+  kinMoneyNothingShown,
   kinScopeNote,
   kinViewerScope,
   type KinViewerScope,
@@ -567,7 +567,7 @@ function MoneyHome(
         (!inline ||
           pageParts.some((part) => part === "owed" || part === "look" || part === "ledgers")) ? (
           <KinWorkNotice
-            {...((keepsBooks ? null : kinNothingShown("money", scope, m)) ?? KIN_MONEY.none)}
+            {...(kinMoneyNothingShown(scope, keepsBooks, m) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
           />
         ) : null}

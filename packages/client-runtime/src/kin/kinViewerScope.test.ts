@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinNothingOwed, kinNothingShown, kinScopeNote, kinViewerScope } from "./kinViewerScope.ts";
+import {
+  kinMoneyNothingShown,
+  kinNothingOwed,
+  kinNothingShown,
+  kinScopeNote,
+  kinViewerScope,
+} from "./kinViewerScope.ts";
 
 const me = (
   access: "owner" | "co_owner" | "member",
@@ -33,7 +39,22 @@ describe("kinViewerScope", () => {
     expect(lead.money).toBe(false);
     expect(kinScopeNote("money", lead)).toBe("Only figures shared with the team.");
     expect(kinNothingShown("money", lead)?.detail).toBe(
-      "Figures shared with the team and your projects' quotes and invoices show here.",
+      "An owner shares invoices, payments and expenses with the team. None are shared yet.",
     );
+  });
+
+  it("names a Money teammate's projects, and tells a books keeper only what stays hidden", () => {
+    const member = kinViewerScope(me("member", ["Invented launch"]));
+    expect(kinScopeNote("money", member)).toBe("Figures shared with you and from your projects.");
+    expect(kinMoneyNothingShown(member, false)).toEqual({
+      title: "Nothing here",
+      detail: "Figures shared with you or from your projects show here.",
+    });
+    expect(kinMoneyNothingShown(member, true)).toEqual({
+      title: "Nothing to show yet",
+      detail: "Labelled entries and bank rows stay with the owners.",
+    });
+    // The owner level keeps its own words, books or not.
+    expect(kinMoneyNothingShown(kinViewerScope(me("owner")), true)).toBeNull();
   });
 });

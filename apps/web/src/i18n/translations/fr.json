@@ -3758,18 +3758,18 @@
   "0242e39cacd83e6d": "En faire ma propre boîte mail",
   "9cab3f7090ca746b": "Avalon Flow cesse de la surveiller pour l'entreprise. Votre connexion reste active.",
   "e6d419ad4672bd94": ["Faire de ", ["address"], " votre propre boîte mail ?"],
-  "28cfd507c5f2cf32": "Avalon Flow cessera de surveiller cette boîte mail pour l'entreprise et aucune alerte bancaire n'y sera lue. Désormais, vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux, lorsqu'Avalon Flow prépare quelque chose pour vous, et une fois par heure pour un résumé que vous seul voyez. Pour la demande de quelqu'un d'autre, elle n'est lue qu'avec votre « Allow once ». Vous seul confirmez ce qui en part. Les cartes en attente d'envoi sont fermées sans être envoyées. Les notes, tâches et brouillons déjà créés par Avalon Flow restent à l'entreprise.",
+  "10e101ed2aa4cdba": "Avalon Flow cessera de surveiller cette boîte mail pour l'entreprise et aucune alerte bancaire n'y sera lue. Désormais, vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Avalon Flow la consulte toutes les heures pour un résumé privé. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil. Vous seul confirmez ce qui en part. Les cartes en attente d'envoi sont fermées sans être envoyées. Les notes, tâches et brouillons déjà créés par Avalon Flow restent à l'entreprise.",
   "415c9675cae25366": "La rendre personnelle",
   "fd1ade6736b95823": "En faire la boîte mail de l'entreprise",
   "0f48c8f8a26146d2": ["Faire de ", ["address"], " la boîte mail de l'entreprise ?"],
   "2a6f6534ae148d78": "La passer à l'entreprise",
-  "869ede1bd19f96c4": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux, lorsqu'Avalon Flow prépare quelque chose pour vous, et une fois par heure pour un résumé que vous seul voyez. Pour la demande de quelqu'un d'autre, elle n'est lue qu'avec votre « Allow once », et Avalon Flow ne la surveille jamais pour l'entreprise.",
-        "other": "Vos agents les lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux, lorsqu'Avalon Flow prépare quelque chose pour vous, et une fois par heure pour un résumé que vous seul voyez. Pour la demande de quelqu'un d'autre, elles ne sont lues qu'avec votre « Allow once », et Avalon Flow ne les surveille jamais pour l'entreprise."
+        "=1": "Vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Avalon Flow la consulte toutes les heures pour un résumé privé, jamais pour le compte de l'entreprise. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil.",
+        "other": "Vos agents les lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Avalon Flow les consulte toutes les heures pour un résumé privé, jamais pour le compte de l'entreprise. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil."
       }
     ]
   ],
@@ -25704,6 +25704,7 @@
     ". Demandez à la personne qui le gère de le configurer."
   ],
   "9ae4000ba3327b70": "Seulement les chiffres partagés avec l'équipe.",
+  "23177baa054a5a39": "Chiffres partagés avec vous et issus de vos projets.",
   "0ad9235df250bfc5": "Créé par un workflow",
   "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]],
   "fd11d2b11236decf": "Obtenir de l’aide",
@@ -25890,13 +25891,13 @@
   "4d2c27e28b023bb2": "L’équipe utilise les outils partagés via les agents de l’entreprise. Un propriétaire doit confirmer chaque paiement, envoi d’e-mail, changement d’accès, suppression définitive ou action aux effets incertains.",
   "00c8e27bbc4fef48": "Connectez votre boîte personnelle Google ou Microsoft pour qu’Avalon Flow puisse rédiger des brouillons de relance. Vous seul pouvez confirmer un envoi. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails.",
   "3db3a5118c85b020": "Avalon Flow commence dès maintenant à la surveiller pour l'entreprise. Les e-mails reçus pendant qu'elle vous appartenait ne seront pas signalés, mais les agents de l'entreprise pourront les lire, ainsi que tout le reste, sur demande. Ce qui en part nécessite la confirmation d'un propriétaire. Les cartes en attente d'envoi sont fermées sans être envoyées. Ce que vous en avez envoyé reste à vous.",
-  "2619581ce38f993d": [
+  "78fc933b027bb3cd": [
     [
       "count",
       "plural",
       {
-        "=1": "Les agents la lisent dans vos discussions directes avec eux et une fois par heure pour un résumé que vous seul voyez, jamais pour surveiller l’entreprise. Pour la demande de quelqu’un d’autre, elle n’est lue qu’avec votre « Allow once ». Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
-        "other": "Les agents les lisent dans vos discussions directes avec eux et une fois par heure pour un résumé que vous seul voyez, jamais pour surveiller l’entreprise. Pour la demande de quelqu’un d’autre, elles ne sont lues qu’avec votre « Allow once ». Les propriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
+        "=1": "Les agents la lisent dans vos discussions directes avec eux, jamais pour le compte de l’entreprise. Avalon Flow la consulte toutes les heures pour un résumé privé. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
+        "other": "Les agents les lisent dans vos discussions directes avec eux, jamais pour le compte de l’entreprise. Avalon Flow les consulte toutes les heures pour un résumé privé. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil. Les propriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
       }
     ]
   ],
@@ -25909,7 +25910,10 @@
   "aa087858aa40a47a": "Seuls vos agents les utilisent, et seulement dans votre propre discussion avec eux : jamais dans un groupe ni dans la discussion de quelqu’un d’autre. Les propriétaires voient chacune et peuvent la supprimer, jamais voir sa clé.",
   "1dbe55ee6d9f14e0": "Membre de l’équipe",
   "732cef65b246c22e": "Vous êtes la seule personne propriétaire. Choisissez un membre de l’équipe pour lui donner ce rôle aussi.",
-  "48de7088ff7b015b": "Les chiffres partagés avec l'équipe ainsi que les devis et factures de vos projets s'affichent ici.",
+  "f362ffb35a2dc106": "Un propriétaire partage les factures, paiements et dépenses avec l'équipe. Rien n'est encore partagé.",
+  "e47f5745aee4827b": "Les chiffres partagés avec vous ou issus de vos projets s'affichent ici.",
+  "fd8c7c8efccc6d9f": "Rien à afficher pour l'instant",
+  "87d98af6f0324d72": "Les entrées étiquetées et les lignes bancaires restent chez les propriétaires.",
   "964a5721055b7373": "Les codes de récupération sont réservés aux propriétaires. Coéquipiers : demandez un nouveau lien d’invitation au propriétaire.",
   "aa7db366f1090d94": "Seul un propriétaire peut oublier un mot de passe de relevé enregistré.",
   "885fe4af92ce56e9": "Tient les comptes",
