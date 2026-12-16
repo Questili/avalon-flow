@@ -492,10 +492,6 @@ const runtimeLayer = Layer.effectDiscard(
         yield* routeLateRuleHolds().pipe(
           Effect.catch((cause) => Effect.logWarning("Kin couldn't route held mail", { cause })),
         );
-        yield* digestHeldMail(digest, now).pipe(
-          Effect.provideService(KinEventQueue, queue),
-          Effect.catch((cause) => Effect.logWarning("Kin couldn't digest held mail", { cause })),
-        );
         // Scheduler maintenance: every org's live mail connections; each read is org-scoped.
         const rows = yield* sql<{ orgId: KinOrgId; connectionId: string; since: number }>`SELECT
             org_id AS "orgId", connection_id AS "connectionId", COALESCE(last_ok_at, created_at) AS since
@@ -625,6 +621,11 @@ const runtimeLayer = Layer.effectDiscard(
           }).pipe(Effect.catchCause(() => Effect.logWarning("Kin couldn't drain bill mail")));
         }
         moneyWasOff = moneyOff;
+        // Last, so the digest has this tick's mail and its reads never delay a bill or a rule.
+        yield* digestHeldMail(digest, now).pipe(
+          Effect.provideService(KinEventQueue, queue),
+          Effect.catch((cause) => Effect.logWarning("Kin couldn't digest held mail", { cause })),
+        );
       }).pipe(Effect.catch((cause) => Effect.logWarning("Kin arrival scan failed", { cause }))),
     );
   }),

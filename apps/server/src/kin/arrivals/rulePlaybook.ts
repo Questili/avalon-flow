@@ -71,20 +71,26 @@ export const takeHeldRulePlaybook = Effect.fn("KinMailRules.takeHeldPlaybook")(f
   );
 });
 
+/** The mail one pass may wake an agent for, a mail a wake: few new senders and notices at once. */
+export const wakeablePlaybookMail = Effect.fn("KinMailRules.wakeablePlaybook")(function* (
+  candidates: Iterable<PlaybookMail>,
+) {
+  if (!(yield* agentWorkLimits)) return Array.from(candidates);
+  let newSenders = 0;
+  let notices = 0;
+  return Array.from(candidates).filter(({ mailClass }) => {
+    if (mailClass === "unknown_person") return newSenders++ < NEW_SENDERS_PER_POLL;
+    if (mailClass === "automated_notice") return notices++ < NEW_SENDERS_PER_POLL;
+    return true;
+  });
+});
+
 export const wakePlaybookMail = Effect.fn("KinMailRules.wakePlaybook")(function* (
   orgId: KinOrgId,
   at: number,
   candidates: Iterable<PlaybookMail>,
 ) {
-  if (!(yield* agentWorkLimits)) return yield* wakeMatches(orgId, at, Array.from(candidates));
-  let newSenders = 0;
-  let notices = 0;
-  const matches = Array.from(candidates).filter(({ mailClass }) => {
-    if (mailClass === "unknown_person") return newSenders++ < NEW_SENDERS_PER_POLL;
-    if (mailClass === "automated_notice") return notices++ < NEW_SENDERS_PER_POLL;
-    return true;
-  });
-  return yield* wakeMatches(orgId, at, matches);
+  return yield* wakeMatches(orgId, at, yield* wakeablePlaybookMail(candidates));
 });
 
 /**

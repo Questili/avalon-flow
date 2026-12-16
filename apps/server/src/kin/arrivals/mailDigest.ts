@@ -12,11 +12,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import type { KinConnections } from "../connections/ConnectionsService.ts";
 import { KinDevFakes } from "../connections/DevFakes.ts";
-import type { MailMessage } from "../connections/MailProvider.ts";
+import { toolsOf } from "../connections/ConnectionRows.ts";
+import { MAIL_TOOL, type MailMessage } from "../connections/MailProvider.ts";
+import { guardMailText, redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import {
   senderCheckSummary,
   type SenderCheckReason,
@@ -24,13 +27,14 @@ import {
 } from "../connections/MailText.ts";
 import { HOUR_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
-import { driverOf, isDevServer } from "../lead/leadModels.ts";
+import { driverOf, isDevServer, leadModelProblem } from "../lead/leadModels.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { makeSmallModel } from "../reader/smallModel.ts";
 import { shortHash } from "../shortHash.ts";
+import { cutLine, cutText } from "../text.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
-import { wakePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
+import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
 
 /**
  * Ordinary mail that arrived unasked waits here (`kin_arrivals.state = 'looking'`, its route in
@@ -116,10 +120,12 @@ export const mailDigester = Effect.gen(function* () {
     Effect.provideService(FileSystem.FileSystem, fs),
   );
   const devServer = yield* isDevServer;
+  const registry = yield* Effect.serviceOption(ProviderRegistry);
   return KinMailDigester.of({
     digest: Effect.fn("KinMailDigester.digest")(
       function* (mailbox, mails) {
         const host = yield* settings.getSettings;
+        const providers = Option.isSome(registry) ? yield* registry.value.getProviders : null;
         const { model } = kinRouteModel({
           lane: "triage",
           flagship: host.textGenerationModelSelection,
@@ -127,6 +133,15 @@ export const mailDigester = Effect.gen(function* () {
           driverOf: (candidate) => driverOf(host, candidate),
           otherProviders: host.kinNonClaudeAgents,
           devServer,
+          problemOf: (candidate) => {
+            const listed = providers?.find(({ instanceId }) => instanceId === candidate.instanceId);
+            return (
+              leadModelProblem(host, providers, candidate, devServer) ??
+              (listed?.auth.status === "unauthenticated"
+                ? `${listed.displayName ?? listed.instanceId} is signed out.`
+                : undefined)
+            );
+          },
         });
         const reply = yield* ask({
           instruction: MAIL_DIGEST_INSTRUCTION,
@@ -168,32 +183,77 @@ const release = Effect.fn("KinMailDigest.release")(function* (
     WHERE org_id = ${orgId} AND arrival_id IN ${sql.in(arrivalIds)} AND state = 'looking'`;
 });
 
+// The event allows 200,000 characters; each line stays short and the whole well under that.
+const DIGEST_CHARS = 190_000;
+const LINE_CHARS = 300;
+const GIST_CHARS = 400;
+const DATE_CHARS = 120;
+const DATES_A_MAIL = 10;
+
+/** One line of the helper's text: no sign-in code or link, and no newline to forge another mail. */
+const helperLine = (text: string, chars: number) =>
+  cutLine(redactMailSecrets(text.slice(0, chars * 4)).text, chars);
+
+const shortLine = (text: string) => cutLine(text.slice(0, LINE_CHARS * 4), LINE_CHARS);
+
 /** @public The digest as the agent reads it; its eval prints the same. */
 export const digestText = (
   mails: ReadonlyArray<{ readonly line: Pick<KinPulseOutsideLine, "who" | "subject"> }>,
   entries: ReadonlyArray<DigestEntry>,
 ) => {
   const byNumber = new Map(entries.map((entry) => [entry.mail, entry]));
-  return mails
-    .map(({ line }, index) => {
-      const entry = byNumber.get(index + 1);
-      const head = `${index + 1}. ${line.who ?? "(no sender)"}: ${line.subject ?? "(no subject)"}`;
-      if (entry === undefined) return `${head}. Not read by the helper: open it.`;
-      const dates = entry.dates_and_amounts.filter((value) => value.trim() !== "");
-      return `${head}. ${entry.gist.trim()}${entry.needs_person ? " Needs someone." : ""}${
-        dates.length === 0 ? "" : ` Dates and amounts: ${dates.join("; ")}.`
-      }`;
-    })
-    .join("\n");
+  const lines = mails.map(({ line }, index) => {
+    const entry = byNumber.get(index + 1);
+    const head = `${index + 1}. ${shortLine(line.who ?? "(no sender)")}: ${shortLine(line.subject ?? "(no subject)")}`;
+    if (entry === undefined) return `${head}. Not read by the helper: open it.`;
+    const dates = entry.dates_and_amounts
+      .slice(0, DATES_A_MAIL * 2)
+      .map((value) => helperLine(value, DATE_CHARS))
+      .filter((value) => value !== "")
+      .slice(0, DATES_A_MAIL);
+    return `${head}. ${helperLine(entry.gist, GIST_CHARS)}${entry.needs_person ? " Needs someone." : ""}${
+      dates.length === 0 ? "" : ` Dates and amounts: ${dates.join("; ")}.`
+    }`;
+  });
+  let length = 0;
+  const shown = lines.findIndex((line) => (length += line.length + 1) > DIGEST_CHARS);
+  if (shown === -1) return lines.join("\n");
+  return `${lines.slice(0, shown).join("\n")}\n…and ${lines.length - shown} more.`;
 };
 
 const OUTSIDE_PER_EVENT = 200;
+const MAIL_CHARS = 6_000;
+const MAILS_A_CALL = 40;
+const WITHHELD_MAIL = "[sign-in or security mail, contents withheld]";
 
 type Deps = {
   readonly connections: Pick<KinConnections["Service"], "readThread">;
   readonly digester: KinMailDigester["Service"];
   readonly budget: Option.Option<KinBudget["Service"]>;
 };
+
+/** A held mail as the guard leaves it: a sign-in mail's body never reaches the helper. */
+const guardedMail = (message: MailMessage, thread: ReadonlyArray<MailMessage>) => {
+  const firstSubject = thread[0]?.subject;
+  const guarded = guardMailText(
+    message.subject ?? "",
+    message.body?.text ?? message.preview ?? "",
+    firstSubject === undefined || firstSubject === null
+      ? undefined
+      : { alternateSubject: firstSubject },
+  );
+  return {
+    subject: guarded.subject,
+    text: guarded.withheld
+      ? WITHHELD_MAIL
+      : cutText(guarded.text, MAIL_CHARS, {
+          boundary: "codeUnit",
+          mark: (omitted) => `\n[cut: ${omitted} more characters]`,
+        }),
+  };
+};
+
+type Read = { readonly mail: PlaybookMail; readonly input?: Omit<DigestMail, "mail"> };
 
 const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
   deps: Deps,
@@ -214,140 +274,189 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
       AND state = 'looking'
     ORDER BY noticed_at, rowid`;
   if (held.length === 0) return;
+  // Paused or signed out: the mail stays held until the mailbox is back.
   const mailbox = yield* companyRuleMailbox(orgId, connectionId);
-  // As a wake would have found no mailbox to name: the mail stays recorded and wakes no one.
-  if (mailbox === undefined)
-    return yield* release(
-      orgId,
-      held.map((row) => row.arrivalId),
-    );
+  if (mailbox === undefined) return;
   // The helper's call is the company's AI use: while its limit holds turns, the mail waits too.
   if (Option.isSome(deps.budget) && !(yield* deps.budget.value.admit(orgId, "P2")).allowed) return;
 
-  const read = yield* Effect.forEach(held, (row) =>
-    deps.connections.readThread(orgId, connectionId, row.threadId).pipe(
-      Effect.map((messages): MailMessage | undefined =>
-        messages.find((message) => message.providerMessageId === row.messageId),
-      ),
-      Effect.result,
-    ),
+  // The server reads no more than an agent may: with Read off, each mail wakes as before.
+  const readOn = (yield* toolsOf(orgId, connectionId)).some(
+    (tool) => tool.name === MAIL_TOOL.read && tool.mode === "read" && tool.removedAt === null,
   );
-  const mails = held.map((row, index): PlaybookMail => {
-    const found = read[index]!;
-    const message = found._tag === "Success" ? found.success : undefined;
-    return {
-      domain: row.domain === "finance" ? "finance" : "chief",
-      arrivalId: row.arrivalId,
-      mailClass: row.mailClass,
-      ...(row.clientId === null ? {} : { clientId: row.clientId }),
-      line: {
-        ...mailLine(mailbox.label, mailbox.account, {
-          from: message?.from ?? row.from,
-          threadId: row.threadId,
-          date: DateTime.formatIso(DateTime.makeUnsafe(row.receivedAt)),
-          receivedBy: row.receivedBy,
-          subject: message?.subject ?? null,
-          senderCheck: senderCheckSummary(row.senderCheck, row.senderCheckReason),
-        }),
-        matched: row.matched,
-      },
-    };
-  });
-  const unread = read.some((one) => one._tag === "Failure");
-  const agentOf = yield* matchAgents(orgId, mails);
-  const groups = new Map<KinAgentId | undefined, Array<number>>();
-  mails.forEach((mail, index) => {
-    const agentId = agentOf(mail);
-    groups.set(agentId, [...(groups.get(agentId) ?? []), index]);
-  });
+  const threads = new Map<string, ReadonlyArray<MailMessage> | undefined>();
+  if (readOn)
+    for (const threadId of new Set(held.map((row) => row.threadId)))
+      threads.set(
+        threadId,
+        yield* deps.connections.readThread(orgId, connectionId, threadId).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't read a held mail's thread; it wakes as before", {
+              orgId,
+              connectionId,
+              cause,
+            }).pipe(Effect.as(undefined)),
+          ),
+        ),
+      );
+  let failed = held.some((row) => readOn && threads.get(row.threadId) === undefined);
 
-  const digests: Array<{
-    group: ReadonlyArray<PlaybookMail>;
-    entries: ReadonlyArray<DigestEntry>;
-  }> = [];
-  const failed: Array<PlaybookMail> = [];
-  for (const [agentId, indexes] of groups) {
-    const group = indexes.map((index) => mails[index]!);
-    // No agent to look, as a wake would have found none: recorded, and released below.
-    if (agentId === undefined) continue;
-    const entries = unread
-      ? undefined
-      : yield* deps.digester
-          .digest(
-            mailbox.account ?? mailbox.label,
-            indexes.map((index, at): DigestMail => {
-              const found = read[index]!;
-              const message = found._tag === "Success" ? found.success : undefined;
-              return {
-                mail: at + 1,
-                from: message?.from ?? held[index]!.from,
-                date: message?.date ?? null,
-                subject: message?.subject ?? null,
-                text: message === undefined ? null : (message.body?.text ?? message.preview),
-                attachments: (message?.body?.attachments ?? [])
-                  .filter((file) => file.inline !== true)
-                  .map((file) => file.name),
-              };
-            }),
-          )
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Kin's mail digest helper failed; the mail wakes as before", {
-                orgId,
-                connectionId,
-                cause,
-              }).pipe(Effect.as(undefined)),
-            ),
-          );
-    if (entries === undefined) failed.push(...group);
-    else digests.push({ group, entries });
+  const settled: Array<string> = [];
+  const reads: Array<Read> = [];
+  for (const row of held) {
+    const thread = threads.get(row.threadId);
+    const message = thread?.find((one) => one.providerMessageId === row.messageId);
+    // Gone from its thread (deleted, moved): nothing is left to tell anyone about.
+    if (thread !== undefined && message === undefined) {
+      settled.push(row.arrivalId);
+      continue;
+    }
+    const guarded = message === undefined ? undefined : guardedMail(message, thread!);
+    const line = mailLine(mailbox.label, mailbox.account, {
+      from: message?.from ?? row.from,
+      threadId: row.threadId,
+      date: DateTime.formatIso(DateTime.makeUnsafe(row.receivedAt)),
+      receivedBy: row.receivedBy,
+      subject: guarded?.subject ?? null,
+      senderCheck: senderCheckSummary(row.senderCheck, row.senderCheckReason),
+    });
+    reads.push({
+      mail: {
+        domain: row.domain === "finance" ? "finance" : "chief",
+        arrivalId: row.arrivalId,
+        mailClass: row.mailClass,
+        ...(row.clientId === null ? {} : { clientId: row.clientId }),
+        line: { ...line, matched: row.matched },
+      },
+      ...(message === undefined || guarded === undefined
+        ? {}
+        : {
+            input: {
+              from: message.from ?? row.from,
+              date: message.date ?? null,
+              subject: guarded.subject,
+              text: guarded.text,
+              attachments: (message.body?.attachments ?? [])
+                .filter((file) => file.inline !== true)
+                .map((file) => file.name),
+            },
+          }),
+    });
   }
+
+  const agentOf = yield* matchAgents(
+    orgId,
+    reads.map((one) => one.mail),
+  );
+  const groups = new Map<KinAgentId, Array<Read & { readonly input: DigestMail }>>();
+  const fallback = new Set<string>();
+  for (const one of reads) {
+    const agentId = agentOf(one.mail);
+    // No agent to look, as a wake would have found none: the mail stays recorded only.
+    if (agentId === undefined) settled.push(one.mail.arrivalId);
+    else if (one.input === undefined) fallback.add(one.mail.arrivalId);
+    else {
+      const group = groups.get(agentId) ?? [];
+      group.push({ ...one, input: { ...one.input, mail: 0 } });
+      groups.set(agentId, group);
+    }
+  }
+
+  const digests: Array<{ mails: ReadonlyArray<PlaybookMail>; entries: Array<DigestEntry> }> = [];
+  for (const group of groups.values()) {
+    const mails: Array<PlaybookMail> = [];
+    const entries: Array<DigestEntry> = [];
+    for (let start = 0; start < group.length; start += MAILS_A_CALL) {
+      const chunk = group.slice(start, start + MAILS_A_CALL);
+      const read = yield* deps.digester
+        .digest(
+          mailbox.account ?? mailbox.label,
+          chunk.map((one, at) => ({ ...one.input, mail: at + 1 })),
+        )
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin's mail digest helper failed; the mail wakes as before", {
+              orgId,
+              connectionId,
+              cause,
+            }).pipe(Effect.as(undefined)),
+          ),
+        );
+      if (read === undefined) {
+        failed = true;
+        for (const one of chunk) fallback.add(one.mail.arrivalId);
+        continue;
+      }
+      const offset = mails.length;
+      mails.push(...chunk.map((one) => one.mail));
+      for (const entry of read)
+        if (Number.isInteger(entry.mail) && entry.mail >= 1 && entry.mail <= chunk.length)
+          entries.push({ ...entry, mail: entry.mail + offset });
+    }
+    if (mails.length > 0) digests.push({ mails, entries });
+  }
+
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      for (const { group, entries } of digests) {
-        const [first, ...rest] = group.map((mail) => mail.line);
+      for (const { mails, entries } of digests) {
+        const [first, ...rest] = mails.map((mail) => mail.line);
         yield* wakeMatches(orgId, now, [
           {
             line: first!,
-            domain: group[0]!.domain,
+            domain: mails[0]!.domain,
             digest: {
-              key: `mail-digest:${shortHash(group.map((mail) => mail.arrivalId).join("\0"), 32)}`,
-              text: digestText(group, entries),
+              key: `mail-digest:${shortHash(mails.map((mail) => mail.arrivalId).join("\0"), 32)}`,
+              text: digestText(mails, entries),
               more: rest.slice(0, OUTSIDE_PER_EVENT - 1),
               notListed: Math.max(0, rest.length - (OUTSIDE_PER_EVENT - 1)),
-              clients: group.flatMap((mail) =>
+              clients: mails.flatMap((mail) =>
                 mail.clientId === undefined ? [] : [{ clientId: mail.clientId, line: mail.line }],
               ),
             },
           },
         ]);
+        settled.push(...mails.map((mail) => mail.arrivalId));
       }
-      if (failed.length > 0) {
-        // Never dropped: the hour's mail reaches its agent a mail a wake, as before digests.
+      if (failed) {
         const counts = whyHealthState(sql).handlerErrors;
         counts.set(orgId, (counts.get(orgId) ?? 0) + 1);
-        yield* wakePlaybookMail(orgId, now, failed);
       }
-      yield* release(
-        orgId,
-        held.map((row) => row.arrivalId),
+      // Never dropped: a mail a wake, as before digests; what the cap leaves waits for the next pass.
+      const woken = yield* wakeablePlaybookMail(
+        reads.map((one) => one.mail).filter((mail) => fallback.has(mail.arrivalId)),
       );
+      yield* wakeMatches(orgId, now, woken);
+      settled.push(...woken.map((mail) => mail.arrivalId));
+      yield* release(orgId, settled);
     }),
   );
 });
 
-/** Each mailbox whose oldest held mail arrived an hour ago (or, after a stop, longer) gets its digest. */
+/**
+ * Each live company mailbox whose oldest held mail arrived an hour ago (or, after a stop, longer)
+ * gets its digest. A paused or signed-out mailbox keeps its mail held; a removed one, or one that
+ * became someone's own, lets it go unread by any agent, as a wake would have found no mailbox.
+ */
 export const digestHeldMail = Effect.fn("KinMailDigest.due")(function* (deps: Deps, now: number) {
   const sql = yield* SqlClient.SqlClient;
-  const due = yield* sql<{ orgId: string; connectionId: string }>`SELECT
-      a.org_id AS "orgId", a.connection_id AS "connectionId"
+  const mailboxes = yield* sql<{ orgId: string; connectionId: string; gone: number }>`SELECT
+      a.org_id AS "orgId", a.connection_id AS "connectionId",
+      (c.removed_at IS NOT NULL OR c.person_id IS NOT NULL) AS gone
     FROM kin_connections c JOIN kin_arrivals a ON a.org_id = c.org_id
       AND a.connection_id = c.connection_id AND a.state = 'looking'
+    WHERE c.removed_at IS NOT NULL OR c.person_id IS NOT NULL
+      OR (c.paused_at IS NULL AND c.state = 'active')
     GROUP BY a.org_id, a.connection_id
-    HAVING MIN(MIN(COALESCE(a.received_at, a.noticed_at), a.noticed_at)) <= ${now - HOUR_MS}
+    HAVING gone OR MIN(MIN(COALESCE(a.received_at, a.noticed_at), a.noticed_at)) <= ${now - HOUR_MS}
     ORDER BY a.org_id, a.connection_id`;
-  for (const { orgId, connectionId } of due)
-    yield* digestMailbox(deps, KinOrgId.make(orgId), connectionId, now).pipe(
+  for (const { orgId, connectionId, gone } of mailboxes) {
+    const org = KinOrgId.make(orgId);
+    yield* (
+      gone
+        ? sql`UPDATE kin_arrivals SET state = 'new', refs_json = NULL
+            WHERE org_id = ${org} AND connection_id = ${connectionId} AND state = 'looking'`
+        : digestMailbox(deps, org, connectionId, now)
+    ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Kin couldn't digest a mailbox's held mail", {
           orgId,
@@ -356,4 +465,5 @@ export const digestHeldMail = Effect.fn("KinMailDigest.due")(function* (deps: De
         }),
       ),
     );
+  }
 });
