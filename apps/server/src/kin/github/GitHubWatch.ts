@@ -1805,7 +1805,7 @@ export const make = Effect.gen(function* () {
     } satisfies LookContext;
   });
 
-  /** PR events GitHub listed behind the cursors, each weighed once. */
+  /** PR events GitHub listed behind the cursors, each kept out once its PR was weighed. */
   const lateSeen = new Set<string>();
   /** Threads read since the org's cursors last moved, with what GitHub said of each then. */
   const weighed = new Map<KinOrgId, Map<string, number>>();
@@ -2403,6 +2403,9 @@ export const make = Effect.gen(function* () {
         ? []
         : [{ repo: event.repo.name, number, seen }];
     });
+    // A late PR this look leaves for the next one must come back, so its event counts as seen
+    // only once the PR was weighed.
+    const lateNoted = new Map<string, Array<string>>();
     if (late.length > 0) {
       const decided = new Set(
         (yield* sql<{ key: string }>`SELECT trigger_key AS key FROM kin_github_handled
@@ -2412,8 +2415,13 @@ export const make = Effect.gen(function* () {
         ),
       );
       for (const one of late) {
-        lateSeen.add(one.seen);
-        if (!decided.has(`review:${keyOf(one.repo, one.number)}`)) note(one.repo, one.number);
+        const key = keyOf(one.repo, one.number);
+        if (decided.has(`review:${key}`)) {
+          lateSeen.add(one.seen);
+          continue;
+        }
+        note(one.repo, one.number);
+        lateNoted.set(key, [...(lateNoted.get(key) ?? []), one.seen]);
       }
     }
 
@@ -2448,7 +2456,11 @@ export const make = Effect.gen(function* () {
       const before = tally.later;
       tally.later = false;
       yield* weigh(context, thread, tally);
-      if (!tally.later) read.set(keyOf(thread.repo, thread.number), thread.activeAt ?? 0);
+      if (!tally.later) {
+        const key = keyOf(thread.repo, thread.number);
+        read.set(key, thread.activeAt ?? 0);
+        for (const seen of lateNoted.get(key) ?? []) lateSeen.add(seen);
+      }
       tally.later ||= before;
     }
     const later =
