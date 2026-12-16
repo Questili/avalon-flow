@@ -44,6 +44,7 @@ export function KinAgentsPage(props: KinSettingsTarget) {
   const working = useKinWorkingAgents(environmentId, orgId);
   const owner = useKinOwnerLevel(environmentId);
   const canAdd = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
+  const canStop = useAtomValue(kinClient.orgPause.permissionAtom(environmentId));
   const navigate = useNavigate();
   const all = Option.getOrNull(AsyncResult.value(result))?.leads ?? null;
   const agents = all === null ? null : kinAgentGroups(all).active;
@@ -63,7 +64,8 @@ export function KinAgentsPage(props: KinSettingsTarget) {
         ) : undefined
       }
     >
-      {owner ? <KinStopSetting /> : canAdd ? <KinTalkToSection {...props} /> : null}
+      {canStop ? <KinStopSetting /> : null}
+      {!owner && canAdd ? <KinTalkToSection {...props} /> : null}
       <KinSettingsSection>
         {agents === null ? (
           AsyncResult.isFailure(result) ? (

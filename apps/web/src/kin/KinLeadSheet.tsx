@@ -66,8 +66,7 @@ export type KinLeadAbout =
   | { readonly kind: "contact"; readonly contact: KinLeadContact };
 
 /**
- * A lead beside its chat. Its owner sees what it is for, what it has in hand and who else can
- * message it; someone it was shared with sees its name and what its owner wrote for them.
+ * A shared chat keeps its About notice even when the viewer can also manage the agent.
  */
 export function KinLeadSheet(props: {
   readonly open: boolean;
@@ -87,14 +86,13 @@ export function KinLeadSheet(props: {
 }) {
   const m = useMessages();
   const { about, environmentId } = props;
+  const agent = about.kind === "own" ? about.lead : about.contact;
+  const manages = useAtomValue(kinClient.leadUpdate.permissionAtom(environmentId));
   const router = useRouter();
   const nowMs = useNowMinuteMs();
   const retired = about.kind === "own" ? about.lead.retired : undefined;
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
-  const working = useKinWorkingAgents(
-    environmentId,
-    about.kind === "own" ? about.lead.orgId : about.contact.orgId,
-  );
+  const working = useKinWorkingAgents(environmentId, agent.orgId);
   const mute = useAtomCommand(kinClient.mute, { reportFailure: false });
   const [muteState, setMuteState] = useState<"idle" | "saving" | "failed">("idle");
   const [muteProblem, setMuteProblem] = useState<string | null>(null);
@@ -146,7 +144,7 @@ export function KinLeadSheet(props: {
           <div className="flex items-center gap-3 pe-8">
             <KinAvatar avatar={props.avatar} />
             <div className="flex min-w-0 flex-col">
-              <SheetTitle>{about.kind === "own" ? about.lead.name : about.contact.name}</SheetTitle>
+              <SheetTitle>{agent.name}</SheetTitle>
               {about.kind === "own" ? (
                 <SheetDescription>
                   {kinDomainLabel(about.lead.domain)}
@@ -163,11 +161,11 @@ export function KinLeadSheet(props: {
           </div>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
-          {about.kind === "own" ? (
+          {manages ? (
             <KinAgentDetails
               environmentId={environmentId}
-              orgId={about.lead.orgId}
-              agentId={about.lead.agentId}
+              orgId={agent.orgId}
+              agentId={agent.agentId}
               activeAgents={props.activeAgents}
               onClose={() => props.onOpenChange(false)}
               onOpenSettings={(section, find) => {
@@ -175,7 +173,8 @@ export function KinLeadSheet(props: {
                 openKinSettings(router.history, section, find);
               }}
             />
-          ) : (
+          ) : null}
+          {about.kind === "contact" ? (
             <Section title="About">
               <p className="whitespace-pre-line text-sm text-foreground">
                 {kinLeadContactAbout(about.contact)}
@@ -184,7 +183,7 @@ export function KinLeadSheet(props: {
                 {kinLeadOwnerSeesLine(about.contact.ownerName)}
               </p>
             </Section>
-          )}
+          ) : null}
           {canMute ? (
             <Section title="Notifications">
               <div className="flex items-center justify-between gap-3">
