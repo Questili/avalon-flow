@@ -1108,8 +1108,13 @@ export class KinLeadPrompt extends Context.Service<
               fromOwner = false;
               const made = yield* draftWakeText(orgId, event).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.catch((cause) =>
-                  Effect.logWarning("Kin follow-up unreadable", cause).pipe(Effect.as(undefined)),
+                Effect.mapError(
+                  (cause) =>
+                    new KinLeadPromptError({
+                      orgId,
+                      reason: "Could not read the follow-up",
+                      cause,
+                    }),
                 ),
               );
               const eventQuote = quote(QUOTE_LABELS.eventData, { event: event.eventId });
