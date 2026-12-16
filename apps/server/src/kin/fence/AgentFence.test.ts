@@ -384,10 +384,17 @@ describe("AgentFence", () => {
               CLAUDE_CONFIG_DIR: "/home/kin/.claude",
               CODEX_HOME: "/home/kin/.codex",
               ANTHROPIC_CUSTOM_HEADERS: "X-Gateway-Key: secret-gateway-token",
+              CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+              CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
             },
             "claude",
           );
-          expect(signIns).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value" });
+          // The cache lifetime and memory switch the Kin launch sets reach the fenced run too.
+          expect(signIns).toEqual({
+            CLAUDE_CODE_OAUTH_TOKEN: "setup-token-value",
+            CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+            CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+          });
           expect(signIns.ANTHROPIC_CUSTOM_HEADERS).toBeUndefined();
           expect(FENCED_ENV_ALLOWLIST.claude).not.toContain("ANTHROPIC_CUSTOM_HEADERS");
           expect(
