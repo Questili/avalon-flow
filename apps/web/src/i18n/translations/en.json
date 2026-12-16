@@ -25130,7 +25130,7 @@
   "c4ae3553bcda1aaa": "The workflow carries on from here.",
   "bc3cfdcfa09a5ab4": "The workflow stops this time and nothing more is done.",
   "09534de63bd5c762": "Stop pending runs?",
-  "8706eab7ee5f3d8d": "Runs waiting in this workflow stop and nothing more is done for them. It stays paused.",
+  "c2b211875827cdf6": "Waiting runs and failed steps stop, and nothing more is done for them. It stays paused.",
   "b54c06b9defb5da8": "Remove this workflow?",
   "11ab479d1f5f88f5": "It leaves this Space and any waiting runs stop. Its history is kept, and your Chief can bring it back.",
   "d9e1765307098ba6": "Started",
