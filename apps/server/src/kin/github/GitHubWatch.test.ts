@@ -3275,6 +3275,44 @@ describe("REST 512 KB output cap handling", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("a late draft is remembered only while its event stays in the look window", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const number = github.openItem({
+        repo: REPO,
+        pull: true,
+        draft: true,
+        author: "invented-owner",
+        association: "OWNER",
+        title: "Add a hello script",
+      });
+      const [late] = github.world.events.splice(0, 1);
+      yield* look(github, 10);
+      const show = (present: boolean) => {
+        github.world.events = present ? [late!] : [];
+        github.world.eventsVersion += 1;
+        github.world.calls.length = 0;
+        return look(github);
+      };
+      const read = `GET repos/${REPO}/issues/${number}`;
+      yield* show(true);
+      assert.include(github.world.calls, read);
+      yield* look(github); // Unchanged (304) is not an empty event list.
+      yield* show(true);
+      assert.notInclude(github.world.calls, read);
+      // A failed events read is not an empty window either.
+      github.world.failing = ["users/invented-owner/events"];
+      yield* show(true);
+      github.world.failing = [];
+      yield* show(true);
+      assert.notInclude(github.world.calls, read);
+      yield* show(false);
+      yield* show(true);
+      assert.include(github.world.calls, read);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("a late PR a full look leaves for later is reviewed on the next look", () => {
     const { github, layer } = setup();
     return Effect.gen(function* () {

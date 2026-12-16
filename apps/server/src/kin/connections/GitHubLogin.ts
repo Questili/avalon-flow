@@ -226,6 +226,12 @@ export const make = Effect.fn("KinGitHubLogin.make")(function* (
       caller !== undefined &&
       (yield* ownerLevel(caller.orgId, caller.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.tapError((error) =>
+          Effect.logWarning("Kin couldn't check the owner level for GitHub sign-in", {
+            orgId,
+            error: error._tag,
+          }),
+        ),
         Effect.orElseSucceed(() => false),
       ));
     if (wanted !== orgId || !isOwner) return yield* notOwner;
