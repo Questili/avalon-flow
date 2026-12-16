@@ -300,6 +300,8 @@ const encodedWords = (value: string) => {
   return words.map((word) => `=?UTF-8?B?${Buffer.from(word).toString("base64")}?=`).join(" ");
 };
 const sizeOf = (file: FakeMailFile) => Buffer.from(file.data, "base64").length;
+/** Outlook lists a received file a little over its bytes; the fake lists it this much over. */
+export const OUTLOOK_LISTS_OVER = 264;
 
 export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.now) => {
   const edit = <A>(change: (state: FakeMailState) => A) => {
@@ -1281,8 +1283,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           name: file.name,
           contentType: file.mimeType,
           isInline: file.inline === true,
-          // As Outlook counts a received file too: a little over its bytes.
-          size: sizeOf(file) + 264,
+          size: sizeOf(file) + OUTLOOK_LISTS_OVER,
           ...(select === undefined || select.includes("contentBytes")
             ? { contentBytes: file.data }
             : {}),
