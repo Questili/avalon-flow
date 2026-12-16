@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { writtenReport } from "./written.ts";
+import { writtenReport } from "./kin-written.ts";
 
 const usage = (cacheWrite: number, input = 0, cacheRead = 0) => ({
   input,
