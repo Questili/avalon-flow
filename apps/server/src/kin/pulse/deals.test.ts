@@ -916,9 +916,8 @@ describe("a teammate's morning page", () => {
       const told = sql<{ key: string }>`SELECT t.fact_key AS key FROM kin_pulse_told t
         JOIN kin_messages m ON m.org_id = t.org_id AND m.message_id = t.event_id
         WHERE t.org_id = ${orgId} AND t.person_id = ${zoya} AND m.form = 'brief'
-          AND t.fact_key LIKE 'deal_no_next_step:%' ORDER BY t.fact_key`.pipe(
-        Effect.map((rows) => rows.map((row) => row.key.split(":")[1])),
-      );
+          AND t.fact_key LIKE 'deal_no_next_step:%' AND t.sig NOT GLOB 'counted:*'
+        ORDER BY t.fact_key`.pipe(Effect.map((rows) => rows.map((row) => row.key.split(":")[1])));
       const keysOf = (shown: ReadonlyArray<string>) =>
         shown.map((name) => `C-${name.slice("Sample Studio ".length)}`);
 
@@ -995,9 +994,50 @@ describe("a teammate's morning page", () => {
       const told = yield* sql<{ key: string }>`SELECT t.fact_key AS key FROM kin_pulse_told t
         JOIN kin_pulse_told page ON page.org_id = t.org_id AND page.person_id = t.person_id
           AND page.fact_key GLOB 'person-morning:*' AND page.event_id = t.event_id
-        WHERE t.person_id = ${zoya} AND t.fact_key GLOB 'task_due_soon:W-60:*'`;
+        WHERE t.person_id = ${zoya} AND t.fact_key GLOB 'task_due_soon:W-60:*'
+          AND t.sig NOT GLOB 'counted:*'`;
       assert.include(page, "- and 2 more");
       assert.strictEqual(told.length > 0, page!.includes("Promise 60 for"));
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect("what the brief only counts gets no notice that morning, and is named the next", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      // A promise due today and eight prospects: nine untold lines for eight places.
+      yield* insert({
+        id: "W-60",
+        list: "work",
+        title: "Promise 60",
+        category: "obligation",
+        partyId: "C-1",
+        dueAt: MONDAY + 4 * HOUR,
+      });
+      for (let i = 0; i < 8; i++)
+        yield* insert({
+          id: `C-${i + 10}`,
+          list: "clients",
+          title: `Sample Studio ${i + 10}`,
+          category: "prospect",
+        });
+      const messages = sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE author_kind = 'system' ORDER BY seq`.pipe(
+        Effect.map((rows) => rows.map((row) => row.body)),
+      );
+      for (const minutes of [0, 15, 30, 45]) yield* tickAt(MONDAY + minutes * MINUTE);
+      const [page] = yield* messages;
+      assert.include(page, "- and 2 more");
+      assert.notInclude(page, "Promise 60");
+      // That morning the page is the one message: no notice names what it counted.
+      assert.lengthOf(yield* messages, 1);
+      // The next day it is said once.
+      yield* tickAt(MONDAY + DAY);
+      assert.lengthOf(
+        (yield* messages).filter((body) => body.includes("Promise 60")),
+        1,
+      );
     }).pipe(Effect.provide(chatLayer)),
   );
 

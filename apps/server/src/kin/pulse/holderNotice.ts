@@ -124,8 +124,8 @@ export const holderBody = (
 /**
  * Posts Kin's notice of `facts`, and a count of `unnamed`, in the person's direct chat with
  * `agentId` (else the team agent, as assignment notices pick), opened if needed; in their quiet
- * hours or while away it is held until they are back. Returns the id the told rows carry, or
- * undefined when no chat may hold it.
+ * hours or while away it is held until they are back. Returns the id the told rows carry and the
+ * facts past the cut it only counted ("and 6 more"), or undefined when no chat may hold it.
  */
 export const tellHolder = Effect.fn("KinPulse.tellHolder")(function* (input: {
   readonly ctx: SenseContext;
@@ -149,11 +149,13 @@ export const tellHolder = Effect.fn("KinPulse.tellHolder")(function* (input: {
       WHERE org_id = ${orgId} AND record_id IN ${sql.in(ids)} AND due_at IS NOT NULL
       ORDER BY record_id`)
       dueOf.set(row.recordId, row.dueAt);
-  const lines = input.facts.flatMap((fact) => {
-    if (fact.sense === "entry_late" || fact.sense === "entry_check") return [entryLine(fact)];
+  const listed = input.facts.flatMap((fact) => {
+    if (fact.sense === "entry_late" || fact.sense === "entry_check")
+      return [{ fact, line: entryLine(fact) }];
     const due = fact.subject.recordId === undefined ? undefined : dueOf.get(fact.subject.recordId);
-    return due === undefined ? [] : [holderLine(ctx, fact, due)];
+    return due === undefined ? [] : [{ fact, line: holderLine(ctx, fact, due) }];
   });
+  const lines = listed.map((one) => one.line);
   if (lines.length + input.unnamed.length === 0) return undefined;
   // One pass's facts for one person are one message, so a retried pass posts nothing more; a fact
   // open again after it cleared is told in a later pass, so it is a new message.
@@ -172,7 +174,9 @@ export const tellHolder = Effect.fn("KinPulse.tellHolder")(function* (input: {
       noticeId,
       keys.map((key) => `fact:${key}`),
     );
-  return noticeId;
+  return noticeId === undefined
+    ? undefined
+    : { noticeId, counted: listed.slice(SHOWN).map((one) => one.fact) };
 });
 
 /** What the person a late promise was made to reads; its holder is told by their own notice. */

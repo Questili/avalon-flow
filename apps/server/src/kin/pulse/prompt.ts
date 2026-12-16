@@ -305,7 +305,7 @@ const asideEnded = Effect.fn("KinLeadPrompt.asideEnded")(function* (
     if (hold === undefined || hold.endedAt === null || agent === undefined) continue;
     const since = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_pulse_told
       WHERE org_id = ${orgId} AND person_id = ${agent.owner} AND fact_key = ${fact.key}
-        AND told_at >= ${hold.endedAt}
+        AND told_at >= ${hold.endedAt} AND sig NOT GLOB 'counted:*'
         ${events.length === 0 ? sql`` : sql`AND event_id NOT IN ${sql.in(events)}`}
       LIMIT 1`;
     if (since.length > 0) continue;

@@ -21,7 +21,15 @@ import { leftGiven, leftKind } from "./leftForCheckIn.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { morningMoneyLines } from "./morningMoney.ts";
 import { UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
-import { factSig, markTold, settleCheckInTold, toldBy, untold } from "./told.ts";
+import {
+  factSig,
+  lateReminders,
+  markCounted,
+  markTold,
+  settleCheckInTold,
+  toldBy,
+  untold,
+} from "./told.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 
@@ -326,6 +334,29 @@ it.effect(
       }
       assert.lengthOf(yield* untold({ ...input, facts: [overdue(8)] }), 1);
     }).pipe(Effect.provide(fixture())),
+);
+
+it.effect("a late task a notice only counted is new when first named, not still open", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const sql = yield* SqlClient.SqlClient;
+    const input = { orgId, personId: "owner-a", zone: "UTC" };
+    yield* markCounted({ ...input, eventId: "invented-notice", facts: [lateTask(1)], at: MONDAY });
+    yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json,
+        received_at, queued_at, state)
+      VALUES (${orgId}, 'invented-pulse', 'lead-a', 'pulse', 'P2', '{}', ${MONDAY + DAY},
+        ${MONDAY + DAY}, 'done')`;
+    yield* markTold({
+      ...input,
+      eventId: "invented-pulse",
+      facts: [lateTask(3)],
+      at: MONDAY + DAY,
+    });
+    assert.deepStrictEqual(
+      [...(yield* lateReminders(orgId, ["invented-pulse"], [lateTask(3)], "UTC")).keys()],
+      [],
+    );
+  }).pipe(Effect.provide(fixture())),
 );
 
 const overdue = (days: number) =>
