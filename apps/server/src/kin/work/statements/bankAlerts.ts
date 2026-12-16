@@ -24,7 +24,7 @@ import {
 } from "./bankList.ts";
 import { printedAccountEndings } from "./bankAlertGuard.ts";
 import { reportEnding } from "./endingReplay.ts";
-import { askAboutAlert } from "./bankAlertCard.ts";
+import { askAboutAlert, DISMISSED_ALERT, SHOWN_ALERT } from "./bankAlertCard.ts";
 import { authenticationRejection, readApprovedAlert } from "./bankAlertMailReading.ts";
 import {
   companyAlertMailbox,
@@ -95,6 +95,7 @@ export type AlertReading =
   | {
       readonly _tag: "rejected";
       readonly reason: AlertRejection;
+      readonly unsure?: true;
       /** An unverified alert's figures, read for its card and never recorded without a tap. */
       readonly alert?: BankAlert;
       /** The sender check failed, rather than couldn't be done. */
@@ -291,6 +292,8 @@ const PARSER_MARKER = "parser:0003";
 /** An alert no model was available to read: retried like an older parser's, and told as such. */
 export const UNREAD_ALERT_MARKER = "parser:0000";
 
+// Already read: only a place on the Finance cards is pending.
+const UNSURE_ALERT_MARKER = "unsure";
 const REMOVED_MARKER = "removed:pending";
 // Unverified rows have no reference; this marks one read under today's sender check. Rows set
 // aside before it are read once more, and one that still fails keeps it, so it isn't read again.
@@ -308,6 +311,7 @@ const retryableOnApproval = (sql: SqlClient.SqlClient, now: number) =>
 
 const unparsedRetry = (sql: SqlClient.SqlClient, now: number) =>
   sql`outcome = 'unparsed' AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now}
+    AND COALESCE(reference, '') NOT IN (${SHOWN_ALERT}, ${DISMISSED_ALERT})
     AND COALESCE(reference, '') < ${PARSER_MARKER}`;
 
 const unverifiedRetry = (sql: SqlClient.SqlClient, now: number) =>
@@ -317,6 +321,8 @@ const unverifiedRetry = (sql: SqlClient.SqlClient, now: number) =>
 const canRetryAlert = (sql: SqlClient.SqlClient, now: number, address?: string) =>
   address === undefined
     ? sql`((${unparsedRetry(sql, now)}) OR (${unverifiedRetry(sql, now)})
+        OR (outcome IN ('unparsed', 'unverified') AND reference = ${UNSURE_ALERT_MARKER}
+          AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now})
         OR (${retryableOnApproval(sql, now)}))`
     : sql`(sender_address = ${address} AND ${retryableOnApproval(sql, now)})`;
 
@@ -382,7 +388,8 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
       address: string | null;
       ending: string | null;
       recId: string | null;
-    }>`SELECT sender_address AS address,
+      unsure: number | null;
+    }>`SELECT sender_address AS address, reference = ${UNSURE_ALERT_MARKER} AS unsure,
       CASE WHEN outcome = 'other_account' THEN account END AS ending,
       CASE WHEN outcome = 'other_account' THEN reference END AS "recId",
       (${retryable} AND thread_id = ${input.threadId}) AS retry FROM kin_bank_alerts
@@ -435,7 +442,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
         address,
         seen?.ending ? [seen.ending] : sender.accounts,
         ledger.currency,
-        reader,
+        seen?.unsure === 1 ? "unsure" : reader,
       ).pipe(
         Effect.catchTags({
           BankAlertReaderUnavailable: () => {
@@ -562,6 +569,28 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           ) {
             const outcome = refusal ?? "sender";
             if (outcome !== "sender") tally.rejected++;
+            if (
+              outcome !== "sender" &&
+              address !== undefined &&
+              authorized !== undefined &&
+              reading !== "unread" &&
+              reading._tag === "rejected" &&
+              reading.unsure
+            ) {
+              const shown = yield* askAboutAlert(orgId, {
+                alertId,
+                address,
+                date: message.date,
+                subject: message.subject,
+                ...(outcome === "unverified" ? { checkFailed: reading.checkFailed === true } : {}),
+              });
+              return {
+                ...identity,
+                outcome,
+                account: null,
+                reference: shown ? SHOWN_ALERT : UNSURE_ALERT_MARKER,
+              };
+            }
             if (outcome === "other_account" && authorized && !seen?.ending) {
               const printed = printedAccountEndings(message.text);
               if (printed.size === 1)
@@ -630,17 +659,13 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           reading.alert !== undefined &&
           address !== undefined &&
           authorized !== undefined &&
-          (yield* askAboutAlert(
-            orgId,
-            {
-              alertId,
-              address,
-              bankName: authorized.bankName,
-              alert: reading.alert,
-              checkFailed: reading.checkFailed === true,
-            },
-            input.now,
-          ))
+          (yield* askAboutAlert(orgId, {
+            alertId,
+            address,
+            bankName: authorized.bankName,
+            alert: reading.alert,
+            checkFailed: reading.checkFailed === true,
+          }))
         )
           yield* sql`UPDATE kin_bank_alerts SET reference = ${SENDER_CHECK_MARKER}
             WHERE org_id = ${orgId} AND alert_id = ${alertId}`;

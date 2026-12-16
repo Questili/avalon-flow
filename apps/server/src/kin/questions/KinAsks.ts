@@ -1683,7 +1683,14 @@ const make = Effect.gen(function* () {
           : ((index < 0 ? undefined : card.options[index]) ??
             card.options.find((candidate) => candidate.optionId === input.button));
     if (option === undefined) return yield* invalid("Unknown option.");
-    const sealed = yield* planFor({ ...row, optionId: option.optionId });
+    // Dismissing the whole bank card settles the alert just like its Dismiss button.
+    const dismissOption =
+      dismissed && row.handover === "books"
+        ? [...(yield* plansOf(row.orgId, row.widgetId))].find(
+            ([, plan]) => plan.kind === "bank_alert_dismiss",
+          )?.[0]
+        : undefined;
+    const sealed = yield* planFor({ ...row, optionId: dismissOption ?? option.optionId });
     if (input.via === "words") {
       if (
         row.protected === 1 ||

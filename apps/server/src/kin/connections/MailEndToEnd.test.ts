@@ -15,6 +15,7 @@ import {
   KIN_CHOICE_CARD_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KinChoiceCardState,
+  decodeKinAskBlocks,
   KinAgentId,
   KinChatId,
   KinChatError,
@@ -119,7 +120,8 @@ import { personSees } from "../work/teamView.ts";
 import { round } from "../watches/KinWatchRounds.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
-import { takeAlerts } from "../work/statements/bankAlerts.ts";
+import { unreadableBankAlerts } from "../pulse/senses/bank.ts";
+import { takeAlerts, UNREAD_ALERT_MARKER } from "../work/statements/bankAlerts.ts";
 import {
   approveFixtureAlertSender,
   fixtureBankAlertReader,
@@ -773,17 +775,20 @@ const served = () =>
     Layer.mock(KinBudget)({}),
   );
 /** The owner's tap on the first answer of Kin's own card, answered as the server answers it. */
-const tapFirstAnswer = Effect.fn("test.tapFirstAnswer")(function* (card: {
-  readonly widgetId: string;
-  readonly revision: number;
-}) {
+const tapFirstAnswer = Effect.fn("test.tapFirstAnswer")(function* (
+  card: {
+    readonly widgetId: string;
+    readonly revision: number;
+  },
+  person = owner,
+) {
   const chat = yield* ChatService.KinChatService;
   const testScope = yield* Effect.scope;
   const answerServices = yield* Effect.context<Effect.Services<ReturnType<typeof answerChoice>>>();
   yield* chat.attachChoiceAnswers((input) =>
     answerChoice(input, testScope).pipe(Effect.provide(answerServices)),
   );
-  yield* chat.act(people(owner), {
+  yield* chat.act(people(person), {
     widgetId: KinWidgetId.make(card.widgetId),
     revision: card.revision,
     actionId: KIN_CHOICE_CARD_ACTION,
@@ -1962,6 +1967,174 @@ it.effect(
     ),
 );
 
+const giveBooks = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+    VALUES (${orgId}, ${member}, 'books', ${owner}, ${NOW})`;
+});
+const decodeAlertCard = Schema.decodeUnknownEffect(KinChoiceCardState);
+const keeperWaiting = ChatService.waitingFor(people(member)[0]!, { others: true });
+
+const bankNotice = {
+  fromAddress: "alerts@harborbank.example",
+  subject: "Movement notice",
+  date: "Mon, 16 Nov 2026 10:00:00 +0530",
+  authResults: ["mx.google.com; dmarc=pass (p=REJECT) header.from=harborbank.example"],
+  text: "Rs.1,250.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 632211110020.",
+};
+const unsureReader = BankAlertReader.BankAlertReader.of({ read: () => Effect.succeed("unsure") });
+
+it.effect.each(["new", "held"] as const)(
+  "a reader outage leaves a %s bank alert for the next pass without a card",
+  (kind) =>
+    setUpWithGate(served, (fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connectionId = yield* connect(fake, "google", ACCOUNTS);
+        const input = {
+          connectionId,
+          threadId: "outage",
+          now: NOW,
+          messages: [{ ...bankNotice, messageId: "<outage@harborbank.example>" }],
+        };
+        yield* approveFixtureAlertSender(orgId, owner);
+        const row = sql`SELECT outcome, reference FROM kin_bank_alerts`;
+        if (kind === "held") {
+          yield* takeAlerts(orgId, {
+            ...input,
+            senders: new Map(),
+            candidate: {
+              address: bankNotice.fromAddress,
+              hint: {
+                bankName: "Harbor Bank",
+                matchedFrom: "company_details",
+                accounts: new Set(["4821"]),
+              },
+            },
+          });
+          assert.deepStrictEqual(yield* row, [{ outcome: "held", reference: '["4821"]' }]);
+        }
+        const retry = { ...input, retryOnly: true, recheckedThread: true };
+        const pass = (reader: BankAlertReader.BankAlertReader["Service"], first = false) =>
+          takeAlerts(orgId, first ? input : retry).pipe(
+            Effect.provideService(BankAlertReader.BankAlertReader, reader),
+          );
+        yield* pass(BankAlertReader.unavailableReader, true);
+        yield* pass(BankAlertReader.unavailableReader);
+        assert.isEmpty(yield* sql`SELECT 1 FROM kin_card_plans`);
+        if (kind === "held") {
+          assert.deepStrictEqual(yield* row, [{ outcome: "held", reference: '["4821"]' }]);
+        } else {
+          assert.deepStrictEqual(yield* row, [
+            { outcome: "unparsed", reference: UNREAD_ALERT_MARKER },
+          ]);
+          const fact = yield* unreadableBankAlerts({ orgId, at: NOW, zone: "UTC" }, finance);
+          assert.include(fact?.consequence, "No model was available to read it.");
+        }
+        assert.strictEqual((yield* pass(fixtureBankAlertReader)).recorded, 1);
+        assert.strictEqual((yield* pass(fixtureBankAlertReader)).recorded, 0);
+        assert.deepStrictEqual(yield* row, [{ outcome: "recorded", reference: "632211110020" }]);
+      }),
+    ),
+);
+
+it.effect(
+  "unsure bank alerts share the five cards and one private Dismiss with the books keeper",
+  () =>
+    setUpWithGate(served, (fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const chat = yield* ChatService.KinChatService;
+        const connectionId = yield* connect(fake, "google", ACCOUNTS);
+        yield* approveFixtureAlertSender(orgId, owner);
+        const message = { ...bankNotice, text: "Account **4821. Private body." };
+        const pass = (i: number, seen = false) =>
+          takeAlerts(orgId, {
+            connectionId,
+            threadId: `alert-${i}`,
+            now: NOW,
+            recheckedThread: seen,
+            retryOnly: seen,
+            messages: [
+              {
+                ...message,
+                ...(i === 5
+                  ? { authResults: ["mx.google.com; dmarc=fail header.from=harborbank.example"] }
+                  : {}),
+                messageId: `<notice-${i}@harborbank.example>`,
+              },
+            ],
+          }).pipe(
+            Effect.provideService(
+              BankAlertReader.BankAlertReader,
+              seen ? { read: () => Effect.die("reread an unsure alert") } : unsureReader,
+            ),
+          );
+        for (let i = 0; i < 7; i++) yield* pass(i);
+        assert.deepStrictEqual(
+          yield* sql`SELECT outcome FROM kin_bank_alerts WHERE thread_id = 'alert-5'`,
+          [{ outcome: "unverified" }],
+        );
+        yield* pass(5, true);
+        yield* pass(6, true);
+        const fact = unreadableBankAlerts({ orgId, at: NOW, zone: "UTC" }, finance);
+        assert.strictEqual((yield* fact)?.measure.value, 7);
+        assert.isEmpty(yield* keeperWaiting);
+        yield* giveBooks;
+        const cards = yield* keeperWaiting;
+        assert.lengthOf(cards, 5);
+        const item = cards[0]!;
+        const { widget } = yield* chat.readAsk(people(member), item.askId!);
+        assert.strictEqual(widget.chatId, "fin-owner");
+        assert.strictEqual(
+          (yield* chat.readAsk(people(owner), item.askId!)).widget.widgetId,
+          widget.widgetId,
+        );
+        const state = yield* decodeAlertCard(widget.state);
+        assert.strictEqual(state.question, "Couldn't read this bank alert.");
+        assert.include(state.detail!, message.subject);
+        assert.include(state.detail!, message.date);
+        assert.include(state.detail!, message.fromAddress);
+        assert.notInclude(JSON.stringify(state), "Private body");
+        assert.deepStrictEqual(
+          decodeKinAskBlocks(state.blocks)!.buttons.map((b) => b.label),
+          ["Dismiss"],
+        );
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = ${member}`;
+        assert.include(yield* tapFirstAnswer(widget, member).pipe(Effect.flip), {
+          reason: "not_found",
+        });
+        yield* giveBooks;
+        yield* tapFirstAnswer(widget, member);
+        for (let i = 0; i < 5; i++) assert.strictEqual((yield* pass(i, true)).rejected, 0);
+        assert.lengthOf(yield* keeperWaiting, 4);
+        yield* pass(5, true);
+        assert.lengthOf(yield* keeperWaiting, 5);
+        assert.deepStrictEqual(
+          yield* sql`SELECT question FROM kin_asks WHERE question LIKE 'Sender check failed.%'`,
+          [{ question: "Sender check failed. Couldn't read this bank alert." }],
+        );
+        yield* pass(5, true);
+        const second = (yield* chat.readAsk(people(owner), cards[1]!.askId!)).widget;
+        yield* chat.act(people(owner), {
+          widgetId: second.widgetId,
+          revision: second.revision,
+          actionId: KIN_CHOICE_DISMISS_ACTION,
+          clientActionId: "dismiss-bank-alert",
+        });
+        yield* pass(6, true);
+        assert.lengthOf(yield* keeperWaiting, 5);
+        assert.strictEqual((yield* fact)?.measure.value, 5);
+        assert.isEmpty(
+          yield* sql`SELECT 1 FROM kin_card_plans WHERE json_extract(plan_json, '$.kind') = 'bank_alert_record'`,
+        );
+        assert.isEmpty(
+          yield* sql`SELECT 1 FROM kin_records WHERE register_id = 'bank_transactions'`,
+        );
+      }),
+    ),
+);
+
 it.effect(
   "a bank alert the mail server didn't confirm waits on a card; Record writes it once",
   () =>
@@ -2002,6 +2175,11 @@ it.effect(
         assert.strictEqual(
           card?.question,
           "Sender couldn't be checked. An alert that says it is from Harbor Bank: ₹1,250.00 out of the account ending 4821 on 2026-11-16. Record it?",
+        );
+        yield* giveBooks;
+        assert.deepStrictEqual(
+          (yield* keeperWaiting).map((item) => item.widgetId),
+          [KinWidgetId.make(card!.widgetId)],
         );
         yield* tapFirstAnswer(card!);
         assert.deepStrictEqual(yield* entries, [{ amountMinor: 125_000 }]);

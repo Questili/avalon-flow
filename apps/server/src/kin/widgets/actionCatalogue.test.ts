@@ -35,6 +35,7 @@ import {
 } from "../questions/KinAsks.testkit.ts";
 import { defineList, listDef, presetDefinition, proposalFor, propose } from "../work/registers.ts";
 import { drawPayment } from "../work/statements/creditPayment.ts";
+import { approveFixtureAlertSender } from "../work/statements/bankAlerts.testkit.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
 import { recordOwedExpense } from "../work/owedExpense.ts";
 import {
@@ -275,8 +276,49 @@ const milestoneDue = Effect.fn("test.milestoneDue")(function* (
   };
 });
 
+const bankAlert = (kind: "bank_alert_record" | "bank_alert_dismiss") =>
+  Effect.fn("test.bankAlert")(function* (env: Env) {
+    const alertId = kind;
+    if (kind === "bank_alert_record") yield* approveFixtureAlertSender(orgId, rhea.personId);
+    const input = {
+      plan:
+        kind === "bank_alert_dismiss"
+          ? { kind, alertId }
+          : {
+              kind,
+              alertId,
+              address: "alerts@harborbank.example",
+              bankName: "Harbor Bank",
+              alert: {
+                direction: "debit",
+                amountMinor: 125000,
+                currency: "INR",
+                account: "4821",
+                date: "2026-11-16",
+                reference: "INV123456",
+                counterparty: null,
+                balanceMinor: null,
+                sentAt: started,
+              },
+            },
+    };
+    yield* env.sql`INSERT INTO kin_bank_alerts (org_id, alert_id, connection_id, thread_id, outcome, seen_at)
+        VALUES (${orgId}, ${alertId}, 'box', 'thread', ${kind === "bank_alert_record" ? "unverified" : "unparsed"}, ${started})`;
+    const mark = (value: string | null) => env.sql`UPDATE kin_bank_alerts SET reference = ${value}
+      WHERE org_id = ${orgId} AND alert_id = ${alertId}`;
+    const ready = { input, ctx: hostCtx };
+    return {
+      ready,
+      change: mark("dismissed"),
+      again: mark(null).pipe(Effect.as(ready)),
+      witness: env.sql`SELECT outcome, reference FROM kin_bank_alerts WHERE org_id = ${orgId} AND alert_id = ${alertId}`,
+    };
+  });
+
 /** Kin's own cards' actions, each sealed by the host from its card's record. */
 const KIN_CARD_FIXTURES = {
+  "money.bank_alert_record": bankAlert("bank_alert_record"),
+  "money.bank_alert_dismiss": bankAlert("bank_alert_dismiss"),
   "bills.duplicate": Effect.fn("test.duplicate")(function* (env: Env) {
     const { card, next } = yield* possibleBill(env);
     const sealed = yield* planFor({
@@ -1087,6 +1129,8 @@ it("each action names its handover, owner level or the turn’s people", () => {
       [...CATALOGUE].map(([name, entry]) => [name, [entry.tapper, entry.protected]]),
     ),
     {
+      "money.bank_alert_record": ["books", true],
+      "money.bank_alert_dismiss": ["books", true],
       "bills.sender": ["books", false],
       "bills.duplicate": ["books", true],
       "people.leaver": ["people", true],

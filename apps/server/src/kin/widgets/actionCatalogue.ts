@@ -42,6 +42,7 @@ import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
+import { alertWaits, bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
 import { billPaidFactKey } from "../work/statements/debitBill.ts";
 import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
@@ -149,6 +150,7 @@ import {
   CARD_HANDOVERS,
   type ActionName,
   type ApplyPlan,
+  type BankAlertPlan,
   type BillPaidPlan,
   type BillPlan,
   type BillSenderPlan,
@@ -1010,6 +1012,44 @@ const billSenderWaits = Effect.fn("KinActionCatalogue.billSenderWaits")(function
   return row?.state === "candidate" ? row : undefined;
 });
 
+const alertShown = (plan: BankAlertPlan) => {
+  const { label, line } = bankAlertShown(plan);
+  return { button: label, line };
+};
+const bankAlertEntry = (
+  name: "money.bank_alert_record" | "money.bank_alert_dismiss",
+  kind: BankAlertPlan["kind"],
+) =>
+  define({
+    name,
+    kind,
+    protected: true,
+    tapper: CARD_HANDOVERS[kind],
+    sealedBy: "host",
+    input: HostPlan,
+    shown: alertShown,
+    prepare: Effect.fn("KinActionCatalogue.prepareBankAlert")(function* (
+      input: typeof HostPlan.Type,
+      ctx: HostCtx,
+    ) {
+      const { plan } = input;
+      if (plan.kind !== kind) return yield* notTheKind();
+      if (!(yield* alertWaits(ctx.orgId, plan)))
+        return yield* refuse("This alert is no longer waiting.");
+      return { plan, ...alertShown(plan) };
+    }),
+    check: Effect.fn("KinActionCatalogue.checkBankAlert")(function* (
+      plan: BankAlertPlan,
+      ctx: TapCtx,
+    ) {
+      if (!(yield* canTap(ctx, plan)))
+        return yield* notAllowed("Only an owner or whoever keeps the books can answer this.");
+      if (!(yield* alertWaits(ctx.tap.orgId, plan)))
+        return yield* stale("this alert was already recorded or dismissed");
+    }),
+    run: (plan: BankAlertPlan, ctx: TapCtx) => runBankAlertCard(ctx.tap, plan, ctx.records),
+  });
+
 const duplicateBillEntry = define({
   name: "bills.duplicate",
   kind: "bill_duplicate",
@@ -1347,6 +1387,8 @@ const handoverEntry = define({
 });
 
 const KIN_CARD_ENTRIES = [
+  bankAlertEntry("money.bank_alert_record", "bank_alert_record"),
+  bankAlertEntry("money.bank_alert_dismiss", "bank_alert_dismiss"),
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
