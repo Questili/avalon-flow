@@ -321,5 +321,5 @@ If `update.sh` ends with `ROLLBACK STOPPED`, the server is down on purpose, to k
 
 Nightly CI (`.github/workflows/kin.yml`, job `wire-scaled`) enforces two server budgets on one host:
 
-- **25-person company** (`node apps/server/scripts/kin-company-scale.ts`): 25 people (2 owners, 23 teammates), 40 chats (25 direct, 15 groups), 2,000 messages, 300 tasks, and 60 clients. Per-person app-open reads stay at or under 50 ms (75 ms for Needs you, 250 ms for Clients) and 16–64 KiB on the wire; a 25-person simultaneous message burst stays at or under 50 ms per person, 300 ms wall time, and 2 KiB per message.
+- **25-person company** (`node apps/server/scripts/kin-company-scale.ts`): 25 people (2 owners, 23 teammates), 40 chats (25 direct, 15 groups), 2,000 messages, 300 tasks, and 60 clients. Per-person app-open reads stay at or under 50 ms (75 ms for Needs you) and 16–64 KiB on the wire; a 25-person simultaneous message burst stays at or under 50 ms per person, 300 ms wall time, and 2 KiB per message.
 - **20,000 register entries** (`KIN_WIRE_ENTRIES=20000 node apps/server/scripts/kin-wire-scaled.ts`): 17,600 tasks, 800 invoices, 1,600 expenses, 2,000 clients, 160 projects, and 800 docs. Hot reads across owner, co-owner, and member stay at or under 32 KiB unpaged / 64 KiB paged and 50–1,000 ms server time.
