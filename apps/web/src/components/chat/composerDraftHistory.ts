@@ -4,6 +4,7 @@ import { EditorState, type Plugin, Selection } from "@tiptap/pm/state";
 
 import { collapseDetachedMarkdownSource } from "../../composer-markdown-source";
 import { COMPOSER_UNDO_GROUP_DELAY } from "../../composer-undo-grouping";
+import { registerComposerDraftHistoryClearBridge } from "../../kin/composerDraftHistoryBridge";
 
 export type ComposerEditorMode = "rich" | "plain" | "literal";
 
@@ -277,3 +278,9 @@ export function clearAllComposerDraftHistory(): void {
   }
   draftHistoryByKey.clear();
 }
+
+registerComposerDraftHistoryClearBridge({
+  clearComposerDraftHistory,
+  clearComposerDraftHistoryWhere,
+  forgetComposerDraftEditorState,
+});

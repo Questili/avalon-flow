@@ -19,10 +19,10 @@ import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScope
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
 import { useRenderedSettingsPathname } from "../components/settings/useRenderedSettingsPathname";
 import {
-  redirectSettingsEntry,
+  redirectSettingsEntryLazy,
   retainSettingsScope,
   validateSettingsRouteSearch,
-} from "../components/settings/settingsScopeNavigation";
+} from "../kin/settingsScopeRouteSearch";
 import {
   getSettingsSearchTargetScope,
   getThreadAutoSettlementSearchAvailability,
@@ -220,6 +220,6 @@ function SettingsRouteLayout() {
 export const Route = createFileRoute("/_chat/settings")({
   validateSearch: validateSettingsRouteSearch,
   search: { middlewares: [retainSettingsScope] },
-  beforeLoad: redirectSettingsEntry,
+  beforeLoad: redirectSettingsEntryLazy,
   component: SettingsRouteLayout,
 });

@@ -1,13 +1,9 @@
-import type { KinBlockGroup, KinBlocksRecentInput, KinBlocksTopInput } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import type { Atom } from "effect/reactivity";
+import type { KinBlockGroup } from "@t3tools/contracts";
 
-import type * as EnvironmentRegistry from "../connection/registry.ts";
-import { createKinQueryAtomFamily, createKinRpcCommand } from "./kinAccess.ts";
 import { KIN_RETRY } from "./kinAnswers.ts";
-import type { kinGuardedRead } from "./kinClient.ts";
 
 export { KIN_BLOCK_RULES, kinBlockRule, type KinBlockRule } from "./kinBlockRules.ts";
+export { makeKinBlocks } from "./kinBlocksRpc.ts";
 
 const PLACES: Readonly<Record<string, string>> = {
   owner: "the owner's own chat",
@@ -96,37 +92,3 @@ export const KIN_DEVELOPER_COPY = {
     "Records are kept seven days and hold no message text: only the rule, what was tried, where, and who.",
   chatMatch: "Blocks recorded for this chat, including actions with no turn.",
 } as const;
-
-/** The developer panel's reads, for the owner and co-owners alone (the host checks too). */
-export function makeKinBlocks<R, ER>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  guardedRead: typeof kinGuardedRead,
-) {
-  const top = createKinRpcCommand(runtime, { label: "kin:blocks:top", tag: "kin.blocks.top" });
-  const readTop = guardedRead(top);
-  const recent = createKinRpcCommand(runtime, {
-    label: "kin:blocks:recent",
-    tag: "kin.blocks.recent",
-  });
-  const readRecent = guardedRead(recent);
-  return {
-    /** Its `permissionAtom` is whether this person may turn developer mode on at all. */
-    blocksTopRead: top,
-    blocksTop: createKinQueryAtomFamily(runtime, {
-      label: "kin:blocks:top",
-      execute: Effect.fn("KinClient.blocksTop")(function* (input: KinBlocksTopInput) {
-        return yield* readTop(input);
-      }),
-      staleTimeMs: 60_000,
-    }),
-    /** The first page; `blocksRecentRead` reads each page after it. */
-    blocksRecent: createKinQueryAtomFamily(runtime, {
-      label: "kin:blocks:recent",
-      execute: Effect.fn("KinClient.blocksRecent")(function* (input: KinBlocksRecentInput) {
-        return yield* readRecent(input);
-      }),
-      staleTimeMs: 60_000,
-    }),
-    blocksRecentRead: recent,
-  };
-}

@@ -1,5 +1,5 @@
 import { useMessages } from "gt-react";
-import { type RouterHistory, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_DAY_LABELS,
@@ -34,7 +34,7 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { KIN_PERSON_TASKS } from "@t3tools/client-runtime/kin/kinTasksList";
 import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -83,41 +83,15 @@ import {
   KinSettingsSection,
 } from "./settings/KinSettingsLayout";
 
-export interface KinProfileTarget {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly personId: KinPersonId;
-}
+import {
+  kinProfileSheetAtom,
+  openKinProfile,
+  PROFILE_PARAM,
+  setKinProfileHistory,
+  type KinProfileTarget,
+} from "./kinProfileState";
 
-const kinProfileSheetAtom = Atom.make<KinProfileTarget | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("kin:profile-sheet"),
-);
-
-declare module "@tanstack/react-router" {
-  interface HistoryState {
-    /** The profile sheet was opened on this page, so closing it is one step back. */
-    kinProfilePushed?: boolean;
-  }
-}
-
-// The profile lives in the address, as New task and Search do, so Back closes only the sheet.
-const PROFILE_PARAM = "profile";
-let kinHistory: RouterHistory | null = null;
-
-/** Opens someone's profile over whatever is on screen: the Team list, a chat, the chat list. */
-export const openKinProfile = (target: KinProfileTarget) => {
-  appAtomRegistry.set(kinProfileSheetAtom, target);
-  if (kinHistory === null) return;
-  const { pathname, search, hash, state } = kinHistory.location;
-  const params = new URLSearchParams(search);
-  const already = params.has(PROFILE_PARAM);
-  params.set(PROFILE_PARAM, target.personId);
-  const href = `${pathname}?${params.toString()}${hash}`;
-  // From one profile to another keeps the one step back to the page underneath.
-  if (already) kinHistory.replace(href, state);
-  else kinHistory.push(href, { ...state, kinProfilePushed: true });
-};
+export { openKinProfile, type KinProfileTarget };
 
 export function KinProfileSheetHost() {
   const target = useAtomValue(kinProfileSheetAtom);
@@ -130,9 +104,9 @@ export function KinProfileSheetHost() {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the router's history to `openKinProfile`, which runs from handlers outside React
   useEffect(() => {
-    kinHistory = router.history;
+    setKinProfileHistory(router.history);
     return () => {
-      kinHistory = null;
+      setKinProfileHistory(null);
     };
   }, [router]);
   if (target === null || shown !== target.personId) return null;

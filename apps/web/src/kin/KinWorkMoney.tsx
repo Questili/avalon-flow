@@ -52,7 +52,7 @@ import { toastManager } from "../components/ui/toast";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinBillReader } from "./useKinBills";
-import { useKinOpenBillsChat } from "./useKinOpenChat";
+import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { KinCountryFirst } from "./KinCountryFirst";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { KinRatesDialog } from "./KinMoneyEstimate";

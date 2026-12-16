@@ -7,7 +7,7 @@ import {
   kinDealAddress,
   kinPlaceNamed,
   validateKinPlaceSearch,
-} from "../kin/kinPlaces";
+} from "../kin/kinPlaceSearch";
 
 export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/_places")({
   // What is open rides in the address, so a record can be linked to and Back closes it.

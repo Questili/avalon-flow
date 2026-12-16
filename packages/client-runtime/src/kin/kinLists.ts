@@ -60,6 +60,7 @@ import type { M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { KIN_OFFLINE_NOT_SENT, kinFailure } from "./kinAnswers.ts";
+import { KIN_NAV_LISTS_TITLE } from "./kinNavCopy.ts";
 import {
   isKinChatError,
   kinWorkAllDay,
@@ -190,7 +191,7 @@ export const KIN_LISTS_PAGE = {
 export const KIN_LISTS = {
   listGone: msg("You can't open this list"),
   goneDetail: msg("It's no longer shared with you, or it's in another company."),
-  title: "Lists",
+  title: KIN_NAV_LISTS_TITLE,
   search: msg("Search this list"),
   /** A list opened from a Money figure: only what the figure counted. */
   kept: "Counted in Money",
@@ -1221,7 +1222,7 @@ const shownFieldType = ({ type, link }: Pick<KinListField, "type" | "link">) =>
   type === "link" && link === "list" ? "text" : type;
 
 /** What `kin.work.lists` sends this build beyond the first clients' shape. */
-export const KIN_LIST_ACCEPT = ["number", "yesno", "remindOn", "check"] as const;
+export { KIN_LIST_ACCEPT } from "./kinListAccept.ts";
 
 /** A yes or no field's two answers, as stored and as read. */
 export const KIN_YES_NO = [

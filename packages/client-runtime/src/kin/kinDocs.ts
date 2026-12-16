@@ -39,7 +39,7 @@ import { kinDocBlockIndex, kinDocBlocks, kinDocParts } from "@t3tools/shared/kin
 import { kinDocCopyText } from "@t3tools/shared/kinDocCopyText";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import {
@@ -884,14 +884,13 @@ export function kinDocEditOutcome(
 
 // Pointing at a part
 
-/** A teammate can't change a company doc; they suggest, and the agent asks the owner. */
-export type KinDocAsk = "ask" | "change" | "suggest";
-
-/** What a person pointed at, waiting above the composer of the chat it will be sent in. */
-export interface KinPendingRef {
-  readonly ref: KinMessageRef;
-  readonly intent: KinDocAsk;
-}
+import type { KinPendingRef } from "./kinPendingRef.ts";
+export {
+  kinPendingRefAtom,
+  kinPendingRefKey,
+  type KinDocAsk,
+  type KinPendingRef,
+} from "./kinPendingRef.ts";
 
 /** The doc, or one of its sections, at the version on screen. */
 export function kinDocRef(
@@ -935,17 +934,6 @@ export const kinDocAskPlaceholder = (pending: KinPendingRef): string => {
 /** The line a teammate's suggestion starts with, ready in the box for them to finish. */
 export const kinDocSuggestStarter = (ref: Pick<KinMessageRef, "title" | "sectionTitle">) =>
   `I'd like to suggest a change to ${kinDocRefLabel(ref)}: `;
-
-/** One waiting reference per chat, set where a doc is read and taken where the chat is typed. */
-export const kinPendingRefAtom = Atom.family((chat: string) =>
-  Atom.make<KinPendingRef | null>(null).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`kin:pending-ref:${chat}`),
-  ),
-);
-
-export const kinPendingRefKey = (environmentId: string, chatId: string) =>
-  `${environmentId}\u0000${chatId}`;
 
 /**
  * The chat to ask about a doc in: the viewer's own with the agent that keeps it, else with the

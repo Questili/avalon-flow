@@ -22,6 +22,7 @@ import {
   type KinSpaceMorph,
 } from "../kinSpace.ts";
 import { useTeamFields } from "./kinTeamFields.ts";
+import { KIN_NAV_ARCHIVED_LABEL } from "../kinNavCopy.ts";
 import { visibleParts } from "./kinProspectSearch.ts";
 
 export const SPACE_MANAGE = {
@@ -41,7 +42,7 @@ export const SPACE_MANAGE = {
     "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
   ),
   restore: msg("Restore space"),
-  archived: msg("Archived"),
+  archived: KIN_NAV_ARCHIVED_LABEL,
   confirm: msg("Confirm archive"),
   willPause: msg("These workflows will pause:"),
   willStopWaiting: msg("Waiting runs on these paused workflows will stop:"),

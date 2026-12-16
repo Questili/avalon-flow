@@ -9,7 +9,10 @@ import {
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
-import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
+import {
+  KIN_NAV_ARCHIVED_LABEL,
+  KIN_NAV_LISTS_TITLE,
+} from "@t3tools/client-runtime/kin/kinNavCopy";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -33,7 +36,6 @@ import { Separator } from "../components/ui/separator";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
-import { SPACE_MANAGE } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import {
   SidebarGroup,
   SidebarMenu,
@@ -55,14 +57,14 @@ import {
 } from "./kinNavSpaces";
 import { KinNavBarMenu, KinNavPinMenu, useKinNavPins } from "./KinNavPins";
 import { kinSpaceLucide } from "./kinSpaceIcon";
-import { useKinTasksNeedsYou } from "./useKinAttention";
+import { useKinTasksNeedsYou } from "./useKinSidebarAttention";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinSeesClients } from "./useKinOwnerLevel";
-import { useKinDestinations } from "./useKinPlaces";
-import { kinListsOf, useKinLists, useKinListsReach } from "./useKinMoney";
+import { useKinDestinations } from "./useKinDestinations";
+import { useKinListsReach, useKinNavLists } from "./useKinNavLists";
 import { useKinShell } from "./useKinShell";
-import type { KinWorkTarget } from "./useKinWork";
+import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 
 const PLACE_ICON = { chats: MessagesSquareIcon, files: FolderIcon } as const;
 // The row says which one is current; the router's own match would also mark `/kin` (Chats) on
@@ -286,7 +288,7 @@ function KinNavList(props: KinWorkTarget) {
                 onClick={close}
               />
               <KinNavFold
-                name={m(SPACE_MANAGE.archived)}
+                name={m(KIN_NAV_ARCHIVED_LABEL)}
                 kind="archived"
                 rows={archived}
                 start={false}
@@ -448,8 +450,8 @@ function useKinNavUtilities(
   const lists = useKinListsReach(target, input.money);
   const shell = useKinShell(environmentId);
   const sections = kinListSections(shell).filter((section) => section.on);
-  const read = useKinLists(target, { enabled: sections.length > 0 });
-  const names = new Map(kinListsOf(read).map((def) => [def.list, def.name]));
+  const { lists: navLists } = useKinNavLists(target, sections.length > 0);
+  const names = new Map(navLists.map((def) => [def.list, def.name]));
   const openList = /^\/kin\/[^/]+\/[^/]+\/list\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
   const m = useMessages();
   return [
@@ -477,7 +479,7 @@ function useKinNavUtilities(
           {
             id: "lists",
             icon: ListIcon,
-            name: KIN_LISTS.title,
+            name: KIN_NAV_LISTS_TITLE,
             active: /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(pathname),
             data: { "data-kin-page": "lists" },
             link: (

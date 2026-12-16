@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { Outlet, useLocation, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { useMessages } from "gt-react";
 import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
@@ -16,15 +17,15 @@ import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinPhoneBar } from "./KinPhoneBar";
 import { KinChatList } from "./KinChatList";
-import { KinConnectServer, KinSignedOutHost, useKinSignedOutHost } from "./KinConnectServer";
+import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { startKinOutbox } from "./kinOutbox";
 import { KinPicturesHost } from "./kinPictures";
 import { KinFilePreviewHost } from "./KinFilePreview";
-import { KinProfileSheetHost } from "./KinProfileSheet";
-import { KinPeoplePickerHost } from "./KinPeopleChat";
+import { kinPeoplePickAtom } from "./kinPeoplePickerState";
+import { kinProfileSheetAtom, PROFILE_PARAM, setKinProfileHistory } from "./kinProfileState";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
 import { KinToday } from "./KinToday";
 import { KinUpdatedLine } from "./KinUpdatedLine";
@@ -44,6 +45,57 @@ const KinLeadDialogHost = kinLazy(() =>
 const KinGroupDialogHost = kinLazy(() =>
   import("./KinGroupDialog").then((module) => ({ default: module.KinGroupDialogHost })),
 );
+const KinProfileSheetLazy = kinLazy(() =>
+  import("./KinProfileSheet").then((module) => ({ default: module.KinProfileSheetHost })),
+);
+const KinPeoplePickerLazy = kinLazy(() =>
+  import("./KinPeopleChat").then((module) => ({ default: module.KinPeoplePickerHost })),
+);
+const KinConnectServer = kinLazy(() =>
+  import("./KinConnectServer").then((module) => ({ default: module.KinConnectServer })),
+);
+const KinSignedOutHost = kinLazy(() =>
+  import("./KinConnectServer").then((module) => ({ default: module.KinSignedOutHost })),
+);
+
+function KinProfileSheetGate() {
+  const target = useAtomValue(kinProfileSheetAtom);
+  const router = useRouter();
+  const shown = useLocation({
+    select: (location) => new URLSearchParams(location.searchStr).get(PROFILE_PARAM),
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the router's history to `openKinProfile` before the profile sheet chunk loads
+  useEffect(() => {
+    setKinProfileHistory(router.history);
+    return () => {
+      setKinProfileHistory(null);
+    };
+  }, [router]);
+  if (target === null || shown !== target.personId) return null;
+  return (
+    <KinLazy
+      line
+      fallback={<KinLoadingLine />}
+      onDismiss={() => appAtomRegistry.set(kinProfileSheetAtom, null)}
+    >
+      <KinProfileSheetLazy />
+    </KinLazy>
+  );
+}
+
+function KinPeoplePickerGate() {
+  const target = useAtomValue(kinPeoplePickAtom);
+  if (target === null) return null;
+  return (
+    <KinLazy
+      line
+      fallback={<KinLoadingLine />}
+      onDismiss={() => appAtomRegistry.set(kinPeoplePickAtom, null)}
+    >
+      <KinPeoplePickerLazy />
+    </KinLazy>
+  );
+}
 export function KinDialogsWhenOpen() {
   const opensAgent = useSearch({
     from: "/_chat/kin",
@@ -114,8 +166,8 @@ export function KinPage() {
       <KinDialogsWhenOpen />
       <KinPicturesHost />
       <KinFilePreviewHost />
-      <KinProfileSheetHost />
-      <KinPeoplePickerHost />
+      <KinProfileSheetGate />
+      <KinPeoplePickerGate />
       <KinMessageAlerts />
       <KinDesktopAlerts />
       <KinSettingsModalHost />
@@ -162,11 +214,15 @@ export function KinNoChat() {
       <div className="min-h-0 flex-1 overflow-y-auto md:flex">
         {signedOut !== null ? (
           <div className="contents max-md:hidden">
-            <KinSignedOutHost host={signedOut} />
+            <KinLazy fallback={<KinLoadingLine />}>
+              <KinSignedOutHost host={signedOut} />
+            </KinLazy>
           </div>
         ) : host._tag === "none" ? (
           <div className="contents max-md:hidden">
-            <KinConnectServer />
+            <KinLazy fallback={<KinLoadingLine />}>
+              <KinConnectServer />
+            </KinLazy>
           </div>
         ) : target === null ? (
           wideOnlyNoChat

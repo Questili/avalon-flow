@@ -1,24 +1,24 @@
 {
   "marginPercent": 5,
   "gzipLevel": 9,
-  "measuredCommit": "14af723e3d",
+  "measuredCommit": "d654197fc3",
   "web": {
     "web/app-shell": {
       "description": "App shell boot closure loaded before any route mounts (index.html entry + app-shell static JS and CSS imports).",
-      "measuredBytesGz": 2253342,
-      "budgetBytesGz": 2366010,
+      "measuredBytesGz": 1657903,
+      "budgetBytesGz": 1740799,
       "enforcedInCi": true
     },
     "web/home": {
       "description": "Home (/kin) first-screen static JS and CSS closure (also covers Tasks via kin-start).",
-      "measuredBytesGz": 2426866,
-      "budgetBytesGz": 2548210,
+      "measuredBytesGz": 2020375,
+      "budgetBytesGz": 2121394,
       "enforcedInCi": true
     },
     "web/chat": {
       "description": "Chat (/kin/:environmentId/:orgId/:chatId) first-screen static JS and CSS closure.",
-      "measuredBytesGz": 3494057,
-      "budgetBytesGz": 3668760,
+      "measuredBytesGz": 3381213,
+      "budgetBytesGz": 3550274,
       "enforcedInCi": true
     }
   },

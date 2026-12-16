@@ -7,10 +7,14 @@ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalon
 import { peekPairingTokenFromUrl } from "../environments/primary";
 import { fetchSessionState } from "../environments/primary/auth";
 import { kinPrimaryAccessEndedAtom, kinPrimaryDroppedAtom } from "./kinPrimaryAccessEnded";
+import { kinLazy, KinLazy } from "./KinLazy";
 import { onKinSignOutElsewhere } from "./kinSignedOutHere";
-import { KinRecoveryEntry } from "./KinRecoveryCode";
 import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
+
+const KinRecoveryEntry = kinLazy(() =>
+  import("./KinRecoveryCode").then((module) => ({ default: module.KinRecoveryEntry })),
+);
 
 // Lazy: the sweep reaches the outbox, which a host that never ends a session need not load.
 const startKinSessionEnds = () =>
@@ -36,12 +40,15 @@ export function withKinAccessEndedGate(PairPage: () => ReactNode) {
   return function KinGatedPairPage() {
     const { authGateState } = useRouteContext({ from: "/pair" });
     if (authGateState?.status !== "requires-auth") return <PairPage />;
+    const gated = (
+      <KinAccessEndedGate>
+        <PairPage />
+      </KinAccessEndedGate>
+    );
     return (
-      <KinRecoveryEntry>
-        <KinAccessEndedGate>
-          <PairPage />
-        </KinAccessEndedGate>
-      </KinRecoveryEntry>
+      <KinLazy fallback={gated}>
+        <KinRecoveryEntry>{gated}</KinRecoveryEntry>
+      </KinLazy>
     );
   };
 }
