@@ -15,6 +15,7 @@ import * as EgressGuard from "./EgressGuard.ts";
 import { type FakeMailProvider, fileStore, makeFakeMail } from "./FakeMail.ts";
 import { makeFakeTools } from "./FakeTools.ts";
 import * as Marking from "./marking.ts";
+import { KinMailDigester, KinMailDigestUnavailable } from "../arrivals/mailDigest.ts";
 
 /**
  * Fake vendors for tests and the kin-verify rig, never imported by the shipped server: they reach
@@ -155,6 +156,23 @@ const connectFakeAccounts = Effect.fn("KinDevFakeMail.connect")(
   ),
 );
 
+/** A mail whose text holds this makes the fake digest helper fail, as an unreachable model would. */
+const FAKE_DIGEST_FAILS = "[fake-digest-fails]";
+
+/** The rig's digest helper: a line a mail from the mail's own fields, no model. */
+const fakeMailDigester = KinMailDigester.of({
+  digest: Effect.fn("KinMailDigester.fake")(function* (_mailbox, mails) {
+    if (mails.some((mail) => (mail.text ?? "").includes(FAKE_DIGEST_FAILS)))
+      return yield* new KinMailDigestUnavailable({});
+    return mails.map((mail) => ({
+      mail: mail.mail,
+      gist: `fake digest line for "${mail.subject ?? ""}"`,
+      needs_person: false,
+      dates_and_amounts: [],
+    }));
+  }),
+});
+
 /** The fakes a test or the rig hands to `DevFakes`: the mailbox when `mail` names accounts. */
 export const kinDevFakes = (options: {
   readonly mail?: string | undefined;
@@ -186,6 +204,7 @@ export const kinDevFakes = (options: {
             ),
           )
         : undefined,
+    mailDigester: mail === undefined ? undefined : fakeMailDigester,
     connect: (owner) => (mail === undefined ? Effect.void : connectFakeAccounts(mail, owner)),
   };
 };

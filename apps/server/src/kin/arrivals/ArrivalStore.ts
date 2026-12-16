@@ -283,13 +283,13 @@ export const gap = Effect.fn("KinArrivalStore.gap")(function* (
     ON CONFLICT DO NOTHING`;
 });
 
-/** Parked mail and pending gap work survive the history retention window. */
+/** Parked mail, and held mail and pending gap work of a live company mailbox, outlive retention. */
 export const prune = Effect.fn("KinArrivalStore.prune")(function* (now: number) {
   const sql = yield* SqlClient.SqlClient;
   // Retention scans every org, bounded by the batch.
   yield* sql`DELETE FROM kin_arrivals WHERE rowid IN (SELECT rowid FROM kin_arrivals
       WHERE noticed_at < ${now - KEEP_MS} AND state != 'parked'
-        AND (class IS NOT 'gap' OR retry_at IS NULL OR NOT EXISTS (
+        AND ((class IS NOT 'gap' OR retry_at IS NULL) AND state != 'looking' OR NOT EXISTS (
           SELECT 1 FROM kin_connections c WHERE c.org_id = kin_arrivals.org_id
             AND c.connection_id = kin_arrivals.connection_id AND c.removed_at IS NULL
             AND c.person_id IS NULL
