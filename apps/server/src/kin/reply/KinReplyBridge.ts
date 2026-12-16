@@ -44,9 +44,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import * as FileSystem from "effect/FileSystem";
-import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { pageMoneyWords, pageSections, scheduledWake } from "../pulse/briefPage.ts";
+import { scheduledWake } from "../pulse/briefPage.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
@@ -644,8 +642,6 @@ const make = Effect.gen(function* () {
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
   const scope = yield* Effect.scope;
   const toolStarts = yield* Effect.serviceOption(ToolBlockStarts.ToolBlockStarts);
-  const pages = yield* Effect.serviceOption(KinAttachmentStore);
-  const files = yield* Effect.serviceOption(FileSystem.FileSystem);
   const wakes = new Map<ThreadId, Wake>();
   const byWakeup = new Map<KinWakeupId, Wake>();
   // Wake-ups between their claim and `begin`, and the chat whose line they hold.
@@ -935,6 +931,16 @@ const make = Effect.gen(function* () {
       AND NOT EXISTS (SELECT 1 FROM kin_events m WHERE m.org_id = e.org_id
         AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
       ORDER BY e.event_id LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
+  // A schedule woke this turn and nobody spoke in it (`toldToPostPage`). Plain text reaches the
+  // chat only without the send-only voice, so the voice is not asked here.
+  const scheduledTurn = (wake: Wake) =>
+    scheduledWake(wake.orgId, wake.wakeupId, { ...wake.lane, voice: "send" }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orElseSucceed(() => false),
+    );
+  // Where a page shows in a message. No title here: `placeFigures` takes it from the stored page,
+  // and a `]` in one would break the line.
+  const pageLine = (page: { readonly id: string }) => `![](${KIN_FIGURE_SCHEME}${page.id})`;
   // A schedule's text reads as a page however it was written: label lines become headings, and
   // the seeded briefs fall back to one heading (`kinAsPage`). The morning page's is
   // `KinChatRepository.briefForm`'s.
@@ -943,44 +949,38 @@ const make = Effect.gen(function* () {
     text: string,
   ) {
     if (wake.replied || kinIsPage(text)) return text;
-    // Beside its page the text is the takeaway: a line or two, never a heading over the page.
-    if (yield* postedPage(wake, true)) return text;
+    const scheduled = scheduledTurn(wake);
+    // Beside its page the text is the takeaway, never a heading over the page. A schedule's page
+    // leads its one message, the takeaway its caption and the push's line (`kinPageGist`).
+    const pages = yield* pendingPages(wake);
+    if (pages.length > 0)
+      return !text.includes(KIN_FIGURE_SCHEME) && (yield* scheduled)
+        ? [...pages.map(pageLine), text].join("\n\n")
+        : text;
     const brief = yield* briefIn(wake);
     if (brief !== undefined) return kinAsPage(text, SEEDED_BRIEFS.has(brief.scheduleId));
     // Any other schedule's turn (a teammate's own check-in, a scheduled run) that sent text in
-    // place of its page: its labels become headings, and a single thing stays as written. Plain
-    // text reaches the chat only without the send-only voice, so the voice is not asked here.
-    return (yield* scheduledWake(wake.orgId, wake.wakeupId, { ...wake.lane, voice: "send" }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => false),
-    ))
-      ? kinAsPage(text, false)
-      : text;
+    // place of its page: its labels become headings, and a single thing stays as written.
+    return (yield* scheduled) ? kinAsPage(text, false) : text;
   });
-  // A page (`kin_visual`) this turn made in its chat; `pending` only one not yet under a reply.
-  const postedPage = (wake: Wake, pending = false) =>
+  // A page (`kin_visual`) this turn made in its chat.
+  const postedPage = (wake: Wake) =>
     sql`SELECT 1 FROM kin_turn_figures WHERE org_id = ${wake.orgId}
       AND wakeup_id = ${wake.wakeupId} AND chat_id = ${wake.lane.chatId} AND kind = 'visual'
-      AND (${pending ? 1 : 0} = 0 OR message_id IS NULL) LIMIT 1`.pipe(
+      LIMIT 1`.pipe(
       Effect.map((rows) => rows.length > 0),
       Effect.orElseSucceed(() => false),
     );
-  // The sections of the pages this turn posted, so Kin's own lines leave out what they already say.
-  const pageWords = Effect.fn("KinReplyBridge.pageWords")(
-    function* (wake: Wake) {
-      if (Option.isNone(pages) || Option.isNone(files)) return [];
-      const rows = yield* sql<{ id: string }>`SELECT attachment_id AS id FROM kin_turn_figures
-        WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
-          AND chat_id = ${wake.lane.chatId} AND kind = 'visual' AND attachment_id IS NOT NULL`;
-      const stored = yield* pages.value.stored(rows.map((row) => row.id));
-      const texts = yield* Effect.forEach(stored, (file) => files.value.readFileString(file.path));
-      return pageSections(texts.join(" ")).map(({ title, text }) => ({
-        title,
-        text: text.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&"),
-      }));
-    },
-    Effect.orElseSucceed(() => []),
-  );
+  // The pages this turn made that no reply holds yet.
+  const pendingPages = (wake: Wake) =>
+    sql<{ id: string; title: string | null }>`SELECT figure_id AS id,
+        json_extract(embed_json, '$.title') AS title FROM kin_turn_figures
+      WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
+        AND chat_id = ${wake.lane.chatId} AND kind = 'visual' AND message_id IS NULL
+      ORDER BY created_at, rowid`.pipe(
+      Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
+      Effect.orElseSucceed(() => []),
+    );
   // A schedule's turn that said something without its page: the text stood in for it (the page
   // repair above), and Health counts the miss.
   const notePageMiss = Effect.fn("KinReplyBridge.notePageMiss")(
@@ -1048,12 +1048,33 @@ const make = Effect.gen(function* () {
           AND chat_id = ${wake.lane.chatId} AND person_id IS NOT NULL AND left_at IS NULL)`;
     return row?.count ?? 0;
   });
-  // The morning page is Kin's, whatever a finished turn wrote (`pulse/checkIn.ts`): with no page
-  // of the turn's own, Kin posts one with its quiet line; on the weekly brief's day Kin's figures
-  // go on it, or follow it as ordinary messages when it has no room. A failed turn posts nothing.
+  // The morning page is Kin's, whatever a finished turn wrote (`pulse/checkIn.ts`): a turn that drew
+  // its own page was given Kin's lines for it (`pulse.page-lines`), so nothing follows that page.
+  // Otherwise Kin posts its quiet line when the turn wrote nothing, and its Money lines or the
+  // week's figures go on the text page, or follow it when it has no room. A failed turn posts nothing.
   const settlePage = Effect.fn("KinReplyBridge.settlePage")(
     function* (wake: Wake, finished: boolean) {
       if (!finished || wake.withheld !== null) return;
+      if (yield* postedPage(wake)) {
+        // A schedule's page drawn with nothing said after it still goes as one message that
+        // rings, its title the caption; left to `settleFigures` it would be a silent card.
+        const pages = yield* pendingPages(wake);
+        if (pages.length === 0 || wake.replied || !(yield* scheduledTurn(wake))) return;
+        const result = yield* deliver(
+          wake,
+          `kin-page:${wake.wakeupId}`,
+          [[...pages.map(pageLine), pages[0]!.title].join("\n\n").trim()],
+          -1,
+        );
+        if (result._tag !== "posted") {
+          wake.withheld ??= result;
+          return;
+        }
+        wake.lastReply = result.last;
+        wake.answered = true;
+        wake.replied = true;
+        return;
+      }
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
       // Kin's page carries the company's money: only for a turn only the owner level reads.
@@ -1077,8 +1098,6 @@ const make = Effect.gen(function* () {
         wake.answered = true;
         wake.replied = true;
       }
-      // Beside the turn's own page, Kin's lines are a block of their own right after it.
-      const beside = yield* postedPage(wake);
       // Each morning but the figures' day, which lists them, Kin's own Money lines go on the page.
       if (brief.figures !== 1) {
         const money = yield* morningMoneyFor({
@@ -1088,14 +1107,14 @@ const make = Effect.gen(function* () {
           offeredFacts: yield* toldBy(wake.orgId, [brief.eventId]).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ),
-          ...pageMoneyWords(
-            kinPageSections(slot.body).map(({ title, markdown }) => ({ title, text: markdown })),
-            beside ? yield* pageWords(wake) : [],
-          ),
+          said: kinPageSections(slot.body)
+            .filter(({ title }) => title !== null && KIN_MONEY_SECTION.match.test(title.trim()))
+            .map(({ markdown }) => markdown)
+            .join("\n"),
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (money.length === 0) return;
         const page = kinPageWithLines(slot.body, KIN_MONEY_SECTION, money);
-        if (!beside && page.length <= REPLY_PART_CHARS) {
+        if (page.length <= REPLY_PART_CHARS) {
           const result = yield* store(wake, slot, { body: page, money }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
@@ -1116,10 +1135,7 @@ const make = Effect.gen(function* () {
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-          if (
-            !beside &&
-            slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM
-          ) {
+          if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
             const result = yield* appendTo(wake, slot, figures, -1);
             if (result._tag === "posted") return;
             if (result._tag === "withheld" && result.reason !== "not_found") {
@@ -1623,7 +1639,13 @@ const make = Effect.gen(function* () {
             const [reminder] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${wake.orgId}
               AND agent_id = ${wake.agentId} AND wakeup_id = ${wake.wakeupId} AND tag = 'deferral.due'
               AND json_extract(json, '$.subject.type') = 'reminder' ORDER BY event_id LIMIT 1`;
-            const level = wake.startedByPerson || reminder !== undefined ? "now" : requestedLevel;
+            // A schedule's page rings whatever level was asked: the person set it to hear it.
+            const paged =
+              requestedLevel === "quiet" &&
+              (yield* pendingPages(wake)).length > 0 &&
+              (yield* scheduledTurn(wake));
+            const level =
+              wake.startedByPerson || reminder !== undefined || paged ? "now" : requestedLevel;
             if (stored !== undefined) {
               if (!stored.held || level !== "check_in") return yield* alreadySent;
               return {

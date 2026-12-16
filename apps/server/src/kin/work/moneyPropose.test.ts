@@ -1038,3 +1038,110 @@ it.effect(
       assert.deepStrictEqual(yield* numbered(), [{ number }]);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "mark_bill_paid without a bank debit posts one card; owner or books holder taps once to pay it",
+  () =>
+    Effect.gen(function* () {
+      const { direct, chat, queue, records, sql } = yield* seed();
+      const writer = {
+        actor: { _tag: "person", personId: rhea.personId },
+        askedBy: rhea.personId,
+        via: "owner",
+      } as const;
+      const owner = { _tag: "person", personId: rhea.personId } as const;
+      yield* defineList(orgId, yield* proposalFor(orgId, { template: "expenses" }), started);
+      const due = started + 3 * DAY_MS;
+      const { row: rent } = yield* records.create(orgId, writer, {
+        list: "expenses",
+        title: "November office rent",
+        state: "open",
+        owner,
+        amount: { minor: 450_00, currency: "INR" },
+        dueAt: due,
+        fields: { vendor: "Harbour Properties" },
+        originKey: "rent-bill",
+      });
+
+      const lead = yield* askTurn("Mark EXP-1 paid on 2026-11-20", direct.chatId, rhea);
+      const opened = yield* proposeMoney(lead, {
+        kind: "mark_bill_paid",
+        target: rent.key,
+        day: "2026-11-20",
+      });
+      // Nothing recorded before the tap, and a retry in the same turn returns the same card.
+      assert.strictEqual((yield* records.get(orgId, rent.key))!.state, "open");
+      assert.strictEqual(
+        (yield* proposeMoney(lead, {
+          kind: "mark_bill_paid",
+          target: rent.key,
+          day: "2026-11-20",
+        })).askId,
+        opened.askId,
+      );
+
+      const { widget } = yield* chat.readAsk([rhea], opened.askId);
+      const state = decode(widget.state);
+      const blocks = decodeKinAskBlocks(state.blocks)!;
+      assert.deepInclude(blocks.buttons[0], {
+        label: `Mark ${rent.key} paid`,
+        main: true,
+        does: { action: "money.mark_bill_paid" },
+      });
+      assert.include(blocks.buttons[0]!.line!, rent.key);
+      assert.include(blocks.buttons[0]!.line!, "₹450.00");
+      assert.include(blocks.buttons[0]!.line!, "20 Nov");
+      assert.deepStrictEqual(
+        yield* sql`SELECT protected FROM kin_asks WHERE org_id = ${orgId} AND ask_id = ${opened.askId}`,
+        [{ protected: 1 }],
+      );
+
+      // A teammate without books cannot tap it.
+      const memberRefused = yield* chat.act(zoya, tapOf(widget, "member")).pipe(Effect.flip);
+      assert.include(memberRefused, { reason: "not_found" });
+      assert.strictEqual((yield* records.get(orgId, rent.key))!.state, "open");
+
+      // Owner tap marks it paid once; second tap and re-proposal are refused.
+      yield* chat.act(rhea, tapOf(widget, "owner-pay"));
+      const paid = (yield* records.get(orgId, rent.key))!;
+      assert.strictEqual(paid.state, "done");
+      assert.strictEqual(paid.dueAt, due);
+      // The company has no zone set, so the day is the host's.
+      assert.strictEqual(new Intl.DateTimeFormat("en-CA").format(paid.dateAt!), "2026-11-20");
+      const secondTap = yield* chat.act(rhea, tapOf(widget, "second-tap")).pipe(Effect.flip);
+      assert.isString(secondTap.message);
+      const alreadyPaid = yield* proposeMoney(lead, {
+        kind: "mark_bill_paid",
+        target: rent.key,
+        day: "2026-11-21",
+      }).pipe(Effect.flip);
+      assert.include(alreadyPaid.message, "already paid");
+
+      // Hand Zoya "books": her tap marks a second open bill paid on its own card.
+      yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id IS NULL`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, ${started})`;
+      const { row: power } = yield* records.create(orgId, writer, {
+        list: "expenses",
+        title: "Power bill",
+        state: "open",
+        owner,
+        amount: { minor: 120_00, currency: "INR" },
+        fields: { vendor: "Grid Utility" },
+        originKey: "power-bill",
+      });
+      const zoyaChat = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+      const zoyaTurn = yield* askTurn("Paid EXP-2 today", zoyaChat.chatId, zoya);
+      const zoyaCard = yield* proposeMoney(zoyaTurn, {
+        kind: "mark_bill_paid",
+        target: power.key,
+      });
+      assert.strictEqual((yield* records.get(orgId, power.key))!.state, "open");
+      const { widget: zoyaWidget } = yield* chat.readAsk([zoya], zoyaCard.askId);
+      yield* chat.act(zoya, tapOf(zoyaWidget, "books-holder-pay"));
+      assert.strictEqual((yield* records.get(orgId, power.key))!.state, "done");
+      const zoyaSecond = yield* chat.act(zoya, tapOf(zoyaWidget, "books-second")).pipe(Effect.flip);
+      assert.isString(zoyaSecond.message);
+    }).pipe(Effect.provide(layer)),
+);

@@ -1944,13 +1944,18 @@ export const openCounts = Effect.fn("KinRegisters.openCounts")(function* (
   orgId: KinOrgId,
   /** For a person, only entries they see, and lists with none left out. */
   viewer: KinViewer,
+  /** Lists the caller can return; when given, other lists are not scanned. */
+  only?: ReadonlyArray<string>,
 ) {
+  if (only !== undefined && only.length === 0) return new Map<string, number>();
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ id: string; open: number }>`SELECT r.register_id AS id,
       SUM(r.state NOT IN ('done', 'dropped')) AS open FROM kin_records r
-    WHERE r.org_id = ${orgId} AND ${
-      viewer._tag === "ownerLevel" ? sql`r.state NOT IN ('done', 'dropped')` : seenBy(sql, viewer)
-    }
+    WHERE r.org_id = ${orgId}
+      ${only === undefined ? sql`` : sql`AND r.register_id IN ${sql.in(only)}`}
+      AND ${
+        viewer._tag === "ownerLevel" ? sql`r.state NOT IN ('done', 'dropped')` : seenBy(sql, viewer)
+      }
     GROUP BY r.register_id ORDER BY r.register_id`;
   return new Map(rows.map((row) => [row.id, row.open]));
 });
