@@ -146,18 +146,40 @@ describe("kin release check", () => {
   });
 
   it("fails and says so when no stage ran to the end, and calls any gap partial with no deploy line", () => {
-    const passed = (mode: Findings["mode"]) =>
-      stagesOf(mode).map((name) =>
-        name === "models"
-          ? stage(name, "skipped", "checked by static's check:changed", { checkedBy: "static" })
-          : stage(name, "pass"),
-      );
+    const passed = (mode: Findings["mode"]) => stagesOf(mode).map((name) => stage(name, "pass"));
     const whole = reportOf("quick", passed("quick"));
     assert.isFalse(whole.partial);
     assert.strictEqual(exitOf(whole, new Set()), 0);
     assert.include(
       markdown(whole, { ...compare([], [], []), against: "x" }, 0),
       "Deploy this commit",
+    );
+
+    // models skipped via checkedBy: "static" is never a complete models check: partial, no deploy, no baseline.
+    const skippedViaStatic = reportOf(
+      "quick",
+      stagesOf("quick").map((name) =>
+        name === "models"
+          ? stage(name, "skipped", "checked by static's check:changed", { checkedBy: "static" })
+          : stage(name, "pass"),
+      ),
+    );
+    assert.isTrue(skippedViaStatic.partial);
+    assert.deepStrictEqual(
+      skippedViaStatic.notChecked.map((one) => one.stage),
+      ["models"],
+    );
+    assert.notInclude(
+      markdown(
+        skippedViaStatic,
+        { ...compare([], [], completedStagesOf(skippedViaStatic.stages)), against: "x" },
+        0,
+      ),
+      "Deploy this commit",
+    );
+    assert.throws(
+      () => releaseEntryFrom(skippedViaStatic, skippedViaStatic.commit, "findings.json"),
+      /refusing to mark .* released from a partial run/,
     );
 
     // --full --only restore on a Mac: the one stage picked skipped, so nothing was checked.
@@ -192,8 +214,8 @@ describe("kin release check", () => {
     assert.include(subsetSaid, "Partial run");
     assert.notInclude(subsetSaid, "Deploy this commit");
 
-    // models skipped because static ran them counts only while static itself finished.
-    const staticStopped = passed("quick").map((one) =>
+    // A failed static stage leaves static unchecked (and models unchecked if skipped).
+    const staticStopped = skippedViaStatic.stages.map((one) =>
       one.stage === "static" ? stage("static", "fail", "1 finding(s)") : one,
     );
     assert.deepStrictEqual(
@@ -707,6 +729,41 @@ describe("kin release check", () => {
       );
     } finally {
       NodeFS.rmSync(runnerFailed, { recursive: true, force: true });
+    }
+
+    // (g) Clean trace with exit 2 and a stale violation left in summary.json must fail unfinished
+    //     and never invent a violation from summary.json alone.
+    const staleSummaryDir = tempDir("kin-ui-fuzz-stale-summary-");
+    try {
+      for (const role of roles) {
+        const traceDir = NodePath.join(staleSummaryDir, role, "trace");
+        NodeFS.mkdirSync(traceDir, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(traceDir, "trace.jsonl"), sampleTrace());
+      }
+      writeRunJson(staleSummaryDir, { owner: 0, coowner: 0, lead: 0, member: 2 });
+      NodeFS.writeFileSync(
+        NodePath.join(staleSummaryDir, "summary.json"),
+        JSON.stringify(
+          Object.fromEntries(
+            roles.map((role) => [
+              role,
+              {
+                states: 2,
+                actions: 1,
+                violations: role === "member" ? { noSheetOnSheet: 1 } : {},
+              },
+            ]),
+          ),
+        ),
+      );
+      const outcome = readUiFuzzOutcome({ out: staleSummaryDir, roles });
+      assert.isFalse(finished(outcome.findings));
+      assert.deepStrictEqual(
+        outcome.findings.map((one) => `${one.check}:${one.step}:${one.role}`),
+        ["bombadil:run:member"],
+      );
+    } finally {
+      NodeFS.rmSync(staleSummaryDir, { recursive: true, force: true });
     }
   });
 

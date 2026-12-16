@@ -144,17 +144,9 @@ export const selectedStages = (only: string | undefined, mode: Findings["mode"])
 
 /** The mode's stages that didn't run to the end, and why: a run with any is partial, not a verdict. */
 export const notCheckedOf = (mode: Findings["mode"], stages: ReadonlyArray<StageResult>) => {
-  const done = (stage: Stage, seen = new Set<Stage>()): boolean => {
-    if (seen.has(stage)) return false;
-    seen.add(stage);
-    const one = stages.find((result) => result.stage === stage);
-    return (
-      one !== undefined &&
-      (one.complete || (one.checkedBy !== undefined && done(one.checkedBy, seen)))
-    );
-  };
+  const completed = new Set(completedStagesOf(stages));
   return stagesOf(mode)
-    .filter((stage) => !done(stage))
+    .filter((stage) => !completed.has(stage))
     .map((stage) => {
       const one = stages.find((result) => result.stage === stage);
       const why =
@@ -402,8 +394,6 @@ interface Context {
   readonly keepTraces: boolean;
   readonly lifecycleWorkers: number;
   readonly report: Findings;
-  /** Models `check:changed` already ran in this run's static stage, so `models` skips them. */
-  readonly modelsChecked: Set<string>;
 }
 
 const kv = (ctx: Context, stage: Stage, instance: string, ...args: string[]) =>
@@ -442,7 +432,6 @@ const staticChecks = async (ctx: Context): Promise<Finding[]> => {
       outcome!,
     ),
   );
-  for (const name of modelsRan(output)) ctx.modelsChecked.add(name);
   if (code !== 0 && failed.length === 0)
     failed.push(
       didNotFinish(
@@ -456,22 +445,9 @@ const staticChecks = async (ctx: Context): Promise<Finding[]> => {
   return failed;
 };
 
-/** A stage skipped because another stage of this run already ran its checks. */
-class CheckedBy {
-  readonly stage: Stage;
-  readonly note: string;
-  constructor(stage: Stage, note: string) {
-    this.stage = stage;
-    this.note = note;
-  }
-}
-
-const models = async (ctx: Context): Promise<Finding[] | CheckedBy> => {
+const models = async (ctx: Context): Promise<Finding[]> => {
   const found: Finding[] = [];
-  const left = MODELS.filter((name) => !ctx.modelsChecked.has(name));
-  if (left.length === 0)
-    return new CheckedBy("static", `checked by static's check:changed: ${MODELS.join(", ")}`);
-  for (const name of left) {
+  for (const name of MODELS) {
     const { code, output } = await run(ctx.log("models"), process.execPath, [
       NodePath.join(ROOT, "scripts", "kin-model.ts"),
       name,
@@ -1113,10 +1089,9 @@ export const readUiFuzzOutcome = (options: {
             `summary.json omitted trace violations: ${missingFromSummary.join(", ")}`,
           ),
         );
-      const violationNames = [...new Set([...summaryViolations, ...traceViolations])];
-      for (const property of violationNames)
+      for (const property of traceViolations)
         found.push(finding("ui-fuzz", "property", property, role, "violated"));
-      if (one !== undefined && one.exit === 2 && violationNames.length === 0)
+      if (one !== undefined && one.exit === 2 && traceViolations.length === 0)
         found.push(
           didNotFinish(
             "ui-fuzz",
@@ -1250,7 +1225,7 @@ const lookbook = async (ctx: Context): Promise<Finding[] | string> => {
   return found;
 };
 
-const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string | CheckedBy>> = {
+const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string>> = {
   static: staticChecks,
   models,
   properties,
@@ -1334,7 +1309,6 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     keepTraces: Boolean(args["keep-traces"]),
     lifecycleWorkers: lifecycleWorkersOf(args["lifecycle-workers"] as string | undefined),
     report,
-    modelsChecked: new Set(),
   };
   const previousFingerprints = new Set(against.findings.map((one) => one.fingerprint));
   let stopped: string | undefined;
@@ -1361,7 +1335,7 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     }
     const started = Date.now();
     console.log(`[release-check] ${stage}…`);
-    let outcome: Finding[] | string | CheckedBy;
+    let outcome: Finding[] | string;
     try {
       outcome = await RUNNERS[stage](ctx);
     } catch (error) {
@@ -1371,10 +1345,6 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     if (typeof outcome === "string") {
       result.status = "skipped";
       result.note = outcome;
-    } else if (outcome instanceof CheckedBy) {
-      result.status = "skipped";
-      result.note = outcome.note;
-      result.checkedBy = outcome.stage;
     } else {
       report.findings.push(...outcome);
       result.complete = finished(outcome);
