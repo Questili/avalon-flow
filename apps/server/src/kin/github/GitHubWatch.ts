@@ -69,7 +69,7 @@ import {
   type WatchRow,
 } from "./githubWatchStore.ts";
 import { gitHubApp } from "./KinGitHubApp.ts";
-import { type DiffSelection, reviewText, selectChanges } from "./reviewDiff.ts";
+import { reviewText } from "./reviewDiff.ts";
 import { KinGitHubHook } from "./appHook.ts";
 import {
   CHECKS_OFFER,
@@ -1081,7 +1081,7 @@ export const readDiff = (
   wholeDiff(get, repo, at).pipe(
     Effect.map((read) => {
       if (read === undefined) return undefined;
-      return promptDiff(reviewText(read.text, at.base), read.partial, at.canReadOn);
+      return promptDiff(reviewText(read.text), read.partial, at.canReadOn);
     }),
   );
 
@@ -1167,7 +1167,6 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
   /** With `askedBy`: the ask's chat and turn, where its result is told. */
   readonly asked?: { readonly chatId: KinChatId; readonly wakeupId: KinWakeupId } | undefined;
   readonly reReview?: ReReview | undefined;
-  readonly selection?: typeof DiffSelection.Type | undefined;
   readonly related?: KinGithubTrigger["related"];
   readonly conversation?: KinGithubTrigger["conversation"];
   readonly ownerAuthored?: true | undefined;
@@ -1286,7 +1285,8 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
         }),
       );
       if (trigger.kind === "review" || trigger.kind === "review_request")
-        yield* sql`UPDATE kin_events SET json = json_set(json, '$._reviewDiff', json(${toJson({ selection: input.selection })}))
+        // Marks a diff that `kin_github_diff` reads on as the prompt showed it, headers compacted.
+        yield* sql`UPDATE kin_events SET json = json_set(json, '$._reviewDiff', json('{}'))
           WHERE org_id = ${orgId} AND event_id = ${eventId}`;
       if (reask)
         yield* sql`UPDATE kin_events SET json = json_set(json, '$._reask', 1)
@@ -1902,26 +1902,16 @@ export const make = Effect.gen(function* () {
     const ahead =
       range.status === 200 &&
       Option.exists(decodeCompare(range.body), (found) => found.status === "ahead");
-    const since = ahead ? yield* wholeDiff(get, thread.repo, { base: from, headSha }) : undefined;
-    if (since !== undefined) {
-      let selection;
-      const noMerge = linear(range.body) && range.body.total_commits === range.body.commits.length;
-      if (
-        baseSha !== undefined &&
-        !noMerge &&
-        !since.partial &&
-        since.text.startsWith("diff --git ")
-      ) {
-        const before = yield* wholeDiff(get, thread.repo, { base: baseSha, headSha: from });
-        if (before && !before.partial) {
-          const after = yield* wholeDiff(get, thread.repo, { base: baseSha, headSha });
-          if (after && !after.partial)
-            selection = selectChanges(since.text, before.text, after.text);
-        }
-      }
-      const text = reviewText(since.text, baseRef, selection);
-      return { diff: promptDiff(text, since.partial), reReview: { from, whole: false }, selection };
-    }
+    // A merge of the base can undo the base's own change and leave the range showing nothing of
+    // it, so a range that may hold a merge is reviewed as what the PR changes on its base now.
+    const noMerge = linear(range.body) && range.body.total_commits === range.body.commits.length;
+    const since =
+      ahead && noMerge ? yield* wholeDiff(get, thread.repo, { base: from, headSha }) : undefined;
+    if (since !== undefined)
+      return {
+        diff: promptDiff(reviewText(since.text), since.partial),
+        reReview: { from, whole: false },
+      };
     const whole = yield* readDiff(get, thread.repo, { base: baseSha ?? baseRef, headSha });
     return whole === undefined ? null : { diff: whole, reReview: { from, whole: true } };
   });
@@ -2182,7 +2172,6 @@ export const make = Effect.gen(function* () {
         happenedAt: moved === undefined ? happenedAt : (current.pull?.updatedAt ?? now),
         diff,
         reReview: moved?.reReview,
-        selection: moved?.selection,
         ownerAuthored,
         related: related?.map(({ author: _, ...item }) => item),
         conversation,
