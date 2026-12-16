@@ -35,5 +35,7 @@ export const KinSecretRequestCardState = Schema.Struct({
       connectionId: Schema.optional(TrimmedNonEmptyString),
     }),
   ),
+  /** Where the request came from when asked after reading outside text (`renderSource`). */
+  afterReading: Schema.optional(Schema.String),
 });
 export type KinSecretRequestCardState = typeof KinSecretRequestCardState.Type;

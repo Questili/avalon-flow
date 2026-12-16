@@ -7513,7 +7513,15 @@ describe("KinConnections outside failures", () => {
           const sql = yield* SqlClient.SqlClient;
           const id = (yield* addPosthog).connection.connectionId;
           const turn = { orgId, agentId: lead, wakeupId: "wake" };
-          yield* markOutside(turn, "mail");
+          yield* markOutside(turn, "mail", [
+            {
+              k: "mail",
+              id: "mail-1",
+              account: "Shared mail",
+              from: "Lena Ortiz <lena@brightwell.example>",
+              subject: "Key rotation",
+            },
+          ]);
           assert.isTrue(
             yield* outsideToolAllowed(turn, "kin_connection_note", {
               connection: id,
@@ -7526,14 +7534,21 @@ describe("KinConnections outside failures", () => {
               reason: "Expired.",
             }),
           );
-          // Key replacement after outside read uses the existing key card.
+          // Key replacement after outside read uses the existing key card and names what was read.
           const typed = "phx_INVENTED_outside_key_9a1b";
+          let asked: Parameters<Connections.KinKeyAsk>[0] | undefined;
           const saved = yield* connections.keyFromCard(
             scope,
             { connection: id, reason: "Expired." },
-            () => Effect.succeed({ _tag: "value" as const, key: Redacted.make(typed) }),
+            (input) => {
+              asked = input;
+              return Effect.succeed({ _tag: "value" as const, key: Redacted.make(typed) });
+            },
           );
           assert.deepStrictEqual(saved, { status: "saved", connection: "PostHog" });
+          assert.isDefined(asked?.afterReading);
+          assert.include(asked!.afterReading!, "Lena Ortiz");
+          assert.include(asked!.afterReading!, "Key rotation");
           // Note change after outside read waits on one Apply card showing the exact new note.
           const held = yield* connections.note(scope, {
             connection: id,

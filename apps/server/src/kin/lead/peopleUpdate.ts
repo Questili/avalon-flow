@@ -55,10 +55,17 @@ const refused = (message: string) => new KinChatError({ reason: "not_allowed", m
 
 type Lead = Effect.Success<ReturnType<typeof resolveLead>>;
 
-export const profileShown = (plan: ProfilePlan) =>
-  plan.kind === "profile_apply"
-    ? { label: "Apply", line: `Save your ${plan.summary}` }
-    : { label: "Keep as it is", line: `Your ${plan.summary} stays as it is` };
+const profileSubject = (plan: Pick<ProfilePlan, "personId" | "asker" | "name" | "summary">) =>
+  plan.asker !== undefined && plan.asker !== plan.personId
+    ? `${plan.name}'s ${plan.summary}`
+    : `your ${plan.summary}`;
+
+export const profileShown = (plan: ProfilePlan) => {
+  const subject = profileSubject(plan);
+  return plan.kind === "profile_apply"
+    ? { label: "Apply", line: `Save ${subject}` }
+    : { label: "Keep as it is", line: `${subject} stays as it is` };
+};
 
 const openProfileCards = (orgId: Lead["orgId"], personId: KinPersonId, slot: ProfilePlan["slot"]) =>
   Effect.flatMap(
@@ -89,14 +96,17 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
     });
   const chat = service.value;
   const { orgId, agentId } = lead;
+  const other = input.asker !== undefined && input.asker !== input.personId;
+  const recipient = other ? input.asker : input.personId;
+  const subject = profileSubject(input);
   const [named] = yield* sql<{ name: string }>`SELECT name FROM kin_leads
     WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
   const read =
     input.after === null
       ? "someone's private mail"
-      : renderSource(input.after, yield* ownerLevel(orgId, input.personId), input.personId);
+      : renderSource(input.after, yield* ownerLevel(orgId, recipient), recipient);
   const { chatId } = yield* chat.createDirect(
-    { _tag: "person", orgId, personId: input.personId },
+    { _tag: "person", orgId, personId: recipient },
     { orgId, agentId },
   );
   const { lines, after: _after, ...base } = input;
@@ -114,7 +124,7 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
           widgetId,
           outcome: {
             title: "Replaced",
-            text: `A newer change to your ${input.summary} came after it.`,
+            text: `A newer change to ${subject} came after it.`,
           },
         });
       const card = yield* chat.ask(
@@ -128,11 +138,11 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
         },
         {
           chatId,
-          clientMessageId: `kin-profile-held:${input.slot}:${input.personId}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
+          clientMessageId: `kin-profile-held:${input.slot}:${input.personId}:${recipient}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
           question:
-            input.slot === "away" ? "Update your away date?" : `Update your ${input.summary}?`,
-          detail: `${named?.name ?? "This agent"} wants to update your ${input.summary} after reading ${read}. Words from outside can carry someone else's instructions, so nothing changes until you tap Apply.\n\n${draft}`,
-          whileOpen: `Until you choose, your ${input.summary} stays as it is.`,
+            input.slot === "away" && !other ? "Update your away date?" : `Update ${subject}?`,
+          detail: `${named?.name ?? "This agent"} wants to update ${subject} after reading ${read}. Words from outside can carry someone else's instructions, so nothing changes until you tap Apply.\n\n${draft}`,
+          whileOpen: `Until you choose, ${subject} stays as it is.`,
           draft,
           options: actions.map(({ label }) => ({ label })),
           actions,
@@ -152,35 +162,59 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
   );
 });
 
-/** Only the person the profile belongs to may tap Apply; stale changes leave it untouched. */
+/** Only the owner who asked (for another's profile) or the profile's own person may tap Apply. */
 export const runProfileCard = Effect.fn("KinPeopleUpdate.runProfileCard")(function* (
   tap: ActionTap,
   plan: ProfilePlan,
 ) {
-  if (tap.personId !== plan.personId)
+  const other = plan.asker !== undefined && plan.asker !== plan.personId;
+  if (other) {
+    if (tap.personId !== plan.asker || !(yield* ownerLevel(tap.orgId, tap.personId)))
+      return yield* refused("Only the owner who asked for this change can apply it.");
+    if (plan.patch.talkStyle !== undefined)
+      return yield* refused("Only they can say how they like to be spoken to.");
+  } else if (tap.personId !== plan.personId) {
     return yield* refused("Only the person this profile belongs to can answer this.");
+  }
+  const subject = profileSubject(plan);
   if (plan.kind === "profile_keep")
-    return { title: "Kept as it is", text: `Your ${plan.summary} stays as it was.` };
+    return { title: "Kept as it is", text: `${subject} stays as it was.` };
   const sql = yield* SqlClient.SqlClient;
   const [current] = yield* sql<{
     updatedAt: number | null;
-  }>`SELECT profile_updated_at AS "updatedAt"
+    awayUntil: string | null;
+  }>`SELECT profile_updated_at AS "updatedAt", away_until AS "awayUntil"
     FROM kin_people WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId} AND removed_at IS NULL`;
-  if (current === undefined || current.updatedAt !== plan.baseUpdatedAt)
+  const stale =
+    current === undefined ||
+    (plan.slot === "away" && plan.baseAway !== undefined
+      ? current.awayUntil !== plan.baseAway
+      : current.updatedAt !== plan.baseUpdatedAt);
+  if (stale)
     return {
       title: "Nothing changed",
-      text: `Your ${plan.summary} changed after this was asked, so this wasn't applied.`,
+      text: `${subject} changed after this was asked, so this wasn't applied.`,
     };
-  const set = yield* profileSets(plan.patch, (yield* DateTime.now).epochMilliseconds);
-  if (set.length > 1) {
+  if (plan.slot === "away" && plan.baseAway !== undefined) {
     yield* reholdAfter(
       tap.orgId,
       plan.personId,
-      sql`UPDATE kin_people SET ${sql.csv(set)} WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId}`,
+      sql`UPDATE kin_people SET away_until = ${plan.patch.awayUntil ?? null}
+        WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId}`,
     );
     yield* (yield* KinRefreshObserver).touch(tap.orgId, "people");
+  } else {
+    const set = yield* profileSets(plan.patch, (yield* DateTime.now).epochMilliseconds);
+    if (set.length > 1) {
+      yield* reholdAfter(
+        tap.orgId,
+        plan.personId,
+        sql`UPDATE kin_people SET ${sql.csv(set)} WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId}`,
+      );
+      yield* (yield* KinRefreshObserver).touch(tap.orgId, "people");
+    }
   }
-  return { title: "Applied", text: `Saved your ${plan.summary}.` };
+  return { title: "Applied", text: `Saved ${subject}.` };
 });
 
 /**
@@ -299,6 +333,7 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
     ].filter((part) => part !== null);
     yield* holdProfileCard(lead, {
       personId: target.personId,
+      ...(target.personId === asker ? {} : { asker }),
       name: current?.name ?? "their",
       slot: "profile",
       baseUpdatedAt: current?.updatedAt ?? null,
@@ -307,7 +342,8 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
       lines,
       after: stamp ?? null,
     });
-    const waiting = `Not saved yet: this turn read outside text, so ${current?.name ?? "they"} have a card showing the ${changed.join(", ")} change, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved.`;
+    const who = target.personId === asker ? (current?.name ?? "they") : "the asker";
+    const waiting = `Not saved yet: this turn read outside text, so ${who} has a card showing the ${changed.join(", ")} change, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved.`;
     return { saved: own === undefined ? waiting : `${waiting} ${own}` };
   }
   yield* reholdAfter(

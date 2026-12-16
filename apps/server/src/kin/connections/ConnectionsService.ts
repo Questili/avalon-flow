@@ -155,6 +155,7 @@ import {
   outsideSource,
   outsideStamp,
   rememberTextLinks,
+  renderSource,
   stampKey,
 } from "../lead/OutsideContent.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
@@ -691,6 +692,7 @@ export type KinKeyAsk = (ask: {
   readonly label: string;
   readonly connectionId: string;
   readonly reason: string;
+  readonly afterReading?: string;
 }) => Effect.Effect<
   | { readonly _tag: "value"; readonly key: Redacted.Redacted<string> }
   | {
@@ -9121,12 +9123,18 @@ const make = Effect.gen(function* () {
         fail("invalid_state", "This connection signs in instead of using a key."),
       );
     const label = row.accountLabel ?? row.label;
+    const stamp = yield* outsideStamp(turn).pipe(provideSql);
+    const afterReading =
+      stamp === undefined
+        ? undefined
+        : renderSource(stamp, yield* ownerLevel(turn.orgId, person).pipe(provideSql), person);
     const answer = yield* ask({
       turn,
       person,
       label,
       connectionId: row.connectionId,
       reason: input.reason,
+      ...(afterReading === undefined ? {} : { afterReading }),
     });
     if (answer._tag === "unsaved") {
       yield* record(turn, { ...entry, connectionId: null, status: "ok" });

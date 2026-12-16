@@ -1080,7 +1080,7 @@ const make = Effect.gen(function* () {
               },
             };
       const checkInPlan =
-        next === undefined
+        next === undefined || privateFor !== null
           ? {}
           : { checkIn: { at: next.fallbackAt, when: `${next.title}, ${next.when}` } };
       // After outside text the words wait on a card for the person the turn acts for,
@@ -1107,7 +1107,7 @@ const make = Effect.gen(function* () {
           ...named,
         };
       }
-      if (next !== undefined) {
+      if (next !== undefined && privateFor === null) {
         yield* holdLine({
           orgId: ctx.orgId,
           chatId: direct.chatId,
@@ -1254,7 +1254,7 @@ const make = Effect.gen(function* () {
         },
         ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
         waits: true,
-        ...(next === undefined
+        ...(next === undefined || privateFor !== null
           ? {}
           : { checkIn: { at: next.fallbackAt, when: `${next.title}, ${next.when}` } }),
       }).pipe(Effect.provideService(KinChatService, chat));
@@ -1276,7 +1276,7 @@ const make = Effect.gen(function* () {
             RETURNING message_id`;
           if (claimed.length === 0) return yield* refuse(askedAlready);
         }
-        if (next !== undefined) {
+        if (next !== undefined && privateFor === null) {
           yield* holdLine({
             ...where,
             key: messageId,

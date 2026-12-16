@@ -1,5 +1,5 @@
 import * as KinBlocks from "../blocks/KinBlocks.ts";
-import { codingAgentSource } from "../lead/OutsideContent.ts";
+import { codingAgentSource, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
 import { cutText } from "../text.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
@@ -125,7 +125,7 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { holdLine, personQuiet } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
-import { accessSql, ownerLevelSql } from "../people/KinAccess.ts";
+import { accessSql, ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { activityAt, waitAsking } from "../lead/runSilence.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -1784,21 +1784,6 @@ const make = Effect.gen(function* () {
       // lets go of it.
       const pending = wake.secrets.get(cardId);
       const asked = item.delivery === undefined ? askedFor(item.threadId, item.label) : undefined;
-      const use = asked?.use ?? pending?.state.use;
-      const state: KinSecretRequestCardState = {
-        type: "secret_request",
-        threadId: item.threadId,
-        id: item.id,
-        label: item.label,
-        reason: item.reason,
-        ...(item.url === undefined ? {} : { url: item.url }),
-        ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
-        ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
-        ...(item.fields === undefined ? {} : { fields: item.fields }),
-        secretStatus: item.secretStatus,
-        ...(item.delivery === "file" ? { lifetime: "reply" as const } : {}),
-        ...(use === undefined ? {} : { use }),
-      };
       wake.secretItems.set(item.id, item.threadId);
       const to =
         pending !== undefined
@@ -1809,6 +1794,37 @@ const make = Effect.gen(function* () {
               ? asked.person
               : undefined;
       if (to === undefined) return;
+      const use = asked?.use ?? pending?.state.use;
+      const stamp =
+        pending !== undefined || asked?.afterReading !== undefined
+          ? undefined
+          : yield* outsideStamp(wake);
+      const afterReading =
+        pending?.state.afterReading ??
+        asked?.afterReading ??
+        (stamp === undefined
+          ? undefined
+          : renderSource(stamp, yield* ownerLevel(wake.orgId, to), to));
+      const reason =
+        afterReading === undefined ||
+        item.reason.startsWith(`Requested after reading ${afterReading}.`)
+          ? item.reason
+          : `Requested after reading ${afterReading}.\n\n${item.reason}`;
+      const state: KinSecretRequestCardState = {
+        type: "secret_request",
+        threadId: item.threadId,
+        id: item.id,
+        label: item.label,
+        reason,
+        ...(item.url === undefined ? {} : { url: item.url }),
+        ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
+        ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
+        ...(item.fields === undefined ? {} : { fields: item.fields }),
+        secretStatus: item.secretStatus,
+        ...(item.delivery === "file" ? { lifetime: "reply" as const } : {}),
+        ...(use === undefined ? {} : { use }),
+        ...(afterReading === undefined ? {} : { afterReading }),
+      };
       const audience: WriteAudience =
         to === (yield* ownerOf(wake.orgId, wake.agentId)) ? "owner" : "chat";
       const widgetId = yield* postCard({

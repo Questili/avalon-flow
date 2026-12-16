@@ -189,6 +189,7 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
       name: outcome.person.name,
       slot: "away",
       baseUpdatedAt: outcome.person.updatedAt,
+      baseAway: outcome.person.away,
       patch: { awayUntil: outcome.back },
       summary: "away date",
       lines: [

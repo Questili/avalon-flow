@@ -141,23 +141,51 @@ describe("people_update", () => {
             via: "tap" as const,
             widget: { widgetId: KinWidgetId.make("card-1") },
           }) as unknown as ActionTap;
-        const plan: ProfilePlan = {
+        const awayPlan: ProfilePlan = {
+          kind: "profile_apply",
+          personId: KinPersonId.make("owner"),
+          name: "Ravi",
+          slot: "away",
+          baseUpdatedAt: null,
+          baseAway: null,
+          patch: { awayUntil: "2026-12-21" as never },
+          summary: "away date",
+        };
+        const profilePlan: ProfilePlan = {
           kind: "profile_apply",
           personId: KinPersonId.make("owner"),
           name: "Ravi",
           slot: "profile",
           baseUpdatedAt: null,
-          patch: { timeZone: "Asia/Kolkata", awayUntil: "2026-12-21" as never },
+          patch: { timeZone: "Asia/Kolkata" },
           summary: "time zone",
         };
-        const wrongPerson = yield* Effect.exit(runProfileCard(tap("mate"), plan));
+        const wrongPerson = yield* Effect.exit(runProfileCard(tap("mate"), profilePlan));
         assert.isTrue(Exit.isFailure(wrongPerson));
-        const applied = yield* runProfileCard(tap("owner"), plan);
-        assert.strictEqual(applied.title, "Applied");
+        // Applying an away card does not invalidate an open profile card (and both save cleanly).
+        assert.strictEqual((yield* runProfileCard(tap("owner"), awayPlan)).title, "Applied");
+        assert.strictEqual((yield* runProfileCard(tap("owner"), profilePlan)).title, "Applied");
         const [finalRow] = yield* sql<{ zone: string | null; away: string | null }>`
           SELECT time_zone AS zone, away_until AS away FROM kin_people
           WHERE org_id = ${orgId} AND person_id = 'owner'`;
         assert.deepStrictEqual(finalRow, { zone: "Asia/Kolkata", away: "2026-12-21" });
+        // An owner's edit to a teammate's profile applies only on that owner's tap, never the teammate's.
+        const otherPlan: ProfilePlan = {
+          kind: "profile_apply",
+          personId: KinPersonId.make("mate"),
+          asker: KinPersonId.make("owner"),
+          name: "Arjun",
+          slot: "profile",
+          baseUpdatedAt: null,
+          patch: { roleTags: ["ops"] },
+          summary: "roles",
+        };
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(runProfileCard(tap("mate"), otherPlan))));
+        assert.strictEqual((yield* runProfileCard(tap("owner"), otherPlan)).title, "Applied");
+        const [mateRow] = yield* sql<{ roles: string | null }>`
+          SELECT role_tags_json AS roles FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = 'mate'`;
+        assert.strictEqual(mateRow?.roles, '["ops"]');
       }).pipe(Effect.provide(layer)),
   );
 });

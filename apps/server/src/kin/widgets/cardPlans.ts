@@ -811,14 +811,17 @@ export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
 /**
  * A person's profile edit or away date, held after outside text (`peopleUpdate.ts`, `awaySet.ts`):
- * Apply writes only on that person's own tap while `profile_updated_at` matches `baseUpdatedAt`.
+ * Apply writes on that person's tap, or on `asker`'s (still owner-level) tap for edits to someone
+ * else's profile, while `profile_updated_at` (or `away_until` when `baseAway` is set) still matches.
  */
 const ProfilePlan = Schema.Struct({
   kind: Schema.Literals(["profile_apply", "profile_keep"]),
   personId: KinPersonId,
+  asker: Schema.optionalKey(KinPersonId),
   name: Schema.String,
   slot: Schema.Literals(["profile", "away"]),
   baseUpdatedAt: Schema.NullOr(Schema.Number),
+  baseAway: Schema.optionalKey(Schema.NullOr(Schema.String)),
   patch: Schema.Struct({
     displayName: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.displayName),
     roleTags: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.roleTags),

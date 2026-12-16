@@ -115,7 +115,7 @@ const recipeOnly: Condition = (_turn, args) =>
     typeof field(args, "recipe") === "string" && field(args, "writeRecipe") === undefined,
   );
 
-const personFiling: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
+const personTurn: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
 
 const notAfterCodingAgent: Condition = (turn) =>
   Effect.map(followsCodingAgent(turn), (follows) => !follows);
@@ -241,11 +241,11 @@ export const OUTSIDE_TOOLS = {
   files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
-  files_make_folder: personFiling,
-  files_rename: personFiling,
-  files_move: personFiling,
-  files_trash: personFiling,
-  files_restore: personFiling,
+  files_make_folder: personTurn,
+  files_rename: personTurn,
+  files_move: personTurn,
+  files_trash: personTurn,
+  files_restore: personTurn,
   // Kept inside the company, marked untrusted and carrying the turn's outside-read mark.
   files_save: "allowed",
   doc_rewrite: "allowed",
@@ -295,8 +295,8 @@ export const OUTSIDE_TOOLS = {
   kin_connection_offer: "allowed",
   // After outside text, waits on an Apply card for an owner or Connections holder (`ConnectionsService.ts`).
   kin_connection_note: "allowed",
-  // Uses the existing key card where the person types the value (`ConnectionsService.ts`).
-  kin_connection_key: "allowed",
+  // Uses the existing key card on a person's own turn (`ConnectionsService.ts`, `secretAsker`).
+  kin_connection_key: personTurn,
   // Only a card: nothing activates until an owner or co-owner taps Confirm on it.
   mail_rule: "allowed",
   // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.

@@ -2058,11 +2058,31 @@ test("a shared turn cannot organise a hidden file, its enclosing folder or anoth
       yield* markOutside({ orgId, wakeupId: "files-test-wakeup" }, "files-read", [
         { k: "service", label: "outside" },
       ]);
-      // After outside text, trash holds on the Files card (unavailable without KinChatService) and never trashes directly.
+      // After outside text, trash/restore still refuse hidden files and their enclosing folder on the Files card.
+      const sharedActor = {
+        _tag: "agent" as const,
+        orgId,
+        agentId: finance,
+        wakeupId: "files-test-wakeup",
+        people: [meera],
+      };
       assert.strictEqual(
-        (yield* failure(Organise.trash(scope, { id: publicFile.id }))).reason,
-        "unavailable",
+        (yield* failure(files.filing(orgId, sharedActor, rhea, [{ op: "restore", id: hidden.id }])))
+          .reason,
+        "not_found",
       );
+      yield* files.restore(orgId, owner, [hidden.id]);
+      assert.strictEqual(
+        (yield* failure(files.filing(orgId, sharedActor, rhea, [{ op: "trash", id: hidden.id }])))
+          .reason,
+        "not_found",
+      );
+      assert.strictEqual(
+        (yield* failure(files.filing(orgId, sharedActor, rhea, [{ op: "trash", id: folder.id }])))
+          .reason,
+        "not_allowed",
+      );
+      assert.isUndefined((yield* files.get(orgId, owner, { id: hidden.id })).item.trashed);
       assert.isUndefined((yield* files.get(orgId, owner, { id: publicFile.id })).item.trashed);
     }).pipe(
       Effect.provide(recordsForFiles),
