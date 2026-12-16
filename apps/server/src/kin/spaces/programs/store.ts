@@ -225,7 +225,14 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       status: row.status,
       ...(peer && row.orphaned && row.status !== "active" ? { canRemoveOther: true as const } : {}),
       ...(peer ? { otherMaker: row.maker ?? row.person_id } : {}),
-      summary: peer ? "" : yield* workflowSummary(person, def, "display"),
+      summary: peer
+        ? ""
+        : yield* workflowSummary(
+            person,
+            def,
+            "display",
+            row.status === "active" ? row.changed_at : undefined,
+          ),
       manual: !peer && def.start.when === "button",
       ...(!peer && def.start.when === "recordButton" ? { recordList: def.start.list } : {}),
       ...(latest && latest.status !== "review"

@@ -653,11 +653,6 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
       ? (yield* watchingList(lead.orgId, proposal.id, true)).map((one) => one.name)
       : [];
   const had = proposal._tag === "new" ? undefined : yield* listDef(lead.orgId, proposal.id);
-  // Opening a private list holds the workflows that run from it until their makers resume them.
-  const holding =
-    sharing && teamChange === true && had?.team !== true
-      ? (yield* watchingList(lead.orgId, proposal.id)).length > 0
-      : false;
   const watched =
     proposal._tag === "new"
       ? proposal.definition
@@ -695,11 +690,6 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
               sharing
                 ? "The whole team will see and add entries made from now on. Amounts stay hidden from anyone without Money."
                 : "The whole team will see and add entries.",
-              ...(holding
-                ? [
-                    "Workflows running from this list will wait until whoever turned them on resumes them.",
-                  ]
-                : []),
             ]
           : teamChange === false && proposal._tag === "extend"
             ? [

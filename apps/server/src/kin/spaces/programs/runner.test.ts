@@ -1905,7 +1905,7 @@ it.effect(
 );
 
 it.effect.each(["settings", "chat"] as const)(
-  "a private-list workflow waits for its maker once its list is shared (%s)",
+  "a private-list workflow keeps making Only me tasks after its list is shared (%s)",
   (path) =>
     run((ctx) =>
       Effect.gen(function* () {
@@ -1931,13 +1931,17 @@ it.effect.each(["settings", "chat"] as const)(
             },
           ],
         });
-        const made = sql<{ title: string; sensitive: number; shared: number }>`SELECT title,
+        const made = sql<{ key: string; sensitive: number; shared: number }>`SELECT key,
           sensitive, team_shared AS shared FROM kin_records
           WHERE org_id = ${orgId} AND register_id = 'work' ORDER BY rowid`;
+        const private_ = "1. Create a private task titled";
+        const card = () =>
+          cards(person(ctx)).pipe(Effect.map((all) => all.find((one) => one.id === id)!));
+        const approved = yield* card();
+        assert.include(approved.summary, private_);
         yield* create("Before", "2026-11-02", vendors.id);
         yield* drain(orgId);
-        const onlyMe = { title: "Restricted vendor debrief", sensitive: 1, shared: 0 };
-        assert.deepStrictEqual(yield* made, [onlyMe]);
+        const said = (yield* messages(ctx)).length;
 
         yield* TestClock.adjust("1 minute");
         if (path === "settings") {
@@ -1952,23 +1956,34 @@ it.effect.each(["settings", "chat"] as const)(
         yield* create("After", "2026-11-02", vendors.id);
         yield* drain(orgId);
 
-        // Nothing made under the old approval; the run waits and the maker hears why.
-        assert.deepStrictEqual(yield* made, [onlyMe]);
+        // Same approval, same audience: on, unchanged, with no new card or message.
+        const rows = yield* made;
+        assert.deepStrictEqual(
+          rows.map(({ sensitive, shared }) => ({ sensitive, shared })),
+          [
+            { sensitive: 1, shared: 0 },
+            { sensitive: 1, shared: 0 },
+          ],
+        );
         const zoya = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") }];
         assert.deepStrictEqual((yield* KinWork.list(zoya, { orgId, list: "work" })).records, []);
-        const held = (yield* cards(person(ctx))).find((card) => card.id === id)!;
-        assert.include(held, { status: "paused", pending: true });
-        assert.include(held.summary, 'Create a team task titled "Restricted vendor debrief"');
-        assert.include(
-          (yield* messages(ctx)).at(-1),
-          "“Renewals” is paused: its list is now shared with the team",
-        );
+        for (const { key } of rows)
+          assert.include(yield* Effect.flip(KinWork.get(zoya, { orgId, key })), {
+            reason: "not_found",
+          });
+        const after = yield* card();
+        assert.include(after, { status: "active", rev: approved.rev });
+        assert.include(after.summary, private_);
+        assert.lengthOf(yield* messages(ctx), said);
 
-        // Resuming is the new approval, and the waiting run makes the team task.
-        yield* act(ctx, id, held.rev, "activate", "approve-team");
+        // Turning it on again is the approval of a team task, as the card now says.
+        yield* act(ctx, id, after.rev, "pause", "off");
+        assert.include((yield* card()).summary, "1. Create a team task titled");
+        yield* act(ctx, id, after.rev + 1, "activate", "on-team");
+        yield* TestClock.adjust("1 minute");
+        yield* create("Later", "2026-11-02", vendors.id);
         yield* drain(orgId);
-        assert.deepStrictEqual(yield* made, [onlyMe, { ...onlyMe, sensitive: 0, shared: 1 }]);
-        assert.lengthOf((yield* KinWork.list(zoya, { orgId, list: "work" })).records, 1);
+        assert.deepInclude((yield* made).at(-1), { sensitive: 0, shared: 1 });
       }).pipe(Effect.provide(TestClock.layer())),
     ),
 );

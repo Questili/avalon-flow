@@ -41,14 +41,20 @@ export const availableClient = Effect.fn("SpaceProcesses.availableClient")(funct
   return yield* workflowRecord(orgId, personId, { clientKey: key });
 });
 
-/** The list a date start watches when only owner-level people see it, else null. */
+/**
+ * The list a date start watches when only owner-level people see it, else null. A list shared
+ * after `approvedAt` still counts: the workflow keeps the audience it was turned on with.
+ */
 const privateStartList = Effect.fn("SpaceProcesses.privateStartList")(function* (
   orgId: KinOrgId,
   process: Process,
+  approvedAt?: number,
 ) {
   const { start } = process;
   if (start.when !== "date" || !isSpaceRegister(start.list)) return null;
-  if ((yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, start.list)) !== null) return null;
+  const team = yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, start.list);
+  if (team !== null)
+    return approvedAt !== undefined && (team.teamSince ?? 0) > approvedAt ? team : null;
   return yield* resolveCustomRegister(orgId, KIN_OWNER_LEVEL, start.list, "owners");
 });
 
@@ -84,12 +90,14 @@ export const workflowSummary = Effect.fn("SpaceProcesses.workflowSummary")(funct
   person: { orgId: KinOrgId; personId: KinPersonId },
   saved: Process,
   mode: "check" | "display",
+  /** When an active workflow was turned on; omitted for what turning it on would do now. */
+  approvedAt?: number,
 ) {
   const process = yield* namedAssignees(person.orgId, saved);
   const words = yield* workflowWords(person.orgId, process);
   const { start } = process;
   if (!("list" in start)) return describe(process, words);
-  const hidden = yield* privateStartList(person.orgId, saved);
+  const hidden = yield* privateStartList(person.orgId, saved, approvedAt);
   let lead = "";
   if (hidden !== null) {
     const named = yield* teammatesNamed(person.orgId, saved);

@@ -298,7 +298,7 @@ export const KIN_LISTS = {
     paymentsDetail: "Each entry keeps its payments and what is still owed, as invoices do.",
     team: "The team works on this list",
     teamDetail:
-      "Everyone on the team sees the entries added after this is turned on, and can add and update them. Entries marked sensitive stay private, and amounts and private details stay hidden from anyone without Money. Workflows running from a private list wait until whoever turned them on resumes them. Turn it off to hide the list from the team again.",
+      "Everyone on the team sees the entries added after this is turned on, and can add and update them. Entries marked sensitive stay private, and amounts and private details stay hidden from anyone without Money. Turn it off to hide the list from the team again.",
     archive: "Put this list away",
     archiveDetail:
       "It stops taking new entries. Nothing is deleted, and you can bring it back here in its settings.",
