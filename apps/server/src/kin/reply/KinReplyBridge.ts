@@ -44,9 +44,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import * as FileSystem from "effect/FileSystem";
-import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { pageMoneyWords, pageSections, scheduledWake } from "../pulse/briefPage.ts";
+import { scheduledWake } from "../pulse/briefPage.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
@@ -644,8 +642,6 @@ const make = Effect.gen(function* () {
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
   const scope = yield* Effect.scope;
   const toolStarts = yield* Effect.serviceOption(ToolBlockStarts.ToolBlockStarts);
-  const pages = yield* Effect.serviceOption(KinAttachmentStore);
-  const files = yield* Effect.serviceOption(FileSystem.FileSystem);
   const wakes = new Map<ThreadId, Wake>();
   const byWakeup = new Map<KinWakeupId, Wake>();
   // Wake-ups between their claim and `begin`, and the chat whose line they hold.
@@ -965,22 +961,6 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.length > 0),
       Effect.orElseSucceed(() => false),
     );
-  // The sections of the pages this turn posted, so Kin's own lines leave out what they already say.
-  const pageWords = Effect.fn("KinReplyBridge.pageWords")(
-    function* (wake: Wake) {
-      if (Option.isNone(pages) || Option.isNone(files)) return [];
-      const rows = yield* sql<{ id: string }>`SELECT attachment_id AS id FROM kin_turn_figures
-        WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
-          AND chat_id = ${wake.lane.chatId} AND kind = 'visual' AND attachment_id IS NOT NULL`;
-      const stored = yield* pages.value.stored(rows.map((row) => row.id));
-      const texts = yield* Effect.forEach(stored, (file) => files.value.readFileString(file.path));
-      return pageSections(texts.join(" ")).map(({ title, text }) => ({
-        title,
-        text: text.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&"),
-      }));
-    },
-    Effect.orElseSucceed(() => []),
-  );
   // A schedule's turn that said something without its page: the text stood in for it (the page
   // repair above), and Health counts the miss.
   const notePageMiss = Effect.fn("KinReplyBridge.notePageMiss")(
@@ -1048,12 +1028,13 @@ const make = Effect.gen(function* () {
           AND chat_id = ${wake.lane.chatId} AND person_id IS NOT NULL AND left_at IS NULL)`;
     return row?.count ?? 0;
   });
-  // The morning page is Kin's, whatever a finished turn wrote (`pulse/checkIn.ts`): with no page
-  // of the turn's own, Kin posts one with its quiet line; on the weekly brief's day Kin's figures
-  // go on it, or follow it as ordinary messages when it has no room. A failed turn posts nothing.
+  // The morning page is Kin's, whatever a finished turn wrote (`pulse/checkIn.ts`): a turn that drew
+  // its own page was given Kin's lines for it (`pulse.page-lines`), so nothing follows that page.
+  // Otherwise Kin posts its quiet line when the turn wrote nothing, and its Money lines or the
+  // week's figures go on the text page, or follow it when it has no room. A failed turn posts nothing.
   const settlePage = Effect.fn("KinReplyBridge.settlePage")(
     function* (wake: Wake, finished: boolean) {
-      if (!finished || wake.withheld !== null) return;
+      if (!finished || wake.withheld !== null || (yield* postedPage(wake))) return;
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
       // Kin's page carries the company's money: only for a turn only the owner level reads.
@@ -1077,8 +1058,6 @@ const make = Effect.gen(function* () {
         wake.answered = true;
         wake.replied = true;
       }
-      // Beside the turn's own page, Kin's lines are a block of their own right after it.
-      const beside = yield* postedPage(wake);
       // Each morning but the figures' day, which lists them, Kin's own Money lines go on the page.
       if (brief.figures !== 1) {
         const money = yield* morningMoneyFor({
@@ -1088,14 +1067,14 @@ const make = Effect.gen(function* () {
           offeredFacts: yield* toldBy(wake.orgId, [brief.eventId]).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ),
-          ...pageMoneyWords(
-            kinPageSections(slot.body).map(({ title, markdown }) => ({ title, text: markdown })),
-            beside ? yield* pageWords(wake) : [],
-          ),
+          said: kinPageSections(slot.body)
+            .filter(({ title }) => title !== null && KIN_MONEY_SECTION.match.test(title.trim()))
+            .map(({ markdown }) => markdown)
+            .join("\n"),
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (money.length === 0) return;
         const page = kinPageWithLines(slot.body, KIN_MONEY_SECTION, money);
-        if (!beside && page.length <= REPLY_PART_CHARS) {
+        if (page.length <= REPLY_PART_CHARS) {
           const result = yield* store(wake, slot, { body: page, money }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
@@ -1116,10 +1095,7 @@ const make = Effect.gen(function* () {
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-          if (
-            !beside &&
-            slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM
-          ) {
+          if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
             const result = yield* appendTo(wake, slot, figures, -1);
             if (result._tag === "posted") return;
             if (result._tag === "withheld" && result.reason !== "not_found") {

@@ -1763,15 +1763,22 @@ it.effect.each<{
       `${ReplyBridge.QUIET_PAGE}\n\n## Money\n\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.`,
     ],
   },
+  // The turn was given Kin's lines for its page (`pulse.page-lines`): nothing follows the page.
   {
     name: "its own page, and an invoice overdue",
     scheduleId: "checkin-morning",
     overdue: true,
     page: true,
     written: ["Two things need you today."],
+    stored: ["Two things need you today.\n\n```kin_visual Tuesday morning\nf_testpage01\n```"],
+  },
+  {
+    name: "its own page on the figures' day",
+    scheduleId: "checkin-weekly",
+    page: true,
+    written: ["A steady week; Orbit's renewal is the one call."],
     stored: [
-      "Two things need you today.\n\n```kin_visual Tuesday morning\nf_testpage01\n```",
-      "## Money\n\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.",
+      "A steady week; Orbit's renewal is the one call.\n\n```kin_visual Tuesday morning\nf_testpage01\n```",
     ],
   },
   {

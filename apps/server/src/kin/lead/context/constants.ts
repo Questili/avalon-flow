@@ -114,7 +114,7 @@ export const UNREAD_RULE =
 
 /** How a check-in or a scheduled run tells its result: a page, the takeaway beside it. */
 const SCHEDULED_PAGE_RULE =
-  'Whatever you send, post it first as one page, a quiet day too (then a short one): tool_call {"name":"kin_visual","arguments":{"title":…,"html":…}}, no review. Plain HTML: a <section> per topic opening with its <h2>, then <p>, <ul> or <table>; no <style>, colours, greeting, date or attribute but a link\'s href, as Avalon Flow adds the house look. A page\'s links don\'t open in the app, so name records there and give their keys in the text. Once kin_visual has answered, kin_send one or two plain lines: the takeaway. A choice or a send stays a card, never a button in the page. If kin_visual refuses, send the sections as text, each under a `## ` heading.';
+  "Whatever you send, post it first as one page with kin_visual, previewed like any visual, a quiet day too (short, still designed). Design it, don't list it: the two to four numbers that matter as large figures, a table for records, status as status, simple bars where two amounts compare, what matters most first; no greeting or date. Put each card left waiting on the reader and Avalon Flow's lines for the page on it, figures as given. A page's links don't open in the app, so name records there and give their keys in the text. A choice or a send stays a card, never a button in the page. Then kin_send level now with one or two plain lines: the takeaway, no heading or list. If kin_visual refuses, send the page as text.";
 
 /** A triggered turn's header line when only kin_send reaches anyone. */
 export const sendHeader = (input: {
@@ -171,6 +171,7 @@ export const QUOTE_LABELS = {
   pulse: "pulse",
   left: "left for this check-in",
   money: "money",
+  pageLines: "Avalon Flow's lines for the page",
   setAside: "set aside now",
   workTaken: "work taken from you (data)",
   workHeld: "work you hold (data)",

@@ -13,6 +13,7 @@ import {
   buildPulseSection,
   checkInIndex,
 } from "../../pulse/prompt.ts";
+import { morningMoneyFor } from "../../pulse/morningMoney.ts";
 import { toldBy } from "../../pulse/told.ts";
 import {
   WEEKLY_RULE,
@@ -20,6 +21,7 @@ import {
   isEveningCheckIn,
   isMorningCheckIn,
   wantsWeekly,
+  weeklyFigures,
 } from "../../pulse/weekly.ts";
 import * as KinShell from "../../shell/KinShell.ts";
 import { budgetFlags } from "../../work/budgets.ts";
@@ -256,6 +258,35 @@ export const pulseAndMoneyProviders: ReadonlyArray<LeadContextProvider> = [
         ),
         partEntry(ownerPart("message", quote(QUOTE_LABELS.pulse, pulse, true))),
       ];
+    }),
+  },
+  {
+    // The morning and weekly brief's own lines (`settlePage`), given before the agent draws its page.
+    id: "pulse.page-lines",
+    priority: 435,
+    requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
+    entries: Effect.fnUntraced(function* (ctx) {
+      const chatId = ctx.lane?.chatId;
+      const briefs = ctx.input.events.flatMap((event) =>
+        isMorningCheckIn(event) || wantsWeekly([event]) ? [event.eventId] : [],
+      );
+      if (chatId === undefined || briefs.length === 0) return [];
+      const lines = yield* Effect.gen(function* () {
+        if (!wantsWeekly(ctx.input.events))
+          return yield* morningMoneyFor({
+            orgId: ctx.orgId,
+            chatId,
+            now: ctx.now,
+            offeredFacts: yield* toldBy(ctx.orgId, briefs),
+          });
+        const figures = yield* weeklyFigures({ orgId: ctx.orgId, now: ctx.now, chatId });
+        return figures.split("\n").filter((line) => line !== "");
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, ctx.sql),
+        Effect.catch(readFailed("Kin page lines unavailable")),
+      );
+      if (lines === null || lines.length === 0) return [];
+      return [partEntry(ownerPart("message", quote(QUOTE_LABELS.pageLines, lines, true)))];
     }),
   },
   {
