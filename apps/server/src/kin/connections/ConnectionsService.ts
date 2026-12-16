@@ -221,6 +221,7 @@ import {
   ALWAYS_ASK_MAIL_TOOLS,
   DRAFT_NOTICES,
   MAYBE_DRAFT,
+  CALENDAR_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
   SOLO_ALLOWED_CALENDAR_TOOLS,
@@ -1059,7 +1060,7 @@ export const UNREADABLE_FILE =
  */
 export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(function* (
   orgId: KinOrgId,
-  connection: Pick<ConnectionRow, "personId" | "connectionId"> | undefined,
+  connection: (Pick<ConnectionRow, "personId"> & { readonly connectionId?: string }) | undefined,
   personId: string,
   prepared: Prepared | undefined,
 ) {
@@ -1067,7 +1068,9 @@ export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(functio
   const own = connection?.personId ?? null;
   if (own === null)
     return level ||
-      (connection !== undefined &&
+      prepared?._tag === "event" ||
+      prepared?._tag === "eventDelete" ||
+      (connection?.connectionId !== undefined &&
         (yield* holds(orgId, KinPersonId.make(personId), "mailbox", connection.connectionId)) &&
         !(yield* carriesMoney(orgId, prepared)))
       ? null
@@ -4987,6 +4990,7 @@ const make = Effect.gen(function* () {
     ownerAsker: boolean,
     ownerOnly: boolean,
   ) => {
+    if (row.calendarOnly) return CALENDAR_TOOLS.has(tool.name);
     if (row.personId != null || (ownerAsker && ownerOnly)) return true;
     if (row.kind === "remote" && !connectionAllowsTeammates(row)) return false;
     if (ownerAsker) return true;
@@ -5546,7 +5550,9 @@ const make = Effect.gen(function* () {
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
       (ownerAsker ? toolRequiresTap(baseMark) : requiresTap(baseMark)) ||
-      teammateConfirm.hold;
+      teammateConfirm.hold ||
+      // The company calendar's events change on one tap, guests or none.
+      (row.calendarOnly === true && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name));
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
       | undefined;
@@ -5611,6 +5617,7 @@ const make = Effect.gen(function* () {
     const allowCall =
       row.personId != null ||
       held.has(row.connectionId) ||
+      row.calendarOnly === true ||
       (opName === "connection.call" && row.kind === "remote");
     if (mustHold) {
       const outcome = yield* ops
@@ -5867,7 +5874,11 @@ const make = Effect.gen(function* () {
       if (read === undefined) return yield* fail("invalid_state", CALL_ARGUMENTS_REFUSAL);
       const input: CallInput = { connection: given.connection, tool: given.tool, ...read };
       const here = yield* ownerTurn(scope);
-      const { turn, ownerOnly, ownerAsker, reach } = here;
+      const { turn, ownerOnly, ownerAsker } = here;
+      // A mailbox reached for its calendar alone is not there for any other tool.
+      const reach = CALENDAR_TOOLS.has(input.tool)
+        ? here.reach
+        : { ...here.reach, rows: here.reach.rows.filter((row) => !row.calendarOnly) };
       const args = input.arguments ?? {};
       const base: Omit<Parameters<typeof record>[1], "status"> = {
         connectionId: null,
@@ -6419,9 +6430,10 @@ const make = Effect.gen(function* () {
       row.kind === "builtin" &&
       !(yield* carriesMoney(turn.orgId, prepared).pipe(provideSql)) &&
       (yield* filesReadable(turn.orgId, askers[0]!, prepared).pipe(provideSql)) &&
-      (yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", row.connectionId).pipe(
-        provideSql,
-      ))
+      (row.calendarOnly === true ||
+        (yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", row.connectionId).pipe(
+          provideSql,
+        )))
         ? askers[0]!
         : null;
     // The connection's own tool listing (names, descriptions, schemas) is how the agent found the

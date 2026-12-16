@@ -8396,12 +8396,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             MEERA,
           );
 
-          // Her own turn lists her mailbox alone; the company's account answers to nothing there.
+          // Her own turn lists her mailbox, and the company's for its calendar alone: no mail there.
           yield* wake({ person: member });
           const listed = yield* connections.tools(scope, {});
           assert.deepStrictEqual(
             listed.connections?.map((one) => one.account),
-            [MEERA],
+            [MEERA, ACCOUNTS],
           );
           assert.isUndefined(listed.recentlySent);
           const company = yield* callTool(ACCOUNTS, "mail_send", {
@@ -9443,7 +9443,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           yield* wake({ person: member });
           assert.deepStrictEqual(
             (yield* connections.tools(scope, {})).connections?.map((one) => one.account),
-            homes,
+            [...homes, ACCOUNTS],
           );
           const mail = (subject: string) => ({ to: ["ravi@lumen.example"], subject, body: "x" });
           assert.strictEqual(
@@ -10064,11 +10064,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           VALUES ('pulse-draft', ${orgId}, ${lead}, 'pulse', 'P2', ${JSON.stringify(event)}, 0, 0,
             'queued')`;
         yield* wake({ eventId: "pulse-draft" });
-        // Her turn alone: her mailbox, never the company's, and the card waits in her chat.
+        // Her turn alone: her mailbox, the company's for its calendar only; the card waits in her chat.
         const listed = yield* (yield* KinConnections).tools(scope, {});
         assert.deepStrictEqual(
           listed.connections?.map((one) => one.account),
-          [MEERA],
+          [MEERA, ACCOUNTS],
         );
         const drafted = yield* callTool(MEERA, "mail_send", {
           to: ["ravi@lumen.example"],

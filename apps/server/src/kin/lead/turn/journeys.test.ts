@@ -800,3 +800,63 @@ journey(
       assert.strictEqual(taps(), 1);
     }),
 );
+
+journey("14. Zoya reads the company calendar freely and adds an event with her one tap", (ctx) =>
+  Effect.gen(function* () {
+    const { agent, ask, play, chat, repo, sql, mail, zoya, orgId, tap, taps } = ctx;
+    const lead = yield* agent("Finance", "finance", true);
+    const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+    const day = 24 * 60 * 60 * 1000;
+    mail.putEvent({
+      account: mailbox,
+      id: "dispatch-sync",
+      title: "Dispatch sync",
+      start: started + day,
+      end: started + day + 1_800_000,
+      updated: started,
+    });
+    yield* ask(lead, "What's on the company calendar this week?", zoya, own.chatId);
+    const [listed] = yield* play(lead.threadId, [mailCall(mailbox, "calendar_list_events", {})]);
+    assert.include(JSON.stringify(listed), "Dispatch sync");
+
+    yield* ask(lead, "Put a pickup slot on it for Monday at ten.", zoya, own.chatId);
+    const [asked] = yield* play(lead.threadId, [
+      mailCall(mailbox, "calendar_save_event", {
+        title: "Pickup slot",
+        start: "2026-11-30T10:00:00+05:30",
+        end: "2026-11-30T10:30:00+05:30",
+      }),
+    ]);
+    assert.include(JSON.stringify(asked), "Only their tap on Confirm sends it");
+    const saved = () => JSON.stringify(mail.load().events).includes("Pickup slot");
+    assert.isFalse(saved());
+    const [card] = yield* sql<{ widgetId: string; chatId: string }>`SELECT
+        w.widget_id AS "widgetId", w.chat_id AS "chatId"
+      FROM kin_connection_asks k JOIN kin_widgets w ON w.widget_id = k.widget_id`;
+    assert.strictEqual(card?.chatId, own.chatId);
+    const widget = Option.getOrThrow(
+      yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(card!.widgetId) }),
+    );
+    const confirm = choiceState(widget.state).options.find((one) => one.label === "Confirm");
+    const updates = yield* Context.get(ctx.services, KinChatHub).subscribeAll;
+    yield* tap(
+      chat.act(zoya, {
+        widgetId: widget.widgetId,
+        revision: widget.revision,
+        actionId: "choose",
+        value: confirm!.optionId,
+        clientActionId: "zoya-adds-pickup-slot",
+      }),
+    );
+    const done = yield* updates.pipe(
+      Stream.filter((event) => event.type === "widget.updated"),
+      Stream.filter((event) => event.widget.widgetId === widget.widgetId),
+      Stream.map((event) => choiceState(event.widget.state).send?.outcome),
+      Stream.filter((outcome) => outcome != null && outcome.state !== "sending"),
+      Stream.runHead,
+    );
+    assert.deepInclude(Option.getOrThrow(done), { state: "sent" });
+    assert.isTrue(saved());
+    assert.strictEqual(taps(), 1);
+  }),
+);
