@@ -22,7 +22,7 @@ import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
 import { renderSource } from "./OutsideContent.ts";
 
 /*
- * After outside text, only a holder's Apply writes the character change as their own.
+ * An agent's change to a character is written only by a holder's Apply, as their own.
  * Keep as it is, or no answer, leaves the character as it was.
  * A person's own instructions for an agent (`agentInstructions.ts`) take the same card, theirs
  * alone to answer.
@@ -147,7 +147,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
   written: {
     readonly row: { readonly recordId: string; readonly key: string; readonly originKey: string };
     readonly version: { readonly version: number; readonly body: string };
-    readonly held: { readonly after: string | null; readonly body: string };
+    readonly held: { readonly after?: string | null; readonly body: string };
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -168,7 +168,12 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
   const name = nameOf(characterOf);
   const by = nameOf(lead.agentId);
   const read =
-    held.after === null ? "someone's private mail" : renderSource(held.after, true, undefined);
+    held.after === undefined
+      ? undefined
+      : held.after === null
+        ? "someone's private mail"
+        : renderSource(held.after, true, undefined);
+  const wants = `${by === name ? `${name} wants to change its` : `${by} wants to change ${name}'s`} character`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       for (const { widgetId } of yield* openCards(orgId, row.recordId))
@@ -190,7 +195,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
       return yield* askAgentCard(lead, lead.ownerPersonId, {
         clientMessageId: `kin-character-held:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
-        detail: `${by === name ? `${name} wants to change its` : `${by} wants to change ${name}'s`} character after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.\n\n${draft}`,
+        detail: `${read === undefined ? `${wants}. It only changes if you apply it.` : `${wants} after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.`}\n\n${draft}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
         draft,
         plans,

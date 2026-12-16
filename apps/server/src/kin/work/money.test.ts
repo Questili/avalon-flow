@@ -8252,7 +8252,7 @@ describe("the company profile", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("is set by the owner, and by a lead only through a card the owner confirms", () =>
+  it.effect("is set by the owner, and by a lead in a turn nobody typed only through a card", () =>
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
@@ -8270,7 +8270,7 @@ describe("the company profile", () => {
         tradeName: "Invented",
       }).pipe(Effect.flip);
       assert.include(stale, { reason: "conflict" });
-      const asked = yield* turn(1, "What is the weather?");
+      const asked = yield* pulseTurn(1, "invented-fact");
       const read = yield* LeadMoney.profile(scope, {});
       // A company made before countries reads as it always did, key for key.
       assert.strictEqual(
@@ -8334,7 +8334,7 @@ describe("the company profile", () => {
       assert.include(yield* Effect.flip(answer(ownerId, true)), { reason: "widget_changed" });
 
       // A newer card replaces the older one: closed as replaced, and never confirmable.
-      const next = yield* turn(2, "Our trade name is Invented");
+      const next = yield* pulseTurn(2, "invented-fact");
       yield* LeadMoney.profile(scope, { sourceEventId: next, set: { tradeName: "Invented" } });
       yield* LeadMoney.profile(scope, { sourceEventId: next, set: { address: "1 Invented Road" } });
       const [replaced, outdated] = (yield* sql<{ widgetId: string }>`SELECT widget_id AS
@@ -8404,7 +8404,7 @@ describe("the company profile", () => {
         tradeName: "T".repeat(500),
         address: "A".repeat(500),
       });
-      const long = yield* turn(3, "Update our details");
+      const long = yield* pulseTurn(3, "invented-fact");
       const changes = sql<{
         change_id: string;
       }>`SELECT change_id FROM kin_profile_changes ORDER BY change_id`;
@@ -8435,7 +8435,83 @@ describe("the company profile", () => {
   );
 
   it.effect(
-    "takes a logo the owner sent in this chat, only through the card, as Kin's own copy",
+    "an owner's own typed ask applies at once as Confirm would; after outside text it is a card",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const rows = sql<{ widgetId: string | null; applied: number; declined: number }>`
+          SELECT widget_id AS "widgetId", applied_at IS NOT NULL AS applied,
+            declined_at IS NOT NULL AS declined FROM kin_profile_changes ORDER BY rowid`;
+        // A card a turn nobody typed made, still unanswered.
+        const pulse = yield* pulseTurn(1, "invented-fact");
+        yield* LeadMoney.profile(scope, {
+          sourceEventId: pulse,
+          set: { address: "1 Invented Rd" },
+        });
+        const [older] = yield* rows;
+
+        const typed = yield* turn(2, "Our PAN is ABCDE1234F, account 1234567890");
+        const set = { pan: "ABCDE1234F", bank: { accountNumber: "1234567890" } };
+        const done = yield* LeadMoney.profile(scope, { sourceEventId: typed, set });
+        assert.deepStrictEqual(
+          [done.changed, done.proposed, done.rev],
+          [["Bank account number: none → 1234567890", "PAN: none → ABCDE1234F"], undefined, 1],
+        );
+        // The profile it answers with is the one as it now stands.
+        assert.propertyVal(done.profile, "pan", "ABCDE1234F");
+        assert.include(done.next, "Say in one line what changed");
+        const after = yield* OwnerMoney.companyProfile(people, { orgId });
+        assert.deepStrictEqual(
+          [after.pan, after.bank.accountNumber, after.address, after.rev],
+          ["ABCDE1234F", "1234567890", null, 1],
+        );
+        // Stored and applied as Confirm applies it, as theirs; the older card can't undo it.
+        assert.deepStrictEqual(yield* rows, [
+          { widgetId: older!.widgetId, applied: 0, declined: 1 },
+          { widgetId: null, applied: 1, declined: 0 },
+        ]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT updated_by_kind AS kind, updated_by_id AS id
+            FROM kin_company_profile WHERE org_id = ${orgId}`,
+          [{ kind: "person", id: ownerId }],
+        );
+        const late = yield* Effect.flip(
+          answerChange({
+            orgId,
+            widgetId: older!.widgetId!,
+            personId: ownerId,
+            confirmed: true,
+            via: "tap",
+            now: NOW,
+          }),
+        );
+        assert.include(late.message, "replaced by a newer one");
+        // Asked again, nothing is different: nothing changes and nothing is asked.
+        const again = yield* LeadMoney.profile(scope, { sourceEventId: typed, set });
+        assert.deepStrictEqual(
+          [again.changed, again.proposed, again.rev],
+          [undefined, undefined, 1],
+        );
+
+        // Their own words in a turn that read a mail go on a card, and change nothing yet.
+        const mailed = yield* turn(3, "Our trade name is Invented");
+        yield* markOutside({ orgId, wakeupId: "wake-3" }, "mail:invented");
+        const asked = yield* LeadMoney.profile(scope, {
+          sourceEventId: mailed,
+          set: { tradeName: "Invented" },
+        });
+        assert.deepStrictEqual(
+          [asked.proposed, asked.changed],
+          [["Trade name: none → Invented"], undefined],
+        );
+        assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 1);
+        assert.lengthOf(yield* rows, 3);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "takes a logo the owner sent in this chat, after outside text only through the card, as Kin's own copy",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -8452,6 +8528,7 @@ describe("the company profile", () => {
           "cut.jpg",
           "cut.svg",
         ]);
+        yield* markOutside({ orgId, wakeupId: "wake-1" }, "mail:invented");
         yield* fs.writeFile(`${attachmentsDir}/att-1-0.png`, png);
         // Files cut short in sending: their headers read, their images don't.
         yield* fs.writeFile(`${attachmentsDir}/att-1-3.png`, png.subarray(0, 60));

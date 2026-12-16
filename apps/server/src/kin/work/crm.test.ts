@@ -3128,9 +3128,9 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
       // Stage names only: nothing of a deal.
       deal_stages: [LeadWork.dealStages(scope, {}), false],
       company_profile: [LeadMoney.profile(scope, {}), true],
-      // Section switches and names: nothing of an entry. No chat here, so no card either.
+      // Section switches and names: nothing of an entry, applied at once in the owner's own turn.
       company_sections: [
-        Effect.flip(ShellMcp.propose(scope, { sections: [{ id: "deals", on: false }] })),
+        Effect.exit(ShellMcp.propose(scope, { sections: [{ id: "deals", on: false }] })),
         false,
       ],
       // Names, limits and a source on a card: nothing of an entry is read back.

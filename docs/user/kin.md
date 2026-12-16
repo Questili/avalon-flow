@@ -178,7 +178,8 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
 - **Each agent has a character.** Finance is exact and wary of promises, Growth sees upside
   everywhere, Social lives online. An agent has views, says when it disagrees with you, and then
   does what you decide. To change how one sounds for everyone, tell it in its chat ("be warmer");
-  it rewrites its character and says so in a line. Only owners change a character. The character is a private doc on the agent's page, and its
+  it shows you the new words on a card, and its character changes when you tap **Apply**. Only
+  owners change a character. The character is a private doc on the agent's page, and its
   history brings an older one back. A character never changes what an agent may do.
 - **Anyone can add their own instructions.** Tell an agent in your own chat how to work with you:
   "answer me in Hindi", "keep it to three lines". It keeps them as yours and follows them in your
@@ -304,7 +305,11 @@ says), and typing "yes" in the chat doesn't count:
 - posting on any social account, the company's own included;
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
-- changing the company details.
+- changing an agent's character.
+
+Company details, and which sections are on, change as soon as you or a co-owner ask in your own
+chat with the agent. When a teammate asks, a schedule or a mail started the turn, or the agent read
+a mail or web page first, the change waits on a card.
 
 Comments and reviews an agent posts on GitHub don't wait for a card: they go out as soon as the
 agent posts them. On someone else's repository it asks you in its chat first (see

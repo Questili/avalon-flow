@@ -14,11 +14,19 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { turnChat } from "../lead/Audience.ts";
-import { askOwner } from "../work/leadMoney.ts";
+import { askOwner, ownerTypedAsk } from "../work/leadMoney.ts";
 import { KinToolText } from "../work/leadSchemas.ts";
 import { admitted, type Lead, leadTool, retryKey } from "../work/leadWork.ts";
-import { SHELL_CHANGE, applied, bindShellChange, listNames, shellChangeLines } from "./changes.ts";
+import {
+  SHELL_CHANGE,
+  applied,
+  applyShellChange,
+  bindShellChange,
+  listNames,
+  shellChangeLines,
+} from "./changes.ts";
 import { get, listSectionsRefusal, shellRefusal } from "./KinShell.ts";
+import { setUpAsked } from "./setUp.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const SECTION_IDS = ["clients", "deals", "money", "invoices"] as const;
@@ -47,12 +55,16 @@ export const CompanySectionsInput = Schema.Struct({
 });
 export const CompanySectionsResult = Schema.Struct({
   /** Each change as the owner's card lists it. */
-  proposed: Schema.Array(Schema.String),
+  proposed: Schema.optional(Schema.Array(Schema.String)),
+  /** Each change made at once: the owner level typed the ask themselves. */
+  changed: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.String,
 });
 
 export const SECTIONS_PROPOSED_NEXT =
   "Nothing has changed yet. Avalon Flow showed this change on a card in this chat; it applies when they tap Confirm. Say so in one line.";
+export const SECTIONS_CHANGED_NEXT =
+  "Saved now, with no card: they asked for it themselves. Say in one line what changed.";
 
 const runPropose = Effect.fnUntraced(function* (
   lead: Lead,
@@ -79,11 +91,41 @@ const runPropose = Effect.fnUntraced(function* (
   const lines = shellChangeLines(shell.sections, next, yield* listNames(lead.orgId, next));
   if (lines.length === 0)
     return yield* invalid(`The company is already set up that way. Nothing was asked. ${OWN_BAR}`);
+  const now = yield* Clock.currentTimeMillis;
+  const changeId = `${SHELL_CHANGE}${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${shell.rev}|${stableStringify(next)}`)}`;
+  const change = {
+    orgId: lead.orgId,
+    changeId,
+    agentId: lead.agentId,
+    wakeupId: lead.wakeupId,
+    before: shell.sections,
+    after: next,
+    baseRev: shell.rev,
+    now,
+  };
+  const typed = yield* ownerTypedAsk(lead);
+  // The set-up turn's changes are the agent's own suggestions, not an ask: each keeps its card.
+  // A co-owner's first word counts as one too, which only keeps the card.
+  const typist =
+    typed === undefined ||
+    (yield* setUpAsked({ ...typed, orgId: lead.orgId, agentId: lead.agentId, owner: true }))
+      ? undefined
+      : typed.personId;
+  if (typist !== undefined) {
+    // Applied as Confirm applies it, as theirs; an older unanswered card can't undo it.
+    const replaced = yield* (yield* SqlClient.SqlClient).withTransaction(
+      Effect.gen(function* () {
+        const older = yield* bindShellChange({ ...change, widgetId: null });
+        yield* applyShellChange(lead.orgId, changeId, typist, now);
+        return older;
+      }),
+    );
+    if (replaced.length > 0) yield* (yield* KinLevelGate).closeReplaced(lead, replaced);
+    return { changed: lines, next: SECTIONS_CHANGED_NEXT };
+  }
   // Asked where the turn was asked: a co-owner's turn can't post in the owner's own chat.
   const chat = yield* turnChat(lead);
   if (chat === undefined) return yield* invalid("There is no owner chat to confirm this in.");
-  const now = yield* Clock.currentTimeMillis;
-  const changeId = `${SHELL_CHANGE}${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${shell.rev}|${stableStringify(next)}`)}`;
   let older: ReadonlyArray<string> = [];
   const widgetId = yield* askOwner(
     lead,
@@ -96,17 +138,7 @@ const runPropose = Effect.fnUntraced(function* (
       no: "Cancel",
     },
     (widgetId) =>
-      bindShellChange({
-        orgId: lead.orgId,
-        changeId,
-        agentId: lead.agentId,
-        wakeupId: lead.wakeupId,
-        before: shell.sections,
-        after: next,
-        baseRev: shell.rev,
-        widgetId,
-        now,
-      }).pipe(
+      bindShellChange({ ...change, widgetId }).pipe(
         Effect.map((replaced) => {
           older = replaced;
         }),
@@ -146,7 +178,7 @@ export const companySections = Tool.make("company_sections", {
     SqlClient.SqlClient,
   ],
   description:
-    "Proposes turning a section of Avalon Flow on or off for this company (Clients, Deals, Money, Invoices and quotes, or a company list shown as a section of its own), or calling a section by the company's own word. Avalon Flow shows the owner or a co-owner one card listing each change; nothing changes until they tap Confirm, and a newer card replaces an unanswered one. When someone else asks, pass it to the owner with kin_relay. A person's own bottom bar is space_shape bar, not this.",
+    "Turns a section of Avalon Flow on or off for this company (Clients, Deals, Money, Invoices and quotes, or a company list shown as a section of its own), or calls a section by the company's own word. An owner's or co-owner's own typed ask in their chat with you, with no outside text read, applies at once (changed). Otherwise one card lists each change for an owner; nothing changes until they tap Confirm, and a newer card replaces an unanswered one. When someone else asks, pass it to the owner with kin_relay. A person's own bottom bar is space_shape bar, not this.",
   parameters: CompanySectionsInput,
   success: CompanySectionsResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

@@ -1069,7 +1069,7 @@ const heldForOwner = Effect.fnUntraced(function* (lead: Lead, written: Docs.Held
     WHERE org_id = ${lead.orgId} AND person_id = ${owner}`;
   return {
     ...writeResult(written, false),
-    note: `Not changed yet: this turn read outside text, so ${person?.name ?? "the owner"} has a card showing the new words, and it changes only on their tap. Say in one line it waits for them; don't say it's done.`,
+    note: `Not changed yet: ${person?.name ?? "the owner"} has a card showing the new words, and a character changes only on their tap. Say in one line it waits for them; don't say it's done.`,
   };
 });
 

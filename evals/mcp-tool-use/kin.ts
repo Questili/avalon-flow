@@ -269,7 +269,10 @@ import {
   type AskedSection,
 } from "../../apps/server/src/kin/shell/changes.ts";
 import { defaultShell, shellRefusal } from "../../apps/server/src/kin/shell/KinShell.ts";
-import { SECTIONS_PROPOSED_NEXT } from "../../apps/server/src/kin/shell/mcp.ts";
+import {
+  SECTIONS_CHANGED_NEXT,
+  SECTIONS_PROPOSED_NEXT,
+} from "../../apps/server/src/kin/shell/mcp.ts";
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/kin/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/kin/pulse/weekly.ts";
 import { STARTED_RULE } from "../../apps/server/src/kin/lead/startedSection.ts";
@@ -1650,6 +1653,20 @@ const repoReadAnswer = (input: {
   };
 };
 
+/** company_sections' answer on Kin's default sections: a card, or applied at once. */
+const shellAnswer = (sections: unknown, typed: boolean) => {
+  const shell = defaultShell();
+  const asked = Array.isArray(sections) ? (sections as Array<AskedSection>) : [];
+  const next = applied(shell, asked);
+  const refusal = shellRefusal(next);
+  if (refusal !== undefined)
+    return { $error: { _tag: "KinChatError", reason: "invalid_state", message: refusal } };
+  const lines = shellChangeLines(shell.sections, next);
+  return typed
+    ? { changed: lines, next: SECTIONS_CHANGED_NEXT }
+    : { proposed: lines, next: SECTIONS_PROPOSED_NEXT };
+};
+
 const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   stillSuggestion: (input: { key: string }) => ({
     $error: { _tag: "KinChatError", reason: "invalid_state", message: stillSuggestion(input.key) },
@@ -2088,18 +2105,9 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   docRead: docReadAnswer,
   // company_sections' answer from a company set up as Kin's default, as runPropose words its card,
   // or its refusal.
-  shellProposed: (input: { sections: unknown }) => {
-    const shell = defaultShell();
-    const asked = Array.isArray(input.sections) ? (input.sections as Array<AskedSection>) : [];
-    const next = applied(shell, asked);
-    const refusal = shellRefusal(next);
-    if (refusal !== undefined)
-      return { $error: { _tag: "KinChatError", reason: "invalid_state", message: refusal } };
-    return {
-      proposed: shellChangeLines(shell.sections, next),
-      next: SECTIONS_PROPOSED_NEXT,
-    };
-  },
+  shellProposed: (input: { sections: unknown }) => shellAnswer(input.sections, false),
+  // The same when the owner typed the ask themselves: applied at once, with no card.
+  shellChanged: (input: { sections: unknown }) => shellAnswer(input.sections, true),
   // A turn no person started, refused a number, a payment or a review (`refuseKinOwn`).
   kinOwnRefusal: (input: { sink: keyof typeof KIN_OWN_REFUSAL }) => ({
     $error: { _tag: "KinChatError", reason: "not_allowed", message: KIN_OWN_REFUSAL[input.sink] },

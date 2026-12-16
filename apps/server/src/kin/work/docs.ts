@@ -746,7 +746,8 @@ export type HeldWrite = {
   readonly version: VersionRow;
   readonly created: false;
   readonly held: {
-    readonly after: string | null;
+    /** The outside text the turn read, null for someone's private mail; left out when none. */
+    readonly after?: string | null;
     readonly title: string;
     readonly body: string;
     readonly summary: string;
@@ -755,8 +756,9 @@ export type HeldWrite = {
 export const isHeld = (written: object): written is HeldWrite => "held" in written;
 
 /**
- * Why an agent's change to a character waits for the owner's tap, as the stamp to name on the
- * card: its turn read outside text or a person's private mail, or it builds on a version that did.
+ * An agent's change to a character always waits for a holder's tap, even when the owner typed it.
+ * The card names what the turn read: outside text or a person's private mail, or what a version it
+ * builds on read.
  */
 const characterHeld = Effect.fn("KinDocs.characterHeld")(function* (
   orgId: KinOrgId,
@@ -779,7 +781,7 @@ const characterHeld = Effect.fn("KinDocs.characterHeld")(function* (
       "outsideSource" FROM kin_doc_versions v
     WHERE v.org_id = ${orgId} AND v.record_id = ${row.recordId} AND v.version = ${current.version}
       AND ${sql.literal(agentAfterOutsideSql("v"))}`;
-  return built === undefined ? undefined : { after: built.outsideSource };
+  return built === undefined ? {} : { after: built.outsideSource };
 });
 
 /** A new version from the current one, logged on the entry; `title` renames it with it. */

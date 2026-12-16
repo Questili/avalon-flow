@@ -44,7 +44,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { updateAgent } from "./agentUpdate.ts";
 import { resolveLead } from "./LeadMemory.ts";
 import { holdCharacterCard } from "./characterCard.ts";
-import { characters } from "./characters.ts";
+import { characters, seedCharacters } from "./characters.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
@@ -93,6 +93,7 @@ import * as Team from "../team/KinTeam.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import * as LeadDocs from "../work/leadDocs.ts";
 import { forwardEventId, routeShown } from "./routeCard.ts";
 import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
 import { claimRelay, sendHeldRelay } from "./relayCard.ts";
@@ -2436,6 +2437,56 @@ it.effect("a model change asked in chat waits on the Agents holder's card", () =
       assert.strictEqual(after!.state.outcome?.title, "Changed");
     }).pipe(Effect.provide(ctx.services)),
   ),
+);
+
+it.effect(
+  "the owner's own ask to change an agent's character waits on its card; history and undo follow the tap",
+  () =>
+    run(({ ctx }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        yield* seedCharacters(orgId);
+        const [doc] = yield* characters(orgId, chief);
+        const versions = sql<{ version: number; actor: string }>`SELECT v.version,
+            v.actor_kind AS actor FROM kin_doc_versions v
+          JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+          WHERE r.org_id = ${orgId} AND r.key = ${doc!.key} ORDER BY v.version`;
+        const [first] = yield* versions;
+        const line = "Invented: keep it short with me.";
+        const said = yield* LeadDocs.edit(scopeFor(chief), {
+          key: doc!.key,
+          sourceEventId: "ask-event",
+          summary: "Shorter with the owner",
+          operations: [{ op: "append", text: line }],
+        });
+        assert.include(said.note, "Not changed yet");
+        assert.lengthOf(yield* versions, 1);
+        assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
+        const [card] = yield* ownerCard(ctx);
+        assert.include(
+          card!.state.detail,
+          "Chief of staff wants to change its character. It only changes if you apply it.",
+        );
+        yield* tap(ctx, card!.widgetId, "option-1");
+        assert.include((yield* characters(orgId, chief))[0]!.body, line);
+        assert.deepStrictEqual((yield* versions).at(-1), {
+          version: first!.version + 1,
+          actor: "person",
+        });
+
+        // "Undo it": the agent brings the last one back, on the same kind of card.
+        const back = yield* LeadDocs.restore(scopeFor(chief), {
+          key: doc!.key,
+          sourceEventId: "ask-event",
+          version: first!.version,
+          latest: first!.version + 1,
+        });
+        assert.include("note" in back ? back.note : "", "Not changed yet");
+        const [, undo] = yield* ownerCard(ctx);
+        yield* tap(ctx, undo!.widgetId, "option-1");
+        assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
+      }).pipe(Effect.provide(ctx.services)),
+    ),
 );
 
 /** The routed event's turn at the Tech lead, so its tools answer for Meera. */
