@@ -10,25 +10,68 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   baselineOf,
   compare,
+  didNotFinish,
+  exitOf,
+  type Findings,
   finding,
+  finished,
   firstError,
   gates,
   lookbookFindings,
   modelsRan,
+  notCheckedOf,
   releasesToMigrate,
   restoreDrill,
   rowsLost,
   run,
+  selectedStages,
+  type StageResult,
   staleMailbox,
+  stagesOf,
   stopChildren,
   streamRemote,
   unpackFixture,
 } from "./kin-release-check.ts";
+import { markdown } from "./kin-release-check/report.ts";
 
 const tempDir = (prefix: string) => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), prefix));
 const script = (path: string, body: string) => {
   NodeFS.writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   return path;
+};
+const stage = (
+  name: StageResult["stage"],
+  status: StageResult["status"],
+  note = "",
+  extra: Partial<StageResult> = {},
+): StageResult => ({
+  stage: name,
+  status,
+  seconds: 0,
+  note,
+  complete: status === "pass",
+  ...extra,
+});
+/** A run as check() finishes it: the mode's stages, the findings and what wasn't checked. */
+const reportOf = (
+  mode: Findings["mode"],
+  stages: ReadonlyArray<StageResult>,
+  findings: Array<ReturnType<typeof finding>> = [],
+): Findings => {
+  const notChecked = notCheckedOf(mode, stages);
+  return {
+    commit: "a".repeat(40),
+    mode,
+    base: "b",
+    startedAt: "",
+    finishedAt: "",
+    stages: [...stages],
+    findings,
+    blockedProviderCalls: 0,
+    modelTurns: 0,
+    notChecked,
+    partial: notChecked.length > 0,
+  };
 };
 
 describe("kin release check", () => {
@@ -67,6 +110,92 @@ describe("kin release check", () => {
     assert.deepStrictEqual(diff.new, [fresh]);
     assert.deepStrictEqual(diff.fixed, [gone]);
     assert.deepStrictEqual(diff.still, [kept]);
+    assert.deepStrictEqual(diff.notChecked, [fuzz]);
+  });
+
+  it("credits nothing FIXED from a stage that stopped short of its result, and always fails on it", () => {
+    const old = finding("ui-fuzz", "property", "noNotAvailable", "lead", "violated");
+    const runner = didNotFinish("ui-fuzz", "runner", "bombadil", "-", "bombadil not found");
+    const violated = finding("ui-fuzz", "property", "noDeadControls", "owner", "violated");
+    assert.isFalse(finished([violated, runner]));
+    assert.isTrue(finished([violated]));
+    const uiFuzz = stage("ui-fuzz", "fail", "1 finding(s)", { complete: finished([runner]) });
+    const report = reportOf("full", [uiFuzz], [runner]);
+    const diff = compare(report.findings, [old, runner], []);
+    assert.deepStrictEqual(diff.fixed, []);
+    assert.deepStrictEqual(diff.notChecked, [old]);
+    // Already in the baseline, a fuzz violation passes; a runner that never started never does.
+    assert.isFalse(gates(violated, false));
+    assert.isTrue(gates(runner, false));
+    assert.strictEqual(exitOf(report, new Set([runner.fingerprint])), 1);
+  });
+
+  it("refuses --only with a name that is no stage, or none the mode runs, before doing any work", () => {
+    assert.deepStrictEqual(selectedStages(undefined, "quick"), stagesOf("quick"));
+    assert.deepStrictEqual(selectedStages("lifecycle,static", "quick"), ["static", "lifecycle"]);
+    assert.throws(
+      () => selectedStages("not-a-known-stage", "full"),
+      /no stage named "not-a-known-stage"; the stages are static, models, .*lookbook/,
+    );
+    assert.throws(() => selectedStages("static,", "quick"), /no stage named ""/);
+    assert.throws(() => selectedStages("migrate", "quick"), /runs none of these.*need --full/);
+  });
+
+  it("fails and says so when no stage ran to the end, and calls any gap partial with no deploy line", () => {
+    const passed = (mode: Findings["mode"]) =>
+      stagesOf(mode).map((name) =>
+        name === "models"
+          ? stage(name, "skipped", "checked by static's check:changed", { checkedBy: "static" })
+          : stage(name, "pass"),
+      );
+    const whole = reportOf("quick", passed("quick"));
+    assert.isFalse(whole.partial);
+    assert.strictEqual(exitOf(whole, new Set()), 0);
+    assert.include(
+      markdown(whole, { ...compare([], [], []), against: "x" }, 0),
+      "Deploy this commit",
+    );
+
+    // --full --only restore on a Mac: the one stage picked skipped, so nothing was checked.
+    const skipped = reportOf(
+      "full",
+      stagesOf("full").map((name) =>
+        name === "restore"
+          ? stage(name, "skipped", "skipped: restore.sh needs Linux")
+          : stage(name, "not run", "not in --only"),
+      ),
+    );
+    assert.isTrue(skipped.partial);
+    assert.strictEqual(exitOf(skipped, new Set()), 1);
+    const said = markdown(skipped, { ...compare([], [], []), against: "x" }, 1);
+    assert.include(said, "(full, partial)");
+    assert.include(said, "Checked to the end: nothing.");
+    assert.include(said, "Not checked: restore (skipped: restore.sh needs Linux).");
+    assert.include(said, "Not checked: lookbook (not in --only).");
+    assert.include(said, "nothing was checked");
+    assert.notInclude(said, "Deploy this commit");
+
+    // A subset that passed exits 0 but is no release: it says partial and offers no deploy.
+    const subset = reportOf(
+      "quick",
+      passed("quick").map((one) =>
+        one.stage === "static" ? one : stage(one.stage, "not run", "not in --only"),
+      ),
+    );
+    assert.strictEqual(exitOf(subset, new Set()), 0);
+    const subsetSaid = markdown(subset, { ...compare([], [], ["static"]), against: "x" }, 0);
+    assert.include(subsetSaid, "(quick, partial)");
+    assert.include(subsetSaid, "Partial run");
+    assert.notInclude(subsetSaid, "Deploy this commit");
+
+    // models skipped because static ran them counts only while static itself finished.
+    const staticStopped = passed("quick").map((one) =>
+      one.stage === "static" ? stage("static", "fail", "1 finding(s)") : one,
+    );
+    assert.deepStrictEqual(
+      notCheckedOf("quick", staticStopped).map((one) => one.stage),
+      ["static", "models"],
+    );
   });
 
   it("upgrades from the last three releases, fewer when fewer, never the commit under check", () => {

@@ -28,7 +28,7 @@ import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { fakeHostEnv, HARNESS } from "./kin-release-check/fakeHost.ts";
-import { html, markdown } from "./kin-release-check/report.ts";
+import { html, markdown, runLabel, verdict } from "./kin-release-check/report.ts";
 
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
 const RECORD = NodePath.join(ROOT, "ops", "kin", "releases.json");
@@ -75,11 +75,15 @@ export interface Finding {
 }
 /** A finding as the release record keeps it: the message is left out. */
 export type Recorded = Omit<Finding, "message"> & { readonly message?: string };
-interface StageResult {
+export interface StageResult {
   readonly stage: Stage;
   status: "pass" | "fail" | "skipped" | "not run";
   seconds: number;
   note: string;
+  /** It ran to the end and its result was read: only such a stage can call a finding FIXED. */
+  complete: boolean;
+  /** A skipped stage whose checks this other stage ran. */
+  checkedBy?: Stage;
 }
 export interface Findings {
   readonly commit: string;
@@ -91,14 +95,61 @@ export interface Findings {
   readonly findings: Array<Finding>;
   blockedProviderCalls: number;
   modelTurns: number;
+  /** The mode's stages this run did not check to the end, and why. Any makes the run partial. */
+  notChecked: Array<{ readonly stage: Stage; readonly why: string }>;
+  partial: boolean;
 }
 /** A release --add-release recorded without a check run has no mode or findings. */
 export interface Release {
   readonly commit: string;
   readonly date: string;
   readonly mode?: "quick" | "full";
+  readonly partial?: boolean;
   readonly findings?: ReadonlyArray<Omit<Finding, "message">>;
 }
+
+/** The stages a mode runs. */
+export const stagesOf = (mode: Findings["mode"]) =>
+  STAGES.filter((stage) => mode === "full" || !FULL_ONLY.includes(stage));
+
+/** The stages `--only` picks from the mode's; a name that is no stage, or picking none, is an error. */
+export const selectedStages = (only: string | undefined, mode: Findings["mode"]) => {
+  if (only === undefined) return stagesOf(mode);
+  const names = only.split(",");
+  const unknown = names.filter((name) => !(STAGES as ReadonlyArray<string>).includes(name));
+  if (unknown.length > 0)
+    throw new Error(
+      `--only: no stage named ${unknown.map((name) => JSON.stringify(name)).join(", ")}; the stages are ${STAGES.join(", ")}`,
+    );
+  const selected = stagesOf(mode).filter((stage) => names.includes(stage));
+  if (selected.length === 0)
+    throw new Error(
+      `--only ${only}: a ${mode} check runs none of these, so nothing would be checked (${FULL_ONLY.join(", ")} need --full)`,
+    );
+  return selected;
+};
+
+/** The mode's stages that didn't run to the end, and why: a run with any is partial, not a verdict. */
+export const notCheckedOf = (mode: Findings["mode"], stages: ReadonlyArray<StageResult>) => {
+  const done = (stage: Stage): boolean => {
+    const one = stages.find((result) => result.stage === stage);
+    return (
+      one !== undefined && (one.complete || (one.checkedBy !== undefined && done(one.checkedBy)))
+    );
+  };
+  return stagesOf(mode)
+    .filter((stage) => !done(stage))
+    .map((stage) => {
+      const one = stages.find((result) => result.stage === stage);
+      const why =
+        one === undefined
+          ? "not run"
+          : one.status === "fail" || one.status === "pass"
+            ? `did not finish: ${one.note || "no result"}`
+            : one.note || one.status;
+      return { stage, why };
+    });
+};
 
 /** The releases `migrate` upgrades from: the last three on record, never the commit under check. */
 export const releasesToMigrate = (record: ReadonlyArray<Release>, sha: string) =>
@@ -148,24 +199,48 @@ export const finding = (
   return { fingerprint, stage, check, step, role, message: normal };
 };
 
-/** NEW, FIXED and STILL PRESENT, over the stages this run actually ran. */
+// Findings that say their stage produced no whole result, so it can't vouch for what it didn't see.
+const unfinished = new WeakSet<Finding>();
+export const didNotFinish = (...args: Parameters<typeof finding>) => {
+  const one = finding(...args);
+  unfinished.add(one);
+  return one;
+};
+/** True when no finding says the stage stopped short of its result. */
+export const finished = (outcome: ReadonlyArray<Finding>) =>
+  !outcome.some((one) => unfinished.has(one));
+
+/** NEW, FIXED and STILL PRESENT; only a stage that ran to the end can call a finding FIXED. */
 export const compare = (
   current: ReadonlyArray<Finding>,
   previous: ReadonlyArray<Recorded>,
-  ranStages: ReadonlyArray<Stage>,
+  completeStages: ReadonlyArray<Stage>,
 ) => {
   const before = new Set(previous.map((one) => one.fingerprint));
   const now = new Set(current.map((one) => one.fingerprint));
   return {
     new: current.filter((one) => !before.has(one.fingerprint)),
-    fixed: previous.filter((one) => ranStages.includes(one.stage) && !now.has(one.fingerprint)),
+    fixed: previous.filter(
+      (one) => completeStages.includes(one.stage) && !now.has(one.fingerprint),
+    ),
     still: current.filter((one) => before.has(one.fingerprint)),
+    notChecked: previous.filter(
+      (one) => !completeStages.includes(one.stage) && !now.has(one.fingerprint),
+    ),
   };
 };
 
-/** A deterministic finding always fails the run; a fuzz finding only when it is NEW. */
+/** A deterministic or unfinished finding always fails the run; a fuzz finding only when it is NEW. */
 export const gates = (findingItem: Finding, isNew: boolean) =>
-  isNew || !NONDETERMINISTIC.includes(findingItem.stage);
+  isNew || !NONDETERMINISTIC.includes(findingItem.stage) || unfinished.has(findingItem);
+
+/** 1 when a finding gates, a model was reached, or no stage ran to the end: nothing checked is no pass. */
+export const exitOf = (report: Findings, previous: ReadonlySet<string>) =>
+  report.findings.some((one) => gates(one, !previous.has(one.fingerprint))) ||
+  report.modelTurns > 0 ||
+  !report.stages.some((one) => one.complete)
+    ? 1
+    : 0;
 
 const git = (...args: string[]) =>
   NodeChildProcess.execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
@@ -338,11 +413,19 @@ const staticChecks = async (ctx: Context): Promise<Finding[]> => {
   ]);
   const failed = [
     ...output.matchAll(/^\s+(FAIL|TIMEOUT)\s+(.+?)\s+(?:[\d.]+s|killed after \d+s)$/gm),
-  ].map(([, outcome, step]) => finding("static", "check:changed", step!, "-", outcome!));
+  ].map(([, outcome, step]) =>
+    (outcome === "TIMEOUT" ? didNotFinish : finding)(
+      "static",
+      "check:changed",
+      step!,
+      "-",
+      outcome!,
+    ),
+  );
   for (const name of modelsRan(output)) ctx.modelsChecked.add(name);
   if (code !== 0 && failed.length === 0)
     failed.push(
-      finding(
+      didNotFinish(
         "static",
         "check:changed",
         "run",
@@ -353,10 +436,21 @@ const staticChecks = async (ctx: Context): Promise<Finding[]> => {
   return failed;
 };
 
-const models = async (ctx: Context): Promise<Finding[] | string> => {
+/** A stage skipped because another stage of this run already ran its checks. */
+class CheckedBy {
+  readonly stage: Stage;
+  readonly note: string;
+  constructor(stage: Stage, note: string) {
+    this.stage = stage;
+    this.note = note;
+  }
+}
+
+const models = async (ctx: Context): Promise<Finding[] | CheckedBy> => {
   const found: Finding[] = [];
   const left = MODELS.filter((name) => !ctx.modelsChecked.has(name));
-  if (left.length === 0) return `checked by static's check:changed: ${MODELS.join(", ")}`;
+  if (left.length === 0)
+    return new CheckedBy("static", `checked by static's check:changed: ${MODELS.join(", ")}`);
   for (const name of left) {
     const { code, output } = await run(ctx.log("models"), process.execPath, [
       NodePath.join(ROOT, "scripts", "kin-model.ts"),
@@ -367,7 +461,13 @@ const models = async (ctx: Context): Promise<Finding[] | string> => {
     );
     if (code !== 0 && broken.length === 0)
       broken.push(
-        finding("models", name, "run", "-", output.trim().split("\n").at(-1) ?? `exit ${code}`),
+        didNotFinish(
+          "models",
+          name,
+          "run",
+          "-",
+          output.trim().split("\n").at(-1) ?? `exit ${code}`,
+        ),
       );
     found.push(...broken);
   }
@@ -404,17 +504,21 @@ const properties = async (ctx: Context): Promise<Finding[]> => {
         ),
       );
     if (failedTests.length === 0 && file.message)
-      failedTests.push(finding("properties", fileName, "load", "-", file.message.split("\n")[0]!));
+      failedTests.push(
+        didNotFinish("properties", fileName, "load", "-", file.message.split("\n")[0]!),
+      );
     return failedTests;
   });
-  if (code !== 0 && found.length === 0)
+  if ((code !== 0 || !json?.testResults.length) && found.length === 0)
     found.push(
-      finding(
+      didNotFinish(
         "properties",
         "vp test",
         "run",
         "-",
-        output.trim().split("\n").at(-1) ?? `exit ${code}`,
+        code !== 0
+          ? (output.trim().split("\n").at(-1) ?? `exit ${code}`)
+          : `no test results in ${report}`,
       ),
     );
   return found;
@@ -506,8 +610,14 @@ export const restoreDrill = async (
       const said = [...output.matchAll(/^(backup|restore)\.sh: (.*)$/gm)].at(-1);
       return [
         said
-          ? fail(`${said[1]}.sh`, "refused", said[2]!)
-          : fail("drill", "run", output.trim().split("\n").at(-1) ?? `exit ${code}`),
+          ? didNotFinish("restore", `${said[1]}.sh`, "refused", "-", said[2]!)
+          : didNotFinish(
+              "restore",
+              "drill",
+              "run",
+              "-",
+              output.trim().split("\n").at(-1) ?? `exit ${code}`,
+            ),
       ];
     }
     const t3 = NodePath.join(home, ".t3");
@@ -574,7 +684,7 @@ const lifecycleFindings = (stage: Stage, output: string, check: string) => {
     found.push(finding(stage, check, script!, "-", `known: ${message}`));
   for (const [, script] of output.matchAll(/^\s+([\w-]+) failed in \d+s$/gm))
     if (!failedScripts.has(script!))
-      found.push(finding(stage, check, script!, "-", "exited non-zero"));
+      found.push(didNotFinish(stage, check, script!, "-", "exited non-zero"));
   return found;
 };
 
@@ -594,15 +704,15 @@ const lifecycle = async (ctx: Context): Promise<Finding[]> => {
     NodePath.join(LIFECYCLE, "run-all.sh"),
     "--list",
   ]);
-  listed.output
-    .split("\n")
-    .filter(Boolean)
-    .forEach((name, index) =>
-      NodeFS.writeFileSync(
-        NodePath.join(queue, "todo", `${String(index).padStart(3, "0")}-${name}`),
-        "",
-      ),
-    );
+  const scripts = listed.output.split("\n").filter(Boolean);
+  if (listed.code !== 0 || scripts.length === 0)
+    return [didNotFinish("lifecycle", "run-all", "list", "-", `run-all.sh --list gave no scripts`)];
+  scripts.forEach((name, index) =>
+    NodeFS.writeFileSync(
+      NodePath.join(queue, "todo", `${String(index).padStart(3, "0")}-${name}`),
+      "",
+    ),
+  );
   try {
     const ran = await Promise.all(
       instances.map((instance) =>
@@ -621,7 +731,7 @@ const lifecycle = async (ctx: Context): Promise<Finding[]> => {
     ran.forEach(({ code, output: own }, index) => {
       if (code !== 0 && lifecycleFindings("lifecycle", own, "run-all").length === 0)
         found.push(
-          finding(
+          didNotFinish(
             "lifecycle",
             "run-all",
             "up",
@@ -632,7 +742,7 @@ const lifecycle = async (ctx: Context): Promise<Finding[]> => {
     });
     const left = NodeFS.readdirSync(NodePath.join(queue, "todo"));
     for (const file of left)
-      found.push(finding("lifecycle", "run-all", file.replace(/^\d+-/, ""), "-", "never ran"));
+      found.push(didNotFinish("lifecycle", "run-all", file.replace(/^\d+-/, ""), "-", "never ran"));
     if (ctx.report.mode === "full") keepFixture(ctx, instances[0]!);
     return found;
   } finally {
@@ -818,13 +928,15 @@ const migrateFrom = async (ctx: Context, release: Release): Promise<Finding[]> =
   const from = `from ${short(release.commit)}`;
   const fail = (check: string, step: string, message: string) =>
     finding("migrate", check, step, from, message);
+  const stopped = (check: string, step: string, message: string) =>
+    didNotFinish("migrate", check, step, from, message);
   const instance = "release-migrate";
   const home = instanceHome(instance);
   try {
     await kv(ctx, "migrate", instance, "down", "--wipe");
     if (!restoreFixture(release.commit, home))
       return [
-        fail(
+        stopped(
           "fixture",
           "restore",
           `no fixture: node scripts/kin-release-check.ts --add-release ${release.commit}`,
@@ -838,7 +950,7 @@ const migrateFrom = async (ctx: Context, release: Release): Promise<Finding[]> =
     const before = readOnly(databaseOf(home), rowCounts);
     const started = await kv(ctx, "migrate", instance, "up");
     if (started.code !== 0)
-      return [fail("up", "start on the release's database", firstError(started.output))];
+      return [stopped("up", "start on the release's database", firstError(started.output))];
     const found: Finding[] = [];
     const doctor = await kv(ctx, "migrate", instance, "doctor");
     // The fixture was started on another commit; doctor says so, and that is the point.
@@ -857,14 +969,14 @@ const migrateFrom = async (ctx: Context, release: Release): Promise<Finding[]> =
       if (stale !== undefined) {
         const signedIn = await kv(ctx, "migrate", instance, "mail", "signin", stale);
         if (signedIn.code !== 0)
-          found.push(fail("mail", "sign in again", firstError(signedIn.output)));
+          found.push(stopped("mail", "sign in again", firstError(signedIn.output)));
         else ({ code, output } = await once());
       }
       const scriptFindings = lifecycleFindings("migrate", output, "lifecycle").map((one) =>
-        finding("migrate", one.check, one.step, from, one.message),
+        (finished([one]) ? fail : stopped)(one.check, one.step, one.message),
       );
       if (code !== 0 && scriptFindings.length === 0)
-        scriptFindings.push(fail("lifecycle", script, "exited non-zero"));
+        scriptFindings.push(stopped("lifecycle", script, "exited non-zero"));
       found.push(...scriptFindings);
     }
     return found;
@@ -890,7 +1002,13 @@ const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
   const which = NodeChildProcess.spawnSync("sh", ["-c", `command -v "$0"`, bombadil], { env });
   if (which.status !== 0)
     return [
-      finding("ui-fuzz", "runner", "bombadil", "-", `bombadil not found: set BOMBADIL to its path`),
+      didNotFinish(
+        "ui-fuzz",
+        "runner",
+        "bombadil",
+        "-",
+        `bombadil not found: set BOMBADIL to its path`,
+      ),
     ];
   const out = NodePath.join(ctx.out, "ui-fuzz");
   NodeFS.rmSync(out, { recursive: true, force: true });
@@ -920,14 +1038,21 @@ const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
   );
   for (const [role, one] of Object.entries(runJson?.summary ?? {})) {
     ctx.report.modelTurns += one.modelTurns;
-    if (one.exit === 1) found.push(finding("ui-fuzz", "bombadil", "run", role, "bombadil error"));
+    if (one.exit === 1)
+      found.push(didNotFinish("ui-fuzz", "bombadil", "run", role, "bombadil error"));
   }
   for (const [role, one] of Object.entries(summary ?? {}))
     for (const property of Object.keys(one.violations))
       found.push(finding("ui-fuzz", "property", property, role, "violated"));
   if (code !== 0 && found.length === 0)
     found.push(
-      finding("ui-fuzz", "runner", "run", "-", output.trim().split("\n").at(-1) ?? `exit ${code}`),
+      didNotFinish(
+        "ui-fuzz",
+        "runner",
+        "run",
+        "-",
+        output.trim().split("\n").at(-1) ?? `exit ${code}`,
+      ),
     );
   // The taps before each violation survive the trace, which is deleted to save disk.
   for (const role of FUZZ_ROLES) {
@@ -951,7 +1076,8 @@ const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
 /** Each screen the look book could not capture, or that differs from the accepted set. */
 export const lookbookFindings = (captured: string, compared: string) => [
   ...[...captured.matchAll(/^could not capture (\S+) \((\w+)\): (.*)$/gm)].map(
-    ([, screen, size, error]) => finding("lookbook", "capture", `${screen} (${size})`, "-", error!),
+    ([, screen, size, error]) =>
+      didNotFinish("lookbook", "capture", `${screen} (${size})`, "-", error!),
   ),
   ...[...compared.matchAll(/^(changed|new|missing)\t(.+)$/gm)].map(([, verdict, screen]) =>
     finding("lookbook", verdict!, screen!, "-", "differs from the set the owner accepted"),
@@ -975,7 +1101,7 @@ const lookbook = async (ctx: Context): Promise<Finding[] | string> => {
   ]);
   // Exit 2: some screens failed and are named; anything else non-zero captured nothing.
   if (captured.code !== 0 && captured.code !== 2)
-    return [finding("lookbook", "capture", "run", "-", firstError(captured.output))];
+    return [didNotFinish("lookbook", "capture", "run", "-", firstError(captured.output))];
   const compared = await run(ctx.log("lookbook"), process.execPath, [
     LOOKBOOK,
     "compare",
@@ -988,11 +1114,11 @@ const lookbook = async (ctx: Context): Promise<Finding[] | string> => {
   ]);
   const found = lookbookFindings(captured.output, compared.output);
   if (compared.code > 1 && found.length === 0)
-    found.push(finding("lookbook", "compare", "run", "-", firstError(compared.output)));
+    found.push(didNotFinish("lookbook", "compare", "run", "-", firstError(compared.output)));
   return found;
 };
 
-const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string>> = {
+const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string | CheckedBy>> = {
   static: staticChecks,
   models,
   properties,
@@ -1052,7 +1178,7 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     sha,
     baselineOf(releases, sha),
   );
-  const only = typeof args.only === "string" ? (args.only.split(",") as Stage[]) : undefined;
+  const selected = selectedStages(args.only as string | undefined, mode);
   const report: Findings = {
     commit: sha,
     mode,
@@ -1063,6 +1189,8 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     findings: [],
     blockedProviderCalls: 0,
     modelTurns: 0,
+    notChecked: [],
+    partial: true,
   };
   const ctx: Context = {
     out,
@@ -1079,13 +1207,19 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   const previousFingerprints = new Set(against.findings.map((one) => one.fingerprint));
   let stopped: string | undefined;
   for (const stage of STAGES) {
-    const result: StageResult = { stage, status: "not run", seconds: 0, note: "" };
+    const result: StageResult = {
+      stage,
+      status: "not run",
+      seconds: 0,
+      note: "",
+      complete: false,
+    };
     report.stages.push(result);
     if (mode === "quick" && FULL_ONLY.includes(stage)) {
       result.note = "full only";
       continue;
     }
-    if (only !== undefined && !only.includes(stage)) {
+    if (!selected.includes(stage)) {
       result.note = "not in --only";
       continue;
     }
@@ -1095,18 +1229,23 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
     }
     const started = Date.now();
     console.log(`[release-check] ${stage}…`);
-    let outcome: Finding[] | string;
+    let outcome: Finding[] | string | CheckedBy;
     try {
       outcome = await RUNNERS[stage](ctx);
     } catch (error) {
-      outcome = [finding(stage, "runner", "crash", "-", (error as Error).message)];
+      outcome = [didNotFinish(stage, "runner", "crash", "-", (error as Error).message)];
     }
     result.seconds = Math.round((Date.now() - started) / 1000);
     if (typeof outcome === "string") {
       result.status = "skipped";
       result.note = outcome;
+    } else if (outcome instanceof CheckedBy) {
+      result.status = "skipped";
+      result.note = outcome.note;
+      result.checkedBy = outcome.stage;
     } else {
       report.findings.push(...outcome);
+      result.complete = finished(outcome);
       result.status = outcome.length === 0 ? "pass" : "fail";
       result.note = outcome.length === 0 ? "" : `${outcome.length} finding(s)`;
       const blocking = outcome.some((one) =>
@@ -1120,20 +1259,16 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   }
   report.finishedAt = new Date().toISOString();
   report.blockedProviderCalls = blocked();
-  const ran = report.stages
-    .filter((one) => one.status === "pass" || one.status === "fail")
-    .map((one) => one.stage);
-  const diff = { ...compare(report.findings, against.findings, ran), against: against.label };
-  const exit =
-    report.findings.some((one) => gates(one, !previousFingerprints.has(one.fingerprint))) ||
-    report.modelTurns > 0
-      ? 1
-      : 0;
+  report.notChecked = notCheckedOf(mode, report.stages);
+  report.partial = report.notChecked.length > 0;
+  const complete = report.stages.filter((one) => one.complete).map((one) => one.stage);
+  const diff = { ...compare(report.findings, against.findings, complete), against: against.label };
+  const exit = exitOf(report, previousFingerprints);
   NodeFS.writeFileSync(NodePath.join(out, "findings.json"), `${JSON.stringify(report, null, 2)}\n`);
   NodeFS.writeFileSync(NodePath.join(out, "summary.md"), markdown(report, diff, exit));
   NodeFS.writeFileSync(NodePath.join(out, "report.html"), html(report, diff, exit));
   console.log(
-    `\n[release-check] ${short(sha)} ${mode}: ${diff.new.length} NEW, ${diff.fixed.length} FIXED, ${diff.still.length} STILL PRESENT · exit ${exit}\n  ${out}/summary.md\n  ${out}/report.html`,
+    `\n[release-check] ${short(sha)} ${runLabel(report)}: ${diff.new.length} NEW, ${diff.fixed.length} FIXED, ${diff.still.length} STILL PRESENT, ${diff.notChecked.length} NOT CHECKED · exit ${exit}\n${verdict(report, exit)}\n  ${out}/summary.md\n  ${out}/report.html`,
   );
   return exit;
 };
@@ -1153,6 +1288,7 @@ const markReleased = (commit: string, from: string | undefined) => {
     commit: sha,
     date: record.find((one) => one.commit === sha)?.date ?? new Date().toISOString().slice(0, 10),
     mode: findings.mode,
+    ...(findings.partial ? { partial: true } : {}),
     findings: findings.findings.map(({ message: _message, ...rest }) => rest),
   };
   // A release --add-release already recorded keeps its place: the record is in the order the host ran them.
@@ -1162,7 +1298,7 @@ const markReleased = (commit: string, from: string | undefined) => {
   NodeFS.writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
   const fixture = NodeFS.existsSync(NodePath.join(checkDir(), short(sha), "fixture"));
   console.log(
-    `marked ${short(sha)} released (${findings.mode}, ${findings.findings.length} findings) in ops/kin/releases.json; commit it.` +
+    `marked ${short(sha)} released (${runLabel(findings)}, ${findings.findings.length} findings) in ops/kin/releases.json; commit it.` +
       (fixture
         ? ""
         : `\nNo fixture at ${checkDir()}/${short(sha)}/fixture: the next --full run can't check migrations from this release.`),
@@ -1445,8 +1581,10 @@ if (import.meta.main) {
   try {
     if (values["mark-released"]) markReleased(values["mark-released"], values.from);
     else if (values["add-release"]) await addRelease(values["add-release"], values.date);
-    else
+    else {
+      selectedStages(values.only, values.full ? "full" : "quick");
       process.exitCode = (await onRemote(values, process.argv.slice(2))) ?? (await check(values));
+    }
   } catch (error) {
     console.error(`kin-release-check: ${(error as Error).message}`);
     process.exitCode = 2;
