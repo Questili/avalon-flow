@@ -349,11 +349,16 @@ function ReadySpace({
   const [problem, setProblem] = useState<string | null>(null);
   const [entryRev] = useState(view.rev);
   const [saving, setSaving] = useState(false);
-  const [receipt, setReceipt] = useState<{ rev: number; text: string; undo: boolean } | null>(null);
+  const [receipt, setReceipt] = useState<{
+    rev: number;
+    text: string;
+    undo: boolean;
+    team?: boolean;
+  } | null>(null);
   const [dismissedRev, dismiss] = useState<number | null>(null);
   const views = useKinSpacePageViews(view.rev);
 
-  const busy = saving || (receipt !== null && receipt.rev > view.rev);
+  const busy = saving || (receipt !== null && !receipt.team && receipt.rev > view.rev);
   const save = async (change: Parameters<typeof send.shape>[0]) => {
     if (!canShape || busy) return;
 
@@ -522,7 +527,24 @@ function ReadySpace({
   const manageLabel = spaceManagementLabel(view);
   if (view.privateArchived) menu.length = 0;
   if (canShape && manageLabel && openKey === null) {
-    if (editingTeam) return <KinTeamLayout kit={kit} close={() => setEditingTeam(false)} />;
+    if (editingTeam)
+      return (
+        <KinTeamLayout
+          kit={kit}
+          close={(archived) => {
+            setEditingTeam(false);
+            if (archived) {
+              dismiss(null);
+              setReceipt({
+                rev: archived.rev,
+                text: archived.receipt,
+                undo: true,
+                team: view.privateArchived === undefined,
+              });
+            }
+          }}
+        />
+      );
     menu.push({
       id: "team-layout",
       title: m(manageLabel),
@@ -534,7 +556,7 @@ function ReadySpace({
   const shownReceipt =
     dismissedRev === view.rev
       ? null
-      : receipt?.rev === view.rev
+      : receipt && receipt.rev === (receipt.team ? view.team?.rev : view.rev)
         ? receipt
         : last?.agent && last.rev === view.rev && last.rev > entryRev
           ? { text: gt`${{ name: last.by }} changed your layout.`, undo: false }

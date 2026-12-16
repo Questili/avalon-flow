@@ -1566,26 +1566,6 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           if ((size?.n ?? 0) >= 50)
             return yield* invalid("This team already has 50 custom spaces.");
         } else if (!now.stored?.body) return yield* unknownSpace;
-        // Old clients sent only the layout revision. Card taps check their sealed preview.
-        if (
-          input.archive &&
-          screenPerson &&
-          input.archiveActive !== undefined &&
-          (yield* seesWorkflows(viewer, caller.person))
-        ) {
-          const fresh = yield* archiveWorkflows(caller.person, space);
-          if (archiveAddsWorkflow(input.archiveActive, fresh))
-            return {
-              ...refused(now.rev, [
-                {
-                  code: "stale",
-                  message:
-                    "Workflows changed. Nothing was archived. Review the list and confirm again.",
-                },
-              ]),
-              archiveWorkflows: fresh,
-            };
-        }
         // Over a team list, the space is that list's own pages, never the starter it began from.
         const fields =
           added?.list === undefined
@@ -1609,7 +1589,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               },
         );
         const rev = added ? 1 : now.rev + 1;
-        const receipt = !team
+        let receipt = !team
           ? input.archive
             ? "Space archived"
             : "Space restored"
@@ -1621,10 +1601,22 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         yield* sql`INSERT INTO kin_space_shapes
           (org_id,space_id,person_id,rev,body_json,undo_to,set_by,via,set_at,why)
           VALUES (${orgId},${target},${audience},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
-        if (input.archive)
-          yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
-          WHERE org_id=${orgId} AND space_id=${target} AND status='active'
-          ${team ? sql`` : sql`AND person_id=${personId}`}`;
+        if (input.archive) {
+          // Only the caller's receipt, never shared layout history, can include workflow names.
+          const showNames = screenPerson && (yield* seesWorkflows(viewer, caller.person));
+          const paused = yield* sql<{ name: string }>`UPDATE kin_space_processes
+            SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
+            WHERE org_id=${orgId} AND space_id=${target} AND status='active'
+            ${team ? sql`` : sql`AND person_id=${personId}`}
+            ${
+              showNames
+                ? sql`RETURNING (SELECT json_extract(v.body, '$.name') FROM kin_process_versions v
+              WHERE v.org_id=kin_space_processes.org_id AND v.process_id=kin_space_processes.process_id
+                AND v.version=kin_space_processes.version) AS name`
+                : sql``
+            }`;
+          if (paused.length) receipt += ". Paused: " + paused.map((flow) => flow.name).join(", ");
+        }
         yield* refresh.touch(orgId, "shell");
         return { ok: true as const, rev, receipt };
       }

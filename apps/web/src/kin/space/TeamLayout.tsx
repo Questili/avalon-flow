@@ -1,12 +1,14 @@
 import { HOME_COPY } from "@t3tools/client-runtime/kin/kinSpaceHome";
 import { useRouter } from "@tanstack/react-router";
 import { KIN_DEAL_STAGES } from "@t3tools/client-runtime/kin/kinDeals";
+import { toastKinDone } from "../kinUndoToast";
 import { openKinSettings } from "../kinSettingsAddress";
 import { randomUUID } from "../../lib/utils";
 import { CheckIcon } from "lucide-react";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
 import { TEAM_FIELDS_COPY as fieldsCopy } from "@t3tools/client-runtime/kin/react/kinTeamFields";
 import {
+  type ArchiveReceipt,
   kinTeamLayoutCreates,
   useTeamLayout,
 } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
@@ -44,8 +46,9 @@ export function TeamLayout({
   const router = useRouter();
   const shell = useKinShell(target.environmentId);
   const lists = useKinLists(target, { enabled: kinTeamLayoutCreates(view) });
-  const finish = (space?: string) => {
+  const finish = (space?: string, archived?: ArchiveReceipt) => {
     close();
+    if (archived) toastKinDone(archived.receipt, null);
     if (space)
       void router.navigate({
         to: "/kin/$environmentId/$orgId/space/$space",
