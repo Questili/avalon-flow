@@ -92,6 +92,7 @@ export const EXPORT_READS = [
   "kin_record_comments",
   "kin_client_touches",
   "kin_people",
+  "kin_handovers",
   "kin_agents",
   "kin_chats",
   "kin_chat_members",
@@ -122,6 +123,7 @@ export const EXPORT_READS = [
   "kin_budget_limits",
   "kin_picture_settings",
   "kin_agent_defaults",
+  "kin_agent_instructions",
   "kin_team_agents",
   "kin_visual_hosts",
   "kin_visual_seal",
@@ -728,52 +730,83 @@ const make = Effect.fn("KinExport.make")(function* (
   ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
   const people = Stream.paginate("", (after: string) =>
-    sql<{
-      personId: string;
-      handle: string;
-      displayName: string;
-      createdAt: string;
-      access: string;
-      roleTags: string;
-      skills: string;
-      timeZone: string | null;
-      seesClients: number;
-      seesDocs: number;
-      seesMoney: number;
-      removedAt: number | null;
-      avatar: string | null;
-    }>`SELECT p.person_id AS "personId", p.handle, p.display_name AS "displayName",
-        p.created_at AS "createdAt", ${sql.literal(accessSql("p"))} AS access,
-        p.role_tags_json AS "roleTags", p.skills, p.time_zone AS "timeZone",
-        p.sees_clients AS "seesClients", p.sees_docs AS "seesDocs", p.sees_money AS "seesMoney",
-        p.removed_at AS "removedAt", p.avatar_attachment_id AS avatar
-      FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id > ${after}
-      ORDER BY p.person_id LIMIT ${PAGE}`.pipe(
-      Effect.map(
-        (rows) =>
-          [
-            rows.map((row) => {
-              if (row.avatar !== null) keepFile("people", row.avatar);
-              return line({
-                personId: row.personId,
-                handle: row.handle,
-                displayName: row.displayName,
-                createdAt: row.createdAt,
-                access: row.access,
-                roleTags: Option.getOrElse(decodeRoles(row.roleTags), () => []),
-                ...some("skills", row.skills),
-                ...some("timeZone", row.timeZone),
-                ...some("avatar", row.avatar),
-                seesClients: row.seesClients === 1,
-                seesDocs: row.seesDocs === 1,
-                seesMoney: row.seesMoney === 1,
-                ...some("removedAt", row.removedAt === null ? null : iso(row.removedAt)),
-              });
-            }),
-            rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.personId),
-          ] as const,
-      ),
-    ),
+    Effect.gen(function* () {
+      const rows = yield* sql<{
+        personId: string;
+        handle: string;
+        displayName: string;
+        createdAt: string;
+        access: string;
+        roleTags: string;
+        skills: string;
+        timeZone: string | null;
+        seesClients: number;
+        seesDocs: number;
+        seesMoney: number;
+        removedAt: number | null;
+        avatar: string | null;
+      }>`SELECT p.person_id AS "personId", p.handle, p.display_name AS "displayName",
+          p.created_at AS "createdAt", ${sql.literal(accessSql("p"))} AS access,
+          p.role_tags_json AS "roleTags", p.skills, p.time_zone AS "timeZone",
+          p.sees_clients AS "seesClients", p.sees_docs AS "seesDocs", p.sees_money AS "seesMoney",
+          p.removed_at AS "removedAt", p.avatar_attachment_id AS avatar
+        FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id > ${after}
+        ORDER BY p.person_id LIMIT ${PAGE}`;
+      const ids = rows.map((row) => row.personId);
+      const handovers =
+        ids.length === 0
+          ? []
+          : yield* sql<{
+              personId: string;
+              thing: string;
+              mailbox: string | null;
+              givenBy: string;
+              givenAt: number;
+            }>`SELECT h.person_id AS "personId", h.thing,
+                CASE WHEN h.thing = 'mailbox' THEN COALESCE(c.account_label, c.label) END AS mailbox,
+                COALESCE(g.display_name, h.given_by) AS "givenBy", h.given_at AS "givenAt"
+              FROM kin_handovers h
+              JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
+              LEFT JOIN kin_people g ON g.org_id = h.org_id AND g.person_id = h.given_by
+              LEFT JOIN kin_connections c ON h.thing = 'mailbox' AND c.org_id = h.org_id
+                AND c.connection_id = h.scope AND c.kind = 'builtin'
+                AND c.person_id IS NULL AND c.removed_at IS NULL
+              WHERE h.org_id = ${orgId} AND h.person_id IN ${sql.in(ids)}
+                AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+                AND (h.thing <> 'mailbox' OR c.connection_id IS NOT NULL)
+              ORDER BY h.person_id, h.thing, h.scope`;
+      const lines = rows.map((row) => {
+        if (row.avatar !== null) keepFile("people", row.avatar);
+        const held = handovers
+          .filter((one) => one.personId === row.personId)
+          .map((one) => ({
+            thing: one.thing,
+            ...some("mailbox", one.mailbox),
+            givenBy: one.givenBy,
+            givenAt: iso(one.givenAt),
+          }));
+        return line({
+          personId: row.personId,
+          handle: row.handle,
+          displayName: row.displayName,
+          createdAt: row.createdAt,
+          access: row.access,
+          roleTags: Option.getOrElse(decodeRoles(row.roleTags), () => []),
+          ...some("skills", row.skills),
+          ...some("timeZone", row.timeZone),
+          ...some("avatar", row.avatar),
+          seesClients: row.seesClients === 1,
+          seesDocs: row.seesDocs === 1,
+          seesMoney: row.seesMoney === 1,
+          ...(held.length === 0 ? {} : { handovers: held }),
+          ...some("removedAt", row.removedAt === null ? null : iso(row.removedAt)),
+        });
+      });
+      return [
+        lines,
+        rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.personId),
+      ] as const;
+    }),
   ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
   const attachmentName = (folder: string, id: string, path: string) =>
@@ -1131,12 +1164,12 @@ const make = Effect.fn("KinExport.make")(function* (
     "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
     "Entry history holds earlier values of notes and fields; values that look like passwords or keys are left out.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, picture settings, agent defaults, allowed visual hosts, doc recipe defaults and reach limits.",
+    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, picture settings, agent defaults, your own agent instructions, allowed visual hosts, doc recipe defaults and reach limits.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, social profiles and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing and bank alert senders (with four-digit account endings).",
     "promises.txt and promises.jsonl  Your own chat promises from chats you can read. Company obligation entries are in avalon-flow.jsonl.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
-    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from company profile (security; four-digit bank alert endings appear in mail-rules.*); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins and personal workflow summaries (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
+    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from company profile (security; four-digit bank alert endings appear in mail-rules.*); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins, personal agent instructions and personal workflow summaries (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1145,7 +1178,7 @@ const make = Effect.fn("KinExport.make")(function* (
     "Company Files/  The current files and folders you can open, except those in the Trash.",
     "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
     "comments.jsonl  Each entry's comments, oldest first.",
-    "people.jsonl  Teammates, their @handles, roles and access switches. Profile pictures are in people/.",
+    "people.jsonl  Teammates, their @handles, roles, access switches and handovers. Profile pictures are in people/.",
     "contacts.jsonl  The contact logged with each client: calls, meetings, emails and messages.",
     `${MISSING_FILE}     Only when a file couldn't be included: which ones, and why.`,
     "",
