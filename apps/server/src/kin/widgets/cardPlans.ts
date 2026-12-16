@@ -843,6 +843,8 @@ const RuleHeldPlan = Schema.Struct({
   why: Schema.Literals(["sender_failed", "monthly_limit"]),
   month: Schema.NullOr(Schema.String),
   label: Schema.String,
+  /** The newest hold the card told of: Run releases mail held up to then, not after. */
+  heldThrough: Schema.NullOr(Schema.Number),
 });
 export type RuleHeldPlan = typeof RuleHeldPlan.Type;
 export const isRuleHeld = Schema.is(RuleHeldPlan);

@@ -1,4 +1,9 @@
-import { type KinChoiceOutcome, type KinOrgId, KinPersonId } from "@t3tools/contracts";
+import {
+  KinChatError,
+  type KinChoiceOutcome,
+  type KinOrgId,
+  KinPersonId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -9,7 +14,8 @@ import type { BankAlertPlan } from "../../widgets/cardPlans.ts";
 import { KinRecords } from "../KinRecords.ts";
 import { formatMoney } from "../money.ts";
 import { orgOwner } from "../toolNames.ts";
-import { type BankAlert, recordAlert } from "./bankAlerts.ts";
+import { type BankAlert, recordAlert, SENDER_CHECK_MARKER } from "./bankAlerts.ts";
+import { holds } from "../../people/handoverRows.ts";
 import { sendersOf } from "./bankSenderRows.ts";
 
 /** A dismissed unverified alert: not read again, and no longer told as unreadable. */
@@ -34,13 +40,20 @@ export const askAboutAlert = Effect.fn("KinBankAlerts.askAboutAlert")(function* 
     readonly address: string;
     readonly bankName: string;
     readonly alert: BankAlert;
+    readonly checkFailed: boolean;
   },
   at: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // A handful open at once; the rest stay in the brief and get theirs as these are answered.
+  const [open] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_card_plans p
+    JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
+    WHERE p.org_id = ${orgId} AND p.option_id = 'option-1' AND w.closed_at IS NULL
+      AND json_extract(p.plan_json, '$.kind') = 'bank_alert_record'`;
+  if ((open?.n ?? 0) >= OPEN_CARDS) return false;
   const lead = yield* liveLead(sql, orgId, { prefer: "finance" });
-  if (lead === undefined) return;
-  const { alert } = input;
+  if (lead === undefined) return false;
+  const { alert, checkFailed, ...about } = input;
   const detail = [
     `Date · ${alert.date}`,
     `Reference · ${alert.reference}`,
@@ -50,21 +63,34 @@ export const askAboutAlert = Effect.fn("KinBankAlerts.askAboutAlert")(function* 
     ...(alert.balanceMinor === null
       ? []
       : [`Balance · ${formatMoney({ minor: alert.balanceMinor, currency: alert.currency })}`]),
-    `The mail server couldn't confirm this came from ${input.address}. Nothing is recorded until you tap.`,
+    `Sent from ${input.address}. Nothing is recorded until you tap.`,
   ].join("\n");
-  yield* askKinCard({
+  return yield* askKinCard({
     orgId,
     agentId: lead.agentId,
     chatId: lead.ownerChatId,
     clientMessageId: `kin-bank-alert:${input.alertId}`,
-    question: `A ${input.bankName} alert says ${amountOf(alert)} ${alert.direction === "credit" ? "came in to" : "went out of"} the account ending ${alert.account}. Record it?`,
+    question: `${checkFailed ? "Sender check failed." : "Sender couldn't be checked."} An alert that says it is from ${input.bankName}: ${amountOf(alert)} ${alert.direction === "credit" ? "in to" : "out of"} the account ending ${alert.account} on ${alert.date}. Record it?`,
     detail,
     choices: (["bank_alert_record", "bank_alert_dismiss"] as const).map((kind) => {
-      const plan: BankAlertPlan = { kind, ...input, alert: { ...alert } };
+      const plan: BankAlertPlan = { kind, ...about, alert: { ...alert } };
       return { plan, ...bankAlertShown(plan) };
     }),
     at,
   });
+});
+
+const OPEN_CARDS = 5;
+
+/** Dismissed, or put back by an Undo of the card's own Dismiss (`cardAnswers.dismissChoice`). */
+export const setAlertDismissed = Effect.fn("KinBankAlerts.setDismissed")(function* (
+  orgId: KinOrgId,
+  alertId: string,
+  dismissed: boolean,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_bank_alerts SET reference = ${dismissed ? DISMISSED_ALERT : SENDER_CHECK_MARKER}
+    WHERE org_id = ${orgId} AND alert_id = ${alertId} AND outcome = 'unverified'`;
 });
 
 export const runBankAlertCard = Effect.fn("KinBankAlerts.runCard")(function* (
@@ -82,8 +108,12 @@ export const runBankAlertCard = Effect.fn("KinBankAlerts.runCard")(function* (
       text: "This alert was already recorded or dismissed.",
     } satisfies KinChoiceOutcome;
   if (plan.kind === "bank_alert_dismiss") {
-    yield* sql`UPDATE kin_bank_alerts SET reference = ${DISMISSED_ALERT}
-      WHERE org_id = ${tap.orgId} AND alert_id = ${plan.alertId}`;
+    if (!(yield* holds(tap.orgId, KinPersonId.make(tap.personId), "books")))
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Only an owner or whoever keeps the books can answer this.",
+      });
+    yield* setAlertDismissed(tap.orgId, plan.alertId, true);
     return { title: "Dismissed", text: "Nothing was recorded." } satisfies KinChoiceOutcome;
   }
   const sender = (yield* sendersOf(tap.orgId, plan.address)).get(plan.address);

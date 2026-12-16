@@ -424,10 +424,11 @@ it.layer(layer)((it) => {
         );
         reads.length = 0;
         const first = yield* takeAlertMail(connections, orgId, activity);
-        assert.deepStrictEqual(first, { threads: 2, recorded: 2, duplicate: 0, rejected: 0 });
+        // With t3's unverified alert still without a card (no chat here), its thread is read again.
+        assert.deepStrictEqual(first, { threads: 3, recorded: 2, duplicate: 0, rejected: 0 });
         const again = yield* takeAlertMail(connections, orgId, activity);
-        assert.deepStrictEqual(again, { threads: 0, recorded: 0, duplicate: 0, rejected: 0 });
-        assert.deepStrictEqual(reads, ["t-bank", "t-bank-2"]);
+        assert.deepStrictEqual(again, { threads: 1, recorded: 0, duplicate: 0, rejected: 0 });
+        assert.deepStrictEqual(reads, ["t-bank", "t-bank-2", "t3", "t3"]);
       }),
   );
 
@@ -749,7 +750,8 @@ it.layer(layer)((it) => {
           yield* sql`SELECT COUNT(*) AS n FROM kin_record_payments WHERE org_id = ${org}`,
           [{ n: 1 }],
         );
-        // Read once: a newly set-aside mail is marked, and is not read again.
+        // With no card up for it (no chat here), a newly set-aside mail isn't marked handled: the
+        // next pass reads it again, and with its check now passing it is recorded.
         const later = alert(
           "<neft-10@harborbank.example>",
           credit.text.replace("INVTN52026111700099", "INVTN52026111700100"),
@@ -771,7 +773,7 @@ it.layer(layer)((it) => {
             now: NOW,
             retryOnly: true,
           }),
-          { recorded: 0, duplicate: 0, rejected: 0 },
+          { recorded: 1, duplicate: 0, rejected: 0 },
         );
       }),
   );

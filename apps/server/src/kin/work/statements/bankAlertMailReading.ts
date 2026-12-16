@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 
 import { isReplyOrForward } from "../../connections/MailSignals.ts";
 import type { MailAuthResults } from "../../connections/MailProvider.ts";
-import { dmarcPassedFor } from "../../connections/MailText.ts";
+import { dmarcPassedFor, senderCheck } from "../../connections/MailText.ts";
 import type { AlertMail, AlertReading, AlertRejection } from "./bankAlerts.ts";
 import type * as BankAlertReader from "./BankAlertReader.ts";
 import { printedAccountEndings, verifyBankAlert } from "./bankAlertGuard.ts";
@@ -36,14 +36,15 @@ export const readApprovedAlert = Effect.fn("KinBankAlerts.readApproved")(functio
   if (notVouched === "sender") return rejected(notVouched);
   if (notVouched === undefined) return yield* readAlert(mail, accounts, fallbackCurrency, reader);
   // Never recorded by itself: what it reads goes on a card for a person to record (`bankAlertCard.ts`).
-  const reading = yield* readAlert(mail, accounts, fallbackCurrency, reader).pipe(
-    Effect.catchTags({
-      BankAlertReaderUnavailable: () => Effect.succeed(rejected("unparsed")),
-    }),
-  );
-  return reading._tag === "alert"
-    ? ({ _tag: "rejected", reason: "unverified", alert: reading.alert } as const)
-    : rejected("unverified");
+  const reading = yield* readAlert(mail, accounts, fallbackCurrency, reader);
+  if (reading._tag !== "alert") return rejected("unverified");
+  const domain = address.slice(address.lastIndexOf("@") + 1);
+  return {
+    _tag: "rejected",
+    reason: "unverified",
+    alert: reading.alert,
+    checkFailed: senderCheck(mail.authResults, domain).verdict === "failed",
+  } as const;
 });
 
 const readAlert = Effect.fn("KinBankAlerts.readAlert")(function* (

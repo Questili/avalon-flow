@@ -1520,10 +1520,16 @@ it.effect.each([true, false])(
             card?.question,
             "Any mail to this mailbox: this mail rule on accounts@invented-co.example reached its limit of 1 run and is held until Tuesday, 1 December. Matched mail stays in the rule’s history in Settings → Connections. Allow more runs this month?",
           );
+          // Tapped once the company's month (Kolkata) has turned: nothing to allow, nothing released.
           yield* tapFirstAnswer(card!);
           assert.deepStrictEqual(
+            yield* sql`SELECT json_extract(state_json, '$.outcome.title') AS title
+              FROM kin_widgets WHERE widget_id = ${card!.widgetId}`,
+            [{ title: "That month has ended" }],
+          );
+          assert.deepStrictEqual(
             (yield* storedRuleMail).map((row) => row.state),
-            ["woke", "batched", "batched"],
+            ["woke", "held_cap", "held_cap"],
           );
         } else {
           assert.lengthOf(
@@ -1648,6 +1654,18 @@ it.effect(
           cards[0]!.question,
           /: 2 emails for this mail rule failed the sender check, so they are held\. Run them anyway\?$/,
         );
+        // Held after the card went up: Run doesn't release it, and it gets a card of its own.
+        yield* TestClock.adjust("1 minute");
+        fake.deliver({
+          to: ACCOUNTS,
+          from: "Juniper Cold Chain <ledger@juniper.example>",
+          subject: "Invoice 42",
+          body: "Juniper Cold Chain invoice.",
+          messageId: "<invoice-4@juniper.example>",
+          at: yield* Clock.currentTimeMillis,
+          authResults: ["mx.google.com; dmarc=fail header.from=juniper.example"],
+        });
+        yield* readMail(mailbox);
         yield* tapFirstAnswer(cards[0]!);
         yield* readMail(mailbox);
         assert.deepStrictEqual(
@@ -1656,7 +1674,13 @@ it.effect(
             ["woke", "not checked"],
             ["woke", "failed"],
             ["batched", "failed"],
+            ["held_unverified", "failed"],
           ],
+        );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_card_plans WHERE org_id = ${orgId}
+            AND option_id = 'option-1' AND json_extract(plan_json, '$.kind') = 'rule_held_run'`,
+          2,
         );
         // Its queued wake still runs: a failed check the owner let through isn't dropped.
         const released = (yield* storedRuleEvents).flatMap(({ event }) =>
@@ -1692,6 +1716,10 @@ it.effect(
           now: NOW,
         });
         assert.deepInclude(taken, { recorded: 0, rejected: 1 });
+        // Marked handled only now its card is up; without one it is read again next pass.
+        assert.deepStrictEqual(yield* sql`SELECT reference FROM kin_bank_alerts`, [
+          { reference: "check:0002" },
+        ]);
         const entries = sql`SELECT amount_minor AS "amountMinor" FROM kin_records
         WHERE org_id = ${orgId} AND register_id = 'bank_transactions'`;
         assert.deepStrictEqual(yield* entries, []);
@@ -1703,7 +1731,7 @@ it.effect(
           AND json_extract(p.plan_json, '$.kind') = 'bank_alert_record'`;
         assert.strictEqual(
           card?.question,
-          "A Harbor Bank alert says ₹1,250.00 went out of the account ending 4821. Record it?",
+          "Sender couldn't be checked. An alert that says it is from Harbor Bank: ₹1,250.00 out of the account ending 4821 on 2026-11-16. Record it?",
         );
         yield* tapFirstAnswer(card!);
         assert.deepStrictEqual(yield* entries, [{ amountMinor: 125_000 }]);

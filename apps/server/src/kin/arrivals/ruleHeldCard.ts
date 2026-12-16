@@ -12,9 +12,12 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { turnThreadSql } from "../lead/turnThread.ts";
+import { requireOwnerZone } from "../work/recordRows.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { type CardPlan, type RuleHeldPlan, sealPlans } from "../widgets/cardPlans.ts";
 import { ruleSetter } from "./ruleAccess.ts";
+import { monthlyMailRuleLimit } from "./ruleLimit.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
 
 type HeldRule = {
@@ -62,11 +65,13 @@ export const askKinCard = Effect.fn("KinMailRules.askKinCard")(function* (input:
   const chat = yield* Effect.serviceOption(KinChatService);
   if (Option.isNone(chat)) return false;
   const sql = yield* SqlClient.SqlClient;
-  const [lead] = yield* sql<{ threadId: string; ownerPersonId: string }>`SELECT
-      l.thread_id AS "threadId", a.owner_person_id AS "ownerPersonId" FROM kin_leads l
+  const [lead] = yield* sql<{ threadId: string | null; ownerPersonId: string }>`SELECT
+      ${turnThreadSql(sql, "l", sql`${input.chatId}`)} AS "threadId",
+      a.owner_person_id AS "ownerPersonId" FROM kin_leads l
     JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
-    WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId} AND l.thread_id IS NOT NULL`;
-  if (lead === undefined) return false;
+    WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}`;
+  if (lead?.threadId == null) return false;
+  const threadId = ThreadId.make(lead.threadId);
   const { choices } = input;
   return yield* Effect.gen(function* () {
     const card = yield* chat.value.ask(
@@ -76,7 +81,7 @@ export const askKinCard = Effect.fn("KinMailRules.askKinCard")(function* (input:
         orgId: input.orgId,
         agentId: input.agentId,
         ownerPersonId: KinPersonId.make(lead.ownerPersonId),
-        threadId: ThreadId.make(lead.threadId),
+        threadId,
       },
       {
         chatId: input.chatId,
@@ -86,6 +91,7 @@ export const askKinCard = Effect.fn("KinMailRules.askKinCard")(function* (input:
         options: choices.map(({ label }) => ({ label })),
         actions: choices.map(({ label, line }) => ({ label, line })),
         silent: true,
+        untilAnswered: true,
       },
     );
     yield* sealPlans({
@@ -108,6 +114,7 @@ const open = (
   input: {
     readonly why: RuleHeldPlan["why"];
     readonly month: string | null;
+    readonly heldThrough: number | null;
     readonly label: string;
     readonly clientId: string;
     readonly question: string;
@@ -127,6 +134,7 @@ const open = (
         why: input.why,
         month: input.month,
         label: input.label,
+        heldThrough: input.heldThrough,
       };
       return { plan, ...ruleHeldShown(plan) };
     }),
@@ -140,13 +148,15 @@ export const askAboutFailedSenders = Effect.fn("KinMailRules.askAboutFailedSende
   at: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // Arrival ids are hashes: the newest hold is by its time.
   const [held] = yield* sql<{ count: number; newest: number; arrivalId: string }>`SELECT
-      COUNT(*) AS count, MAX(rule_held_at) AS newest, MAX(arrival_id) AS "arrivalId"
+      COUNT(*) OVER () AS count, rule_held_at AS newest, arrival_id AS "arrivalId"
     FROM kin_arrivals WHERE org_id = ${rule.orgId} AND rule_id = ${rule.ruleId}
-      AND rule_state = 'held_unverified' AND event_id IS NULL HAVING COUNT(*) > 0`;
+      AND rule_state = 'held_unverified' AND event_id IS NULL
+    ORDER BY rule_held_at DESC, arrival_id DESC LIMIT 1`;
   if (held === undefined) return;
   const [asked] = yield* sql<{ last: number | null; open: number | null }>`SELECT
-      MAX(p.created_at) AS last, MAX(w.closed_at IS NULL) AS open
+      MAX(json_extract(p.plan_json, '$.heldThrough')) AS last, MAX(w.closed_at IS NULL) AS open
     FROM kin_card_plans p JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
     WHERE p.org_id = ${rule.orgId} AND p.option_id = 'option-1'
       AND json_extract(p.plan_json, '$.kind') = 'rule_held_run'
@@ -156,6 +166,7 @@ export const askAboutFailedSenders = Effect.fn("KinMailRules.askAboutFailedSende
   yield* open(rule, {
     why: "sender_failed",
     month: null,
+    heldThrough: held.newest,
     label,
     clientId: `mail-rule-held:${rule.ruleId}:${held.arrivalId}`,
     question: `${label}: ${mails(held.count)} for this mail rule failed the sender check, so ${held.count === 1 ? "it is" : "they are"} held. Run ${held.count === 1 ? "it" : "them"} anyway?`,
@@ -172,6 +183,7 @@ export const askAboutLimit = (
   open(rule, {
     why: "monthly_limit",
     month: input.month,
+    heldThrough: null,
     label: input.label,
     clientId: `mail-rule-limit:${rule.ruleId}:${input.month}:${at}`,
     question: `${input.notice} Allow more runs this month?`,
@@ -202,14 +214,31 @@ export const runRuleHeld = Effect.fn("KinMailRules.runHeldCard")(function* (
       ? { title: "Kept holding", text: "The held mail stays in the rule's history in Settings." }
       : { title: "Left stopped", text: "The rule runs again next month." };
   const state = plan.why === "sender_failed" ? "held_unverified" : "held_cap";
-  if (plan.why === "monthly_limit")
-    yield* sql`UPDATE kin_mail_rules SET fired = 0, cap_told = NULL
-      WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId} AND month = ${plan.month}`;
-  // Batched mail runs with the rule's next mail check (`ruleWake.ts` flush).
+  if (plan.why === "monthly_limit") {
+    const current = monthlyMailRuleLimit(
+      { month: rule.month, fired: 0, monthlyCap: rule.cap },
+      tap.now,
+      yield* requireOwnerZone(orgId),
+    );
+    if (current.month !== plan.month)
+      return {
+        title: "That month has ended",
+        text: "The rule's runs started again with the new month, so nothing changed.",
+      } satisfies KinChoiceOutcome;
+    const reset = yield* sql`UPDATE kin_mail_rules SET fired = 0, cap_told = NULL
+      WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId} AND month = ${plan.month}
+      RETURNING rule_id`;
+    if (reset.length === 0)
+      return { title: "Nothing changed", text: "The rule hasn't run this month." };
+  }
+  // Batched mail runs with the rule's next mail check (`ruleWake.ts` flush). Run releases only
+  // the mail its card told of; mail held since waits for the next card.
   const released = yield* sql`UPDATE kin_arrivals SET rule_state = 'batched',
       rule_hold_reason = NULL, rule_held_at = NULL
     WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId} AND rule_state = ${state}
-      AND event_id IS NULL RETURNING arrival_id`;
+      AND event_id IS NULL
+      ${plan.heldThrough === null ? sql`` : sql`AND rule_held_at <= ${plan.heldThrough}`}
+    RETURNING arrival_id`;
   yield* mailRulesMoved(orgId);
   const held = released.length === 0 ? "" : ` ${mails(released.length)} held runs first.`;
   return plan.why === "sender_failed"

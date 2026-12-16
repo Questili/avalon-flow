@@ -97,6 +97,8 @@ export type AlertReading =
       readonly reason: AlertRejection;
       /** An unverified alert's figures, read for its card and never recorded without a tap. */
       readonly alert?: BankAlert;
+      /** The sender check failed, rather than couldn't be done. */
+      readonly checkFailed?: boolean;
     };
 
 const writer: Writer = { actor: { _tag: "system" }, via: "import" };
@@ -292,7 +294,8 @@ export const UNREAD_ALERT_MARKER = "parser:0000";
 const REMOVED_MARKER = "removed:pending";
 // Unverified rows have no reference; this marks one read under today's sender check. Rows set
 // aside before it are read once more, and one that still fails keeps it, so it isn't read again.
-const SENDER_CHECK_MARKER = "check:0001";
+// A readable one is marked only once its card is up (0002: earlier rows get one chance at a card).
+export const SENDER_CHECK_MARKER = "check:0002";
 
 const retryableOnApproval = (sql: SqlClient.SqlClient, now: number) =>
   sql`(outcome = 'held' OR (outcome = 'sender' AND reference = ${REMOVED_MARKER})
@@ -577,7 +580,10 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               reference:
                 outcome === "unparsed"
                   ? PARSER_MARKER
-                  : outcome === "unverified"
+                  : outcome === "unverified" &&
+                      (typeof reading === "string" ||
+                        reading._tag !== "rejected" ||
+                        reading.alert === undefined)
                     ? SENDER_CHECK_MARKER
                     : null,
             };
@@ -623,18 +629,21 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           reading._tag === "rejected" &&
           reading.alert !== undefined &&
           address !== undefined &&
-          authorized !== undefined
-        )
-          yield* askAboutAlert(
+          authorized !== undefined &&
+          (yield* askAboutAlert(
             orgId,
             {
               alertId,
               address,
               bankName: authorized.bankName,
               alert: reading.alert,
+              checkFailed: reading.checkFailed === true,
             },
             input.now,
-          );
+          ))
+        )
+          yield* sql`UPDATE kin_bank_alerts SET reference = ${SENDER_CHECK_MARKER}
+            WHERE org_id = ${orgId} AND alert_id = ${alertId}`;
       }
       for (const recId of results) yield* reportEnding(orgId, recId);
       if (input.recheckedThread && !unread) {
