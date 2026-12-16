@@ -135,8 +135,15 @@ export function kinReplyBubbles(body: string): ReadonlyArray<string> {
     .split(/\r?\n(?:[ \t]*\r?\n)+/)
     .map((part) => part.trim())
     .filter((part) => part !== "");
-  if (parts.some((part) => part.endsWith(":") || /^[^\n]{1,39},$/.test(part))) return [text];
-  return parts.length >= 2 ? parts : [text];
+  if (parts.some((part) => /^[^\n]{1,39},$/.test(part))) return [text];
+  // A lead-in ("Broken, worst first:") stays in the bubble of the paragraph it introduces.
+  const bubbles: Array<string> = [];
+  for (const part of parts) {
+    const last = bubbles.at(-1);
+    if (last?.endsWith(":")) bubbles[bubbles.length - 1] = `${last}\n\n${part}`;
+    else bubbles.push(part);
+  }
+  return bubbles.length >= 2 ? bubbles : [text];
 }
 
 /**
