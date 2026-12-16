@@ -15,6 +15,7 @@ import {
   PROMPT_HEADINGS,
   REPLY_SHAPE,
   SHARED_TURN_LINE,
+  indexAsOfLine,
   indexLines,
   ownMailboxLine,
   ownMailboxUnreadLine,
@@ -87,8 +88,47 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
     }),
   },
   {
+    id: "seat.own",
+    priority: 162,
+    requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
+    entries: Effect.fnUntraced(function* (ctx) {
+      const seat = yield* ctx.getSeat();
+      if (seat === undefined || seat.keys.seat.length === 0) return [];
+      return [
+        partEntry(ownerPart(promptSectionPlaces.seat, PROMPT_HEADINGS.seat)),
+        partEntry(ownerPart("standing", seat.keys.seat.join("\n"))),
+      ];
+    }),
+  },
+  {
+    id: "seat.colleagues",
+    priority: 164,
+    requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
+    entries: Effect.fnUntraced(function* (ctx) {
+      const seat = yield* ctx.getSeat();
+      if (seat === undefined || seat.keys.colleagues.length === 0) return [];
+      return [
+        partEntry(sharedPart(promptSectionPlaces.colleagues, PROMPT_HEADINGS.colleagues)),
+        partEntry(sharedPart("standing", seat.keys.colleagues.join("\n"))),
+      ];
+    }),
+  },
+  {
+    id: "seat.people",
+    priority: 166,
+    requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
+    entries: Effect.fnUntraced(function* (ctx) {
+      const seat = yield* ctx.getSeat();
+      if (seat === undefined || seat.keys.team.length === 0) return [];
+      return [
+        partEntry(sharedPart(promptSectionPlaces.people, PROMPT_HEADINGS.people)),
+        partEntry(sharedPart("standing", seat.keys.team.join("\n"))),
+      ];
+    }),
+  },
+  {
     id: "turn.divider",
-    priority: 170,
+    priority: 175,
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
     required: true,
     entries: () => Effect.succeed([dividerEntry()]),
@@ -346,75 +386,27 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
     }),
   },
   {
-    id: "seat.own",
-    priority: 190,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
-    entries: Effect.fnUntraced(function* (ctx) {
-      const seat = yield* ctx.getSeat();
-      if (seat === undefined || seat.seat.length === 0) return [];
-      return [
-        partEntry(ownerPart(promptSectionPlaces.seat, PROMPT_HEADINGS.seat)),
-        partEntry({
-          ...ownerPart("standing", seat.seat.join("\n")),
-          key: seat.keys.seat.join("\n"),
-        }),
-      ];
-    }),
-  },
-  {
-    id: "seat.colleagues",
-    priority: 200,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
-    entries: Effect.fnUntraced(function* (ctx) {
-      const seat = yield* ctx.getSeat();
-      if (seat === undefined || seat.colleagues.length === 0) return [];
-      return [
-        partEntry(sharedPart(promptSectionPlaces.colleagues, PROMPT_HEADINGS.colleagues)),
-        partEntry({
-          ...sharedPart("standing", seat.colleagues.join("\n")),
-          key: seat.keys.colleagues.join("\n"),
-        }),
-      ];
-    }),
-  },
-  {
-    id: "seat.people",
-    priority: 210,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
-    entries: Effect.fnUntraced(function* (ctx) {
-      const seat = yield* ctx.getSeat();
-      if (seat === undefined || seat.team.length === 0) return [];
-      return [
-        partEntry(sharedPart(promptSectionPlaces.people, PROMPT_HEADINGS.people)),
-        partEntry({
-          ...sharedPart("standing", seat.team.join("\n")),
-          key: seat.keys.team.join("\n"),
-        }),
-      ];
-    }),
-  },
-  {
     id: "seat.now",
     priority: 220,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
+    requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
     entries: Effect.fnUntraced(function* (ctx) {
       const seat = yield* ctx.getSeat();
-      const snapshot = yield* ctx.getSnapshot();
+      const snapshot = ctx.ownerOnly ? yield* ctx.getSnapshot() : undefined;
       const lines = snapshot === undefined ? 0 : indexLines(snapshot.index);
       const indexSize =
         lines >= INDEX_NEARLY_FULL
           ? `Memory index size: ${lines}/${ctx.limits.indexMaxLines} lines`
           : undefined;
-      if (seat === undefined || (seat.now.length === 0 && indexSize === undefined)) return [];
+      const indexAsOf = snapshot === undefined ? undefined : indexAsOfLine(snapshot.index);
+      const body = [
+        ...(seat?.now ?? []),
+        ...(indexSize === undefined ? [] : [indexSize]),
+        ...(indexAsOf === undefined ? [] : [`Memory index: ${indexAsOf}`]),
+      ];
+      if (body.length === 0) return [];
       return [
-        partEntry({ ...ownerPart("seatNow", PROMPT_HEADINGS.seatNow), legacyText: null }),
-        partEntry({
-          ...ownerPart(
-            "seatNow",
-            [...seat.now, ...(indexSize === undefined ? [] : [indexSize])].join("\n"),
-          ),
-          legacyText: null,
-        }),
+        partEntry(sharedPart("seatNow", PROMPT_HEADINGS.seatNow)),
+        partEntry(sharedPart("seatNow", body.join("\n"))),
       ];
     }),
   },

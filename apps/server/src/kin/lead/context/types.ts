@@ -25,6 +25,7 @@ import type { setInChat } from "../tracked.ts";
 import {
   QUOTE_LABELS,
   TURN_DIVIDER,
+  withoutIndexDate,
   type DeltaSection,
   type KinLeadPromptError,
   type KinLeadPromptInput,
@@ -99,7 +100,8 @@ export const sharedPart = (place: Parameters<typeof part>[0], text: string): Par
 
 export const memoryIndexPart = (body: string): Part => {
   const index = encoded(body);
-  return { ...ownerPart("standing", quoteLines(QUOTE_LABELS.memoryIndex, [index])), index };
+  const standingBody = encoded(withoutIndexDate(body));
+  return { ...ownerPart("standing", quoteLines(QUOTE_LABELS.memoryIndex, [standingBody])), index };
 };
 
 export const visible = <T extends PromptPart>(parts: ReadonlyArray<T>, ownerOnly: boolean) =>

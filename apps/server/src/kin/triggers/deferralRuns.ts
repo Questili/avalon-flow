@@ -33,7 +33,8 @@ function withRun<H extends MemoryItemHead>(head: H, run: DeferralRun | undefined
   const moved =
     run.movedFrom !== null && run.dueAt !== due
       ? { due: DateTime.formatIso(DateTime.makeUnsafe(run.dueAt)), movedAt: run.updatedAt }
-      : {};
+      : undefined;
+  if (moved === undefined && run.state !== "started") return head;
   return run.state === "started" ? { ...head, ...moved, started: true } : { ...head, ...moved };
 }
 
