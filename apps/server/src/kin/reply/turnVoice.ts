@@ -173,4 +173,6 @@ export const SEND_REFUSALS = {
     "Nothing was sent: Avalon Flow could not post this message in this chat. Send it once more only if you changed it; otherwise end the turn.",
   repeat:
     "Nothing was sent: this turn already posted those words in this chat. End the turn, or send only what is new.",
+  "page owed":
+    "Nothing was sent: a scheduled post needs its page. Call kin_visual, then send one or two lines of takeaway with kin_send.",
 } as const;

@@ -213,7 +213,7 @@ export const ownMailboxOutOfTurn = Effect.fn("KinConnections.ownMailboxOutOfTurn
   if (askers.size === 1 && askers.has(KinPersonId.make(row.personId)))
     return OWN_MAILBOX_NOT_HERE(row.owner);
   return (yield* effectiveAudience(turn)) === "owner_only"
-    ? SOMEONE_ELSES_MAILBOX(row.owner)
+    ? SOMEONE_ELSES_MAILBOX(row.owner, (yield* mailboxPerson(turn)) !== null)
     : undefined;
 });
 
@@ -248,9 +248,10 @@ export const ownMailboxesOutOfTurn = Effect.fn("KinConnections.ownMailboxesOutOf
         .map((row) => row.owner),
     ),
   ];
+  const direct = ownerOnly && others.length > 0 && (yield* mailboxPerson(turn)) !== null;
   const notes = [
     ...(mine ? [OWN_MAILBOXES_ELSEWHERE] : []),
-    ...(ownerOnly && others.length > 0 ? [OTHERS_OWN_MAILBOXES(others)] : []),
+    ...(ownerOnly && others.length > 0 ? [OTHERS_OWN_MAILBOXES(others, direct)] : []),
   ];
   return notes.length === 0 ? undefined : notes.join(" ");
 });
@@ -259,14 +260,15 @@ export const OWN_MAILBOX_NOT_HERE = (owner: string) =>
   `That mailbox is ${owner}'s own. It is read only when ${owner} asks in their own chat with an agent and nobody else is in the turn; this turn isn't that. Nothing was read. Tell them in one line to ask in their own chat with you.`;
 const ASK_THEM = (owner: string) =>
   `Ask ${owner} for one read with kin_connection_call, connection mail, arguments.mailboxPerson set to their name. Only their Allow once reads it.`;
+const ASK_IN_OWN_CHAT = "Whoever wants a read can ask for it in their own chat with you.";
 /** Where only the owner level reads: whose it is and the way forward, never "not connected". */
-export const SOMEONE_ELSES_MAILBOX = (owner: string) =>
-  `That mailbox is ${owner}'s own and private to them: you need their tap for a read here. Nothing was read. ${ASK_THEM(owner)}`;
+export const SOMEONE_ELSES_MAILBOX = (owner: string, direct = true) =>
+  `That mailbox is ${owner}'s own and private to them: you need their tap for a read here. Nothing was read. ${direct ? ASK_THEM(owner) : ASK_IN_OWN_CHAT}`;
 /** Someone else's own mailbox and a name nothing answers to get these same words. */
 export const NOT_FOUND_HERE =
   "No connection you can use here answers to that name; kin_connection_tools lists them. For a company mailbox only the person asking holds, start one helper for them (kin_helpers with forAsker) and pass on what it finds. Someone else's own mailbox needs their Allow once.";
-export const OTHERS_OWN_MAILBOXES = (owners: ReadonlyArray<string>) =>
-  `${owners.join(", ")} ${owners.length === 1 ? "has an own mailbox" : "each have own mailboxes"} connected, private to ${owners.length === 1 ? "them" : "each"}: each read for someone else needs their tap. Asked about one, say whose it is and that it is private, never that it isn't connected. ${ASK_THEM(owners.length === 1 ? owners[0]! : "them")}`;
+export const OTHERS_OWN_MAILBOXES = (owners: ReadonlyArray<string>, direct = true) =>
+  `${owners.join(", ")} ${owners.length === 1 ? "has an own mailbox" : "each have own mailboxes"} connected, private to ${owners.length === 1 ? "them" : "each"}: each read for someone else needs their tap. Asked about one, say whose it is and that it is private, never that it isn't connected. ${direct ? ASK_THEM(owners.length === 1 ? owners[0]! : "them") : ASK_IN_OWN_CHAT}`;
 const OWN_MAILBOXES_ELSEWHERE =
   "Own mailboxes of whoever asked here aren't read in this turn: someone else asked or reads here. Each is read when its person asks in their own chat with an agent and nobody else is in the turn; say so if asked about one.";
 
