@@ -1,3 +1,4 @@
+import { archiveCards } from "./cardPlans.ts";
 import { answerCard } from "../tasksKey/chat.ts";
 import { holderOf } from "../tasksKey/TasksKeys.ts";
 import { legacyAskCall } from "../questions/legacyAsk.testkit.ts";
@@ -5955,6 +5956,12 @@ it.effect.each(["team", "mine"] as const)(
       yield* add("Print slips", prefix === "team" ? "meera" : owner.personId);
       yield* kin.tap(owner, first, "option-1", "stale");
       yield* check(1, "active");
+      const [refreshed] = yield* archiveCards(orgId, chat, space);
+      assert.notStrictEqual(refreshed?.id, first);
+      assert.include(
+        ((yield* kin.widget(refreshed!.id)).state as CardState).detail ?? "",
+        "Print slips",
+      );
       yield* kin.turn("chief", chat, "Ask again with all the workflows");
       const older = (yield* ask()).value.widgetId;
       assert.strictEqual((yield* ask()).value.widgetId, older);
@@ -5970,6 +5977,11 @@ it.effect.each(["team", "mine"] as const)(
       const state = (yield* kin.widget(fresh)).state as CardState;
       assert.include(state.detail ?? "", "Count orders");
       assert.include(state.detail ?? "", "Print slips");
+      yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1
+        WHERE org_id=${orgId} AND process_id='Print slips'`;
+      if (prefix === "mine")
+        yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1
+          WHERE org_id=${orgId} AND process_id='Print slips'`;
       yield* kin.tap(owner, fresh, "option-1", "yes");
       assert.include(
         ((yield* kin.widget(fresh)).state as CardState).outcome?.text ?? "",
@@ -5993,6 +6005,13 @@ it.effect.each(["team", "mine"] as const)(
       const detail = ((yield* kin.widget(held)).state as CardState).detail ?? "";
       assert.include(detail, "Print slips");
       assert.notInclude(detail, "Count orders");
+      yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1
+        WHERE org_id=${orgId} AND process_id='Count orders'`;
+      yield* kin.tap(owner, held, "option-1", "changed-again");
+      const [replacement] = yield* archiveCards(orgId, chat, space);
+      assert.notStrictEqual(replacement?.id, held);
+      yield* kin.tap(owner, replacement!.id, "option-1", "updated");
+      yield* check(4, "paused");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -6054,9 +6073,23 @@ it.effect(
       });
       yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
       VALUES (${orgId},${space},'dev',1,'{"version":1,"name":"Packing","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:dev','rpc',1)`;
+      const name = 'Send "Thanks"';
+      const body = JSON.stringify({
+        name,
+        start: { when: "button" },
+        steps: [{ action: "createTask", with: { title: "Check packing" } }],
+      });
+      yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
+        VALUES (${orgId},'personal',${space},'dev','chief',2,1,'active','button',1)`;
+      yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
+        VALUES (${orgId},'personal',1,${body},1)`;
       yield* kin.turn("chief", chatId, "Archive my Packing board", dev);
       const asked = yield* callAs("chief", "space_shape", { space, archive: true });
       assert.isString(asked.value.widgetId);
+      assert.include(
+        ((yield* kin.widget(asked.value.widgetId)).state as CardState).detail ?? "",
+        name,
+      );
       yield* kin.tap(dev, asked.value.widgetId, "option-1", "confirmed");
       assert.notInclude(
         ((yield* kin.widget(asked.value.widgetId)).state as CardState).outcome?.text ?? "",

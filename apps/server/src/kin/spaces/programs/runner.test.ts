@@ -2538,7 +2538,6 @@ it.effect(
           space: personalSpace,
           rev: 1,
           archive: true,
-          archiveActive: [mineId],
         });
         const archivedMine = yield* KinWork.get([{ _tag: "person", orgId, personId }], {
           orgId,

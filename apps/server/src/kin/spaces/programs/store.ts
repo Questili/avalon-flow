@@ -191,6 +191,17 @@ type Outcome = {
   step: number;
   figures: string | null;
 };
+export const hasWaitingRuns = Effect.fn("SpaceProcesses.hasWaitingRuns")(function* (
+  orgId: KinOrgId,
+  id: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [pending] =
+    yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
+    AND status IN ('queued','waiting','review') LIMIT 1`;
+  return !!pending;
+});
+
 export const cards = Effect.fn("SpaceProcesses.cards")(function* (
   person: Person,
   audience: "maker" | "owners" = "maker",
@@ -213,11 +224,10 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
         ? []
         : yield* sql<Outcome>`SELECT * FROM kin_process_runs
       WHERE org_id=${orgId} AND process_id=${id} AND version=${row.version} AND status='review' ORDER BY updated_at,rowid LIMIT 1`;
-    const [pending] =
-      row.status !== "paused" || (peer && !person.space.startsWith("team-"))
-        ? []
-        : yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
-      AND status IN ('queued','waiting','review') LIMIT 1`;
+    const pending =
+      row.status === "paused" &&
+      (!peer || person.space.startsWith("team-")) &&
+      (yield* hasWaitingRuns(orgId, id));
     results.push({
       id,
       name: escape(def.name, '"'),

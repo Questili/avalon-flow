@@ -563,7 +563,6 @@ it.effect("a Space archive accepts a subset but never pauses a workflow not show
       if (stale.ok) return assert.fail("Archived over a new activation");
       assert.strictEqual(stale.errors[0]?.code, "stale");
       assert.deepStrictEqual(stale.archiveWorkflows, [{ id, name: "Check roster", rev: 2 }]);
-      assert.isFalse((yield* KinSpaces.shape(caller, { ...target, rev: 1, archive: true })).ok);
 
       yield* press(id, 2, "run");
       yield* drain(orgId);
@@ -592,6 +591,12 @@ it.effect("a Space archive accepts a subset but never pauses a workflow not show
       assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 5, version: 1 });
       assert.deepStrictEqual(yield* stored(ctx, second), { status: "paused", rev: 3, version: 1 });
       assert.isTrue((yield* KinSpaces.view(people, target)).team?.archived);
+
+      // Older clients submit the layout revision alone, not an empty preview.
+      yield* KinSpaces.shape(caller, { ...target, rev: 2, archive: false });
+      yield* press(second, 3, "activate");
+      assert.isTrue((yield* KinSpaces.shape(caller, { ...target, rev: 3, archive: true })).ok);
+      assert.strictEqual((yield* stored(ctx, second))?.status, "paused");
     }),
   ),
 );
@@ -635,12 +640,7 @@ it.effect("archiving a team Space pauses its workflows, and restoring it leaves 
       const kept = yield* history;
       assert.deepStrictEqual(kept, [{ runs: '["done"]', versions: 1, tasks: 1 }]);
 
-      yield* KinSpaces.shape(caller, {
-        ...team,
-        rev: 1,
-        archive: true,
-        archiveActive: [id],
-      });
+      yield* KinSpaces.shape(caller, { ...team, rev: 1, archive: true });
       assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
       assert.strictEqual((yield* stored(ctx, elsewhere.id))?.status, "active");
 
@@ -674,12 +674,7 @@ it.effect(
           { id, rev: 1, action: "activate", requestId: "on" },
         );
         const change = (rev: number, archive: boolean) =>
-          KinSpaces.shape(caller, {
-            ...target,
-            rev,
-            archive,
-            ...(archive ? { archiveActive: [id] } : {}),
-          });
+          KinSpaces.shape(caller, { ...target, rev, archive });
         assert.isTrue((yield* change(1, true)).ok);
         assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
         const hidden = yield* KinSpaces.list(people, orgId);
