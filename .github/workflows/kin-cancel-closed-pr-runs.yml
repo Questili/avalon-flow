@@ -22,13 +22,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
-          THIS_RUN: ${{ github.run_id }}
         run: |
-          # A push run on the same commit belongs to a branch, not to this PR: leave it.
+          # Only the PR's own check runs. Close-time cleanup jobs (pull_request_target), branch
+          # pushes and weekly or manual runs on the same commit are someone else's: leave them.
           gh api --paginate "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100" \
-            --jq '.workflow_runs[] | select(.status != "completed" and .event != "push") | .id' |
+            --jq '.workflow_runs[] | select(.status != "completed" and .event == "pull_request") | .id' |
             while read -r id; do
-              if [ "$id" != "$THIS_RUN" ]; then
-                gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || true
-              fi
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || true
             done
