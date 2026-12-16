@@ -1938,7 +1938,8 @@ const issueEntry = define({
         ? "No amount yet"
         : formatMoney({ minor: row.amountMinor, currency: row.currency });
     const zone = yield* ownerZone(orgId);
-    const day = dayText(dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone));
+    const shownDay = dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone);
+    const day = dayText(shownDay);
     const printed = yield* printedInputs(orgId, row.recordId);
     const client = row.partyTitle ?? billToNameOf(parseFields(row.fieldsJson)) ?? "No client";
     const stamp = yield* outsideStamp(lead);
@@ -1948,6 +1949,8 @@ const issueEntry = define({
       key: row.key,
       rev: row.rev,
       number,
+      // An undated draft is issued on the day its card shows, even when tapped after midnight.
+      ...(row.dateAt === null ? { day: shownDay } : {}),
       draw: ctx.turn.drawn,
     };
     const cell = (text: string) => capText(text, 200);
@@ -2015,12 +2018,12 @@ const issueEntry = define({
     const writer = tapWriter(ctx);
     const issued = yield* (
       made === undefined
-        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number)
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number, plan.day)
         : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
           ? Effect.fail(
               new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
             )
-          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number).pipe(
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number, plan.day).pipe(
               Effect.provideService(KinWorkspace, workspace.value),
               Effect.provideService(FileSystem.FileSystem, files.value),
               Effect.provideService(ServerConfig, config.value),

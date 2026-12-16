@@ -535,8 +535,19 @@ const othersMail = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.
   fileVersion(
     sql,
     sql`(NOT json_valid(fv.file_json) OR (json_extract(fv.file_json, '$.source.kind') = 'mail'
-      AND json_extract(fv.file_json, '$.source.privateTo') IS NOT ${personId}))`,
+      AND json_extract(fv.file_json, '$.source.privateTo') IS NOT ${personId}
+      AND NOT ${heldMail(sql, personId)}))`,
   );
+/**
+ * Version `fv` was saved for this person from a company mailbox handed to them, which they still
+ * hold (`saveAttachment` `heldBy`): theirs beside the owners', for as long as the handover lasts.
+ */
+const heldMail = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(json_extract(fv.file_json, '$.source.heldBy.personId') = ${personId}
+    AND EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people hp ON hp.org_id = h.org_id
+      AND hp.person_id = h.person_id AND hp.removed_at IS NULL
+      WHERE h.org_id = fv.org_id AND h.person_id = ${personId} AND h.thing = 'mailbox'
+        AND h.scope = json_extract(fv.file_json, '$.source.heldBy.connectionId')))`;
 /**
  * Doc `r` was written in an owner-only turn and kept where main kept it from this person: not
  * shared with the team, not in a project or Company, not their own draft. A source the one rule
@@ -595,7 +606,8 @@ const placeOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.F
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
         AND (NOT json_valid(hv.file_json)
           OR (json_extract(hv.file_json, '$.source.kind') = 'mail'
-            AND json_extract(hv.file_json, '$.source.privateTo') IS NULL))) THEN 0
+            AND json_extract(hv.file_json, '$.source.privateTo') IS NULL
+            AND json_extract(hv.file_json, '$.source.heldBy') IS NULL))) THEN 0
       WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
         AND hv.record_id = r.record_id AND hv.body_kind = 'file'
         AND hv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv

@@ -588,6 +588,28 @@ describe("sending from a chat", () => {
     await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
   });
 
+  it("does not announce an old refusal again when a later send is echoed", async () => {
+    setup("refused");
+    await using _screen = await screen("chat-echo");
+    const box = page.getByRole("textbox");
+    await userEvent.type(box, "Invented: first");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Not sent: you can't post here");
+    expect(said()).toBe("Not sent");
+
+    host.refuse = null;
+    await userEvent.type(box, "Invented: next");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(said()).toBe("Sent"));
+    await act(() => kinOutbox.forgetEchoed(new Set([String(host.sends[1]!.clientMessageId)])));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Not sent: you can't post here");
+    expect(said()).toBe("Sent");
+  });
+
   it("shows the host's refusal on the message, and Edit puts its words back in the box", async () => {
     setup("refused");
     await using _screen = await screen("chat-b");

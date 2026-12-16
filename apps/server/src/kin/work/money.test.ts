@@ -1007,6 +1007,38 @@ describe("lists through the tools", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a reminder names a date the way the list saved its field", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const cases = [
+        { label: "Due.", remindOn: "Due.", fields: ["room"], stored: undefined },
+        { label: "Due date", remindOn: "Due date", fields: ["dueDate", "room"], stored: "dueDate" },
+        { label: "Due date", remindOn: "Due", fields: ["dueDate", "room"], stored: undefined },
+      ] as const;
+      for (const [index, one] of cases.entries()) {
+        const name = ["Kit loans", "Van hire", "Tool hire"][index]!;
+        const asked = yield* turn(index * 2 + 1, "Track the kit and remind the holder when due");
+        const proposed = yield* LeadMoney.define(scope, {
+          sourceEventId: asked,
+          name,
+          fields: [
+            { label: one.label, type: "date" },
+            { label: "Room", type: "text" },
+          ],
+          remindOn: one.remindOn,
+        });
+        const yes = yield* turn(index * 2 + 2, "Yes");
+        yield* LeadMoney.define(scope, { sourceEventId: yes, proposal: proposed.proposal! });
+        const def = yield* listDef(orgId, name.toLowerCase().replace(" ", "_"));
+        assert.deepStrictEqual(
+          [def?.fields.map((field) => field.key), def?.remindOn],
+          [one.fields, one.stored],
+          name,
+        );
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("remind on a list's own date: late and due today reach the holder; null stops it", () =>
     Effect.gen(function* () {
       yield* seed;

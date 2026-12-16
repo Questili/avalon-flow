@@ -110,7 +110,7 @@ To roll back to earlier code rather than the installed bundle, check out the ear
 | Stage        | Runs                                                                                                         | Mode  |
 | ------------ | ------------------------------------------------------------------------------------------------------------ | ----- |
 | `static`     | `vp run check:changed <last release>`, including the Avalon Flow rules in `docs/kin/RULES.md`                | quick |
-| `models`     | `node scripts/kin-model.ts` across every model                                                               | quick |
+| `models`     | `node scripts/kin-model.ts` for `send`, `reply` and `checkin`                                                | quick |
 | `properties` | the `*.property.test.ts` files beside Avalon Flow's pure rules                                               | quick |
 | `restore`    | an invented company backed up with `backup.sh`, restored into an empty home with `restore.sh`, then compared | quick |
 | `lifecycle`  | every verify-kin lifecycle script (`run-all.sh --list`), shared across parallel instances                    | quick |
@@ -119,7 +119,7 @@ To roll back to earlier code rather than the installed bundle, check out the ear
 | `lookbook`   | the [look book](kin-lookbook.md) captured and compared with the owner's accepted set                         | full  |
 
 - Every failure becomes a finding with a fingerprint built from the stage, check, step, role and normalised message, so the same failure matches across runs. `findings.json` holds them.
-- By default a run is compared with the last release in `ops/kin/releases.json` that a check recorded findings for. `--against <commit|findings.json>` picks another. A finding that is not in the baseline is NEW.
+- By default a run is compared with the last eligible release in `ops/kin/releases.json` with recorded findings. `--against <commit|findings.json>` picks another eligible baseline. Runs that omit stages or stop short are ineligible. Skipping restore off Linux, lookbook without an accepted set or migration without a prior release is allowed. A finding that is not in the baseline is NEW.
 - The exit is non-zero on any finding from a deterministic stage, and on a NEW fuzz finding. A deterministic failure stops the later stages unless you pass `--keep-going`. `--only <stage,…>` runs a subset; such a run is labelled partial in the summary, the report and `findings.json`, and a name that is no stage is an error. A run in which no stage ran to the end exits non-zero.
 - A stage that stopped short of its result (its runner missing or crashed, a script that never ran, a capture that failed) fails the run, and the findings it owned from the baseline are NOT CHECKED rather than FIXED.
 - `lookbook` makes each changed, new, missing or uncaptured screen a finding, so a release with a screen the owner hasn't seen fails until he accepts the set (`kin-lookbook accept`). It compares with `~/.kin-lookbook/accepted` (or `$KIN_LOOKBOOK_ACCEPTED`) and skips, saying so, on a machine that has none.

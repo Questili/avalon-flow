@@ -4,7 +4,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { firstPaintMedian } from "./kin-bench/stats.ts";
 import {
+  evaluateFirstContent,
   checkFirstContentBudget,
   formatFirstContentTable,
   readFirstContentBudgetConfig,
@@ -12,6 +14,35 @@ import {
 } from "./kin-first-content-budget.ts";
 
 layer(NodeServices.layer)("kin-first-content-budget", (it) => {
+  it.effect(
+    "rejects incomplete paint runs and checks measured medians against the committed budget",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const config = yield* readFirstContentBudgetConfig(
+          path.join(import.meta.dirname, "kin-first-content-budget.json"),
+        );
+        const measure = (values: ReadonlyArray<number | null>) =>
+          firstPaintMedian("chats-cold", values, config.runsPerExecution);
+        for (const values of [
+          [null, null, null, null, null],
+          [null, null, null, 2900, 3300],
+          [75, 91, 93, 99, null],
+        ])
+          expect(() => measure(values)).toThrow(/Incomplete.*chats-cold.*fcpMs/);
+        for (const [values, ms, over] of [
+          [[75, 91, 93, 99, 101], 93, false],
+          [[2900, 3100, 2800, 3200, 3500], 3100, true],
+        ] as const) {
+          const key = "chats-cold.fcpMs";
+          const rows = yield* evaluateFirstContent(
+            { "chats-cold": { fcpMs: measure(values) } },
+            { [key]: config.web.metrics[key]! },
+          );
+          expect(rows[0]).toMatchObject({ measuredMs: ms, exceeded: over });
+        }
+      }),
+  );
   it.effect("passes within budget and fails with a formatted table when exceeded", () =>
     Effect.scoped(
       Effect.gen(function* () {

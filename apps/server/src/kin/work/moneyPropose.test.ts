@@ -7,9 +7,11 @@ import {
   type KinWakeupId,
   type KinWidget,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { DAY_MS } from "../durations.ts";
 import * as CreditNotes from "../gendocs/creditNotes.ts";
@@ -1343,4 +1345,78 @@ it.effect("a Books holder's Record keeps a suggested bill, and only that card ke
     );
     assert.include(yield* records.get(orgId, water.key), { confirmed: 0, rev: water.rev });
   }).pipe(Effect.provide(layer)),
+);
+
+// The Issue card shows an undated draft's date; a tap after midnight issues it on that date.
+it.effect(
+  "an undated invoice tapped after midnight keeps the date and number its card showed",
+  () =>
+    Effect.gen(function* () {
+      const { direct, chat, records, sql } = yield* seed();
+      const owner = { _tag: "person", personId: rhea.personId } as const;
+      const writer = { actor: owner, askedBy: rhea.personId, via: "owner" } as const;
+      yield* defineList(orgId, yield* proposalFor(orgId, { template: "invoices" }), started);
+      const { row: client } = yield* records.create(orgId, writer, {
+        list: "clients",
+        title: "Juniper Cold Chain",
+        owner,
+        originKey: "client",
+      });
+      const draft = (title: string) =>
+        records
+          .create(orgId, writer, {
+            list: "invoices",
+            title,
+            owner,
+            partyId: client.recordId,
+            amount: { minor: 400_00, currency: "INR" },
+            originKey: title,
+          })
+          .pipe(Effect.map(({ row }) => row));
+      const audit = yield* draft("Shipment audit");
+      const survey = yield* draft("Cold room survey");
+      const lead = yield* askTurn("Issue the drafts the mail asks for", direct.chatId, rhea);
+      yield* markOutside(
+        lead,
+        outsideSource("mail-rule", [
+          { k: "mail", from: "accounts@juniper.example", subject: "Please issue the drafts" },
+        ]),
+      );
+      yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'UTC', '08:00', '18:00', '02:00',
+      0, 1, '09:00', '{}') ON CONFLICT (org_id) DO UPDATE SET time_zone = 'UTC'`;
+      const midnight = Date.parse("2026-11-28T00:00:00.000Z");
+      yield* TestClock.setTime(midnight - 60_000);
+      const card = Effect.fn("test.issueCard")(function* (key: string) {
+        const { askId } = yield* proposeIssue(lead, key);
+        const { widget } = yield* chat.readAsk([rhea], askId);
+        const table = decodeKinAskBlocks(decode(widget.state).blocks)!.show[0]!;
+        const rows = "rows" in table ? table.rows : [];
+        const row = (label: string) => rows.find((one) => one.label === label)?.value;
+        return { askId, widget, date: row("Date"), number: row("Number") };
+      });
+      const first = yield* card(audit.key);
+      const second = yield* card(survey.key);
+      assert.deepStrictEqual([first.date, second.date], ["Fri, 27 Nov 2026", "Fri, 27 Nov 2026"]);
+      assert.strictEqual(second.number, first.number);
+
+      yield* TestClock.setTime(midnight + 30_000);
+      yield* chat.act(rhea, tapOf(first.widget, "issue"));
+      const issued = (yield* records.get(orgId, audit.key))!;
+      const iso = (ms: number | null) =>
+        ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms));
+      assert.deepInclude(
+        { state: issued.state, dateAt: iso(issued.dateAt), dueAt: iso(issued.dueAt) },
+        { state: "waiting", dateAt: "2026-11-27T23:59:59.999Z", dueAt: "2026-12-12T23:59:59.999Z" },
+      );
+      // The other card's number went to the first invoice: it says so and issues nothing, as before.
+      yield* chat.act(rhea, tapOf(second.widget, "issue")).pipe(Effect.exit);
+      const closed = (yield* chat.readAsk([rhea], second.askId)).widget;
+      assert.strictEqual(decode(closed.state).outcome?.refused, true);
+      assert.deepStrictEqual(
+        yield* sql<{
+          number: string;
+        }>`SELECT number FROM kin_issued_numbers WHERE org_id = ${orgId}`,
+        [{ number: first.number! }],
+      );
+    }).pipe(Effect.provide(layer)),
 );

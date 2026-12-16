@@ -43,6 +43,12 @@ Sees(p) ==
   \/ (~private \/ Broken = "giver-sees-private") /\ byPerson = p
   \/ ~private /\ inProject /\ p = "ben"
 
+(* work/teamView.ts teamWrites, for a teammate who sees it: a task they hold or gave, or, unlabelled,
+   one in a project they are on (projectWrites). Each may give it while it is open (can.give). *)
+Writes(p) ==
+  \/ holder = p
+  \/ Sees(p) /\ (byPerson = p \/ (inProject /\ p = "ben"))
+
 (* How the task comes to be. The owner makes one for himself; the lead agent makes one for anyone,
    saved at once (KinRecords.startsKept alwaysKept), its holder told in the same turn (insert's
    wakeLead, leadWork.ts movedNotices), the agent the giver unless someone asked (writer.askedBy);
@@ -70,13 +76,13 @@ Tell(to, actor, active) ==
   /\ told' = IF (active \/ Broken = "suggested-wakes") /\ to # actor THEN 1 ELSE 0
 
 (* KinRecords.update with an owner patch. The owner on his screen (ownerWork.ts assign; "take
-   back" is to: null, to himself), a teammate giving a task they hold, or the lead agent with
+   back" is to: null, to himself), a teammate giving a task they may write (`Writes`), or the lead agent with
    record_assign (leadWork.ts runAssign), which first asks notBouncedBack: no one who handed it
    back since anything on it changed, unless the owner said so in this turn. The person whose turn
    it is (`asker`, "none" for a turn nobody asked for) is the giver; the agent only on its own. *)
 Give(actor, to, asker) ==
   /\ moves < 4 /\ state # "done" /\ to # holder
-  /\ actor = "owner" \/ (actor \in Members /\ holder = actor) \/ actor = "agent"
+  /\ actor = "owner" \/ (actor \in Members /\ Writes(actor)) \/ actor = "agent"
   /\ actor # "agent" => asker = "none"
   /\ actor = "agent" /\ asker # "owner" => to \notin bounced
   /\ pingpong' = (pingpong \/ (actor = "agent" /\ asker # "owner" /\ to \in backs))
