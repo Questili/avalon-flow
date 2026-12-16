@@ -3211,6 +3211,42 @@ describe("REST 512 KB output cap handling", () => {
     },
   );
 
+  it.effect("an old-dated row listed above a new one in the owner's events hides nothing", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      const number = github.openItem({
+        repo: REPO,
+        pull: false,
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "Trigger under an old push",
+      });
+      yield* start(github, { triage: false });
+      github.tick(MINUTE);
+      github.comment({
+        repo: REPO,
+        number,
+        author: "invented-owner",
+        association: "OWNER",
+        body: "/kin handle this one",
+      });
+      // GitHub lists a push from hours ago above the comment made a moment ago.
+      github.world.events.unshift({
+        id: "old-push",
+        type: "PushEvent",
+        repo: REPO,
+        number: 0,
+        created_at: T0 - 5 * HOUR,
+      });
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      const wakes = yield* events;
+      assert.isTrue(
+        wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect(
     "user events polling holds since_at and events_etag when even fallback page truncates so a later poll still catches the trigger",
     () => {

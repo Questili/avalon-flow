@@ -9,6 +9,7 @@ import {
   KIN_LIST_WATCHES_CHANGE,
   kinCategoryLabel,
   kinListCanOpenToTeam,
+  kinListOffersArchiveOrRestore,
   kinListCanTogglePayments,
   kinListChips,
   kinListColumns,
@@ -1134,7 +1135,7 @@ function KinListSettings(
             </div>
           </DialogPanel>
           <DialogFooter>
-            {locked || (!ownerLevel && def.archivedAt === null && def.open > 0) ? null : (
+            {locked || !kinListOffersArchiveOrRestore(def, ownerLevel) ? null : (
               <div className="me-auto">
                 <Button
                   type="button"

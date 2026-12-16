@@ -1,5 +1,5 @@
 import type { KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinWorkListsMoved } from "@t3tools/client-runtime/kin/kinWorkStream";
+import { kinWorkListsMark } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useNavigate } from "@tanstack/react-router";
 
 import { cn } from "../lib/utils";
@@ -28,7 +28,7 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
   const mine = useKinMyDueTasks(
     props,
     ready ? directory.names.me : null,
-    ready && !state.stale ? kinWorkListsMoved(state.live, ["work"]) : null,
+    ready && !state.stale ? kinWorkListsMark(state.live, ["work"]) : null,
   );
   useKinNextTaskCode(ready && !state.stale);
   // Someone the host keeps from Work gets the fallback; a device whose sign-in can't read it is told.

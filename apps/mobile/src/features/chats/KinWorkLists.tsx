@@ -48,7 +48,7 @@ import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinListShown } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
   KIN_WORK_CRM_LISTS,
-  kinWorkListsMoved,
+  kinWorkListsMark,
   type KinWorkLive,
 } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { kinWorkOffline, type KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
@@ -994,18 +994,18 @@ type ClientsList = ReturnType<typeof useKinClientsList>;
 
 /** Both sides read at once, so each shows its count and the switch moves without a wait. */
 function ClientsBoth(props: ClientsProps & { readonly me: KinPersonId }) {
-  const seq = props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS);
+  const mark = props.stale ? null : kinWorkListsMark(props.live, KIN_WORK_CRM_LISTS);
   const elsewhere = { prospectsElsewhere: props.prospectsElsewhere };
   const mine = useKinClientsList(
     props,
-    seq,
+    mark,
     {
       ...props.showing,
       lookedAfter: { _tag: "person", personId: props.me },
     },
     elsewhere,
   );
-  const everyone = useKinClientsList(props, seq, props.showing, elsewhere);
+  const everyone = useKinClientsList(props, mark, props.showing, elsewhere);
   return <ClientsView {...props} mine={mine} everyone={everyone} />;
 }
 
@@ -1013,7 +1013,7 @@ function ClientsBoth(props: ClientsProps & { readonly me: KinPersonId }) {
 function ClientsEveryone(props: ClientsProps) {
   const everyone = useKinClientsList(
     props,
-    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
+    props.stale ? null : kinWorkListsMark(props.live, KIN_WORK_CRM_LISTS),
     props.showing,
     { prospectsElsewhere: props.prospectsElsewhere },
   );
@@ -1266,7 +1266,7 @@ function ProjectsView(props: ProjectsViewProps) {
   const opensClients = props.projectOnly !== true;
   const { state, list } = useKinProjectsList(
     props,
-    props.stale ? null : kinWorkListsMoved(props.live, KIN_WORK_CRM_LISTS),
+    props.stale ? null : kinWorkListsMark(props.live, KIN_WORK_CRM_LISTS),
     props.view,
     true,
     opensClients ? props.party : null,

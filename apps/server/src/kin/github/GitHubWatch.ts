@@ -2309,6 +2309,8 @@ export const make = Effect.gen(function* () {
     }
 
     // His own comments and labels never notify him, so his events carry what he does himself.
+    // GitHub lists pushes and branch creations with older dates among newer rows, so an old row
+    // is skipped, never taken as the end of what is new.
     const readEvents = Effect.fn("KinGitHubWatch.readEvents")(function* () {
       const collected: Array<typeof OwnEvent.Type> = [];
       let nextEtag: string | null | undefined = undefined;
@@ -2362,13 +2364,9 @@ export const make = Effect.gen(function* () {
             }
             for (const event of decoded.value) {
               if (collected.length >= EVENTS_MAX) break;
-              if (parsed(event.created_at) < since) {
-                stop = true;
-                break;
-              }
-              collected.push(event);
+              if (parsed(event.created_at) >= since) collected.push(event);
             }
-            if (stop || decoded.value.length < EVENTS_FALLBACK_PER_PAGE) {
+            if (decoded.value.length < EVENTS_FALLBACK_PER_PAGE) {
               stop = true;
               break;
             }
@@ -2382,16 +2380,11 @@ export const make = Effect.gen(function* () {
           break;
         }
         if (page === 1) nextEtag = answer.headers.etag ?? row.eventsEtag;
-        let hitSince = false;
         for (const event of decoded.value) {
           if (collected.length >= EVENTS_MAX) break;
-          if (parsed(event.created_at) < since) {
-            hitSince = true;
-            break;
-          }
-          collected.push(event);
+          if (parsed(event.created_at) >= since) collected.push(event);
         }
-        if (hitSince || decoded.value.length < EVENTS_PER_PAGE) break;
+        if (decoded.value.length < EVENTS_PER_PAGE) break;
       }
       return { events: collected, nextEtag, incomplete };
     });

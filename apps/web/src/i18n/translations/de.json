@@ -25573,7 +25573,7 @@
   "c4ae3553bcda1aaa": "Der Workflow läuft ab hier weiter.",
   "bc3cfdcfa09a5ab4": "Der Workflow stoppt diesmal und es wird nichts weiter unternommen.",
   "09534de63bd5c762": "Wartende Durchläufe stoppen?",
-  "8706eab7ee5f3d8d": "Wartende Durchläufe dieses Workflows werden gestoppt und es wird nichts weiter dafür getan. Er bleibt pausiert.",
+  "c2b211875827cdf6": "Wartende Durchläufe und fehlgeschlagene Schritte werden gestoppt und nicht weiter bearbeitet. Der Workflow bleibt pausiert.",
   "b54c06b9defb5da8": "Diesen Workflow entfernen?",
   "11ab479d1f5f88f5": "Er verlässt diesen Bereich und alle wartenden Durchläufe stoppen. Der Verlauf bleibt erhalten und dein Chief kann ihn zurückbringen.",
   "d9e1765307098ba6": "Gestartet",

@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KIN_SPACE_PRESETS } from "../presets.ts";
 import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
-import { workflowSummary } from "./scope.ts";
+import { workflowCard } from "./scope.ts";
 import { dependencies, describe, escape } from "./describe.ts";
 import { parseProcess } from "./validate.ts";
 import { runsOnPrivateList, type Process } from "./model.ts";
@@ -32,6 +32,8 @@ export type Saved = {
   body: string;
   next_at: number | null;
   changed_at: number;
+  /** Who its tasks are for, as approved when it was turned on: "owners" is Only me. */
+  audience?: "owners" | "team" | null;
 };
 export const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 export const refused = new KinChatError({
@@ -134,20 +136,29 @@ export const watchingList = Effect.fn("SpaceProcesses.watchingList")(function* (
   const sql = yield* SqlClient.SqlClient;
   const ref = "list:" + list;
   // A list may also be a write target inside a branch or routine, not just the trigger.
-  const candidates = yield* sql<{ id: string; body: string }>`SELECT p.process_id AS id,v.body
+  const candidates = yield* sql<{
+    id: string;
+    body: string;
+    space: string;
+  }>`SELECT p.process_id AS id,v.body,p.space_id AS space
     FROM kin_space_processes p JOIN kin_process_versions v USING(org_id,process_id,version)
     WHERE p.org_id=${orgId} AND p.status='active' AND instr(v.body,${ref})>0
     ORDER BY p.process_id`;
-  const watching: Array<{ readonly id: string; readonly name: string }> = [];
+  const watching: Array<Watching> = [];
   for (const row of candidates) {
     const def = yield* decode(row.body);
     if (dependencies(def).includes(ref) && !(closing && runsOnPrivateList(def, ref)))
-      watching.push({ id: row.id, name: def.name });
+      watching.push({ id: row.id, name: def.name, space: row.space });
   }
   return watching;
 });
+type Watching = {
+  readonly id: string;
+  readonly name: string;
+  readonly space: string;
+};
 
-/** Pauses the active workflows `watchingList` names, and returns their names. */
+/** Pauses the active workflows `watchingList` finds, and returns them. */
 export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
   orgId: KinOrgId,
   list: string,
@@ -159,7 +170,7 @@ export const pauseForList = Effect.fn("SpaceProcesses.pauseForList")(function* (
   for (const row of watching)
     yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${now}
       WHERE org_id=${orgId} AND process_id=${row.id} AND status='active'`;
-  return watching.map((row) => row.name);
+  return watching;
 });
 
 export const hasArchivedList = Effect.fn("SpaceProcesses.hasArchivedList")(function* (
@@ -181,6 +192,8 @@ export function schedule(def: Process, now: number) {
 }
 
 type Card = NonNullable<KinSpaceView["processes"]>[number];
+/** An active workflow approved as Only me, whatever its list says now. */
+const kept = (row: Saved) => row.status === "active" && row.audience === "owners";
 type Outcome = {
   run_id: string;
   outcome: string | null;
@@ -191,6 +204,17 @@ type Outcome = {
   step: number;
   figures: string | null;
 };
+export const hasWaitingRuns = Effect.fn("SpaceProcesses.hasWaitingRuns")(function* (
+  orgId: KinOrgId,
+  id: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [pending] =
+    yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
+    AND status IN ('queued','waiting','review') LIMIT 1`;
+  return !!pending;
+});
+
 export const cards = Effect.fn("SpaceProcesses.cards")(function* (
   person: Person,
   audience: "maker" | "owners" = "maker",
@@ -208,16 +232,30 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       ? []
       : yield* sql<Outcome>`SELECT * FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
       AND version=${row.version} AND status NOT IN ('skipped','queued','executing') ORDER BY updated_at DESC,rowid DESC LIMIT 1`;
+    // Like reviews, offer one unresolved step at a time, oldest attempt first.
+    const [failed] =
+      peer || row.status === "draft"
+        ? []
+        : yield* sql<
+            Pick<Outcome, "run_id" | "step" | "outcome">
+          >`SELECT run_id,step,outcome FROM kin_process_runs
+      WHERE org_id=${orgId} AND process_id=${id} AND version=${row.version} AND status='failed' ORDER BY updated_at,rowid LIMIT 1`;
+    const receipt =
+      latest && latest.status !== "review" ? (latest.outcome ?? "Waiting to start") : "";
+    const report =
+      failed?.outcome && failed.run_id !== latest?.run_id
+        ? [receipt, "Earlier failure: " + failed.outcome].filter(Boolean).join(" · ")
+        : receipt;
     const [review] =
       peer || row.status !== "active"
         ? []
         : yield* sql<Outcome>`SELECT * FROM kin_process_runs
       WHERE org_id=${orgId} AND process_id=${id} AND version=${row.version} AND status='review' ORDER BY updated_at,rowid LIMIT 1`;
-    const [pending] =
-      peer || row.status !== "paused"
-        ? []
-        : yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
-      AND status IN ('queued','waiting','review') LIMIT 1`;
+    const pending =
+      row.status === "paused" &&
+      (!peer || person.space.startsWith("team-")) &&
+      (yield* hasWaitingRuns(orgId, id));
+    const card = peer ? undefined : yield* workflowCard(person, def, kept(row));
     results.push({
       id,
       name: escape(def.name, '"'),
@@ -225,19 +263,17 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       status: row.status,
       ...(peer && row.orphaned && row.status !== "active" ? { canRemoveOther: true as const } : {}),
       ...(peer ? { otherMaker: row.maker ?? row.person_id } : {}),
-      summary: peer ? "" : yield* workflowSummary(person, def, "display"),
+      ...(card?.onlyMe ? { onlyMe: true as const } : {}),
+      summary: card?.summary ?? "",
       manual: !peer && def.start.when === "button",
       ...(!peer && def.start.when === "recordButton" ? { recordList: def.start.list } : {}),
-      ...(latest && latest.status !== "review"
-        ? { latest: latest.outcome ?? "Waiting to start" }
-        : {}),
+      ...(report ? { latest: report } : {}),
       ...(latest?.figures ? { figures: yield* readFigures(latest.figures) } : {}),
       ...(review?.question
         ? { review: { run: review.run_id + ":" + review.step, question: review.question } }
         : {}),
-      ...(row.status === "active" && latest?.status === "failed"
-        ? { retry: latest.run_id + ":" + latest.step }
-        : {}),
+      ...(failed && row.status === "active" ? { retry: failed.run_id + ":" + failed.step } : {}),
+      ...(failed && row.status === "paused" ? { canStopFailed: true as const } : {}),
       ...(row.status === "paused" && (yield* hasArchivedList(orgId, def))
         ? { listArchived: true as const }
         : {}),

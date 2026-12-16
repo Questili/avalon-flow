@@ -79,7 +79,7 @@ export const KIN_SPACE_PROCESS_COPY = {
   confirmDeclineDetail: msg("The workflow stops this time and nothing more is done."),
   confirmStop: msg("Stop pending runs?"),
   confirmStopDetail: msg(
-    "Runs waiting in this workflow stop and nothing more is done for them. It stays paused.",
+    "Waiting runs and failed steps stop, and nothing more is done for them. It stays paused.",
   ),
   confirmRemove: msg("Remove this workflow?"),
   confirmRemoveDetail: msg(
@@ -183,7 +183,7 @@ export function kinSpaceProcessButtons(process: KinSpaceProcess): readonly KinSp
           confirm: { title: c.confirmResume, detail: "summary" },
           primary: !process.review,
         },
-        ...(process.pending
+        ...(process.pending || process.canStopFailed
           ? [
               {
                 action: "stop" as const,
@@ -239,6 +239,8 @@ export function kinSpaceProcessAction(
     action,
     requestId,
     ...(run === undefined ? {} : { run }),
+    // The host keeps a yes to Only me tasks even if the list was shared while this was open.
+    ...(action === "activate" && process.onlyMe ? { onlyMe: true as const } : {}),
   };
 }
 

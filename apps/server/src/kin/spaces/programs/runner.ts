@@ -168,12 +168,17 @@ const act = Effect.fn("SpaceProcesses.step")(function* (orgId: KinOrgId, job: Jo
       outcome: "Sent a private message",
     } as const;
   }
+  // An approved Only me decides only who its tasks are for; every other write follows the live lists.
+  const keep = owners || (effect.action === "createTask" && job.audience === "owners");
   const { value: key, note } = yield* runStep({
     ...actor,
     processId: job.process_id,
     token,
     effect,
-    ...(owners ? { owners } : {}),
+    ...(keep ? { owners: true } : {}),
+    earlier: Array.from({ length: job.step }, (_, step) =>
+      shortHash([orgId, job.process_id, job.version, job.run_id, step].join(":"), 40),
+    ),
   });
   const saved = "Saved " + key + (note ? ". " + note : "");
   // A Won rule ends with its sole write. A later reopen cannot cancel a completed task.
@@ -225,6 +230,15 @@ const advance = Effect.fn("SpaceProcesses.advance")(function* (orgId: KinOrgId, 
   yield* sql`UPDATE kin_process_runs SET status=${result.status},outcome=${result.outcome},step=step+${result.status === "failed" ? 0 : 1},
    review_rev=${result.status === "failed" ? job.review_rev : (result.reviewRev ?? null)},checkpoint=${checkpoint},figures=${figures},due_at=${result.next ?? null},question=${result.question ?? null},updated_at=${now}
    WHERE ${where}`;
+  // Failed runs have their own 100-row budget per version. Protect the handle on the
+  // card (oldest attempt), then keep the 99 most recent failures.
+  if (result.status === "failed") {
+    const failed = sql`org_id=${orgId} AND process_id=${job.process_id} AND version=${job.version} AND status='failed'`;
+    yield* sql`DELETE FROM kin_process_runs WHERE rowid IN (
+      SELECT rowid FROM kin_process_runs WHERE ${failed}
+        AND rowid != (SELECT rowid FROM kin_process_runs WHERE ${failed} ORDER BY updated_at,rowid LIMIT 1)
+        ORDER BY updated_at DESC,rowid DESC LIMIT 16 OFFSET 99)`;
+  }
   // Keep at most 100 settled receipts; never evict a pending review or a wait.
   if (
     result.status === "done" ||
@@ -234,7 +248,9 @@ const advance = Effect.fn("SpaceProcesses.advance")(function* (orgId: KinOrgId, 
   ) {
     yield* sql`DELETE FROM kin_process_runs WHERE rowid IN (
       SELECT rowid FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${job.process_id}
-        AND status IN ('done','stopped','failed','skipped')
+        AND (status IN ('done','stopped','skipped') OR (status='failed' AND version!=(
+          SELECT version FROM kin_space_processes WHERE org_id=${orgId} AND process_id=${job.process_id}
+        )))
         ORDER BY updated_at DESC,rowid DESC LIMIT 16 OFFSET 100)`;
   }
   if (result.status !== "skipped") yield* (yield* KinRefreshObserver).touch(orgId, "shell");

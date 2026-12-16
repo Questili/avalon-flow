@@ -12,7 +12,11 @@ const CREDIT = /\b(?:credit(?:ed)?|received|deposit(?:ed)?|paid in|money (?:in|a
 // "Debit card" and "credit card" name a card, not a way money moved.
 const CARD_NAME = /\b(?:debit|credit)\s+card\b/gi;
 // A credit card's spend is the card's debt, not money out of a bank account.
-const CARD_DEBT = /\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
+const CARD_DEBITED = /\bdebited\s+from\s+(?:your\s+)?credit\s+card\b/i;
+const CARD_SPENT = /\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
+const CARD_DEBT = new RegExp(`${CARD_DEBITED.source}|${CARD_SPENT.source}`, "i");
+// "For transactions debited from your credit card, contact Cards." It prints no figure or number.
+const CARD_HELP = /^\s*(?:for|if|in case)\b\D*$/i;
 const BALANCE = /\b(?:balance|bal)\b/i;
 const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
@@ -183,8 +187,17 @@ export const verifyBankAlert = (
     moneyOf(figure).every(({ code, minor }) => code === currency && minor === amountMinor);
   // A labelled layout's amount line may name no way: then the mail as a whole must, one way
   // only, with nothing in it negated or not yet done, and no other money in it.
-  const mailWay = () => {
-    if (NOT_MOVED.test(text) || CARD_DEBT.test(text)) return null;
+  const mailWay = (helpPasses: boolean) => {
+    const cardDebt = helpPasses
+      ? CARD_SPENT.test(text) ||
+        CARD_DEBITED.test(
+          text
+            .split(BLOCK)
+            .filter((block) => !CARD_HELP.test(block))
+            .join("\n"),
+        )
+      : CARD_DEBT.test(text);
+    if (NOT_MOVED.test(text) || cardDebt) return null;
     if (figures.some((f) => f.moneyLike && !BALANCE.test(f.block) && !isAmount(f))) return null;
     const way = wayOf(
       text
@@ -195,22 +208,25 @@ export const verifyBankAlert = (
     // The bank may confirm the credit back in another language. Never override a conflicting way.
     return way ?? (returned ? "credit" : null);
   };
-  const at = figures.find(({ printed, block, currencies, moneyLike }) => {
-    const named = [...currencies, ...currencyLabels];
-    return (
-      printed === read.amount &&
-      moneyLike &&
-      (movedWay(block) === direction ||
-        (wayOf(block) === null && !BALANCE.test(block) && mailWay() === direction)) &&
-      (read.currency === null ||
-        (named.some((token) => currencyCode(token) === currency) &&
-          named.every(
-            (token) =>
-              currencyCode(token) === currency ||
-              (currencyCode(token) === undefined && !/\p{Sc}/u.test(token)),
-          )))
-    );
-  });
+  const amountBy = (helpPasses: boolean) =>
+    figures.find(({ printed, block, currencies, moneyLike }) => {
+      const named = [...currencies, ...currencyLabels];
+      return (
+        printed === read.amount &&
+        moneyLike &&
+        (movedWay(block) === direction ||
+          (wayOf(block) === null && !BALANCE.test(block) && mailWay(helpPasses) === direction)) &&
+        (read.currency === null ||
+          (named.some((token) => currencyCode(token) === currency) &&
+            named.every(
+              (token) =>
+                currencyCode(token) === currency ||
+                (currencyCode(token) === undefined && !/\p{Sc}/u.test(token)),
+            )))
+      );
+    });
+  // Only when that finds no amount: once more, with a card help line no longer counting as a spend.
+  const at = amountBy(false) ?? amountBy(true);
   if (at === undefined) return null;
 
   // Every other figure that a line about money moving prints must be this same movement, or the
@@ -229,24 +245,18 @@ export const verifyBankAlert = (
   if (!endings.has(lastFour) || (endings.size > 1 && endingsIn(at.block)[0] !== lastFour))
     return null;
 
-  const balanceShown = (matches: (figure: { printed: string; negative: boolean }) => boolean) =>
-    figures.some(
-      (figure) =>
-        matches(figure) &&
-        BALANCE.test(figure.block) &&
-        figure.currencies.every((token) => currencyCode(token) === currency),
-    );
-  // A balance the mail signs before its currency is negative only when the reader read the
-  // sign too. Read without it, the balance stays as it always was.
-  const signed = read.balance === null ? null : /^[-−](.+)$/.exec(read.balance)?.[1];
+  // When opening and closing balances have the same digits, use the last figure's own sign.
+  const unsigned = read.balance?.replace(/^[-−]/, "");
+  const balance = figures.findLast(
+    (figure) =>
+      (figure.printed === read.balance || (figure.negative && figure.printed === unsigned)) &&
+      BALANCE.test(figure.block) &&
+      figure.currencies.every((token) => currencyCode(token) === currency),
+  );
   const balanceMinor =
-    read.balance === null
+    balance === undefined
       ? null
-      : balanceShown(({ printed }) => printed === read.balance)
-        ? (minorOf(read.balance, currency) ?? null)
-        : signed != null && balanceShown(({ printed, negative }) => negative && printed === signed)
-          ? (minorOf(`-${signed}`, currency) ?? null)
-          : null;
+      : (minorOf(balance.negative ? `-${unsigned}` : balance.printed, currency) ?? null);
   const counterparty =
     read.counterparty === null || read.counterparty.length > 120 ? "" : tidy(read.counterparty);
   return {
