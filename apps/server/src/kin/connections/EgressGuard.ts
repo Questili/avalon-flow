@@ -55,7 +55,7 @@ const NEVER_INSIDE = new Set([
  * A host inside the owner's own network (private, loopback, link-local, tailnet) that an owner
  * may allow one connection to reach: never a metadata address, an unspecified or mapped literal.
  */
-export const isInsideHost = (hostname: string) => {
+const isInsideHost = (hostname: string) => {
   const host = normalizeHostname(hostname);
   if (NEVER_INSIDE.has(host)) return false;
   return isLiteral(host)

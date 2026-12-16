@@ -9140,6 +9140,12 @@
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
   "f4cf6fbfb67edd31": "Escanea este código con su teléfono o envíales el enlace de abajo.",
   "475fb6dfd8082433": "Esperando a que se una…",
+  "a4620bf76d66be52": "Permitir",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " está dentro de tu propia red. ¿Permitir que esta conexión llegue a él?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", una dirección dentro de tu red"],
   "d8570b8fbd48f80f": ["Código de acceso para ", ["name"]],
   "d4e8c45bad5c2150": [["name"], " se ha unido"],
   "41d33ebdf68c9282": [
@@ -15198,7 +15204,6 @@
   "b8621dc367f22530": "T3 Code lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
   "16d1331d666983ae": "Puedes cambiarlo para cada agente en Configuración → Proveedores en la web o el escritorio.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Permitir",
   "25c7d7571a5d3ccf": "No permitir",
   "ab1e5c251a7e98be": [
     "Segmento ",
@@ -16559,11 +16564,6 @@
   "94f3fd28a36b9af8": "Avalon Flow aún no ha comprobado qué hace esta herramienta, así que espera a un propietario.",
   "64176993cf5b1ce4": "Espera a un propietario.",
   "26efb2256a0b42b0": "Solo el propietario administra las conexiones.",
-  "02698e07f4c5dd40": [
-    ["host"],
-    " está dentro de tu propia red. ¿Permitir que esta conexión llegue a él?"
-  ],
-  "1b7a4a7cd9f3f476": [["host"], ", una dirección dentro de tu red"],
   "9fde84fdddd4f378": "Activado: los compañeros pueden usar esta conexión a través de los agentes de la empresa, salvo las herramientas con «Solo nivel de propietario». Todo lo que envíe dinero o correo, o pueda borrar algo o cambiar quién tiene acceso, espera a que un propietario lo confirme. Desactivado: solo los propietarios pueden usarla.",
   "00c8e27bbc4fef48": "Conecta tu buzón personal de Google o Microsoft para que Avalon Flow pueda redactar borradores de seguimiento. Solo tú puedes confirmar un envío. Propietarios ven la dirección y el estado de conexión, no tu correo.",
   "3db3a5118c85b020": "Avalon Flow empezará a supervisarlo para la empresa ahora. El correo que llegó mientras era tuyo no se marcará, pero los agentes de la empresa podrán leerlo, junto con todo lo demás que contenga, cuando se les pida. Lo que se envíe desde ahí necesitará la confirmación de un propietario. Las tarjetas pendientes de envío se cierran sin enviar. Lo que tú enviaste desde ahí sigue siendo tuyo.",

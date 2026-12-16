@@ -3543,6 +3543,12 @@
   ],
   "a2f7c2d86bd1757b": "Konfigurera Google en gång",
   "abafa2d55c89ac55": "Google kräver en inloggningsklient från företagets Google Cloud. Det tar ungefär tio minuter på en dator och görs bara en gång. Om företaget redan har en Google-inloggningsklient för en e-postapp kan du använda den i stället: lägg till adressen nedan i dess Authorized redirect URIs och klistra in klient-ID och hemlighet.",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " finns i ditt eget nätverk. Tillåta att den här anslutningen når den?"
+  ],
+  "a4620bf76d66be52": "Tillåt",
+  "1b7a4a7cd9f3f476": [["host"], ", en adress i ditt nätverk"],
   "8df4fff1fefc0d17": "I Google Cloud-konsolen (console.cloud.google.com), inloggad på företagskontot, skapar du ett projekt med namnet Avalon Flow.",
   "606529d49e1c5d08": "Under APIs & Services → Library aktiverar du Gmail API och Google Calendar API.",
   "dbcb19a94c57486f": "Under Google Auth Platform → Branding fyller du i appnamnet och väljer Internal under Audience.",
@@ -25557,12 +25563,6 @@
   "94f3fd28a36b9af8": "Avalon Flow har inte kontrollerat vad verktyget gör än, så det väntar på en ägare.",
   "64176993cf5b1ce4": "Det väntar på en ägare.",
   "26efb2256a0b42b0": "Endast ägaren hanterar anslutningar.",
-  "02698e07f4c5dd40": [
-    ["host"],
-    " finns i ditt eget nätverk. Tillåta att den här anslutningen når den?"
-  ],
-  "a4620bf76d66be52": "Tillåt",
-  "1b7a4a7cd9f3f476": [["host"], ", en adress i ditt nätverk"],
   "9fde84fdddd4f378": "På: lagkamrater kan använda den här anslutningen via företagets agenter, utom verktyg som är satta till ”Endast ägarnivå”. Allt som skickar pengar eller mejl, eller kan ta bort något eller ändra vem som har åtkomst, väntar på att en ägare bekräftar. Av: bara ägarna kan använda den.",
   "00c8e27bbc4fef48": "Anslut din personliga Google- eller Microsoft-brevlåda så att Avalon Flow kan skriva utkast till uppföljningar. Bara du kan bekräfta ett utskick. Ägare ser adress och anslutningsstatus, inte dina mejl.",
   "3db3a5118c85b020": "Avalon Flow börjar nu bevaka den åt företaget. Mejl som kom medan den var din flaggas inte, men företagets agenter kan ändå läsa de mejlen och allt annat i den på begäran. Det som skickas från den kräver bekräftelse från en ägare eller medägare. Kort som väntar på att skickas från den stängs utan att skickas. Det du har skickat från den förblir ditt.",
