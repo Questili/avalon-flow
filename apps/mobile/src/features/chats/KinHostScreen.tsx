@@ -55,7 +55,7 @@ export function KinHostScreen({ route }: StaticScreenProps<KinHostParams>) {
 function Permitted(props: KinWorkTarget) {
   const navigation = useNavigation();
   const gate = useKinGate(
-    kinClient.hostFreeSpace.permissionStateAtom(props.environmentId),
+    kinClient.hostStatusRead.permissionStateAtom(props.environmentId),
     props.environmentId,
   );
   const query = { environmentId: props.environmentId, input: { orgId: props.orgId } };
@@ -202,6 +202,8 @@ function Host(props: {
 }) {
   const { view, target, onChanged } = props;
   const query = { environmentId: target.environmentId, input: { orgId: target.orgId } };
+  // A teammate handed the company reads the computer; its taps stay with owners.
+  const canAct = useAtomValue(kinClient.hostFreeSpace.permissionAtom(target.environmentId));
   const freeSpace = useAtomCommand(kinClient.hostFreeSpace, { reportFailure: false });
   const backUp = useAtomCommand(kinClient.hostBackUpNow, { reportFailure: false });
   const retry = useAtomCommand(kinClient.hostRetry, { reportFailure: false });
@@ -216,12 +218,20 @@ function Host(props: {
       <KinHostStatus
         target={target}
         notices={props.notices}
-        can={{
-          canFreeSpace: view.canFreeSpace,
-          canBackUp: view.backup?.canBackUp === true,
-          canRetry: view.canRetry,
-        }}
-        taps={{ free_space: shared(free), back_up: shared(backup), retry: shared(again) }}
+        can={
+          canAct
+            ? {
+                canFreeSpace: view.canFreeSpace,
+                canBackUp: view.backup?.canBackUp === true,
+                canRetry: view.canRetry,
+              }
+            : null
+        }
+        taps={
+          canAct
+            ? { free_space: shared(free), back_up: shared(backup), retry: shared(again) }
+            : null
+        }
       />
       {/* Every open trouble with its own taps, whether or not a notice reached a chat. */}
       {view.failing.length === 0 && troubleDone === null ? null : (
@@ -294,7 +304,7 @@ function Host(props: {
               <Text className="text-sm text-foreground-muted">{space.partsNote}</Text>
             )}
             <TapLine tap={free.tap} />
-            {view.canFreeSpace ? (
+            {canAct && view.canFreeSpace ? (
               <Button
                 size="compact"
                 tone="outline"
@@ -326,7 +336,7 @@ function Host(props: {
               </Text>
             )}
             <TapLine tap={backup.tap} />
-            {view.backup.canBackUp ? (
+            {canAct && view.backup.canBackUp ? (
               <Button
                 size="compact"
                 tone="outline"
@@ -344,10 +354,10 @@ function Host(props: {
           title={view.running}
           detail={view.waiting ?? (view.failing.length === 0 ? KIN_HOST_COPY.nothingFailing : null)}
         />
-        {view.canRetry || again.tap.line !== null ? (
+        {(canAct && view.canRetry) || again.tap.line !== null ? (
           <View className="gap-3 px-4 py-3">
             <TapLine tap={again.tap} />
-            {view.canRetry ? (
+            {canAct && view.canRetry ? (
               <Button
                 size="compact"
                 tone="outline"

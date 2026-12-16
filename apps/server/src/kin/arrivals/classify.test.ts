@@ -57,7 +57,7 @@ describe("classify", () => {
         "b: a sign-in code, even from a client",
         mail("ana@lumen.example", { subject: "Your verification code is 123456" }),
         "sign_in",
-        undefined,
+        "chief",
       ],
       [
         "c: a reply in a thread we sent in",
@@ -248,19 +248,19 @@ describe("classify", () => {
         "b: digits before sign-in code",
         mail("arjun@studio-nine.example", { subject: "482913 is your sign-in code" }),
         "sign_in",
-        undefined,
+        "chief",
       ],
       [
         "b: digits before passcode",
         mail("arjun@studio-nine.example", { subject: "482913 is your passcode" }),
         "sign_in",
-        undefined,
+        "chief",
       ],
       [
         "b: digits after code",
         mail("arjun@studio-nine.example", { subject: "Your code: 482913" }),
         "sign_in",
-        undefined,
+        "chief",
       ],
       [
         "j: an invoice number far from the word code",
