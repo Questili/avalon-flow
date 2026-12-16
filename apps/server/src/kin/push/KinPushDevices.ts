@@ -211,8 +211,12 @@ const make = Effect.gen(function* () {
   const unregister = Effect.fn("KinPushDevices.unregister")(
     function* (caller: KinPushCaller, input: KinPushUnregisterDeviceInput) {
       const person = yield* personIn(caller, input.orgId);
+      const which =
+        input.token === undefined
+          ? sql`session_id = ${caller.session.sessionId}`
+          : sql`token = ${input.token}`;
       const removed = yield* sql`DELETE FROM kin_push_devices
-        WHERE org_id = ${input.orgId} AND token = ${input.token} AND person_id = ${person.personId}
+        WHERE org_id = ${input.orgId} AND ${which} AND person_id = ${person.personId}
         RETURNING token`;
       return { removed: removed.length > 0 };
     },
