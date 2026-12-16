@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import type { KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
+import { useRef, useState } from "react";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { Button } from "../../components/ui/button";
@@ -28,6 +29,7 @@ import type { Send } from "./kit";
 import { kinListsOf, useKinLists } from "../useKinMoney";
 import { useKinShell } from "../useKinShell";
 import type { KinWorkTarget } from "../useKinWork";
+import { kinKeepFocus } from "../kinFocus";
 
 export function TeamLayout({
   target,
@@ -53,6 +55,23 @@ export function TeamLayout({
       });
   };
   const edit = useTeamLayout(view, send.shape, finish, m, randomUUID, kinListsOf(lists), shell);
+  // Layout and a field's form share one popup, so focus moves with the view: into the form, and
+  // back to the button that opened it, never to the page or to a reused Cancel.
+  const opener = useRef<string | null>(null);
+  const [keepFocus] = useState(() =>
+    kinKeepFocus((popup) => popup.querySelector<HTMLElement>("input, textarea")),
+  );
+  const opens = (key: string, open: () => void) => ({
+    ref: (button: HTMLElement | null) => {
+      if (button === null || opener.current !== key) return;
+      opener.current = null;
+      button.focus({ preventScroll: true });
+    },
+    onClick: () => {
+      opener.current = key;
+      open();
+    },
+  });
   const dialog = edit.dialog;
   if (dialog)
     return (
@@ -117,7 +136,7 @@ export function TeamLayout({
           if (!open && !edit.busy) form.cancel();
         }}
       >
-        <DialogPopup showCloseButton={!edit.busy}>
+        <DialogPopup ref={keepFocus} showCloseButton={!edit.busy}>
           <DialogHeader>
             <DialogTitle>{form.title}</DialogTitle>
             <DialogDescription>{form.hint}</DialogDescription>
@@ -145,6 +164,7 @@ export function TeamLayout({
                 <label className="flex flex-col gap-1">
                   {m(fieldsCopy.name)}
                   <Input
+                    autoFocus
                     disabled={edit.busy}
                     value={form.name.value}
                     maxLength={60}
@@ -200,7 +220,7 @@ export function TeamLayout({
         if (!open && !edit.busy) close();
       }}
     >
-      <DialogPopup>
+      <DialogPopup ref={keepFocus}>
         <DialogHeader>
           <DialogTitle>{m(copy.teamLayout)}</DialogTitle>
           <DialogDescription>
@@ -258,7 +278,7 @@ export function TeamLayout({
                     size="sm"
                     variant="outline"
                     disabled={edit.busy}
-                    onClick={edit.fields.add}
+                    {...opens("add", edit.fields.add)}
                   >
                     {m(fieldsCopy.add)}
                   </Button>
@@ -280,7 +300,7 @@ export function TeamLayout({
                           size="sm"
                           variant="outline"
                           disabled={edit.busy}
-                          onClick={item.rename}
+                          {...opens(`rename:${item.name}`, item.rename)}
                         >
                           {m(fieldsCopy.rename)}
                         </Button>
@@ -289,7 +309,7 @@ export function TeamLayout({
                         size="sm"
                         variant="outline"
                         disabled={edit.busy}
-                        onClick={item.toggle}
+                        {...opens(`toggle:${item.name}`, item.toggle)}
                       >
                         {m(item.retired ? fieldsCopy.restore : fieldsCopy.retire)}
                       </Button>

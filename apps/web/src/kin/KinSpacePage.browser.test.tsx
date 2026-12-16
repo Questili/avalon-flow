@@ -486,9 +486,12 @@ it("opens Add field in place of Team layout, and Cancel brings Team layout back"
   const form = page.getByRole("dialog", { name: "Add field" });
   await expect.element(form.getByRole("textbox", { name: "Field name" })).toBeVisible();
   await expect.poll(overlaysShown).toBe(1);
+  // Focus moves with the view: to Field name, then back to the button that opened it.
+  await expect.element(form.getByRole("textbox", { name: "Field name" })).toHaveFocus();
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect.element(page.getByRole("dialog", { name: "Team layout" })).toBeVisible();
   await expect.poll(overlaysShown).toBe(1);
+  await expect.element(page.getByRole("button", { name: "Add field" })).toHaveFocus();
 });
 
 it("offers only the matching workflow on the opened record", async () => {
