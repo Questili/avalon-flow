@@ -22,13 +22,14 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
-import { aborted, turnAskerIsOwnerLevel, turnChat } from "./Audience.ts";
+import { aborted, chatAsker, effectiveAudience, turnChat } from "./Audience.ts";
 import { KinResearchHelper } from "./helperTurn.ts";
 import { KinBudget } from "./KinBudget.ts";
 import { resolveLead } from "./LeadMemory.ts";
 import { inheritSession } from "./OutsideContent.ts";
 import { quote } from "./quote.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { forkParked } from "../../serverActivation.ts";
 
@@ -48,6 +49,7 @@ export const KinHelpersInput = Schema.Struct({
       }),
     ).check(Schema.isMinLength(1), Schema.isMaxLength(HELPER_LIMIT)),
   ),
+  forAsker: Schema.optional(Schema.Boolean),
   minutes: Schema.optional(
     Schema.Number.check(
       Schema.isInt(),
@@ -84,7 +86,11 @@ type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly w
 
 /** What each helper reads with, after its brief: Kin adds this, the lead never writes it. */
 const HELPER_LAST_WORD =
-  "You are a research helper: read only, with kin_connection_tools and kin_connection_call (mail_search, mail_read_thread; name an attachment you couldn't open, with its mail), records_query, record_get, docs_search, doc_read, files_list and files_read. You can't send, record or write anything. End with your findings as your last message: each with its source (mailbox, date, sender, subject, attachment name), then what you could not check.";
+  "You are a research helper: read only, with the read tools you were given, such as kin_connection_tools and kin_connection_call (mail_search, mail_read_thread; name an attachment you couldn't open, with its mail), records_query, docs_search, doc_read, files_read, memory_search and kin_chat_read. You can't send, record or write anything. End with your findings as your last message: each with its source (mailbox, date, sender, subject, attachment name), then what you could not check.";
+
+/** What a helper started for one asker works with, after its brief. */
+const ASKER_LAST_WORD =
+  "You are a helper working for the one person who asked, with their own access: mailboxes they hold through kin_connection_tools and kin_connection_call, the other read tools you were given, and a shell only if they are an owner. Avalon Flow's tools here only read; with a shell, do just what their ask needs. End with what you found or did as your last message; it goes back to the group as their ask's answer.";
 
 const REPORT_NEXT =
   "Write one doc with the report (doc_create), then reply once with its link. Say what was not covered.";
@@ -224,9 +230,10 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
   const lead = yield* resolveLead(scope).pipe(Effect.provideService(KinIdentity, identity));
   const turn: Turn = { orgId: lead.orgId, agentId: lead.agentId, wakeupId: lead.wakeupId };
   if (input.helpers === undefined) return yield* pickUp(turn);
-  if (!(yield* turnAskerIsOwnerLevel(turn)))
+  const forPerson = input.forAsker === true ? yield* chatAsker(turn) : null;
+  if (input.forAsker === true && (forPerson === null || input.helpers.length !== 1))
     return yield* refused(
-      "Research helpers start only when an owner or co-owner asks. Read what you need yourself, a little at a time.",
+      "A helper for the asker is one helper, for one person's message here; nobody or several people asked in this turn. Answer with what you may read yourself.",
     );
   const orchestrator = yield* Effect.serviceOption(OrchestratorMcpService);
   if (Option.isNone(orchestrator))
@@ -248,8 +255,9 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql`INSERT INTO kin_helper_batches (org_id, wakeup_id, agent_id, chat_id,
-          started_at, deadline_at)
-        VALUES (${turn.orgId}, ${turn.wakeupId}, ${turn.agentId}, ${chatId}, ${now}, ${deadline})`;
+          started_at, deadline_at, for_person_id)
+        VALUES (${turn.orgId}, ${turn.wakeupId}, ${turn.agentId}, ${chatId}, ${now}, ${deadline},
+          ${forPerson})`;
       for (const [index, helper] of input.helpers!.entries())
         yield* sql`INSERT INTO kin_helpers (org_id, wakeup_id, ordinal, title, brief)
           VALUES (${turn.orgId}, ${turn.wakeupId}, ${index + 1}, ${helper.title}, ${helper.brief})`;
@@ -269,7 +277,7 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
     for (const [index, helper] of input.helpers!.entries()) {
       const started = yield* tasks
         .delegateTask(scope, {
-          task: `${helper.brief}\n\n${HELPER_LAST_WORD}`,
+          task: `${helper.brief}\n\n${forPerson === null ? HELPER_LAST_WORD : ASKER_LAST_WORD}`,
           title: helper.title,
           clientRequestId: `kin-helper:${turn.wakeupId}:${index + 1}`,
         })
@@ -360,18 +368,35 @@ export const start = Effect.fn("KinResearchHelpers.start")(function* (
 /** A later turn in the same chat takes up what an unfinished batch saved, and its marks. */
 const pickUp = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
-  if (!(yield* turnAskerIsOwnerLevel(turn)))
-    return yield* refused("Only an owner or co-owner's turn picks up what helpers found.");
   const chatId = (yield* turnChat(turn))?.chatId ?? null;
-  const [batch] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-    FROM kin_helper_batches
-    WHERE org_id = ${turn.orgId} AND agent_id = ${turn.agentId} AND chat_id = ${chatId}
-      AND ended_at IS NOT NULL
-    ORDER BY started_at DESC LIMIT 1`;
+  const [batch] = yield* sql<{
+    wakeupId: string;
+    ownersOnly: number;
+    forPerson: string | null;
+  }>`SELECT b.wakeup_id AS "wakeupId", b.for_person_id AS "forPerson",
+      COALESCE(w.audience = 'owner_only', 1) AS "ownersOnly"
+    FROM kin_helper_batches b
+    LEFT JOIN kin_wakeups w ON w.org_id = b.org_id AND w.wakeup_id = b.wakeup_id
+    WHERE b.org_id = ${turn.orgId} AND b.agent_id = ${turn.agentId} AND b.chat_id = ${chatId}
+      AND b.ended_at IS NOT NULL
+    ORDER BY b.started_at DESC LIMIT 1`;
   if (batch === undefined) return yield* refused("No helpers' findings wait in this chat.");
-  yield* inheritSession({ ...turn, fromWakeupIds: [batch.wakeupId] });
+  // A batch that began for the owners alone stays theirs, whoever joined since.
+  if (batch.ownersOnly === 1 && (yield* effectiveAudience(turn)) !== "owner_only")
+    return yield* refused(
+      "Those helpers read for the owners alone, so only an owner's turn here picks up what they found.",
+    );
+  if (batch.forPerson !== null && (yield* chatAsker(turn)) !== batch.forPerson)
+    return yield* refused(
+      "Those helpers worked with one person's own access, so only that person's ask here picks up what they found.",
+    );
   const [privateTo] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
     FROM kin_private_turns WHERE org_id = ${turn.orgId} AND wakeup_id = ${batch.wakeupId}`;
+  if (privateTo !== undefined && (yield* mailboxPerson(turn)) !== privateTo.personId)
+    return yield* refused(
+      "Those helpers read someone's own mailbox, so only that person's own chat picks up what they found.",
+    );
+  yield* inheritSession({ ...turn, fromWakeupIds: [batch.wakeupId] });
   if (privateTo !== undefined) yield* markPrivate(turn, privateTo.personId);
   const rows = yield* rowsOf(turn.orgId, batch.wakeupId);
   return {
