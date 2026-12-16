@@ -271,7 +271,6 @@ const make = Effect.gen(function* () {
             const { class: mailClass, look } = arrived;
             const arrivalId = arrived.arrivalId;
             const quietBankSender =
-              mailClass !== "sign_in" &&
               look !== undefined &&
               typeof look.by === "string" &&
               (hiddenBankSenders ??= yield* quietBankSenderAddresses(orgId, moneyOn)).size > 0 &&

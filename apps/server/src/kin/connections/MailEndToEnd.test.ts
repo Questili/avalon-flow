@@ -1610,7 +1610,7 @@ it.effect("ordinary mail waits for its mailbox's hourly digest and wakes its age
   ),
 );
 
-it.effect("sign-in mail reaches only the hourly digest, without the code, link or body", () =>
+it.effect.each([false, true])("sign-in mail reaches only the digest (fails: %s)", (fails) =>
   setUp((fake) =>
     Effect.gen(function* () {
       const hello = yield* connect(fake, "microsoft", HELLO);
@@ -1630,19 +1630,22 @@ it.effect("sign-in mail reaches only the hourly digest, without the code, link o
       assert.deepInclude((yield* arrivalRows)[0], { class: "sign_in", state: "looking" });
       const given: Array<ReadonlyArray<DigestMail>> = [];
       const deps = { connections: yield* KinConnections, budget: Option.none() };
-      yield* digestHeldMail({ ...deps, digester: readingDigester(given, true) }, start + HOUR_MS);
-      assert.deepStrictEqual(yield* digestEvents, []);
-      const ready = { ...deps, digester: readingDigester(given) };
-      yield* digestHeldMail(ready, start + HOUR_MS);
-      yield* digestHeldMail(ready, start + 2 * HOUR_MS);
-      assert.lengthOf(given, 2);
-      assert.strictEqual(given[1]![0]!.text, "[sign-in or security mail, contents withheld]");
-      const events = yield* digestEvents;
-      assert.lengthOf(events, 1);
-      const event = events[0]!;
-      assert.isTrue(
-        event._tag === "pulse" && /Cloudloom.*sign-in code/i.test(event.mailDigest ?? ""),
+      yield* digestHeldMail({ ...deps, digester: readingDigester(given, fails) }, start + HOUR_MS);
+      yield* digestHeldMail(
+        { ...deps, digester: readingDigester(given) },
+        start + HOUR_MS + 60_000,
       );
+      assert.lengthOf(given, 1);
+      assert.strictEqual((yield* arrivalRows)[0]!.state, "new");
+      assert.strictEqual(given[0]![0]!.text, "[sign-in or security mail, contents withheld]");
+      const events = yield* digestEvents;
+      assert.lengthOf(events, fails ? 0 : 1);
+      if (!fails) {
+        const event = events[0]!;
+        assert.isTrue(
+          event._tag === "pulse" && /Cloudloom.*sign-in code/i.test(event.mailDigest ?? ""),
+        );
+      }
       for (const secret of [SIGN_IN_CODE, link, body]) {
         assert.notInclude(JSON.stringify(given), secret);
         assert.notInclude(JSON.stringify(events), secret);
@@ -4487,6 +4490,23 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           at: NOW + 60_000,
         });
         assert.lengthOf((yield* readMail(mailbox)).recorded, 1);
+        if (wakes === 0) {
+          const code = fake.deliver({
+            to: address,
+            from,
+            subject: `Your Harbor Bank sign-in code is ${SIGN_IN_CODE}`,
+            body: "Sign in to continue.",
+            at: NOW + 61_000,
+          });
+          yield* readMail(mailbox);
+          assert.deepInclude(
+            (yield* arrivalRows).find((row) => row.messageId === code.id),
+            {
+              class: "sign_in",
+              state: "new",
+            },
+          );
+        }
         yield* failedDigests;
         const woken = yield* sql`SELECT 1 FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse'`;

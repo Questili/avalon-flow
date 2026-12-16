@@ -470,13 +470,14 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
         const counts = whyHealthState(sql).handlerErrors;
         counts.set(orgId, (counts.get(orgId) ?? 0) + 1);
       }
-      // Never dropped: a mail a wake, as before digests; what the cap leaves waits for the next pass.
-      const woken = yield* wakeablePlaybookMail(
-        // Sign-in notices stay held for the helper, never a direct wake.
-        reads
-          .map((one) => one.mail)
-          .filter((mail) => mail.mailClass !== "sign_in" && fallback.has(mail.arrivalId)),
-      );
+      // A failed sign-in notice gets neither a direct wake nor another digest attempt.
+      const ordinary: Array<PlaybookMail> = [];
+      for (const { mail } of reads) {
+        if (!fallback.has(mail.arrivalId)) continue;
+        if (mail.mailClass === "sign_in") settled.push(mail.arrivalId);
+        else ordinary.push(mail);
+      }
+      const woken = yield* wakeablePlaybookMail(ordinary);
       yield* wakeMatches(orgId, now, woken);
       settled.push(...woken.map((mail) => mail.arrivalId));
       yield* release(orgId, settled);

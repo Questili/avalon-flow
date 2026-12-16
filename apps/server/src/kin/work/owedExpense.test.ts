@@ -137,18 +137,41 @@ const texts = (blocks: { readonly show: ReadonlyArray<unknown> }) =>
     typeof block === "object" && block !== null && "text" in block ? [String(block.text)] : [],
   );
 
+const readReceipt = Effect.fn("test.readReceipt")(function* (wakeupId: string, attachment = false) {
+  const sql = yield* SqlClient.SqlClient;
+  const args = {
+    threadId: "receipt",
+    ...(attachment ? { messageId: "invoice", attachmentId: "part:1" } : {}),
+  };
+  yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
+      actor_id, via, target, status, private_to, args_json)
+    VALUES (${orgId}, ${attachment ? "pdf" : "thread"}, ${started}, 'mcp:home/mail_read_thread', 'read', 'agent',
+      ${agentId}, ${`turn:${wakeupId}`}, 'home', 'ok', ${rhea.personId}, ${JSON.stringify(args)})`;
+});
+
+it.effect("a thread followed by its PDF receipt in her own mailbox still needs her tap", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    const lead = yield* askTurn("Record the charge from the PDF in my inbox", direct.chatId, rhea);
+    yield* markOutside(lead, "home", [{ k: "mail", id: "home", own: rhea.personId }]);
+    yield* markPrivate(lead, rhea.personId);
+    yield* readReceipt(lead.wakeupId);
+    yield* readReceipt(lead.wakeupId, true);
+    const proposed = yield* proposeMoney(lead, charge);
+    assert.deepInclude((yield* openAsks)[0], { askId: proposed.askId, personId: rhea.personId });
+    assert.deepStrictEqual(yield* ownExpenses, []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "a charge from the owner's own mailbox is recorded once as owed to her without a card",
   () =>
     Effect.gen(function* () {
-      const { direct, records, sql } = yield* seed();
+      const { direct, records } = yield* seed();
       const lead = yield* askTurn("Record the Linear charge in my inbox", direct.chatId, rhea);
       yield* markOutside(lead, "home", [{ k: "mail", id: "home", own: rhea.personId }]);
       yield* markPrivate(lead, rhea.personId);
-      yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
-          actor_id, via, target, status, private_to)
-        VALUES (${orgId}, 'read', ${started}, 'mcp:home/mail_read_thread', 'read', 'agent',
-          ${agentId}, ${`turn:${lead.wakeupId}`}, 'home', 'ok', ${rhea.personId})`;
+      yield* readReceipt(lead.wakeupId);
       const recorded = yield* proposeMoney(lead, charge);
       assert.include(recorded.note, "EXP-1 is recorded");
       assert.deepStrictEqual(yield* openAsks, []);
