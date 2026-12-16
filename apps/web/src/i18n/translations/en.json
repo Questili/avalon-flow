@@ -3646,18 +3646,18 @@
   "0242e39cacd83e6d": "Make this my own mailbox",
   "9cab3f7090ca746b": "Avalon Flow stops watching it for the company. Your sign-in stays.",
   "e6d419ad4672bd94": ["Make ", ["address"], " your own mailbox?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or in a shared or group chat. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
+  "10e101ed2aa4cdba": "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks it hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
   "415c9675cae25366": "Make it mine",
   "fd1ade6736b95823": "Make this the company's mailbox",
   "0f48c8f8a26146d2": ["Make ", ["address"], " the company's mailbox?"],
   "2a6f6534ae148d78": "Make it the company's",
-  "3478cdab6a59ef06": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Your agents read it only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches it for the company.",
-        "other": "Your agents read these only when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Never in anyone else's turn or a shared or group chat, and Avalon Flow never watches them for the company."
+        "=1": "Your agents read it when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks it hourly for a private summary, never for the company. For someone else's request, tap Allow once to share one search or thread.",
+        "other": "Your agents read these when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks them hourly for a private summary, never for the company. For someone else's request, tap Allow once to share one search or thread."
       }
     ]
   ],
@@ -4086,7 +4086,7 @@
   "c78f941fb7ddf58d": "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
   "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
-  "b679486bad73767b": "To turn them on, ask whoever set up Avalon Flow's computer.",
+  "cecb7f260b6d2f03": "To turn them on, set KIN_AGENT_WORK_LIMITS=true where Avalon Flow is installed.",
   "67d60b5a28d6623a": "New list",
   "bd00c756e373fda6": "Keep track of anything with a name and a few details. It shows here under Lists, and agents can add to it.",
   "bb3fb21e1082762a": "Create list",
@@ -25056,6 +25056,10 @@
   "7e1e50a25986d222": "Restore space",
   "512c0fd8ae5f4b68": "Archived",
   "f26cb365b98987ae": "Confirm archive",
+  "3e2fd7b827575b4d": ["Team space archived. Paused: ", ["names"]],
+  "815508929accc408": ["Space archived. Paused: ", ["names"]],
+  "637be67c3449cdaf": "Team space archived.",
+  "09b0a6f3971b2075": "Space archived.",
   "b06682d8d3448947": "These workflows will pause:",
   "8f8812eb9fc04866": "Waiting runs on these paused workflows will stop:",
   "d15e010dd8feafd9": "Nothing runs from this Space.",
@@ -25192,7 +25196,7 @@
   "d8da4e798b2c2f75": ["Ask whoever runs ", ["environment"], " to set up an AI account there."],
   "5682adc26bd4d0fc": ["Not ready on ", ["environment"], " yet. Ask whoever runs it to set it up."],
   "9ae4000ba3327b70": "Only figures shared with the team.",
-  "0eea9719fe9b2c5f": "Nothing shared with you",
+  "23177baa054a5a39": "Figures shared with you and from your projects.",
   "0ad9235df250bfc5": "Made by a workflow",
   "01668d2f3d2961e4": ["Made by the workflow ", ["name"]],
   "fd11d2b11236decf": "Get help",
@@ -25378,13 +25382,13 @@
   "4d2c27e28b023bb2": "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   "00c8e27bbc4fef48": "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners can see the address and connection status, not your mail.",
   "3db3a5118c85b020": "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
-  "ea9f93dea1eabe36": [
+  "78fc933b027bb3cd": [
     [
       "count",
       "plural",
       {
-        "=1": "Agents read it only in your direct chats with them, never for company monitoring. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
-        "other": "Agents read these only in your direct chats with them, never for company monitoring. Owners can see the addresses and connection status, not your mail. Only you can confirm a send."
+        "=1": "Agents read it in your direct chats with them, never for company monitoring. Avalon Flow checks it hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
+        "other": "Agents read these in your direct chats with them, never for company monitoring. Avalon Flow checks them hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Owners can see the addresses and connection status, not your mail. Only you can confirm a send."
       }
     ]
   ],
@@ -25398,6 +25402,9 @@
   "1dbe55ee6d9f14e0": "Teammate",
   "732cef65b246c22e": "You’re the last owner. Choose a teammate to make them an owner too.",
   "f362ffb35a2dc106": "An owner shares invoices, payments and expenses with the team. None are shared yet.",
+  "e47f5745aee4827b": "Figures shared with you or from your projects show here.",
+  "fd8c7c8efccc6d9f": "Nothing to show yet",
+  "87d98af6f0324d72": "Labelled entries and bank rows stay with the owners.",
   "964a5721055b7373": "Recovery codes are for owners. Teammates: ask an owner for a new invite link.",
   "aa7db366f1090d94": "Only an owner can forget a saved statement password.",
   "885fe4af92ce56e9": "Keeps the books",

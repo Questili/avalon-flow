@@ -1445,6 +1445,57 @@ it.effect.each(["existing", "both", "new", "changed"] as const)(
     }).pipe(tidewater, Effect.provide(withConnections)),
 );
 
+// The card's check admits whoever keeps the books; its answer then stores what the card says.
+it.effect.each(["existing", "both", "new"] as const)(
+  "a possible second bill answered by whoever keeps the books is stored as chosen: %s",
+  (choice) =>
+    Effect.gen(function* () {
+      const env = yield* billEnv;
+      const { card, row, next } = yield* possibleBill(env);
+      const { chat, sql } = env;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, ${started})`;
+      const option =
+        choice === "existing" ? "option-1" : choice === "both" ? "option-2" : "option-3";
+      yield* chat.act(zoya, {
+        widgetId: card.widgetId,
+        revision: 1,
+        actionId: "choose",
+        value: option,
+        clientActionId: "books-choice",
+      });
+      assert.deepStrictEqual(
+        yield* sql`SELECT state, dismissed_at IS NOT NULL AS dismissed, record_id IS NOT NULL AS added
+          FROM kin_bill_reads WHERE org_id=${orgId} AND sha256=${next}`,
+        choice === "existing"
+          ? [{ state: "duplicate", dismissed: 1, added: 0 }]
+          : [{ state: "read", dismissed: 0, added: 1 }],
+      );
+      const kept = yield* sql<{ confirmed: number }>`SELECT confirmed FROM kin_records
+        WHERE org_id=${orgId} AND register_id='expenses' AND state <> 'dropped'`;
+      assert.deepStrictEqual(
+        kept.map((one) => one.confirmed),
+        choice === "both" ? [1, 1] : [1],
+      );
+      assert.strictEqual(
+        (yield* env.records.get(orgId, row.key))?.state,
+        choice === "new" ? "dropped" : "open",
+      );
+    }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
+it.effect("whoever keeps the books still can't add or dismiss a second bill outside its card", () =>
+  Effect.gen(function* () {
+    const env = yield* billEnv;
+    const { next } = yield* possibleBill(env);
+    yield* env.sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+      VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, ${started})`;
+    const add = Bills.addAnyway([zoya], { orgId, sha256: next, clientRequestId: "outside" });
+    assert.isTrue(yield* Effect.isFailure(add));
+    assert.isTrue(yield* Effect.isFailure(Bills.dismiss([zoya], { orgId, sha256: next })));
+  }).pipe(tidewater, Effect.provide(withConnections)),
+);
+
 it.effect.each(["paid", "payment", "matched"] as const)(
   "a possible second bill cannot replace a tied expense: %s",
   (tie) =>

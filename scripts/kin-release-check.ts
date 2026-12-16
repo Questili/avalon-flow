@@ -28,6 +28,7 @@ import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
+  bombadilAvailable,
   summarizeRoleTrace,
   tracePathOf,
   type RoleTraceSummary,
@@ -68,6 +69,7 @@ const STAGES = [
   "properties",
   "restore",
   "lifecycle",
+  "connector-journeys",
   "migrate",
   "ui-fuzz",
   "lookbook",
@@ -736,6 +738,31 @@ const lifecycle = async (ctx: Context): Promise<Finding[]> => {
   }
 };
 
+/** Standing connector & mailbox journey grid (reconciled against connector-journeys.known-gaps.json). */
+const connectorJourneys = async (ctx: Context): Promise<Finding[]> => {
+  const instance = "release-connectors";
+  try {
+    const res = await kv(
+      ctx,
+      "connector-journeys",
+      instance,
+      "verify",
+      "connector-journeys",
+      "--fresh",
+      "--down",
+    );
+    const found = lifecycleFindings("connector-journeys", res.output, "connector-journeys");
+    if (res.code !== 0 && found.length === 0) {
+      found.push(
+        finding("connector-journeys", "connector-journeys", "run", "-", firstError(res.output)),
+      );
+    }
+    return found;
+  } finally {
+    await kv(ctx, "connector-journeys", instance, "down", "--wipe");
+  }
+};
+
 const instanceHome = (name: string) => NodePath.join(ROOT, ".t3", "kin-verify", name);
 
 /** The first lifecycle instance's company after its scripts, kept outside git for the next release's migration check. */
@@ -1109,15 +1136,14 @@ export const readUiFuzzOutcome = (options: {
 
 const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
   const bombadil = process.env.BOMBADIL ?? "bombadil";
-  const which = NodeChildProcess.spawnSync("sh", ["-c", `command -v "$0"`, bombadil], { env });
-  if (which.status !== 0)
+  if (!bombadilAvailable(bombadil, env))
     return [
       didNotFinish(
         "ui-fuzz",
         "runner",
         "bombadil",
         "-",
-        `bombadil not found: set BOMBADIL to its path`,
+        `could not run Bombadil at ${bombadil}: set BOMBADIL to its executable path`,
       ),
     ];
   const out = NodePath.join(ctx.out, "ui-fuzz");
@@ -1213,6 +1239,7 @@ const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string>> = {
   properties,
   restore,
   lifecycle,
+  "connector-journeys": connectorJourneys,
   migrate,
   "ui-fuzz": uiFuzz,
   lookbook,
@@ -1731,6 +1758,7 @@ if (import.meta.main) {
       stopChildren();
       for (const instance of [
         ...lifecycleInstances(lifecycleWorkersOf(values["lifecycle-workers"])),
+        "release-connectors",
         "release-migrate",
         "lookbook",
       ])

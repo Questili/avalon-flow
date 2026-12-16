@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
-import { kinSettingsSearchHidden, kinSettingsShown } from "../../kin/kinNoCode";
-import { kinSettingsPageHolding } from "../../kin/kinSettingsSearch";
+import { kinSettingsShown } from "../../kin/kinNoCode";
+import { kinSettingsPageHolding, kinSettingsSearchHidden } from "../../kin/kinSettingsSearch";
 import { filterAvailableSettingsSearchItems, searchSettings } from "./settingsSearch";
 
 it("finds Kin's own Profile settings only where a host runs Kin", () => {

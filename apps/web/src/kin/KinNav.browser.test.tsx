@@ -89,7 +89,7 @@ vi.mock(import("./kinNavSpaces"), async (importOriginal) => {
     useKinSetBar: () => ({ allowed: true, save: fixture.setBar }),
   };
 });
-vi.mock(import("./useKinAttention"), async (importOriginal) => ({
+vi.mock(import("./useKinSidebarAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinTasksNeedsYou: () => 3,
 }));
@@ -735,6 +735,7 @@ describe("KinNav's Spaces", () => {
     appAtomRegistry.set(fixture.directory as Atom.Writable<unknown>, {
       spaces: SPACES,
       bar: { ...ROOMY, personal: { rev: 3, tabs: ["space:studio-desk", "tasks"] } },
+      answered: true,
     });
     await vi.waitFor(() => expect(pinnedNames()).toEqual(["Studio desk", "Tasks"]));
     await expect

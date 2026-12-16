@@ -16,7 +16,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import {
-  kinNothingShown,
+  kinMoneyNothingShown,
   kinScopeNote,
   kinViewerScope,
   type KinViewerScope,
@@ -52,7 +52,7 @@ import { toastManager } from "../components/ui/toast";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinBillReader } from "./useKinBills";
-import { useKinOpenBillsChat } from "./useKinOpenChat";
+import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { KinCountryFirst } from "./KinCountryFirst";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { KinRatesDialog } from "./KinMoneyEstimate";
@@ -567,7 +567,7 @@ function MoneyHome(
         (!inline ||
           pageParts.some((part) => part === "owed" || part === "look" || part === "ledgers")) ? (
           <KinWorkNotice
-            {...(kinNothingShown("money", scope, m) ?? KIN_MONEY.none)}
+            {...(kinMoneyNothingShown(scope, keepsBooks, m) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
           />
         ) : null}

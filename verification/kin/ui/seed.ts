@@ -5,6 +5,7 @@ import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 import * as NodePath from "node:path";
 
+import { AMBERMILL_PROFILE } from "../../../scripts/kin-verify/ambermill.ts";
 import { PLACES } from "./roles.ts";
 
 const [baseDir, origin] = process.argv.slice(2);
@@ -55,6 +56,8 @@ const program = Effect.gen(function* () {
     );
 
   yield* call("kin.people.setOwnerName", { displayName: "Rhea Kapoor" });
+  const profile = yield* call("kin.work.companyProfile", {});
+  yield* call("kin.work.setCompanyProfile", { rev: profile.rev, ...AMBERMILL_PROFILE });
   const people: Record<string, string> = {};
   const cookies: Record<string, string> = {};
   for (const p of PEOPLE) {

@@ -22,9 +22,10 @@ import {
   type KinSpaceMorph,
 } from "../kinSpace.ts";
 import { useTeamFields } from "./kinTeamFields.ts";
+import { KIN_NAV_ARCHIVED_LABEL } from "../kinNavCopy.ts";
 import { visibleParts } from "./kinProspectSearch.ts";
 
-export const SPACE_MANAGE = {
+const SPACE_MANAGE = {
   create: msg("New team space"),
   createHint: msg(
     "Start with the same records and a fresh layout. Everyone keeps their existing access.",
@@ -41,7 +42,7 @@ export const SPACE_MANAGE = {
     "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
   ),
   restore: msg("Restore space"),
-  archived: msg("Archived"),
+  archived: KIN_NAV_ARCHIVED_LABEL,
   confirm: msg("Confirm archive"),
   willPause: msg("These workflows will pause:"),
   willStopWaiting: msg("Waiting runs on these paused workflows will stop:"),
@@ -95,6 +96,22 @@ export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
 
 export type ArchiveReceipt = Pick<Extract<KinSpaceShapeResult, { ok: true }>, "rev" | "receipt">;
 
+export function kinSpaceArchiveReceipt(
+  result: Extract<KinSpaceShapeResult, { ok: true }>,
+  team: boolean,
+  m: M,
+): string {
+  if (result.pausedWorkflows === undefined) return result.receipt;
+  const names = result.pausedWorkflows.join(", ");
+  if (names)
+    return team
+      ? m(msg`Team space archived. Paused: ${{ names }}`)
+      : m(msg`Space archived. Paused: ${{ names }}`);
+  return team
+    ? m(msg({ context: "Space archive receipt" })`Team space archived.`)
+    : m(msg({ context: "Space archive receipt" })`Space archived.`);
+}
+
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
@@ -140,7 +157,12 @@ export function useTeamLayout(
     setBusy(false);
     if (!out.ok) return setProblem(out.problem);
     if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? failure);
-    close(change.create?.id, change.archive ? out.value : undefined);
+    close(
+      change.create?.id,
+      change.archive
+        ? { rev: out.value.rev, receipt: kinSpaceArchiveReceipt(out.value, !personal, m) }
+        : undefined,
+    );
   };
   const fields = useTeamFields(
     view,

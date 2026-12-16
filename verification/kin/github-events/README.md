@@ -27,4 +27,4 @@ Confirmed against `8a3a53f82ce`
 
 Confirmed against `73a62308020`
 
-**Re-confirmed 2026-12-16** (no spec change). `GitHubWatch.ts` now selects which changes a re-review shows (`reviewDiff.ts`) and stores that choice on the review's event: the prompt's text, not whether or how often a trigger wakes. The owner's events feed no longer stops at an older-dated row; it keeps reading the page, as the model's look already reads the whole thread.
+**Re-confirmed 2026-12-16** (no spec change). A re-review's diff (`changesSince` in `GitHubWatch.ts`) is what changed since the reviewed head, or the whole PR against its base when that range may hold a merge: the prompt's text, not whether or how often a trigger wakes. The owner's events feed no longer stops at an older-dated row; it keeps reading the page, as the model's look already reads the whole thread.

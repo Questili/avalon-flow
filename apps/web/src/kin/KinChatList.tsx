@@ -1,6 +1,6 @@
 import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
+import { KIN_CREATE_CHIEF_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
 import {
   kinChatListAgents,
@@ -91,11 +91,10 @@ import { kinWaiting } from "./kinWaiting";
 import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
-import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { KinStandInLine } from "./KinStandInLine";
-import { KinConnectServer, KinSignedOutHost, useKinSignedOutHost } from "./KinConnectServer";
+import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { kinDeadEndCopy } from "./kinTeammateMark";
-import { useKinInboxShown } from "./useKinAttention";
+import { useKinInboxShown } from "./useKinSidebarAttention";
 import { useKinPausedAgents } from "./useKinStop";
 import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
 import { kinHostKeptTarget, useKinInbox } from "./useKinHost";
@@ -107,6 +106,13 @@ const OFFLINE_COPY = {
   title: KIN_HOST_OFFLINE,
   detail: "Your chats come back when the connection does.",
 };
+
+const KinConnectServer = kinLazy(() =>
+  import("./KinConnectServer").then((module) => ({ default: module.KinConnectServer })),
+);
+const KinSignedOutHost = kinLazy(() =>
+  import("./KinConnectServer").then((module) => ({ default: module.KinSignedOutHost })),
+);
 
 const KinAskDialog = kinLazy(() =>
   import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
@@ -132,7 +138,13 @@ export function KinChatList() {
   const nowMs = useNowMinuteMs();
   const { isMobile, setOpenMobile } = useSidebar();
   const signedOut = useKinSignedOutHost(host);
-  if (signedOut !== null) return <KinSignedOutHost host={signedOut} inList />;
+  if (signedOut !== null) {
+    return (
+      <KinLazy fallback={<KinLoadingLine />}>
+        <KinSignedOutHost host={signedOut} inList />
+      </KinLazy>
+    );
+  }
   if (state._tag === "loading") {
     return (
       <div className="flex flex-col gap-1" role="status" aria-label="Loading chats">
@@ -162,7 +174,11 @@ export function KinChatList() {
   }
   // On a wide window the page beside this list carries the rest and the button.
   if (state._tag === "noHost") {
-    return <KinConnectServer inList />;
+    return (
+      <KinLazy fallback={<KinLoadingLine />}>
+        <KinConnectServer inList />
+      </KinLazy>
+    );
   }
   if (state._tag !== "ready") {
     const copy =
@@ -838,7 +854,8 @@ export function KinWaiting(props: {
         <ul className="flex flex-col p-1">
           {props.waiting.map((item) => {
             const row = kinWaitingRowView(item, props.chats, props.directory.agentNames);
-            const ask = row.asking === null ? kinWaitingAskView(item, nowMs) : null;
+            const hasWaitingAsk =
+              row.asking === null && item.ask !== undefined && item.widgetId !== null;
             const body = (
               <>
                 <span className="text-xs font-medium text-foreground">
@@ -888,10 +905,10 @@ export function KinWaiting(props: {
                     {body}
                   </button>
                 )}
-                {ask === null ? null : (
+                {hasWaitingAsk ? (
                   <KinLazy fallback={<KinLoadingLine />}>
                     <KinWaitingAsk
-                      ask={ask}
+                      nowMs={nowMs}
                       item={item}
                       viewerPersonId={props.meIn(item.orgId)}
                       environmentId={props.environmentId}
@@ -899,7 +916,7 @@ export function KinWaiting(props: {
                       onReread={props.onReread}
                     />
                   </KinLazy>
-                )}
+                ) : null}
               </li>
             );
           })}
@@ -950,7 +967,7 @@ function KinFirstAgent(props: { readonly target: KinLeadFormTarget }) {
           onClick={() => openKinLeadForm({ ...props.target, suggested: KIN_CHIEF_OF_STAFF })}
         >
           <BotIcon />
-          {KIN_MONEY.createChief}
+          {KIN_CREATE_CHIEF_LABEL}
         </Button>
       ) : null}
     </Empty>

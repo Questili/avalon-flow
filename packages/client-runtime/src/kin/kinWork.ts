@@ -117,6 +117,8 @@ const PLACE_NOUN: Record<KinWorkPageName, { readonly name: string; readonly plur
   files: { name: "Files", plural: true },
   lists: { name: "Lists", plural: true },
 };
+/** The Lists place's name as the sidebar shows it, so the sidebar needn't load the lists' own copy. */
+export const KIN_LISTS_PLACE_NAME = PLACE_NOUN.lists.name;
 
 /** Clients refused a teammate: their switch is off, the same words as on a client's page. */
 const KIN_CLIENTS_OFF = {

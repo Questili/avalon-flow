@@ -74,7 +74,7 @@ import {
   useKinBillsAdd,
   useKinCanScanBills,
 } from "./useKinBills";
-import { useKinOpenBillsChat } from "./useKinOpenChat";
+import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinListsOf, useKinHomeCurrency, useKinLists } from "./useKinMoney";
 import type { KinWorkTarget } from "./useKinWork";

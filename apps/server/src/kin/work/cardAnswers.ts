@@ -40,7 +40,7 @@ import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
 import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
-import { remakeForEntry } from "../gendocs/make.ts";
+import { remakeAfterIssueTap } from "../gendocs/make.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
 import { setAlertDismissed } from "./statements/bankAlertCard.ts";
 import * as CardActions from "../widgets/cardActions.ts";
@@ -355,8 +355,9 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   if (input.plan?.kind === "issue_invoice" && ran !== undefined && !isStalePlan(ran))
     yield* sql.afterCommit(
       afterTap(
-        remakeForEntry({
+        remakeAfterIssueTap({
           orgId: input.orgId,
+          chatId: input.widget.chatId,
           entryKey: input.plan.key,
           requester: {
             _tag: "owner",

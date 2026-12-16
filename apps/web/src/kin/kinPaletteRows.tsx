@@ -53,7 +53,7 @@ import { useKinBillReader, useKinCanScanBills } from "./useKinBills";
 import { useKinListsReach } from "./useKinMoney";
 import { useKinAccessMeAt } from "./useKinOwnerLevel";
 import { kinClient } from "./kinClient";
-import { useKinOpenBillsChat } from "./useKinOpenChat";
+import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
@@ -317,11 +317,12 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(has("money")
+    // Everyone with Work reads their calendars on Dates; its Money dates stay with Money.
+    ...(has("tasks")
       ? [
           row(
             "dates",
-            "Dates: everything due, across every list",
+            has("money") ? "Dates: everything due, across every list" : "Dates: your calendars",
             CalendarDaysIcon,
             ["dates", "calendar", "due", "agenda", "renewals", "gst", "filing"],
             async () => {

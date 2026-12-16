@@ -95,7 +95,8 @@ export function KinDockBar(props: {
                   }}
                 >
                   <AppText
-                    allowFontScaling={false}
+                    // Grows with larger text to the cap the iOS dock used; the pill grows with it.
+                    maxFontSizeMultiplier={1.3}
                     numberOfLines={1}
                     style={{
                       color: colors.badgeText,

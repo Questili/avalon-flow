@@ -2498,6 +2498,17 @@ describe("KinPulse", () => {
       });
       // His, at owner level: the client's overdue invoices as a count and a total.
       const his = events.find((one) => one.factKeys[0]!.startsWith("meeting_soon:W-44"))!;
+      yield* sql`INSERT INTO kin_company_shell VALUES (${orgId}, 'not json', 1, ${owner}, 0)`;
+      yield* KinShell.invalidate(orgId);
+      assert.strictEqual((yield* Effect.result(draftWakeText(orgId, his)))._tag, "Failure");
+      yield* sql`UPDATE kin_company_shell SET shell_json = '[{"id":"invoices","on":false}]'
+        WHERE org_id = ${orgId}`;
+      yield* KinShell.invalidate(orgId);
+      const off = yield* draftWakeText(orgId, his);
+      assert.isDefined(off);
+      assert.notProperty(off!.data, "overdueInvoices");
+      yield* sql`DELETE FROM kin_company_shell WHERE org_id = ${orgId}`;
+      yield* KinShell.invalidate(orgId);
       const owners = yield* draftWakeText(orgId, his);
       assert.deepInclude(owners?.data, {
         // The seed's own overdue Lumen invoice and this one.

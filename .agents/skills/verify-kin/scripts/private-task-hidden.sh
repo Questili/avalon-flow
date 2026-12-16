@@ -46,8 +46,19 @@ count="$(grep -oE 'heading "Tasks · [0-9]+ open"' <<<"$page" | grep -oE '[0-9]+
 rows="$(sed -n '/heading "Tasks · /,/heading "People/p' <<<"$page" | grep 'button "' |
   grep -c -v -e ' Milestone · ' -e 'button "Add a task"' -e 'button "All [0-9]* open task' || true)"
 [[ -n "$count" ]] || fail "Dev's project page gives no open count"
-if ((count > rows)); then
+if ((count > rows)) || contains "$page" "All $count open tasks"; then
   expect_in "$page" "All $count open task" "Dev's project page says $count open, lists $rows and no way to the rest"
+  listed="$(kv as dev rpc kin.work.list '{"project":"P-1","open":true,"limit":100}')"
+  shown="$(jq -er 'select(.nextCursor == null) | .records | length' <<<"$listed")" || fail "Dev's seeded task list was incomplete"
+  [[ "$count" == "$shown" ]] || fail "Dev's project page says $count open but Dev can read $shown tasks"
+  kv as dev web click --name "All $count open tasks" >/dev/null
+  kv as dev web wait "All $count open tasks" --gone >/dev/null
+  kv as dev web wait "$(holds dev)" >/dev/null || fail "Dev's full project task list never loaded"
+  tasks="$(kv as dev web snapshot)"
+  expect_not_in "$tasks" "$TITLE" "Dev's full project task list shows W-6"
+  while IFS= read -r title; do
+    expect_in "$tasks" "button \"$title" "Dev's full project task list omits $title"
+  done <<<"$(jq -r '.records[].title' <<<"$listed")"
 else
   [[ "$count" == "$rows" ]] || fail "Dev's project page says $count open but lists $rows tasks"
 fi

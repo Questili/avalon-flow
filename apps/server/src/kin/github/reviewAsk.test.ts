@@ -1698,21 +1698,18 @@ it.effect(
 );
 
 it.effect(
-  "a re-review skips files from main but keeps shared edits, conflict resolutions and reversions across pages",
+  "a re-review after a base merge reads what the PR changes on main now, an undone main change too, across pages",
   () => {
     const { github, layer } = harness();
     return Effect.gen(function* () {
       const file = (path: string, lines: string) => `diff --git a/${path} b/${path}\n${lines}`;
-      const before =
-        file("conflict.ts", "@@ -8 +8 @@\n-original\n+old option\n") +
-        file("undo.ts", "@@ -1,0 +2 @@\n+old fix\n");
       const number = github.openItem({
         repo: APP,
         pull: true,
         author: "dev-gh",
         association: "MEMBER",
         title: "Review the map",
-        diff: before,
+        diff: file("conflict.ts", "@@ -8 +8 @@\n-original\n+old option\n"),
       });
       const { review, ask, end, runReview, look, directOf, githubEvents } =
         yield* ambermill(github);
@@ -1725,41 +1722,35 @@ it.effect(
       yield* end("completed");
 
       const own = "@@ -51,0 +52,1600 @@\n" + "+the author's change\n".repeat(1600);
-      const shared = file("shared.ts", own.replace("-51", "-50"));
-      const both = shared.replace("@@", "@@ -4,0 +5 @@\n+from main\n@@");
-      const resolved = file("conflict.ts", "@@ -8 +8 @@\n-old option\n+resolved both\n");
-      const undo = file("undo.ts", "@@ -2 +1,0 @@\n-old fix\n");
-      const merged = file("main.ts", "+only on main\n".repeat(3000)) + file("main docs", "+docs\n");
+      const merged =
+        file("main.ts", "+only on main\n".repeat(3000)) + file("fix.ts", "+main's fix\n");
       github.moveBase({ repo: APP, number, diff: merged });
+      // The merge keeps main.ts, resolves the conflict and drops main's fix: between the two
+      // heads fix.ts reads the same, so only the PR against main shows the fix undone.
+      const prDiff =
+        file("shared.ts", own) +
+        file("conflict.ts", "@@ -8 +8 @@\n-main option\n+resolved both\n") +
+        file("fix.ts", "@@ -2 +1,0 @@\n-main's fix\n");
       github.push({
         repo: APP,
         number,
-        diff: merged + both + resolved + undo,
-        prDiff:
+        merge: true,
+        diff:
+          file("main.ts", "+only on main\n".repeat(3000)) +
           file("shared.ts", own) +
-          file("conflict.ts", "@@ -8 +8 @@\n-main option\n+resolved both\n"),
+          file("conflict.ts", "@@ -8 +8 @@\n-old option\n+resolved both\n"),
+        prDiff,
       });
       for (let minute = 0; minute < 5; minute++) yield* look;
       const again = (yield* githubEvents).at(-1)!;
-      const expected =
-        "2 files and other changes only from merging main in shared files are not shown.\n" +
-        shared +
-        resolved +
-        undo;
+      assert.isTrue(again.trigger.pull!.reReview!.whole);
       const shown = again.trigger.pull!.diff!;
-      assert.isTrue(shown.startsWith(expected.slice(0, DIFF_CAP)), shown.slice(0, 120));
+      assert.isTrue(shown.startsWith(prDiff.slice(0, DIFF_CAP)), shown.slice(0, 120));
       yield* runReview(again.eventId);
-      github.moveBase({ repo: APP, number, diff: "+moved again\n" });
       const page = yield* callAs("tech", "kin_github_diff", { from: DIFF_CAP });
       assert.isTrue(page.ok);
       assert.strictEqual(page.value.next, DIFF_NEXT.end);
-      assert.strictEqual(shown.slice(0, DIFF_CAP) + page.value.diff, expected);
-      // Never apply cached offsets to a shorter answer from GitHub.
-      github.world.items.find(
-        (item) => item.repo === APP && item.number === number,
-      )!.pushes![0]!.diff = shared;
-      const changed = yield* callAs("tech", "kin_github_diff", { from: DIFF_CAP });
-      assert.strictEqual(changed.value.message, DIFF_REFUSAL.unread);
+      assert.strictEqual(shown.slice(0, DIFF_CAP) + page.value.diff, prDiff);
     }).pipe(Effect.provide(layer));
   },
 );

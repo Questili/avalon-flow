@@ -92,6 +92,7 @@ import { KinWatchLine } from "./KinWatchLine";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { KinWorkNotice, KinLoadFailed } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
+import { kinTakeLostFocus } from "./kinFocus";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinDoc, useKinDocAsk, useKinDocHistory } from "./useKinDocs";
 import { kinHostConnected } from "./useKinHost";
@@ -255,6 +256,7 @@ export function KinDocPage(
           <Button
             size="icon-sm"
             variant="ghost"
+            ref={inPane ? undefined : kinTakeLostFocus}
             aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
             className={inPane ? undefined : "md:hidden"}
             onClick={() => onGo(comparing === undefined ? null : { doc: key })}
