@@ -671,7 +671,10 @@ ${UPI_DEBIT}`),
         const reading = yield* read(input, transaction);
         assert.strictEqual(reading._tag, "rejected");
         assert.strictEqual(reading._tag === "rejected" && reading.reason, "unverified");
-        assert.strictEqual(reading._tag === "rejected" && reading.alert?.account, "4821");
+        assert.strictEqual(
+          reading._tag === "rejected" && "alert" in reading && reading.alert?.account,
+          "4821",
+        );
       }),
   );
 });
