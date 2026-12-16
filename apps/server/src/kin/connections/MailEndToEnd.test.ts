@@ -66,6 +66,7 @@ import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
 import {
   type DigestMail,
   digestHeldMail,
+  digestOwnMail,
   digestText,
   KinMailDigester,
   KinMailDigestUnavailable,
@@ -108,7 +109,7 @@ import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { morningMoneyLines } from "../pulse/morningMoney.ts";
-import { buildPulseSection } from "../pulse/prompt.ts";
+import { buildPulseSection, outsideText } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -159,6 +160,7 @@ import { approvedWords } from "../lead/approvedDraft.ts";
 import { approvalDedupeKey, approvalEventId } from "../questions/approval.ts";
 import {
   inheritPrivacy,
+  memoryPrivateTo,
   PRIVATE_NOTES,
   PRIVATE_WRITE,
   privateRefusal,
@@ -1736,6 +1738,302 @@ it.effect("an over-long digest is cut to fit and queues once", () =>
       assert.match(text, /\n…and \d+ more\.$/);
     }),
   ),
+);
+
+/** Meera's own mailbox, connected by her; the digest's helper records what it was given. */
+const ownDigestSetUp = (fake: FakeMail, given: Array<ReadonlyArray<DigestMail>>) =>
+  Effect.gen(function* () {
+    fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+    const own = yield* connectOwn(fake, member, MEERA);
+    const deps = {
+      connections: yield* KinConnections,
+      digester: readingDigester(given),
+      budget: Option.none(),
+      chats: Option.some(yield* ChatService.KinChatService),
+      retryAt: new Map<string, number>(),
+    };
+    const pass = Effect.gen(function* () {
+      yield* digestOwnMail(deps, yield* Clock.currentTimeMillis);
+    });
+    // The first pass only marks where her mailbox's change record stands.
+    yield* pass;
+    return { own, pass };
+  });
+const deliverOwn = (fake: FakeMail, at: number, names: ReadonlyArray<string>) =>
+  names.map((name) =>
+    fake.deliver({
+      to: MEERA,
+      from: `${name} <${name.toLowerCase()}@meera-friends.example>`,
+      subject: `Dinner plans with ${name}`,
+      body: "Are you free on Friday?",
+      at,
+    }),
+  );
+
+it.effect(
+  "mail in a member's own mailbox wakes only her own direct chat, privately, once an hour",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* KinConnections;
+        const given: Array<ReadonlyArray<DigestMail>> = [];
+        const { own, pass } = yield* ownDigestSetUp(fake, given);
+        yield* TestClock.adjust("2 minutes");
+        deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara", "Ishaan"]);
+        yield* pass;
+        assert.lengthOf(yield* digestEvents, 0);
+
+        yield* TestClock.adjust("58 minutes");
+        yield* pass;
+        yield* pass;
+        const [event, ...others] = yield* digestEvents;
+        assert.lengthOf(others, 0);
+        assert.isTrue(event?._tag === "pulse");
+        if (event?._tag !== "pulse") return;
+        assert.strictEqual(event.agentId, lead);
+        assert.strictEqual(event.chatId, `cos-${member}`);
+        assert.deepStrictEqual(event.origin, {
+          agentId: lead,
+          chatId: KinChatId.make(`cos-${member}`),
+          personId: member,
+        });
+        assert.lengthOf(event.outside ?? [], 2);
+        assert.isTrue((event.outside ?? []).every((line) => line.account === MEERA));
+        assert.deepStrictEqual(
+          given.map((mails) => mails.map((mail) => mail.subject)),
+          [["Dinner plans with Tara", "Dinner plans with Ishaan"]],
+        );
+        assert.match(event.mailDigest ?? "", /^1\. Tara .*gist 1 Needs someone\./);
+        assert.match(outsideText(event), /this person's own mailbox/);
+        assert.notMatch(outsideText(event), /send the owner/);
+        // Nothing is kept a mail: no arrival record, so no rule, bill or company digest sees it.
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_arrivals WHERE org_id = ${orgId}
+            AND connection_id = ${own}`,
+          0,
+        );
+
+        // The turn it wakes is hers alone: private, in her chat, reading her own mailbox.
+        yield* wake({ eventId: event.eventId });
+        const [running] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running'`;
+        const turn = { orgId, agentId: lead, wakeupId: KinWakeupId.make(running!.wakeupId) };
+        yield* Effect.flatMap(KinLeadPrompt, (leadPrompt) =>
+          leadPrompt.build({
+            ...turn,
+            events: [event],
+            lane: { chatId: KinChatId.make(`cos-${member}`), mode: "notice" },
+            memoryHead: "fixture",
+          }),
+        ).pipe(Effect.provide(leadPromptLayer));
+        assert.strictEqual(yield* privateTo(turn), member);
+        // Its source names the mail to her alone; the owner reads only that it was a mail.
+        const mark = (yield* outsideStamp(turn))!;
+        assert.strictEqual(stampReads(mark)[0]?.own, member);
+        assert.include(renderSource(mark, true, member), "Tara");
+        assert.notInclude(renderSource(mark, true, owner), "Tara");
+        assert.deepStrictEqual(
+          (yield* connections.tools(scope, {})).connections?.map((one) => one.account),
+          [MEERA],
+        );
+        // Nothing from it reaches the owner's chat or a group: it posts in her chat alone.
+        assert.strictEqual(
+          yield* privateRefusal(turn, "kin_chat_post", { chatId: `cos-${owner}` }),
+          PRIVATE_WRITE("Meera"),
+        );
+        assert.strictEqual(yield* privateRefusal(turn, "kin_journal", {}), PRIVATE_NOTES("Meera"));
+        assert.isUndefined(yield* privateRefusal(turn, "kin_send", {}));
+
+        // The next hour's mail comes in the next hour's digest; the one sent isn't repeated.
+        yield* TestClock.adjust("10 minutes");
+        deliverOwn(fake, yield* Clock.currentTimeMillis, ["Kabir"]);
+        yield* TestClock.adjust("40 minutes");
+        yield* pass;
+        assert.lengthOf(yield* digestEvents, 1);
+        yield* TestClock.adjust("10 minutes");
+        yield* pass;
+        const after = yield* digestEvents;
+        assert.lengthOf(after, 2);
+        assert.deepStrictEqual(
+          after[1]?._tag === "pulse" ? after[1].outside?.map((line) => line.subject) : [],
+          ["Dinner plans with Kabir"],
+        );
+      }),
+    ),
+);
+
+it.effect("an owner's turn and the company's digest never see a member's own mail", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const connections = yield* KinConnections;
+      const hello = yield* connect(fake, "microsoft", HELLO);
+      yield* readMail(hello);
+      const given: Array<ReadonlyArray<DigestMail>> = [];
+      yield* ownDigestSetUp(fake, given);
+      yield* TestClock.adjust("2 minutes");
+      const start = yield* Clock.currentTimeMillis;
+      deliverHour(fake, start);
+      deliverOwn(fake, start, ["Tara"]);
+      assert.lengthOf((yield* readMail(hello)).recorded, 3);
+      yield* TestClock.adjust("1 hour");
+      yield* digestHeldMail(
+        { connections, digester: readingDigester(given), budget: Option.none() },
+        yield* Clock.currentTimeMillis,
+      );
+      yield* digestOwnMail(
+        {
+          connections,
+          digester: readingDigester(given),
+          budget: Option.none(),
+          chats: Option.some(yield* ChatService.KinChatService),
+          retryAt: new Map(),
+        },
+        yield* Clock.currentTimeMillis,
+      );
+      const events = yield* digestEvents;
+      assert.lengthOf(events, 2);
+      const company = events.find((event) => event._tag === "pulse" && event.origin === undefined);
+      const hers = events.find((event) => event._tag === "pulse" && event.origin !== undefined);
+      assert.isTrue(company?._tag === "pulse" && hers?._tag === "pulse");
+      if (company?._tag !== "pulse" || hers?._tag !== "pulse") return;
+      // The company's digest lists the company's mail, none of hers, and answers in no chat of hers.
+      assert.lengthOf(company.outside ?? [], 3);
+      assert.notInclude(JSON.stringify(company), "Tara");
+      assert.isUndefined(company.chatId);
+      assert.include(JSON.stringify(hers), "Dinner plans with Tara");
+      assert.notInclude(JSON.stringify(hers), "A question from");
+      // Her mail is in her wake alone, never in another event or any chat's messages.
+      const holding = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
+        WHERE org_id = ${orgId} AND json LIKE '%Dinner plans%' ORDER BY event_id`;
+      assert.deepStrictEqual(
+        holding.map((row) => row.eventId),
+        [hers.eventId],
+      );
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND body LIKE '%Dinner%'`,
+        0,
+      );
+      assert.deepStrictEqual(
+        (yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM kin_private_events
+          WHERE org_id = ${orgId} AND event_id = ${hers.eventId}`).map((row) => row.personId),
+        [member],
+      );
+      // The owner's own turn doesn't reach her mailbox.
+      yield* wake({ person: owner });
+      assert.notInclude(
+        (yield* connections.tools(scope, {})).connections?.map((one) => one.account) ?? [],
+        MEERA,
+      );
+    }),
+  ),
+);
+
+it.effect("a failed later page of a member's own mail loses none of the earlier pages", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const connections = yield* KinConnections;
+      const given: Array<ReadonlyArray<DigestMail>> = [];
+      const { own, pass } = yield* ownDigestSetUp(fake, given);
+      yield* TestClock.adjust("2 minutes");
+      deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara"]);
+      yield* TestClock.adjust("1 hour");
+      const readAt = sql<{ at: number }>`SELECT updated_at AS at FROM kin_connection_cursors
+        WHERE org_id = ${orgId} AND connection_id = ${own}`;
+      const before = yield* readAt;
+      // Page one names Tara's mail and says more follows; page two fails.
+      let pages = 0;
+      yield* digestOwnMail(
+        {
+          connections: {
+            readThread: connections.readThread,
+            arrivals: connections.arrivals,
+            changesSeen: connections.changesSeen,
+            changes: (org, connectionId, person, from) =>
+              ++pages === 1
+                ? connections
+                    .changes(org, connectionId, person, from)
+                    .pipe(
+                      Effect.map((found) =>
+                        found._tag === "read" ? { ...found, more: true } : found,
+                      ),
+                    )
+                : Effect.fail(new KinChatError({ reason: "not_found", message: "Page two." })),
+          },
+          digester: readingDigester(given),
+          budget: Option.none(),
+          chats: Option.some(yield* ChatService.KinChatService),
+          retryAt: new Map(),
+        },
+        yield* Clock.currentTimeMillis,
+      );
+      assert.strictEqual(pages, 2);
+      assert.lengthOf(yield* digestEvents, 0);
+      assert.deepStrictEqual(yield* readAt, before);
+
+      yield* pass;
+      const events = yield* digestEvents;
+      assert.lengthOf(events, 1);
+      assert.deepStrictEqual(
+        events[0]?._tag === "pulse" ? events[0].outside?.map((line) => line.subject) : [],
+        ["Dinner plans with Tara"],
+      );
+    }),
+  ),
+);
+
+it.effect.each(["signed out", "paused", "removed", "her leaving"] as const)(
+  "a member's own mail isn't read with the mailbox %s",
+  (how) =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const given: Array<ReadonlyArray<DigestMail>> = [];
+        const { own, pass } = yield* ownDigestSetUp(fake, given);
+        yield* TestClock.adjust("2 minutes");
+        const [tara] = deliverOwn(fake, yield* Clock.currentTimeMillis, ["Tara"]);
+        const now = yield* Clock.currentTimeMillis;
+        const thread = Effect.gen(function* () {
+          return yield* (yield* KinConnections).readThread(orgId, own, tara!.threadId, member);
+        });
+        assert.lengthOf(yield* thread, 1);
+        if (how === "signed out") {
+          yield* sql`UPDATE kin_connections SET state = 'needs_sign_in'
+            WHERE org_id = ${orgId} AND connection_id = ${own}`;
+          assert.lengthOf(yield* thread, 0);
+        }
+        if (how === "paused")
+          yield* sql`UPDATE kin_connections SET paused_at = ${now}
+            WHERE org_id = ${orgId} AND connection_id = ${own}`;
+        if (how === "removed")
+          yield* sql`UPDATE kin_connections SET removed_at = ${now}
+            WHERE org_id = ${orgId} AND connection_id = ${own}`;
+        if (how === "her leaving")
+          yield* sql`UPDATE kin_people SET removed_at = ${stamp}
+            WHERE org_id = ${orgId} AND person_id = ${member}`;
+        const readAt = sql<{ at: number }>`SELECT updated_at AS at FROM kin_connection_cursors
+          WHERE org_id = ${orgId} AND connection_id = ${own}`;
+        const before = yield* readAt;
+        yield* TestClock.adjust("2 hours");
+        yield* pass;
+        assert.lengthOf(given, 0);
+        assert.lengthOf(yield* digestEvents, 0);
+        // Not read at all: its change record stays where it was.
+        assert.deepStrictEqual(yield* readAt, before);
+        if (how !== "signed out" && how !== "paused") return;
+
+        // Back, it goes on from where it was: the mail that came meanwhile is digested once.
+        yield* sql`UPDATE kin_connections SET state = 'active', paused_at = NULL
+          WHERE org_id = ${orgId} AND connection_id = ${own}`;
+        yield* pass;
+        yield* pass;
+        const events = yield* digestEvents;
+        assert.lengthOf(events, 1);
+        assert.isTrue(events[0]?._tag === "pulse" && events[0].origin?.personId === member);
+      }),
+    ),
 );
 
 it.effect.each([true, false])(
@@ -10832,6 +11130,61 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.strictEqual(
           yield* privateRefusal(scheduled, "kin_journal", {}),
           PRIVATE_NOTES("Meera"),
+        );
+        // Her own check-in, and the owner's own brief, write as her schedule does; and save to
+        // memory private to its person. A check-in someone else set keeps the short list.
+        fake.addAccount({ provider: "google", address: ARJUN_OWN, name: "Arjun" });
+        yield* connectOwn(fake, owner, ARJUN_OWN);
+        const checkIn = (id: string, saidBy: string, chat: string, mailbox: string) =>
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+                source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
+                updated_at, check_in)
+              VALUES (${`task-${id}`}, ${orgId}, ${id}, ${lead}, ${chat}, 'settings', ${saidBy},
+                'owner_only', 'hash', 'inbox', 0, 0, 1)`;
+            yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+                received_at, queued_at, state)
+              VALUES (${`pulse-${id}`}, ${orgId}, ${lead}, 'pulse', 'P2', ${JSON.stringify({
+                ...event,
+                eventId: `pulse-${id}`,
+                dedupeKey: id,
+                factKeys: [],
+                // The company's brief names no person; a teammate's own check-in names them.
+                ...(chat === "cos-owner" ? { chatId: undefined, origin: undefined } : {}),
+                checkIn: {
+                  scheduleId: id,
+                  title: "Check-in",
+                  what: "Look over the day.",
+                  slot: id,
+                },
+              })}, 0, 0, 'queued')`;
+            yield* wake({ eventId: `pulse-${id}` });
+            yield* callTool(mailbox, "mail_search", { query: "kickoff" });
+            return { orgId, agentId: lead, wakeupId: `wake-${wakes}` };
+          });
+        const brief = yield* checkIn("checkin-morning", owner, "cos-owner", ARJUN_OWN);
+        const hers = yield* checkIn("checkin-meera", member, chatId, MEERA);
+        for (const [turn, person, name] of [
+          [brief, owner, "Arjun"],
+          [hers, member, "Meera"],
+        ] as const) {
+          assert.strictEqual(yield* privateTo(turn), person);
+          for (const tool of [
+            "record_update",
+            "record_create",
+            "doc_create",
+            "bills_add",
+            "files_save",
+          ])
+            assert.isUndefined(yield* privateRefusal(turn, tool, {}), `${name}: ${tool}`);
+          assert.strictEqual(yield* memoryPrivateTo(turn), person);
+          assert.strictEqual(yield* privateRefusal(turn, "kin_journal", {}), PRIVATE_NOTES(name));
+        }
+        const others = yield* checkIn("checkin-for-meera", owner, chatId, MEERA);
+        assert.strictEqual(yield* privateTo(others), member);
+        assert.strictEqual(
+          yield* privateRefusal(others, "record_update", {}),
+          PRIVATE_WRITE("Meera"),
         );
         // A reminder it set runs as a turn of hers too, before its prompt is read.
         yield* wake({ person: owner });
