@@ -35,6 +35,12 @@ process.stdout.write(`${hits.length} ${aps.filter((a) => a.sound !== undefined).
 }
 wait_alert() { for _ in $(seq 1 30); do [[ "$(alerts "$1" "$2")" != "0 0 0" ]] && return 0; sleep 1; done; }
 
+# A line read on another screen before it is sent never rings (KinPushSender re-checks unread at
+# dispatch). An earlier script on this instance may have left their web on their chat, which reads
+# each line as it lands; so neither of them is looking at it when it arrives.
+kv as arjun web open tasks >/dev/null
+kv as zoya web open tasks >/dev/null
+
 TO_ARJUN="Proof h$RUN: the deck review is at 15:00."
 out="$(kv tool chief kin_relay "{\"to\":\"Arjun Rao\",\"text\":\"$TO_ARJUN\"}" --as-turn-of owner)"
 expect_in "$out" "kin_relay: ok" "the relay to Arjun was refused: $out"
