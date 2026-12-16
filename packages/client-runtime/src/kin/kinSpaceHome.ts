@@ -5,6 +5,7 @@ import {
   KIN_SPACE_COMMANDS,
   KIN_SPACE_SLOT_PART,
   kinSpaceIsCommand,
+  kinSpaceIsStarterEntries,
   kinSpaceIsNativeSlot,
   kinSpaceHomeDefaults,
   kinSpaceOwnerSlot,
@@ -50,7 +51,11 @@ type Choice = {
   readonly change: Pick<KinSpaceShapeInput, "hiddenParts" | "ops">;
 };
 
-function blockName(block: KinSpaceBlock, m: M) {
+function blockName(block: KinSpaceBlock, m: M, composedTasks: boolean) {
+  if (composedTasks && block.type === "list" && block.id === "entries") {
+    const { hidden: _hidden, ...list } = block;
+    if (kinSpaceIsStarterEntries("tasks", list)) return m(KIN_SPACE_LIST_OF.tasks);
+  }
   if (block.type === "slot" && kinSpaceIsCommand(block.slot)) return KIN_SPACE_COMMANDS[block.slot];
   // A composed home's slot keeps the agent-facing name as its title until someone renames it.
   if (block.type === "slot" && kinSpaceIsNativeSlot(block.slot)) {
@@ -108,7 +113,7 @@ export function kinSpaceHome(view: KinSpaceView, m: M, selected?: string) {
     }
     choices.push({
       id: "block:" + block.id,
-      label: blockName(block, m),
+      label: blockName(block, m, view.body.composed === true && defaults.kind === "tasks"),
       shown: !block.hidden,
       change: { ops: [{ op: "set", part: block.id, props: { hidden: !block.hidden } }] },
     });

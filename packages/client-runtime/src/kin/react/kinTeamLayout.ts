@@ -95,6 +95,22 @@ export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
 
 export type ArchiveReceipt = Pick<Extract<KinSpaceShapeResult, { ok: true }>, "rev" | "receipt">;
 
+export function kinSpaceArchiveReceipt(
+  result: Extract<KinSpaceShapeResult, { ok: true }>,
+  team: boolean,
+  m: M,
+): string {
+  if (result.pausedWorkflows === undefined) return result.receipt;
+  const names = result.pausedWorkflows.join(", ");
+  if (names)
+    return team
+      ? m(msg`Team space archived. Paused: ${{ names }}`)
+      : m(msg`Space archived. Paused: ${{ names }}`);
+  return team
+    ? m(msg({ context: "Space archive receipt" })`Team space archived.`)
+    : m(msg({ context: "Space archive receipt" })`Space archived.`);
+}
+
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
@@ -140,7 +156,12 @@ export function useTeamLayout(
     setBusy(false);
     if (!out.ok) return setProblem(out.problem);
     if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? failure);
-    close(change.create?.id, change.archive ? out.value : undefined);
+    close(
+      change.create?.id,
+      change.archive
+        ? { rev: out.value.rev, receipt: kinSpaceArchiveReceipt(out.value, !personal, m) }
+        : undefined,
+    );
   };
   const fields = useTeamFields(
     view,

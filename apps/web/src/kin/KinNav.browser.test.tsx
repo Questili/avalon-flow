@@ -735,6 +735,7 @@ describe("KinNav's Spaces", () => {
     appAtomRegistry.set(fixture.directory as Atom.Writable<unknown>, {
       spaces: SPACES,
       bar: { ...ROOMY, personal: { rev: 3, tabs: ["space:studio-desk", "tasks"] } },
+      answered: true,
     });
     await vi.waitFor(() => expect(pinnedNames()).toEqual(["Studio desk", "Tasks"]));
     await expect

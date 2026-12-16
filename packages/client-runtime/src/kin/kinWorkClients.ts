@@ -870,6 +870,8 @@ export function kinClientRow(
   const late = row.late > 0 || row.overdue > 0;
   const mark = prospect ? KIN_CLIENTS.kindProspect : null;
   const name = clientLabel(row);
+  // Readers may not pronounce a final period, even though it distinguishes two client names.
+  const spoken = name.endsWith(".") && !row.namesake ? `${name} · ${row.key}` : name;
   return {
     key: row.key,
     name,
@@ -882,7 +884,7 @@ export function kinClientRow(
     nextLate: row.next?.late === true,
     private: row.sensitive,
     closed: !row.active,
-    accessibilityLabel: [name, mark, line, next, row.sensitive ? "Private" : null]
+    accessibilityLabel: [spoken, mark, line, next, row.sensitive ? "Private" : null]
       .filter((part): part is string => part !== null && part !== "")
       .map((part) => part.replace(/\.$/, ""))
       .join(". "),

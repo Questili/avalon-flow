@@ -781,8 +781,22 @@ export type KinConnectionActivity =
       }>;
     }
   | { readonly _tag: "unsupported"; readonly connectionId: KinConnectionId };
+/**
+ * A message the feed named that a person's own digest couldn't hand on yet: its read failed for a
+ * moment, or their chat couldn't be opened. `since` is the floor it was new against; `first` when.
+ */
+const MailOwed = Schema.Struct({
+  messageId: Schema.String,
+  since: Schema.Number,
+  first: Schema.Number,
+});
+export type MailOwed = typeof MailOwed.Type;
 /** Where a mailbox's change feed stands: the vendor's position, and when it was last read. */
-const MailCursor = Schema.Struct({ position: Schema.String, at: Schema.Number });
+const MailCursor = Schema.Struct({
+  position: Schema.String,
+  at: Schema.Number,
+  owed: Schema.optionalKey(Schema.Array(MailOwed)),
+});
 export type MailCursor = typeof MailCursor.Type;
 const MailCursorJson = Schema.fromJsonString(MailCursor);
 const readMailCursor = Schema.decodeOption(MailCursorJson);
@@ -807,6 +821,8 @@ export type KinMailChanges =
       readonly changes: ReadonlyArray<MailChange>;
       /** What `changesSeen` keeps once these are handled. */
       readonly cursor: MailCursor;
+      /** What the stored cursor still owes (`MailOwed`); the new `cursor` carries none. */
+      readonly owed?: ReadonlyArray<MailOwed>;
       readonly more: boolean;
       /** A stretch the feed couldn't see: its position was too old or the vendor forgot it. */
       readonly gap: { readonly from: number; readonly to: number } | null;
@@ -3727,9 +3743,8 @@ const make = Effect.gen(function* () {
         AND person_id = ${personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* notFound;
       const own = yield* personConnections(orgId, personId).pipe(provideSql);
-      const company = (yield* ownerLevel(orgId, personId).pipe(provideSql))
-        ? yield* liveConnections(orgId).pipe(provideSql)
-        : [];
+      // Every teammate's chat reads the company calendars (`turnMailboxes`), so Dates shows them too.
+      const company = yield* liveConnections(orgId).pipe(provideSql);
       return [...own, ...company].flatMap((row) => {
         const provider = mailProviderOf(row);
         return provider !== undefined && row.pausedAt === null ? [{ row, provider }] : [];
@@ -4682,17 +4697,19 @@ const make = Effect.gen(function* () {
     const [stored] = yield* sql<{ mailCursor: string | null }>`SELECT mail_cursor AS "mailCursor"
         FROM kin_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${connectionId}
         ORDER BY connection_id`;
-    const cursor =
-      from ??
-      (stored?.mailCursor == null
+    const kept =
+      stored?.mailCursor == null
         ? undefined
-        : Option.getOrUndefined(readMailCursor(stored.mailCursor)));
+        : Option.getOrUndefined(readMailCursor(stored.mailCursor));
+    const cursor =
+      from ?? (kept === undefined ? undefined : { position: kept.position, at: kept.at });
     const now = yield* Clock.currentTimeMillis;
     const mailbox = mailboxOf(row);
     const read = {
       _tag: "read",
       addresses: [...(row.accountLabel === null ? [] : [row.accountLabel]), ...mailbox.addresses],
       ownUntil: yield* ownUntil(orgId, row.accountLabel).pipe(provideSql),
+      owed: kept?.owed ?? [],
     } as const;
     const afresh = (gap: { readonly from: number; readonly to: number } | null) =>
       withSignIn(orgId, row, (force) =>

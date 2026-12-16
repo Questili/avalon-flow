@@ -3084,7 +3084,7 @@ const linkShown = (link: KinRecordDetail["links"][number]) =>
             : (link.label ?? link.target),
       };
 const dealsOn = Effect.fn("KinWorkTools.dealsOn")((orgId: KinOrgId) =>
-  KinShell.sectionOnFor(orgId, "deals").pipe(Effect.orElseSucceed(() => false)),
+  KinShell.sectionOnFor(orgId, "deals"),
 );
 
 const readTaskComments = Effect.fnUntraced(function* (orgId: KinOrgId, recordId: string) {
