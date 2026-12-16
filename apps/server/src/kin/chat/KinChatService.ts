@@ -3802,13 +3802,17 @@ const make = Effect.gen(function* () {
                   ),
                 }),
               );
+        const sent = message.attachments ?? [];
+        const wanted = input.attachments ?? [];
         if (
           (input.from === undefined
             ? message.author._tag !== "system"
             : message.author._tag === "human") ||
           message.chatId !== input.chatId ||
           message.body !== input.body ||
-          (waiting?.personId ?? undefined) !== input.waitingFor
+          (waiting?.personId ?? undefined) !== input.waitingFor ||
+          sent.length !== wanted.length ||
+          !wanted.every((attachment, index) => attachment.id === sent[index]?.id)
         )
           return yield* notAllowed;
         return { message, waiting };

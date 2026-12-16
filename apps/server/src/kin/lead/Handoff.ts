@@ -13,10 +13,11 @@ import {
   KinWakeupId,
   TrimmedNonEmptyString,
   formatKinWhen,
-  type KinAttachment,
+  KinAttachment,
   type KinWidgetId,
   type KinOrgId,
 } from "@t3tools/contracts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import { typedName } from "../work/nameMatch.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -34,7 +35,7 @@ import { ownerZone, recordName } from "../work/recordRows.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { KinChatRepository, storedClientId } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { carryPrivacy } from "../connections/privateCarry.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -257,6 +258,25 @@ type Colleague = typeof Colleague.Type;
 const decodeColleagues = Schema.decodeUnknownEffect(Schema.Array(Colleague));
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(KinEvent));
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(Schema.fromJsonString(KinEvent)));
+const decodeStoredAttachments = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(KinAttachment)),
+);
+const decodeStoredFileIds = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+const relayConflict = new KinChatError({
+  reason: "not_allowed",
+  message: "Chat operation not allowed.",
+});
+const relayFileSetMatches = (
+  requested: ReadonlySet<string>,
+  sentFileIds: ReadonlySet<string> | undefined,
+  existingAttachmentCount: number,
+): boolean => {
+  if (requested.size === 0) return true;
+  if (sentFileIds !== undefined) return [...requested].every((id) => sentFileIds.has(id));
+  return existingAttachmentCount > 0;
+};
 /**
  * Whether only the owner could have put this in front of the lead: their own words in its own
  * chat with them, a routine, or a reminder they asked for there. Anything a teammate, another
@@ -994,6 +1014,24 @@ const make = Effect.gen(function* () {
     const messageId = KinMessageId.make(
       next === undefined ? `${relayPrefix(ctx.wakeupId)}${hash}` : leftKind(ctx.wakeupId, hash),
     );
+    const requestedIds = new Set(fileIds);
+    const receiptHash = stableStringify([...requestedIds].toSorted());
+    const storedRelayFileIds = () =>
+      sql<{ hash: string }>`SELECT request_hash AS hash FROM kin_lead_tool_calls
+        WHERE org_id = ${ctx.orgId} AND wakeup_id = ${ctx.wakeupId} AND call_key = ${messageId}
+        LIMIT 1`.pipe(
+        Effect.map(([row]) =>
+          row === undefined
+            ? undefined
+            : Option.getOrUndefined(
+                Option.map(decodeStoredFileIds(row.hash), (ids) => new Set(ids)),
+              ),
+        ),
+      );
+    const recordRelayFiles = () =>
+      sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${messageId}, ${receiptHash})
+        ON CONFLICT DO NOTHING`.pipe(Effect.asVoid);
     const toOwnerSide =
       (yield* ownerLevel(ctx.orgId, to.personId).pipe(access)) || to.personId === self.owner;
     const sender = yield* turnAsker(ctx).pipe(access);
@@ -1128,20 +1166,71 @@ const make = Effect.gen(function* () {
           ...named,
         };
       }
-      const { posted, names } = yield* attach(
-        (attachments) =>
-          postTo({ ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) }, to.personId, {
-            chatId: direct.chatId,
-            clientMessageId: messageId,
-            body: input.text,
-            intent: "answer",
-            urgent: input.urgent,
-            heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
-            ...sentBy,
-            ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
-          }),
-        (posted) => (isHeld(posted) ? [] : (posted.attachments ?? [])),
+      const replayOwnerRelay = Effect.fn("KinHandoff.relay.replayOwner")(function* () {
+        const [existing] = yield* sql<{
+          body: string;
+          attachments: string | null;
+        }>`SELECT body, attachments_json AS attachments FROM kin_messages
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${direct.chatId}
+            AND client_message_id = ${storedClientId("send", messageId)}
+          ORDER BY seq LIMIT 1`;
+        if (existing === undefined) return undefined;
+        const existingAttachments = Option.getOrElse(
+          decodeStoredAttachments(existing.attachments),
+          () => [],
+        );
+        const sentFileIds = yield* storedRelayFileIds();
+        if (
+          existing.body !== input.text ||
+          !relayFileSetMatches(requestedIds, sentFileIds, existingAttachments.length)
+        )
+          return yield* relayConflict;
+        return {
+          to: to.name,
+          sent: true as const,
+          note: `${
+            unseen ?? `Sent in ${to.name}'s chat with you; their answer arrives there.`
+          }${sentAs}`,
+          ...named,
+          ...sentFiles(existingAttachments.map((one) => one.name)),
+        };
+      });
+      const existingOwner = yield* replayOwnerRelay();
+      if (existingOwner !== undefined) return existingOwner;
+      const sent = yield* Effect.gen(function* () {
+        const result = yield* attach(
+          (attachments) =>
+            postTo({ ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) }, to.personId, {
+              chatId: direct.chatId,
+              clientMessageId: messageId,
+              body: input.text,
+              intent: "answer",
+              urgent: input.urgent,
+              heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
+              ...sentBy,
+              ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
+            }),
+          (posted) => (isHeld(posted) ? [] : (posted.attachments ?? [])),
+        );
+        return { _tag: "posted" as const, posted: result.posted };
+      }).pipe(
+        Effect.catchIf(
+          (error) =>
+            isChatError(error) &&
+            error.reason === "not_allowed" &&
+            error.message === "Avalon Flow message retry conflict.",
+          () =>
+            replayOwnerRelay().pipe(
+              Effect.flatMap((replayed) =>
+                replayed === undefined
+                  ? Effect.fail(relayConflict)
+                  : Effect.succeed({ _tag: "replayed" as const, result: replayed }),
+              ),
+            ),
+        ),
       );
+      if (sent._tag === "replayed") return sent.result;
+      const { posted } = sent;
       if (isHeld(posted))
         yield* sql.withTransaction(
           Effect.gen(function* () {
@@ -1151,6 +1240,8 @@ const make = Effect.gen(function* () {
               yield* arrivesNote(chat, ctx, to.name, posted, messageId, "owner").pipe(access);
           }),
         );
+      else yield* recordRelayFiles();
+      const postedNames = isHeld(posted) ? [] : (posted.attachments ?? []).map((one) => one.name);
       return {
         to: to.name,
         sent: true as const,
@@ -1161,7 +1252,7 @@ const make = Effect.gen(function* () {
             : `Sent in ${to.name}'s chat with you; their answer arrives there.`)
         }${isHeld(posted) ? "" : replacedLine(to.name, posted.replaced)}${sentAs}`,
         ...named,
-        ...sentFiles(names),
+        ...sentFiles(postedNames),
       };
     }
     // A teammate's turn: their request or their words, to anyone in the company.
@@ -1272,6 +1363,47 @@ const make = Effect.gen(function* () {
         ...named,
       };
     }
+    const replayNoticeRelay = Effect.fn("KinHandoff.relay.replayNotice")(function* () {
+      const [existing] = yield* sql<{
+        chatId: string;
+        authorKind: string;
+        body: string;
+        attachments: string | null;
+      }>`SELECT chat_id AS "chatId", author_kind AS "authorKind", body,
+          attachments_json AS attachments FROM kin_messages
+        WHERE org_id = ${ctx.orgId} AND message_id = ${messageId} LIMIT 1`;
+      if (existing === undefined) return undefined;
+      const [waiting] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
+        FROM kin_waiting WHERE org_id = ${ctx.orgId} AND message_id = ${messageId}
+        ORDER BY waiting_id LIMIT 1`;
+      const existingAttachments = Option.getOrElse(
+        decodeStoredAttachments(existing.attachments),
+        () => [],
+      );
+      const sentFileIds = yield* storedRelayFileIds();
+      if (
+        existing.authorKind === "human" ||
+        existing.chatId !== chatId ||
+        existing.body !== body ||
+        waiting?.personId !== to.personId ||
+        !relayFileSetMatches(requestedIds, sentFileIds, existingAttachments.length)
+      )
+        return yield* relayConflict;
+      return {
+        to: to.name,
+        sent: true as const,
+        note: `${
+          unseen ??
+          `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
+        }${sentAs}`,
+        ...named,
+        ...sentFiles(existingAttachments.map((one) => one.name)),
+      };
+    });
+    if (next === undefined) {
+      const existingNotice = yield* replayNoticeRelay();
+      if (existingNotice !== undefined) return existingNotice;
+    }
     // One step: the one ask about a routed request, and the message that carries it.
     const sent = sql.withTransaction(
       Effect.gen(function* () {
@@ -1303,6 +1435,8 @@ const make = Effect.gen(function* () {
             ...named,
           };
         }
+        const existingNotice = yield* replayNoticeRelay();
+        if (existingNotice !== undefined) return existingNotice;
         const replaced =
           input.urgent === undefined
             ? 0
@@ -1354,7 +1488,7 @@ const make = Effect.gen(function* () {
             asker,
             messageId,
           }).pipe(access));
-        const { names } = yield* attach(
+        const { posted } = yield* attach(
           (attachments) =>
             chat.notice({
               orgId: ctx.orgId,
@@ -1370,6 +1504,7 @@ const make = Effect.gen(function* () {
             }),
           (posted) => posted.message.attachments ?? [],
         );
+        yield* recordRelayFiles();
         if (!quietBurst)
           yield* queuePersonPush(
             {
@@ -1389,7 +1524,7 @@ const make = Effect.gen(function* () {
             `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
           }${replacedLine(to.name, replaced)}${sentAs}`,
           ...named,
-          ...sentFiles(names),
+          ...sentFiles((posted.message.attachments ?? []).map((one) => one.name)),
         };
       }),
     );
