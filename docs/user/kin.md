@@ -295,7 +295,8 @@ me** and the Chief of staff drafts one with you.
 ### What an agent never does without you
 
 An agent prepares; a person decides. These wait for an owner's **Confirm** on a
-card, and typing "yes" in the chat doesn't count:
+card (or a teammate's own, as [What an owner can hand to a teammate](#what-an-owner-can-hand-to-a-teammate)
+says), and typing "yes" in the chat doesn't count:
 
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
   calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
@@ -1224,7 +1225,9 @@ switches it off. A teammate can't pass one on, and one never opens what another 
 | **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export |
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
-for that teammate; sending still waits for an owner's tap. Turning on **Keeps the books** also
+for that teammate, and a mail goes when that teammate taps **Confirm** on its card in their own
+chat; a mail carrying a quote or invoice still waits for an owner. Every teammate's agent reads the
+company calendar, and adds or changes an event once the teammate who asked taps **Confirm**. Turning on **Keeps the books** also
 turns on **Can see Money**, and turning Money off turns the books off.
 
 When a chat has several people in it, an agent does only what every one of them may do.
