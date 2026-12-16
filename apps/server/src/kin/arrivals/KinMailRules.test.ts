@@ -2317,6 +2317,17 @@ it.effect(
           return [lunch, bill].map((one) => matchMailRule({ ...rule.match!, connectionId }, one));
         });
       assert.deepStrictEqual([...(yield* active())], []);
+      // Its held run reaches released phones as a reason they decode, with the precise one beside it.
+      yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+        from_address, noticed_at, class, state, sender_check)
+        VALUES (${orgId}, 'held-bill', ${connectionId}, 'held-bill', 'bill@juniper.example', 1,
+          'automated_file', 'settled', 'passed')`;
+      yield* sql`INSERT INTO kin_mail_rule_runs (org_id, event_id, arrival_id, rule_id, state,
+        manual, outcome, hold_reason, settled_at)
+        VALUES (${orgId}, 'held-wake', 'held-bill', 'rule_retired', 'woke', 0, 'held',
+          'condition_retired', 1)`;
+      const [heldRun] = (yield* rules.history(owners, { orgId, ruleId: "rule_retired" })).entries;
+      assert.include(heldRun, { holdReason: "wording_changed", conditionRetired: true });
 
       // Edit → Save unchanged: the form leaves the retired condition out and names nothing else.
       const empty = { from: [], subjectHas: [], withFile: null, classes: null };

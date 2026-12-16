@@ -190,10 +190,10 @@ export const KIN_MAIL_RULES = {
     mailbox_unavailable: "Held: the mailbox was no longer connected",
     destination_unavailable: "Held: its lead or chat was no longer available",
     wording_changed: "Held: the rule was changed outside Avalon Flow",
-    condition_retired: "Held: its condition isn't supported anymore",
     monthly_limit: "Held: limit reached",
     sender_unverified: "Held: sender not verified",
   } satisfies Record<KinMailRuleHoldReason, string>,
+  heldRetired: "Held: its condition isn't supported anymore",
   /** What a run did, from what Kin saw it post. */
   ranAnd: {
     posted_message: "Ran: the lead answered in the rule's chat",
@@ -739,6 +739,7 @@ const recordKey = (refs: unknown): string | null => {
 
 function happened(entry: Extract<KinMailRuleEntry, { kind: "mail" }>): string {
   const copy = KIN_MAIL_RULES.happened;
+  if (entry.conditionRetired === true) return KIN_MAIL_RULES.heldRetired;
   if (entry.holdReason !== undefined && entry.holdReason !== null)
     return KIN_MAIL_RULES.heldBecause[entry.holdReason];
   if (entry.state !== "woke") return copy[entry.state];

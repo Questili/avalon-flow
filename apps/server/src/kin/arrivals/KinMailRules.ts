@@ -9,6 +9,7 @@ import {
   kinMailRuleHasRetiredClass,
   kinMailRuleRetiredOnly,
   type KinMailRuleMatch,
+  type KinMailRuleStoredHold,
   type KinMailRule,
   type KinMailRuleHistory,
   type KinMailRulePreview,
@@ -509,7 +510,8 @@ const make = Effect.gen(function* () {
     type Entry = KinMailRuleHistory["entries"][number];
     type MailEntry = Extract<Entry, { kind: "mail" }>;
     const rows = yield* sql<
-      Omit<MailEntry, "kind" | "refs" | "manual"> & {
+      Omit<MailEntry, "kind" | "refs" | "manual" | "holdReason"> & {
+        holdReason: KinMailRuleStoredHold | null;
         class: string;
         refsJson: string | null;
         manual: 0 | 1;
@@ -550,11 +552,23 @@ const make = Effect.gen(function* () {
         LEFT JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
       ORDER BY a.noticed_at DESC, a.arrival_id DESC, r.settled_at DESC, r.event_id DESC`;
     const entries = rows.map(
-      ({ class: kind, refsJson, manual, gapRefs, retryAt, mailbox, ...entry }): Entry => {
+      ({
+        class: kind,
+        refsJson,
+        manual,
+        gapRefs,
+        retryAt,
+        mailbox,
+        holdReason,
+        ...entry
+      }): Entry => {
         if (kind !== "gap")
           return {
             kind: "mail",
             ...entry,
+            ...(holdReason === "condition_retired"
+              ? { holdReason: "wording_changed" as const, conditionRetired: true as const }
+              : { holdReason }),
             ...(manual === 1 ? { manual: true as const } : {}),
             refs: Option.getOrNull(decodeRefs(refsJson)),
           };

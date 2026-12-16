@@ -1,4 +1,4 @@
-import type { KinMailRuleHoldReason, KinOrgId } from "@t3tools/contracts";
+import type { KinMailRuleHoldReason, KinMailRuleStoredHold, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -15,7 +15,7 @@ export const holdRuleMail = Effect.fn("KinMailRules.holdMail")(function* (
   orgId: KinOrgId,
   ruleIds: ReadonlyArray<string>,
   state: "held_cap" | "held_paused",
-  reason: KinMailRuleHoldReason,
+  reason: KinMailRuleStoredHold,
   at: number,
 ) {
   if (ruleIds.length === 0) return;

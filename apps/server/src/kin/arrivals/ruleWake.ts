@@ -9,7 +9,7 @@ import {
   type KinAgentId,
   type KinChatId,
   type KinEvent,
-  type KinMailRuleHoldReason,
+  type KinMailRuleStoredHold,
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
@@ -113,7 +113,7 @@ export const matchingRules = Effect.fn("KinMailRules.forMailbox")(function* (
   });
 });
 
-const held = (reason: KinMailRuleHoldReason) => ({ held: reason });
+const held = (reason: KinMailRuleStoredHold) => ({ held: reason });
 
 /** Told once a month in the setter's chat; the rule is named as the Settings list names it. */
 export const mailRuleLimitNotice = (input: {

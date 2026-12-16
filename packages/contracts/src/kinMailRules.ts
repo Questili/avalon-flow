@@ -326,11 +326,19 @@ export const KinMailRuleHoldReason = Schema.Literals([
   "destination_unavailable",
   "setter_demoted",
   "wording_changed",
-  "condition_retired",
   "monthly_limit",
   "sender_unverified",
 ]);
 export type KinMailRuleHoldReason = typeof KinMailRuleHoldReason.Type;
+/**
+ * What the host records. Released phones decode only `KinMailRuleHoldReason`, so a
+ * `condition_retired` hold goes out as `wording_changed` with `conditionRetired: true`.
+ */
+export const KinMailRuleStoredHold = Schema.Literals([
+  ...KinMailRuleHoldReason.literals,
+  "condition_retired",
+]);
+export type KinMailRuleStoredHold = typeof KinMailRuleStoredHold.Type;
 
 const historyRow = Schema.Union([
   Schema.Struct({
@@ -341,6 +349,7 @@ const historyRow = Schema.Union([
     outcome: Schema.NullOr(Schema.Literals(["draft", "task", "filed", "nothing"])),
     manual: Schema.optional(Schema.Literal(true)),
     holdReason: Schema.optional(Schema.NullOr(KinMailRuleHoldReason)),
+    conditionRetired: Schema.optional(Schema.Literal(true)),
     runOutcome: Schema.optional(
       Schema.NullOr(Schema.Literals(["posted_message", "raised_card", "nothing", "held"])),
     ),
