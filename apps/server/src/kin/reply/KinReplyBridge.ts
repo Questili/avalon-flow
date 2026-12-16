@@ -1644,8 +1644,16 @@ const make = Effect.gen(function* () {
               requestedLevel === "quiet" &&
               (yield* pendingPages(wake)).length > 0 &&
               (yield* scheduledTurn(wake));
+            // A held post is read by the next company check-in: a private turn's posts quietly.
             const level =
-              wake.startedByPerson || reminder !== undefined || paged ? "now" : requestedLevel;
+              wake.startedByPerson || reminder !== undefined || paged
+                ? "now"
+                : requestedLevel === "check_in" &&
+                    (yield* privateTo(wake).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    )) !== null
+                  ? "quiet"
+                  : requestedLevel;
             if (stored !== undefined) {
               if (!stored.held || level !== "check_in") return yield* alreadySent;
               return {

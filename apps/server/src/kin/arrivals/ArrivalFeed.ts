@@ -38,7 +38,7 @@ import { catchUpMailGap, finishExpiredMailGaps, gapErrorKind } from "./mailGapCa
 import { type ArrivalRows, classify, senderOf } from "./classify.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts, matchMailRule } from "./ruleMatch.ts";
-import { digestHeldMail, mailDigester } from "./mailDigest.ts";
+import { digestHeldMail, digestOwnMail, mailDigester } from "./mailDigest.ts";
 import {
   holdForDigest,
   playbookRoute,
@@ -418,6 +418,7 @@ const runtimeLayer = Layer.effectDiscard(
       digester: yield* mailDigester,
       budget: yield* Effect.serviceOption(KinBudget),
     };
+    const ownDigest = { ...digest, chats: Option.some(chat), retryAt: new Map<string, number>() };
     const mailboxStopped = care?.mailboxStopped;
     const mailboxesRead = care?.mailboxesRead;
     const drain =
@@ -625,6 +626,10 @@ const runtimeLayer = Layer.effectDiscard(
         yield* digestHeldMail(digest, now).pipe(
           Effect.provideService(KinEventQueue, queue),
           Effect.catch((cause) => Effect.logWarning("Kin couldn't digest held mail", { cause })),
+        );
+        yield* digestOwnMail(ownDigest, now).pipe(
+          Effect.provideService(KinEventQueue, queue),
+          Effect.catch((cause) => Effect.logWarning("Kin couldn't digest own mail", { cause })),
         );
       }).pipe(Effect.catch((cause) => Effect.logWarning("Kin arrival scan failed", { cause }))),
     );
