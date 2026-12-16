@@ -755,7 +755,6 @@ export function createKinWorkItemWatch(options: {
         seenEpoch = epoch;
         seen = at;
         heldFromOldEpoch = held?.seq ?? null;
-        if (held !== null) options.reread();
         return;
       }
       if (held !== null && heldFromOldEpoch !== null && held.seq !== heldFromOldEpoch) {

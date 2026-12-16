@@ -54,9 +54,10 @@ import {
   type KinPagedListState,
 } from "../kinWorkList.ts";
 import {
+  createKinWorkEpochAtom,
+  kinNoWorkEpochAtom,
   kinWorkChangeEpoch,
   kinWorkChangeSeq,
-  kinWorkEpoch,
   type KinWorkChange,
 } from "../kinWorkStream.ts";
 import type { KinHookApp, KinUseMoneyLive, KinUseOpenChat } from "./kinHookApp.ts";
@@ -131,6 +132,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
   const { kinClient, kinReads, registry, runtime, useAtomCommand, kinHostConnected, newId } = app;
   const { useNowMinuteMs, useKinOpenChat, useKinMoneyLive, kinWorkLiveAtom, kinWorkChoicesAtom } =
     uses;
+  const kinWorkEpochAtom = createKinWorkEpochAtom(kinWorkLiveAtom);
   /**
    * Keep or decline money an agent suggested, with the same Keep and Not needed a suggested task
    * has. The host refuses anyone below a co-owner; `allowed` hides the taps where it would.
@@ -243,8 +245,8 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     /** What Money's phone lists ask for beside each page: counts per tab, clients, bank matches. */
     extras: Pick<KinWorkListInput, "stateCounts" | "partyTotals" | "matches" | "newestFirst"> = {},
   ) {
-    const liveEpoch = kinWorkEpoch(
-      Option.getOrNull(AsyncResult.value(useAtomValue(kinWorkLiveAtom({ environmentId, orgId })))),
+    const liveEpoch = useAtomValue(
+      typeof change === "number" ? kinWorkEpochAtom({ environmentId, orgId }) : kinNoWorkEpochAtom,
     );
     const seq = change === null ? null : kinWorkChangeSeq(change);
     const epoch = change === null ? null : (kinWorkChangeEpoch(change) ?? liveEpoch);
@@ -327,8 +329,8 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     openOnly: boolean,
     change: KinWorkChange | null,
   ) {
-    const liveEpoch = kinWorkEpoch(
-      Option.getOrNull(AsyncResult.value(useAtomValue(kinWorkLiveAtom({ environmentId, orgId })))),
+    const liveEpoch = useAtomValue(
+      typeof change === "number" ? kinWorkEpochAtom({ environmentId, orgId }) : kinNoWorkEpochAtom,
     );
     const seq = change === null ? null : kinWorkChangeSeq(change);
     const epoch = change === null ? null : (kinWorkChangeEpoch(change) ?? liveEpoch);

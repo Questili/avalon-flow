@@ -1210,14 +1210,9 @@ export function createKinWorkPageWatch(options: {
         handled = Math.max(live.unnamed, ...Object.values(live.changed));
         askGen += 1;
         asking = false;
-        if (page === null) {
-          stalePage = null;
-          stalePageSeq = null;
-          return;
-        }
-        stalePage = page.of ?? null;
-        stalePageSeq = page.seq;
-        return options.reread();
+        stalePage = page?.of ?? null;
+        stalePageSeq = page?.seq ?? null;
+        return;
       }
       if (page === null) return;
       if (

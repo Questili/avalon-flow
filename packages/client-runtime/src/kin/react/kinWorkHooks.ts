@@ -85,9 +85,10 @@ import {
   type KinPagedListState,
 } from "../kinWorkList.ts";
 import {
+  createKinWorkEpochAtom,
+  kinNoWorkEpochAtom,
   kinWorkChangeEpoch,
   kinWorkChangeSeq,
-  kinWorkEpoch,
   kinWorkListsMark,
   type KinWorkChange,
   type KinWorkLive,
@@ -170,6 +171,7 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
   const projectLists = kinPagedKeeper<KinProjectsFilter, KinProjectRow>();
   const kinWorkLiveAtom = ({ environmentId, orgId }: KinScreenTarget) =>
     kinClient.workLive({ environmentId, input: { orgId } });
+  const kinWorkEpochAtom = createKinWorkEpochAtom(kinWorkLiveAtom);
 
   // The host's answers to a person's changes, per host and org, read by every screen of a task.
   const kinWorkAnswersAtom = Atom.family((_key: string) =>
@@ -502,15 +504,11 @@ export function makeKinWorkHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinWorkUse
     key: KinRecordKey,
     change: KinWorkChange | null,
   ) {
-    const live = Option.getOrNull(
-      AsyncResult.value(useAtomValue(kinWorkLiveAtom({ environmentId, orgId }))),
+    const epoch = useAtomValue(
+      typeof change === "number" ? kinWorkEpochAtom({ environmentId, orgId }) : kinNoWorkEpochAtom,
     );
     const mark =
-      change === null
-        ? null
-        : typeof change === "number"
-          ? { seq: change, epoch: kinWorkEpoch(live) }
-          : change;
+      change === null ? null : typeof change === "number" ? { seq: change, epoch } : change;
     return useKinPagedList<typeof NO_WORDS, KinWorkHistoryItem>(
       NO_WORDS,
       (onChange) =>

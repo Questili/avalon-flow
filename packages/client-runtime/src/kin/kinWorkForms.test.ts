@@ -395,7 +395,7 @@ describe("createKinWorkPageWatch", () => {
     expect([teammate.rereads(), teammate.asked()]).toEqual([1, 1]);
   });
 
-  it("re-reads on epoch reset to lower or identical seq and discards in-flight old-epoch newest()", async () => {
+  it("resets floor and discards in-flight old-epoch newest() on reset without duplicating the query refresh", async () => {
     let rereads = 0;
     const pendingNewest: Array<(seq: number | null) => void> = [];
     const watch = createKinWorkPageWatch({
@@ -414,22 +414,25 @@ describe("createKinWorkPageWatch", () => {
     expect(rereads).toBe(0);
 
     // Epoch 2 resets to personal seq 3 while epoch 1's newest() is still in flight.
+    // Query refreshTrigger owns the reset read; the watch resets its floor and drops the old ask.
     watch.changed({ changed: {}, unnamed: 3, epoch: 2 }, page1);
-    expect(rereads).toBe(1);
+    expect(rereads).toBe(0);
 
     // Stale epoch-1 newest() resolves late and must be discarded (no extra reread).
     pendingNewest[0]!(101);
     await Promise.resolve();
-    expect(rereads).toBe(1);
+    expect(rereads).toBe(0);
 
     // Change to this page at seq 4 in epoch 2 triggers reread even while page1 (seq 100) is still shown.
     watch.changed({ changed: { "C-1": 4 }, unnamed: 3, epoch: 2 }, page1);
-    expect(rereads).toBe(2);
+    expect(rereads).toBe(1);
 
-    // New page object lands at seq 4; reset to identical seq 4 in epoch 3 still rereads once.
+    // New page object lands at seq 4; reset to identical seq 4 in epoch 3 does not duplicate refresh.
     const page2 = { of: {}, seq: 4, held: new Set(["C-1"]) };
     watch.changed({ changed: {}, unnamed: 4, epoch: 3 }, page2);
-    expect(rereads).toBe(3);
+    expect(rereads).toBe(1);
+    watch.changed({ changed: { "C-1": 5 }, unnamed: 4, epoch: 3 }, page2);
+    expect(rereads).toBe(2);
   });
 });
 

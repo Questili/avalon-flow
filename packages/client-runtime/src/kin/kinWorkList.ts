@@ -255,7 +255,7 @@ export function createKinPagedList<
     cursor = next;
     drifted = false;
     shownFor = state.filter;
-    stateEpoch = readEpoch;
+    stateEpoch = readEpoch ?? currentEpoch;
     for (const [from, page] of pages) options.took?.(filter, from, page);
     set({
       records,
@@ -403,6 +403,10 @@ export function createKinPagedList<
       abandon();
       reread();
     },
+    /** Adopts a newer stream epoch before refreshing a kept list so the next `changed` won't cancel it. */
+    adoptEpoch: (epoch: number | undefined) => {
+      if (epoch !== undefined) currentEpoch = epoch;
+    },
     /**
      * Back on screen with the rows it held: the next `changed` catches them up from what the host
      * sent since (`catchUp`). Restart an interrupted refresh: its abandoned read can no longer settle.
@@ -477,7 +481,11 @@ export function createKinWorkList(options: {
     counts: () => (current() ? counts : null),
     /** The host announced `change`: rows it sent apply in place, and anything else reads again. */
     changed: (change: KinWorkChange) => list.changed(markOf(change), follow.newEpoch()),
-    resume: () => (follow.newEpoch() ? list.refresh() : list.resume()),
+    resume: () => {
+      if (!follow.newEpoch()) return list.resume();
+      list.adoptEpoch(options.rows?.()?.epoch);
+      list.refresh();
+    },
   };
 }
 
@@ -540,7 +548,11 @@ export function createKinListEntries<Filter extends { readonly text: string }>(o
   return {
     ...list,
     changed: (change: KinWorkChange) => list.changed(markOf(change), follow.newEpoch()),
-    resume: () => (follow.newEpoch() ? list.refresh() : list.resume()),
+    resume: () => {
+      if (!follow.newEpoch()) return list.resume();
+      list.adoptEpoch(options.rows?.()?.epoch);
+      list.refresh();
+    },
   };
 }
 

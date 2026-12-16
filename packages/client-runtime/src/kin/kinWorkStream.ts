@@ -128,6 +128,34 @@ export const kinWorkEpoch = (
   live: { readonly rows?: { readonly epoch: number } | null | undefined } | null | undefined,
 ): number => live?.rows?.epoch ?? 0;
 
+/** Static epoch atom used when a reader already has an epoch or no change mark. */
+export const kinNoWorkEpochAtom: Atom.Atom<number> = Atom.make(0);
+
+/**
+ * Derived stream-epoch atom for a Work live atom: notifies subscribers only when the numeric
+ * epoch changes on a stream reset, never on ordinary batches.
+ */
+export function createKinWorkEpochAtom(
+  liveOf: (target: {
+    readonly environmentId: EnvironmentId;
+    readonly orgId: KinOrgId;
+  }) => Atom.Atom<
+    AsyncResult.AsyncResult<
+      { readonly rows?: { readonly epoch: number } | null | undefined },
+      unknown
+    >
+  >,
+) {
+  const byKey = Atom.family((key: string) => {
+    const [environmentId, orgId] = JSON.parse(key) as [EnvironmentId, KinOrgId];
+    return Atom.make((get) =>
+      kinWorkEpoch(AsyncResult.getOrElse(get(liveOf({ environmentId, orgId })), () => null)),
+    );
+  });
+  return (target: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId }) =>
+    byKey(JSON.stringify([target.environmentId, target.orgId]));
+}
+
 export const kinWorkChangeSeq = (change: KinWorkChange): number =>
   typeof change === "number" ? change : change.seq;
 

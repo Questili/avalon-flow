@@ -1362,11 +1362,13 @@ describe("createKinPagedList across stream epoch resets", () => {
     expect(h.list.getState().records[0]?.label).toBe("Fresh Epoch 3");
   });
 
-  it("queues a lower-numbered same-epoch change that arrives while the reset read is in flight", async () => {
+  it("queues a lower-numbered same-epoch change that arrives while the reset read is in flight (real mount order)", async () => {
     const h = genericHarness();
+    // Real hook mount order: start() runs before changed(mark) and before read #0 resolves.
     h.list.start();
-    await h.answerAt(0, h.rowsOf("Epoch 1", 100));
     h.list.changed({ seq: 100, epoch: 1 });
+    await h.answerAt(0, h.rowsOf("Epoch 1", 100));
+    expect(h.waiting).toHaveLength(1);
 
     // Reset starts read #1 (state.seq is still 100 from epoch 1 while it runs).
     h.list.changed({ seq: 3, epoch: 2 });
@@ -1380,5 +1382,26 @@ describe("createKinPagedList across stream epoch resets", () => {
     expect(h.waiting).toHaveLength(3);
     await h.answerAt(2, h.rowsOf("Updated at 4", 4));
     expect(h.list.getState().records[0]?.label).toBe("Updated at 4");
+  });
+
+  it("reopening a kept task list after a reset reads once, not twice", async () => {
+    let rows = kinWorkRowsStart(100, 1);
+    const h = harness(() => rows);
+    h.list.start();
+    h.list.changed({ seq: 100, epoch: 1 });
+    await h.answer(page(1, 2, 2, 100));
+    expect(h.asked).toHaveLength(1);
+
+    // Hide the kept list while a stream reset lands.
+    h.list.dispose();
+    rows = kinWorkRowsStart(3, 2);
+
+    // Reopen in real hook order: resume() runs first, then changed(mark) for the new epoch.
+    h.list.resume();
+    h.list.changed({ seq: 3, epoch: 2 });
+    expect(h.asked).toHaveLength(2);
+    await h.answer(page(1, 2, 2, 3));
+    expect(h.asked).toHaveLength(2);
+    expect(h.list.getState()).toMatchObject({ seq: 3, refreshing: false });
   });
 });
