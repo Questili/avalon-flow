@@ -1358,18 +1358,11 @@ describe("statement files", () => {
   });
 
   // A €12,00 debit was read as €1,200 with balances scaled alike, so "It adds up" and a match
-  // started ticked. Each amount reads in the mark it shows; only "1,200" asks the rest of its file.
+  // started ticked. Each amount now reads by its own marks alone; a lone "1,200" or "1.200" as before.
   describe("a statement's decimal mark", () => {
-    const forward = (balances: string, ...debits: ReadonlyArray<string>) =>
-      text(
-        [
-          "Currency: EUR",
-          "B/F;C/F",
-          balances,
-          "Date;Description;Debit;Credit",
-          ...debits.map((debit, at) => `2026-11-2${at};Harbor ${at};${debit};`),
-        ].join("\n"),
-      );
+    const eur = (...lines: ReadonlyArray<string>) => text(["Currency: EUR", ...lines].join("\n"));
+    const forward = (balances: string, debit: string) =>
+      eur("B/F;C/F", balances, "Date;Description;Debit;Credit", `2026-11-20;Harbor;${debit};`);
     const outcome = async (bytes: Uint8Array) => {
       const read = await readStatementFile(bytes);
       if (read._tag !== "read") return assert.fail(JSON.stringify(read));
@@ -1389,7 +1382,7 @@ describe("statement files", () => {
       };
     };
 
-    it("reads a decimal comma, balances included, and an amount in each file's own mark", async () => {
+    it("reads a decimal comma as cents, balances included", async () => {
       assert.deepStrictEqual(await outcome(forward("100,00;88,00", "12,00")), {
         amounts: [1_200],
         opening: 10_000,
@@ -1397,138 +1390,124 @@ describe("statement files", () => {
         check: "adds_up",
         ticked: "all",
       });
-      // A point balance beside a comma debit: each reads as printed.
-      assert.deepInclude(await outcome(forward("100.00;88.00", "12,00")), {
-        amounts: [1_200],
-        check: "adds_up",
-      });
-      // Thousands grouped with a point or a space, in a comma-separated file.
       assert.deepInclude(
         await outcome(
           text(
             [
               "Currency: EUR",
               '"Opening Balance: 10.000,00"',
-              '"Closing Balance: 7.530,88"',
+              '"Closing Balance: 8.765,44"',
               "Date,Description,Debit,Credit,Balance",
               '2026-11-20,Harbor,"1.234,56",,"8.765,44"',
-              '2026-11-21,Quay,"1 234,56",,"7 530,88"',
             ].join("\n"),
           ),
         ),
-        { amounts: [123_456, 123_456], opening: 1_000_000, closing: 753_088, check: "adds_up" },
+        { amounts: [123_456], opening: 1_000_000, closing: 876_544, check: "adds_up" },
       );
     });
 
-    it("reads a point, whole numbers, Indian grouping and printed places as before", async () => {
-      for (const [balances, debit] of [
-        ["100.00;88.00", "12.00"],
-        ["100;88", "12"],
-        ["10,000;8,800", "1,200"],
-      ] as const) {
-        const scale = debit.includes(",") ? 100 : 1;
-        assert.deepStrictEqual(await outcome(forward(balances, debit)), {
-          amounts: [1_200 * scale],
-          opening: 10_000 * scale,
-          closing: 8_800 * scale,
-          check: "adds_up",
-          ticked: "all",
-        });
-      }
-      const indian = await outcome(
-        text(
-          [
-            "Currency: INR",
-            '"Opening Balance: 1,25,000.00"',
-            '"Closing Balance: 1,00,000.00"',
-            "Date,Description,Debit,Credit,Balance",
-            '2026-11-20,Rent,"25,000.00",,"1,00,000.00"',
-          ].join("\n"),
-        ),
-      );
-      assert.deepInclude(indian, { amounts: [2_500_000], opening: 12_500_000, check: "adds_up" });
-      // Yen printed with places it doesn't have, and euros with three.
-      const yen = text(
-        [
-          "Currency: JPY",
-          "B/F;C/F",
-          "10,000.00;8,700.00",
-          "Date;Description;Debit;Credit",
-          "2026-11-20;Harbor;1,200.00;",
-          "2026-11-21;Quay;100.00;",
-        ].join("\n"),
-      );
-      assert.deepInclude(await outcome(yen), { amounts: [1_200, 100], check: "adds_up" });
-      assert.deepInclude(await outcome(forward("1.000;0.880", "0.120")), {
-        amounts: [12],
-        opening: 100,
-        closing: 88,
-        check: "adds_up",
-      });
+    it("reads each amount by its own marks: main's reading, then this one", () => {
+      // [printed, minor units on main, minor units now], in euros.
+      const cells: ReadonlyArray<readonly [string, number | undefined, number | undefined]> = [
+        // Both marks: the last is the decimal.
+        ["1.234,56", undefined, 123_456],
+        ["1.234.567,89", undefined, 123_456_789],
+        ["1,234.56", 123_456, 123_456],
+        ["€ 1.234,56 Cr", undefined, 123_456],
+        // One comma: a decimal unless three digits follow a whole part other than a lone 0.
+        ["12,00", 120_000, 1_200],
+        ["12,5", undefined, 1_250],
+        ["0,00", 0, 0],
+        ["0,880", 88_000, 88],
+        ["0,12345", undefined, undefined],
+        ["12,0000", undefined, undefined],
+        ["1,200", 120_000, 120_000],
+        ["1,25,000", 12_500_000, 12_500_000],
+        ["1,234,56", 12_345_600, 12_345_600],
+        // Points: repeated ones group thousands; a lone one reads as it always did.
+        ["1.234.567", undefined, 123_456_700],
+        ["1.200", 120, 120],
+        ["20.11.2026", undefined, undefined],
+        // Everything else as before.
+        ["1 234,56", undefined, undefined],
+      ];
+      for (const [printed, , now] of cells)
+        assert.strictEqual(parseAmount(printed, 2)?.minor, now, printed);
+      assert.deepInclude(parseAmount("(12,00)", 2), { minor: 1_200, negative: true });
     });
 
-    it("reads 1,200 by the marks its file's other amounts show, and only those", async () => {
-      assert.deepInclude(await outcome(forward("10.000,00;8.800,00", "1.200")), {
-        amounts: [120_000],
-        check: "adds_up",
-      });
-      assert.deepInclude(await outcome(forward("100,00;98,80", "1,200")), {
+    it("reads a lone 1,200 or 1.200, and a dated row that is no transaction, as before", async () => {
+      assert.deepInclude(await outcome(forward("100.00;98.80", "1.200")), {
         amounts: [120],
         check: "adds_up",
       });
-      // Past the table's end, a total's figures say nothing of its rows.
-      const total = (debit: string) =>
-        text(
-          [
-            "Currency: EUR",
-            "B/F;C/F",
-            debit === "12.00" ? "100.00;88.00" : "10.000;8.800",
-            "Date;Description;Debit;Credit",
-            `2026-11-20;Harbor;${debit};`,
-            "Total;VAT rate;0,20;",
-          ].join("\n"),
+      assert.deepInclude(await outcome(forward("10,000.00;8,800.00", "1,200")), {
+        amounts: [120_000],
+        check: "adds_up",
+      });
+      // A memo's comma says nothing of another row's amount.
+      for (const [rent, minor] of [
+        ["1,234", 123_400],
+        ["1,200", 120_000],
+      ] as const)
+        assert.deepInclude(
+          await outcome(
+            eur(
+              "Date;Description;Debit;Credit;Balance",
+              `2026-11-20;Rent;${rent};;`,
+              "2026-11-21;Memo;;;0,20",
+            ),
+          ),
+          { amounts: [minor] },
         );
-      assert.deepInclude(await outcome(total("12.00")), { amounts: [1_200], check: "adds_up" });
-      assert.deepInclude(await outcome(total("1.200")), { amounts: [120], check: "adds_up" });
     });
 
-    it("checks a comma PDF's rows against its pages in the same reading", async () => {
-      const read = await readStatementFile(
-        pdf([
-          [
-            [{ x: 40, text: "Currency: EUR" }],
-            [{ x: 40, text: "Opening Balance : 100,00" }],
+    it.live(
+      "checks a comma PDF's rows against its pages, in its reader process as in this one",
+      () =>
+        Effect.gen(function* () {
+          const bytes = pdf([
             [
-              { x: 40, text: "Date" },
-              { x: 100, text: "Narration" },
-              { x: 330, text: "Withdrawal Amt." },
-              { x: 420, text: "Deposit Amt." },
-              { x: 500, text: "Closing Balance" },
+              [{ x: 40, text: "Currency: EUR" }],
+              [{ x: 40, text: "Opening Balance : 100,00" }],
+              [
+                { x: 40, text: "Date" },
+                { x: 100, text: "Narration" },
+                { x: 330, text: "Withdrawal Amt." },
+                { x: 420, text: "Deposit Amt." },
+                { x: 500, text: "Closing Balance" },
+              ],
+              [
+                { x: 40, text: "20/11/2026" },
+                { x: 100, text: "Harbor" },
+                { x: 330, text: "12,00" },
+                { x: 500, text: "88,00" },
+              ],
+              [
+                { x: 40, text: "21/11/2026" },
+                { x: 100, text: "Quay" },
+                { x: 420, text: "1.234,56" },
+                { x: 500, text: "1.322,56" },
+              ],
+              [{ x: 40, text: "Closing Balance : 1.322,56" }],
             ],
-            [
-              { x: 40, text: "20/11/2026" },
-              { x: 100, text: "Harbor" },
-              { x: 330, text: "12,00" },
-              { x: 500, text: "88,00" },
-            ],
-            [
-              { x: 40, text: "21/11/2026" },
-              { x: 100, text: "Quay" },
-              { x: 420, text: "1.234,56" },
-              { x: 500, text: "1.322,56" },
-            ],
-            [{ x: 40, text: "Closing Balance : 1.322,56" }],
-          ],
-        ]),
-      );
-      if (read._tag !== "read") return assert.fail(JSON.stringify(read));
-      assert.deepStrictEqual(
-        read.statement.rows.map((row) => row.amountMinor),
-        [1_200, 123_456],
-      );
-      const proven = provenTable(read.statement, read.pages ?? []);
-      assert.strictEqual(proven?.check.status, "adds_up");
-    });
+          ]);
+          for (const read of [
+            yield* Effect.promise(() => readStatementFile(bytes)),
+            yield* readIsolated(bytes, "EUR"),
+          ]) {
+            if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+            assert.deepStrictEqual(
+              read.statement.rows.map((row) => row.amountMinor),
+              [1_200, 123_456],
+            );
+            assert.strictEqual(
+              provenTable(read.statement, read.pages ?? [])?.check.status,
+              "adds_up",
+            );
+          }
+        }),
+    );
   });
 
   it("refuses what isn't a statement", async () => {

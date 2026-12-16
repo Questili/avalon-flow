@@ -137,10 +137,9 @@ export const provenTable = (statement: Statement, pages: ReadonlyArray<Statement
     kind: statement.kind,
     currency: statement.currency,
     dateOrder,
-    decimal: statement.decimal,
     opening: statement.openingMinor,
     texts,
-    pages: pagesFor(texts, statement.rows, statement.currency, dateOrder, statement.decimal),
+    pages: pagesFor(texts, statement.rows, statement.currency, dateOrder),
   });
   const balanced = bound.pages.every((page) => page.rows.every((row) => row.balanceMinor !== null));
   // Binding restores every printed balance, including repeats of the day's closing figure.

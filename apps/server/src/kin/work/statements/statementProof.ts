@@ -8,10 +8,8 @@ import {
   FORWARD,
   isExact,
   isHeaderLine,
-  type DecimalMark,
   looksLikeMoney,
   parseAmount,
-  readAmount,
   isDated,
   parseDay,
   signedMoney,
@@ -100,7 +98,6 @@ const tokensOf = (
   line: string,
   digits: number,
   columns: ReadonlyArray<Column> = [],
-  decimal?: DecimalMark,
 ): ReadonlyArray<Token> => {
   const words = [...line.matchAll(/\S+/g)];
   return words.flatMap((word, at) => {
@@ -112,7 +109,7 @@ const tokensOf = (
       if (column === undefined || farFrom(place, column) > INTEGER_SLACK) return [];
     } else if (!looksLikeMoney(word[0], digits)) return [];
     const mark = /^(cr|dr)\.?$/i.test(words[at + 1]?.[0] ?? "") ? ` ${words[at + 1]![0]}` : "";
-    const amount = readAmount(`${word[0]}${mark}`, digits, "account", decimal);
+    const amount = parseAmount(`${word[0]}${mark}`, digits);
     return amount === undefined ? [] : [{ ...amount, ...place }];
   });
 };
@@ -157,13 +154,7 @@ const textDateOrder = (texts: ReadonlyArray<string>, fallback: DateOrder) =>
   );
 
 /** The lines of a page that start with a date, each with the block its narration wraps onto. */
-const datedOf = (
-  text: string,
-  header: ReadonlyArray<Column>,
-  digits: number,
-  order: DateOrder,
-  decimal?: DecimalMark,
-) => {
+const datedOf = (text: string, header: ReadonlyArray<Column>, digits: number, order: DateOrder) => {
   const lines = text.split("\n");
   let columns = header;
   let current: Dated | undefined;
@@ -183,7 +174,7 @@ const datedOf = (
           : "";
       current = {
         date,
-        own: tokensOf(line, digits, columns, decimal),
+        own: tokensOf(line, digits, columns),
         wrapped: [],
         columns,
         said: squash(`${prior} ${line}`),
@@ -194,7 +185,7 @@ const datedOf = (
     } else if (current !== undefined) {
       if (END_OF_TABLE.test(line.trim())) current = undefined;
       else {
-        current.wrapped.push(...tokensOf(line, digits, current.columns, decimal));
+        current.wrapped.push(...tokensOf(line, digits, current.columns));
         current.said += squash(line);
         current.raw += ` ${line.trim()}`;
       }
@@ -293,8 +284,6 @@ export const bindRows = (input: {
   readonly currency: string;
   /** The order the statement's region reads numeric dates in; its own dates decide first. */
   readonly dateOrder: DateOrder;
-  /** The mark the table read its "1,200"s in, when its own amounts showed one. */
-  readonly decimal?: DecimalMark | undefined;
   readonly opening: number | null;
   /** Every page's text, from page 1; "" for a page with no text layer. */
   readonly texts: ReadonlyArray<string>;
@@ -334,7 +323,7 @@ export const bindRows = (input: {
   let undirected = 0;
   const read = input.pages.map(({ page }) => {
     const text = input.texts[page - 1] ?? "";
-    return text.trim() === "" ? undefined : datedOf(text, header, digits, order, input.decimal);
+    return text.trim() === "" ? undefined : datedOf(text, header, digits, order);
   });
   // How closely money sits under a header on the pages that print one; a carried one must match.
   const slack =
@@ -536,14 +525,13 @@ export const pagesFor = (
   rows: ReadonlyArray<ReadRow>,
   currency: string,
   dateOrder: DateOrder,
-  decimal?: DecimalMark,
 ) => {
   const headerLine = texts.flatMap((text) => text.split("\n")).find(isHeaderLine);
   const header = headerLine === undefined ? [] : columnsOf(headerLine);
   const digits = currencyDigits(currency);
   const order = textDateOrder(texts, dateOrder);
   const lines = texts.flatMap((text, at) =>
-    datedOf(text, header, digits, order, decimal).map((line) => ({ ...line, page: at + 1 })),
+    datedOf(text, header, digits, order).map((line) => ({ ...line, page: at + 1 })),
   );
   const pages = texts.map((_, at) => ({ page: at + 1, rows: [] as Array<ReadRow> }));
   let next = 0;
