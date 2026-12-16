@@ -3544,7 +3544,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         yield* approveFixtureAlertSender(orgId, owner);
         if (sender !== undefined)
           yield* sql`UPDATE kin_bank_senders SET address = ${sender} WHERE org_id = ${orgId}`;
-        fake.deliver({
+        const sent = fake.deliver({
           to: address,
           from,
           subject: "A question about the schedule",
@@ -3556,6 +3556,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         const woken = yield* sql`SELECT 1 FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse'`;
         assert.lengthOf(woken, wakes);
+        // An agent's own look in the mailbox leaves the quiet sender out too.
+        yield* wake({ person: owner });
+        const listed = yield* callTool(address, "mail_list_threads", {});
+        const read = yield* Effect.result(
+          callTool(address, "mail_read_thread", { threadId: sent.threadId }),
+        );
+        assert.strictEqual((listed.quoted ?? "").includes("about the schedule"), wakes === 1);
+        assert.strictEqual(read._tag === "Success", wakes === 1);
       }),
     );
   });
