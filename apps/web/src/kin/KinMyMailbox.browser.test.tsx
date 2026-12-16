@@ -107,7 +107,7 @@ describe("Your mailbox", () => {
     await expect.element(page.getByRole("button", { name: "Connect Microsoft" })).toBeDisabled();
     await userEvent.click(page.getByRole("button", { name: "Connect Google" }));
     expect(host.started).toEqual([{ orgId: "org-1", service: "google", returnTo: "web" }]);
-    await userEvent.type(
+    await userEvent.fill(
       page.getByRole("textbox"),
       "https://kin.invented/oauth/return?state=w.x&code=y",
     );

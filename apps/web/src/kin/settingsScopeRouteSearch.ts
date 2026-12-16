@@ -35,7 +35,7 @@ export const retainSettingsScope: SearchMiddleware<SettingsScopeSearch> = ({ sea
 };
 
 // Kept in sync with SPLIT_SETTINGS_PATHS in settingsSearch.ts so non-split routes skip loading it.
-const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
+export const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
   "/settings/appearance",
   "/settings/source-control",

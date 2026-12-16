@@ -54,6 +54,7 @@ export interface FeatureMap {
 }
 
 export interface Inventory {
+  readonly sourceProblems?: ReadonlyArray<string>;
   /** Web route ids (`tasks`, `settings/check-ins`) to the file that defines them. */
   readonly webRoutes: ReadonlyMap<string, string>;
   /** The record panes a place opens from its search params. */
@@ -126,22 +127,38 @@ export function readInventory(root = REPO_ROOT): Inventory {
         webRoutes.set(`settings/${settings[1]}`, path);
     }
   }
-  const places = read(root, "apps/web/src/kin/kinPlaceSearch.ts");
-  const validator = places.slice(places.indexOf("export function validateKinPlaceSearch"));
-  const webParams = new Set(
-    [...validator.slice(0, validator.indexOf("\n}")).matchAll(/\{ (\w+)(?::|\s*\})/g)].map(
-      (match) => match[1]!,
-    ),
+  const sourceProblems: string[] = [];
+  const block = (path: string, marker: string, end: string) => {
+    const source = NodeFS.existsSync(NodePath.join(root, path)) ? read(root, path) : "";
+    const start = source.indexOf(marker);
+    const stop = source.indexOf(end, start + marker.length);
+    if (start === -1 || stop === -1) {
+      sourceProblems.push(`${path}: ${start === -1 ? "" : "end of "}${marker} not found`);
+      return "";
+    }
+    return source.slice(start, stop);
+  };
+  const validator = block(
+    "apps/web/src/kin/kinPlaceSearch.ts",
+    "export function validateKinPlaceSearch",
+    "\n}",
   );
-  const routes = read(root, "apps/mobile/src/features/chats/routes.tsx");
-  const screens = routes.slice(routes.indexOf("export const KIN_SCREENS"));
+  const webParams = new Set(
+    [...validator.matchAll(/\{ (\w+)(?::|\s*\})/g)].map((match) => match[1]!),
+  );
+  const screens = block(
+    "apps/mobile/src/features/chats/routes.tsx",
+    "export const KIN_SCREENS",
+    "\n};",
+  );
   const phoneScreens = new Map<string, "page" | "sheet">();
-  for (const match of screens
-    .slice(0, screens.indexOf("\n};"))
-    .matchAll(/\n {2}(\w+): createNativeStackScreen\(\{([\s\S]*?)\n {2}\}\),/g))
+  for (const match of screens.matchAll(
+    /\n {2}(\w+): createNativeStackScreen\(\{([\s\S]*?)\n {2}\}\),/g,
+  ))
     phoneScreens.set(match[1]!, /sheetRoute/.test(match[2]!) ? "sheet" : "page");
   const rpcs = new Set<string>(KinRpcs.map((rpc) => rpc._tag));
   return {
+    sourceProblems,
     webRoutes,
     webParams,
     phoneScreens,
@@ -226,7 +243,7 @@ export function checkFeatureMap(
   inventory: Inventory,
   exists: (path: string) => boolean = (path) => NodeFS.existsSync(NodePath.join(REPO_ROOT, path)),
 ): Array<string> {
-  const problems: Array<string> = [];
+  const problems = [...(inventory.sourceProblems ?? [])];
   const ids = new Set<string>();
   const listed = { web: new Set<string>(), phone: new Set<string>(), tools: new Set<string>() };
   for (const feature of map.features) {

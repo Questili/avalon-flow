@@ -9,9 +9,11 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
@@ -236,6 +238,32 @@ describe("KinGitHubLogin", () => {
         assert.equal(reconnect.signIn?.code, "WXYZ-2345");
         yield* h.login.cancel(owner, { orgId });
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a failed owner read warns but still refuses the GitHub login change", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      const warnings: unknown[] = [];
+      const failure = yield* refusal(h.login.cancel(coOwner, { orgId })).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (_, sql) =>
+          Effect.succeed(sql.unsafe("SELECT * FROM missing_people_fixture")),
+        ),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Warn") warnings.push(message);
+            }),
+          ]),
+        ),
+      );
+      assert.strictEqual(failure.reason, "not_allowed");
+      assert.strictEqual(yield* h.calls, "");
+      assert.include(
+        JSON.stringify(warnings),
+        "Kin couldn't check the owner level for GitHub sign-in",
+      );
+      assert.isNull((yield* h.login.cancel(coOwner, { orgId })).signIn);
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("only the owner and co-owners reach it", () =>

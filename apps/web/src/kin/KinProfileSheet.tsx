@@ -393,8 +393,6 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
   );
 }
 
-export { useKinMe } from "./useKinMe";
-
 function Field(props: { readonly label: string; readonly children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-1">

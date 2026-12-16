@@ -182,7 +182,7 @@ async function addWithKey() {
   const dialog = page.getByRole("dialog");
   // One service not yet connected opens on it; a named service needs no name of its own.
   expect(dialog.getByRole("textbox", { name: "Name" }).query()).toBeNull();
-  await userEvent.type(dialog.getByLabelText("Key"), KEY);
+  await userEvent.fill(dialog.getByLabelText("Key"), KEY);
   return dialog;
 }
 

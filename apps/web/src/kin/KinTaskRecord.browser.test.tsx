@@ -155,14 +155,14 @@ describe("a task's links and its project's note", () => {
     );
 
     await userEvent.click(page.getByRole("button", { name: "Add a link" }));
-    await userEvent.type(page.getByRole("textbox", { name: "Web address" }), "javascript:alert(1)");
+    const address = page.getByRole("textbox", { name: "Web address" });
+    await userEvent.fill(address, "javascript:alert(1)");
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("A link needs a web address that starts with https:// or http://.");
     await expect.element(page.getByRole("button", { name: "Add link" })).toBeDisabled();
-    await userEvent.clear(page.getByRole("textbox", { name: "Web address" }));
-    await userEvent.type(page.getByRole("textbox", { name: "Web address" }), figma);
-    await userEvent.type(page.getByRole("textbox", { name: "Name (optional)" }), "Screens");
+    await userEvent.fill(address, figma);
+    await userEvent.fill(page.getByRole("textbox", { name: "Name (optional)" }), "Screens");
     await userEvent.click(page.getByRole("button", { name: "Add link" }));
     expect(state.links).toEqual([{ url: figma, name: "Screens" }]);
 
@@ -196,7 +196,7 @@ describe("a task's links and its project's note", () => {
       .toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Edit Note for every task" }));
-    await userEvent.type(
+    await userEvent.fill(
       page.getByRole("textbox", { name: "Note for every task" }),
       "Invented: brand blue is #1a4f8b",
     );
