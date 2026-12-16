@@ -411,7 +411,8 @@ it.effect(
       assert.deepStrictEqual(texts((yield* card(huge.askId)).blocks), [
         "₹9,00,00,00,00,00,000.00 is far above what Rhea usually pays: check the amount.",
       ]);
-      yield* proposeMoney(big, charge);
+      // This turn also carries the tap above, so it isn't only her typed words: the card stays.
+      yield* confirm((yield* proposeMoney(big, charge)).askId, "linear");
       const twin = yield* proposeMoney(big, {
         ...charge,
         target: "Linear Inc.",

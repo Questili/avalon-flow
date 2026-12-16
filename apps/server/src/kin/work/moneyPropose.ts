@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
@@ -17,6 +18,7 @@ import {
   inAskTurn,
   refuseAsk,
 } from "../questions/askTool.ts";
+import { expenseFileRefusal, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
 import { endCarry } from "../lead/sessionCarry.ts";
 import { sensitiveShown } from "./sensitiveReads.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
@@ -133,6 +135,24 @@ export const proposeIssue = (
     }),
   );
 
+/**
+ * The turn is only the person's own typed words: no schedule, tap, relay or attached file stands
+ * in for them saying it. Unknown counts as no, which keeps the card.
+ */
+const saidItThemselves = Effect.fn("KinMoneyPropose.saidItThemselves")(
+  function* (lead: Parameters<typeof askRecipient>[0]) {
+    if (!(yield* turnAllTypedByPerson(lead))) return false;
+    if ((yield* expenseFileRefusal(lead)) !== undefined) return false;
+    const sql = yield* SqlClient.SqlClient;
+    const files = yield* sql`SELECT 1 FROM kin_events e JOIN kin_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+      WHERE e.org_id = ${lead.orgId} AND e.wakeup_id = ${lead.wakeupId}
+        AND json_array_length(COALESCE(m.attachments_json, '[]')) > 0 LIMIT 1`;
+    return files.length === 0;
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
   lead: Parameters<typeof askRecipient>[0],
   chatId: Parameters<typeof askRecipient>[1],
@@ -163,7 +183,7 @@ const openMoneyCard = Effect.fn("KinMoneyPropose.openCard")(function* (
       `What ${plan.name} paid goes on a card to ${plan.name} alone, in their own chat with you: leave to out there. Nothing was put to anyone.`,
     );
   // Their own words with nothing to check (no mail, no odd amount, no likely twin) need no card.
-  if (plan.kind === "owed_expense" && plan.notes.length === 0) {
+  if (plan.kind === "owed_expense" && plan.notes.length === 0 && (yield* saidItThemselves(lead))) {
     const payer = KinPersonId.make(plan.personId);
     const done = yield* recordOwedExpense(
       lead.orgId,
