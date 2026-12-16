@@ -28,6 +28,7 @@ import {
   KinWorkCreateInput,
   KinWorkUpdateInput,
   kinSpaceAggregate,
+  type KinSpaceArchiveWorkflows,
   kinSpaceBlockKit,
   kinSpaceCanChoose,
   kinSpaceBlocks,
@@ -1234,8 +1235,10 @@ const rawAt = Effect.fn("KinSpaces.rawAt")(function* (
   return row;
 });
 
-const refused = (rev: number, errors: ReadonlyArray<KinSpaceProblem>) =>
-  ({ ok: false, rev, errors }) as const;
+const refused = (
+  rev: number,
+  errors: ReadonlyArray<KinSpaceProblem>,
+): Extract<KinSpaceShapeResult, { ok: false }> => ({ ok: false, rev, errors });
 
 const archiveAllowed = Effect.fn("KinSpaces.archiveAllowed")(function* (
   person: PersonIdentity,
@@ -1243,6 +1246,26 @@ const archiveAllowed = Effect.fn("KinSpaces.archiveAllowed")(function* (
 ) {
   if (team && !(yield* ownerLevel(person.orgId, person.personId))) return yield* notHere;
 });
+
+const archiveWorkflows = Effect.fn("KinSpaces.archiveWorkflows")(function* (
+  person: PersonIdentity,
+  space: string,
+) {
+  const workflows: Array<KinSpaceArchiveWorkflows[number]> = [];
+  for (const row of yield* Processes.saved({ ...person, space }, undefined, "owners")) {
+    const id = row.process_id;
+    const pending = row.status === "paused" && (yield* Processes.hasWaitingRuns(person.orgId, id));
+    if (row.status !== "active" && !pending) continue;
+    const { name } = yield* Processes.decode(row.body);
+    workflows.push({ id, name, rev: row.rev, ...(pending ? { pending: true as const } : {}) });
+  }
+  return workflows;
+});
+
+export function archiveAddsWorkflow(shown: readonly string[], current: KinSpaceArchiveWorkflows) {
+  const ids = new Set(shown);
+  return current.some((flow) => !flow.pending && !ids.has(flow.id));
+}
 
 export const retirement = Effect.fn("KinSpaces.retirement")(function* (
   person: PersonIdentity,
@@ -1255,17 +1278,9 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
   const now = yield* current(orgId, space, team ? TEAM : personId);
   if (!(yield* spaceOpenTo(person, yield* viewerFor([person], orgId), now)))
     return yield* unknownSpace;
-  const rows = yield* Processes.saved({ orgId, personId, space }, undefined, "owners");
-  const workflows = yield* Effect.forEach(
-    rows.filter((row) => row.status === "active"),
-    (row) =>
-      Effect.map(Processes.decode(row.body), (def) => ({
-        id: row.process_id,
-        rev: row.rev,
-        name: def.name,
-      })),
-  );
-  const mine = rows.filter((row) => row.status === "paused" && row.person_id === personId);
+  const workflows = now.archived ? [] : yield* archiveWorkflows(person, space);
+  const rows = now.archived ? yield* Processes.saved({ orgId, personId, space }) : [];
+  const mine = rows.filter((row) => row.status === "paused");
   const canResume =
     now.archived &&
     Option.isSome(
@@ -1276,15 +1291,30 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
         }).pipe(Effect.catchTags({ KinChatError: () => Effect.succeed(false) })),
       ),
     );
+  const active = workflows.filter((flow) => !flow.pending);
+  const waiting = workflows.filter((flow) => flow.pending);
   return {
     canResume,
+    card: {
+      question: `Archive “${now.body.name}”${team ? " for everyone" : ""}?`,
+      detail: [
+        active.length ? "These workflows will pause:" : "No workflows will pause.",
+        ...active.map((flow) => "• " + flow.name),
+        ...(waiting.length
+          ? ["Paused workflows with waiting runs:", ...waiting.map((flow) => "• " + flow.name)]
+          : []),
+        "Records stay. Restore from Spaces → Archived.",
+      ].join("\n"),
+      yes: "Archive space",
+      no: "Keep space",
+    },
     snapshot: {
       space,
       personId,
       rev: now.rev,
       name: now.body.name,
       archived: now.archived,
-      workflows,
+      workflows: active,
     },
   };
 }, settled);
@@ -1532,6 +1562,26 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           if ((size?.n ?? 0) >= 50)
             return yield* invalid("This team already has 50 custom spaces.");
         } else if (!now.stored?.body) return yield* unknownSpace;
+        // Old clients sent only the layout revision. Card taps check their sealed preview.
+        if (
+          input.archive &&
+          screenPerson &&
+          input.archiveActive !== undefined &&
+          (yield* seesWorkflows(viewer, caller.person))
+        ) {
+          const fresh = yield* archiveWorkflows(caller.person, space);
+          if (archiveAddsWorkflow(input.archiveActive, fresh))
+            return {
+              ...refused(now.rev, [
+                {
+                  code: "stale",
+                  message:
+                    "Workflows changed. Nothing was archived. Review the list and confirm again.",
+                },
+              ]),
+              archiveWorkflows: fresh,
+            };
+        }
         // Over a team list, the space is that list's own pages, never the starter it began from.
         const fields =
           added?.list === undefined
