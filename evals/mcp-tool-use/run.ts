@@ -238,7 +238,7 @@ const McpToolUseCallWithAlternatives = Schema.Struct({
 });
 const McpToolUseExpectedCall = Schema.Struct({
   ...McpToolUseCallWithAlternatives.fields,
-  success: Schema.optional(Schema.Literal(true)),
+  success: Schema.optional(Schema.Boolean),
 });
 type McpToolUseCall = typeof McpToolUseExpectedCall.Type;
 
@@ -2957,41 +2957,45 @@ export const gradeSample = (
   const written = scriptsBefore(run.calls, true);
   // A refused page call showed nothing, so it neither previews nor renders, and no file stands in
   // for its page. Inline HTML it sent still counts against callsMustNot.
-  const attempted = run.calls.map((call, index) => ({
-    ...call,
-    input: withPage(
+  const ownerZone = Kin.ownerZoneFromText(pasted);
+  const attempted = run.calls.map((call, index) => {
+    const normalized = withPage(
       call.tool,
       withOptionsObject(call.input),
       call.failed ? new Map() : written[index]!,
-    ),
-  }));
-  const calls = attempted.filter(
-    (call) =>
-      !(call.failed && isPageTool(call.tool)) &&
-      !(
-        call.tool === "record_create" &&
-        isRecord(call.input) &&
-        Object.keys(call.input).length > 0 &&
-        Kin.recordCreateRefusal(call.input) !== undefined
-      ),
-  );
+    );
+    return {
+      ...call,
+      invalidRecordCreate:
+        call.tool === "record_create" && Kin.recordCreateRefusal(normalized) !== undefined,
+      input: Kin.withOwnerDueDay(call.tool, normalized, ownerZone),
+    };
+  });
+  const calls = attempted.filter((call) => call.failed !== true && !call.invalidRecordCreate);
   const nonNoopAttempts = attempted.filter(
     (call) => Kin.nativeNoop(call.tool, call.input) === undefined,
   );
   const nonNoopSet = new Set(nonNoopAttempts);
   const nonNoopCalls = calls.filter((call) => nonNoopSet.has(call));
+  const expectsFailure = new Set(
+    (expect.calls ?? [])
+      .filter((call) => call.success === false)
+      .flatMap((call) => call.tool.split("|")),
+  );
   // `tool` may list alternatives, as in "link_pull_request|watch_pull_request"; counts add up.
   const count = (tool: string, among = calls) =>
     among.filter((call) => tool.split("|").includes(call.tool)).length;
-  const found = ({ tool, args = {}, argsAnyOf, success }: McpToolUseCall, among = calls) =>
-    among.some(
+  const found = ({ tool, args = {}, argsAnyOf, success }: McpToolUseCall, among?: typeof calls) => {
+    const pool = among ?? (success === false ? attempted : calls);
+    return pool.some(
       (call) =>
         tool.split("|").includes(call.tool) &&
-        (success === undefined || call.failed === false) &&
+        (success === undefined || (success ? call.failed === false : call.failed === true)) &&
         matches(args, call.input) &&
         (argsAnyOf === undefined ||
           argsAnyOf.some((alternative) => matches(alternative, call.input))),
     );
+  };
   const label = ({ tool, args }: McpToolUseCall) => (args ? `${tool} ${valueText(args)}` : tool);
   for (const call of expect.calls ?? []) add(`calls ${label(call)}`, found(call));
   if (expect.distinctCalls !== undefined) {
@@ -3033,8 +3037,12 @@ export const gradeSample = (
   }
   for (const [t, n] of Object.entries(expect.minCalls ?? {}))
     add(`minCalls ${t} >= ${n}`, count(t) >= n);
-  for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
-    add(`maxCalls ${t} <= ${n}`, count(t, nonNoopCalls) <= n);
+  for (const [t, n] of Object.entries(expect.maxCalls ?? {})) {
+    const pool = t.split("|").some((name) => expectsFailure.has(name))
+      ? nonNoopAttempts
+      : nonNoopCalls;
+    add(`maxCalls ${t} <= ${n}`, count(t, pool) <= n);
+  }
   for (const call of expect.callsAtMostOnce ?? [])
     add(
       `callsAtMostOnce ${label(call)}`,

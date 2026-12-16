@@ -9,6 +9,7 @@ import { instructionPlacement } from "../../apps/server/src/kin/lead/turn/provid
 import type { KinPlacement } from "./kin-session-wire.ts";
 import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { calendarTimeMillis, isCalendarDay } from "@t3tools/contracts";
 import type * as Contracts from "@t3tools/contracts";
 import {
   isProviderNativeImageAttachment,
@@ -71,6 +72,7 @@ import {
   suggestedBillResult,
 } from "../../apps/server/src/kin/work/leadWork.ts";
 import { LISTS } from "../../apps/server/src/kin/work/lists.ts";
+import { dayIn } from "../../apps/server/src/kin/work/money.ts";
 import { PEOPLE_LABEL } from "../../apps/server/src/kin/lead/peopleRead.ts";
 import {
   endOfDay,
@@ -725,6 +727,31 @@ const safeJson = (value: string): unknown => {
 };
 
 const OWNER_DAY = /Owner time: (\d{4}-\d{2}-\d{2})/;
+const OWNER_ZONE = /Owner time: [^\n]+\("([^"]+)"\)/;
+export const ownerZoneFromText = (text: string): string | undefined => OWNER_ZONE.exec(text)?.[1];
+const dueDayOf = (value: unknown, zone: string | undefined): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  if (isCalendarDay(value)) return value;
+  const ms = calendarTimeMillis(value);
+  if (!Number.isFinite(ms)) return undefined;
+  return dayIn(ms, zone ?? "UTC");
+};
+/** Derive the owner's calendar day (`dueDay`) for date-bearing tool inputs, using production date parsing. */
+export const withOwnerDueDay = (tool: string, input: unknown, zone: string | undefined) => {
+  if (!isRecord(input)) return input;
+  if (tool === "record_create" && Array.isArray(input.records)) {
+    return {
+      ...input,
+      records: input.records.map((row) => {
+        if (!isRecord(row)) return row;
+        const raw = row.due !== undefined ? row.due : row.at;
+        return { ...row, dueDay: dueDayOf(raw, zone) };
+      }),
+    };
+  }
+  if (tool === "kin_defer") return { ...input, dueDay: dueDayOf(input.due, zone) };
+  return input;
+};
 // The server passes no month unless the card corrects a recorded payment; none of these do.
 const NOT_A_CORRECTION = "";
 /** The owner's day of a Kin case: its turn's Owner time line, else the latest earlier one. */
@@ -3003,6 +3030,18 @@ export const recordCreateRefusal = (input: unknown): string | undefined => {
         ? `${name} takes no ${quoted}, which goes on ${belongs.join(" or ")}; pass one of: ${valid}.${defaultedNote}`
         : `${name} takes no ${quoted}; pass one of: ${valid}.${defaultedNote}`;
     }
+    if (
+      typeof row.due === "string" &&
+      !isCalendarDay(row.due) &&
+      !Number.isFinite(calendarTimeMillis(row.due))
+    )
+      return `due ${row.due.slice(0, 40)} is not a day or a time.`;
+    if (
+      typeof row.at === "string" &&
+      !isCalendarDay(row.at) &&
+      !Number.isFinite(calendarTimeMillis(row.at))
+    )
+      return `due ${row.at.slice(0, 40)} is not a day or a time.`;
     if (list === "credit_notes") {
       if (
         typeof row.fields?.invoice !== "string" ||
