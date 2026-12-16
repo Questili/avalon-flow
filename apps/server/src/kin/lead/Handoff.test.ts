@@ -2030,7 +2030,9 @@ it.effect(
         yield* connectThree(orgId);
         assert.isTrue(yield* toolAdmitted(techWake, "kin_connection_call", {}));
         assert.deepStrictEqual(
-          (yield* turnMailboxes(techWake)).rows.map((row) => row.connectionId),
+          (yield* turnMailboxes(techWake)).rows
+            .filter((row) => !row.calendarOnly)
+            .map((row) => row.connectionId),
           ["meera-own"],
         );
 
@@ -2619,7 +2621,9 @@ it.effect(
         // Her own mailbox, as in her own chat; no company mailbox or connector closed to teammates.
         yield* connectThree(orgId);
         assert.deepStrictEqual(
-          (yield* turnMailboxes(turn)).rows.map((row) => row.connectionId),
+          (yield* turnMailboxes(turn)).rows
+            .filter((row) => !row.calendarOnly)
+            .map((row) => row.connectionId),
           ["meera-own"],
         );
         // Lifted: her next request reaches Ops.

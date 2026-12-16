@@ -8548,12 +8548,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             MEERA,
           );
 
-          // Her own turn lists her mailbox alone; the company's account answers to nothing there.
+          // Her own turn lists her mailbox, and the company's for its calendar alone: no mail there.
           yield* wake({ person: member });
           const listed = yield* connections.tools(scope, {});
           assert.deepStrictEqual(
             listed.connections?.map((one) => one.account),
-            [MEERA],
+            [MEERA, ACCOUNTS],
           );
           assert.isUndefined(listed.recentlySent);
           const company = yield* callTool(ACCOUNTS, "mail_send", {
@@ -9595,7 +9595,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           yield* wake({ person: member });
           assert.deepStrictEqual(
             (yield* connections.tools(scope, {})).connections?.map((one) => one.account),
-            homes,
+            [...homes, ACCOUNTS],
           );
           const mail = (subject: string) => ({ to: ["ravi@lumen.example"], subject, body: "x" });
           assert.strictEqual(
@@ -10216,11 +10216,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           VALUES ('pulse-draft', ${orgId}, ${lead}, 'pulse', 'P2', ${JSON.stringify(event)}, 0, 0,
             'queued')`;
         yield* wake({ eventId: "pulse-draft" });
-        // Her turn alone: her mailbox, never the company's, and the card waits in her chat.
+        // Her turn alone: her mailbox, the company's for its calendar only; the card waits in her chat.
         const listed = yield* (yield* KinConnections).tools(scope, {});
         assert.deepStrictEqual(
           listed.connections?.map((one) => one.account),
-          [MEERA],
+          [MEERA, ACCOUNTS],
         );
         const drafted = yield* callTool(MEERA, "mail_send", {
           to: ["ravi@lumen.example"],
@@ -10717,14 +10717,34 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             },
           ],
         };
-        const rule = (mailbox: string | null, by: KinPersonId, prepared = invoice) =>
-          Connections.confirmRefusal(orgId, { personId: mailbox }, by, prepared);
+        const rule = (
+          mailbox: string | null,
+          by: KinPersonId,
+          prepared: Parameters<typeof Connections.confirmRefusal>[3] = invoice,
+        ) => Connections.confirmRefusal(orgId, { personId: mailbox }, by, prepared);
         assert.strictEqual(yield* rule(member, member), Connections.MONEY_CONFIRM);
         assert.isNull(yield* rule(member, member, { ...invoice, attachments: [] }));
         assert.isNull(yield* rule(coOwner, coOwner));
         assert.strictEqual(yield* rule(coOwner, owner), OWN_CONFIRM_ONLY);
         assert.isNull(yield* rule(null, coOwner));
         assert.isNotNull(yield* rule(null, member, { ...invoice, attachments: [] }));
+        // Someone taken off the team confirms nothing from the company's, an event included.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${member}`;
+        assert.isNotNull(
+          yield* rule(null, member, {
+            _tag: "eventDelete",
+            calendarId: "primary",
+            calendarName: null,
+            eventId: "ev-1",
+            title: "Sync",
+            start: "2026-11-30T10:00:00Z",
+            end: "2026-11-30T10:30:00Z",
+            occurrence: false,
+            notifyGuests: false,
+            revision: "1",
+          }),
+        );
       }),
     ),
   );
