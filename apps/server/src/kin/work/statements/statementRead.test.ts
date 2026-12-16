@@ -11,9 +11,10 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
-import { defaultSelection, reviewCard } from "./statementCard.ts";
+import { defaultSelection } from "./statementCard.ts";
 import { readStatementFile, TOO_LARGE } from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
+import { provenTable } from "./statementReading.ts";
 import { READER_LIMITS, readerEnv, readIsolated, runReader } from "./statementReader.ts";
 import { checkBalances, currencyIn, parseAmount, parseDay, readTable } from "./statementTable.ts";
 
@@ -1357,84 +1358,83 @@ describe("statement files", () => {
   });
 
   // A €12,00 debit was read as €1,200 with balances scaled alike, so "It adds up" and a match
-  // started ticked. The file's own amounts decide its decimal mark, never one cell alone.
+  // started ticked. Each amount reads in the mark it shows; only "1,200" asks the rest of its file.
   describe("a statement's decimal mark", () => {
-    const forward = (balances: string, debit: string, delimiter = ";") =>
+    const forward = (balances: string, ...debits: ReadonlyArray<string>) =>
       text(
         [
           "Currency: EUR",
-          ["B/F", "C/F"].join(delimiter),
+          "B/F;C/F",
           balances,
-          ["Date", "Description", "Debit", "Credit"].join(delimiter),
-          ["2026-11-20", "Harbor", debit, ""].join(delimiter),
+          "Date;Description;Debit;Credit",
+          ...debits.map((debit, at) => `2026-11-2${at};Harbor ${at};${debit};`),
         ].join("\n"),
       );
     const outcome = async (bytes: Uint8Array) => {
       const read = await readStatementFile(bytes);
-      if (read._tag !== "read") return { tag: read._tag, ...("reason" in read ? read : {}) };
-      const review = {
-        statement: read.statement,
-        format: read.format,
-        source: "file" as const,
-        known: new Map(),
-        matches: new Map(),
-      };
+      if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+      const { statement } = read;
       return {
-        tag: read._tag,
-        amounts: read.statement.rows.map((row) => row.amountMinor),
-        opening: read.statement.openingMinor,
-        closing: read.statement.closingMinor,
-        check: read.statement.check.status,
-        line: read.statement.check.line,
-        ticked: defaultSelection(review).ticked,
-        summary: reviewCard("st_fixture", review, []).summary,
+        amounts: statement.rows.map((row) => row.amountMinor),
+        opening: statement.openingMinor,
+        closing: statement.closingMinor,
+        check: statement.check.status,
+        ticked: defaultSelection({
+          statement,
+          format: read.format,
+          source: "file",
+          known: new Map(),
+          matches: new Map(),
+        }).ticked,
       };
     };
 
-    it("reads a decimal comma, balances included, and says so on the card", async () => {
-      const comma = await outcome(forward("100,00;88,00", "12,00"));
-      assert.deepInclude(comma, {
+    it("reads a decimal comma, balances included, and an amount in each file's own mark", async () => {
+      assert.deepStrictEqual(await outcome(forward("100,00;88,00", "12,00")), {
         amounts: [1_200],
         opening: 10_000,
         closing: 8_800,
         check: "adds_up",
         ticked: "all",
       });
-      assert.include(comma.line, "€100.00");
-      assert.include(comma.summary?.join("\n"), "12,00 is €12.00");
-      // Thousands grouped with a point or a space, in a comma-separated file.
-      const grouped = await outcome(
-        text(
-          [
-            "Currency: EUR",
-            '"Opening Balance: 10.000,00"',
-            '"Closing Balance: 7.530,88"',
-            "Date,Description,Debit,Credit,Balance",
-            '2026-11-20,Harbor,"1.234,56",,"8.765,44"',
-            '2026-11-21,Quay,"1 234,56",,"7 530,88"',
-          ].join("\n"),
-        ),
-      );
-      assert.deepInclude(grouped, {
-        amounts: [123_456, 123_456],
-        opening: 1_000_000,
-        closing: 753_088,
+      // A point balance beside a comma debit: each reads as printed.
+      assert.deepInclude(await outcome(forward("100.00;88.00", "12,00")), {
+        amounts: [1_200],
         check: "adds_up",
       });
+      // Thousands grouped with a point or a space, in a comma-separated file.
+      assert.deepInclude(
+        await outcome(
+          text(
+            [
+              "Currency: EUR",
+              '"Opening Balance: 10.000,00"',
+              '"Closing Balance: 7.530,88"',
+              "Date,Description,Debit,Credit,Balance",
+              '2026-11-20,Harbor,"1.234,56",,"8.765,44"',
+              '2026-11-21,Quay,"1 234,56",,"7 530,88"',
+            ].join("\n"),
+          ),
+        ),
+        { amounts: [123_456, 123_456], opening: 1_000_000, closing: 753_088, check: "adds_up" },
+      );
     });
 
-    it("reads a decimal point, whole numbers and Indian grouping as before", async () => {
+    it("reads a point, whole numbers, Indian grouping and printed places as before", async () => {
       for (const [balances, debit] of [
         ["100.00;88.00", "12.00"],
         ["100;88", "12"],
-      ] as const)
-        assert.deepInclude(await outcome(forward(balances, debit)), {
-          amounts: [1_200],
-          opening: 10_000,
-          closing: 8_800,
+        ["10,000;8,800", "1,200"],
+      ] as const) {
+        const scale = debit.includes(",") ? 100 : 1;
+        assert.deepStrictEqual(await outcome(forward(balances, debit)), {
+          amounts: [1_200 * scale],
+          opening: 10_000 * scale,
+          closing: 8_800 * scale,
           check: "adds_up",
           ticked: "all",
         });
+      }
       const indian = await outcome(
         text(
           [
@@ -1447,35 +1447,87 @@ describe("statement files", () => {
         ),
       );
       assert.deepInclude(indian, { amounts: [2_500_000], opening: 12_500_000, check: "adds_up" });
-      assert.notInclude(indian.summary?.join("\n"), "comma");
-    });
-
-    it("refuses a file whose amounts disagree on their decimal mark", async () => {
-      const mixed = await outcome(forward("100.00;88.00", "12,00"));
-      assert.strictEqual(mixed.tag, "unreadable");
-      assert.include(
-        "reason" in mixed ? mixed.reason : "",
-        "Amounts such as 12,00 and 100.00 don't agree on whether a comma or a point starts the decimals",
+      // Yen printed with places it doesn't have, and euros with three.
+      const yen = text(
+        [
+          "Currency: JPY",
+          "B/F;C/F",
+          "10,000.00;8,700.00",
+          "Date;Description;Debit;Credit",
+          "2026-11-20;Harbor;1,200.00;",
+          "2026-11-21;Quay;100.00;",
+        ].join("\n"),
       );
-      // "1,200" beside "12,00" would be three decimals in a currency with two.
-      assert.strictEqual((await outcome(forward("100,00;88,00", "1,200"))).tag, "unreadable");
+      assert.deepInclude(await outcome(yen), { amounts: [1_200, 100], check: "adds_up" });
+      assert.deepInclude(await outcome(forward("1.000;0.880", "0.120")), {
+        amounts: [12],
+        opening: 100,
+        closing: 88,
+        check: "adds_up",
+      });
     });
 
-    it("reads three digits after a lone mark as thousands in a currency with two decimals", async () => {
-      // As every file read before: "1,200" euros is twelve hundred, and the review stays ticked.
-      assert.deepInclude(await outcome(forward("10,000;8,800", "1,200")), {
+    it("reads 1,200 by the marks its file's other amounts show, and only those", async () => {
+      assert.deepInclude(await outcome(forward("10.000,00;8.800,00", "1.200")), {
         amounts: [120_000],
-        opening: 1_000_000,
         check: "adds_up",
-        ticked: "all",
       });
-      // A file grouping with a point reads the same, where it was read a thousand times too small.
-      assert.deepInclude(await outcome(forward("10.000;8.800", "1.200")), {
-        amounts: [120_000],
-        opening: 1_000_000,
+      assert.deepInclude(await outcome(forward("100,00;98,80", "1,200")), {
+        amounts: [120],
         check: "adds_up",
-        ticked: "all",
       });
+      // Past the table's end, a total's figures say nothing of its rows.
+      const total = (debit: string) =>
+        text(
+          [
+            "Currency: EUR",
+            "B/F;C/F",
+            debit === "12.00" ? "100.00;88.00" : "10.000;8.800",
+            "Date;Description;Debit;Credit",
+            `2026-11-20;Harbor;${debit};`,
+            "Total;VAT rate;0,20;",
+          ].join("\n"),
+        );
+      assert.deepInclude(await outcome(total("12.00")), { amounts: [1_200], check: "adds_up" });
+      assert.deepInclude(await outcome(total("1.200")), { amounts: [120], check: "adds_up" });
+    });
+
+    it("checks a comma PDF's rows against its pages in the same reading", async () => {
+      const read = await readStatementFile(
+        pdf([
+          [
+            [{ x: 40, text: "Currency: EUR" }],
+            [{ x: 40, text: "Opening Balance : 100,00" }],
+            [
+              { x: 40, text: "Date" },
+              { x: 100, text: "Narration" },
+              { x: 330, text: "Withdrawal Amt." },
+              { x: 420, text: "Deposit Amt." },
+              { x: 500, text: "Closing Balance" },
+            ],
+            [
+              { x: 40, text: "20/11/2026" },
+              { x: 100, text: "Harbor" },
+              { x: 330, text: "12,00" },
+              { x: 500, text: "88,00" },
+            ],
+            [
+              { x: 40, text: "21/11/2026" },
+              { x: 100, text: "Quay" },
+              { x: 420, text: "1.234,56" },
+              { x: 500, text: "1.322,56" },
+            ],
+            [{ x: 40, text: "Closing Balance : 1.322,56" }],
+          ],
+        ]),
+      );
+      if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+      assert.deepStrictEqual(
+        read.statement.rows.map((row) => row.amountMinor),
+        [1_200, 123_456],
+      );
+      const proven = provenTable(read.statement, read.pages ?? []);
+      assert.strictEqual(proven?.check.status, "adds_up");
     });
   });
 

@@ -12,7 +12,7 @@ import {
 import { sha256Hex as hash } from "../../shortHash.ts";
 import { oneLine } from "../../text.ts";
 import { REFUSAL_WORDS } from "../../refusalWords.ts";
-import { currencyDigits, formatMoney } from "../money.ts";
+import { formatMoney } from "../money.ts";
 import type { KnownRow } from "./bankList.ts";
 import type { AlertCheck } from "./bankAlerts.ts";
 import type { Candidate, RowMatch } from "./statementMatch.ts";
@@ -51,12 +51,6 @@ const clamp = (text: string, max: number) => {
 const SHORT = kinWhenFormat("dateYear", { zone: "UTC", locale: KIN_TEXT_LOCALE });
 const shortDay = (day: string) => SHORT.format(Date.parse(`${day}T00:00:00Z`));
 const money = (minor: number, currency: string) => formatMoney({ minor, currency });
-/** One amount as a statement with a decimal comma prints it, so a wrong scale shows: "12,00". */
-const commaAmount = (minor: number, currency: string) => {
-  const places = currencyDigits(currency);
-  const text = String(minor).padStart(places + 1, "0");
-  return `${text.slice(0, -places)},${text.slice(-places)}`;
-};
 
 export const STATEMENT_REVIEW_TEXT =
   "Avalon Flow read a bank statement and matched its rows. Review and confirm them on its card.";
@@ -447,13 +441,6 @@ export const reviewCard = (
         ? []
         : [
             `The file doesn't say which currency it is in; shown in ${currency}. Pick its currency on the card below: nothing is recorded until you do.`,
-          ]),
-      ...(statement.decimal !== "," ||
-      statement.rows[0] === undefined ||
-      currencyDigits(currency) === 0
-        ? []
-        : [
-            `This statement writes decimals after a comma: ${commaAmount(statement.rows[0].amountMinor, currency)} is ${money(statement.rows[0].amountMinor, currency)}.`,
           ]),
       `${statement.rows.length} rows: ${credits.length} in (${total(credits)}), ${debits.length} out (${total(debits)}).`,
       ...(statement.openingMinor === null || statement.closingMinor === null

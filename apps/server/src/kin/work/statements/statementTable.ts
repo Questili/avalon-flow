@@ -67,7 +67,7 @@ export type Statement = {
   readonly currencyChoice?: ReadonlyArray<string>;
   /** How its numeric dates were read; absent on one read before this was kept, read day first. */
   readonly dateOrder?: DateOrder;
-  /** Its amounts' decimal mark when it isn't a point; absent on one read before this was kept. */
+  /** A comma when its own amounts show it, so its page check reads a "1,200" as the table did. */
   readonly decimal?: ",";
 };
 export type StatementFacts = Omit<
@@ -241,49 +241,47 @@ export const parseAmount = (
 const SHAPES = [0, 1, 2, 3, 4].map((digits) =>
   digits === 0 ? /\d,\d{3}/ : new RegExp(String.raw`\d[.,]\d{${digits}}\b|\d,\d{3}`),
 );
-/** An amount in either decimal mark: money at all, before its file's mark is known. */
-const anyAmount = (text: string, digits: number, kind: Statement["kind"] = "account") =>
-  parseAmount(text, digits, kind) ?? parseAmount(text, digits, kind, ",");
-/** Only something printed as money: with paise or grouping, so a cheque number never reads as one. */
-export const looksLikeMoney = (text: string, digits = 2) =>
-  (SHAPES[digits] ?? SHAPES[2]!).test(text) && anyAmount(text, digits) !== undefined;
-
 /**
- * The decimal mark one printed amount shows, if any: the last mark when the other comes before it
- * ("1.234,56") or other than three digits follow it ("12,00"); the other when it repeats
- * ("1,25,000") or three digits follow it in a currency with fewer minor digits ("1,200" in euros).
+ * The decimal mark one printed amount shows by itself: the last mark when one, two or more than
+ * three digits follow it, a lone zero leads it ("0,880") or the other mark comes before it; the
+ * other mark when it repeats ("1,25,000"). "1,200" alone shows neither.
  */
-const markOf = (text: string, digits: number): DecimalMark | undefined => {
+const shownMark = (text: string): DecimalMark | undefined => {
   const number = /\d(?:[\d.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))*/.exec(text)?.[0] ?? "";
   const marks = number.replace(/[^.,]/g, "");
   const last = marks.at(-1);
-  // Zero reads the same either way.
-  if ((last !== "." && last !== ",") || !/[1-9]/.test(number)) return undefined;
+  if (last !== "." && last !== ",") return undefined;
   const other = last === "." ? "," : ".";
   if (marks.includes(other)) return last;
+  if (marks.length > 1) return other;
   const after = number.length - number.lastIndexOf(last) - 1;
-  if (marks.length > 1 || digits === 0 || (after === 3 && digits < 3)) return other;
-  // "1,200" in a currency with three minor digits shows nothing: it reads as it always has.
-  return after === 3 ? undefined : last;
+  return after !== 3 || /^0[.,]/.test(number) ? last : undefined;
 };
 
-type DecimalRead =
-  | { readonly mark: DecimalMark }
-  | { readonly mark: "mixed"; readonly examples: readonly [string, string] };
-
-/** A file's decimal mark from every amount it prints, never one cell's; a point unless shown. */
-const decimalIn = (texts: Iterable<string>, digits: number): DecimalRead => {
-  const seen = new Map<DecimalMark, string>();
+/** The mark a file's amounts show when they all agree; zeros read the same either way. */
+const fileMark = (texts: Iterable<string>): DecimalMark | undefined => {
+  const seen = new Set<DecimalMark>();
   for (const text of texts) {
-    const mark = markOf(text, digits);
-    if (mark !== undefined && !seen.has(mark)) seen.set(mark, text.trim());
+    const mark = /[1-9]/.test(text) ? shownMark(text) : undefined;
+    if (mark !== undefined) seen.add(mark);
   }
-  const comma = seen.get(",");
-  const point = seen.get(".");
-  if (comma !== undefined && point !== undefined)
-    return { mark: "mixed", examples: [comma, point] };
-  return { mark: comma === undefined ? "." : "," };
+  return seen.size === 1 ? [...seen][0] : undefined;
 };
+
+/**
+ * A printed amount in the mark it shows; "1,200" in the mark the rest of its file shows, else
+ * with a point, as every statement was read before.
+ */
+export const readAmount = (
+  text: string,
+  digits: number,
+  kind: Statement["kind"] = "account",
+  file?: DecimalMark,
+) => parseAmount(text, digits, kind, shownMark(text) ?? file ?? ".");
+
+/** Only something printed as money: with paise or grouping, so a cheque number never reads as one. */
+export const looksLikeMoney = (text: string, digits = 2) =>
+  (SHAPES[digits] ?? SHAPES[2]!).test(text) && readAmount(text, digits) !== undefined;
 
 /** The line naming a date, the narration and an amount: the columns the rows sit under. */
 export const isHeaderLine = (line: string) =>
@@ -548,14 +546,15 @@ const firstAmount = (
   cells: ReadonlyArray<Cell> | undefined,
   digits: number,
   kind: Statement["kind"] = "account",
-  decimal: DecimalMark | undefined = ".",
+  file?: DecimalMark,
+  /** Collects each amount read, as printed: the file's evidence of its mark. */
+  used?: Array<string>,
 ) => {
   for (const cell of cells ?? []) {
-    const amount =
-      decimal === undefined
-        ? anyAmount(cell.text, digits, kind)
-        : parseAmount(cell.text, digits, kind, decimal);
-    if (amount !== undefined) return amount;
+    const amount = readAmount(cell.text, digits, kind, file);
+    if (amount === undefined) continue;
+    used?.push(cell.text);
+    return amount;
   }
   return undefined;
 };
@@ -578,20 +577,9 @@ type Draft = {
 export interface StatementReading {
   readonly currency: string;
   readonly dateOrder: DateOrder;
+  /** The mark the file's own amounts show, for one that shows none itself ("1,200"). */
+  readonly decimal?: DecimalMark;
 }
-
-/** Every amount the table's money columns print, as printed. */
-const tableFigures = (lines: ReadonlyArray<Line>, digits: number) => {
-  const header = findHeader(lines);
-  if (header === undefined) return [];
-  return lines
-    .slice(header.at + 1)
-    .flatMap((line) =>
-      [...placeCells(line, header, digits)].flatMap(([role, cells]) =>
-        NUMERIC_ROLES.has(role) ? cells.map((cell) => cell.text) : [],
-      ),
-    );
-};
 
 /** The facts around the table: the account, the bank, the period and the stated balances. */
 export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading) => {
@@ -618,20 +606,10 @@ export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading)
   // The file's own Account column says which account it is, whatever its text matched.
   const column = isCard ? null : columnFacts(lines).account;
   const printed = account !== null ? whole(account) : whole(card);
-  // The table's amounts and the stated balances decide the decimal mark together.
   const places = currencyDigits(currency);
   const stated = statedFigures(lines, places, kind);
-  const decimal = decimalIn(
-    [
-      ...tableFigures(lines, places),
-      ...[stated.opening, stated.closing].flatMap((one) => one ?? []),
-    ],
-    places,
-  );
   const balance = (figure: string | undefined) =>
-    figure === undefined
-      ? undefined
-      : parseAmount(figure, places, kind, decimal.mark === "mixed" ? "." : decimal.mark);
+    figure === undefined ? undefined : readAmount(figure, places, kind, reading.decimal);
   const opening = balance(stated.opening);
   const closing = balance(stated.closing);
   return {
@@ -645,7 +623,6 @@ export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading)
         : (column.number ?? (printed?.endsWith(column.digits) === true ? printed : null)),
     from: period === null ? null : (parseDay(period[1]!, order) ?? null),
     to: period === null ? null : (parseDay(period[2]!, order) ?? null),
-    decimal,
     ...(opening?.conflictingSign || closing?.conflictingSign
       ? { openingMinor: null, closingMinor: null, conflictingBalances: true as const }
       : {
@@ -691,7 +668,7 @@ const statedFigures = (lines: ReadonlyArray<Line>, digits: number, kind: Stateme
   const balances: Partial<Record<Side, string>> = {};
   const fallback: Partial<Record<Side, string>> = {};
   const set = (label: string, figure: string, added: boolean) => {
-    const amount = anyAmount(figure, digits, kind);
+    const amount = readAmount(figure, digits, kind);
     if (amount === undefined) return;
     const side =
       OPENING.test(words(label)) || (added && FORWARD.opening.test(label)) ? "opening" : "closing";
@@ -740,7 +717,7 @@ const statedFigures = (lines: ReadonlyArray<Line>, digits: number, kind: Stateme
       continue;
     const next = lines[at + 1];
     if (next === undefined) continue;
-    const figures = next.filter((cell) => anyAmount(cell.text, digits, kind) !== undefined);
+    const figures = next.filter((cell) => readAmount(cell.text, digits, kind) !== undefined);
     for (const label of labels) {
       const figure =
         label.cell.x === undefined
@@ -783,102 +760,119 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       given.dateOrder,
     ),
   };
-  const { decimal, ...facts } = readFacts(lines, reading);
-  if (decimal.mark === "mixed")
-    return {
-      _tag: "no_table",
-      reason: `Amounts such as ${decimal.examples[0]} and ${decimal.examples[1]} don't agree on whether a comma or a point starts the decimals, so Avalon Flow can't tell what they are. Download the statement again in one number format and send that.`,
-    };
-  const { mark } = decimal;
+  const pointed = readFacts(lines, reading);
+  type Refusal = Extract<TableResult, { readonly _tag: "no_table" }>;
+  const readRows = (
+    kind: Statement["kind"],
+    file: DecimalMark | undefined,
+    used?: Array<string>,
+  ): Array<Draft> | Refusal => {
+    const drafts: Array<Draft> = [];
+    let ended = false;
+    for (const line of lines.slice(header.at + 1)) {
+      const text = lineText(line);
+      if (text.trim() === "") continue;
+      if (END_OF_TABLE.test(text.trim())) {
+        ended = drafts.length > 0;
+        continue;
+      }
+      const cells = placeCells(line, header, digits);
+      const dateCell = cells.get("date")?.[0];
+      const date =
+        dateCell === undefined
+          ? undefined
+          : parseDay(dateCell.text, reading.dateOrder, dateCell.serial);
+      if (date === undefined) {
+        // A repeated header on the next page, or the next line of the row above's narration.
+        if (findHeader([line]) !== undefined) {
+          ended = false;
+          continue;
+        }
+        const last = drafts.at(-1);
+        const more = joined(cells.get("description"));
+        const money = [...cells.entries()].some(
+          ([role, found]) => NUMERIC_ROLES.has(role) && found.length > 0,
+        );
+        if (
+          last !== undefined &&
+          !ended &&
+          more !== "" &&
+          !money &&
+          last.description.length < 2_000
+        )
+          last.description = `${last.description} ${more}`.trim();
+        if (last !== undefined && !ended && last.reference === null) {
+          const reference = joined(cells.get("reference"));
+          if (reference !== "" && !money) last.reference = reference;
+        }
+        continue;
+      }
+      if (ended) continue;
+      const debit = firstAmount(cells.get("debit"), digits, kind, file, used);
+      const credit = firstAmount(cells.get("credit"), digits, kind, file, used);
+      const amount = firstAmount(cells.get("amount"), digits, kind, file, used);
+      const balance = firstAmount(cells.get("balance"), digits, kind, file, used);
+      const drcr = words(joined(cells.get("drcr")));
+      const creditMark = /^(cr|c)$|\b(credit|deposit)\b/.test(drcr);
+      const debitMark = /^(dr|d)$|\b(debit|withdrawal)\b/.test(drcr);
+      const marked = creditMark ? "credit" : debitMark ? "debit" : null;
+      const out = debit !== undefined && debit.minor > 0;
+      const incoming = credit !== undefined && credit.minor > 0;
+      const chosen = out ? debit : incoming ? credit : amount;
+      if (!chosen?.minor) continue;
+      const column = out ? "debit" : incoming ? "credit" : null;
+      const directionOf = (value: ParsedAmount) =>
+        value.marker ?? (value.negative ? (kind === "card" ? "credit" : "debit") : null);
+      const direction = column ?? marked ?? directionOf(chosen);
+      const disagrees = (value: ParsedAmount) =>
+        value.conflictingSign ||
+        value.minor !== chosen.minor ||
+        (directionOf(value) !== null && directionOf(value) !== direction);
+      if (
+        (out && incoming) ||
+        (creditMark && debitMark) ||
+        balance?.conflictingSign ||
+        (marked && marked !== direction) ||
+        disagrees(chosen) ||
+        (amount && amount !== chosen && disagrees(amount))
+      )
+        return {
+          _tag: "no_table",
+          reason: `The signs and debit or credit marks disagree on ${date}. Send an export with a single direction for each row.`,
+        };
+      drafts.push({
+        date,
+        description: joined(cells.get("description")),
+        reference: joined(cells.get("reference")) || null,
+        amountMinor: chosen.minor,
+        direction,
+        column: column ?? (marked === null ? null : "Dr/Cr"),
+        signedAmount: column === null && chosen.negative,
+        balanceMinor: balance === undefined ? null : balanceValue(balance, kind),
+      });
+    }
+    if (drafts.length === 0)
+      return {
+        _tag: "no_table",
+        reason: "Avalon Flow found the table's columns but no transactions in it.",
+      };
+    return drafts;
+  };
+  // Read as before first; only amounts like "1,200" read otherwise once the file shows its mark,
+  // from the amounts that read takes and the balances it states.
+  const used: Array<string> = [];
+  const asBefore = readRows(pointed.kind, undefined, used);
+  const stated = statedFigures(lines, digits, pointed.kind);
+  const file = fileMark([...used, ...[stated.opening, stated.closing].flatMap((one) => one ?? [])]);
+  const facts = file === undefined ? pointed : readFacts(lines, { ...reading, decimal: file });
   if ("conflictingBalances" in facts)
     return {
       _tag: "no_table",
       reason:
         "A balance sign disagrees with its debit or credit mark. Send an export with consistent balances.",
     };
-  const drafts: Array<Draft> = [];
-  let ended = false;
-  for (const line of lines.slice(header.at + 1)) {
-    const text = lineText(line);
-    if (text.trim() === "") continue;
-    if (END_OF_TABLE.test(text.trim())) {
-      ended = drafts.length > 0;
-      continue;
-    }
-    const cells = placeCells(line, header, digits);
-    const dateCell = cells.get("date")?.[0];
-    const date =
-      dateCell === undefined
-        ? undefined
-        : parseDay(dateCell.text, reading.dateOrder, dateCell.serial);
-    if (date === undefined) {
-      // A repeated header on the next page, or the next line of the row above's narration.
-      if (findHeader([line]) !== undefined) {
-        ended = false;
-        continue;
-      }
-      const last = drafts.at(-1);
-      const more = joined(cells.get("description"));
-      const money = [...cells.entries()].some(
-        ([role, found]) => NUMERIC_ROLES.has(role) && found.length > 0,
-      );
-      if (last !== undefined && !ended && more !== "" && !money && last.description.length < 2_000)
-        last.description = `${last.description} ${more}`.trim();
-      if (last !== undefined && !ended && last.reference === null) {
-        const reference = joined(cells.get("reference"));
-        if (reference !== "" && !money) last.reference = reference;
-      }
-      continue;
-    }
-    if (ended) continue;
-    const debit = firstAmount(cells.get("debit"), digits, facts.kind, mark);
-    const credit = firstAmount(cells.get("credit"), digits, facts.kind, mark);
-    const amount = firstAmount(cells.get("amount"), digits, facts.kind, mark);
-    const balance = firstAmount(cells.get("balance"), digits, facts.kind, mark);
-    const drcr = words(joined(cells.get("drcr")));
-    const creditMark = /^(cr|c)$|\b(credit|deposit)\b/.test(drcr);
-    const debitMark = /^(dr|d)$|\b(debit|withdrawal)\b/.test(drcr);
-    const marked = creditMark ? "credit" : debitMark ? "debit" : null;
-    const out = debit !== undefined && debit.minor > 0;
-    const incoming = credit !== undefined && credit.minor > 0;
-    const chosen = out ? debit : incoming ? credit : amount;
-    if (!chosen?.minor) continue;
-    const column = out ? "debit" : incoming ? "credit" : null;
-    const directionOf = (value: ParsedAmount) =>
-      value.marker ?? (value.negative ? (facts.kind === "card" ? "credit" : "debit") : null);
-    const direction = column ?? marked ?? directionOf(chosen);
-    const disagrees = (value: ParsedAmount) =>
-      value.conflictingSign ||
-      value.minor !== chosen.minor ||
-      (directionOf(value) !== null && directionOf(value) !== direction);
-    if (
-      (out && incoming) ||
-      (creditMark && debitMark) ||
-      balance?.conflictingSign ||
-      (marked && marked !== direction) ||
-      disagrees(chosen) ||
-      (amount && amount !== chosen && disagrees(amount))
-    )
-      return {
-        _tag: "no_table",
-        reason: `The signs and debit or credit marks disagree on ${date}. Send an export with a single direction for each row.`,
-      };
-    drafts.push({
-      date,
-      description: joined(cells.get("description")),
-      reference: joined(cells.get("reference")) || null,
-      amountMinor: chosen.minor,
-      direction,
-      column: column ?? (marked === null ? null : "Dr/Cr"),
-      signedAmount: column === null && chosen.negative,
-      balanceMinor: balance === undefined ? null : balanceValue(balance, facts.kind),
-    });
-  }
-  if (drafts.length === 0)
-    return {
-      _tag: "no_table",
-      reason: "Avalon Flow found the table's columns but no transactions in it.",
-    };
+  const drafts = file === undefined ? asBefore : readRows(facts.kind, file);
+  if (!Array.isArray(drafts)) return drafts;
   const running = /\brunning\s+bal(?:ance)?\b/i.test(lineText(lines[header.at]!));
   const step = running ? undefined : dailyStep(drafts);
   const settled = step === undefined ? settleOrder(drafts, facts) : settleDays(drafts, facts, step);
@@ -951,7 +945,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       ...facts,
       currency,
       dateOrder: reading.dateOrder,
-      ...(decimal.mark === "." ? {} : { decimal: decimal.mark }),
+      ...(file === "," ? { decimal: file } : {}),
       ...(settled.lastStated !== null ? { balanceStep: settled.reversed ? -1 : 1 } : {}),
       rows,
       check,
