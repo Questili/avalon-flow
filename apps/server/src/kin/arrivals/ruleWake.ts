@@ -30,7 +30,7 @@ import {
 import { mailLine, wakeMatches } from "../pulse/outside.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
-import { companyRuleMailbox, directRuleLead, ruleSetter } from "./ruleAccess.ts";
+import { companyRuleMailbox, directRuleLead, ruleMaker } from "./ruleAccess.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { askAboutFailedSenders, askAboutLimit } from "./ruleHeldCard.ts";
 import { holdRuleMail, pendingRuleMail } from "./ruleLifecycle.ts";
@@ -138,15 +138,16 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
         return held("paused");
     }
   }
-  const setter = yield* ruleSetter(rule.orgId, rule.saidBy);
+  // A rule runs as its maker (`ruleMakers`): only while they, and its editor, read its mailbox.
+  const setter = yield* ruleMaker(rule.orgId, rule.saidBy, rule.connectionId);
   if (setter === undefined) return held("setter_left");
-  if (!setter.owner) return held("setter_demoted");
+  if (!setter.reads) return held("setter_demoted");
   const author =
     rule.editedBy === null || rule.editedBy === rule.saidBy
       ? setter
-      : yield* ruleSetter(rule.orgId, rule.editedBy);
+      : yield* ruleMaker(rule.orgId, rule.editedBy, rule.connectionId);
   if (author === undefined) return held("setter_left");
-  if (!author.owner) return held("setter_demoted");
+  if (!author.reads) return held("setter_demoted");
   const mailbox = yield* companyRuleMailbox(rule.orgId, rule.connectionId);
   if (mailbox === undefined) return held("mailbox_unavailable");
   if ((yield* directRuleLead(rule.orgId, rule.saidBy, rule.agentId, rule.chatId)) === undefined)
@@ -158,7 +159,7 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
     kinMailRuleHasRetiredClass(match)
   )
     return held("wording_changed");
-  return { mailbox, setterName: author.name, match };
+  return { mailbox, setterName: author.name, match, ownerMade: setter.owner };
 });
 
 export const alreadyClaimedRuleMail = Effect.fn("KinMailRules.alreadyClaimedMail")(function* (
@@ -338,8 +339,11 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
         until,
       });
       const label = kinMailRuleMatchLine(destination.match);
-      if (!(yield* askAboutLimit(rule, { label, month: limit.month, notice: words }, at)))
-        yield* notice(rule, `limit:${limit.month}`, words, at);
+      // Only an owner raises a limit: a teammate's rule is told, with no card they can't answer.
+      const asked =
+        destination.ownerMade &&
+        (yield* askAboutLimit(rule, { label, month: limit.month, notice: words }, at));
+      if (!asked) yield* notice(rule, `limit:${limit.month}`, words, at);
     }
     return;
   }

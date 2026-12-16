@@ -10,7 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { companyRuleMailbox, directRuleLead, ruleSetter } from "./ruleAccess.ts";
+import { companyRuleMailbox, directRuleLead, ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import {
   hasHiddenCharacters,
@@ -26,6 +26,10 @@ const encodeMatch = Schema.encodeEffect(mailRuleMatchJson);
 export const mailRuleOwnerOnly = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can manage mail rules.",
+});
+export const mailRuleReadersOnly = new KinChatError({
+  reason: "not_allowed",
+  message: "Only someone who can read this mailbox can set a mail rule on it.",
 });
 export const badMailRule = new KinChatError({
   reason: "invalid_state",
@@ -87,6 +91,17 @@ export const checkMailRuleOwner = Effect.fn("KinMailRules.stillOwner")(function*
   personId: KinPersonId,
 ) {
   if (!(yield* ruleSetter(orgId, personId))?.owner) return yield* mailRuleOwnerOnly;
+});
+
+/** Anyone on the team who reads this company mailbox may set their own rule on it. */
+export const checkMailRuleMaker = Effect.fn("KinMailRules.mayMake")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  connectionId: string,
+) {
+  const maker = yield* ruleMaker(orgId, personId, connectionId);
+  if (maker?.reads !== true) return yield* mailRuleReadersOnly;
+  return maker;
 });
 
 export const companyMailRuleMailbox = Effect.fn("KinMailRules.draftMailbox")(function* (

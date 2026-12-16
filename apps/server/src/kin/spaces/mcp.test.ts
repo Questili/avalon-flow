@@ -1562,21 +1562,27 @@ it.effect(
       assert.isNull(yield* asker);
       yield* sql`UPDATE kin_events SET tag = 'chat.message' WHERE event_id = 'set-event'`;
 
-      // A removed setter's own due reminder names nobody; beside a live person's message, that person.
+      // A removed setter's own due reminder names nobody, even beside a live person's message:
+      // a due item with no setter is nobody's ask (`turnActors`).
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${zoya}`;
       yield* scopesNamed(orgId);
       assert.isNull(yield* asker);
       yield* typedIn("wake", "rhea-now", rhea);
-      assert.strictEqual(yield* asker, rhea);
+      assert.isNull(yield* asker);
       yield* sql`DELETE FROM kin_events WHERE event_id = 'rhea-now-event'`;
       yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${zoya}`;
       yield* scopesNamed(orgId);
 
       // A native schedule decides for its own runs: its live setter, nobody once deleted.
-      const schedule = (id: string, saidBy: KinPersonId, audience = "shared") =>
+      const schedule = (
+        id: string,
+        saidBy: KinPersonId,
+        audience = "shared",
+        source = "set-event",
+      ) =>
         sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id, source_event,
             said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-          VALUES (${`task-${id}`}, ${orgId}, ${id}, ${lead}, 'own-chat', 'set-event', ${saidBy},
+          VALUES (${`task-${id}`}, ${orgId}, ${id}, ${lead}, 'own-chat', ${source}, ${saidBy},
             ${audience}, 'sha', 'inbox', 0, 0)`;
       yield* schedule("weekly", zoya);
       yield* dueNow({ type: "scheduled_task", itemId: "weekly" }, zoya);
@@ -1596,7 +1602,12 @@ it.effect(
 
       // The owner's own routine carries no person in its origin, and opens her own page in a
       // wake-up of its own (this one became shared for good once Zoya's run read it).
-      yield* schedule("owners", rhea, "owner_only");
+      // Set from her own message, so no one else's words are behind it.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('rhea-set-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'completed', '["rhea-set-event"]', 'shared')`;
+      yield* typedIn("rhea-set-wake", "rhea-set", rhea);
+      yield* schedule("owners", rhea, "owner_only", "rhea-set-event");
       yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = NULL
         WHERE wakeup_id = 'wake'`;
       yield* dueNow({ type: "scheduled_task", itemId: "owners" });

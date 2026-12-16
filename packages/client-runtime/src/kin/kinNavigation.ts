@@ -426,8 +426,8 @@ export type KinPhoneSettingsRow =
 
 /**
  * The phone's Settings rows above its briefs (You) and below them (Company). A teammate has You,
- * What Kin checked, and the pages of what an owner handed them, gated as `kinSettingsGroups` gates
- * them on web. Set-up pages live on the computer.
+ * What Kin checked, their own mail rules (shown only to a mailbox holder) and the pages of what an
+ * owner handed them, gated as `kinSettingsGroups` gates them on web. Set-up pages live on the computer.
  */
 export function kinPhoneSettingsRows(input: {
   readonly ownerLevel: boolean;
@@ -467,6 +467,7 @@ export function kinPhoneSettingsRows(input: {
           ...(input.rules === true ? (["rules"] as const) : []),
           ...(input.company === true ? (["company"] as const) : []),
           "watches",
+          "mailRules",
           ...(input.company === true ? (["host", "stop"] as const) : []),
         ],
   };

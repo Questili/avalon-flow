@@ -233,8 +233,6 @@ const ownerLevelTools = {
   social_lookup: "connections",
   social_week: "connections",
   social_pack: "connections",
-  // Helpers start only for an owner's own ask (`helperBatch`), never in a shared turn.
-  kin_helpers: "refused",
 } as const;
 
 export const SHARED_TOOLS = {
@@ -257,6 +255,8 @@ export const SHARED_TOOLS = {
   // revises is one they all see; its doc carries the turn's audience (`teamView.personSees`).
   kin_picture: "view",
   kin_chat_read: inAskedChat,
+  // Helpers read as this turn, so each of their calls passes this turn's gates (`helperTurn`).
+  kin_helpers: "allowed",
   // Searches only as a person who typed the ask in their own one-to-one chat with the agent.
   kin_chat_search: "allowed",
   // Lists only the names of the leads in the asked chat (`KinHandoff.leads`).

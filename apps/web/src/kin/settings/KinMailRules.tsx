@@ -16,13 +16,21 @@ import {
   kinMailRuleSetLimitSend,
   kinMailRuleState,
   kinMailRuleList,
+  kinMailRuleMailboxName,
   kinMailRulesRead,
+  kinMailRulesShown,
   KIN_MAIL_RULE_LIST as LIST,
   type KinMailRuleLead,
   type KinMailRuleLineView,
 } from "@t3tools/client-runtime/kin/kinMailRules";
 import { makeKinMailRulesHooks } from "@t3tools/client-runtime/kin/react/kinMailRulesHooks";
-import type { EnvironmentId, KinAgentId, KinMailRule, KinOrgId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinAgentId,
+  KinConnection,
+  KinMailRule,
+  KinOrgId,
+} from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useId, useRef, useState } from "react";
 
@@ -52,6 +60,7 @@ import {
   type KinMailRuleMailbox,
 } from "@t3tools/client-runtime/kin/kinMailRuleDraft";
 import { kinHostConnected } from "../useKinHost";
+import { useKinMe } from "../useKinMe";
 import {
   KinSettingsEmpty,
   KinSettingsEnd,
@@ -180,23 +189,25 @@ function statusOf(tone: "ok" | "quiet" | "attention" | "error", label: string) {
 }
 
 /**
- * Settings → Connections → Rules: one line per rule, with Pause, Resume and Remove, for the owner
- * level only. With a mailbox, its rules on its page; without, every company mailbox's rules as
- * the whole page: what waits, what runs, what is paused folded, searchable once it's long.
- * Absent for a teammate and on a host that predates rules.
+ * Settings → Connections → Rules, with Pause, Resume and Remove: a mailbox's on its page, every
+ * mailbox's as the whole page (grouped, searchable once long), or `mine`, a teammate's own as one
+ * section. Absent without a company mailbox to read, and on a host that predates rules.
  */
 export function KinMailRulesBlock(
   props: Target & {
     readonly connectionId?: string;
-    /** Every mailbox's rules say whose each is. */
-    readonly mailboxName?: (connectionId: string) => string;
+    /** The reader's connections, so every mailbox's rules say whose each is. */
+    readonly connections?: ReadonlyArray<KinConnection>;
     /** On the list of every mailbox's rules: the mailboxes New rule offers, as its button has them. */
     readonly mailboxes?: ReadonlyArray<KinMailRuleMailbox>;
-    readonly onOpen: (ruleId: string, removed: boolean, connectionId: string) => void;
+    readonly mine?: true;
+    readonly onOpen?: (ruleId: string, removed: boolean, connectionId: string) => void;
   },
 ) {
   const { environmentId, orgId, connectionId } = props;
   const all = connectionId === undefined;
+  const mine = props.mine === true;
+  const viewer = useKinMe(environmentId, orgId);
   const scope = all ? { orgId } : { orgId, connectionId };
   const searchId = useSearchableSetting()("kin-mail-rules").id;
   const m = useMessages();
@@ -223,12 +234,14 @@ export function KinMailRulesBlock(
   const [query, setQuery] = useState("");
   const [pausedOpen, setPausedOpen] = useState(false);
   const block = kinMailRulesRead(list, result);
-  if (block._tag === "absent") return null;
-  const mailboxName = props.mailboxName ?? (() => "");
+  if (!kinMailRulesShown(block, can)) return null;
+  const listed = block._tag === "ready" ? block.rules : [];
+  const mailboxName = (id: string) => kinMailRuleMailboxName(id, props.connections ?? [], listed);
   const limitsOn = block._tag !== "ready" || block.limitsOn;
+  const onOpen = props.onOpen;
 
   const ruleRow = (rule: KinMailRule) => {
-    const row = kinMailRuleRowView(rule, { leads, now, limitsOn, resolve: m });
+    const row = kinMailRuleRowView(rule, { leads, now, limitsOn, resolve: m, viewer });
     const actions = kinMailRuleActions(rule, can, limitsOn);
     const editable = actions.update && kinMailRuleEditOffered(rule, props);
     const busy = controls.busy !== null;
@@ -242,6 +255,7 @@ export function KinMailRulesBlock(
           <KinSettingsLines
             lines={[
               all ? mailboxName(rule.connectionId) : null,
+              row.by,
               row.does,
               row.state.detail,
               row.counts,
@@ -250,8 +264,8 @@ export function KinMailRulesBlock(
         }
         status={statusOf(row.state.tone, row.state.label)}
         openLabel={`${COPY.open}: ${row.title}`}
-        {...(actions.open
-          ? { onOpen: () => props.onOpen(rule.ruleId, false, rule.connectionId) }
+        {...(actions.open && onOpen !== undefined
+          ? { onOpen: () => onOpen(rule.ruleId, false, rule.connectionId) }
           : {})}
         control={
           editable || actions.pause || actions.resume || actions.remove ? (
@@ -322,7 +336,11 @@ export function KinMailRulesBlock(
           leads={leads}
           now={now}
           onRetry={reloadRemoved}
-          onOpen={(ruleId, ruleMailbox) => props.onOpen(ruleId, true, ruleMailbox)}
+          {...(onOpen === undefined
+            ? {}
+            : {
+                onOpen: (ruleId: string, ruleMailbox: string) => onOpen(ruleId, true, ruleMailbox),
+              })}
         />
       </div>
     ) : null;
@@ -337,7 +355,7 @@ export function KinMailRulesBlock(
       />
     ) : null;
 
-  if (all && block._tag === "ready") {
+  if (all && !mine && block._tag === "ready") {
     const grouped = kinMailRuleList(block.rules, { query, leads, mailboxName });
     const total = block.rules.length;
     const searching = query.trim() !== "";
@@ -399,19 +417,21 @@ export function KinMailRulesBlock(
     <>
       {request}
       <KinSettingsSection
-        {...(all
-          ? {}
-          : {
-              title: COPY.title,
-              description: COPY.description,
-              action: (
-                <KinMailRuleNew
-                  environmentId={environmentId}
-                  orgId={orgId}
-                  connectionId={connectionId}
-                />
-              ),
-            })}
+        {...(mine
+          ? { title: COPY.allTitle, description: COPY.allDescription }
+          : all
+            ? {}
+            : {
+                title: COPY.title,
+                description: COPY.description,
+                action: (
+                  <KinMailRuleNew
+                    environmentId={environmentId}
+                    orgId={orgId}
+                    connectionId={connectionId}
+                  />
+                ),
+              })}
         searchId={searchId}
         problem={controls.problem}
       >
@@ -541,9 +561,9 @@ function RemovedRules(props: {
   readonly leads: ReadonlyArray<KinMailRuleLead>;
   readonly now: number;
   readonly onRetry: () => void;
-  readonly onOpen: (ruleId: string, connectionId: string) => void;
+  readonly onOpen?: (ruleId: string, connectionId: string) => void;
 }) {
-  const { block } = props;
+  const { block, onOpen } = props;
   return (
     <KinSettingsSection title={COPY.removedTitle}>
       {block._tag === "loading" ? (
@@ -561,7 +581,9 @@ function RemovedRules(props: {
               title={<Breakable text={row.title} />}
               detail={<KinSettingsLines lines={[row.does, row.counts]} />}
               openLabel={`${COPY.open}: ${row.title}`}
-              onOpen={() => props.onOpen(rule.ruleId, rule.connectionId)}
+              {...(onOpen === undefined
+                ? {}
+                : { onOpen: () => onOpen(rule.ruleId, rule.connectionId) })}
             />
           );
         })
@@ -600,8 +622,8 @@ export function KinMailRulePage(
     readonly ruleId: string;
     /** Opened from the Removed group: read from the removed list, and read-only. */
     readonly removed?: boolean;
-    /** The mailbox's address, as its row says it. */
-    readonly mailbox: string;
+    /** The mailbox's address, as its row says it; else the rule's own label. */
+    readonly mailbox?: string;
     readonly onGone: () => void;
   },
 ) {
@@ -689,7 +711,7 @@ export function KinMailRulePage(
 
   const view = kinMailRulePageView(rule, {
     leads,
-    mailbox: props.mailbox,
+    mailbox: props.mailbox ?? rule.mailboxLabel ?? COPY.goneMailbox,
     now,
     limitsOff: limitsOn ? undefined : offLines,
     resolve: m,

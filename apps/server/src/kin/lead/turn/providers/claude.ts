@@ -452,7 +452,8 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         const reason = await Effect.runPromise(plan.webSearch);
         return reason === undefined ? {} : deny(reason);
       }
-      if (kinTool && plan.seat !== "delegated") return {};
+      // A helper's Kin calls answer to the endpoint, which admits only its reads, by the turn's gates.
+      if (kinTool && (plan.seat !== "delegated" || plan.helper === true)) return {};
       const toolInput = input.tool_input as { command?: unknown; url?: unknown } | undefined;
       if (input.tool_name === "WebSearch") {
         const marked = await Effect.runPromise(plan.providerWebSearch);

@@ -5676,6 +5676,12 @@ const make = Effect.gen(function* () {
       teammateConfirm.hold ||
       // The company calendar's events change on one tap, guests or none.
       (row.calendarOnly === true && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name));
+    // A helper runs only a plain read, never one that would raise a Confirm card.
+    if (
+      (baseMustHold || baseMark !== "read") &&
+      Option.isSome(yield* Effect.serviceOption(KinResearchHelper))
+    )
+      return yield* refuse(turn, { ...entry, mark: baseMark }, fail("not_allowed", HELPER_REFUSAL));
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
       | undefined;
