@@ -2828,3 +2828,37 @@ it.effect("a task a workflow gives a teammate still carries the workflow it came
     }),
   ),
 );
+
+it.effect("settling an older version preserves the live version's Retry", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId } = ctx;
+      const { id, rev } = yield* activated(ctx, {
+        name: "Check rota",
+        start: { when: "button" },
+        steps: [{ action: "createTask", with: { title: "Check shift" } }],
+      });
+      yield* act(ctx, id, rev, "run", "old-version");
+      // Claim and settlement share a transaction. Simulate a newer version at the
+      // retention boundary, with its failed step older than 100 settled receipts.
+      yield* sql`CREATE TRIGGER newer_version AFTER UPDATE OF status ON kin_process_runs
+        WHEN NEW.version=1 AND NEW.status='done' BEGIN
+        INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
+          SELECT org_id,process_id,2,body,created_at FROM kin_process_versions
+          WHERE org_id=NEW.org_id AND process_id=NEW.process_id AND version=1;
+        UPDATE kin_space_processes SET version=2 WHERE org_id=NEW.org_id AND process_id=NEW.process_id;
+        INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+          VALUES (NEW.org_id,NEW.process_id,2,'current','failed',0,NEW.updated_at-1);
+        END`;
+      yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<99)
+        SELECT ${orgId},${id},1,'done:'||i,'done',0,0 FROM n`;
+      yield* tick(orgId);
+      const [current] = yield* cards(person(ctx));
+      assert.strictEqual(current?.retry, "current:0");
+      yield* act(ctx, id, rev, "retry", "recovered", current!.retry);
+      yield* tick(orgId);
+      assert.strictEqual(yield* workCount(ctx), 2);
+    }),
+  ),
+);

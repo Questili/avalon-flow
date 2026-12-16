@@ -243,7 +243,9 @@ const advance = Effect.fn("SpaceProcesses.advance")(function* (orgId: KinOrgId, 
   ) {
     yield* sql`DELETE FROM kin_process_runs WHERE rowid IN (
       SELECT rowid FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${job.process_id}
-        AND (status IN ('done','stopped','skipped') OR (status='failed' AND version!=${job.version}))
+        AND (status IN ('done','stopped','skipped') OR (status='failed' AND version!=(
+          SELECT version FROM kin_space_processes WHERE org_id=${orgId} AND process_id=${job.process_id}
+        )))
         ORDER BY updated_at DESC,rowid DESC LIMIT 16 OFFSET 100)`;
   }
   if (result.status !== "skipped") yield* (yield* KinRefreshObserver).touch(orgId, "shell");

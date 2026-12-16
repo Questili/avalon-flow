@@ -17462,7 +17462,7 @@
   "c4ae3553bcda1aaa": "Przepływ pracy idzie dalej od tego miejsca.",
   "bc3cfdcfa09a5ab4": "Przepływ pracy zatrzymuje się tym razem i nic więcej nie jest robione.",
   "09534de63bd5c762": "Zatrzymać oczekujące uruchomienia?",
-  "8706eab7ee5f3d8d": "Uruchomienia czekające w tym przepływie pracy zatrzymają się i nic więcej nie zostanie dla nich zrobione. Pozostaje wstrzymany.",
+  "c2b211875827cdf6": "Oczekujące uruchomienia i nieudane kroki zostaną zatrzymane i nie będą dalej przetwarzane. Przepływ pracy pozostanie wstrzymany.",
   "b54c06b9defb5da8": "Usunąć ten przepływ pracy?",
   "11ab479d1f5f88f5": "Opuści tę przestrzeń, a czekające uruchomienia się zatrzymają. Jego historia zostaje, a Chief może go przywrócić.",
   "d9e1765307098ba6": "Rozpoczęto",
