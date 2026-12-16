@@ -50,6 +50,7 @@ import {
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
+import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import { confinedAsker, markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
@@ -78,6 +79,7 @@ import {
   isCompanyAskPlan,
   isFactCard,
   isMailAskPlan,
+  isMailPlan,
   isMoneyAskPlan,
   isStalePlan,
   ownExpenseCard,
@@ -390,8 +392,14 @@ const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
   if (ask.recipient === "person" && ask.personId !== personId) return false;
   if ((yield* personName(ask.orgId, personId)) === undefined) return false;
   if (ask.protected === 0 && ask.recipient === "person") return true;
-  if (ask.handover != null) return (yield* holders(ask.orgId, ask.handover)).has(personId);
   if (yield* ownerLevel(ask.orgId, personId)) return true;
+  if (ask.handover != null) {
+    if (!(yield* holders(ask.orgId, ask.handover)).has(personId)) return false;
+    return (
+      ask.handover !== "connections" ||
+      (yield* connectionAskForHolders(ask.orgId, { widgetId: ask.widgetId }))
+    );
+  }
   if (ask.recipient !== "person") return false;
   // Below the owner level, a card for a cost its own person paid (`owedExpense.ts`).
   if (yield* ownExpenseWidget(ask.orgId, personId, ask.widgetId)) return true;
@@ -954,12 +962,15 @@ const make = Effect.gen(function* () {
     return { state, blocks };
   });
 
-  const handoverOf = (card: CardContent) =>
-    card.extras?.send !== undefined ||
-    card.extras?.draft !== undefined ||
-    card.extras?.draftDoc !== undefined
-      ? undefined
-      : cardHandover((card.plans ?? []).flatMap((one) => (one === undefined ? [] : [one.plan])));
+  const handoverOf = (card: CardContent) => {
+    if (card.extras?.draft !== undefined || card.extras?.draftDoc !== undefined) return undefined;
+    const plans = (card.plans ?? []).flatMap((one) => (one === undefined ? [] : [one.plan]));
+    if (card.extras?.send !== undefined)
+      return plans.length > 0 && plans.every((plan) => isMailPlan(plan) && plan.connectionCall)
+        ? ("connections" as const)
+        : undefined;
+    return cardHandover(plans);
+  };
   const isMoneyAsk = (card: CardContent) =>
     (card.plans ?? []).some((one) => one !== undefined && isMoneyAskPlan(one.plan));
   const isMailAsk = (card: CardContent) =>

@@ -841,6 +841,12 @@ forwarded email and its files, so there's nothing to download and upload. A file
 as a link to their cloud storage isn't in the email: open it from the email instead. Agents don't
 see sign-in codes or security emails, and that includes what's attached to them.
 
+New mail nobody asked about reaches the agents once an hour for each company account, as one short
+summary of that hour's mail, so mail news can be up to an hour late; the agent tells you only what
+needs you. If a mail in that hour carried a sign-in code, a password or a reset link, the summary
+says one arrived, never what it was. Bank alerts, mail a mail rule handles and bills by mail are
+still handled as they arrive, and asking an agent to find or read a mail works at once, as always.
+
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
@@ -902,14 +908,13 @@ For each tool on a company connection, owners set **When asked**:
 
 - **Off:** agents can't use it.
 - **Allowed:** agents use it when they need to.
-- **Waits for your tap:** nothing happens until an owner taps **Confirm** on a card
-  showing exactly what it will do.
+- **Waits for your tap:** an owner confirms the call on a card. A teammate who manages
+  Connections can also confirm ordinary calls on tools open to teammates.
 
-While teammates can use the connection, each tool also has **Who can use it**: **Teammates can use
-this** or **Owner level only**. Tools that change who has access or delete something for good start
-as **Owner level only**, and when an owner asks for one, it waits for their tap, even when set to
-**Allowed**. A tool that sends money or mail, or whose risk Avalon Flow couldn't tell, still waits
-for an owner to **Confirm** when a teammate asks, and when anyone asks in a chat teammates can read.
+**Who can use it** lets you open a tool to teammates or keep it **Owner level only**.
+Access changes and permanent deletions start as **Owner level only**. Payments, outgoing mail,
+access changes, permanent deletions and actions whose effects are unclear always need an owner's
+confirmation, even if the tool was previously **Allowed**.
 Reading a mail, a web page or a service's answer first changes none of this.
 
 ### Charts

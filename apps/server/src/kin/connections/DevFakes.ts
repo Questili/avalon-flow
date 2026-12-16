@@ -7,6 +7,7 @@ import type * as Path from "effect/Path";
 import type * as HttpClient from "effect/http/HttpClient";
 
 import type { ServerConfig } from "../../config.ts";
+import type { KinMailDigester } from "../arrivals/mailDigest.ts";
 import type { KinConnections } from "./ConnectionsService.ts";
 import * as EgressGuard from "./EgressGuard.ts";
 import * as Marking from "./marking.ts";
@@ -18,6 +19,8 @@ export interface KinDevFakesShape {
   readonly egress: Layer.Layer<HttpClient.HttpClient, never, Needs>;
   /** Absent: the host's own small model judges tools, as without fakes. */
   readonly decisionModel?: Layer.Layer<Marking.KinDecisionModel, never, Needs> | undefined;
+  /** Absent: the host's own small model writes the hourly mail digest. */
+  readonly mailDigester?: KinMailDigester["Service"] | undefined;
   readonly connect: (owner: {
     readonly orgId: KinOrgId;
     readonly personId: KinPersonId;

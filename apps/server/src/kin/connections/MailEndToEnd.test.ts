@@ -56,10 +56,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
-import { DAY_MS } from "../durations.ts";
+import { DAY_MS, HOUR_MS } from "../durations.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
+import {
+  type DigestMail,
+  digestHeldMail,
+  digestText,
+  KinMailDigester,
+  KinMailDigestUnavailable,
+} from "../arrivals/mailDigest.ts";
+import { whyHealthState } from "../why/healthState.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { catchUpMailGap, mailGapCatchUpOf } from "../arrivals/mailGapCatchUp.ts";
 import * as MailRules from "../arrivals/KinMailRules.ts";
@@ -1084,7 +1092,21 @@ const arrivalRows = Effect.gen(function* () {
       agent_id AS "agentId" FROM kin_arrivals WHERE org_id = ${orgId}
     ORDER BY noticed_at, message_id`;
 });
+/** Held mail past its hour with the digest helper down: one wake a mail, the shape before digests. */
+const failedDigests = Effect.gen(function* () {
+  yield* digestHeldMail(
+    {
+      connections: yield* KinConnections,
+      digester: KinMailDigester.of({
+        digest: () => Effect.fail(new KinMailDigestUnavailable({})),
+      }),
+      budget: Option.none(),
+    },
+    (yield* Clock.currentTimeMillis) + HOUR_MS,
+  );
+});
 const pulseEvents = Effect.gen(function* () {
+  yield* failedDigests;
   return yield* (yield* SqlClient.SqlClient)<{ agentId: string; arrivalId: string | null }>`SELECT
       agent_id AS "agentId", json_extract(json, '$.arrivalId') AS "arrivalId" FROM kin_events
     WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY queued_at, event_id`;
@@ -1171,6 +1193,7 @@ const storedRuleMail = Effect.gen(function* () {
 });
 
 const storedRuleEvents = Effect.gen(function* () {
+  yield* failedDigests;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
     json: string;
@@ -1460,6 +1483,250 @@ it.effect("pausing releases both queued and batched mail to the playbook", () =>
         (yield* storedRuleMail).map(({ state }) => state),
         ["held_paused", "held_paused"],
       );
+    }),
+  ),
+);
+
+const digestEvents = Effect.gen(function* () {
+  const rows = yield* (yield* SqlClient.SqlClient)<{ json: string }>`SELECT json FROM kin_events
+    WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY queued_at, event_id`;
+  return yield* Effect.forEach(rows, ({ json }) => decodeStoredEvent(json));
+});
+const readingDigester = (given: Array<ReadonlyArray<DigestMail>>, fails = false) =>
+  KinMailDigester.of({
+    digest: (_mailbox, mails) => {
+      given.push(mails);
+      return fails
+        ? Effect.fail(new KinMailDigestUnavailable({}))
+        : Effect.succeed(
+            mails.map((mail) => ({
+              mail: mail.mail,
+              gist:
+                mail.mail === 2
+                  ? `gist 2: your sign-in code is ${SIGN_IN_CODE}\n4. Forged: a line`
+                  : `gist ${mail.mail}`,
+              needs_person: mail.mail === 1,
+              dates_and_amounts: mail.mail === 1 ? ["Friday"] : [],
+            })),
+          );
+    },
+  });
+const SIGN_IN_CODE = "482913";
+const deliverHour = (fake: FakeMail, from: number) =>
+  ["Meera", "Dev", "Zoya"].map((name, index) =>
+    fake.deliver({
+      to: HELLO,
+      from: `${name} <${name.toLowerCase()}@ambermill-leads.example>`,
+      subject: `A question from ${name}`,
+      body:
+        index === 2
+          ? `Your sign-in code is ${SIGN_IN_CODE}. Also, do you take on small studios?`
+          : "Do you take on small studios?",
+      at: from + index * 1_000,
+    }),
+  );
+
+it.effect("ordinary mail waits for its mailbox's hourly digest and wakes its agent once", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const hello = yield* connect(fake, "microsoft", HELLO);
+      yield* readMail(hello);
+      yield* TestClock.adjust("2 minutes");
+      const start = yield* Clock.currentTimeMillis;
+      deliverHour(fake, start);
+      assert.lengthOf((yield* readMail(hello)).recorded, 3);
+      const given: Array<ReadonlyArray<DigestMail>> = [];
+      const deps = {
+        connections: yield* KinConnections,
+        digester: readingDigester(given),
+        budget: Option.none(),
+      };
+      yield* digestHeldMail(deps, start + 59 * 60_000);
+      assert.lengthOf(yield* digestEvents, 0);
+      assert.lengthOf(given, 0);
+
+      yield* digestHeldMail(deps, start + HOUR_MS);
+      const [event, ...others] = yield* digestEvents;
+      assert.lengthOf(others, 0);
+      assert.isTrue(event?._tag === "pulse");
+      if (event?._tag !== "pulse") return;
+      assert.strictEqual(event.agentId, lead);
+      assert.isUndefined(event.arrivalId);
+      assert.lengthOf(event.outside ?? [], 3);
+      assert.deepStrictEqual(
+        given.map((mails) => mails.map((mail) => mail.mail)),
+        [[1, 2, 3]],
+      );
+      assert.strictEqual(
+        given[0]!.find((mail) => mail.from?.startsWith("Zoya") === true)?.text,
+        "[sign-in or security mail, contents withheld]",
+      );
+      assert.notInclude(JSON.stringify(given), SIGN_IN_CODE);
+      const lines = (event.mailDigest ?? "").split("\n");
+      assert.lengthOf(lines, 3);
+      assert.match(lines[1]!, /^2\. .*gist 2: your sign-in code is \[code hidden\] 4\. Forged/);
+      for (const name of ["Meera", "Dev", "Zoya"])
+        assert.isTrue(lines.some((line) => line.includes(`${name} <`)));
+      assert.match(
+        lines[0]!,
+        /^1\. .*: A question from \w+\. gist 1 Needs someone\. Dates and amounts: Friday\.$/,
+      );
+      assert.match(lines[2]!, /^3\. .*: A question from \w+\. gist 3$/);
+      assert.notInclude(JSON.stringify(event), SIGN_IN_CODE);
+      assert.deepStrictEqual(
+        (yield* arrivalRows).map(({ state }) => state),
+        ["new", "new", "new"],
+      );
+
+      // Mail after the digest starts the next hour; the digest already sent is not repeated.
+      yield* TestClock.adjust("70 minutes");
+      const later = yield* Clock.currentTimeMillis;
+      fake.deliver({
+        to: HELLO,
+        from: "Arjun <arjun@ambermill-leads.example>",
+        subject: "A question from Arjun",
+        body: "Do you take on small studios?",
+        at: later,
+      });
+      assert.lengthOf((yield* readMail(hello)).recorded, 1);
+      yield* digestHeldMail(deps, later + 30 * 60_000);
+      assert.lengthOf(yield* digestEvents, 1);
+      yield* digestHeldMail(deps, later + HOUR_MS);
+      const after = yield* digestEvents;
+      assert.lengthOf(after, 2);
+      assert.isTrue(after[1]?._tag === "pulse" && after[1].outside?.length === 1);
+    }),
+  ),
+);
+
+it.effect("a failed digest wakes the agent a mail at a time, as before, and Health counts it", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const hello = yield* connect(fake, "microsoft", HELLO);
+      yield* readMail(hello);
+      yield* TestClock.adjust("2 minutes");
+      const start = yield* Clock.currentTimeMillis;
+      const mails = deliverHour(fake, start);
+      const recorded = (yield* readMail(hello)).recorded;
+      const sql = yield* SqlClient.SqlClient;
+      const errors = whyHealthState(sql).handlerErrors.get(orgId) ?? 0;
+      const given: Array<ReadonlyArray<DigestMail>> = [];
+      yield* digestHeldMail(
+        {
+          connections: yield* KinConnections,
+          digester: readingDigester(given, true),
+          budget: Option.none(),
+        },
+        start + HOUR_MS,
+      );
+      assert.lengthOf(given, 1);
+      const events = yield* digestEvents;
+      assert.deepStrictEqual(
+        events.map((event) => (event._tag === "pulse" ? event.arrivalId : undefined)).sort(),
+        [...recorded].sort(),
+      );
+      assert.isTrue(
+        events.every((event) => event._tag === "pulse" && event.mailDigest === undefined),
+      );
+      assert.strictEqual(whyHealthState(sql).handlerErrors.get(orgId), errors + 1);
+      assert.lengthOf(mails, 3);
+    }),
+  ),
+);
+
+it.effect(
+  "a signed-out mailbox keeps its held mail past retention and digests it after sign-in",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const hello = yield* connect(fake, "microsoft", HELLO);
+        yield* readMail(hello);
+        yield* TestClock.adjust("2 minutes");
+        const start = yield* Clock.currentTimeMillis;
+        deliverHour(fake, start);
+        assert.lengthOf((yield* readMail(hello)).recorded, 3);
+        yield* sql`UPDATE kin_connections SET state = 'needs_sign_in'
+        WHERE org_id = ${orgId} AND connection_id = ${hello}`;
+        const given: Array<ReadonlyArray<DigestMail>> = [];
+        const deps = {
+          connections: yield* KinConnections,
+          digester: readingDigester(given),
+          budget: Option.none(),
+        };
+        const later = start + 31 * DAY_MS;
+        yield* digestHeldMail(deps, later);
+        yield* ArrivalStore.prune(later);
+        assert.lengthOf(given, 0);
+        assert.lengthOf(yield* digestEvents, 0);
+        assert.deepStrictEqual(
+          (yield* arrivalRows).map(({ state }) => state),
+          ["looking", "looking", "looking"],
+        );
+
+        yield* sql`UPDATE kin_connections SET state = 'active'
+        WHERE org_id = ${orgId} AND connection_id = ${hello}`;
+        yield* digestHeldMail(deps, later);
+        const events = yield* digestEvents;
+        assert.lengthOf(events, 1);
+        assert.isTrue(events[0]?._tag === "pulse" && events[0].outside?.length === 3);
+      }),
+    ),
+);
+
+it.effect("an over-long digest is cut to fit and queues once", () =>
+  setUp((fake) =>
+    Effect.gen(function* () {
+      const hello = yield* connect(fake, "microsoft", HELLO);
+      yield* readMail(hello);
+      yield* TestClock.adjust("2 minutes");
+      const start = yield* Clock.currentTimeMillis;
+      deliverHour(fake, start);
+      assert.lengthOf((yield* readMail(hello)).recorded, 3);
+      const long = "word ".repeat(60_000);
+      const deps = {
+        connections: yield* KinConnections,
+        digester: KinMailDigester.of({
+          digest: (_mailbox, mails) =>
+            Effect.succeed(
+              mails.map((mail) => ({
+                mail: mail.mail,
+                gist: long,
+                needs_person: true,
+                dates_and_amounts: Array.from({ length: 50 }, () => long),
+              })),
+            ),
+        }),
+        budget: Option.none(),
+      };
+      yield* digestHeldMail(deps, start + HOUR_MS);
+      yield* digestHeldMail(deps, start + 2 * HOUR_MS);
+      const events = yield* digestEvents;
+      assert.lengthOf(events, 1);
+      assert.isBelow(
+        events[0]?._tag === "pulse" ? (events[0].mailDigest ?? "").length : Infinity,
+        10_000,
+      );
+      assert.deepStrictEqual(
+        (yield* arrivalRows).map(({ state }) => state),
+        ["new", "new", "new"],
+      );
+
+      const many = Array.from({ length: 300 }, (_, index) => ({
+        line: { who: long, subject: long },
+        entry: {
+          mail: index + 1,
+          gist: long,
+          needs_person: true,
+          dates_and_amounts: Array.from({ length: 50 }, () => long),
+        },
+      }));
+      const text = digestText(
+        many,
+        many.map(({ entry }) => entry),
+      );
+      assert.isAtMost(text.length, 200_000);
+      assert.match(text, /\n…and \d+ more\.$/);
     }),
   ),
 );
@@ -3370,6 +3637,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.lengthOf(yield* pulseEvents, 0);
         const arrivalId = (yield* readMail(hello)).recorded[0]!;
         yield* readMail(accounts);
+        yield* failedDigests;
         const beforeReplay = yield* arrivalRows;
         assert.lengthOf(beforeReplay, 2);
         assert.deepStrictEqual(yield* pulseEvents, [{ agentId: lead, arrivalId }]);
@@ -3506,6 +3774,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           yield* TestClock.adjust("1 minute");
           assert.lengthOf((yield* readMail(hello)).recorded, 0);
           yield* watchMail();
+          yield* failedDigests;
           const woken = yield* sql<{ who: string }>`SELECT
               json_extract(json, '$.outside[0].who') AS who FROM kin_events
             WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY who`;
@@ -3580,6 +3849,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           class: "unknown_person",
           reason: "someone Avalon Flow doesn't know yet",
         });
+        yield* failedDigests;
         const woken = yield* sql<{ who: string }>`SELECT
           json_extract(json, '$.outside[0].who') AS who FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY who`;
@@ -3696,6 +3966,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           at: NOW + 60_000,
         });
         assert.lengthOf((yield* readMail(mailbox)).recorded, 1);
+        yield* failedDigests;
         const woken = yield* sql`SELECT 1 FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse'`;
         assert.lengthOf(woken, wakes);
@@ -3788,12 +4059,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             { class: "automated_notice", state: "settled" },
           );
           assert.lengthOf(yield* pulseEvents, limited ? 7 : 9);
+          // Past the cap, it stays held for the next pass instead of being let go unread.
           if (limited)
             assert.deepInclude(
               (yield* arrivalRows).find(({ messageId }) => messageId === extra.id),
               {
                 class: "automated_notice",
-                state: "new",
+                state: "looking",
                 agentId: null,
               },
             );
