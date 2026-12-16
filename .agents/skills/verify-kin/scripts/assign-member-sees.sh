@@ -6,7 +6,7 @@ kv as owner web open tasks >/dev/null
 kv as owner web click --name "New task" >/dev/null
 kv as owner web type --name "What needs doing" "$TITLE" >/dev/null
 kv as owner web click --name "Give it to" >/dev/null
-kv as owner web click --name "Zoya Sheikh" --role menuitem >/dev/null
+kv as owner web click --name "Zoya Sheikh" --role option >/dev/null
 kv as owner web click --name "Add task" >/dev/null
 kv as zoya web open tasks >/dev/null
 kv as zoya web wait "$TITLE" >/dev/null || fail "Zoya's Tasks never showed the task"

@@ -10,7 +10,9 @@ kv as zoya web click --name "Doc actions" >/dev/null
 offered="$(kv as zoya web snapshot)"
 expect_in "$offered" 'menu "Doc actions"' "Zoya's Doc actions didn't open"
 expect_not_in "$offered" "Change this" "Zoya is offered the owner's Change this"
-kv as zoya web click --name "Doc actions" >/dev/null
+# An open menu is the front layer kin-verify acts in, so its trigger can't close it: open the doc again.
+kv as zoya web open "docs?doc=$DOC" >/dev/null
+kv as zoya web wait "Suggest a change" >/dev/null || fail "the playbook didn't open again"
 kv as zoya web click --name "Suggest a change" --role button >/dev/null
 kv as zoya web wait "Chief of staff" >/dev/null || fail "Suggest a change didn't open the team agent's chat"
 composer="$(kv as zoya web snapshot --full)"
