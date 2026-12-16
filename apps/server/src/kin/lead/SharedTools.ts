@@ -195,6 +195,13 @@ export const MONEY_IN_CHECK_REFUSAL =
 export const SPACE_ASKER_REFUSAL =
   "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
 
+/**
+ * A tool whose write stays with owners whatever is handed over: listed, and refused in every turn
+ * someone below owner level is behind. Naming a handover here while the service keeps the write
+ * leaves a card nobody who reads it can answer.
+ */
+const ownersKeep: Condition = () => Effect.succeed(false);
+
 // A shared thread lists these tools. Each call checks everyone behind this particular turn.
 const ownerLevelTools = {
   agent_update: "agents",
@@ -204,24 +211,24 @@ const ownerLevelTools = {
   payment_record: "books",
   money_propose: "books",
   money_query: "money",
-  budget_set: "books",
+  budget_set: ownersKeep,
   company_profile: "company",
-  company_sections: "company",
+  company_sections: ownersKeep,
   numbers_watch: "company",
-  statement_read: "books",
+  statement_read: ownersKeep,
   statement_rows: "money",
-  bills_add: "books",
+  bills_add: ownersKeep,
   bills_list: "money",
-  bill_set: "books",
-  bill_recut: "books",
+  bill_set: ownersKeep,
+  bill_recut: ownersKeep,
   kin_document: "files",
-  kin_recipes: "files",
-  kin_issue: "books",
-  kin_recipe_undo: "files",
+  kin_recipes: ownersKeep,
+  kin_issue: ownersKeep,
+  kin_recipe_undo: ownersKeep,
   kin_receipt: "books",
   kin_connection_offer: "connections",
   kin_connection_note: "connections",
-  mail_rule: "connections",
+  mail_rule: ownersKeep,
   social_read: "connections",
   social_lookup: "connections",
   social_week: "connections",
@@ -345,7 +352,7 @@ export const SHARED_TOOLS = {
   // The company's stage names: no deal, figure or client in them.
   deal_stages: "view",
   money_summary: "view",
-  money_in_check: "books",
+  money_in_check: ownersKeep,
   // The numbers every person behind the turn sees; company money figures stay the owner level's.
   number_record: "view",
   numbers_read: "view",
@@ -354,8 +361,8 @@ export const SHARED_TOOLS = {
   space_read: spaceAsker,
   space_shape: spaceAsker,
   space_catalogue: spaceAsker,
-  bill_cut: "books",
-  bill_read: "books",
+  bill_cut: ownersKeep,
+  bill_read: ownersKeep,
   // Company mailboxes only where everyone behind the turn holds them, personal connections only
   // own-direct (`turnMailboxes`); company remote tools are authorized per tool by who asked
   // (`ConnectionsService`), and a key only on their own connection's card (`keyFromCard`).

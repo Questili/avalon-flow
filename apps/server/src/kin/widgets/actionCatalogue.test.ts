@@ -849,6 +849,9 @@ it.effect.each(["direct", "group"])(
       if (group) yield* giveBooks(arjun);
       assert.isTrue(yield* admitted);
       assert.isFalse(yield* toolAdmitted(turn, "money_query", {}));
+      // What owners keep stays refused with books held: issuing, statements, bills, budgets.
+      for (const kept of ["kin_issue", "statement_read", "bills_add", "budget_set"])
+        assert.isFalse(yield* toolAdmitted(turn, kept, {}), kept);
     }).pipe(Effect.provide(layer)),
 );
 
