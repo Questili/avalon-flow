@@ -398,7 +398,7 @@ export const replayColumns = new Map([
   ["kin_space_editors", "org_id person_id space_id"],
   [
     "kin_space_processes",
-    "agent_id changed_at event next_at org_id person_id process_id rev source space_id status version",
+    "agent_id audience changed_at event next_at org_id person_id process_id rev source space_id status version",
   ],
   [
     "kin_space_shapes",
