@@ -313,13 +313,19 @@ export function KinConnectionPage(props: {
   return (
     <KinSettingsPage
       purpose={
-        connection.paused
-          ? m(COPY.pausedDetail)
-          : mail || connection.url === null
-            ? undefined
-            : connection.reachesInside === true
-              ? COPY.reachesInside(connection.urlHost, m)
-              : connection.urlHost
+        connection.paused && connection.reachesInside === true ? (
+          <>
+            {m(COPY.pausedDetail)}
+            <br />
+            {COPY.reachesInside(connection.urlHost, m)}
+          </>
+        ) : connection.paused ? (
+          m(COPY.pausedDetail)
+        ) : mail || connection.url === null ? undefined : connection.reachesInside === true ? (
+          COPY.reachesInside(connection.urlHost, m)
+        ) : (
+          connection.urlHost
+        )
       }
     >
       {stopped ? (

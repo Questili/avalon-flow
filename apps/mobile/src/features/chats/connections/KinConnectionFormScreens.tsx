@@ -137,7 +137,9 @@ function AddForm(props: {
     setBusy(false);
     if (!outcome.ok && "insideHost" in outcome)
       return Dialog.confirm({
-        title: COPY.insideAsk(outcome.insideHost, m),
+        // iOS cuts an alert title after two lines, so the host goes in the message.
+        title: `${m(COPY.insideAllow)}?`,
+        message: COPY.insideAsk(outcome.insideHost, m),
         confirmText: m(COPY.insideAllow),
         onConfirm: () => void connect(typed, outcome.insideHost),
       });
