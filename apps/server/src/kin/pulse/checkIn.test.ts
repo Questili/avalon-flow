@@ -1522,6 +1522,50 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each(["posted", "said nothing"] as const)(
+    "a check-in that ended without settling still tells its left line once (%s)",
+    (ending) =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* TestClock.setTime(SLOT);
+        const sql = yield* SqlClient.SqlClient;
+        const words = "Invented tables expected Wednesday.";
+        yield* sql`INSERT INTO kin_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+          VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},${words},'chat',${chief},${SLOT - DAY},${SLOT})`;
+        assert.strictEqual((yield* checkIn(SLOT))._tag, "queued");
+        // Its turn ends before settling: a restart after it posted marks the event done.
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+            event_ids, audience)
+          VALUES ('w-left', ${orgId}, ${chief}, 'test', ${SLOT}, 'interrupted', '[]', 'owner_only')`;
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = 'w-left'
+          WHERE org_id = ${orgId} AND state = 'queued'`;
+        if (ending === "posted")
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, agent_id, role, joined_at)
+            VALUES ('lead-cos', ${orgId}, 'chat-cos', 'agent', NULL, ${chief}, 'member', ${SLOT})`.pipe(
+            Effect.andThen(sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
+              kind, body, mentions_json, status, created_at, posting_wakeup_id)
+            VALUES ('told', ${orgId}, 'chat-cos', 9, 'agent', ${chief}, ${owner}, 'thread',
+              'lead-cos', 'member', 'text',
+              ${`Afternoon. ${words}`}, '[]', 'posted', ${DateTime.formatIso(DateTime.makeUnsafe(SLOT))},
+              'w-left')`),
+          );
+        const posted: string[] = [];
+        const chat = {
+          dismissArrival: () => Effect.die("No arrival note"),
+          notice: ({ body }: { body: string }) =>
+            Effect.sync(() => posted.push(body)).pipe(Effect.as({} as never)),
+        };
+        yield* deliverHeld(orgId, chat);
+        yield* deliverHeld(orgId, chat);
+        assert.deepStrictEqual(posted, ending === "posted" ? [] : [words]);
+        const [row] = yield* sql<{ delivered: number | null }>`SELECT delivered_at AS delivered
+          FROM kin_held_posts WHERE hold_id = 'left'`;
+        assert.isNotNull(row?.delivered);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect.each([
     "before sweep",
     "during sweep",
