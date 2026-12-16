@@ -82,6 +82,7 @@ import {
 import { companyMoney, countryFirst, homeCurrency } from "./companyProfile.ts";
 import { indexRecord, indexRecords, keysOfSearch } from "./searchIndex.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
+import { TapHandover } from "./tapHandover.ts";
 import {
   fieldList,
   checkFor,
@@ -2149,6 +2150,7 @@ const make = Effect.gen(function* () {
     if (writer.actor._tag === "person")
       return (
         writer.keepsOnTap === true ||
+        (yield* TapHandover) !== undefined ||
         (yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql))
       );
     if (writer.actor._tag === "agent" && writer.wakeupId !== undefined)

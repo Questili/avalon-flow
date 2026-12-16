@@ -61,6 +61,7 @@ import { storedRows } from "../recommend/ledger.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { TapHandover } from "../work/tapHandover.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { paymentChange } from "../work/leadMoney.ts";
 import { type Lead, viewOf } from "../work/leadWork.ts";
@@ -1085,8 +1086,10 @@ const duplicateBillEntry = define({
     plan: DuplicateBillPlan,
     ctx: TapCtx,
   ) {
+    // `check` held the tap to the Books handover; inside this answer, holding it is enough.
     return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
       Effect.provideService(KinRecords, ctx.records),
+      Effect.provideService(TapHandover, CARD_HANDOVERS.bill_duplicate),
     );
   }),
 });
