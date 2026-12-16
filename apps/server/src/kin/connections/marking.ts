@@ -312,34 +312,13 @@ export const requiresOwnerLevelTool = (
   return Option.isSome(parsed) && requiresOwnerLevelFromMarks(parsed.value);
 };
 
-/**
- * Single policy decision for non-owner asks on company remote tools:
- * - Money/mail judged "yes" or "unsure" (or unjudged) ALWAYS waits on an owner Confirm card.
- * - Unsure delete or access-change (with money & mail "no") waits on an owner Confirm card unless
- *   the owner explicitly opened this tool digest to teammates.
- */
+/** Opening the audience lets a teammate ask. It never removes a risk mark. */
 export const teammateConfirmDecision = (
   marksJson: string | null,
-  ownerMarksJson: string | null,
-  pinDigest: string,
 ): { readonly hold: boolean; readonly mark: OperationMark | null } => {
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
-  if (Option.isNone(parsed)) return { hold: true, mark: "unknown" };
-  const m = parsed.value;
-  if (m.sendsMoney !== "no" || m.sendsMail !== "no") {
-    return { hold: true, mark: riskMarkFromStoredMarks(m, false) };
-  }
-  if (m.changesAccess === "unsure" || m.irreversibleDelete === "unsure") {
-    const override = activeOwnerAudience(ownerMarksJson, pinDigest);
-    if (Option.isSome(override) && override.value.audience === "teammates") {
-      return { hold: false, mark: null };
-    }
-    return {
-      hold: true,
-      mark: m.changesAccess === "unsure" ? "changesAccess" : "irreversibleDelete",
-    };
-  }
-  return { hold: false, mark: null };
+  const mark = Option.isNone(parsed) ? "unknown" : riskMarkFromStoredMarks(parsed.value, false);
+  return toolRequiresTap(mark) ? { hold: true, mark } : { hold: false, mark: null };
 };
 
 /** Updates the mode fields in `owner_marks_json` while keeping any audience override. */
@@ -611,18 +590,14 @@ export const operationMarkFromTool = (
   pinDigest: string,
 ): OperationMark => {
   if (alwaysAsk) return "sendsMail";
-  const owner = activeOwnerMarks(ownerMarksJson, pinDigest);
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
-  if (Option.isSome(owner) && owner.value.mode === "read") {
-    if (Option.isSome(parsed)) {
-      if (parsed.value.changesAccess === "yes" || parsed.value.changesAccess === "unsure")
-        return "changesAccess";
-      if (parsed.value.irreversibleDelete === "yes" || parsed.value.irreversibleDelete === "unsure")
-        return "irreversibleDelete";
-    }
-    return "read";
-  }
   if (Option.isNone(parsed)) return "unknown";
+  // Built-in calendar tools check whether the actual event sends an invitation.
+  if (
+    parsed.value.source === "code" &&
+    Option.exists(activeOwnerMarks(ownerMarksJson, pinDigest), (owner) => owner.mode === "read")
+  )
+    return "read";
   return riskMarkFromStoredMarks(parsed.value, false);
 };
 
