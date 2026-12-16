@@ -22,6 +22,7 @@ import {
   KIN_WORK_RETRY,
   KIN_WORK_NOT_TASKS,
   KIN_WORK_TASK_LISTS,
+  kinWorkListsMark,
   kinWorkListsMoved,
   kinWorkLiveFold,
   kinWorkNote,
@@ -221,9 +222,19 @@ describe("kinWorkLiveFold, from a host that sends rows", () => {
         yield* h.send(whole(3, 2, true));
         const live = yield* h.next;
         // Every read covering any list moves, so each screen reads its own view again.
-        expect(live).toMatchObject({ seq: 3, unnamed: 3, summary: { open: 2 } });
+        expect(live).toMatchObject({
+          seq: 3,
+          unnamed: 3,
+          lists: {},
+          unlisted: 0,
+          summary: { open: 2 },
+        });
         expect(live.rows).toMatchObject({ epoch: before + 1, floor: 3 });
         expect(resume.at).toEqual({ seq: 3, team: true });
+        // A lower-numbered change in the new epoch still advances its list's move mark.
+        yield* h.send({ _tag: "upsert", seq: 4, list: "work", record: task("W-4") });
+        yield* h.send({ _tag: "synchronized", seq: 4, team: true });
+        expect(yield* h.next).toMatchObject({ seq: 4, unnamed: 3, lists: { work: 4 } });
       }),
     ),
   );
@@ -245,6 +256,79 @@ describe("kinWorkLiveFold, from a host that sends rows", () => {
         expect(yield* h.next).toMatchObject({ seq: 5, summary: { open: 40 }, failed: false });
       }),
     ),
+  );
+
+  it.effect(
+    "resets old list and unnamed maxima on snapshot-required so lower personal sequences advance",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const resume: KinWorkResume = { at: null };
+          const h = yield* harness([], { orgId: KinOrgId.make("org-1"), resume });
+          const compact = (key: string, title: string): KinRecordCompact => ({
+            recordId: KinRecordId.make(`rec-${key}`),
+            key: key as KinRecordKey,
+            title,
+            state: "open",
+            owner: { _tag: "person", personId: KinPersonId.make("p-1") },
+            side: "ours",
+            rev: 1,
+            createdAt: "2026-11-12T05:00:00.000Z",
+            updatedAt: "2026-11-12T05:00:00.000Z",
+          });
+
+          // Seed high organization-space list maxima (clients: 100, work: 99).
+          yield* h.send({
+            _tag: "upsert",
+            seq: 99,
+            list: "work",
+            record: compact("W-99", "Old task"),
+          });
+          yield* h.send({
+            _tag: "upsert",
+            seq: 100,
+            list: "clients",
+            record: compact("C-100", "Old client"),
+          });
+          yield* h.send({ _tag: "synchronized", seq: 100 });
+          const before = yield* h.next;
+          const firstEpoch = before.rows!.epoch;
+          expect(kinWorkListsMark(before, KIN_WORK_CRM_LISTS)).toEqual({
+            seq: 100,
+            epoch: firstEpoch,
+          });
+          expect(kinWorkListsMark(before, KIN_WORK_TASK_LISTS)).toEqual({
+            seq: 100,
+            epoch: firstEpoch,
+          });
+
+          // Role switch sends snapshot-required at lower personal seq 3.
+          yield* h.send({ _tag: "snapshot-required", seq: 3 });
+          yield* h.send({ _tag: "synchronized", seq: 3 });
+          const reset = yield* h.next;
+          const secondEpoch = reset.rows!.epoch;
+          expect(secondEpoch).toBeGreaterThan(firstEpoch);
+          expect(reset.lists).toEqual({});
+          expect(kinWorkListsMark(reset, KIN_WORK_CRM_LISTS)).toEqual({
+            seq: 3,
+            epoch: secondEpoch,
+          });
+
+          // Subsequent client change at seq 4 advances cleanly past 3.
+          yield* h.send({
+            _tag: "upsert",
+            seq: 4,
+            list: "clients",
+            record: compact("C-4", "New client"),
+          });
+          yield* h.send({ _tag: "synchronized", seq: 4 });
+          const after = yield* h.next;
+          expect(kinWorkListsMark(after, KIN_WORK_CRM_LISTS)).toEqual({
+            seq: 4,
+            epoch: secondEpoch,
+          });
+        }),
+      ),
   );
 });
 

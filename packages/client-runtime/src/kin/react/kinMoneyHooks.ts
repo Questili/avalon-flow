@@ -53,6 +53,13 @@ import {
   kinPagedListInitial,
   type KinPagedListState,
 } from "../kinWorkList.ts";
+import {
+  createKinWorkEpochAtom,
+  kinNoWorkEpochAtom,
+  kinWorkChangeEpoch,
+  kinWorkChangeSeq,
+  type KinWorkChange,
+} from "../kinWorkStream.ts";
 import type { KinHookApp, KinUseMoneyLive, KinUseOpenChat } from "./kinHookApp.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 
@@ -125,6 +132,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
   const { kinClient, kinReads, registry, runtime, useAtomCommand, kinHostConnected, newId } = app;
   const { useNowMinuteMs, useKinOpenChat, useKinMoneyLive, kinWorkLiveAtom, kinWorkChoicesAtom } =
     uses;
+  const kinWorkEpochAtom = createKinWorkEpochAtom(kinWorkLiveAtom);
   /**
    * Keep or decline money an agent suggested, with the same Keep and Not needed a suggested task
    * has. The host refuses anyone below a co-owner; `allowed` hides the taps where it would.
@@ -233,10 +241,15 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     { environmentId, orgId }: KinScreenTarget,
     list: KinListId,
     initial: KinListFilter,
-    seq: number | null,
+    change: KinWorkChange | null,
     /** What Money's phone lists ask for beside each page: counts per tab, clients, bank matches. */
     extras: Pick<KinWorkListInput, "stateCounts" | "partyTotals" | "matches" | "newestFirst"> = {},
   ) {
+    const liveEpoch = useAtomValue(
+      typeof change === "number" ? kinWorkEpochAtom({ environmentId, orgId }) : kinNoWorkEpochAtom,
+    );
+    const seq = change === null ? null : kinWorkChangeSeq(change);
+    const epoch = change === null ? null : (kinWorkChangeEpoch(change) ?? liveEpoch);
     const [state, setState] = useState<KinPagedListState<KinListFilter, KinRecord>>(() =>
       kinPagedListInitial(initial),
     );
@@ -278,8 +291,8 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     }, [entries]);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, so it reads again only when the rows are behind
     useEffect(() => {
-      if (seq !== null) entries.changed(seq);
-    }, [entries, seq]);
+      if (seq !== null) entries.changed(epoch === null ? seq : { seq, epoch });
+    }, [entries, seq, epoch]);
     return {
       state,
       entries,
@@ -295,11 +308,11 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     target: KinScreenTarget,
     def: KinListDefinition,
     directory: KinMoneyDirectory,
-    seq: number | null,
+    change: KinWorkChange | null,
     rates: KinRates | null,
   ) {
     const context = useKinListContext(target, directory);
-    const { state, entries } = useKinListEntries(target, def.list, ALL_ENTRIES, seq);
+    const { state, entries } = useKinListEntries(target, def.list, ALL_ENTRIES, change);
     const view = kinSubscriptionsView(
       def,
       state.records,
@@ -314,14 +327,19 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     { environmentId, orgId }: KinScreenTarget,
     window: KinDatesWindow | null,
     openOnly: boolean,
-    seq: number | null,
+    change: KinWorkChange | null,
   ) {
+    const liveEpoch = useAtomValue(
+      typeof change === "number" ? kinWorkEpochAtom({ environmentId, orgId }) : kinNoWorkEpochAtom,
+    );
+    const seq = change === null ? null : kinWorkChangeSeq(change);
+    const epoch = change === null ? null : (kinWorkChangeEpoch(change) ?? liveEpoch);
     const [held, setHeld] = useState<{
       readonly request: string;
       readonly read: KinDatesRead;
     } | null>(null);
     const [attempt, setAttempt] = useState(0);
-    const request = `${environmentId}:${orgId}:${window?.from}:${window?.to}:${openOnly}:${seq}:${attempt}`;
+    const request = `${environmentId}:${orgId}:${window?.from}:${window?.to}:${openOnly}:${epoch}:${seq}:${attempt}`;
     const from = window?.from ?? null;
     const to = window?.to ?? null;
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the window's dates from the host, again when the window, the filter or Work changes
