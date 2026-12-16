@@ -693,7 +693,7 @@ journey(
 );
 
 journey(
-  "13. Zoya reads the company mailbox only once it is handed to her, and not in a group with someone who doesn't hold it",
+  "13. Zoya reads and sends from the company mailbox only once it is handed to her, and reads it not in a group with someone who doesn't hold it",
   (ctx) =>
     Effect.gen(function* () {
       const { agent, ask, play, chat, repo, sql, rhea, zoya, orgId, taps } = ctx;
@@ -720,15 +720,36 @@ journey(
         send,
       ]);
       assert.include(JSON.stringify(read), "Saturday at ten.");
-      // Her company send is still the owners' card in Rhea's chat, where mail read here can't go.
-      assert.include(JSON.stringify(afterRead), "An owner decision has to start in the owner's");
-      yield* ask(lead, "Tell Arjun Saturday at ten works.", zoya, own.chatId);
-      const [draft] = yield* play(lead.threadId, [send]);
-      assert.include(JSON.stringify(draft?.response?.result), "Confirm");
+      // Her send from it, after reading mail too, is a card in her own chat that her tap sends.
+      assert.include(JSON.stringify(afterRead), "Only their tap on Confirm sends it");
       assert.deepStrictEqual(ctx.mail.sent(), []);
-      assert.deepStrictEqual(yield* sql`SELECT teammate_held AS held FROM kin_connection_asks`, [
-        { held: 1 },
-      ]);
+      const [card] = yield* sql<{ widgetId: string; chatId: string }>`SELECT
+          w.widget_id AS "widgetId", w.chat_id AS "chatId"
+        FROM kin_connection_asks k JOIN kin_widgets w ON w.widget_id = k.widget_id`;
+      assert.strictEqual(card?.chatId, own.chatId);
+      const widget = Option.getOrThrow(
+        yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(card!.widgetId) }),
+      );
+      const confirm = choiceState(widget.state).options.find((one) => one.label === "Confirm");
+      const updates = yield* Context.get(ctx.services, KinChatHub).subscribeAll;
+      yield* ctx.tap(
+        chat.act(zoya, {
+          widgetId: widget.widgetId,
+          revision: widget.revision,
+          actionId: "choose",
+          value: confirm!.optionId,
+          clientActionId: "zoya-confirms-pickup",
+        }),
+      );
+      const sent = yield* updates.pipe(
+        Stream.filter((event) => event.type === "widget.updated"),
+        Stream.filter((event) => event.widget.widgetId === widget.widgetId),
+        Stream.map((event) => choiceState(event.widget.state).send?.outcome),
+        Stream.filter((outcome) => outcome != null && outcome.state !== "sending"),
+        Stream.runHead,
+      );
+      assert.deepInclude(Option.getOrThrow(sent), { state: "sent" });
+      assert.lengthOf(ctx.mail.sent(), 1);
       yield* ask(lead, "What's the code from the freight portal?", zoya, own.chatId);
       const [code] = yield* play(lead.threadId, [
         readMail(ctx, "Your verification code", "Your verification code is 482913."),
@@ -776,6 +797,6 @@ journey(
       yield* ask(owner, question);
       const [owners] = yield* play(owner.threadId, [readMail(ctx, "Pickup", "Monday at one.")]);
       assert.include(JSON.stringify(owners), "Monday at one.");
-      assert.strictEqual(taps(), 0);
+      assert.strictEqual(taps(), 1);
     }),
 );

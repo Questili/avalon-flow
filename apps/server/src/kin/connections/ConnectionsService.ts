@@ -848,7 +848,7 @@ const teammateGone = Effect.fnUntraced(function* (
   connection: ConnectionRow,
   tool: ToolRow,
 ) {
-  if (!connectionAllowsTeammates(connection))
+  if (connection.kind === "remote" && !connectionAllowsTeammates(connection))
     return `Teammates can't use ${connection.label} now ("Teammates can use this connection" is off), so nothing was sent.`;
   if (
     requiresOwnerLevelTool(
@@ -925,9 +925,10 @@ const askBlocked = Effect.fnUntraced(function* (
   // An owner's ask held only because others read the chat she asked in still runs on an owner's
   // tap once the connection is closed to teammates: the tap is owner level, and what it returns
   // goes only to the confirmer's own chat (`heldCallIn`), never to the chat it was asked in.
-  // From a person's own mailbox, a file they can't read now never goes, nor comes back to them.
-  if (connection.personId != null && !(yield* filesReadable(orgId, connection.personId, prepared)))
-    return UNREADABLE_FILE;
+
+  // A file the mailbox's own person, or else whoever confirms, can't read now never goes.
+  const reader = connection.personId ?? confirm.by;
+  if (reader !== null && !(yield* filesReadable(orgId, reader, prepared))) return UNREADABLE_FILE;
   return (
     (yield* subjectClosed(orgId, prepared)) ??
     (yield* mailFilesBlocked(confirm.files, orgId, confirm.by, prepared, ATTACHMENT_CHANGED)) ??
@@ -1054,17 +1055,23 @@ export const UNREADABLE_FILE =
 /**
  * Why `personId` may not Confirm a send on `connection`, or null when they may. A person's own
  * mailbox: that person alone, while they are on the team, and owner level as well for a quote or
- * invoice. The company's: the owner level, as always.
+ * invoice. The company's: the owner level, and whoever holds that mailbox for mail without money.
  */
 export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(function* (
   orgId: KinOrgId,
-  connection: Pick<ConnectionRow, "personId"> | undefined,
+  connection: Pick<ConnectionRow, "personId" | "connectionId"> | undefined,
   personId: string,
   prepared: Prepared | undefined,
 ) {
   const level = yield* ownerLevel(orgId, KinPersonId.make(personId));
   const own = connection?.personId ?? null;
-  if (own === null) return level ? null : "Only an owner confirms what Avalon Flow sends.";
+  if (own === null)
+    return level ||
+      (connection !== undefined &&
+        (yield* holds(orgId, KinPersonId.make(personId), "mailbox", connection.connectionId)) &&
+        !(yield* carriesMoney(orgId, prepared)))
+      ? null
+      : "Only an owner confirms what Avalon Flow sends.";
   if (own !== personId) return OWN_CONFIRM_ONLY;
   const sql = yield* SqlClient.SqlClient;
   const present = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
@@ -6404,6 +6411,19 @@ const make = Effect.gen(function* () {
         : (yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
             WHERE org_id = ${turn.orgId} AND person_id IN ${sql.in(askers)}
             ORDER BY display_name`).map((one) => one.name);
+    // A shared mailbox everyone behind the turn holds: the one teammate who asked confirms it in
+    // their chat, as from their own. Mail with money on it, or several askers, stay an owner's.
+    const holder =
+      teammateHeld &&
+      askers.length === 1 &&
+      row.kind === "builtin" &&
+      !(yield* carriesMoney(turn.orgId, prepared).pipe(provideSql)) &&
+      (yield* filesReadable(turn.orgId, askers[0]!, prepared).pipe(provideSql)) &&
+      (yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", row.connectionId).pipe(
+        provideSql,
+      ))
+        ? askers[0]!
+        : null;
     // The connection's own tool listing (names, descriptions, schemas) is how the agent found the
     // tool, so that listing alone doesn't refuse a card held for an owner in a chat others read;
     // any other read does. The card still says it was drafted after reading it (`drafted`).
@@ -6722,7 +6742,7 @@ const make = Effect.gen(function* () {
         const send = {
           ...card.send,
           ...goneOn(gone),
-          ...(askerNames.length === 0
+          ...(askerNames.length === 0 || holder !== null
             ? {}
             : {
                 askedBy: {
@@ -6755,7 +6775,8 @@ const make = Effect.gen(function* () {
               );
               return "kept" as const;
             }
-            if (row.personId != null) {
+            const confirmer = row.personId ?? holder;
+            if (confirmer != null) {
               // A person's own mailbox: theirs alone to confirm, on today's card in their own chat.
               yield* levelGate.ask(
                 { ...turn, wakeupId: KinWakeupId.make(turn.wakeupId) },
@@ -6766,7 +6787,7 @@ const make = Effect.gen(function* () {
                   detail: card.detail,
                   options: sendOptions,
                   send,
-                  addressedTo: { kind: "person", personId: KinPersonId.make(row.personId) },
+                  addressedTo: { kind: "person", personId: KinPersonId.make(confirmer) },
                 },
                 (widget) =>
                   sql`UPDATE kin_connection_asks SET widget_id = ${widget.widgetId}
@@ -6812,7 +6833,7 @@ const make = Effect.gen(function* () {
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
             : prepared._tag === "eventDecline"
               ? "Nothing was declined yet: the event is declined only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not decline it."
-              : row.personId != null
+              : row.personId != null || holder !== null
                 ? ASKED_OWN
                 : outside !== undefined
                   ? DRAFTED
