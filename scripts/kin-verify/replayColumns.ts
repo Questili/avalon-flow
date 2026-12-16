@@ -146,7 +146,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_helper_batches",
-    "agent_id chat_id deadline_at ended_at org_id reported_at started_at wakeup_id",
+    "agent_id chat_id deadline_at ended_at for_person_id org_id reported_at started_at wakeup_id",
   ],
   [
     "kin_helpers",

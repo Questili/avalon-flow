@@ -385,10 +385,10 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "none",
-      "member": "none"
+      "lead": "both",
+      "member": "both"
     },
-    "note": "Up to four read-only helpers act as the owner-level turn that started them, with its marks; the chat shows one busy line with Stop while they read, and messages wait for the report.",
+    "note": "Up to four read-only helpers act as the turn that started them, with its gates and marks, so they read only what everyone behind it may; the chat shows one busy line with Stop while they read, and messages wait for the report.",
     "form": false
   },
   {

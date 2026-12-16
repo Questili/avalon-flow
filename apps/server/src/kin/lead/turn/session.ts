@@ -58,6 +58,7 @@ import {
 import { TOOL_DISCOVERY_NOTE, withCatalog } from "../toolCatalog.ts";
 import { instructionVersion, renderInstructions } from "../instructions.ts";
 import { instructionPlacement, type InstructionPlacement } from "./providers/provider.ts";
+import { isHelperTurn } from "../helperTurn.ts";
 import { KinAgentSessionPolicy, workOfId } from "../sessionPolicy.ts";
 import { agentFenceProvider } from "../../fence/scope.ts";
 import { agentFenceSwitchedOn } from "../../fence/switch.ts";
@@ -106,6 +107,11 @@ export interface KinSessionPlan {
   readonly recordRefusal?:
     | ((attempted: string, why: string | undefined) => Effect.Effect<void>)
     | undefined;
+  /**
+   * A research helper's delegated session: its Kin calls answer only to the endpoint, which admits
+   * its reads through the turn's gates, whatever `refusal` says of built-ins.
+   */
+  readonly helper?: boolean;
   /** Why a built-in call is refused now, as the line the model reads; undefined admits it. */
   readonly refusal: Effect.Effect<string | undefined>;
   /** A native `Read` of this path: marks the turn when it is a bill bills_add reads. */
@@ -578,6 +584,15 @@ export class KinSessions extends Context.Service<
           return {
             ...base,
             seat: "delegated",
+            helper:
+              Option.isSome(diagnostics) &&
+              (yield* turnOfThread(thread).pipe(
+                Effect.flatMap((found) =>
+                  found === undefined ? Effect.succeed(false) : isHelperTurn(found.turn),
+                ),
+                Effect.provideService(SqlClient.SqlClient, diagnostics.value),
+                Effect.orElseSucceed(() => false),
+              )),
             abilities: "shellAndFiles",
             instructions: undefined,
             shell: yield* shellOf(policy.value, thread, input.path),
