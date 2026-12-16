@@ -14,9 +14,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { addDays } from "../dayText.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { capText, cutLine } from "../text.ts";
+import { MAIL_TOOL } from "../connections/MailProvider.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { scheduleSetter } from "../lead/Audience.ts";
-import { outsideStamp } from "../lead/OutsideContent.ts";
+import { outsideStamp, ownMailSources } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personNamed } from "../people/personNamed.ts";
 import type {
@@ -43,9 +44,8 @@ import { shortDay } from "./statements/bankKnown.ts";
 import { lastChanges } from "./statements/repaidCard.ts";
 
 /**
- * A cost someone here paid personally, owner or teammate, goes on a card to them alone in their
- * own chat; their tap records it funded by them and owed back (`reimbursement.ts`), with only the
- * card's fields, never where the agent read them. `repay_partner` is one owner-level tap.
+ * A cost someone paid personally is recorded as owed back to them, never with where it was read.
+ * Anything to check goes on their own card. Repayment still takes a separate tap.
  */
 
 const refuse = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -90,6 +90,8 @@ const payerOf = Effect.fnUntraced(function* (
 
 export const owedExpenseLine = (plan: OwedExpensePlan) =>
   `${plan.vendor}, ${formatMoney({ minor: plan.amountMinor, currency: plan.currency })} on ${plan.dayShown}. Paid by ${plan.name}, the company owes this back.`;
+const MAIL_CHECK =
+  "The vendor, amount and day come from a mail, as the agent read them: check them.";
 export const OWED_EXPENSE_LABEL = "Record as owed to me";
 export const owedBlocks = (plan: OwedExpensePlan): ReadonlyArray<KinAskBlock> =>
   plan.notes.map((text) => ({ type: "text", text, fallback: capText(text, 600) }));
@@ -212,9 +214,7 @@ export const drawOwedExpense = Effect.fn("KinOwedExpense.draw")(function* (
   const same = yield* nearDuplicate(orgId, charge);
   const fromMail = (yield* outsideStamp(lead)) !== undefined || (yield* privateTo(lead)) !== null;
   const notes = [
-    ...(fromMail
-      ? ["The vendor, amount and day come from a mail, as the agent read them: check them."]
-      : []),
+    ...(fromMail ? [MAIL_CHECK] : []),
     ...((yield* farAboveUsual(orgId, payer, parsed.money))
       ? [`${money} is far above what ${name} usually pays: check the amount.`]
       : []),
@@ -228,6 +228,29 @@ export const drawOwedExpense = Effect.fn("KinOwedExpense.draw")(function* (
     notes,
     draw,
   } satisfies OwedExpensePlan;
+});
+
+// Privacy and outside stamps can come from history. Require a successful read in this turn too.
+export const owedNeedsNoCheck = Effect.fn("KinOwedExpense.needsNoCheck")(function* (
+  lead: Parameters<typeof drawOwedExpense>[0],
+  plan: OwedExpensePlan,
+) {
+  if (plan.notes.length === 0) return true;
+  if (plan.notes.length !== 1 || plan.notes[0] !== MAIL_CHECK) return false;
+  const payer = plan.personId;
+  if ((yield* privateTo(lead)) !== payer) return false;
+  const stamp = yield* outsideStamp(lead);
+  const ids = stamp === undefined ? [] : ownMailSources(stamp, payer);
+  if (ids.length === 0) return false;
+  const operations = ids.flatMap((id) =>
+    [MAIL_TOOL.search, MAIL_TOOL.list, MAIL_TOOL.read].map((tool) => `mcp:${id}/${tool}`),
+  );
+  const sql = yield* SqlClient.SqlClient;
+  const [read] = yield* sql`SELECT 1 FROM kin_operations
+    WHERE org_id = ${lead.orgId} AND via = ${`turn:${lead.wakeupId}`}
+      AND actor_kind = 'agent' AND actor_id = ${lead.agentId} AND status = 'ok'
+      AND private_to = ${payer} AND operation IN ${sql.in(operations)} LIMIT 1`;
+  return read !== undefined;
 });
 
 export const recordOwedExpense = Effect.fn("KinOwedExpense.record")(function* (

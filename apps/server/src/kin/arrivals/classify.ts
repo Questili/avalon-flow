@@ -167,8 +167,10 @@ export const classify = (mail: ArrivalHeaders, rows: ArrivalRows): Classified =>
   if (
     looksLikeSignInMail(mail.subject, "") ||
     (CODE_SUBJECT.test(mail.subject) && !NON_AUTH_CODE_SUBJECT.test(mail.subject))
-  )
-    return { class: "sign_in", reason: "sign-in or security mail; Avalon Flow doesn't read these" };
+  ) {
+    const reason = "sign-in or security mail, contents withheld";
+    return { class: "sign_in", reason, look: { by: "chief", matched: reason } };
+  }
   const sender = rows.sentThreads.get(mail.threadId);
   if (sender !== undefined)
     return {

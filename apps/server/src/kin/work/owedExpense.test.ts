@@ -100,12 +100,14 @@ const claim = Effect.fn("test.claimTurn")(function* (id: string, notBefore = 0) 
   return lead;
 });
 
-/** Rhea in her own chat, after the turn read her own mailbox. */
-const ownMailTurn = Effect.fn("test.ownMailTurn")(function* (id: string, chatId: KinChatId) {
+/** Rhea in her own chat, after reading a company mailbox. */
+const companyMailTurn = Effect.fn("test.companyMailTurn")(function* (
+  id: string,
+  chatId: KinChatId,
+) {
   yield* endTurns;
   const lead = yield* askTurn(id, chatId, rhea);
-  yield* markOutside(lead, "mail:own");
-  yield* markPrivate(lead, rhea.personId);
+  yield* markOutside(lead, "company", [{ k: "mail", id: "company" }]);
   return lead;
 });
 
@@ -136,12 +138,61 @@ const texts = (blocks: { readonly show: ReadonlyArray<unknown> }) =>
   );
 
 it.effect(
-  "a charge from the owner's own mailbox is his card alone; his one tap records it owed back to him",
+  "a charge from the owner's own mailbox is recorded once as owed to her without a card",
+  () =>
+    Effect.gen(function* () {
+      const { direct, records, sql } = yield* seed();
+      const lead = yield* askTurn("Record the Linear charge in my inbox", direct.chatId, rhea);
+      yield* markOutside(lead, "home", [{ k: "mail", id: "home", own: rhea.personId }]);
+      yield* markPrivate(lead, rhea.personId);
+      yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
+          actor_id, via, target, status, private_to)
+        VALUES (${orgId}, 'read', ${started}, 'mcp:home/mail_read_thread', 'read', 'agent',
+          ${agentId}, ${`turn:${lead.wakeupId}`}, 'home', 'ok', ${rhea.personId})`;
+      const recorded = yield* proposeMoney(lead, charge);
+      assert.include(recorded.note, "EXP-1 is recorded");
+      assert.deepStrictEqual(yield* openAsks, []);
+      assert.deepStrictEqual(yield* ownExpenses, [
+        {
+          key: "EXP-1",
+          confirmed: 1,
+          state: "done",
+          minor: 1650_00,
+          funder: `person:${rhea.personId}`,
+          owed: "owed",
+        },
+      ]);
+      assert.notInclude((yield* records.get(orgId, "EXP-1"))!.fieldsJson, "mail");
+      const duplicate = yield* proposeMoney(lead, charge).pipe(Effect.flip);
+      assert.include(duplicate.message, "EXP-1 already records it");
+      assert.deepStrictEqual(yield* openAsks, []);
+
+      yield* markOutside(lead, "company", [{ k: "mail", id: "company" }]);
+      const mixed = yield* proposeMoney(lead, { ...charge, amount: "700", target: "Loomstone" });
+      assert.deepInclude((yield* openAsks)[0], { askId: mixed.askId, personId: rhea.personId });
+      assert.lengthOf(yield* ownExpenses, 1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a private mailbox stamp carried from history isn't a read this turn", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    const lead = yield* askTurn("Record the earlier charge", direct.chatId, rhea);
+    yield* markOutside(lead, "home", [{ k: "mail", id: "home", own: rhea.personId }]);
+    yield* markPrivate(lead, rhea.personId);
+    const proposed = yield* proposeMoney(lead, charge);
+    assert.deepInclude((yield* openAsks)[0], { askId: proposed.askId, personId: rhea.personId });
+    assert.deepStrictEqual(yield* ownExpenses, []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a charge read from a company mailbox still needs the payer's own tap in her private chat",
   () =>
     Effect.gen(function* () {
       const { direct, chat, records } = yield* seed();
-      const lead = yield* ownMailTurn(
-        "The Linear charge in my personal inbox is a company cost, the company owes me",
+      const lead = yield* companyMailTurn(
+        "The Linear charge in the company inbox is a company cost, the company owes me",
         direct.chatId,
       );
       const someoneElse = yield* proposeMoney(lead, { ...charge, person: "Meera" }).pipe(
@@ -254,7 +305,7 @@ it.effect("the turn told an ask ended can't put the charge to the owner again on
   Effect.gen(function* () {
     const { direct } = yield* seed();
     const asks = yield* KinAsks;
-    const first = yield* ownMailTurn("Record my Linear charge", direct.chatId);
+    const first = yield* companyMailTurn("Record my Linear charge", direct.chatId);
     yield* proposeMoney(first, charge);
     yield* endTurns;
     const sql = yield* SqlClient.SqlClient;
@@ -346,11 +397,14 @@ it.effect(
 it.effect("a dropped recording lets the same charge be recorded again, and its card ends", () =>
   Effect.gen(function* () {
     const { direct, records } = yield* seed();
-    const first = yield* ownMailTurn("Record my Linear charge", direct.chatId);
+    const first = yield* companyMailTurn("Record my Linear charge", direct.chatId);
     yield* confirm((yield* proposeMoney(first, charge)).askId, "first");
     const owner = { actor: rhea, via: "owner", askedBy: rhea.personId } as const;
     yield* records.update(orgId, owner, "EXP-1", { state: "dropped" });
-    const second = yield* ownMailTurn("Record it again, I dropped it by mistake", direct.chatId);
+    const second = yield* companyMailTurn(
+      "Record it again, I dropped it by mistake",
+      direct.chatId,
+    );
     const opened = yield* proposeMoney(second, charge);
     yield* confirm(opened.askId, "second");
     const { widget } = yield* card(opened.askId);
@@ -368,10 +422,10 @@ it.effect("a dropped recording lets the same charge be recorded again, and its c
 it.effect("a charge already recorded is told, and one charge keeps one card", () =>
   Effect.gen(function* () {
     const { direct } = yield* seed();
-    const first = yield* ownMailTurn("Monday's receipts", direct.chatId);
+    const first = yield* companyMailTurn("Monday's receipts", direct.chatId);
     const opened = yield* proposeMoney(first, charge);
     // The weekly run sees the same receipt again: the same charge's card is replaced, not added.
-    const next = yield* ownMailTurn("Next Monday's receipts", direct.chatId);
+    const next = yield* companyMailTurn("Next Monday's receipts", direct.chatId);
     const again = yield* proposeMoney(next, { ...charge, target: " linear " });
     assert.notStrictEqual(again.askId, opened.askId);
     assert.deepStrictEqual(
@@ -379,7 +433,7 @@ it.effect("a charge already recorded is told, and one charge keeps one card", ()
       [again.askId],
     );
     yield* confirm(again.askId, "confirm");
-    const third = yield* ownMailTurn("The Monday after", direct.chatId);
+    const third = yield* companyMailTurn("The Monday after", direct.chatId);
     const told = yield* proposeMoney(third, charge).pipe(Effect.flip);
     assert.strictEqual(told.message, "EXP-1 already records it. Nothing was put to anyone.");
     assert.deepStrictEqual(yield* openAsks, []);
@@ -391,7 +445,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { direct, records } = yield* seed();
-      const lead = yield* ownMailTurn("These are company costs I paid", direct.chatId);
+      const lead = yield* companyMailTurn("These are company costs I paid", direct.chatId);
       const vendor = `Linear ${"Workspace ".repeat(12)}`.trim();
       const old = yield* proposeMoney(lead, { ...charge, target: vendor, day: "2020-11-03" });
       const shown = (yield* card(old.askId)).blocks.buttons[0]!.line!;

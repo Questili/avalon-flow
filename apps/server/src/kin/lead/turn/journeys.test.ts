@@ -564,6 +564,14 @@ journey(
       assert.include(JSON.stringify(question), "This turn read outside text");
       assert.deepStrictEqual(yield* asks, []);
 
+      yield* ask(lead, "Record the Loomstone charge I paid in my personal inbox.");
+      const [, recorded] = yield* play(lead.threadId, [
+        readMail(ctx, "Loomstone receipt", "Loomstone: INR 800 paid on 20 Nov 2026.", own),
+        { name: "money_propose", arguments: { ...owed, target: "Loomstone", amount: "800" } },
+      ]);
+      assert.include(JSON.stringify(recorded), "Recorded, no card");
+      assert.deepStrictEqual(yield* asks, []);
+
       // Her own weekly schedule, set by her message in her chat, fires as nativeTask fires it.
       const setUp = yield* ask(lead, "Every Monday, check my personal inbox for company receipts.");
       const scheduleId = "sch-own-receipts";

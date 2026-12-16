@@ -473,6 +473,18 @@ export const stampReads = (stamp: string): ReadonlyArray<OutsideReadItem> => {
   return [keyRead(stampKey(stamp))];
 };
 
+/** A full stamp may have dropped later reads, so it can't establish a sole source. */
+export const ownMailSources = (stamp: string, personId: string) => {
+  const reads = stampReads(stamp);
+  const ids: string[] = [];
+  if (reads.length >= READS_MAX) return ids;
+  for (const read of reads) {
+    if (read.k !== "mail" || read.own !== personId || read.id === undefined) return [];
+    ids.push(read.id);
+  }
+  return ids;
+};
+
 const readKey = (read: OutsideReadItem) => JSON.stringify(read);
 /** A stamp from its key and reads, each read once, at most `READS_MAX`. */
 export const outsideSource = (key: string, reads: ReadonlyArray<OutsideReadItem>) => {
