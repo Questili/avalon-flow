@@ -1152,6 +1152,8 @@ export const KinSpaceShapeResult = Schema.Union([
     rev: NonNegativeInt,
     /** Set when the change was made over an older revision and still fit the latest. */
     rebasedFrom: Schema.optional(NonNegativeInt),
+    /** Names visible to the person who archived the Space. Older hosts send only the receipt. */
+    pausedWorkflows: Schema.optional(Schema.Array(Schema.String)),
     receipt: Schema.String,
   }),
   Schema.Struct({

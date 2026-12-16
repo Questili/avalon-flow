@@ -1589,6 +1589,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               },
         );
         const rev = added ? 1 : now.rev + 1;
+        let pausedWorkflows: string[] | undefined;
         let receipt = !team
           ? input.archive
             ? "Space archived"
@@ -1604,7 +1605,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         if (input.archive) {
           // Only the caller's receipt, never shared layout history, can include workflow names.
           const showNames = screenPerson && (yield* seesWorkflows(viewer, caller.person));
-          const paused = yield* sql<{ name: string }>`UPDATE kin_space_processes
+          const paused = yield* sql<{ name: string | null }>`UPDATE kin_space_processes
             SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
             WHERE org_id=${orgId} AND space_id=${target} AND status='active'
             ${team ? sql`` : sql`AND person_id=${personId}`}
@@ -1615,10 +1616,13 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
                 AND v.version=kin_space_processes.version) AS name`
                 : sql``
             }`;
-          if (paused.length) receipt += ". Paused: " + paused.map((flow) => flow.name).join(", ");
+          if (screenPerson) {
+            pausedWorkflows = paused.flatMap(({ name }) => (name ? [name] : [])).toSorted();
+            if (pausedWorkflows.length) receipt += ". Paused: " + pausedWorkflows.join(", ");
+          }
         }
         yield* refresh.touch(orgId, "shell");
-        return { ok: true as const, rev, receipt };
+        return { ok: true as const, rev, receipt, ...(pausedWorkflows ? { pausedWorkflows } : {}) };
       }
       if (now.archived) return yield* notHere;
       if (input.editor !== undefined) {

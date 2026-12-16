@@ -388,6 +388,11 @@ describe("Kin migrations", () => {
           yield* sql`SELECT name FROM pragma_index_info('kin_client_builds_seen')`,
           [{ name: "last_seen_at" }],
         );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'trigger'
+            AND tbl_name = 'scheduled_tasks' AND name = 'kin_check_in_native_edit'`,
+          1,
+        );
         // Host sessions and the host's public reference rates carry no org. The FTS5 tables are
         // reached through kin_search_rows.
         for (const { name } of before.filter(

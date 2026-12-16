@@ -563,6 +563,7 @@ it.effect("a Space archive names only the workflows it actually pauses in one ta
         ok: true,
         rev: 2,
         receipt: "Team space archived. Paused: Check roster",
+        pausedWorkflows: ["Check roster"],
       });
       assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
 
@@ -583,6 +584,7 @@ it.effect("a Space archive names only the workflows it actually pauses in one ta
         ok: true,
         rev: 4,
         receipt: "Team space archived. Paused: Check cover",
+        pausedWorkflows: ["Check cover"],
       });
 
       yield* restore(4);
@@ -590,6 +592,7 @@ it.effect("a Space archive names only the workflows it actually pauses in one ta
       yield* press(second, 3, "activate");
       const resumed = yield* archive(5, [second]);
       if (!resumed.ok) return assert.fail("A resumed workflow required another tap");
+      assert.deepStrictEqual(resumed.pausedWorkflows, ["Check cover", "Check roster"]);
       assert.include(resumed.receipt, "Check roster");
       assert.include(resumed.receipt, "Check cover");
       for (const key of [id, second])
@@ -601,6 +604,7 @@ it.effect("a Space archive names only the workflows it actually pauses in one ta
         ok: true,
         rev: 8,
         receipt: "Team space archived. Paused: Check roster",
+        pausedWorkflows: ["Check roster"],
       });
       assert.isTrue((yield* KinSpaces.view(people, target)).team?.archived);
 
@@ -610,6 +614,7 @@ it.effect("a Space archive names only the workflows it actually pauses in one ta
         ok: true,
         rev: 10,
         receipt: "Team space archived. Paused: Check cover",
+        pausedWorkflows: ["Check cover"],
       });
       assert.strictEqual((yield* stored(ctx, second))?.status, "paused");
     }),
@@ -734,7 +739,12 @@ it.effect("a member archives their private Space in one tap without a workflow p
         archive: true,
         archiveActive: [],
       });
-      assert.deepStrictEqual(result, { ok: true, rev: 2, receipt: "Space archived" });
+      assert.deepStrictEqual(result, {
+        ok: true,
+        rev: 2,
+        receipt: "Space archived",
+        pausedWorkflows: [],
+      });
       assert.strictEqual((yield* stored(ctx, id))?.status, "paused");
     }),
   ),
