@@ -166,7 +166,12 @@ import {
   privateTo,
 } from "./privateTurn.ts";
 import * as Connections from "./ConnectionsService.ts";
-import { NOT_FOUND_HERE, OWN_MAILBOX_NOT_HERE, SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
+import {
+  NOT_FOUND_HERE,
+  OTHERS_OWN_MAILBOXES,
+  OWN_MAILBOX_NOT_HERE,
+  SOMEONE_ELSES_MAILBOX,
+} from "./turnMailbox.ts";
 import { make as makeFiles } from "../files/KinFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import { guarded } from "./EgressGuard.ts";
@@ -10720,7 +10725,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             yield* privateRefusal(batched, "kin_journal", {}),
             PRIVATE_NOTES("Arjun"),
           );
-          assert.strictEqual(yield* refusal(MEERA), SOMEONE_ELSES_MAILBOX("Meera"));
+          assert.strictEqual(yield* refusal(MEERA), SOMEONE_ELSES_MAILBOX("Meera", false));
 
           // Meera reading his chat this turn: his own mailbox isn't read, and the agent hears why.
           yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
@@ -14082,6 +14087,58 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
         assert.include(decodeCard((yield* latest).state).detail, "(no subject)");
         assert.lengthOf(reads, before + 1);
         assert.isEmpty(fake.sent());
+        // In an owner-level group chat, notes tell the agent to ask in a direct chat, not mailboxPerson.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES ('owners-group', ${orgId}, 'team_group', 'Owners', 1, ${stamp})`;
+        for (const [memberId, person] of [
+          ["og-rhea", owner],
+          ["og-meera", coOwner],
+        ] as const)
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES (${memberId}, ${orgId}, 'owners-group', 'person', ${person},
+              ${person === owner ? "owner" : "member"}, ${stamp})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            agent_id, role, joined_at)
+          VALUES ('og-cos', ${orgId}, 'owners-group', 'agent', ${lead}, 'member', ${stamp})`;
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+            started_at, status, event_ids, audience)
+          VALUES ('wake-og', ${orgId}, ${lead}, 'cos-thread', 'test', ${NOW}, 'running',
+            '["msg-og"]', 'owner_only')`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+            created_at)
+          VALUES ('m-og', ${orgId}, 'owners-group', 1, 'human', ${owner}, 'og-rhea', 'owner',
+            'text', 'Check Zoya mail.', '[]', 'posted', ${stamp})`;
+        const groupEvent = {
+          _tag: "chat.message",
+          orgId,
+          agentId: lead,
+          eventId: "msg-og",
+          receivedAt: stamp,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: owner, memberId: "og-rhea" },
+          chatId: "owners-group",
+          messageId: "m-og",
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('msg-og', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(groupEvent)},
+            0, 0, 'claimed', 'wake-og')`;
+        const listed = yield* (yield* KinConnections).tools(scope, {});
+        assert.include(listed.note ?? "", OTHERS_OWN_MAILBOXES(["Zoya"], false));
+        assert.notInclude(listed.note ?? "", "mailboxPerson");
+        const namedRefusal = yield* Effect.flip(
+          callTool(mail.account, "mail_search", { query: "Tidewater" }),
+        );
+        assert.strictEqual(namedRefusal.message, SOMEONE_ELSES_MAILBOX("Zoya", false));
+        assert.notInclude(namedRefusal.message, "mailboxPerson");
+        const directOnly = yield* Effect.flip(
+          callTool("mail", "mail_search", { mailboxPerson: "Zoya", query: "Tidewater" }),
+        );
+        assert.strictEqual(directOnly.message, "Ask for a mailbox read in your own direct chat.");
       }),
     ),
   );

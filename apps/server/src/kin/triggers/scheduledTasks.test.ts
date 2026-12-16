@@ -34,6 +34,7 @@ import * as Chat from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
+import { holdUntilResumed } from "../scheduled/controls.ts";
 import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { followOwnerZone, onHostClock, seedCheckIns } from "../pulse/checkInSeeds.ts";
 import { weeklyPipelineOf } from "../work/dealStages.ts";
@@ -1156,6 +1157,118 @@ it.effect("the card's Pause, Run now and Delete act on the native task", () => {
     yield* drain;
     assert.lengthOf((yield* tasks.list()).tasks, 0);
     assert.isNotNull((yield* nativeCard()).widget.closedAt);
+
+    // A check-in held after outside text gets a Resume card; only its setter or an owner resumes it.
+    const repo = yield* Repository.KinChatRepository;
+    const schedules = yield* KinSchedules.KinSchedules;
+    const now = yield* Clock.currentTimeMillis;
+    const bystander = { _tag: "person", orgId, personId: KinPersonId.make("member-b") } as const;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('member-b', ${orgId}, 'member-b', 'Zoya', 'member', '2026-11-07T00:00:00.000Z')`;
+    // Give the custom check-in an open late task so it wakes instead of skipping quietly.
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+        owner_kind, owner_id, due_at, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'held-late', 'work', 'W-1', 'Late task', 'doing', 'person',
+        ${owner.personId}, ${now - DAY_MS}, 'person', ${owner.personId}, 'held-late', 0, 0)`;
+    const cleanId = "clean-checkin";
+    const heldId = "held-checkin";
+    yield* schedules.save({
+      orgId,
+      agentId: KinAgentId.make("lead-a"),
+      scheduleId: KinMemoryItemId.make(cleanId),
+      existing: false,
+      chatId: KinChatId.make("chat-a"),
+      sourceEvent: "set-event",
+      saidBy: owner.personId,
+      title: "Clean check-in",
+      prompt: "Clean check-in",
+      every: { at: "10:00", days: [0, 1, 2, 3, 4, 5, 6] },
+      checkIn: true,
+      now,
+    });
+    yield* holdUntilResumed(sql, orgId, heldId, now);
+    yield* schedules.save({
+      orgId,
+      agentId: KinAgentId.make("lead-a"),
+      scheduleId: KinMemoryItemId.make(heldId),
+      existing: false,
+      chatId: KinChatId.make("chat-a"),
+      sourceEvent: "set-event",
+      saidBy: owner.personId,
+      title: "Held check-in",
+      prompt: "Held check-in",
+      every: { at: "11:00", days: [0, 1, 2, 3, 4, 5, 6] },
+      checkIn: true,
+      now,
+    });
+    yield* drain;
+    assert.isTrue(
+      Option.isNone(
+        yield* repo.getWidget({
+          orgId,
+          widgetId: ScheduledTasks.scheduledTaskWidgetId(orgId, cleanId),
+        }),
+      ),
+    );
+    const heldWidgetId = ScheduledTasks.scheduledTaskWidgetId(orgId, heldId);
+    const heldWidget = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: heldWidgetId }));
+    const decodeCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
+    const heldState = yield* decodeCard(heldWidget.state);
+    assert.strictEqual(heldState.status, "paused");
+    assert.include(heldState.pauseNote ?? "", "tap Resume");
+    const heldTaskId = KinSchedules.scheduleTaskId(orgId, heldId);
+    const fireHeld = Effect.gen(function* () {
+      const next = (yield* tasks.list()).tasks.find((t) => t.id === heldTaskId)!.nextRunAt!;
+      yield* TestClock.setTime(Date.parse(next));
+      yield* workers.get("scheduled-tasks")!;
+      yield* drain;
+    });
+    const heldPulses = sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
+      WHERE org_id = ${orgId} AND tag = 'pulse'
+        AND json_extract(json, '$.checkIn.scheduleId') = ${heldId}`;
+    // Before Resume, the held check-in does not run, and another member cannot resume it.
+    yield* fireHeld;
+    assert.isEmpty(yield* heldPulses);
+    yield* Effect.flip(
+      chat.act(bystander, {
+        widgetId: heldWidget.widgetId,
+        revision: heldWidget.revision,
+        actionId: "resume",
+        value: heldId,
+        clientActionId: "bystander-resume",
+      }),
+    );
+    // Even if another member sits in the same chat, canResume refuses them.
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('chat-a-b', ${orgId}, 'chat-a', 'person', 'member-b', 'member', '2026-11-07T00:00:00.000Z')`;
+    const refused = yield* Effect.flip(
+      chat.act(bystander, {
+        widgetId: heldWidget.widgetId,
+        revision: heldWidget.revision,
+        actionId: "resume",
+        value: heldId,
+        clientActionId: "bystander-resume-in-chat",
+      }),
+    );
+    assert.include(refused, { reason: "not_allowed" });
+    yield* sql`DELETE FROM kin_chat_members WHERE member_id = 'chat-a-b'`;
+    // Once the setter resumes it, the card becomes active and the check-in runs at its next slot.
+    yield* chat.act(owner, {
+      widgetId: heldWidget.widgetId,
+      revision: heldWidget.revision,
+      actionId: "resume",
+      value: heldId,
+      clientActionId: "owner-resume",
+    });
+    const resumedState = yield* decodeCard(
+      Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: heldWidgetId })).state,
+    );
+    assert.strictEqual(resumedState.status, "active");
+    assert.isUndefined(resumedState.pauseNote);
+    yield* fireHeld;
+    assert.lengthOf(yield* heldPulses, 1);
     assert.equal(bareThreads(recorded), 0);
   }).pipe(Effect.provide(layer));
 });
