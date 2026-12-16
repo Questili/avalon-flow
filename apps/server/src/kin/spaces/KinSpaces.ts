@@ -28,6 +28,7 @@ import {
   KinWorkCreateInput,
   KinWorkUpdateInput,
   kinSpaceAggregate,
+  type KinSpaceArchiveWorkflows,
   kinSpaceBlockKit,
   kinSpaceCanChoose,
   kinSpaceBlocks,
@@ -137,7 +138,7 @@ import {
 import { applyOps, describeOps } from "./patch.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
 import { openWorkRecord, workFields, workRows, workLists, type WorkPage } from "./workSources.ts";
-import { registerFields, spaceHomeOpenTo } from "./spaceOpen.ts";
+import { registerFields, spaceHomeKind, spaceHomeOpenTo } from "./spaceOpen.ts";
 import { KIN_SPACE_PRESETS, registerStarter } from "./presets.ts";
 
 /**
@@ -1094,14 +1095,18 @@ const readListFields = Effect.fn("KinSpaces.readListFields")(function* (
 });
 
 // The source of a team copy cannot change when someone moves or removes its entry page.
+const teamStarter = Effect.fn("KinSpaces.teamStarter")(function* (orgId: KinOrgId, space: string) {
+  return space.startsWith("team-")
+    ? ((yield* parsedAt(orgId, space, TEAM, 1))?.body ?? undefined)
+    : undefined;
+});
+
 const homeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
   space: string,
 ) {
-  const starter = space.startsWith("team-")
-    ? ((yield* parsedAt(orgId, space, TEAM, 1))?.body ?? undefined)
-    : undefined;
+  const starter = yield* teamStarter(orgId, space);
   return yield* spaceHomeOpenTo(orgId, viewer, space, starter);
 });
 
@@ -1234,8 +1239,10 @@ const rawAt = Effect.fn("KinSpaces.rawAt")(function* (
   return row;
 });
 
-const refused = (rev: number, errors: ReadonlyArray<KinSpaceProblem>) =>
-  ({ ok: false, rev, errors }) as const;
+const refused = (
+  rev: number,
+  errors: ReadonlyArray<KinSpaceProblem>,
+): Extract<KinSpaceShapeResult, { ok: false }> => ({ ok: false, rev, errors });
 
 const archiveAllowed = Effect.fn("KinSpaces.archiveAllowed")(function* (
   person: PersonIdentity,
@@ -1243,6 +1250,26 @@ const archiveAllowed = Effect.fn("KinSpaces.archiveAllowed")(function* (
 ) {
   if (team && !(yield* ownerLevel(person.orgId, person.personId))) return yield* notHere;
 });
+
+const archiveWorkflows = Effect.fn("KinSpaces.archiveWorkflows")(function* (
+  person: PersonIdentity,
+  space: string,
+) {
+  const workflows: Array<KinSpaceArchiveWorkflows[number]> = [];
+  for (const row of yield* Processes.saved({ ...person, space }, undefined, "owners")) {
+    const id = row.process_id;
+    const pending = row.status === "paused" && (yield* Processes.hasWaitingRuns(person.orgId, id));
+    if (row.status !== "active" && !pending) continue;
+    const { name } = yield* Processes.decode(row.body);
+    workflows.push({ id, name, rev: row.rev, ...(pending ? { pending: true as const } : {}) });
+  }
+  return workflows;
+});
+
+export function archiveAddsWorkflow(shown: readonly string[], current: KinSpaceArchiveWorkflows) {
+  const ids = new Set(shown);
+  return current.some((flow) => !flow.pending && !ids.has(flow.id));
+}
 
 export const retirement = Effect.fn("KinSpaces.retirement")(function* (
   person: PersonIdentity,
@@ -1255,17 +1282,9 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
   const now = yield* current(orgId, space, team ? TEAM : personId);
   if (!(yield* spaceOpenTo(person, yield* viewerFor([person], orgId), now)))
     return yield* unknownSpace;
-  const rows = yield* Processes.saved({ orgId, personId, space }, undefined, "owners");
-  const workflows = yield* Effect.forEach(
-    rows.filter((row) => row.status === "active"),
-    (row) =>
-      Effect.map(Processes.decode(row.body), (def) => ({
-        id: row.process_id,
-        rev: row.rev,
-        name: def.name,
-      })),
-  );
-  const mine = rows.filter((row) => row.status === "paused" && row.person_id === personId);
+  const workflows = now.archived ? [] : yield* archiveWorkflows(person, space);
+  const rows = now.archived ? yield* Processes.saved({ orgId, personId, space }) : [];
+  const mine = rows.filter((row) => row.status === "paused");
   const canResume =
     now.archived &&
     Option.isSome(
@@ -1276,15 +1295,30 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
         }).pipe(Effect.catchTags({ KinChatError: () => Effect.succeed(false) })),
       ),
     );
+  const active = workflows.filter((flow) => !flow.pending);
+  const waiting = workflows.filter((flow) => flow.pending);
   return {
     canResume,
+    card: {
+      question: `Archive “${now.body.name}”${team ? " for everyone" : ""}?`,
+      detail: [
+        active.length ? "These workflows will pause:" : "No workflows will pause.",
+        ...active.map((flow) => "• " + flow.name),
+        ...(waiting.length
+          ? ["Paused workflows with waiting runs:", ...waiting.map((flow) => "• " + flow.name)]
+          : []),
+        "Records stay. Restore from Spaces → Archived.",
+      ].join("\n"),
+      yes: "Archive space",
+      no: "Keep space",
+    },
     snapshot: {
       space,
       personId,
       rev: now.rev,
       name: now.body.name,
       archived: now.archived,
-      workflows,
+      workflows: active,
     },
   };
 }, settled);
@@ -1555,7 +1589,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               },
         );
         const rev = added ? 1 : now.rev + 1;
-        const receipt = !team
+        let receipt = !team
           ? input.archive
             ? "Space archived"
             : "Space restored"
@@ -1567,10 +1601,22 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         yield* sql`INSERT INTO kin_space_shapes
           (org_id,space_id,person_id,rev,body_json,undo_to,set_by,via,set_at,why)
           VALUES (${orgId},${target},${audience},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
-        if (input.archive)
-          yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
-          WHERE org_id=${orgId} AND space_id=${target} AND status='active'
-          ${team ? sql`` : sql`AND person_id=${personId}`}`;
+        if (input.archive) {
+          // Only the caller's receipt, never shared layout history, can include workflow names.
+          const showNames = screenPerson && (yield* seesWorkflows(viewer, caller.person));
+          const paused = yield* sql<{ name: string }>`UPDATE kin_space_processes
+            SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
+            WHERE org_id=${orgId} AND space_id=${target} AND status='active'
+            ${team ? sql`` : sql`AND person_id=${personId}`}
+            ${
+              showNames
+                ? sql`RETURNING (SELECT json_extract(v.body, '$.name') FROM kin_process_versions v
+              WHERE v.org_id=kin_space_processes.org_id AND v.process_id=kin_space_processes.process_id
+                AND v.version=kin_space_processes.version) AS name`
+                : sql``
+            }`;
+          if (paused.length) receipt += ". Paused: " + paused.map((flow) => flow.name).join(", ");
+        }
         yield* refresh.touch(orgId, "shell");
         return { ok: true as const, rev, receipt };
       }
@@ -2675,7 +2721,12 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
                 : {}),
               ...(authoring?.team
                 ? { edit: true }
-                : yield* teamRights(orgId, input.space, person.personId)),
+                : yield* teamRights(
+                    orgId,
+                    input.space,
+                    person.personId,
+                    spaceHomeKind(input.space, yield* teamStarter(orgId, input.space)),
+                  )),
             },
           }
         : {}),

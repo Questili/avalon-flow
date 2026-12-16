@@ -5718,6 +5718,23 @@ it.effect("an explicit send repeating an already posted message names the repeat
     });
     const refusal = yield* Effect.flip(bridge.send({ orgId, wakeupId, text: body, level: "now" }));
     assert.strictEqual(refusal.reason, "repeat");
+    let prepareCalls = 0;
+    const refusalWithFiles = yield* Effect.flip(
+      bridge.send({
+        orgId,
+        wakeupId,
+        text: body,
+        level: "now",
+        requestedFileIds: ["file-repeat-1"],
+        prepareAttachments: () =>
+          Effect.sync(() => {
+            prepareCalls += 1;
+            return { attachments: [], drop: () => Effect.void };
+          }),
+      }),
+    );
+    assert.strictEqual(refusalWithFiles.reason, "repeat");
+    assert.strictEqual(prepareCalls, 0);
     assert.deepStrictEqual(
       (yield* posted).map((post) => post.body),
       [body],

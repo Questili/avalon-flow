@@ -28,6 +28,7 @@ import {
   kinListCheckInput,
   kinListEditDraftOf,
   kinListCanOpenToTeam,
+  kinListOffersArchiveOrRestore,
   kinEntryWhoSees,
   kinListEditInput,
   kinAmountAsking,
@@ -758,6 +759,18 @@ describe("a list by its definition", () => {
     expect(kinListEntryView(draft, issued, context, marked).stateLabel).toBe(
       "«Suggested» · «Draft»",
     );
+  });
+
+  it("uses the host’s Archive decision for completed team lists without changing Restore or older hosts", () => {
+    const done = list({ team: true, open: 0, canArchive: false });
+    expect(kinListOffersArchiveOrRestore(done, false)).toBe(false);
+    expect(kinListOffersArchiveOrRestore(done, true)).toBe(true);
+    expect(kinListOffersArchiveOrRestore({ ...done, archivedAt: now.toISOString() }, false)).toBe(
+      true,
+    );
+    expect(kinListOffersArchiveOrRestore(list({ open: 0, canArchive: true }), false)).toBe(true);
+    expect(kinListOffersArchiveOrRestore(list({ open: 0 }), false)).toBe(true);
+    expect(kinListOffersArchiveOrRestore(list({ open: 1 }), false)).toBe(false);
   });
 
   it("sends only the names that changed when a list is renamed", () => {

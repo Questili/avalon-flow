@@ -134,6 +134,12 @@ describe("an authenticated bank alert mail", () => {
       },
     ],
     [
+      "bank debit made by debit card",
+      mail(UPI_DEBIT.replace("debited from account", "debited from Debit Card")),
+      transaction,
+      { amountMinor: 125_000, currency: "INR" },
+    ],
+    [
       "repeated UPI debit",
       mail(`${UPI_DEBIT}
 
@@ -198,6 +204,27 @@ ${UPI_DEBIT}`),
         counterparty: "Juniper Cold Chain",
         balanceMinor: 7_599_900,
       },
+    ],
+    [
+      "labelled debit above a card help line",
+      mail(
+        `Your account XX1234 was debited.\n${labelledDebit.replace("Amount debited", "Amount")}\nFor transactions debited from your credit card, contact Cards.`,
+      ),
+      imps,
+      {
+        amountMinor: 6_600_000,
+        currency: "INR",
+        counterparty: "Juniper Cold Chain",
+        balanceMinor: 7_599_900,
+      },
+    ],
+    [
+      "an explicit debit line beside a neutral amount and a numbered card help line",
+      mail(
+        "Your account XX1234 was debited.\nAmount: INR 66,000.00\nINR 66,000.00 debited from account XX1234.\nDate: 18-Nov-2026\nReference number: IMPS987654\nFor transactions debited from your credit card XX5678, contact Cards.",
+      ),
+      { ...imps, counterparty: null, balance: null },
+      { amountMinor: 6_600_000, currency: "INR", counterparty: null, balanceMinor: null },
     ],
     [
       "card spend on an account",
@@ -314,8 +341,7 @@ ${UPI_DEBIT}`),
       [
         ["-500.00", -50_000],
         ["\u2212500.00", -50_000],
-        // Read without its sign, the balance stays what main records.
-        ["500.00", 50_000],
+        ["500.00", -50_000],
       ] as const
     ).map(
       ([balance, balanceMinor]) =>
@@ -502,6 +528,11 @@ ${UPI_DEBIT}`),
       { ...imps, amount: "500.00", balance: null, counterparty: null },
     ],
     [
+      "a debit from the credit card itself",
+      UPI_DEBIT.replace("debited from account", "debited from Credit Card"),
+      transaction,
+    ],
+    [
       "a credit card spend read as money in",
       "Your Credit Card XX1234 was used for INR 500.00 at CAFE on 18-Nov-2026. Reference number: IMPS987654",
       { ...imps, direction: "credit", amount: "500.00", balance: null, counterparty: null },
@@ -510,6 +541,41 @@ ${UPI_DEBIT}`),
       "a credit card spend read as money out of the bank",
       "Your Credit Card XX1234 was used for INR 500.00 at CAFE on 18-Nov-2026. Reference number: IMPS987654",
       { ...imps, amount: "500.00", balance: null, counterparty: null },
+    ],
+    [
+      "a labelled credit card spend",
+      `Your Credit Card XX1234 was used for a purchase.\n${labelledDebit.replace("Amount debited", "Amount")}`,
+      imps,
+    ],
+    [
+      "a credit card debit wrapped over two lines",
+      "Amount debited from your\nCredit Card XX1234\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card purchase named on its own line",
+      "Credit Card XX1234\nTransaction type: Purchase\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card spend beside an account label that names a way",
+      "Your Credit Card XX1234 was used for a purchase.\nAccount debit: Yes\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card spend whose card ending wraps to the next line",
+      "Your Credit Card ending in\n1234 was used for a purchase at CAFE.\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card debit with its card in brackets above the account's amount",
+      "INR 66,000.00 debited from your Credit Card (XX5678) at CAFE.\nAccount XX1234 | Amount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card debit stated without any number",
+      "Amount debited from your credit card\nCard: XX1234\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
     ],
     [
       "an account only another line names",

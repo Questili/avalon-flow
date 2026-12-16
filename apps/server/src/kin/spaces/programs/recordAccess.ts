@@ -39,6 +39,8 @@ export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* 
   target: { key: string } | { recordId: string } | { wonDealId: string } | { clientKey: string },
   /** A private list whose own label (never a person's, never inherited) its date workflow reads. */
   ownersList?: string,
+  /** Its run made it (`ProcessWork.madeThisRun`): its own Only me task is as usable as a team one. */
+  madeByRun?: true,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const viewer = keyedViewer(KIN_OWNER_LEVEL);
@@ -74,7 +76,16 @@ export const workflowRecord = Effect.fn("KinPrograms.workflowRecord")(function* 
   const listLabel = ownList && row.sensitive === 1;
   // Its run's work stays owner level, so any scope its list gives it will do, never a person's own.
   const ownersScope = ownList && !(row.scopeId ?? "").startsWith("private:");
-  if (
+  // A run's Only me task: marked by the workflow's owner, nothing inherited (`createTask`).
+  const runTask =
+    madeByRun === true &&
+    row.registerId === "work" &&
+    row.sensitive === 1 &&
+    row.markedBy === personId &&
+    row.inheritedSensitive === 0;
+  if (runTask) {
+    if (row.confirmed !== 1 || row.filesKept !== 0 || row.registerArchivedAt !== null) return null;
+  } else if (
     row.confirmed !== 1 ||
     (row.sensitive !== 0 && !listLabel) ||
     row.inheritedSensitive !== 0 ||

@@ -1,4 +1,4 @@
-import { KinSpaceBody, type KinOrgId, type KinPersonId, type KinSpaceId } from "@t3tools/contracts";
+import { KinSpaceBody, KinSpaceId, type KinOrgId, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -64,6 +64,50 @@ const openSpaceName = Effect.fn("SpaceProcesses.openSpaceName")(function* (
   return body.name;
 });
 
+/** The live workflow and its Space's name when every one of `readers` may see its card and open its Space. */
+const openTo = Effect.fn("SpaceProcesses.openTo")(function* (
+  orgId: KinOrgId,
+  processId: string,
+  space: KinSpaceId,
+  readers: ReadonlyArray<KinPersonId>,
+) {
+  let row: Saved | undefined;
+  let spaceName: string | null = null;
+  for (const personId of readers) {
+    const found = yield* saved({ orgId, personId, space }, processId, "owners").pipe(
+      Effect.orElseSucceed(() => [] as ReadonlyArray<Saved>),
+    );
+    if (found[0] === undefined || found[0].status === "removed") return undefined;
+    const name = yield* openSpaceName(orgId, personId, space).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    if (name === null) return undefined;
+    row ??= found[0];
+    spaceName ??= name;
+  }
+  return row === undefined || spaceName === null ? undefined : { row, spaceName };
+});
+
+/**
+ * The `workflows`' names for a chat's `readers`: each one every reader can open (`openTo`), the
+ * rest counted as others, which is true for every reader.
+ */
+export const workflowNamesFor = Effect.fn("SpaceProcesses.workflowNamesFor")(function* (
+  orgId: KinOrgId,
+  workflows: ReadonlyArray<{ readonly id: string; readonly name: string; readonly space: string }>,
+  readers: ReadonlyArray<KinPersonId>,
+) {
+  const names: Array<string> = [];
+  for (const one of workflows)
+    if ((yield* openTo(orgId, one.id, KinSpaceId.make(one.space), readers)) !== undefined)
+      names.push(one.name);
+  const others = workflows.length - names.length;
+  return [
+    ...names,
+    ...(others === 0 ? [] : [`${others} other ${others === 1 ? "workflow" : "workflows"}`]),
+  ].join(", ");
+});
+
 export type TaskWorkflowOrigin =
   | {
       readonly openable: true;
@@ -87,27 +131,11 @@ export const taskWorkflowOrigin = Effect.fn("SpaceProcesses.taskWorkflowOrigin")
 ) {
   const parsed = parseWorkflowOrigin(originKey);
   if (parsed === null) return undefined;
-  if (readers === null || readers.length === 0) return { openable: false as const };
-
-  let row: Saved | undefined;
-  let spaceName: string | null = null;
-  for (const personId of readers) {
-    const found = yield* saved(
-      { orgId, personId, space: parsed.spaceId },
-      parsed.processId,
-      "owners",
-    ).pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<Saved>));
-    if (found[0] === undefined || found[0].status === "removed")
-      return { openable: false as const };
-    const name = yield* openSpaceName(orgId, personId, parsed.spaceId).pipe(
-      Effect.orElseSucceed(() => null),
-    );
-    if (name === null) return { openable: false as const };
-    row ??= found[0];
-    spaceName ??= name;
-  }
-  if (row === undefined || row.status === "removed" || spaceName === null)
-    return { openable: false as const };
+  if (readers === null) return { openable: false as const };
+  const open = yield* openTo(orgId, parsed.processId, parsed.spaceId, readers);
+  if (open === undefined) return { openable: false as const };
+  const { row, spaceName } = open;
+  if (row.status === "removed") return { openable: false as const };
   const def = yield* decode(row.body).pipe(Effect.orElseSucceed(() => null));
   if (def === null) return { openable: false as const };
   return {

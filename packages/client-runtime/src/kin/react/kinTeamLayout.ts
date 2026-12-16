@@ -1,4 +1,5 @@
 import { kinSpaceHome } from "../kinSpaceHome.ts";
+import { kinSpaceArchiveWorkflows } from "@t3tools/contracts";
 import type {
   KinListDefinition,
   KinShell,
@@ -78,9 +79,9 @@ export const kinSpaceSourceLists = (
 
 /** Plain-words workflow impact shown before archiving a private or team Space. */
 export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
-  const processes = view.processes ?? [];
-  const active = processes.filter((flow) => flow.status === "active");
-  const waiting = processes.filter((flow) => flow.status === "paused" && flow.pending === true);
+  const workflows = kinSpaceArchiveWorkflows(view.processes);
+  const active = workflows.filter((flow) => !flow.pending);
+  const waiting = workflows.filter((flow) => flow.pending);
   const parts = [
     ...(active.length > 0
       ? [[m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")]
@@ -92,10 +93,12 @@ export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
   return parts.length > 0 ? parts.join("\n\n") : m(SPACE_MANAGE.nothing);
 }
 
+export type ArchiveReceipt = Pick<Extract<KinSpaceShapeResult, { ok: true }>, "rev" | "receipt">;
+
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
-  close: (created?: string) => void,
+  close: (created?: string, archived?: ArchiveReceipt) => void,
   m: M,
   newId: () => string,
   lists: ReadonlyArray<KinListDefinition>,
@@ -137,7 +140,7 @@ export function useTeamLayout(
     setBusy(false);
     if (!out.ok) return setProblem(out.problem);
     if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? failure);
-    close(change.create?.id);
+    close(change.create?.id, change.archive ? out.value : undefined);
   };
   const fields = useTeamFields(
     view,
@@ -231,8 +234,10 @@ export function useTeamLayout(
                   custom
                     ? {
                         label: m(archived ? SPACE_MANAGE.restore : SPACE_MANAGE.archive),
-                        run: () =>
-                          archived ? void submit({ archive: false }) : setAction("archive"),
+                        run: () => {
+                          if (archived) return void submit({ archive: false });
+                          setAction("archive");
+                        },
                       }
                     : {
                         label: m(SPACE_MANAGE.create),
@@ -298,11 +303,13 @@ export function useTeamLayout(
           },
           save: () =>
             void submit(
-              retiring
-                ? { archive: action === "archive" }
-                : action === "create"
-                  ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
-                  : { ops: [{ op: "name", name: name.trim() }] },
+              action === "archive"
+                ? { archive: true }
+                : action === "restore"
+                  ? { archive: false }
+                  : action === "create"
+                    ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
+                    : { ops: [{ op: "name", name: name.trim() }] },
             ),
         }
       : null,

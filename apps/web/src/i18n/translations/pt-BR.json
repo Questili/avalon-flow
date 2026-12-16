@@ -25478,7 +25478,7 @@
   "c4ae3553bcda1aaa": "O fluxo de trabalho continua a partir daqui.",
   "bc3cfdcfa09a5ab4": "O fluxo de trabalho para desta vez e nada mais é feito.",
   "09534de63bd5c762": "Parar execuções pendentes?",
-  "8706eab7ee5f3d8d": "As execuções aguardando neste fluxo param e nada mais é feito por elas. Ele continua pausado.",
+  "c2b211875827cdf6": "As execuções em espera e as etapas que falharam param e nada mais é feito com elas. O fluxo continua pausado.",
   "b54c06b9defb5da8": "Remover este fluxo de trabalho?",
   "11ab479d1f5f88f5": "Ele sai deste espaço e quaisquer execuções em espera param. O histórico é mantido e seu Chief pode trazê-lo de volta.",
   "d9e1765307098ba6": "Iniciado",

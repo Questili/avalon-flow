@@ -387,6 +387,47 @@ export function build(
       recordIds,
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   });
+  const itemsFor = Effect.fn("KinFiles.itemsFor")(function* (
+    orgId: KinOrgId,
+    viewer: Viewer,
+    chains: ReadonlyArray<ReadonlyArray<Row>>,
+    now: number,
+    actor?: FilesActor,
+  ) {
+    const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
+    const access = yield* docAccessFor(orgId, viewer, chains);
+    const protectedIds = new Set<string>();
+    if (!viewer.all) {
+      const folders: string[] = [];
+      for (const chain of chains) {
+        const row = chain.at(-1)!;
+        if (row.kind !== "folder" || row.parentId === null || row.trashedAt !== null) continue;
+        if (filingRole(row.role) !== null) protectedIds.add(row.fileId);
+        else folders.push(row.fileId);
+      }
+      // A filing home may have been moved inside an ordinary folder. Walk up from
+      // live, unreleased roles once per page, without returning any children's names.
+      if (folders.length) {
+        const parents = yield* sql<{ id: string }>`WITH RECURSIVE above(id) AS (
+          SELECT parent_id FROM kin_files WHERE org_id=${orgId} AND trashed_at IS NULL
+            AND role IS NOT NULL AND instr(role, '~')=0
+          UNION SELECT f.parent_id FROM kin_files f JOIN above ON f.file_id=above.id
+            WHERE f.org_id=${orgId} AND f.trashed_at IS NULL
+        ) SELECT id FROM above WHERE id IN ${sql.in(folders)}`;
+        for (const { id } of parents) protectedIds.add(id);
+      }
+    }
+    return (chain: ReadonlyArray<Row>): KinFileItem => {
+      const row = chain.at(-1)!;
+      const item = itemOf(
+        chain,
+        now,
+        labels.get(row.fileId),
+        row.recordId === null ? undefined : access.get(row.recordId),
+      );
+      return protectedIds.has(row.fileId) ? { ...item, canTrash: false } : item;
+    };
+  });
   const stepsOf = (chain: ReadonlyArray<Row>): ReadonlyArray<KinFileStep> =>
     chain.slice(0, -1).map((row) => ({ id: row.fileId, name: row.name }));
   const copyRow = (orgId: KinOrgId, sha: string) =>
@@ -1577,22 +1618,13 @@ export function build(
       const shown = chains.filter(
         (chain) => filed === undefined || chain.some((node) => node.fileId === filed),
       );
-      const labels = yield* outsideLabelsFor(orgId, viewer, shown, actor);
-      const access = yield* docAccessFor(orgId, viewer, shown);
+      const item = yield* itemsFor(orgId, viewer, shown, now, actor);
       const page: KinFilesListResult = {
         path: [],
         ...(input.view === "trash" && filed === undefined
           ? { trashRevision: trashRevision(shown.map((chain) => chain.at(-1)!)) }
           : {}),
-        items: shown.map((chain) => {
-          const row = chain.at(-1)!;
-          return itemOf(
-            chain,
-            now,
-            labels.get(row.fileId),
-            row.recordId === null ? undefined : access.get(row.recordId),
-          );
-        }),
+        items: shown.map(item),
       };
       return page;
     }
@@ -1617,18 +1649,12 @@ export function build(
             : 1
           : a.at(-1)!.name.localeCompare(b.at(-1)!.name),
       );
-    const labels = yield* outsideLabelsFor(orgId, viewer, visibleChains, actor);
-    const access = yield* docAccessFor(orgId, viewer, visibleChains);
-    const items = visibleChains.map((chain) => {
-      const row = chain.at(-1)!;
-      return itemOf(
-        chain,
-        now,
-        labels.get(row.fileId),
-        row.recordId === null ? undefined : access.get(row.recordId),
-      );
-    });
-    return { folder: itemOf(folderChain, now), path: stepsOf(folderChain), items };
+    const item = yield* itemsFor(orgId, viewer, [folderChain, ...visibleChains], now, actor);
+    return {
+      folder: item(folderChain),
+      path: stepsOf(folderChain),
+      items: visibleChains.map(item),
+    };
   });
 
   const resolvePath = Effect.fn("KinFiles.resolvePath")(function* (
@@ -1672,15 +1698,9 @@ export function build(
     const row = chain.at(-1)!;
     const now = yield* Clock.currentTimeMillis;
     const copy = row.kind === "file" && !trashedIn(chain) ? yield* storedOf(orgId, row) : undefined;
-    const labels = yield* outsideLabelsFor(orgId, viewer, [chain], actor);
-    const access = yield* docAccessFor(orgId, viewer, [chain]);
+    const item = yield* itemsFor(orgId, viewer, [chain], now, actor);
     return {
-      item: itemOf(
-        chain,
-        now,
-        labels.get(row.fileId),
-        row.recordId === null ? undefined : access.get(row.recordId),
-      ),
+      item: item(chain),
       path: stepsOf(chain),
       ...(copy === undefined
         ? {}
@@ -1802,21 +1822,9 @@ export function build(
       (chain) => !trashedIn(chain),
     );
     const now = yield* Clock.currentTimeMillis;
-    const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
-    const access = yield* docAccessFor(orgId, viewer, chains);
+    const item = yield* itemsFor(orgId, viewer, chains, now, actor);
     return {
-      hits: chains.map((chain) => {
-        const row = chain.at(-1)!;
-        return {
-          item: itemOf(
-            chain,
-            now,
-            labels.get(row.fileId),
-            row.recordId === null ? undefined : access.get(row.recordId),
-          ),
-          path: stepsOf(chain),
-        };
-      }),
+      hits: chains.map((chain) => ({ item: item(chain), path: stepsOf(chain) })),
     };
   });
 
@@ -1999,20 +2007,10 @@ export function build(
   ) {
     const shown = yield* visible(orgId, viewer, ids);
     const now = yield* Clock.currentTimeMillis;
-    const labels = yield* outsideLabelsFor(orgId, viewer, [...shown.values()]);
-    const access = yield* docAccessFor(orgId, viewer, [...shown.values()]);
+    const item = yield* itemsFor(orgId, viewer, [...shown.values()], now);
     return ids.flatMap((id) => {
       const chain = shown.get(id);
-      if (chain === undefined) return [];
-      const row = chain.at(-1)!;
-      return [
-        itemOf(
-          chain,
-          now,
-          labels.get(id),
-          row.recordId === null ? undefined : access.get(row.recordId),
-        ),
-      ];
+      return chain === undefined ? [] : [item(chain)];
     });
   });
   const liveFolder = Effect.fn("KinFiles.liveFolder")(function* (

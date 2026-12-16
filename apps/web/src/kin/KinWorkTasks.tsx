@@ -89,7 +89,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkHome";
 import {
   KIN_WORK_TASK_LISTS,
-  kinWorkListsMoved,
+  kinWorkListsMark,
   type KinWorkLive,
 } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { KinRecordKey, type KinRecord } from "@t3tools/contracts";
@@ -277,11 +277,11 @@ export function KinWorkTaskList(
     else list.start();
     return () => kinTaskLists.hide(kept);
   }, [kept, list, resumed]);
-  const taskSeq = kinWorkListsMoved(live, KIN_WORK_TASK_LISTS);
+  const { seq: taskSeq, epoch: taskEpoch } = kinWorkListsMark(live, KIN_WORK_TASK_LISTS);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the list's reader the host's latest change number, and that the host is back, so it reads again only when the rows are behind
   useEffect(() => {
-    if (!props.stale) list.changed(taskSeq);
-  }, [list, taskSeq, props.stale]);
+    if (!props.stale) list.changed({ seq: taskSeq, epoch: taskEpoch });
+  }, [list, taskSeq, taskEpoch, props.stale]);
 
   const { filter } = listState;
   useSpaceWorkQuery(props.spaceTools, list, filter.text);

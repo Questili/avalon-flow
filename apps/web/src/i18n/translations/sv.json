@@ -25315,7 +25315,7 @@
   "c4ae3553bcda1aaa": "Arbetsflödet fortsätter härifrån.",
   "bc3cfdcfa09a5ab4": "Arbetsflödet stannar den här gången och inget mer görs.",
   "09534de63bd5c762": "Stoppa väntande körningar?",
-  "8706eab7ee5f3d8d": "Körningar som väntar i det här arbetsflödet stoppas och inget mer görs för dem. Det förblir pausat.",
+  "c2b211875827cdf6": "Väntande körningar och misslyckade steg stoppas och behandlas inte vidare. Arbetsflödet förblir pausat.",
   "b54c06b9defb5da8": "Ta bort det här arbetsflödet?",
   "11ab479d1f5f88f5": "Det lämnar det här utrymmet och väntande körningar stoppas. Historiken sparas och din Chief kan ta tillbaka det.",
   "d9e1765307098ba6": "Startad",

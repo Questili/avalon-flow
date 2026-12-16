@@ -30,6 +30,7 @@ import {
   KIN_FIELD_FILES_MAX,
   kinCategoryLabel,
   kinListCanOpenToTeam,
+  kinListOffersArchiveOrRestore,
   kinListCanTogglePayments,
   kinListEntryView,
   kinListStateLabel,
@@ -1516,7 +1517,7 @@ function KinListSettingsForm(props: KinWorkTarget & { readonly def: KinListDefin
           })}
         </ListSection>
       )}
-      {!ownerLevel && def.archivedAt === null && def.open > 0 ? null : (
+      {!kinListOffersArchiveOrRestore(def, ownerLevel) ? null : (
         <ListSection {...(def.archivedAt === null ? { footer: KIN_LISTS.edit.archiveDetail } : {})}>
           <ListActionRow
             label={def.archivedAt === null ? KIN_LISTS.edit.archive : KIN_LISTS.edit.restoreList}
