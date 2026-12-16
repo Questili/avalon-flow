@@ -292,6 +292,8 @@ const PARSER_MARKER = "parser:0003";
 /** An alert no model was available to read: retried like an older parser's, and told as such. */
 export const UNREAD_ALERT_MARKER = "parser:0000";
 
+// Already read: only a place on the Finance cards is pending.
+const UNSURE_ALERT_MARKER = "unsure";
 const REMOVED_MARKER = "removed:pending";
 // Unverified rows have no reference; this marks one read under today's sender check. Rows set
 // aside before it are read once more, and one that still fails keeps it, so it isn't read again.
@@ -319,6 +321,8 @@ const unverifiedRetry = (sql: SqlClient.SqlClient, now: number) =>
 const canRetryAlert = (sql: SqlClient.SqlClient, now: number, address?: string) =>
   address === undefined
     ? sql`((${unparsedRetry(sql, now)}) OR (${unverifiedRetry(sql, now)})
+        OR (outcome IN ('unparsed', 'unverified') AND reference = ${UNSURE_ALERT_MARKER}
+          AND sent_at BETWEEN ${now - ALERT_RETRY_WINDOW} AND ${now})
         OR (${retryableOnApproval(sql, now)}))`
     : sql`(sender_address = ${address} AND ${retryableOnApproval(sql, now)})`;
 
@@ -384,7 +388,8 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
       address: string | null;
       ending: string | null;
       recId: string | null;
-    }>`SELECT sender_address AS address,
+      unsure: number | null;
+    }>`SELECT sender_address AS address, reference = ${UNSURE_ALERT_MARKER} AS unsure,
       CASE WHEN outcome = 'other_account' THEN account END AS ending,
       CASE WHEN outcome = 'other_account' THEN reference END AS "recId",
       (${retryable} AND thread_id = ${input.threadId}) AS retry FROM kin_bank_alerts
@@ -409,6 +414,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
         | "removed";
     }
   >();
+  let unread = false;
   for (const message of input.messages) {
     const sentAt = message.date === null ? Number.NaN : Date.parse(message.date);
     const alertId = alertIdOf(input.connectionId, input.threadId, message);
@@ -436,10 +442,13 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
         address,
         seen?.ending ? [seen.ending] : sender.accounts,
         ledger.currency,
-        reader,
+        seen?.unsure === 1 ? "unsure" : reader,
       ).pipe(
         Effect.catchTags({
-          BankAlertReaderUnavailable: () => Effect.succeed("unread" as const),
+          BankAlertReaderUnavailable: () => {
+            unread = true;
+            return Effect.succeed("unread" as const);
+          },
         }),
       );
       reads.set(alertId, { message, address, sender, reading });
@@ -465,16 +474,17 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (!(yield* bankAlertMailbox(orgId, input.connectionId))) return;
-      let unread = false;
       const results = new Set<string>();
       const current = yield* sendersOf(orgId);
       const written = yield* ledgerOf;
       const ledgerMoved = written.id !== ledger.id || written.currency !== ledger.currency;
       for (const [alertId, { message, address, sender, reading: read, discovery }] of reads) {
         // Read in a currency the list no longer keeps: read again, as an unread one is.
-        const currencyChanged =
-          ledgerMoved && typeof read !== "string" && read._tag === "alert" && read.unlabelled;
-        const reading = currencyChanged ? "unread" : read;
+        const reading =
+          ledgerMoved && typeof read !== "string" && read._tag === "alert" && read.unlabelled
+            ? "unread"
+            : read;
+        if (reading === "unread") unread = true;
         const seen = yield* seenAlert(alertId);
         if (skip(seen)) continue;
         const authorized = address === undefined ? undefined : current.get(address);
@@ -486,22 +496,8 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           sender_address: address ?? null,
           sent_at: Number.isFinite(parsedTime) ? parsedTime : null,
         };
-        if (!revoked && (reading === "unread" || (reading._tag === "rejected" && reading.unsure))) {
-          // A currency change needs a fresh reading. During an outage, a newly approved
-          // ending already has its own card waiting to report how many were counted.
-          const shown =
-            !currencyChanged &&
-            !(reading === "unread" && seen?.recId != null) &&
-            address !== undefined &&
-            authorized !== undefined &&
-            (yield* askAboutAlert(orgId, {
-              alertId,
-              address,
-              date: message.date,
-              subject: message.subject,
-            }));
-          const reference = shown ? SHOWN_ALERT : reading === "unread" ? UNREAD_ALERT_MARKER : null;
-          if (!shown) unread = true;
+        if (reading === "unread" && !revoked) {
+          // No model was reachable: kept to be read again, as an older parser's would be.
           if (seen === undefined) {
             yield* sql`INSERT INTO kin_bank_alerts ${sql.insert({
               org_id: orgId,
@@ -511,16 +507,12 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               seen_at: input.now,
               ...identity,
               outcome: "unparsed",
-              reference,
+              reference: UNREAD_ALERT_MARKER,
             })}`;
             tally.rejected++;
-          } else if (shown) {
-            yield* sql`UPDATE kin_bank_alerts SET outcome = 'unparsed', reference = ${reference}
-              WHERE org_id = ${orgId} AND alert_id = ${alertId}`;
-            if (seen.recId) results.add(seen.recId);
           } else {
             // A held or re-added row stays retryable by its own rule.
-            yield* sql`UPDATE kin_bank_alerts SET reference = ${reference}
+            yield* sql`UPDATE kin_bank_alerts SET reference = ${UNREAD_ALERT_MARKER}
               WHERE org_id = ${orgId} AND alert_id = ${alertId} AND outcome = 'unparsed'`;
           }
           continue;
@@ -577,6 +569,28 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           ) {
             const outcome = refusal ?? "sender";
             if (outcome !== "sender") tally.rejected++;
+            if (
+              outcome !== "sender" &&
+              address !== undefined &&
+              authorized !== undefined &&
+              reading !== "unread" &&
+              reading._tag === "rejected" &&
+              reading.unsure
+            ) {
+              const shown = yield* askAboutAlert(orgId, {
+                alertId,
+                address,
+                date: message.date,
+                subject: message.subject,
+                ...(outcome === "unverified" ? { checkFailed: reading.checkFailed === true } : {}),
+              });
+              return {
+                ...identity,
+                outcome,
+                account: null,
+                reference: shown ? SHOWN_ALERT : UNSURE_ALERT_MARKER,
+              };
+            }
             if (outcome === "other_account" && authorized && !seen?.ending) {
               const printed = printedAccountEndings(message.text);
               if (printed.size === 1)

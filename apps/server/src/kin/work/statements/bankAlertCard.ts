@@ -30,15 +30,21 @@ export const bankAlertShown = (plan: BankAlertPlan) =>
     : { label: "Dismiss", line: "Nothing is recorded" };
 
 type AlertCard = { readonly alertId: string; readonly address: string } & (
-  | { readonly date: string | null; readonly subject: string }
+  | { readonly date: string | null; readonly subject: string; readonly checkFailed?: boolean }
   | { readonly bankName: string; readonly alert: BankAlert; readonly checkFailed: boolean }
 );
+
+const senderWarning = (failed: boolean) =>
+  failed ? "Sender check failed." : "Sender couldn't be checked.";
 
 const content = (input: AlertCard) => {
   const dismiss: BankAlertPlan = { kind: "bank_alert_dismiss", alertId: input.alertId };
   if (!("alert" in input))
     return {
-      question: "Couldn't read this bank alert.",
+      question:
+        input.checkFailed === undefined
+          ? "Couldn't read this bank alert."
+          : `${senderWarning(input.checkFailed)} Couldn't read this bank alert.`,
       detail: [
         `From · ${input.address}`,
         `Date · ${cutLine(input.date ?? "", 80) || "Unknown"}`,
@@ -48,7 +54,7 @@ const content = (input: AlertCard) => {
     };
   const { alert, checkFailed, ...about } = input;
   return {
-    question: `${checkFailed ? "Sender check failed." : "Sender couldn't be checked."} An alert that says it is from ${input.bankName}: ${amountOf(alert)} ${alert.direction === "credit" ? "in to" : "out of"} the account ending ${alert.account} on ${alert.date}. Record it?`,
+    question: `${senderWarning(checkFailed)} An alert that says it is from ${input.bankName}: ${amountOf(alert)} ${alert.direction === "credit" ? "in to" : "out of"} the account ending ${alert.account} on ${alert.date}. Record it?`,
     detail: [
       `Date · ${alert.date}`,
       `Reference · ${alert.reference}`,
