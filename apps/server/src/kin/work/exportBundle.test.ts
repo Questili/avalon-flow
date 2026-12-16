@@ -1,6 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
 import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as Numbers from "../numbers/KinNumbers.ts";
@@ -21,8 +22,10 @@ import {
   KinOrgId,
   KinPersonId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -46,6 +49,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { describeImport } from "../cli/importCommand.ts";
+import { make as makeHandovers, switchPlaces } from "../people/KinHandovers.ts";
 import { EXPORT_READS, exportLink, exportZip, readExportToken } from "./exportBundle.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { newCompanyProfileJson } from "./companyProfile.ts";
@@ -2455,5 +2459,59 @@ ${body}`;
           0,
         );
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "fails loudly on handover take-back or Money removal when chat services are absent",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_orgs VALUES (${from}, 'Invented Studio', ${at})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_money)
+          VALUES (${owner}, ${from}, 'rhea', 'Rhea', ${at}, 'owner', 1),
+            (${member}, ${from}, 'mate', 'Zoya', ${at}, 'member', 1)`;
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${from}, ${member}, 'books', '', ${owner}, ${NOW})`;
+
+        const handovers = yield* makeHandovers;
+
+        const takeBackExit = yield* Effect.exit(
+          handovers.takeBack(
+            { orgId: from, personId: owner, via: "rpc" },
+            { orgId: from, personId: member, thing: "money" },
+          ),
+        );
+        if (!Exit.isFailure(takeBackExit))
+          assert.fail("expected takeBack to fail without chat services");
+        assert.include(String(Cause.squash(takeBackExit.cause)), "KinChatRepository");
+
+        const switchExit = yield* Effect.exit(switchPlaces(from, member, { money: false }));
+        if (!Exit.isFailure(switchExit))
+          assert.fail("expected switchPlaces to fail without chat services");
+        assert.include(String(Cause.squash(switchExit.cause)), "KinChatRepository");
+
+        // Neither call mutated sees_money or kin_handovers.
+        assert.deepStrictEqual(
+          yield* sql<{ seesMoney: number }>`SELECT sees_money AS "seesMoney" FROM kin_people
+            WHERE org_id = ${from} AND person_id = ${member}`,
+          [{ seesMoney: 1 }],
+        );
+        assert.lengthOf(
+          yield* sql`SELECT * FROM kin_handovers WHERE org_id = ${from} AND person_id = ${member}`,
+          1,
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            KinPersistence.layer,
+            Layer.succeed(KinRefreshObserver, { touch: () => Effect.void }),
+          ).pipe(
+            Layer.provideMerge(makeMigratedSqliteLayer()),
+            Layer.provideMerge(NodeServices.layer),
+            Layer.provideMerge(NodeCrypto.layer),
+          ),
+        ),
+      ),
   );
 });

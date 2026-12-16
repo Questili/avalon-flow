@@ -88,6 +88,17 @@ export const switchPlaces = Effect.fn("KinHandovers.switchPlaces")(
     const records = yield* Effect.serviceOption(KinRecords);
     const chatRepo = yield* Effect.serviceOption(KinChatRepository);
     const chatHub = yield* Effect.serviceOption(KinChatHub);
+    if (places.money === false && (Option.isNone(chatRepo) || Option.isNone(chatHub))) {
+      const missing = [
+        ...(Option.isNone(chatRepo) ? ["KinChatRepository"] : []),
+        ...(Option.isNone(chatHub) ? ["KinChatHub"] : []),
+      ];
+      return yield* Effect.die(
+        new Error(
+          `KinHandovers.switchPlaces cannot take Money back without ${missing.join(" and ")}.`,
+        ),
+      );
+    }
     const flag = (on: boolean | undefined) => (on === undefined ? null : on ? 1 : 0);
     const changed = yield* sql`UPDATE kin_people SET
         sees_clients = COALESCE(${flag(places.clients)}, sees_clients),
@@ -202,6 +213,15 @@ export const make = Effect.gen(function* () {
   const change = (on: boolean) =>
     Effect.fnUntraced(
       function* (actor: KinHandoverActor, input: KinHandoverChangeInput) {
+        if (!on && (Option.isNone(chatRepo) || Option.isNone(chatHub))) {
+          const missing = [
+            ...(Option.isNone(chatRepo) ? ["KinChatRepository"] : []),
+            ...(Option.isNone(chatHub) ? ["KinChatHub"] : []),
+          ];
+          return yield* Effect.die(
+            new Error(`KinHandovers.takeBack cannot run without ${missing.join(" and ")}.`),
+          );
+        }
         const [named] = yield* sql<{ displayName: string }>`SELECT display_name AS "displayName"
         FROM kin_people WHERE org_id = ${actor.orgId} AND person_id = ${actor.personId}`;
         const write = Effect.gen(function* () {
