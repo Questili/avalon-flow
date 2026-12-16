@@ -159,6 +159,7 @@ const change = <
           return yield* hold(lead, actor, { op: "move", id: input.id, toId: input.toId });
         if ("name" in input)
           return yield* hold(lead, actor, { op: "rename", id: input.id, name: input.name });
+        if (tool === "files_trash") return yield* hold(lead, actor, { op: "trash", id: input.id });
       }
       const result = yield* run(lead.orgId, actor, input);
       if (result._tag !== "changed")
@@ -195,6 +196,7 @@ export const restore = leadTool(
   "KinFiles.files_restore",
   Effect.fnUntraced(function* (lead, input: typeof ItemInput.Type) {
     const actor = yield* writeActor(lead, "files_restore", input);
+    if (yield* outsideRead(lead)) return yield* hold(lead, actor, { op: "restore", id: input.id });
     const result: KinFilesChangeResult = yield* DocItems.restore(lead.orgId, actor, [input.id]);
     if (result._tag !== "changed" || !result.placed?.[0])
       return yield* new KinChatError({

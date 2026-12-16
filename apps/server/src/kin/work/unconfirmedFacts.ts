@@ -17,7 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { shortHash } from "../shortHash.ts";
 import { typedSql } from "../chat/keySent.ts";
-import { effectiveAudience, turnChat } from "../lead/Audience.ts";
+import { effectiveAudience, turnAsker, turnChat } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import {
   followsOutsideRead,
@@ -27,6 +27,7 @@ import {
   renderSource,
 } from "../lead/OutsideContent.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { signedIn } from "../people/signedIn.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { dayWord } from "../questions/rules.ts";
@@ -38,6 +39,7 @@ import { contactAll } from "./contactDetails.ts";
 import { fieldText, parseFields } from "./lists.ts";
 import { ownerZone, type FieldChange, type RecordRow } from "./recordRows.ts";
 import { regionOf } from "./region.ts";
+import { FUNDED_BY } from "./reimbursement.ts";
 import { orgOwner } from "./toolNames.ts";
 
 /**
@@ -56,9 +58,14 @@ export const PRINTED_FIELDS: ReadonlyArray<PrintedField> = PRINTED;
  */
 const CONTACT = ["email", "phone", "billing"] as const;
 export type ContactField = (typeof CONTACT)[number];
-export type HeldField = PrintedField | ContactField;
+/** An expense's payee (vendor or linked vendor party) or who funded it: held after outside text. */
+const EXPENSE = ["vendor", FUNDED_BY, "partyId"] as const;
+export type ExpenseField = (typeof EXPENSE)[number];
+export type HeldField = PrintedField | ContactField | ExpenseField;
 const isContact = (field: HeldField): field is ContactField =>
   (CONTACT as ReadonlyArray<string>).includes(field);
+const isExpense = (field: HeldField): field is ExpenseField =>
+  (EXPENSE as ReadonlyArray<string>).includes(field);
 /** How a contact's several emails or phones are one held value: none holds ", " (`kinEmailOk`). */
 const LIST_JOIN = ", ";
 const listOfValue = (value: string | null) =>
@@ -100,8 +107,12 @@ const typedIn = (said: string, messages: ReadonlyArray<ReadonlyArray<string>>) =
 /** A value as typed values are matched (`gentle`), whole. */
 const folded = (value: string) => words(value).join("");
 /** What a client's printed field, or a contact's detail, holds now. */
-const holding = (record: Pick<RecordRow, "title" | "fieldsJson">, field: HeldField) => {
+const holding = (
+  record: Pick<RecordRow, "title" | "fieldsJson"> & { readonly partyId?: string | null },
+  field: HeldField,
+) => {
   if (field === "title") return record.title;
+  if (field === "partyId") return record.partyId ?? null;
   const fields = parseFields(record.fieldsJson);
   if (field === "email" || field === "phone")
     return contactAll(fields, field).join(LIST_JOIN) || null;
@@ -109,7 +120,7 @@ const holding = (record: Pick<RecordRow, "title" | "fieldsJson">, field: HeldFie
 };
 
 const Item = Schema.Struct({
-  field: Schema.Literals([...PRINTED, ...CONTACT]),
+  field: Schema.Literals([...PRINTED, ...CONTACT, ...EXPENSE]),
   /** Null clears it. */
   value: Schema.NullOr(Schema.String),
   before: Schema.NullOr(Schema.String),
@@ -241,6 +252,25 @@ export const heldContact = Effect.fn("KinUnconfirmed.heldContact")(function* (
 });
 
 /**
+ * Of an agent's changes to an expense's vendor or funder after outside text, all of them wait for
+ * an owner or books holder's tap. Before any outside read nothing waits here.
+ */
+export const heldExpense = Effect.fn("KinUnconfirmed.heldExpense")(function* (
+  turn: Turn,
+  asked: ReadonlyArray<{
+    readonly field: ExpenseField;
+    readonly value: string | null;
+    readonly before: string | null;
+  }>,
+) {
+  const changing = asked.filter((one) => !same(one.value, one.before));
+  if (changing.length === 0) return [];
+  if (!(yield* outsideRead(turn)) && !(yield* followsOutsideRead(turn.orgId, turn.wakeupId)))
+    return [];
+  return changing;
+});
+
+/**
  * Values a person said no to on Kin's card (Not this) for these clients, newest first, for every
  * agent while the field doesn't hold them: who said no is kept on the row (`answerUnconfirmed`).
  * Only a card that proposed one value: a no to several may have been to any one of them. A no is
@@ -258,15 +288,17 @@ const declinedFor = Effect.fn("KinUnconfirmed.declined")(function* (
     at: number;
     name: string | null;
     title: string;
+    partyId: string | null;
     fieldsJson: string;
     agentId: string;
     wakeupId: string;
   }>`SELECT c.patch_json AS patch, c.declined_at AS at, p.display_name AS name, r.title,
-      r.fields_json AS "fieldsJson", c.agent_id AS "agentId", c.wakeup_id AS "wakeupId"
+      r.party_id AS "partyId", r.fields_json AS "fieldsJson", c.agent_id AS "agentId",
+      c.wakeup_id AS "wakeupId"
     FROM kin_profile_changes c
     JOIN kin_records r ON r.org_id = c.org_id
       AND r.record_id = json_extract(c.patch_json, '$.recordId')
-      AND r.register_id IN ('clients', 'contacts')
+      AND r.register_id IN ('clients', 'contacts', 'expenses')
     LEFT JOIN kin_people p ON p.org_id = c.org_id
       AND p.person_id = json_extract(c.patch_json, '$.declinedBy')
     WHERE c.org_id = ${orgId} AND substr(c.change_id, 1, 3) = ${UNCONFIRMED_CHANGE}
@@ -314,6 +346,9 @@ const LABELS: Readonly<Record<Exclude<HeldField, "gstin">, string>> = {
   email: "Email",
   phone: "Phone",
   billing: "Gets the invoices",
+  vendor: "Vendor",
+  fundedBy: "Funded by",
+  partyId: "Vendor",
 };
 /** What the company's country calls a tax number; any other field by its plain name. */
 const labeller = Effect.fn("KinUnconfirmed.labels")(function* (orgId: KinOrgId) {
@@ -321,12 +356,58 @@ const labeller = Effect.fn("KinUnconfirmed.labels")(function* (orgId: KinOrgId) 
   const tax = regionOf(country)?.taxIdLabel ?? "Tax number";
   return (field: HeldField) => (field === "gstin" ? tax : LABELS[field]);
 });
-/** A held value as the card reads it: the invoices mark as yes or no. */
+/** Resolves person ids (`fundedBy`) and vendor ids (`partyId`) into readable names for the card. */
+const valuer = Effect.fn("KinUnconfirmed.valuer")(function* (
+  orgId: KinOrgId,
+  items: ReadonlyArray<Pick<UnconfirmedItem, "field" | "value" | "before">>,
+) {
+  const pick = (field: HeldField) => [
+    ...new Set(
+      items.flatMap((one) =>
+        one.field === field ? [one.value, one.before].filter((v): v is string => v !== null) : [],
+      ),
+    ),
+  ];
+  const personIds = pick(FUNDED_BY).flatMap((v) => (v.startsWith("person:") ? [v.slice(7)] : []));
+  const partyIds = pick("partyId");
+  const sql = yield* SqlClient.SqlClient;
+  const people = new Map(
+    (personIds.length === 0
+      ? []
+      : yield* sql<{ id: string; name: string }>`SELECT person_id AS id, display_name AS name
+          FROM kin_people WHERE org_id = ${orgId} AND person_id IN ${sql.in(personIds)}`
+    ).map((r) => [r.id, r.name]),
+  );
+  const parties = new Map(
+    (partyIds.length === 0
+      ? []
+      : yield* sql<{ id: string; title: string }>`SELECT record_id AS id, title
+          FROM kin_records WHERE org_id = ${orgId} AND record_id IN ${sql.in(partyIds)}`
+    ).map((r) => [r.id, r.title]),
+  );
+  return (field: HeldField, value: string | null) =>
+    field === FUNDED_BY && value?.startsWith("person:")
+      ? (people.get(value.slice(7)) ?? value)
+      : field === "partyId" && value !== null
+        ? (parties.get(value) ?? value)
+        : valueText(field, value);
+});
+/** A held value as the card reads it: the invoices mark as yes or no, funder null as company. */
 const valueText = (field: HeldField, value: string | null) =>
-  field === "billing" ? (value === null ? "no" : "yes") : value;
-/** What uses the held values until the tap: a client's documents, or a contact's mail. */
+  field === "billing"
+    ? value === null
+      ? "no"
+      : "yes"
+    : field === FUNDED_BY && value === null
+      ? "company"
+      : value;
+/** What uses the held values until the tap: a client's documents, a contact's mail, or an expense. */
 const usedBy = (fields: ReadonlyArray<HeldField>) =>
-  fields.some(isContact) ? "mail and invoices use" : "invoices and quotes print";
+  fields.some(isExpense)
+    ? "money records use"
+    : fields.some(isContact)
+      ? "mail and invoices use"
+      : "invoices and quotes print";
 
 const SHOWN_MAX = 600;
 const shown = (value: string | null) =>
@@ -334,16 +415,29 @@ const shown = (value: string | null) =>
     ? "none"
     : cutText(value, SHOWN_MAX, { mark: (omitted) => `… (${omitted} more characters)` });
 
-/** Who confirms: the client's holder when they are owner-level, else the company's owner. */
+/** Who confirms: for an expense, the asker if they hold books else an owner; otherwise an owner-level holder or org owner. */
 const confirmer = Effect.fn("KinUnconfirmed.confirmer")(function* (
   orgId: KinOrgId,
   record: Pick<RecordRow, "ownerKind" | "ownerId">,
+  options?: { readonly lead?: Turn | undefined; readonly expense?: boolean | undefined },
 ) {
-  const holder =
-    record.ownerKind === "person" &&
-    (yield* ownerLevel(orgId, KinPersonId.make(record.ownerId)).pipe(Effect.orDie))
-      ? record.ownerId
-      : yield* orgOwner(orgId);
+  let holder: string | null = null;
+  if (options?.expense === true) {
+    const asker = options.lead === undefined ? null : yield* turnAsker(options.lead);
+    if (asker !== null && (yield* holds(orgId, asker, "books").pipe(Effect.orDie))) holder = asker;
+    else if (
+      record.ownerKind === "person" &&
+      (yield* holds(orgId, KinPersonId.make(record.ownerId), "books").pipe(Effect.orDie))
+    )
+      holder = record.ownerId;
+    else holder = yield* orgOwner(orgId);
+  } else {
+    holder =
+      record.ownerKind === "person" &&
+      (yield* ownerLevel(orgId, KinPersonId.make(record.ownerId)).pipe(Effect.orDie))
+        ? record.ownerId
+        : yield* orgOwner(orgId);
+  }
   if (holder === null) return undefined;
   const sql = yield* SqlClient.SqlClient;
   const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
@@ -434,12 +528,13 @@ const factsCard = (
     readonly proposal: { readonly items: ReadonlyArray<UnconfirmedItem> };
   }>,
   label: (field: HeldField) => string,
+  format: (field: HeldField, value: string | null) => string | null = valueText,
 ) => ({
   question:
     changes.length === 1
       ? `${changes[0]!.proposal.items.length === 1 ? "Use this" : "Use these"} for ${changes[0]!.title}?`
       : "Use these client details?",
-  detail: cardDetail(changes, label),
+  detail: cardDetail(changes, label, format),
   options: [
     { label: "Use it", kind: "yes" },
     { label: "Not this", kind: "no" },
@@ -459,7 +554,12 @@ const reviseBatch = Effect.fn("KinUnconfirmed.reviseBatch")(function* (
   const [open] = yield* sql<{ revision: number }>`SELECT revision FROM kin_widgets
     WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND closed_at IS NULL`;
   if (open === undefined) return;
-  const card = factsCard(yield* cardSubjects(orgId, remaining), label);
+  const subjects = yield* cardSubjects(orgId, remaining);
+  const format = yield* valuer(
+    orgId,
+    subjects.flatMap((one) => one.proposal.items),
+  );
+  const card = factsCard(subjects, label, format);
   const detail = settled === undefined ? card.detail : `${card.detail}\n\n${settled}`;
   yield* chat.reviseChoice({
     orgId,
@@ -497,7 +597,9 @@ const rowId = Effect.fn("KinUnconfirmed.rowId")(function* (
  */
 export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
   lead: Lead,
-  record: Pick<RecordRow, "recordId" | "key" | "title" | "fieldsJson" | "ownerKind" | "ownerId">,
+  record: Pick<RecordRow, "recordId" | "key" | "title" | "fieldsJson" | "ownerKind" | "ownerId"> & {
+    readonly partyId?: string | null;
+  },
   given: ReadonlyArray<{
     readonly field: HeldField;
     readonly value: string | null;
@@ -511,7 +613,8 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
       const orgId = lead.orgId;
       const now = yield* Clock.currentTimeMillis;
       const label = yield* labeller(orgId);
-      const who = yield* confirmer(orgId, record);
+      const expense = given.some((one) => isExpense(one.field));
+      const who = yield* confirmer(orgId, record, { lead, expense });
       const name = who?.name ?? "the owner";
       // A value a person said no to is told, with who and when, and never asked again (`heldBack`).
       const declined = yield* declinedFor(orgId, [record.recordId], lead);
@@ -548,12 +651,13 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
               Effect.asVoid,
             );
       const wake = `${orgId}|${lead.agentId}|${lead.wakeupId}|${record.recordId}`;
+      const formatGiven = yield* valuer(orgId, given);
       const describe = (some: typeof held) =>
         some
           .map((one) =>
-            one.value === null && one.field !== "billing"
+            one.value === null && one.field !== "billing" && one.field !== FUNDED_BY
               ? `removing its ${label(one.field)}`
-              : `${label(one.field)} "${valueText(one.field, one.value)}"`,
+              : `${label(one.field)} "${formatGiven(one.field, one.value)}"`,
           )
           .join(" and ");
       const uses = usedBy(given.map((one) => one.field));
@@ -675,7 +779,12 @@ export const propose = Effect.fn("KinUnconfirmed.propose")(function* (
       const entries = batch.some((one) => one.recordId === record.recordId)
         ? batch.map((one) => (one.recordId === record.recordId ? next : one))
         : [...batch, next];
-      const card = factsCard(yield* cardSubjects(orgId, entries), label);
+      const subjects = yield* cardSubjects(orgId, entries);
+      const formatCard = yield* valuer(
+        orgId,
+        subjects.flatMap((one) => one.proposal.items),
+      );
+      const card = factsCard(subjects, label, formatCard);
       const posted = yield* gate
         .askTo(
           { ...lead, wakeupId: KinWakeupId.make(lead.wakeupId) },
@@ -733,6 +842,7 @@ const oneLine = (text: string) => text.replace(/\r\n|[\n\r\v\f\u0085\u2028\u2029
 const cardDetail = (
   changes: Parameters<typeof factsCard>[0],
   label: (field: HeldField) => string,
+  format: (field: HeldField, value: string | null) => string | null = valueText,
 ) =>
   [
     ...changes.map((one) =>
@@ -740,8 +850,8 @@ const cardDetail = (
         ...(changes.length === 1 ? [] : [`${one.key} · ${oneLine(one.title)}`]),
         ...one.proposal.items.map((item) =>
           [
-            `${label(item.field)}: ${item.value === null && item.field !== "billing" ? "remove it" : oneLine(valueText(item.field, item.value)!)}`,
-            `Now: ${oneLine(shown(valueText(item.field, item.before)))}`,
+            `${label(item.field)}: ${item.value === null && item.field !== "billing" && item.field !== FUNDED_BY ? "remove it" : oneLine(format(item.field, item.value)!)}`,
+            `Now: ${oneLine(shown(format(item.field, item.before)))}`,
             ...(item.from === null && item.read === undefined
               ? ["The agent did not say where it came from."]
               : item.from === null || item.from === item.read
@@ -783,13 +893,16 @@ export const closeSavedFacts = Effect.fn("KinUnconfirmed.closeSavedFacts")(funct
         one.field === "emails" ? "email" : one.field === "phones" ? "phone" : one.field,
       ),
   );
-  if (![...PRINTED, ...CONTACT].some((field) => written.has(field))) return;
+  if (![...PRINTED, ...CONTACT, ...EXPENSE].some((field) => written.has(field))) return;
   const pending = (yield* pendingRows(orgId, recordId, undefined)).filter((row) => row.open === 1);
   if (pending.length === 0) return;
   const sql = yield* SqlClient.SqlClient;
   const chat = yield* KinChatService;
-  const [record] = yield* sql<{ title: string; fieldsJson: string }>`SELECT
-      title, fields_json AS "fieldsJson" FROM kin_records
+  const [record] = yield* sql<{
+    title: string;
+    partyId: string | null;
+    fieldsJson: string;
+  }>`SELECT title, party_id AS "partyId", fields_json AS "fieldsJson" FROM kin_records
     WHERE org_id = ${orgId} AND record_id = ${recordId}`;
   if (record === undefined) return;
   const label = yield* labeller(orgId);
@@ -948,10 +1061,17 @@ export const answerUnconfirmed = Effect.fn("KinUnconfirmed.answer")(function* (i
         FROM kin_profile_changes WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId}
           AND substr(change_id, 1, 3) = ${UNCONFIRMED_CHANGE}`;
       if (row === undefined) return undefined;
-      if (!(yield* ownerLevel(input.orgId, input.personId).pipe(Effect.orDie)))
+      const entries = proposals(row.patch);
+      const expenseOnly = entries.every((one) => one.items.every((item) => isExpense(item.field)));
+      const allowed = expenseOnly
+        ? yield* holds(input.orgId, input.personId, "books").pipe(Effect.orDie)
+        : yield* ownerLevel(input.orgId, input.personId).pipe(Effect.orDie);
+      if (!allowed)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only an owner confirms a client's or contact's details.",
+          message: expenseOnly
+            ? "Only an owner or books holder confirms an expense's payee or funder."
+            : "Only an owner confirms a client's or contact's details.",
         });
       if (input.via === "reaction")
         return yield* new KinChatError({
@@ -963,7 +1083,6 @@ export const answerUnconfirmed = Effect.fn("KinUnconfirmed.answer")(function* (i
           reason: "widget_changed",
           message: "This card was already answered or replaced by a newer one.",
         });
-      const entries = proposals(row.patch);
       if (!input.confirmed) {
         const one = entries.length === 1 && entries[0]!.items.length === 1;
         yield* sql`UPDATE kin_profile_changes SET declined_at = ${input.now}
@@ -971,8 +1090,9 @@ export const answerUnconfirmed = Effect.fn("KinUnconfirmed.answer")(function* (i
       WHERE org_id = ${input.orgId} AND change_id = ${row.changeId}`;
         return {
           title: "Not used",
-          text:
-            entries.length === 1
+          text: expenseOnly
+            ? "You said no, so the expense stays as it was."
+            : entries.length === 1
               ? "You said no, so the client's details stay as they were."
               : "You said no, so these clients' details stay as they were.",
           alone: true,
@@ -994,15 +1114,17 @@ export const answerUnconfirmed = Effect.fn("KinUnconfirmed.answer")(function* (i
         )
           return yield* new KinChatError({
             reason: "conflict",
-            message:
-              "This client's details changed since this card was made, so nothing was changed. Ask for it again.",
+            message: expenseOnly
+              ? "This expense changed since this card was made, so nothing was changed. Ask for it again."
+              : "This client's details changed since this card was made, so nothing was changed. Ask for it again.",
           });
         if (left.length === 0) continue;
         const title = left.find((item) => item.field === "title")?.value;
+        const party = left.find((item) => item.field === "partyId");
         // A contact's emails or phones are written as the list, so the main one follows it.
         const changed = Object.fromEntries(
           left.flatMap((item): ReadonlyArray<readonly [string, string | Array<string> | null]> =>
-            item.field === "title"
+            item.field === "title" || item.field === "partyId"
               ? []
               : item.field === "email" || item.field === "phone"
                 ? [[`${item.field}s`, item.value === null ? null : listOfValue(item.value)]]
@@ -1019,6 +1141,7 @@ export const answerUnconfirmed = Effect.fn("KinUnconfirmed.answer")(function* (i
           record.key,
           {
             ...(typeof title === "string" ? { title } : {}),
+            ...(party === undefined ? {} : { partyId: party.value }),
             ...(Object.keys(changed).length === 0 ? {} : { fields: changed }),
           },
         );
@@ -1026,9 +1149,11 @@ export const answerUnconfirmed = Effect.fn("KinUnconfirmed.answer")(function* (i
       const contact = entries.some((one) => one.items.some((item) => isContact(item.field)));
       return {
         title: "Saved",
-        text: contact
-          ? "Saved. Mail and invoices use it from now on."
-          : "Saved. Invoices and quotes made from now on print it.",
+        text: expenseOnly
+          ? "Saved. Money records use it from now on."
+          : contact
+            ? "Saved. Mail and invoices use it from now on."
+            : "Saved. Invoices and quotes made from now on print it.",
         alone: true,
       } as const;
     }),
