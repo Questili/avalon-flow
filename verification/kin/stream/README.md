@@ -27,3 +27,19 @@ Team-list definitions refresh through the workLists topic. The model covers the 
 Confirmed against `19fff00b325`
 
 **Clear every chat** (2026-12-10, `ops/clear-all-chats`, re-confirmed: every rule holds, 647,684 states, 9,356 ms; 8/8 broken variants caught in 11,500 ms). `KinRecords.update` only lets a file already on an entry pass `verifyRefs`; who sees which task, and the stream's start-over, are untouched.
+
+**Re-read against the code** at kin `6a5e1a3ece0` (2026-12-16; 56 covered commits since the last model edit, model unchanged, not re-run locally):
+
+- **Project join, leave and reconnect.** A teammate's Work now follows the projects they are on.
+  - `makeWorkStream` keeps their project list (`projectsOn`), read at `start` and at every `restart`.
+  - A burst naming the projects list, or a rescan, whose list moved starts the view over. This also happens when no visible task changed, because the rows carry what they may do with each task (`teamCan`).
+  - The model's rows are versions without those rights: a project move that changes what she sees is a `Share`. The project-only restart is a `StartOver`, which sets her screen to a fresh read with nothing missed.
+  - On reconnect, `start` reads the list fresh, so a join or leave while offline needs no gap of its own.
+- **Client.** `kinWorkLiveFold`'s start-over now also clears the list marks it held, and readers pair a number with its stream epoch (`KinWorkMark`), so a reset never pins an older high-water mark. Both sit in list refresh, which is left out; `kinWorkRowsStart`, `kinApplyWorkRow` and `KinWorkResume` are as they were.
+- **Server.**
+  - `KinShell.save` moves list facts (`followListFacts`) before the same whole-view refresh on a section switch.
+  - `getForDisplay` keeps the stored `rev` on an unreadable shell.
+  - `KinRecords.create` stores links before its first `logChange`.
+  - Published ticks carry a shared id.
+  - None of these moves a number, a tick's order or who is told.
+- **Lists.** `kinPatchWorkPage` gains `ignoreTotal` and a `mistakenOnly` match, both list pages, left out.
