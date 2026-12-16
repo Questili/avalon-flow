@@ -969,6 +969,38 @@ describe("a teammate's morning page", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect("a promise due today is told only on the page that names it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      yield* insert({
+        id: "W-60",
+        list: "work",
+        title: "Promise 60",
+        category: "obligation",
+        partyId: "C-1",
+        dueAt: MONDAY + 4 * HOUR,
+      });
+      for (let i = 0; i < 8; i++)
+        yield* insert({
+          id: `C-${i + 10}`,
+          list: "clients",
+          title: `Sample Studio ${i + 10}`,
+          category: "prospect",
+        });
+      yield* tickAt(MONDAY);
+      const [page] = (yield* pagesTo(zoya)).map((one) => one.body);
+      // What the page itself marks told: never a line it left out.
+      const told = yield* sql<{ key: string }>`SELECT t.fact_key AS key FROM kin_pulse_told t
+        JOIN kin_pulse_told page ON page.org_id = t.org_id AND page.person_id = t.person_id
+          AND page.fact_key GLOB 'person-morning:*' AND page.event_id = t.event_id
+        WHERE t.person_id = ${zoya} AND t.fact_key GLOB 'task_due_soon:W-60:*'`;
+      assert.include(page, "- and 2 more");
+      assert.strictEqual(told.length > 0, page!.includes("Promise 60 for"));
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("a morning with nothing untold sends no page, so no push and no unread", () =>
     Effect.gen(function* () {
       yield* seed;

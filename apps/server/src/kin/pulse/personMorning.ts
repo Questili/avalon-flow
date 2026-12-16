@@ -356,12 +356,24 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
         },
       ];
     });
+    // A promise due today is its own fact as well: named or counted with the rest, never lost.
+    const dueToday = new Map<string, KinPulseFact>(
+      work.flatMap((fact) =>
+        fact.sense === "task_due_soon" && fact.subject.recordId !== undefined
+          ? [[fact.subject.recordId, fact] as const]
+          : [],
+      ),
+    );
     const clients: ReadonlyArray<{ readonly line: string; readonly fact?: KinPulseFact }> = [
       ...(followUps === 0 ? [] : [{ line: `Follow-ups today: ${followUps}.` }]),
       ...(promised.length === 0 ? [] : [{ line: `Promised this week: ${promised.length}.` }]),
-      ...promised.map((row) => ({
-        line: `${row.title} for ${row.client}, ${row.dueAt <= to ? "due today" : `by ${when(row)}`}.`,
-      })),
+      ...promised.map((row) => {
+        const fact = dueToday.get(row.recordId);
+        return {
+          line: `${row.title} for ${row.client}, ${row.dueAt <= to ? "due today" : `by ${when(row)}`}.`,
+          ...(fact === undefined ? {} : { fact }),
+        };
+      }),
       ...owedLate,
       ...deals.map((fact) => ({ fact, line: fact.consequence })),
     ];
@@ -392,12 +404,9 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     });
     const needsYouFit = fit(needsYou);
     const clientsFit = fit(clients);
-    // A fact past a section's cut is only counted ("and 3 more"): it stays untold, so it is named
-    // on the next page.
-    const counted = new Set(
-      [needsYouFit, clientsFit].flatMap((lines) =>
-        lines.slice(SHOWN).flatMap((one) => (one.fact === undefined ? [] : [one.fact.key])),
-      ),
+    // Told is what a line on the page names; one past a section's cut ("and 3 more") stays untold.
+    const named = [needsYouFit, clientsFit].flatMap((lines) =>
+      lines.slice(0, SHOWN).flatMap((one) => (one.fact === undefined ? [] : [one.fact])),
     );
     const steps = !clientsOn
       ? []
@@ -492,7 +501,7 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       orgId,
       personId,
       eventId: messageId,
-      facts: [...deals, ...work].filter((fact) => !counted.has(fact.key)),
+      facts: named,
       at,
       zone: ctx.zone,
     });
