@@ -618,6 +618,7 @@ export function KinListEntry(
   const ownList = def !== null && kinListCanBeSection({ ...def, archivedAt: null });
   const moves = canChange || (ownList && mayUpdate && view.can.states.length > 0);
   const give = ownList ? (props.give ?? null) : null;
+  // Recording a payment is its own gate: a teammate keeping the books has it without `canChange`.
   const canPay = useAtomValue(kinClient.workPaymentRecord.permissionAtom(environmentId));
   const [paying, setPaying] = useState(false);
   const [draftingCreditNote, setDraftingCreditNote] = useState(false);
@@ -1140,7 +1141,7 @@ export function KinListEntry(
           )}
           {invoice !== null ? (
             <div className="flex flex-wrap items-center gap-2">
-              {!recordsPayment || !canPay || paying || !canChange ? null : (
+              {!recordsPayment || !canPay || paying ? null : (
                 <Button size="sm" disabled={busy} onClick={() => setPaying(true)}>
                   {KIN_INVOICE_PAGE.recordPayment}
                 </Button>
@@ -1199,7 +1200,7 @@ export function KinListEntry(
                   {finish.label}
                 </Button>
               )}
-              {finish?.pays == null || !canPay || paying || !canChange ? null : (
+              {finish?.pays == null || !canPay || paying ? null : (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPaying(true)}>
                   {KIN_LISTS.entry.recordPayment}
                 </Button>

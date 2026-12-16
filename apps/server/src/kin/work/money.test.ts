@@ -108,7 +108,7 @@ import {
   moneySummary,
   ownerLevelStillToInvoice,
 } from "./moneyViews.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
+import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "./teamView.ts";
 import * as Clients from "./ownerClients.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
@@ -6678,6 +6678,66 @@ it.effect("a teammate records and voids a payment only while keeping the books",
     assert.isTrue(
       yield* refused(OwnerMoney.recordPayment(mate, { ...pay, clientRequestId: "books-after" })),
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a teammate keeping the books reads every invoice, but no bank row or private one", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* defined(1, { template: "invoices" });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+        sees_money) VALUES ('mate', ${orgId}, 'mate', 'Mate', ${at}, 'member', 1),
+        ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member', 1)`;
+    const records = yield* KinRecords.KinRecords;
+    const owner = { _tag: "person" as const, personId: ownerId };
+    const entry = (list: string, key: string) =>
+      records
+        .create(orgId, system, {
+          originKey: `books-read-${key}`,
+          list,
+          title: `Invented ${key}`,
+          owner,
+          ...(list === "projects" ? {} : { amount: { minor: 10_000, currency: "INR" } }),
+        })
+        .pipe(Effect.map(({ row }) => row));
+    yield* ensureBankList(orgId, 0);
+    const unfiled = yield* entry("invoices", "unfiled");
+    const elsewhere = yield* entry("invoices", "elsewhere");
+    const onlyMe = yield* entry("invoices", "only me");
+    const bank = yield* entry("bank_transactions", "bank");
+    const project = yield* entry("projects", "site");
+    yield* sql`UPDATE kin_records SET project_id = ${project.recordId}
+      WHERE org_id = ${orgId} AND record_id = ${elsewhere.recordId}`;
+    yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${ownerId}
+      WHERE org_id = ${orgId} AND record_id = ${onlyMe.recordId}`;
+    yield* scopesNamed(orgId);
+    const read = (personId: string) =>
+      Effect.gen(function* () {
+        const who = [{ _tag: "person" as const, orgId, personId: KinPersonId.make(personId) }];
+        const invoices = yield* OwnerWork.list(who, { orgId, list: "invoices" });
+        const rows = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
+          WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([bank.recordId, onlyMe.recordId])}
+            AND ${seenBy(sql, viewerOfPeople([KinPersonId.make(personId)]))}`;
+        return [
+          ...invoices.records.map((one) => one.key),
+          ...rows.map((one) => one.key),
+        ].toSorted();
+      });
+    const before = yield* read("mate");
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, 'mate', 'books', ${ownerId}, 0)`;
+    assert.deepStrictEqual(
+      [before, yield* read("mate"), yield* read("dev")],
+      [[], [unfiled.key, elsewhere.key].toSorted(), []],
+    );
+    // A turn behind the keeper and a teammate without the books reads what both see.
+    const both = viewerOfPeople([KinPersonId.make("mate"), KinPersonId.make("dev")]);
+    const shared = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
+      WHERE r.org_id = ${orgId} AND r.record_id = ${unfiled.recordId} AND ${seenBy(sql, both)}`;
+    assert.deepStrictEqual(shared, []);
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = 'mate'`;
+    assert.deepStrictEqual(yield* read("mate"), []);
   }).pipe(Effect.provide(layer)),
 );
 

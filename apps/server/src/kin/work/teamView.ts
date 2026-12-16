@@ -11,6 +11,7 @@ import {
   type KinRecordDetail,
   type KinRecordCan,
   type KinRecordLink,
+  KIN_LISTS_NEVER_TEAM,
   KIN_RECORD_LINKED_FROM_CAP,
   type KinRecordState,
   type KinWorkPrincipal,
@@ -85,6 +86,11 @@ const placeOn = (
   sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = r.org_id AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
     AND sp.${sql.literal(place)} = 1 AND sp.removed_at IS NULL)`;
 
+/** This person keeps the books (`kin_handovers`); `inOwnProject` still asks for their Money switch. */
+const keepsBooks = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`EXISTS (SELECT 1 FROM kin_handovers bh WHERE bh.org_id = r.org_id AND bh.thing = 'books'
+    AND bh.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId})`;
+
 const listMoneyFor = (
   sql: SqlClient.SqlClient,
   people: ReadonlyArray<KinPersonId | Statement.Fragment>,
@@ -147,10 +153,10 @@ const projectPerson = (
         OR (pw.register_id = 'projects' AND pw.record_id = ${project}))))`;
 
 /**
- * `r` is unlabelled and a project of theirs (`projectPerson`), filed under one, or, with their own
- * Clients switch, its client or a contact; company-list entries (money, `moneyKind`) only with
- * their own Money switch. Each way in finds its project by key or client (`idx_kin_records_party`;
- * `+` keeps the planner off the list's own index), never by scanning projects.
+ * `r` is unlabelled, no bank row, and a project of theirs (`projectPerson`) or filed under one; with
+ * Clients, its client or a contact; money-list entries need Money, and with the books
+ * (`keepsBooks`) need no project. Each way in finds its project by key or client
+ * (`idx_kin_records_party`; `+` keeps the planner off the list's own index), never by scanning.
  */
 const inOwnProject = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
   const clientProject = (party: Statement.Fragment) =>
@@ -164,7 +170,8 @@ const inOwnProject = (sql: SqlClient.SqlClient, personId: KinPersonId | Statemen
       OR (r.register_id = 'clients' AND ${placeOn(sql, personId, "sees_clients")}
         AND ${clientProject(sql`r.record_id`)})
       OR (r.register_id = 'contacts' AND r.party_id IS NOT NULL
-        AND ${placeOn(sql, personId, "sees_clients")} AND ${clientProject(sql`r.party_id`)})))`;
+        AND ${placeOn(sql, personId, "sees_clients")} AND ${clientProject(sql`r.party_id`)})
+      OR (r.register_id IN ${sql.in(KIN_LISTS_NEVER_TEAM)} AND ${keepsBooks(sql, personId)})))`;
 };
 
 /** Every picture's doc (`kin_picture`) has an origin key that starts with this. */
