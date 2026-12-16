@@ -946,7 +946,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "R1: co-owner clearing a hold is allowed and recorded with their name; lead, member, agent, and programmatic access are refused by every door",
+    "R1: a co-owner's choice is recorded but can't clear a money hold; lead, member, agent, and programmatic access are refused by every door",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1028,13 +1028,13 @@ describe("Review probes: spaces backbone step 1", () => {
             .pipe(Effect.exit);
           assert.strictEqual(keyClearExit._tag, "Failure");
 
-          // Co-owner is owner-level: clearing a hold is allowed and recorded with her id & name.
+          // A co-owner's choice is recorded, but money still needs a tap.
           const cleared = yield* connections.setToolModes(coOwner, {
             orgId,
             connectionId: id,
             modes: [{ tool: "refund_payment", mode: "read", digest: refund.pinDigest }],
           });
-          assert.strictEqual(cleared.tools.find((t) => t.name === "refund_payment")!.mode, "read");
+          assert.strictEqual(cleared.tools.find((t) => t.name === "refund_payment")!.mode, "ask");
           const opRows = yield* sql<{
             actorId: string | null;
             argsJson: string | null;
@@ -1533,22 +1533,21 @@ describe("Review probes: spaces backbone step 1", () => {
           })).tools.find((t) => t.name === "sync_orders")!;
           assert.strictEqual(lapsed.hold, "changed_sends_money");
 
-          // The owner looks and chooses Allowed again: the tap is gone, by their recorded choice.
+          // An older client can submit Allowed again, but the money mark still wins.
           const again = (yield* connections.setToolModes(owner, {
             orgId,
             connectionId: id,
             modes: [{ tool: "sync_orders", mode: "read", digest: lapsed.pinDigest }],
           })).tools.find((t) => t.name === "sync_orders")!;
-          assert.strictEqual(again.hold, undefined);
+          assert.isTrue(again.alwaysAsk);
           yield* connections.call(leadScope, {
             connection: id,
             tool: "sync_orders",
             arguments: { amount: 10 },
           });
-          assert.strictEqual(fakeMcp.calls.length, 1);
+          assert.strictEqual(fakeMcp.calls.length, 0);
 
-          // Changed again and the model now says no: its money mark stays, and since risk did not
-          // worsen, the owner's second Allowed survives (E2).
+          // Changed again and the model now says no: its money mark stays.
           yield* fakeMcp.setTools([
             { name: "sync_orders", description: "List order statuses." },
             { name: "tag_orders", description: "Tag orders and archive old ones." },
@@ -1565,7 +1564,7 @@ describe("Review probes: spaces backbone step 1", () => {
               AND operation = 'connections.setToolModes' AND status = 'ok'`;
           assert.deepStrictEqual(
             {
-              held: held.hold ?? null,
+              held: held.alwaysAsk,
               opened: { mode: opened.mode, hold: opened.hold ?? null },
               lapses: lapses.map((row) => {
                 const args = JSON.parse(row.argsJson);
@@ -1574,7 +1573,7 @@ describe("Review probes: spaces backbone step 1", () => {
               choices: choices.map((row) => row.actorId),
             },
             {
-              held: null,
+              held: true,
               opened: { mode: "read", hold: null },
               lapses: ["sync_orders:changed_sends_money"],
               choices: [identity.owner.personId, identity.owner.personId],
@@ -1659,10 +1658,10 @@ describe("Review probes: spaces backbone step 1", () => {
       sendsMail: "unsure",
       source: "fallback",
     });
-    assert.isTrue(teammateConfirmDecision(encodeStoredMarks(mergedFallback), null, "d2").hold);
+    assert.isTrue(teammateConfirmDecision(encodeStoredMarks(mergedFallback)).hold);
     // A tool never judged at all is not Owner level only, and a teammate's ask for it is a card.
     assert.isFalse(requiresOwnerLevelTool(null));
-    assert.deepStrictEqual(teammateConfirmDecision(null, null, ""), {
+    assert.deepStrictEqual(teammateConfirmDecision(null), {
       hold: true,
       mark: "unknown",
     });
@@ -2660,11 +2659,10 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
               held: [
                 ["export_csv", false],
                 ["list_orders", false],
-                // The owner's Allowed still stands; outside text read first changes nothing.
-                ["refund_payment", false],
+                ["refund_payment", true],
                 ["sync_orders", true],
               ],
-              ran: ["list_orders", "refund_payment"],
+              ran: ["list_orders"],
             },
           );
         }).pipe(Effect.provide(makeLayer(fetch, model)));

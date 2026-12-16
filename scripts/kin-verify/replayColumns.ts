@@ -584,12 +584,12 @@ export const replayOtherColumns = new Map([
   ],
   [
     "kin_connection_tools",
-    "accepted_at accepted_digest accepted_json changed_at connection_id definition_json first_seen_at marks_json mode open_world org_id owner_marks_json pin_digest removed_at suggested_mode tool_name",
+    "accepted_at accepted_digest accepted_json allowed_people changed_at connection_id definition_json first_seen_at marks_json mode open_world org_id owner_marks_json pin_digest removed_at suggested_mode tool_name",
   ],
   ["kin_connection_turn_spend", "calls chars last_reserved org_id updated_at wakeup_id"],
   [
     "kin_connections",
-    "account_key account_label auth auth_header connection_id created_at instructions_accepted_digest instructions_accepted_text instructions_digest instructions_text issuer kind label last_error last_ok_at listed_at note org_id paused_at person_id preset protocol_version reach removed_at resource send_as_json sign_in_gen state teammates_allowed updated_at url url_host",
+    "account_key account_label auth auth_header confidential connection_id created_at instructions_accepted_digest instructions_accepted_text instructions_digest instructions_text issuer kind label last_error last_ok_at listed_at note org_id paused_at person_id preset protocol_version reach removed_at resource send_as_json sign_in_gen state teammates_allowed updated_at url url_host",
   ],
   [
     "kin_floor_grants",

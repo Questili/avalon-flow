@@ -27426,7 +27426,9 @@
   "94f3fd28a36b9af8": "Avalon Flow nie sprawdził jeszcze, co robi to narzędzie, więc czeka na właściciela.",
   "64176993cf5b1ce4": "Czeka na właściciela.",
   "26efb2256a0b42b0": "Tylko właściciel zarządza połączeniami.",
-  "9fde84fdddd4f378": "Włączone: członkowie zespołu mogą używać tego połączenia przez agentów firmy, z wyjątkiem narzędzi ustawionych na „Tylko poziom właściciela”. Wszystko, co wysyła pieniądze lub pocztę albo może coś usunąć lub zmienić, kto ma dostęp, czeka na potwierdzenie właściciela. Wyłączone: mogą go używać tylko właściciele.",
+  "d650d4101f4995b8": "Zespół korzysta z tego połączenia za pośrednictwem agentów firmy. Jako właściciel możesz zatwierdzić zmianę raz lub zezwolić na nią na stałe konkretnej osobie. Płatności, wysyłanie poczty, zmiany dostępu i trwałe usuwanie zawsze wymagają zatwierdzenia. Wyłączenie narzędzia usuwa jego uprawnienia.",
+  "759e623d31ccbeca": "Poufne połączenie",
+  "1d426abd64c462d6": "Proś o zatwierdzenie nawet wtedy, gdy członkowie zespołu tylko odczytują dane.",
   "00c8e27bbc4fef48": "Połącz swoją prywatną skrzynkę Google lub Microsoft, aby Avalon Flow mógł szkicować ponowienia. Tylko ty możesz potwierdzić wysyłkę. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę.",
   "3db3a5118c85b020": "Avalon Flow zaczyna od teraz obserwować ją dla firmy. Poczta, która przyszła, gdy była Twoja, nie zostanie oznaczona, ale firmowi agenci będą mogli na prośbę czytać tę pocztę oraz wszystko inne w skrzynce. Wszystko, co z niej wychodzi, wymaga potwierdzenia właściciela. Karty czekające na wysłanie zostaną zamknięte bez wysłania. To, co z niej wysłałeś, pozostaje Twoje.",
   "ea9f93dea1eabe36": [

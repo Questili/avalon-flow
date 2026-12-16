@@ -50,6 +50,7 @@ export type ConnectionRow = {
   readonly removedAt: number | null;
   /** Company remote connections: 0 restricts the whole connection to owner-level asks; 1/null allows teammates. */
   readonly teammatesAllowed?: number | null;
+  readonly confidential?: number;
   /** Whose own mailbox this is; null is the company's. */
   readonly personId?: string | null;
 };
@@ -70,6 +71,7 @@ export type ToolRow = {
   readonly removedAt: number | null;
   readonly marksJson: string | null;
   readonly ownerMarksJson: string | null;
+  readonly allowedPeople: string | null;
 };
 
 /**
@@ -110,14 +112,14 @@ const connectionColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "co
   instructions_accepted_digest AS "instructionsAcceptedDigest", created_at AS "createdAt",
   updated_at AS "updatedAt", listed_at AS "listedAt", last_ok_at AS "lastOkAt",
   last_error AS "lastError", paused_at AS "pausedAt", removed_at AS "removedAt",
-  teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
+  confidential, teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
 
 const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connectionId",
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",
   pin_digest AS "pinDigest", accepted_digest AS "acceptedDigest", mode,
   suggested_mode AS "suggestedMode", open_world AS "openWorld", first_seen_at AS "firstSeenAt",
   changed_at AS "changedAt", accepted_at AS "acceptedAt", removed_at AS "removedAt",
-  marks_json AS "marksJson", owner_marks_json AS "ownerMarksJson"`;
+  marks_json AS "marksJson", owner_marks_json AS "ownerMarksJson", allowed_people AS "allowedPeople"`;
 
 /** The company's live connections; a person's own mailbox is never among them. */
 export const liveConnections = Effect.fn("KinConnectionRows.live")(function* (orgId: KinOrgId) {
@@ -249,6 +251,13 @@ export const toolView = (
 ): KinConnectionTool => {
   const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
   const hold = toolHold({ ...row, alwaysAsk });
+  const mustAsk =
+    alwaysAsk ||
+    (marks?.source !== "code" &&
+      (marks?.sendsMoney === "yes" ||
+        marks?.sendsMail === "yes" ||
+        marks?.changesAccess === "yes" ||
+        marks?.irreversibleDelete === "yes"));
   const audienceOverride = activeOwnerAudience(row.ownerMarksJson, row.pinDigest);
   const audience = hideAudience
     ? undefined
@@ -261,13 +270,13 @@ export const toolView = (
     definition: definition(row.definitionJson)!,
     accepted: definition(row.acceptedJson),
     pinDigest: row.pinDigest,
-    mode: row.mode,
-    suggestedMode: row.suggestedMode,
+    mode: mustAsk && row.mode === "read" ? "ask" : row.mode,
+    suggestedMode: mustAsk ? "ask" : row.suggestedMode,
     ...(marks === undefined ? {} : { marks }),
     ...(hold === undefined ? {} : { hold }),
     ...(audience === undefined ? {} : { audience }),
     ...(Option.isSome(audienceOverride) && !hideAudience ? { audienceOwnerSet: true } : {}),
-    ...(alwaysAsk ? { alwaysAsk: true } : {}),
+    ...(mustAsk ? { alwaysAsk: true } : {}),
     openWorld: row.openWorld === 1,
     changed: changed(row),
     firstSeenAt: row.firstSeenAt,
@@ -290,7 +299,7 @@ export const connectionView = (
   auth: row.auth,
   reach: row.reach,
   ...(row.kind === "remote" && row.personId == null
-    ? { teammatesAllowed: row.teammatesAllowed !== 0 }
+    ? { teammatesAllowed: row.teammatesAllowed !== 0, confidential: row.confidential === 1 }
     : {}),
   state: row.state,
   paused: row.pausedAt !== null,

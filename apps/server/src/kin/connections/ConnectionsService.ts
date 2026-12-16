@@ -2,7 +2,7 @@ import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
-import { requiresTap, toolRequiresTap, type OperationMark } from "../operations/registry.ts";
+import { toolRequiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
   activeOwnerAudience,
@@ -577,10 +577,9 @@ const heldWhy = (marksJson: string | null) => {
   return "other" as const;
 };
 
-/** The people a held ask was for, from its stored `asked_by` list. */
-const heldAskersOf = (askedBy: string | null): ReadonlyArray<string> => {
-  if (askedBy === null) return [];
-  const list = stored(askedBy);
+const personIdsOf = (json: string | null): ReadonlyArray<string> => {
+  if (json === null) return [];
+  const list = stored(json);
   return Array.isArray(list) ? list.filter((one): one is string => typeof one === "string") : [];
 };
 
@@ -859,7 +858,7 @@ const teammateGone = Effect.fnUntraced(function* (
     )
   )
     return `${row.toolName} is Owner level only now, so a teammate's ask can't run it and nothing was sent.`;
-  const askers = heldAskersOf(row.askedBy);
+  const askers = personIdsOf(row.askedBy);
   if (askers.length === 0) return null;
   const sql = yield* SqlClient.SqlClient;
   const found = yield* sql<{ id: string; name: string; removed: number; inChat: number }>`SELECT
@@ -1054,7 +1053,7 @@ export const UNREADABLE_FILE =
 /**
  * Why `personId` may not Confirm a send on `connection`, or null when they may. A person's own
  * mailbox: that person alone, while they are on the team, and owner level as well for a quote or
- * invoice. The company's: the owner level, as always.
+ * invoice. A company tool goes to Connections holders, a company mailbox to owners.
  */
 export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(function* (
   orgId: KinOrgId,
@@ -1064,7 +1063,14 @@ export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(functio
 ) {
   const level = yield* ownerLevel(orgId, KinPersonId.make(personId));
   const own = connection?.personId ?? null;
-  if (own === null) return level ? null : "Only an owner confirms what Avalon Flow sends.";
+  if (own === null) {
+    if (
+      prepared?._tag === "call" &&
+      (yield* holds(orgId, KinPersonId.make(personId), "connections"))
+    )
+      return null;
+    return level ? null : "Only an owner confirms what Avalon Flow sends.";
+  }
   if (own !== personId) return OWN_CONFIRM_ONLY;
   const sql = yield* SqlClient.SqlClient;
   const present = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
@@ -1345,6 +1351,7 @@ export class KinConnections extends Context.Service<
       readonly askId?: string;
       readonly personId: string;
       readonly confirmed: boolean;
+      readonly alwaysFor?: string;
       readonly via: "tap" | "reaction";
       readonly now: number;
       /**
@@ -2376,7 +2383,7 @@ const make = Effect.gen(function* () {
         const stored = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
         for (const change of reconcile(stored, tools)) {
           if (change._tag === "removed") {
-            yield* sql`UPDATE kin_connection_tools SET removed_at = ${now}
+            yield* sql`UPDATE kin_connection_tools SET removed_at = ${now}, allowed_people = NULL
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                 AND tool_name = ${change.name}`;
             continue;
@@ -2509,7 +2516,7 @@ const make = Effect.gen(function* () {
                 ? null
                 : encodeOwnerMarks(nextOwnerPayload as Parameters<typeof encodeOwnerMarks>[0]);
             yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
-                pin_digest = ${digest},
+                pin_digest = ${digest}, allowed_people = NULL,
                 marks_json = ${finalMarks === undefined ? sql`marks_json` : encodeStoredMarks(finalMarks)},
                 owner_marks_json = ${nextOwnerMarksJson},
                 suggested_mode = ${suggested},
@@ -3012,6 +3019,8 @@ const make = Effect.gen(function* () {
         WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND removed_at IS NULL
         RETURNING 1`;
     if (kept.length === 0) return undefined;
+    yield* sql`UPDATE kin_connection_tools SET allowed_people = NULL
+      WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND allowed_people IS NOT NULL`;
     const allowed = yield* sql<{
       toolName: string;
       marksJson: string | null;
@@ -3159,7 +3168,7 @@ const make = Effect.gen(function* () {
           for (const entry of input.modes) {
             const toolRow = tools.get(entry.tool)!;
             const cleanedMarks = clearLapsedFlag(toolRow.marksJson);
-            yield* sql`UPDATE kin_connection_tools SET mode = ${entry.mode},
+            yield* sql`UPDATE kin_connection_tools SET mode = ${entry.mode}, allowed_people = NULL,
                 marks_json = ${cleanedMarks},
                 owner_marks_json = ${mergeOwnerModeMarks(toolRow.ownerMarksJson, {
                   mode: entry.mode,
@@ -3261,12 +3270,13 @@ const make = Effect.gen(function* () {
           FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${callerPerson.personId}`;
         const applyAudience = Effect.gen(function* () {
           yield* sql`UPDATE kin_connection_tools
-            SET owner_marks_json = ${mergeOwnerAudienceMarks(toolRow.ownerMarksJson, {
-              audience: input.audience,
-              setAt: now,
-              digest: toolRow.pinDigest,
-              setBy: callerPerson.personId,
-            })}
+            SET allowed_people = NULL,
+              owner_marks_json = ${mergeOwnerAudienceMarks(toolRow.ownerMarksJson, {
+                audience: input.audience,
+                setAt: now,
+                digest: toolRow.pinDigest,
+                setBy: callerPerson.personId,
+              })}
             WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
               AND tool_name = ${input.tool}`;
           yield* touched(input.orgId);
@@ -3409,6 +3419,7 @@ const make = Effect.gen(function* () {
       yield* live(input.orgId, input.connectionId);
       const now = yield* Clock.currentTimeMillis;
       yield* sql`UPDATE kin_connections SET updated_at = ${now},
+          confidential = ${input.confidential === undefined ? sql`confidential` : input.confidential ? 1 : 0},
           label = ${input.label ?? sql`label`},
           note = ${input.note === undefined ? sql`note` : input.note === null || input.note.trim() === "" ? null : input.note.replace(/\s+/g, " ").trim()},
           paused_at = ${input.paused === undefined ? sql`paused_at` : input.paused ? sql`COALESCE(paused_at, ${now})` : null}
@@ -4990,27 +5001,32 @@ const make = Effect.gen(function* () {
       tool.pinDigest,
     );
   };
-  /**
-   * Whether a company tool's call waits for an owner or co-owner's tap whoever asked. A
-   * teammate's ask: as `teammateConfirmDecision` says. An owner's ask in a turn others read: when
-   * a teammate's ask for it would be held or refused, since the turn can't tell the owner's new
-   * ask from a teammate's earlier one in the same chat. A read tool stays open.
-   */
+  // An owner's later message in a shared chat can still act on a teammate's earlier request.
+  // Only the read-only claim the owner accepted counts, as for retries.
   const heldForOwner = (
     row: ConnectionRow,
     tool: ToolRow,
     ownerAsker: boolean,
     ownerOnly: boolean,
-  ): { readonly hold: boolean; readonly mark: OperationMark | null } => {
+    askers: ReadonlyArray<string>,
+  ): {
+    readonly hold: boolean;
+    readonly mark: OperationMark | null;
+    readonly allowed?: boolean;
+  } => {
     if (row.personId != null) return { hold: false, mark: null };
-    const asTeammate = teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest);
-    if (!ownerAsker) return asTeammate;
-    if (ownerOnly || row.kind !== "remote") return { hold: false, mark: null };
-    if (asTeammate.hold) return asTeammate;
-    return {
-      hold: requiresOwnerLevelTool(tool.marksJson, false, tool.ownerMarksJson, tool.pinDigest),
-      mark: null,
-    };
+    if (ownerAsker && (ownerOnly || row.kind !== "remote")) return { hold: false, mark: null };
+    const risk = teammateConfirmDecision(tool.marksJson);
+    if (risk.hold || row.kind !== "remote") return risk;
+    if (
+      ownerAsker &&
+      requiresOwnerLevelTool(tool.marksJson, false, tool.ownerMarksJson, tool.pinDigest)
+    )
+      return { hold: true, mark: null };
+    if (tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson)))
+      return { hold: row.confidential === 1, mark: null };
+    const allowed = askers.length === 1 && personIdsOf(tool.allowedPeople).includes(askers[0]!);
+    return { hold: !allowed, mark: null, allowed };
   };
   const readable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean, ownerOnly: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
@@ -5182,6 +5198,10 @@ const make = Effect.gen(function* () {
       ...(waiting === 0 ? [] : [`${waiting} tools changed since the owner last looked.`]),
       ...(read.length === 0 ? ["No tool here is marked for reading yet."] : []),
     ].join(" ");
+    const askers =
+      !ownerAsker && read.some((tool) => tool.allowedPeople != null)
+        ? yield* turnHeldAskers(turn).pipe(provideSql)
+        : [];
     if (input.tool === undefined) {
       const lines = read.map((tool) => {
         const definition = stored(tool.acceptedJson ?? tool.definitionJson);
@@ -5193,10 +5213,11 @@ const make = Effect.gen(function* () {
           row.personId == null
             ? " [asks the owner to confirm each call]"
             : " [asks them to confirm each call]";
+        const decision = heldForOwner(row, tool, ownerAsker, ownerOnly, askers);
         const held =
-          tool.mode === "ask" ||
-          toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined ||
-          heldForOwner(row, tool, ownerAsker, ownerOnly).hold;
+          decision.hold ||
+          (tool.mode === "ask" && !decision.allowed) ||
+          toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined;
         return `${tool.name}${typeof title === "string" ? ` (${title})` : ""}${held ? asks : ""}: ${firstLine(typeof description === "string" ? description : null)}`;
       });
       yield* mark;
@@ -5531,14 +5552,15 @@ const make = Effect.gen(function* () {
         fail("not_allowed", OWNER_ONLY_TOOL(tool.name)),
       );
     }
-    const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly);
+    const askers =
+      !ownerAsker && tool.allowedPeople != null ? yield* turnHeldAskers(turn).pipe(provideSql) : [];
+    const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly, askers);
     const acceptedReadOnly = tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson));
     // The tool's own marks and mode decide, the same before and after the turn read outside text.
-    // An owner's access change or delete for good is her one tap; a teammate's is `heldForOwner`'s.
     const baseMustHold =
-      tool.mode === "ask" ||
+      (tool.mode === "ask" && !teammateConfirm.allowed) ||
       alwaysAsk(row, tool.name) ||
-      (ownerAsker ? toolRequiresTap(baseMark) : requiresTap(baseMark)) ||
+      toolRequiresTap(baseMark) ||
       teammateConfirm.hold;
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
@@ -6208,15 +6230,23 @@ const make = Effect.gen(function* () {
     now: number,
   ) => ask.ending === null && now < ask.expiresAt;
   /** A company mailbox card's Confirm and Cancel, sealed by Kin on the one proposal they act on. */
-  const sendPlans = Effect.fnUntraced(function* (orgId: KinOrgId, connectionAskId: string) {
+  const sendPlans = Effect.fnUntraced(function* (
+    orgId: KinOrgId,
+    connectionAskId: string,
+    alwaysFor?: string,
+  ) {
     const catalogue = yield* Effect.promise(() => import("../widgets/actionCatalogue.ts"));
     const host = { by: "host", orgId } as const;
-    return yield* Effect.forEach(["mail.send", "mail.cancel"] as const, (name) =>
-      catalogue.prepare(name, { connectionAskId }, host).pipe(
+    const prepare = (name: "mail.send" | "mail.cancel", person?: string) =>
+      catalogue.prepare(name, { connectionAskId, alwaysFor: person }, host).pipe(
         provideSql,
         Effect.map((one) => ({ plan: one.plan, label: one.button, line: one.line })),
-      ),
-    );
+      );
+    return [
+      yield* prepare("mail.send"),
+      ...(alwaysFor === undefined ? [] : [yield* prepare("mail.send", alwaysFor)]),
+      yield* prepare("mail.cancel"),
+    ];
   });
   const sendCardContent = (
     card: { readonly question: string; readonly detail: string; readonly send: KinSendCard },
@@ -6224,7 +6254,10 @@ const make = Effect.gen(function* () {
   ) => ({
     question: card.question,
     detail: card.detail,
-    options: sendOptions,
+    options: plans.map(({ label }, index) => ({
+      label,
+      kind: index === plans.length - 1 ? ("no" as const) : ("yes" as const),
+    })),
     plans,
     extras: { send: card.send },
   });
@@ -6238,6 +6271,7 @@ const make = Effect.gen(function* () {
     readonly agentId: KinAgentId;
     readonly askerChatId: KinChatId;
     readonly connectionAskId: string;
+    readonly alwaysFor?: string | undefined;
     /** Older proposals for the same mail whose cards this one replaces. */
     readonly about: ReadonlyArray<string>;
     /** The outside stamp of the turn that drafted it, which every wake of its endings carries. */
@@ -6256,14 +6290,15 @@ const make = Effect.gen(function* () {
       WHERE c.org_id = ${input.orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
         AND c.direct_key = a.owner_person_id || ':' || a.agent_id`;
     if ((shared?.people ?? 0) > 1) return yield* fail("not_allowed", OWNER_CHAT_SHARED);
-    const plans = yield* sendPlans(input.orgId, input.connectionAskId);
+    const plans = yield* sendPlans(input.orgId, input.connectionAskId, input.alwaysFor);
+    const remote = input.card.send.action === "call" && !input.card.send.calendarDelete;
     const opened = yield* asks
       .open({
         source: "host",
         orgId: input.orgId,
         agentId: input.agentId,
         askerChatId: input.askerChatId,
-        to: { level: "owner" },
+        to: remote ? { holders: "connections" } : { level: "owner" },
         about: [input.connectionAskId, ...input.about],
         ...(input.outside === undefined ? {} : { outside: input.outside }),
         clientId: `kin-connection-ask:${input.connectionAskId}`,
@@ -6784,6 +6819,13 @@ const make = Effect.gen(function* () {
               agentId: KinAgentId.make(turn.agentId),
               askerChatId: KinChatId.make(chat.chatId),
               connectionAskId: askId,
+              alwaysFor:
+                prepared._tag === "call" &&
+                askers.length === 1 &&
+                !teammateConfirmDecision(tool.marksJson).hold &&
+                !(tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson)))
+                  ? askers[0]
+                  : undefined,
               about: older.map((one) => one.askId),
               // The ask record's own rule for a turn that read outside text: confined, or refused.
               ...(stamp === undefined ? {} : { outside: stamp }),
@@ -7029,6 +7071,7 @@ const make = Effect.gen(function* () {
       readonly askId?: string;
       readonly personId: string;
       readonly confirmed: boolean;
+      readonly alwaysFor?: string;
       readonly via: "tap" | "reaction";
       readonly now: number;
       readonly checkedSent?: KinSendTry;
@@ -7114,6 +7157,23 @@ const make = Effect.gen(function* () {
                 }
               : undefined,
         };
+      }
+      if (input.alwaysFor !== undefined) {
+        const [tool] = (yield* toolsOf(input.orgId, row.connectionId)).filter(
+          (one) => one.name === row.toolName,
+        );
+        if (
+          drafted?._tag !== "call" ||
+          row.teammateHeld !== 1 ||
+          row.askedBy !== toJson([input.alwaysFor]) ||
+          tool === undefined ||
+          teammateConfirmDecision(tool.marksJson).hold
+        )
+          return yield* fail("invalid_state", "This tool needs a separate confirmation each time.");
+        const people = new Set(personIdsOf(tool.allowedPeople));
+        people.add(input.alwaysFor);
+        yield* tx`UPDATE kin_connection_tools SET allowed_people = ${toJson([...people])}
+          WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId} AND tool_name = ${row.toolName}`;
       }
       if (drafted?._tag === "email") {
         // Confirm sends the words the card shows: a person's saved edit is kept beside the draft.

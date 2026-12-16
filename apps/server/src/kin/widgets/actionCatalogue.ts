@@ -1901,7 +1901,10 @@ const issueEntry = define({
 });
 
 /** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */
-const MailInput = Schema.Struct({ connectionAskId: Schema.String });
+const MailInput = Schema.Struct({
+  connectionAskId: Schema.String,
+  alwaysFor: Schema.optional(Schema.String),
+});
 /** The sent-mail tick a Confirm on a mail that may have gone needs (`send.mayHaveGone`). */
 const MailTap = Schema.Struct({ checkedSent: Schema.optionalKey(KinSendTry) });
 const isMailTap = Schema.is(MailTap);
@@ -1919,9 +1922,14 @@ const connectionsNow = Effect.promise(() => import("../connections/ConnectionsSe
   ),
 );
 const mailShown = (plan: MailPlan) =>
-  plan.kind === "mail_send"
-    ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
-    : { button: "Cancel", line: "Drops it, and nothing is sent." };
+  plan.alwaysFor !== undefined
+    ? {
+        button: "Always allow this person",
+        line: "Runs this call and lets this person use this tool again without asking.",
+      }
+    : plan.kind === "mail_send"
+      ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
+      : { button: "Cancel", line: "Drops it, and nothing is sent." };
 const OwedInput = Schema.Struct({
   target: KinTrimmedText.check(Schema.isMaxLength(200)),
   amount: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(40))),
@@ -2036,14 +2044,27 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
       ctx: HostCtx,
     ) {
       const sql = yield* SqlClient.SqlClient;
-      const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connection_asks
+      const [row] = yield* sql<{ state: string; remote: number }>`SELECT state,
+          json_extract(payload_json, '$._tag') = 'call' AS remote FROM kin_connection_asks
         WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}`;
       if (row?.state !== "open") return yield* refuse("That proposal isn't waiting any more.");
-      const plan: MailPlan = { kind, connectionAskId: input.connectionAskId };
+      const plan: MailPlan = {
+        kind,
+        connectionAskId: input.connectionAskId,
+        ...(row.remote === 1 ? { connectionCall: true as const } : {}),
+        ...(input.alwaysFor === undefined ? {} : { alwaysFor: input.alwaysFor }),
+      };
       return { plan, ...mailShown(plan) };
     }),
     check: Effect.fn("KinActionCatalogue.checkMail")(function* (plan: MailPlan, ctx: TapCtx) {
-      if (!ctx.owner) return yield* notAllowed(REFUSAL_WORDS.confirmSend);
+      if (
+        !ctx.owner &&
+        !(
+          plan.connectionCall &&
+          (yield* Handovers.holds(ctx.tap.orgId, ctx.tap.personId, "connections"))
+        )
+      )
+        return yield* notAllowed(REFUSAL_WORDS.confirmSend);
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
         FROM kin_connection_asks
@@ -2078,6 +2099,7 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
           {
             target: plan.connectionAskId,
             args: { connectionAskId: plan.connectionAskId, kind: plan.kind },
+            allowPersonalMailbox: plan.connectionCall,
             writeRow: false,
             execute: () =>
               connectionsNow.pipe(
@@ -2088,6 +2110,7 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
                     askId: plan.connectionAskId,
                     personId: ctx.tap.personId,
                     confirmed: plan.kind === "mail_send",
+                    ...(plan.alwaysFor === undefined ? {} : { alwaysFor: plan.alwaysFor }),
                     via: "tap",
                     now: ctx.tap.now,
                     ...(checked === undefined ? {} : { checkedSent: checked }),

@@ -220,6 +220,7 @@ import SenderCheckReason from "./migrations/K306_SenderCheckReason.ts";
 import AgentInstructions from "./migrations/K307_AgentInstructions.ts";
 import ResearchHelpers from "./migrations/K308_ResearchHelpers.ts";
 import Handovers from "./migrations/K309_Handovers.ts";
+import ConnectionPermissions from "./migrations/K311_ConnectionPermissions.ts";
 import PrivateSchedules from "./migrations/K310_PrivateSchedules.ts";
 
 import * as Effect from "effect/Effect";
@@ -543,6 +544,7 @@ const migrations = {
   "308_ResearchHelpers": ResearchHelpers,
   "309_Handovers": Handovers,
   "310_PrivateSchedules": PrivateSchedules,
+  "311_ConnectionPermissions": ConnectionPermissions,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -78,6 +78,7 @@ import {
   isCompanyAskPlan,
   isFactCard,
   isMailAskPlan,
+  isMailPlan,
   isMoneyAskPlan,
   isStalePlan,
   ownExpenseCard,
@@ -954,12 +955,15 @@ const make = Effect.gen(function* () {
     return { state, blocks };
   });
 
-  const handoverOf = (card: CardContent) =>
-    card.extras?.send !== undefined ||
-    card.extras?.draft !== undefined ||
-    card.extras?.draftDoc !== undefined
-      ? undefined
-      : cardHandover((card.plans ?? []).flatMap((one) => (one === undefined ? [] : [one.plan])));
+  const handoverOf = (card: CardContent) => {
+    if (card.extras?.draft !== undefined || card.extras?.draftDoc !== undefined) return undefined;
+    const plans = (card.plans ?? []).flatMap((one) => (one === undefined ? [] : [one.plan]));
+    if (card.extras?.send !== undefined)
+      return plans.length > 0 && plans.every((plan) => isMailPlan(plan) && plan.connectionCall)
+        ? ("connections" as const)
+        : undefined;
+    return cardHandover(plans);
+  };
   const isMoneyAsk = (card: CardContent) =>
     (card.plans ?? []).some((one) => one !== undefined && isMoneyAskPlan(one.plan));
   const isMailAsk = (card: CardContent) =>

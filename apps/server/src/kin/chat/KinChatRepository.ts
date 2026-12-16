@@ -1392,7 +1392,7 @@ const make = Effect.gen(function* () {
   const seesHandovers = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people v USING (org_id, person_id)
       WHERE h.org_id = ${input.orgId} AND h.person_id = ${input.personId} AND v.removed_at IS NULL
-        AND h.thing IN ('books', 'company', 'people'))`;
+        AND h.thing IN ('books', 'company', 'people', 'connections'))`;
   /** Co-owners see the owner's rows. A holder sees only an ask addressed to that handover. */
   const ownersWaiting = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`SELECT ${sql.literal(waitingColumns)},
