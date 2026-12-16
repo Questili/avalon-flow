@@ -3711,7 +3711,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         yield* approveFixtureAlertSender(orgId, owner);
         if (sender !== undefined)
           yield* sql`UPDATE kin_bank_senders SET address = ${sender} WHERE org_id = ${orgId}`;
-        fake.deliver({
+        const sent = fake.deliver({
           to: address,
           from,
           subject: "A question about the schedule",
@@ -3724,6 +3724,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         const woken = yield* sql`SELECT 1 FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse'`;
         assert.lengthOf(woken, wakes);
+        // An agent's own look in the mailbox leaves the quiet sender out too.
+        yield* wake({ person: owner });
+        const listed = yield* callTool(address, "mail_list_threads", {});
+        const read = yield* Effect.result(
+          callTool(address, "mail_read_thread", { threadId: sent.threadId }),
+        );
+        assert.strictEqual((listed.quoted ?? "").includes("about the schedule"), wakes === 1);
+        assert.strictEqual(read._tag === "Success", wakes === 1);
       }),
     );
   });
@@ -10373,6 +10381,30 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           PRIVATE_WRITE("Meera"),
         );
         assert.isUndefined(yield* privateRefusal(woken, "kin_connection_call", {}));
+        // Her own schedule's run writes what she could in her own chat, after reading her mailbox.
+        yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+            source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
+            updated_at)
+          VALUES ('task-meera', ${orgId}, 'sched-meera', ${lead}, ${chatId}, 'meera-said', ${member},
+            'owner_only', 'hash', 'inbox', 0, 0)`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state)
+          VALUES ('meera-schedule', ${orgId}, ${lead}, 'deferral.due', 'P2', ${JSON.stringify({
+            ...event,
+            _tag: "deferral.due",
+            eventId: "meera-schedule",
+            dedupeKey: "meera-schedule",
+            subject: { type: "scheduled_task", itemId: "sched-meera" },
+            lateByMs: 0,
+          })}, 0, 0, 'queued')`;
+        yield* wake({ eventId: "meera-schedule" });
+        const scheduled = { orgId, agentId: lead, wakeupId: `wake-${wakes}` };
+        yield* callTool(MEERA, "mail_search", { query: "kickoff" });
+        assert.isUndefined(yield* privateRefusal(scheduled, "record_comment", {}));
+        assert.strictEqual(
+          yield* privateRefusal(scheduled, "kin_journal", {}),
+          PRIVATE_NOTES("Meera"),
+        );
         // A reminder it set runs as a turn of hers too, before its prompt is read.
         yield* wake({ person: owner });
         const later = { orgId, agentId: lead, wakeupId: `wake-${wakes}` };
