@@ -3543,6 +3543,12 @@
   ],
   "a2f7c2d86bd1757b": "Konfigurera Google en gång",
   "abafa2d55c89ac55": "Google kräver en inloggningsklient från företagets Google Cloud. Det tar ungefär tio minuter på en dator och görs bara en gång. Om företaget redan har en Google-inloggningsklient för en e-postapp kan du använda den i stället: lägg till adressen nedan i dess Authorized redirect URIs och klistra in klient-ID och hemlighet.",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " finns i ditt eget nätverk. Tillåta att den här anslutningen når den?"
+  ],
+  "a4620bf76d66be52": "Tillåt",
+  "1b7a4a7cd9f3f476": [["host"], ", en adress i ditt nätverk"],
   "8df4fff1fefc0d17": "I Google Cloud-konsolen (console.cloud.google.com), inloggad på företagskontot, skapar du ett projekt med namnet Avalon Flow.",
   "606529d49e1c5d08": "Under APIs & Services → Library aktiverar du Gmail API och Google Calendar API.",
   "dbcb19a94c57486f": "Under Google Auth Platform → Branding fyller du i appnamnet och väljer Internal under Audience.",

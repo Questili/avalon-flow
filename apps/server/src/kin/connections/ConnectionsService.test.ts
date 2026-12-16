@@ -41,6 +41,7 @@ import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Scheduler from "effect/Scheduler";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -82,7 +83,7 @@ import { closeSubject } from "../open/closeSubject.ts";
 import * as Connections from "./ConnectionsService.ts";
 import { SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { KinDecisionModel } from "./marking.ts";
-import { guarded } from "./EgressGuard.ts";
+import { guard, guarded, InsideEgress, type InsideClient } from "./EgressGuard.ts";
 import { type FakeMailProvider, makeFakeMail } from "./FakeMail.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -2141,6 +2142,87 @@ describe("KinConnections", () => {
       }),
     ),
   );
+
+  it.effect("reaches an inside address only for the connection an owner allowed it to", () => {
+    const built: Array<string> = [];
+    return Effect.gen(function* () {
+      const fake = yield* makeFake(BASE);
+      const viaFake = FetchHttpClient.layer.pipe(
+        Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fake.fetch)),
+      );
+      const inside: InsideClient = (host) =>
+        Effect.gen(function* () {
+          built.push(host);
+          return guard(yield* HttpClient.HttpClient, host);
+        }).pipe(Effect.provide(viaFake));
+      yield* Effect.gen(function* () {
+        yield* seed;
+        const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
+        const nas = "https://10.0.0.7/mcp";
+        const add = (people: typeof owner, url: string, allowInside?: string) =>
+          connections.add(people, {
+            orgId,
+            service: "custom",
+            url,
+            ...(allowInside === undefined ? {} : { allowInside }),
+          });
+        const asked = yield* add(owner, nas).pipe(Effect.flip);
+        assert.strictEqual(asked.insideHost, "10.0.0.7");
+        assert.include(asked.message, "inside your own network");
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, ${mateId}, 'connections', ${ownerId}, 1)`;
+        const mates = yield* add(mate, nas, "10.0.0.7").pipe(Effect.flip);
+        assert.strictEqual(mates.reason, "not_allowed");
+        assert.isUndefined(mates.insideHost);
+        assert.include(mates.message, "Only an owner");
+        for (const url of ["https://169.254.169.254/latest", "https://metadata.google.internal/"])
+          assert.isUndefined(
+            (yield* add(owner, url, new URL(url).hostname).pipe(Effect.flip)).insideHost,
+            url,
+          );
+        const { port } = yield* ServerConfig;
+        const self = yield* add(owner, `https://127.0.0.1:${port}/mcp`, "127.0.0.1").pipe(
+          Effect.flip,
+        );
+        assert.include(self.message, "own address");
+        assert.isEmpty(fake.requests);
+        assert.isEmpty(built);
+
+        const allowed = yield* add(owner, nas, "10.0.0.7");
+        assert.isTrue(allowed.connection.reachesInside);
+        assert.deepStrictEqual(built, ["10.0.0.7"]);
+        const id = allowed.connection.connectionId;
+        yield* markRead(id, ["query"]);
+        yield* call(id, "query");
+        const reached = fake.requests.length;
+        assert.isAbove(reached, 0);
+
+        // Every other way out keeps refusing the address; another connection is asked anew.
+        const shared = yield* HttpClient.get(nas).pipe(
+          Effect.provide(guarded.pipe(Layer.provide(viaFake))),
+          Effect.flip,
+        );
+        assert.include(shared.message, "public internet addresses");
+        assert.strictEqual(
+          (yield* add(owner, `${nas}/other`).pipe(Effect.flip)).insideHost,
+          "10.0.0.7",
+        );
+        const moved = yield* add(owner, "https://10.0.0.8/mcp", "10.0.0.7").pipe(Effect.flip);
+        assert.strictEqual(moved.insideHost, "10.0.0.8");
+        assert.strictEqual(fake.requests.length, reached);
+
+        yield* connections.remove(owner, { orgId, connectionId: id });
+        const [row] = yield* sql<{ insideHost: string | null }>`SELECT inside_host AS "insideHost"
+          FROM kin_connections WHERE connection_id = ${id}`;
+        assert.isNull(row?.insideHost);
+        assert.include(
+          (yield* call(id, "query").pipe(Effect.flip)).message,
+          "No connection answers",
+        );
+      }).pipe(Effect.provide(layerFor(fake, [])), Effect.provideService(InsideEgress, inside));
+    }).pipe(Effect.scoped);
+  });
 
   it.effect("removes a connection: agents stop at once and the key goes", () =>
     withFake(BASE, (_fake, touches) =>

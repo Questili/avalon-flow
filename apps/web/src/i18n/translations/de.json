@@ -8109,6 +8109,12 @@
   "2921b05cd53a6a10": "Der DPoP-Schlüssel konnte nicht gelesen werden.",
   "5794512fbf5eb6cb": "Der DPoP-Schlüssel konnte nicht geschrieben werden.",
   "0ff7a0eced461faa": "Der DPoP-Nachweisschlüssel konnte nicht erzeugt werden.",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " liegt in deinem eigenen Netzwerk. Dieser Verbindung den Zugriff darauf erlauben?"
+  ],
+  "a4620bf76d66be52": "Erlauben",
+  "1b7a4a7cd9f3f476": [["host"], ", eine Adresse in deinem Netzwerk"],
   "ff794e5813a2d13e": "Der private DPoP-Schlüssel konnte nicht exportiert werden.",
   "b2f37d684858e49f": "Der öffentliche DPoP-Schlüssel konnte nicht exportiert werden.",
   "eb2c6bd744940fda": "Der erzeugte öffentliche DPoP-Schlüssel ist ungültig.",
