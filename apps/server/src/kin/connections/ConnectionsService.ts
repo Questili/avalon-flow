@@ -3743,9 +3743,8 @@ const make = Effect.gen(function* () {
         AND person_id = ${personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* notFound;
       const own = yield* personConnections(orgId, personId).pipe(provideSql);
-      const company = (yield* ownerLevel(orgId, personId).pipe(provideSql))
-        ? yield* liveConnections(orgId).pipe(provideSql)
-        : [];
+      // Every teammate's chat reads the company calendars (`turnMailboxes`), so Dates shows them too.
+      const company = yield* liveConnections(orgId).pipe(provideSql);
       return [...own, ...company].flatMap((row) => {
         const provider = mailProviderOf(row);
         return provider !== undefined && row.pausedAt === null ? [{ row, provider }] : [];
