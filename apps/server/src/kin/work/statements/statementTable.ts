@@ -468,7 +468,12 @@ const placeCells = (line: Line, header: Header, digits: number): Map<Role, Array
     // A bare integer is money only right under a money column, as a yen amount is; never a
     // cheque number.
     const whole = /^\d{1,15}$/.test(cell.text.trim());
-    if (whole || looksLikeMoney(cell.text, digits)) {
+    // A number money only by its decimal comma ("2026,11") printed where a Reference starts stays
+    // the reference.
+    const underReference =
+      pointDecimal(cell.text, digits) !== cell.text &&
+      byLeft.some((column) => column.role === "reference" && Math.abs(column.x! - cell.x!) <= 4);
+    if (whole || (looksLikeMoney(cell.text, digits) && !underReference)) {
       const right = cell.right ?? cell.x;
       const center = (cell.x + right) / 2;
       const numeric = byLeft.filter((column) => NUMERIC_ROLES.has(column.role));

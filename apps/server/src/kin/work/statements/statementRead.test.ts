@@ -69,32 +69,44 @@ const zip = (parts: Record<string, string>) => {
   return new Uint8Array(Buffer.concat([...locals, directory, end]));
 };
 const SHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml";
-const xlsx = (rows: ReadonlyArray<ReadonlyArray<string | number>>) => {
+type SheetRows = ReadonlyArray<ReadonlyArray<string | number>>;
+const xlsx = (rows: SheetRows) => xlsxSheets([rows]);
+/** An XLSX with these sheets in order. */
+const xlsxSheets = (sheets: ReadonlyArray<SheetRows>) => {
   const strings: Array<string> = [];
-  const cells = rows
-    .map(
-      (row, r) =>
-        `<row r="${r + 1}">${row
-          .map((value, c) => {
-            const ref = `${String.fromCharCode(65 + c)}${r + 1}`;
-            if (typeof value === "number") return `<c r="${ref}"><v>${value}</v></c>`;
-            strings.push(value);
-            return `<c r="${ref}" t="s"><v>${strings.length - 1}</v></c>`;
-          })
-          .join("")}</row>`,
-    )
-    .join("");
-  return workbook(cells, strings);
+  const markup = (rows: SheetRows) =>
+    rows
+      .map(
+        (row, r) =>
+          `<row r="${r + 1}">${row
+            .map((value, c) => {
+              const ref = `${String.fromCharCode(65 + c)}${r + 1}`;
+              if (typeof value === "number") return `<c r="${ref}"><v>${value}</v></c>`;
+              strings.push(value);
+              return `<c r="${ref}" t="s"><v>${strings.length - 1}</v></c>`;
+            })
+            .join("")}</row>`,
+      )
+      .join("");
+  return workbook(sheets.map(markup), strings);
 };
-/** An XLSX whose one sheet holds this `sheetData` markup as it is. */
-const workbook = (cells: string, strings: ReadonlyArray<string> = []) => {
+/** An XLSX whose sheets hold this `sheetData` markup as it is. */
+const workbook = (cells: string | ReadonlyArray<string>, strings: ReadonlyArray<string> = []) => {
   const ns = "http://schemas.openxmlformats.org";
+  const sheets = typeof cells === "string" ? [cells] : cells;
+  const each = (part: (sheet: string, n: number) => string) =>
+    sheets.map((sheet, at) => part(sheet, at + 1)).join("");
   return zip({
-    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${SHEET}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${SHEET}.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${SHEET}.sharedStrings+xml"/></Types>`,
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${SHEET}.sheet.main+xml"/>${each((_, n) => `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${SHEET}.worksheet+xml"/>`)}<Override PartName="/xl/sharedStrings.xml" ContentType="${SHEET}.sharedStrings+xml"/></Types>`,
     "_rels/.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets><sheet name="Statement" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
-    "xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${cells}</sheetData></worksheet>`,
+    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets>${each((_, n) => `<sheet name="${sheets.length === 1 ? "Statement" : `Sheet${n}`}" sheetId="${n}" r:id="rId${n}"/>`)}</sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${ns}/package/2006/relationships">${each((_, n) => `<Relationship Id="rId${n}" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`)}<Relationship Id="rId${sheets.length + 1}" Type="${ns}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
+    ...Object.fromEntries(
+      sheets.map((sheet, at) => [
+        `xl/worksheets/sheet${at + 1}.xml`,
+        `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${sheet}</sheetData></worksheet>`,
+      ]),
+    ),
     "xl/sharedStrings.xml": `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="${ns}/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${strings.map((one) => `<si><t>${one.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</t></si>`).join("")}</sst>`,
   });
 };
@@ -1542,10 +1554,12 @@ describe("statement files", () => {
         }),
     );
 
-    it("keeps a PDF's dotted reference number a reference, its amount in Debit or Credit", async () => {
-      for (const [placement, x, balance] of [
-        ["debit", 330, "88.00"],
-        ["credit", 420, "112.00"],
+    it("keeps a PDF's number-shaped reference a reference, its amount in Debit or Credit", async () => {
+      for (const [reference, placement, x, balance] of [
+        ["123.456.789", "debit", 330, "88.00"],
+        ["123.456.789", "credit", 420, "112.00"],
+        ["2026,11", "debit", 330, "88.00"],
+        ["2026,11", "credit", 420, "112.00"],
       ] as const) {
         const read = await readStatementFile(
           pdf([
@@ -1563,7 +1577,7 @@ describe("statement files", () => {
               [
                 { x: 40, text: "20/11/2026" },
                 { x: 100, text: "Harbor" },
-                { x: 220, text: "123.456.789" },
+                { x: 220, text: reference },
                 { x, text: "12.00" },
                 { x: 500, text: balance },
               ],
@@ -1572,12 +1586,36 @@ describe("statement files", () => {
         );
         if (read._tag !== "read") return assert.fail(JSON.stringify(read));
         assert.deepInclude(read.statement.rows[0], {
-          reference: "123.456.789",
+          reference,
           amountMinor: 1_200,
           direction: placement,
         });
         assert.strictEqual(read.statement.check.status, "adds_up");
       }
+    });
+
+    it("finds a yen workbook's statement sheet behind its cover, as before", async () => {
+      const read = await readStatementFile(
+        xlsxSheets([
+          [["Statement of account"], ["Prepared for Invented Ambermill"]],
+          [
+            ["Currency: JPY"],
+            ["Opening balance", "3,080"],
+            ["Date", "Description", "Debit", "Credit", "Balance"],
+            ["20/11/2026", "Harbor", "1,000", "", "2,080"],
+            ["21/11/2026", "Kiln", "12,00", "", "0,880"],
+          ],
+        ]),
+      );
+      if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+      assert.strictEqual(read.statement.currency, "JPY");
+      assert.deepStrictEqual(
+        read.statement.rows.map((row) => [row.amountMinor, row.direction]),
+        [
+          [1_000, "debit"],
+          [1_200, "debit"],
+        ],
+      );
     });
   });
 
