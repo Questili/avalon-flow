@@ -1624,6 +1624,7 @@ ${body}`;
         "kin_record_comments",
         "kin_client_touches",
         "kin_people",
+        "kin_handovers",
         "kin_agents",
         "kin_chats",
         "kin_chat_members",
@@ -1654,6 +1655,7 @@ ${body}`;
         "kin_budget_limits",
         "kin_picture_settings",
         "kin_agent_defaults",
+        "kin_agent_instructions",
         "kin_team_agents",
         "kin_visual_hosts",
         "kin_visual_seal",
@@ -1770,9 +1772,19 @@ ${body}`;
           VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner'),
             (${member}, ${from}, 'mate', 'Zoya', ${at}, 'member')`;
         yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-          VALUES ('chief', ${from}, 'Chief', 'lead', ${owner}, ${at})`;
+          VALUES ('chief', ${from}, 'Chief', 'lead', ${owner}, ${at}),
+            ('ops', ${from}, 'Ops', 'lead', ${owner}, ${at})`;
         yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
           VALUES (${from}, 'chief', ${owner}, ${NOW})`;
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${from}, ${member}, 'books', '', ${owner}, ${NOW}),
+            (${from}, ${member}, 'mailbox', 'conn-mail', ${owner}, ${NOW}),
+            (${from}, ${member}, 'mailbox', 'conn-removed', ${owner}, ${NOW})`;
+        // Owner's own agent instructions appear (unless secret-screened); Meera's stay out.
+        yield* sql`INSERT INTO kin_agent_instructions (org_id, agent_id, person_id, body, updated_at)
+          VALUES (${from}, 'chief', ${owner}, 'Keep morning briefs under five bullets.', ${NOW}),
+            (${from}, 'ops', ${owner}, ${"Use token ghp_INVENTED" + "I".repeat(28)}, ${NOW}),
+            (${from}, 'chief', ${coOwner}, ${`Meera private instruction ${CANARY}`}, ${NOW})`;
 
         // 1. Company settings: clock/quiet hours, company settings, shell sections, bar pins,
         //    budget limits, picture settings, agent defaults, visual hosts, doc defaults, reach limits.
@@ -1982,14 +1994,46 @@ ${body}`;
           assert.include(settings, "500000");
           assert.include(settings, "gpt-image-1");
           assert.include(settings, "invented-default");
+          assert.include(settings, "Keep morning briefs under five bullets.");
           assert.include(settings, "charts.invented.example");
           assert.include(settings, "clean-invoice");
           assert.include(settings, "Zoya");
         }
         assert.include(
           zip.get("MISSING.txt")!.toString(),
-          "settings  1 item did not pass the secret check",
+          "settings  2 items did not pass the secret check",
         );
+
+        // People include active handovers (with company mailbox label, never removed mailbox or connection ID).
+        const peopleRows = zip
+          .get("people.jsonl")!
+          .toString()
+          .trimEnd()
+          .split("\n")
+          .map((row) => JSON.parse(row));
+        const zoyaRow = peopleRows.find((row) => row.personId === member);
+        assert.deepStrictEqual(zoyaRow.handovers, [
+          { thing: "books", givenBy: "Owner", givenAt: "2026-11-12T06:00:00.000Z" },
+          {
+            thing: "mailbox",
+            mailbox: "billing@invented.example",
+            givenBy: "Owner",
+            givenAt: "2026-11-12T06:00:00.000Z",
+          },
+        ]);
+        assert.isUndefined(peopleRows.find((row) => row.personId === owner).handovers);
+        assert.isUndefined(peopleRows.find((row) => row.personId === coOwner).handovers);
+        assert.notInclude(zip.get("people.jsonl")!.toString(), "conn-mail");
+
+        // Co-owner gets their own agent instructions and never the owner's.
+        const coZip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, coOwner))),
+        );
+        for (const ext of ["jsonl", "txt"]) {
+          const coSettings = coZip.get("settings." + ext)!.toString();
+          assert.include(coSettings, `Meera private instruction ${CANARY}`);
+          assert.notInclude(coSettings, "Keep morning briefs under five bullets.");
+        }
 
         // Connections
         for (const ext of ["jsonl", "txt"]) {

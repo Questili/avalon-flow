@@ -352,10 +352,11 @@ const BillPlan = Schema.Struct({
 export type BillPlan = typeof BillPlan.Type;
 const BillPaidPlan = Schema.Struct({
   kind: Schema.Literal("mark_bill_paid"),
-  recordId: Schema.String,
-  key: Schema.String,
-  rev: Schema.Number,
-  amountMinor: Schema.Number,
+  /** The matched Bank transactions debit; absent when marked paid by saying so. */
+  recordId: Schema.optionalKey(Schema.String),
+  key: Schema.optionalKey(Schema.String),
+  rev: Schema.optionalKey(Schema.Number),
+  amountMinor: Schema.NullOr(Schema.Number),
   currency: Schema.String,
   day: Schema.String,
   bill: Schema.Struct({
