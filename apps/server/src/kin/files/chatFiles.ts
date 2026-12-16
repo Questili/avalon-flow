@@ -67,18 +67,21 @@ const chatReaders = Effect.fn("KinFiles.chatReaders")(function* (
 /** The people a message in this chat reaches, now or later. */
 export const chatPeople = (orgId: KinOrgId, chatId: KinChatId) => chatReaders(orgId, [chatId]);
 
+export type PreparedSendFile = {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+};
+
 /**
- * Copies `ids` for `post`, or refuses with what to do. Each is found as everyone reading the
- * turn, so an item one of them can't open answers as a missing one would; then everyone it
- * reaches must open it too. The copy is that version, read as all of them. Copies the message
- * didn't keep are removed.
+ * Checks `ids` without copying bytes yet, returning their metadata and a `copy` step that copies
+ * them into `KinAttachmentStore` only when a message will actually be posted.
  */
-export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2, R2>(
+export const prepareSendFiles = Effect.fn("KinFiles.prepareSendFiles")(function* (
   turn: Turn,
   ids: ReadonlyArray<string>,
   recipients: ReadonlyArray<KinPersonId>,
-  post: (attachments: ReadonlyArray<KinAttachment>) => Effect.Effect<A, E, R>,
-  kept: (posted: A) => Effect.Effect<ReadonlyArray<{ readonly id: string }>, E2, R2>,
 ) {
   const { files, actor } = yield* filesForTurn(turn);
   const later = yield* chatReaders(turn.orgId, (yield* peopleBehind(turn))?.chats ?? []);
@@ -120,6 +123,7 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
     readonly id: string;
     readonly name: string;
     readonly mimeType: string;
+    readonly sizeBytes: number;
     readonly sha256: string | null;
   }> = [];
   for (const { id, item, open, sha256 } of items) {
@@ -138,41 +142,75 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
       return yield* refuse(
         `${id} is ${picture ? "a picture " : ""}larger than a chat takes: share it from Files instead.`,
       );
-    found.push({ id, name: open.name, mimeType: open.mimeType, sha256 });
+    found.push({ id, name: open.name, mimeType: open.mimeType, sizeBytes: open.bytes, sha256 });
   }
   const store = yield* Effect.serviceOption(KinAttachmentStore);
   if (Option.isNone(store))
     return yield* new KinChatError({ reason: "unavailable", message: "Files can't be sent now." });
   const checked = { ...actor, people: everyone };
-  const copies: Array<KinAttachment> = [];
-  const drop = (keep: ReadonlyArray<{ readonly id: string }>) =>
-    store.value.remove(
-      copies.filter((copy) => !keep.some((one) => one.id === copy.id)).map((copy) => copy.id),
+  const copy = Effect.fn("KinFiles.copySendFiles")(function* () {
+    const copies: Array<KinAttachment> = [];
+    const drop = (keep: ReadonlyArray<{ readonly id: string }>) =>
+      store.value.remove(
+        copies.filter((copy) => !keep.some((one) => one.id === copy.id)).map((copy) => copy.id),
+      );
+    return yield* Effect.gen(function* () {
+      for (const one of found) {
+        // As everyone checked, and only the version checked: a change since is a refusal.
+        const stored = yield* files.bytesFor(turn.orgId, checked, one.id);
+        const bytes = stored === undefined ? undefined : yield* load({ ...stored, mimeType: null });
+        if (bytes === undefined || one.sha256 === null || sha256Hex(bytes) !== one.sha256)
+          return yield* refuse(`${one.id} changed while it was being sent: try again.`);
+        copies.push(
+          yield* store.value.storeUpload({ name: one.name, mimeType: one.mimeType, bytes }),
+        );
+      }
+      // Last before the post, so a private read beside this send in the same turn counts.
+      if (
+        people.some(
+          (one) =>
+            recipients.includes(one.personId) &&
+            one.access !== "owner" &&
+            one.access !== "co_owner",
+        ) &&
+        (yield* turnSensitive(turn.orgId, turn.wakeupId))
+      )
+        return yield* refuse(
+          `This turn saw private information, so it sends files only to owners and co-owners. ${WAY_OUT}`,
+        );
+      return { attachments: copies, drop };
+    }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.onError(() => drop([])),
     );
-  const posted = yield* Effect.gen(function* () {
-    for (const one of found) {
-      // As everyone checked, and only the version checked: a change since is a refusal.
-      const stored = yield* files.bytesFor(turn.orgId, checked, one.id);
-      const bytes = stored === undefined ? undefined : yield* load({ ...stored, mimeType: null });
-      if (bytes === undefined || one.sha256 === null || sha256Hex(bytes) !== one.sha256)
-        return yield* refuse(`${one.id} changed while it was being sent: try again.`);
-      copies.push(
-        yield* store.value.storeUpload({ name: one.name, mimeType: one.mimeType, bytes }),
-      );
-    }
-    // Last before the post, so a private read beside this send in the same turn counts.
-    if (
-      people.some(
-        (one) =>
-          recipients.includes(one.personId) && one.access !== "owner" && one.access !== "co_owner",
-      ) &&
-      (yield* turnSensitive(turn.orgId, turn.wakeupId))
-    )
-      return yield* refuse(
-        `This turn saw private information, so it sends files only to owners and co-owners. ${WAY_OUT}`,
-      );
-    return yield* post(copies);
-  }).pipe(Effect.onError(() => drop([])));
+  });
+  return {
+    files: found.map(({ id, name, mimeType, sizeBytes }): PreparedSendFile => ({
+      id,
+      name,
+      mimeType,
+      sizeBytes,
+    })),
+    copy,
+  };
+});
+
+/**
+ * Copies `ids` for `post`, or refuses with what to do. Each is found as everyone reading the
+ * turn, so an item one of them can't open answers as a missing one would; then everyone it
+ * reaches must open it too. The copy is that version, read as all of them. Copies the message
+ * didn't keep are removed.
+ */
+export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2, R2>(
+  turn: Turn,
+  ids: ReadonlyArray<string>,
+  recipients: ReadonlyArray<KinPersonId>,
+  post: (attachments: ReadonlyArray<KinAttachment>) => Effect.Effect<A, E, R>,
+  kept: (posted: A) => Effect.Effect<ReadonlyArray<{ readonly id: string }>, E2, R2>,
+) {
+  const prepared = yield* prepareSendFiles(turn, ids, recipients);
+  const { attachments: copies, drop } = yield* prepared.copy();
+  const posted = yield* post(copies).pipe(Effect.onError(() => drop([])));
   // Unsure which copies the message holds, it keeps them all rather than lose one it shows.
   const held = yield* kept(posted).pipe(Effect.orElseSucceed(() => copies));
   yield* drop(held);
@@ -180,7 +218,7 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
   const ours = copies.filter((copy) => held.some((one) => one.id === copy.id));
   return {
     posted,
-    names: found.filter((_, n) => ours.includes(copies[n]!)).map((one) => one.name),
+    names: prepared.files.filter((_, n) => ours.includes(copies[n]!)).map((one) => one.name),
     kept: ours.map((copy) => copy.id),
   };
 });

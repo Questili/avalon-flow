@@ -30,7 +30,7 @@ export const relayShown = (plan: RelayPlan) =>
       }
     : { button: "Don't send", line: `Don't send this to ${plan.to.name}` };
 
-/** The turn's receipt for a held relay; a tap moves it `tapped`, then `sending`, then `sent`. */
+/** The turn's receipt for a held relay; a Send tap moves it `tapped`, then `sent` with its words. */
 const receiptKey = (plan: RelayPlan) => `relay:card:${plan.messageId}`;
 
 /** Whether nobody answered this relay yet: no tap has claimed it. */
@@ -140,11 +140,14 @@ export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
   });
 });
 
-/** Once a Send tap committed: posts the words once, as the agent's own message in their chat. */
-export const sendHeldRelay = Effect.fn("KinRelayCard.send")(function* (
-  orgId: KinOrgId,
-  plan: RelayPlan,
-) {
+/**
+ * In a Send tap's transaction: posts the words once, as the agent's own message in their chat.
+ * `sent` commits with the words, so a failure leaves the relay `tapped`, never sent with nothing.
+ */
+export const sendHeldRelay = (orgId: KinOrgId, plan: RelayPlan) =>
+  SqlClient.SqlClient.pipe(Effect.flatMap((sql) => sql.withTransaction(send(orgId, plan))));
+
+const send = Effect.fn("KinRelayCard.send")(function* (orgId: KinOrgId, plan: RelayPlan) {
   if (!plan.send) return;
   const sql = yield* SqlClient.SqlClient;
   const moved = yield* sql`UPDATE kin_lead_tool_calls SET request_hash = 'sent'
