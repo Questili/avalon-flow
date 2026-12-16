@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as OwnMessages from "../../chat/ownMessages.ts";
+import { readablePrivately } from "../../connections/privateCarry.ts";
 import { ownerLevelPeople } from "../../people/KinAccess.ts";
 import { openAskLines } from "../../questions/KinAsks.ts";
 import {
@@ -183,12 +184,18 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
                 agentId: ctx.agentId,
                 personId: lead.personId,
               });
-        return yield* OwnMessages.ownUnread({
+        const found = yield* OwnMessages.ownUnread({
           orgId: ctx.orgId,
           agentId: ctx.agentId,
           chatIds: [laneId, ...others.filter((chatId) => chatId !== laneId)],
           shared: !ctx.ownerOnly,
         });
+        // As recent history: what a turn private to someone posted stays theirs.
+        const shown = yield* readablePrivately(
+          { orgId: ctx.orgId, agentId: ctx.agentId, wakeupId: ctx.input.wakeupId },
+          found.shown,
+        );
+        return { shown, total: found.total - (found.shown.length - shown.length) };
       }).pipe(
         Effect.provideService(SqlClient.SqlClient, ctx.sql),
         Effect.catch(readFailed("Kin unread messages unavailable")),

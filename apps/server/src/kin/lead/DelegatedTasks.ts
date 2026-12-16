@@ -18,6 +18,7 @@ import * as Chat from "../chat/KinChatServiceKey.ts";
 import { KinBudget } from "./KinBudget.ts";
 import { modelNotOffered } from "./leadModels.ts";
 import { KinRefusedModels } from "./refusedModels.ts";
+import { SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { taskChat } from "./TaskWake.ts";
 import { isHelperRun } from "./helperTurn.ts";
 
@@ -74,19 +75,24 @@ export const make = Effect.gen(function* () {
   const observe = Effect.fn("KinDelegatedTasks.observe")(function* (task: OrchestrationV2Subagent) {
     const child = task.childThreadId;
     const end = `${child}:${task.completedAt === null ? "" : DateTime.toEpochMillis(task.completedAt)}`;
+    // A shared turn's only tasks are its helpers: charged, never an owner's card.
+    const shared = task.threadId.startsWith(SHARED_THREAD_PREFIX);
     if (
       task.origin !== "app_owned" ||
       child === null ||
       task.remoteChild !== undefined ||
-      // An agent's own threads are `kin:<ulid>`; shared turns delegate nothing.
-      !task.threadId.startsWith("kin:") ||
+      // An agent's own threads are `kin:<ulid>`.
+      (!task.threadId.startsWith("kin:") && !shared) ||
       (carded.has(child) && (charged.has(end) || !ENDED.has(task.status)))
     )
       return;
     const lead = yield* taskChat(task.threadId).pipe(services);
     if (lead === undefined) return;
     // A helper's progress is its batch's one line, not a card of its own.
-    if (!carded.has(child) && (yield* isHelperRun(task.threadId, task.runId).pipe(services)))
+    if (
+      !carded.has(child) &&
+      (shared || (yield* isHelperRun(task.threadId, task.runId).pipe(services)))
+    )
       carded.add(child);
     if (!carded.has(child)) {
       yield* chat

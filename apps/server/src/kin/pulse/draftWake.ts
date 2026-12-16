@@ -760,7 +760,7 @@ const triedOut = Effect.fnUntraced(function* (
 });
 
 /** Their direct chat with `agentId`, opened by the usual path, while they may message it now. */
-const directChat = Effect.fnUntraced(function* (
+export const directChat = Effect.fn("KinPulse.directChat")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   agentId: KinAgentId,

@@ -320,10 +320,7 @@ function ConnectionsBody(
             environmentId={environmentId}
             orgId={orgId}
             mailboxes={ruleMailboxes}
-            mailboxName={(connectionId) => {
-              const found = connections.find((one) => one.connectionId === connectionId);
-              return found === undefined ? RULES.goneMailbox : (found.accountLabel ?? found.label);
-            }}
+            connections={connections}
             onOpen={(ruleId, removed, connectionId) =>
               setOpen({ kind: "rule", id: connectionId, ruleId, removed, fromAll: true })
             }

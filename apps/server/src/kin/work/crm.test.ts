@@ -76,7 +76,7 @@ import * as KinPulse from "../pulse/KinPulse.ts";
 import * as Numbers from "../gendocs/numbering.ts";
 import { sectionsOf } from "./docBody.ts";
 import { milestoneRisk } from "./projectSpine.ts";
-import { effectivelySensitive } from "./recordRows.ts";
+import { effectivelySensitive, iso } from "./recordRows.ts";
 import { presetDefinition } from "./registers.ts";
 import { allSeeClients, clientsPlaceSeenBy, KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
 import * as Touches from "./touches.ts";
@@ -8459,5 +8459,202 @@ it.effect(
       yield* scopesNamed(orgId);
       const again = yield* guess("ravi@x.invalid");
       assert.isFalse(again.records[0]!.created);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "Clients directory returns identical rows, order, namesakes, totals and refusals across owner, co-owner, and teammates",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const coOwnerId = KinPersonId.make("co-owner");
+      const withoutId = KinPersonId.make("without");
+      const coOwner = { _tag: "person" as const, orgId, personId: coOwnerId };
+      const without = { _tag: "person" as const, orgId, personId: withoutId };
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+          access, sees_clients)
+        VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', ${at}, 'co_owner', 0),
+          (${withoutId}, ${orgId}, 'without', 'Without', ${at}, 'member', 0)`;
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      yield* TestClock.setTime(10 * DAY);
+
+      const lateClient = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Late Co",
+        clientRequestId: "parity-late",
+      });
+      const quietClient = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Quiet Co",
+        clientRequestId: "parity-quiet",
+      });
+      const vendor = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Box Vendor",
+        kind: "vendor",
+        clientRequestId: "parity-vendor",
+      });
+      const dupA = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Twin Co",
+        clientRequestId: "parity-dup-a",
+      });
+      const dupB = yield* Clients.createParty([owner], {
+        orgId,
+        name: "invented twin co",
+        distinctFrom: dupA.key,
+        clientRequestId: "parity-dup-b",
+      });
+      const publicTwin = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Masked Co",
+        clientRequestId: "parity-masked-open",
+      });
+      const privateTwin = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Masked Co",
+        distinctFrom: publicTwin.key,
+        sensitive: true,
+        clientRequestId: "parity-masked-private",
+      });
+      const closedDup = yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Quiet Co",
+        distinctFrom: quietClient.key,
+        clientRequestId: "parity-closed-dup",
+      });
+      yield* Clients.updateParty([owner], {
+        orgId,
+        key: closedDup.key,
+        rev: closedDup.rev,
+        active: false,
+      });
+
+      // Visible late task + private late task on lateClient; visible future task on dupA.
+      const visibleLate = yield* OwnerWork.create([owner], {
+        orgId,
+        title: "Invented send spec",
+        party: lateClient.key,
+        dueAt: iso(8 * DAY),
+        clientRequestId: "parity-task-late",
+      });
+      yield* OwnerWork.assign([owner], {
+        orgId,
+        key: visibleLate.key,
+        to: { _tag: "person", personId: mateId },
+      });
+      const privateLate = yield* OwnerWork.create([owner], {
+        orgId,
+        title: "Invented owner-only late task",
+        party: lateClient.key,
+        dueAt: iso(7 * DAY),
+        clientRequestId: "parity-task-private-late",
+      });
+      yield* OwnerWork.update([owner], {
+        orgId,
+        key: privateLate.key,
+        rev: privateLate.rev,
+        sensitive: true,
+      });
+      const visibleFuture = yield* OwnerWork.create([owner], {
+        orgId,
+        title: "Invented check twin",
+        party: dupA.key,
+        dueAt: iso(15 * DAY),
+        clientRequestId: "parity-task-future",
+      });
+      yield* OwnerWork.assign([owner], {
+        orgId,
+        key: visibleFuture.key,
+        to: { _tag: "person", personId: mateId },
+      });
+      yield* Clients.logTouch([owner], {
+        orgId,
+        party: lateClient.key,
+        kind: "call",
+        note: "Invented catch-up",
+        clientRequestId: "parity-touch",
+      });
+      yield* scopesNamed(orgId);
+
+      // Owner and co-owner see the exact same rows, order, fields, and totals.
+      const ownerAll = yield* Clients.parties([owner], { orgId });
+      const coOwnerAll = yield* Clients.parties([coOwner], { orgId });
+      assert.deepStrictEqual(coOwnerAll, ownerAll);
+      assert.strictEqual(ownerAll.total, 7);
+      assert.isNull(ownerAll.nextCursor);
+      assert.deepStrictEqual(
+        ownerAll.parties.map((row) => [row.key, row.weOwe, row.late, row.namesake === true]),
+        [
+          [lateClient.key, 2, 2, false],
+          [publicTwin.key, 0, 0, true],
+          [privateTwin.key, 0, 0, true],
+          [quietClient.key, 0, 0, false],
+          [dupB.key, 0, 0, true],
+          [vendor.key, 0, 0, false],
+          [dupA.key, 1, 0, true],
+        ],
+      );
+
+      // Teammate with Clients: excludes private client and private task, keeps exact attention order,
+      // namesake visibility (visible twins marked, private twin hidden), next steps, and paging.
+      const mateAll = yield* Clients.parties([mate], { orgId });
+      assert.strictEqual(mateAll.total, 6);
+      assert.isNull(mateAll.nextCursor);
+      assert.deepStrictEqual(
+        mateAll.parties.map((row) => [
+          row.key,
+          row.weOwe,
+          row.late,
+          row.namesake === true,
+          row.next?.key ?? null,
+          row.lastContactAt !== null,
+        ]),
+        [
+          [lateClient.key, 1, 1, false, visibleLate.key, true],
+          [publicTwin.key, 0, 0, false, null, false],
+          [quietClient.key, 0, 0, false, null, false],
+          [dupB.key, 0, 0, true, null, false],
+          [vendor.key, 0, 0, false, null, false],
+          [dupA.key, 1, 0, true, visibleFuture.key, false],
+        ],
+      );
+      // Closed client with an open visible namesake is still flagged as namesake; paging matches full read.
+      const mateClosed = yield* Clients.parties([mate], { orgId, active: false });
+      assert.deepStrictEqual(
+        mateClosed.parties.map((row) => [row.key, row.namesake === true]),
+        [[closedDup.key, true]],
+      );
+      const paged: Array<(typeof mateAll.parties)[number]> = [];
+      let cursor: string | undefined;
+      for (let step = 0; step < 10; step += 1) {
+        const page = yield* Clients.parties([mate], { orgId, limit: 2, cursor });
+        assert.strictEqual(page.total, mateAll.total);
+        paged.push(...page.parties);
+        if (page.nextCursor === null) {
+          cursor = undefined;
+          break;
+        }
+        cursor = page.nextCursor;
+      }
+      assert.isUndefined(cursor);
+      assert.deepStrictEqual(paged, mateAll.parties);
+      const pastEnd = yield* Clients.parties([mate], { orgId, cursor: "o:99" });
+      assert.deepStrictEqual([pastEnd.parties, pastEnd.total, pastEnd.nextCursor], [[], 6, null]);
+      // Client detail page (`order === "name"`) matches list counts and namesake visibility.
+      const mateLateDetail = yield* Clients.party([mate], { orgId, key: lateClient.key });
+      assert.strictEqual(mateLateDetail.party.weOwe, 1);
+      assert.strictEqual(mateLateDetail.party.late, 1);
+      assert.isUndefined(mateLateDetail.party.namesake);
+      const mateMaskedDetail = yield* Clients.party([mate], { orgId, key: publicTwin.key });
+      assert.isUndefined(mateMaskedDetail.party.namesake);
+      const ownerMaskedDetail = yield* Clients.party([owner], { orgId, key: publicTwin.key });
+      assert.isTrue(ownerMaskedDetail.party.namesake);
+
+      // Teammate without Clients is refused at the door.
+      const refused = yield* Effect.flip(Clients.parties([without], { orgId }));
+      assert.strictEqual(refused.reason, "not_allowed");
     }).pipe(Effect.provide(layer)),
 );
