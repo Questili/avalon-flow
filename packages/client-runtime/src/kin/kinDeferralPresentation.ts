@@ -126,8 +126,13 @@ export const KIN_DEFERRAL_ACTIONS: Record<KinDeferralActionId, KinDeferralAction
   },
   start_again: {
     id: "start_again",
-    label: mSource(msg("Start again")),
-    accessibilityLabel: mSource(msg("Start this follow-up again")),
+    // Getters: GT refuses to resolve text while this file loads, before the app sets it up.
+    get label() {
+      return mSource(msg("Start again"));
+    },
+    get accessibilityLabel() {
+      return mSource(msg("Start this follow-up again"));
+    },
     tone: "secondary",
   },
   done: {
@@ -648,7 +653,9 @@ const SERVER_DONE: Partial<Record<KinDeferralActionId, string>> = {
   run_now: "Starting a run now.",
   monday: "Moved to Monday.",
   cancel: "Cancelled.",
-  start_again: mSource(msg("Started again.")),
+  get start_again() {
+    return mSource(msg("Started again."));
+  },
   pause: "Paused.",
   resume: "Resumed.",
   delete: "Deleted.",

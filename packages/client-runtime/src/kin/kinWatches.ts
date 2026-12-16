@@ -328,11 +328,16 @@ export const KIN_FOLLOW_UP_COPY = {
   stopFor: (title: string) => `Stop: ${title}`,
   start: "Start again",
   startFor: (title: string) => `Start again: ${title}`,
-  remove: mSource(msg("Remove")),
+  // Getters: GT refuses to resolve text while this file loads, before the app sets it up.
+  get remove() {
+    return mSource(msg("Remove"));
+  },
   removeFor: (title: string) => `${mSource(msg("Remove"))}: ${title}`,
   failed: "Couldn't stop this follow-up.",
   startFailed: "Couldn't start this follow-up again.",
-  removeFailed: mSource(msg("Couldn't remove this follow-up.")),
+  get removeFailed() {
+    return mSource(msg("Couldn't remove this follow-up."));
+  },
   unreadable: "Couldn't load the follow-ups.",
   hidden: "A follow-up you can't see the details of",
 } as const;
