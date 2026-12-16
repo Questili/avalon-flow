@@ -92,6 +92,7 @@ const askKinCard = Effect.fn("KinMailRules.askKinCard")(function* (input: {
         actions: choices.map(({ label, line }) => ({ label, line })),
         silent: true,
         untilAnswered: true,
+        mailRule: true,
       },
     );
     yield* sealPlans({

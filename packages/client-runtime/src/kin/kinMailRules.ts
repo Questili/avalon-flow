@@ -709,6 +709,13 @@ export function kinMailRulesRead(
   return { _tag: "failed", text: kinFailureText(result.cause, KIN_MAIL_RULES.loadFailed) };
 }
 
+/** Shown with rules to list, or to a mailbox holder who could make one: never just an empty list. */
+export const kinMailRulesShown = (
+  block: KinMailRulesBlock,
+  can: KinMailRulePermissions,
+): block is Exclude<KinMailRulesBlock, { readonly _tag: "absent" }> =>
+  block._tag !== "absent" && (block._tag !== "empty" || can.resume);
+
 export interface KinMailRuleLineView {
   readonly key: string;
   readonly title: string;

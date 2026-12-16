@@ -61,7 +61,7 @@ import RemovedRuleLimits from "../persistence/migrations/K242_RemovedRuleLimits.
 import * as MailRules from "./KinMailRules.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
-import { runRuleHeld } from "./ruleHeldCard.ts";
+import { askAboutFailedSenders, runRuleHeld } from "./ruleHeldCard.ts";
 import { mailRuleTap } from "./mailRuleTap.ts";
 import { proposeMailRule } from "./proposeMailRule.ts";
 import { prepareMailRule } from "./ruleDraft.ts";
@@ -2000,6 +2000,73 @@ it.effect(
         yield* sql`SELECT said_by AS "saidBy", chat_id AS "chatId" FROM kin_mail_rules
           WHERE rule_id = ${zoyaOn.decision.ruleId}`,
         [{ saidBy: zoya, chatId: zoyaChat }],
+      );
+      // Her rule's held-senders card is in her own chat as she reads it, and her tap runs it,
+      // even while the lead's thread runs an owner-only turn elsewhere.
+      const zoyaRule = zoyaOn.decision.ruleId;
+      yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at)
+        VALUES (${orgId}, 'lead-thread', ${agentId}, ${at})`;
+      const busyMsg = KinMessageId.make("msg-owner-busy");
+      yield* postTyped(chatId, busyMsg, meera, "meera-m");
+      yield* startTurn({
+        wakeupId: KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80J99"),
+        threadId: ThreadId.make("lead-thread"),
+        eventId: "ev-owner-busy",
+        tag: "chat.message",
+        audience: "owner_only",
+        eventJson: {
+          _tag: "chat.message",
+          orgId,
+          eventId: "ev-owner-busy",
+          agentId,
+          chatId,
+          messageId: busyMsg,
+          receivedAt: at,
+          provenance: { _tag: "human", personId: meera },
+        },
+      });
+      yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+          from_address, noticed_at, class, state, sender_check, rule_id, rule_state, rule_held_at)
+        VALUES (${orgId}, 'zoya-held', ${connectionId}, 'zoya-held', 'bill@juniper.example',
+          ${now}, 'known_biller', 'settled', 'failed', ${zoyaRule}, 'held_unverified', ${now})`;
+      yield* askAboutFailedSenders(
+        { orgId, ruleId: zoyaRule, agentId, chatId: zoyaChat },
+        "Juniper",
+        now,
+      ).pipe(Effect.provideService(ChatService.KinChatService, chat));
+      const page = { chatId: zoyaChat, beforeSeq: 10_000, limit: 50 };
+      const heldCard = (yield* chat.history(teammates, page)).widgets.find(
+        (one) => one.type === "choice",
+      );
+      if (heldCard === undefined) return assert.fail("Expected the held-senders card for Zoya.");
+      const arjun = [
+        { _tag: "person", orgId, personId: KinPersonId.make("arjun") },
+      ] satisfies ReadonlyArray<PersonIdentity>;
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, created_at, access)
+        VALUES (${orgId}, 'arjun', 'arjun', 'Arjun', ${at}, 'member')`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, 'arjun', 'mailbox', ${connectionId}, 'rhea', 1)`;
+      const heldTap = {
+        widgetId: heldCard.widgetId,
+        revision: heldCard.revision,
+        actionId: "choose",
+        value: "option-1",
+      };
+      assert.strictEqual((yield* chat.history(arjun, page).pipe(Effect.flip))._tag, "KinChatError");
+      assert.strictEqual(
+        (yield* chat.act(arjun, { ...heldTap, clientActionId: "arjun-run" }).pipe(Effect.flip))
+          ._tag,
+        "KinChatError",
+      );
+      yield* chat.attachChoiceAnswers((input) =>
+        input.plan?.kind === "rule_held_run" || input.plan?.kind === "rule_held_keep"
+          ? runRuleHeld(input, input.plan).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+          : Effect.undefined,
+      );
+      yield* chat.act(teammates, { ...heldTap, clientActionId: "zoya-run" });
+      assert.deepStrictEqual(
+        yield* sql`SELECT rule_state AS state FROM kin_arrivals WHERE arrival_id = 'zoya-held'`,
+        [{ state: "batched" }],
       );
 
       // 3. Owner in a group chat is refused with the direct-chat reason.

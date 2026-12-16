@@ -18,6 +18,7 @@ import {
   kinMailRuleList,
   kinMailRuleMailboxName,
   kinMailRulesRead,
+  kinMailRulesShown,
   KIN_MAIL_RULE_LIST as LIST,
   type KinMailRuleLead,
   type KinMailRuleLineView,
@@ -233,7 +234,7 @@ export function KinMailRulesBlock(
   const [query, setQuery] = useState("");
   const [pausedOpen, setPausedOpen] = useState(false);
   const block = kinMailRulesRead(list, result);
-  if (block._tag === "absent") return null;
+  if (!kinMailRulesShown(block, can)) return null;
   const listed = block._tag === "ready" ? block.rules : [];
   const mailboxName = (id: string) => kinMailRuleMailboxName(id, props.connections ?? [], listed);
   const limitsOn = block._tag !== "ready" || block.limitsOn;

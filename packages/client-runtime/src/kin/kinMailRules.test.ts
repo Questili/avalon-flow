@@ -40,6 +40,7 @@ import {
   kinMailRuleSetLimitSend,
   kinMailRuleSettle,
   kinMailRulesRead,
+  kinMailRulesShown,
   kinMailRuleState,
   kinMailRuleWhatShort,
   kinMailRuleList,
@@ -481,11 +482,12 @@ describe("kinMailRulePageView: one rule's page", () => {
 });
 
 describe("mail rule permissions: owner level sees and acts, a teammate sees nothing", () => {
-  it("guards every RPC Settings calls at owner level, a mailbox holder's own rules aside", () => {
-    const holders = ["list", "pause", "resume", "remove", "history"];
+  it("guards every RPC Settings calls at owner level, a person's own rules aside", () => {
+    const own = ["list", "pause", "remove"];
+    const holders = ["resume", "history"];
     for (const [name, method] of Object.entries(KIN_MAIL_RULE_METHODS))
       expect(kinRpcAccess(method), method).toBe(
-        holders.includes(name) ? "handover:mailbox" : "owner_level",
+        own.includes(name) ? "person" : holders.includes(name) ? "handover:mailbox" : "owner_level",
       );
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.create");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.setLimit");
@@ -493,21 +495,22 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
   });
 
   it.each([
-    ["owner", [], "granted"],
-    ["co_owner", [], "granted"],
-    ["member", [], "refused"],
-    ["member", [{ thing: "mailbox", scope: "conn_ops" }], "granted"],
-  ] as const)("%s holding %j: list permission is %s", (kind, handovers, expected) => {
-    expect(
+    ["owner", [], "granted", "granted"],
+    ["co_owner", [], "granted", "granted"],
+    ["member", [], "granted", "refused"],
+    ["member", [{ thing: "mailbox", scope: "conn_ops" }], "granted", "granted"],
+  ] as const)("%s holding %j: list is %s, resume is %s", (kind, handovers, list, resume) => {
+    const permission = (method: string) =>
       kinPermission({
         sessionKnown: true,
         scopesGranted: true,
         kind,
-        access: kinRpcAccess(KIN_MAIL_RULE_METHODS.list),
+        access: kinRpcAccess(method),
         handovers,
         failed: false,
-      }),
-    ).toBe(expected);
+      });
+    expect(permission(KIN_MAIL_RULE_METHODS.list)).toBe(list);
+    expect(permission(KIN_MAIL_RULE_METHODS.resume)).toBe(resume);
   });
 
   const all = {
@@ -722,6 +725,15 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
   it("offers nothing on a rule while the viewer's level is not known", () => {
     const unknown = kinMailRulePermissions({ list: "unknown", ...all });
     expect(Object.values(kinMailRuleActions(makeRule(), unknown)).some(Boolean)).toBe(false);
+  });
+
+  it("shows a maker's own rules without a mailbox, and no empty list to someone without one", () => {
+    const noMailbox = kinMailRulePermissions({ list: "granted", ...all, resume: false });
+    const ready = { _tag: "ready", rules: [makeRule()], limitsOn: true } as const;
+    expect(kinMailRulesShown(ready, noMailbox)).toBe(true);
+    expect(kinMailRulesShown({ _tag: "empty" }, noMailbox)).toBe(false);
+    expect(kinMailRulesShown({ _tag: "empty" }, granted)).toBe(true);
+    expect(kinMailRulesShown({ _tag: "absent" }, granted)).toBe(false);
   });
 });
 

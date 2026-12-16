@@ -22,6 +22,7 @@ import {
   kinMailRuleRunNowAnswer,
   kinMailRuleSetLimitSend,
   kinMailRulesRead,
+  kinMailRulesShown,
   type KinMailRuleLead,
   type KinMailRuleLineView,
   kinMailRuleList,
@@ -241,8 +242,8 @@ export function KinMailRulesSection(
 /** Settings → Mail rules: for the owner level, and a teammate's own rules once they hold a company mailbox. */
 export function KinMailRulesSettingsRow(props: Target) {
   const navigation = useNavigation();
-  const { block } = useMailRules(props, undefined);
-  if (block._tag === "absent") return null;
+  const { block, can } = useMailRules(props, undefined);
+  if (!kinMailRulesShown(block, can)) return null;
   return (
     <SettingsRow
       labelWholeWords

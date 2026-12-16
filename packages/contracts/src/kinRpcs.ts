@@ -756,13 +756,14 @@ const KIN_RPC_ACCESS = {
   "kin.connections.setReach": kinHandoverAccess("connections"),
   "kin.connections.remove": kinHandoverAccess("connections"),
   "kin.mailRules.create": "owner_level",
-  // A mailbox holder's own rules, from their tap in chat: the service shows and turns off only those.
-  "kin.mailRules.pause": kinHandoverAccess("mailbox"),
+  // Anyone lists, pauses and removes the rules they made, mailbox or not (the service keeps it to
+  // theirs); resuming one and reading its mail still need the mailbox.
+  "kin.mailRules.pause": "person",
   "kin.mailRules.setLimit": "owner_level",
   "kin.mailRules.update": "owner_level",
   "kin.mailRules.resume": kinHandoverAccess("mailbox"),
-  "kin.mailRules.remove": kinHandoverAccess("mailbox"),
-  "kin.mailRules.list": kinHandoverAccess("mailbox"),
+  "kin.mailRules.remove": "person",
+  "kin.mailRules.list": "person",
   "kin.mailRules.history": kinHandoverAccess("mailbox"),
   "kin.mailRules.preview": "owner_level",
   "kin.mailRules.runNow": "owner_level",

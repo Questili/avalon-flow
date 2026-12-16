@@ -658,6 +658,8 @@ export type KinChatServiceShape = {
       readonly forChat?: true;
       /** Kin's own unprompted card: it waits in Needs you but never rings. */
       readonly silent?: true;
+      /** Kin's card about a mail rule, written for the chat as its proposal is (`mailRuleAudience`). */
+      readonly mailRule?: true;
     },
   ) => Effect.Effect<KinWidget, ServiceError>;
   /** A card Kin fills from stored rows, such as a doc card; no tap answers it. */
@@ -3473,9 +3475,10 @@ const make = Effect.gen(function* () {
       readonly askPersonId?: KinPersonId;
       readonly forChat?: true;
       readonly silent?: true | undefined;
+      readonly mailRule?: true;
     },
   ) {
-    const mailRule = input.type === KIN_MAIL_RULE_CARD_TYPE;
+    const mailRule = input.type === KIN_MAIL_RULE_CARD_TYPE || input.mailRule === true;
     if (mailRule && identity.hostPosted !== true) return yield* notAllowed;
     // A proposal can name a lead before its first turn has a runtime thread.
     const member = yield* mailRule
@@ -6025,6 +6028,7 @@ const make = Effect.gen(function* () {
               ? { askPersonId: input.addressedTo.personId }
               : {}),
             ...(input.forChat === true ? { forChat: true as const } : {}),
+            ...(input.mailRule === true ? { mailRule: true as const } : {}),
             silent: input.silent,
           }),
         ),
