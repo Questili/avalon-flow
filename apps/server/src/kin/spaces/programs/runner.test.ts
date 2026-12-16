@@ -853,8 +853,9 @@ it.effect(
           steps: [{ action: "createTask", with: { title: "Check rota" } }],
         };
         const { id, rev } = yield* activated(ctx, def);
-        yield* sql`CREATE TRIGGER fail_rota BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
+        const fail = sql`CREATE TRIGGER fail_rota BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
         BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+        yield* fail;
         yield* act(ctx, id, rev, "run", "one");
         yield* act(ctx, id, rev, "run", "two");
         yield* tick(orgId);
@@ -873,11 +874,19 @@ it.effect(
         assert.strictEqual((yield* cards(person(ctx)))[0]?.retry, second!.runId + ":0");
         yield* act(ctx, id, rev, "pause", "pause");
         assert.isTrue((yield* cards(person(ctx)))[0]?.pending);
-        yield* Effect.flip(propose(actor(ctx), "edit", { id, rev: rev + 1, draft: def }));
         yield* act(ctx, id, rev + 1, "stop", "dismiss");
         yield* act(ctx, id, rev + 2, "activate", "resume");
         assert.isUndefined((yield* cards(person(ctx)))[0]?.retry);
         assert.strictEqual(yield* workCount(ctx), 2);
+
+        // A failure must not prevent the maker from fixing the workflow itself.
+        yield* fail;
+        yield* act(ctx, id, rev + 3, "run", "another");
+        yield* tick(orgId);
+        assert.isDefined((yield* cards(person(ctx)))[0]?.retry);
+        yield* act(ctx, id, rev + 3, "pause", "edit");
+        const edited = yield* propose(actor(ctx), "edit", { id, rev: rev + 4, draft: def });
+        assert.strictEqual(edited.workflow.version, 2);
       }),
     ),
 );

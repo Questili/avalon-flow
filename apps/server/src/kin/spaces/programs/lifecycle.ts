@@ -314,7 +314,7 @@ export const propose = Effect.fn("SpaceProcesses.propose")(function* (
   } else {
     const [running] =
       yield* sql`SELECT 1 FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
-      AND (status IN ('queued','waiting','review') OR (status='failed' AND version=${existing.version})) LIMIT 1`;
+      AND status IN ('queued','waiting','review') LIMIT 1`;
     if (running)
       return yield* invalid(
         "Finish or decline the pending runs first. Pausing does not discard them.",
