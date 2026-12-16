@@ -9,6 +9,8 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 
+import { summarizeUiFuzz } from "./summarize.ts";
+
 const here = import.meta.dirname;
 const root = NodePath.resolve(here, "../../..");
 const { values: args } = NodeUtil.parseArgs({
@@ -233,9 +235,29 @@ try {
     NodePath.join(out, "run.json"),
     JSON.stringify({ people: seeded.people, summary }, null, 2),
   );
-  NodeChildProcess.execFileSync("node", [NodePath.join(here, "summarize.ts"), out], {
-    stdio: "inherit",
+  const roles = args.roles.split(",").filter(Boolean);
+  const { summary: summarized, problems } = summarizeUiFuzz(out, {
+    roles,
+    bombadil: args.bombadil,
   });
+  const incomplete = roles.flatMap((role) => {
+    const one = summary[role];
+    if (problems[role] !== undefined)
+      return [`${role}: ${problems[role]} (exit ${one?.exit ?? "?"})`];
+    if (one === undefined) return [`${role}: missing run result`];
+    if (one.exit === 0) return [];
+    if (one.exit === 2 && Object.keys(summarized[role]?.violations ?? {}).length > 0) return [];
+    return [
+      one.exit === 2
+        ? `${role}: exited 2 with no violations in trace`
+        : `${role}: bombadil exit ${one.exit}`,
+    ];
+  });
+  if (incomplete.length > 0 || Object.keys(problems).length > 0) {
+    const detail =
+      incomplete.length > 0 ? incomplete.join("; ") : Object.values(problems).join("; ");
+    throw new Error(`ui fuzz incomplete: ${detail}`);
+  }
 } finally {
   await stopServer();
 }
