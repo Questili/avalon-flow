@@ -5825,6 +5825,22 @@ it.effect("an explicit check-in send waits in the same queue as a relay", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a check-in send in a turn private to someone posts quietly, never held", () =>
+  Effect.gen(function* () {
+    const { bridge, owner, orgId, wakeupId, direct, sql, text, posted } = yield* setupSend({});
+    yield* seedSendCheckIn(orgId, owner.personId, direct.chatId);
+    yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
+      VALUES (${orgId}, ${wakeupId}, ${owner.personId}, 0)`;
+    const sent = yield* bridge.send({ orgId, wakeupId, text, level: "check_in" });
+    assert.isFalse("held" in sent);
+    assert.lengthOf(yield* leftOpen(orgId, agentId, owner.personId), 0);
+    assert.deepStrictEqual(
+      (yield* posted).map((row) => row.body),
+      [text],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["send", "split", "fallback"] as const)(
   "a due reminder rings even when held was requested, and attaches its card (%s)",
   (delivery) =>
