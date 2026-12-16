@@ -24,3 +24,5 @@ Confirmed against `252c46ce43d`
 Confirmed against `816e8c9011c`
 
 **Re-confirmed 2026-12-10** on `fix/connection-result-leftovers` (`node scripts/kin-model.ts questions` passed across 22,092 states, every rule holds; no spec change). `KinAsks.tellAsker` now reads where a confirmed held call's answer may go from the one rule in `cardTapDeliveries.confirmerLane`, and its own direct chat is found by its direct key. How a question is asked, answered or ended is unchanged.
+
+**Space archive taps** (2026-12-16, `2c5b6a06463`, 17/17 broken variants caught). Only the `space_archive` branch of `cardAnswers.ts` changed. It checks the active workflow IDs and can redraw a Space card, without changing question deadlines, dismissal and default actions. No transition in this model changes.

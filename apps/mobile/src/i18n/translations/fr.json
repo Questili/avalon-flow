@@ -16377,7 +16377,7 @@
   "c4ae3553bcda1aaa": "Le workflow continue à partir d’ici.",
   "bc3cfdcfa09a5ab4": "Le workflow s’arrête cette fois-ci et rien d’autre n’est exécuté.",
   "09534de63bd5c762": "Arrêter les exécutions en attente ?",
-  "8706eab7ee5f3d8d": "Les exécutions en attente dans ce workflow s’arrêtent et rien de plus n’est fait. Il reste en pause.",
+  "c2b211875827cdf6": "Les exécutions en attente et les étapes en échec s’arrêtent. Rien de plus ne sera fait pour elles. Le workflow reste en pause.",
   "b54c06b9defb5da8": "Retirer ce workflow ?",
   "11ab479d1f5f88f5": "Il quitte cet espace et les exécutions en attente s’arrêtent. Son historique est conservé et votre Chief peut le restaurer.",
   "d9e1765307098ba6": "Démarré",

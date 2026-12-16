@@ -807,6 +807,129 @@ it.effect.each([
   ),
 );
 
+it.effect("a later win does not hide an earlier failed step or invalidate its retry", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const { open, move, cedar } = yield* sales(ctx);
+      const { id, rev } = yield* activated(ctx, followUp);
+      yield* sql`CREATE TRIGGER fail_won BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
+        BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+      yield* move(yield* open(), "won");
+      yield* drain(orgId);
+      const original = (yield* cards(person(ctx)))[0]?.retry;
+      assert.isDefined(original);
+      yield* sql`DROP TRIGGER fail_won`;
+      yield* move(yield* open(cedar.key), "won");
+      yield* drain(orgId);
+      const [card] = yield* cards(person(ctx));
+      assert.deepStrictEqual(
+        (yield* runs(ctx, id)).map((r) => r.status),
+        ["failed", "done"],
+      );
+      assert.strictEqual(card?.retry, original);
+      assert.include(card!.latest!, "Saved");
+      assert.include(card!.latest!, "Step 1");
+      yield* act(ctx, id, rev, "retry", "recover", original);
+      yield* drain(orgId);
+      assert.deepStrictEqual(
+        (yield* runs(ctx, id)).map((r) => r.status),
+        ["done", "done"],
+      );
+      assert.isUndefined((yield* cards(person(ctx)))[0]?.retry);
+      assert.strictEqual(yield* workCount(ctx), 2);
+    }),
+  ),
+);
+
+it.effect(
+  "failed steps outlive settled history and remain reachable until retried or stopped",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, sql } = ctx;
+        const def: Process = {
+          name: "Check rota",
+          start: { when: "button" },
+          steps: [{ action: "createTask", with: { title: "Check rota" } }],
+        };
+        const { id, rev } = yield* activated(ctx, def);
+        const fail = sql`CREATE TRIGGER fail_rota BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
+        BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+        yield* fail;
+        yield* act(ctx, id, rev, "run", "one");
+        yield* act(ctx, id, rev, "run", "two");
+        yield* tick(orgId);
+        const [first, second] = yield* runs(ctx, id);
+        yield* sql`DROP TRIGGER fail_rota`;
+        // Seed 99 newer receipts, then let the runner cross its 100-receipt retention limit.
+        yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<99)
+        SELECT ${orgId},${id},1,'done:'||i,'done',0,0 FROM n`;
+        yield* act(ctx, id, rev, "run", "next");
+        yield* tick(orgId);
+        const [card] = yield* cards(person(ctx));
+        assert.strictEqual(card?.retry, first!.runId + ":0");
+        yield* act(ctx, id, rev, "retry", "recover", card!.retry);
+        yield* tick(orgId);
+        assert.strictEqual((yield* cards(person(ctx)))[0]?.retry, second!.runId + ":0");
+        yield* act(ctx, id, rev, "pause", "pause");
+        const [paused] = yield* cards(person(ctx));
+        assert.isUndefined(paused?.pending);
+        assert.isTrue(paused?.canStopFailed);
+        yield* act(ctx, id, rev + 1, "stop", "dismiss");
+        yield* act(ctx, id, rev + 2, "activate", "resume");
+        assert.isUndefined((yield* cards(person(ctx)))[0]?.retry);
+        assert.strictEqual(yield* workCount(ctx), 2);
+
+        // A failure must not prevent the maker from fixing the workflow itself.
+        yield* fail;
+        yield* act(ctx, id, rev + 3, "run", "another");
+        yield* tick(orgId);
+        assert.isDefined((yield* cards(person(ctx)))[0]?.retry);
+        yield* act(ctx, id, rev + 3, "pause", "edit");
+        const edited = yield* propose(actor(ctx), "edit", { id, rev: rev + 4, draft: def });
+        assert.strictEqual(edited.workflow.version, 2);
+      }),
+    ),
+);
+
+it.effect("a repeating failure keeps a bounded history without losing the offered Retry", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, sql } = ctx;
+      const { id, rev } = yield* activated(ctx, {
+        name: "Check rota",
+        start: { when: "button" },
+        steps: [{ action: "createTask", with: { title: "Check shift" } }],
+      });
+      yield* sql`CREATE TRIGGER fail_shift BEFORE INSERT ON kin_records WHEN NEW.register_id='work'
+        BEGIN SELECT RAISE(ABORT,'temporary failure'); END`;
+      yield* act(ctx, id, rev, "run", "first");
+      yield* tick(orgId);
+      const original = (yield* cards(person(ctx)))[0]?.retry;
+      assert.isDefined(original);
+      yield* act(ctx, id, rev, "retry", "still-broken", original);
+      yield* tick(orgId);
+      assert.strictEqual((yield* cards(person(ctx)))[0]?.retry, original);
+      yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<99)
+        SELECT ${orgId},${id},1,'failed:'||i,'failed',0,0 FROM n`;
+      yield* act(ctx, id, rev, "run", "new");
+      yield* tick(orgId);
+      const kept = yield* runs(ctx, id);
+      assert.lengthOf(kept, 100);
+      assert.strictEqual(kept.at(-1)?.status, "failed");
+      assert.strictEqual((yield* cards(person(ctx)))[0]?.retry, original);
+      yield* sql`DROP TRIGGER fail_shift`;
+      yield* act(ctx, id, rev, "retry", "fixed", original);
+      yield* tick(orgId);
+      assert.strictEqual(yield* workCount(ctx), 1);
+      assert.notStrictEqual((yield* cards(person(ctx)))[0]?.retry, original);
+    }),
+  ),
+);
+
 it.effect("a retry rechecks the won revision even if another win replaced it", () =>
   run((ctx) =>
     Effect.gen(function* () {
@@ -2813,6 +2936,40 @@ it.effect("a task a workflow gives a teammate still carries the workflow it came
         { orgId, key },
       );
       assert.deepStrictEqual(forZoyaDetail.workflow, {});
+    }),
+  ),
+);
+
+it.effect("settling an older version preserves the live version's Retry", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId } = ctx;
+      const { id, rev } = yield* activated(ctx, {
+        name: "Check rota",
+        start: { when: "button" },
+        steps: [{ action: "createTask", with: { title: "Check shift" } }],
+      });
+      yield* act(ctx, id, rev, "run", "old-version");
+      // Claim and settlement share a transaction. Simulate a newer version at the
+      // retention boundary, with its failed step older than 100 settled receipts.
+      yield* sql`CREATE TRIGGER newer_version AFTER UPDATE OF status ON kin_process_runs
+        WHEN NEW.version=1 AND NEW.status='done' BEGIN
+        INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
+          SELECT org_id,process_id,2,body,created_at FROM kin_process_versions
+          WHERE org_id=NEW.org_id AND process_id=NEW.process_id AND version=1;
+        UPDATE kin_space_processes SET version=2 WHERE org_id=NEW.org_id AND process_id=NEW.process_id;
+        INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+          VALUES (NEW.org_id,NEW.process_id,2,'current','failed',0,NEW.updated_at-1);
+        END`;
+      yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<99)
+        SELECT ${orgId},${id},1,'done:'||i,'done',0,0 FROM n`;
+      yield* tick(orgId);
+      const [current] = yield* cards(person(ctx));
+      assert.strictEqual(current?.retry, "current:0");
+      yield* act(ctx, id, rev, "retry", "recovered", current!.retry);
+      yield* tick(orgId);
+      assert.strictEqual(yield* workCount(ctx), 2);
     }),
   ),
 );
