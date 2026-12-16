@@ -251,7 +251,8 @@ export type KinPushRegisterDeviceResult = typeof KinPushRegisterDeviceResult.Typ
 
 export const KinPushUnregisterDeviceInput = Schema.Struct({
   orgId: KinOrgId,
-  token: KinPushToken,
+  /** Absent from a phone that can't read its own token: what its session registered goes. */
+  token: Schema.optional(KinPushToken),
 });
 export type KinPushUnregisterDeviceInput = typeof KinPushUnregisterDeviceInput.Type;
 
