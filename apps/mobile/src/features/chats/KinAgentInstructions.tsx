@@ -23,6 +23,7 @@ import { TextInput, View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -108,8 +109,13 @@ export function KinAgentInstructions(props: {
           </View>
         ) : undefined
       }
-      footer={problem ?? kinInstructionsDetail(name)}
+      footer={kinInstructionsDetail(name)}
     >
+      {problem === null ? null : (
+        <View className="px-4 pt-3">
+          <ErrorBanner message={problem} />
+        </View>
+      )}
       {loaded === null ? (
         <View
           className="items-center py-4"
@@ -138,7 +144,7 @@ export function KinAgentInstructions(props: {
             >
               {kinInstructionsCount(length, KIN_AGENT_INSTRUCTIONS_MAX)}
             </Text>
-            <View className="flex-row gap-2">
+            <View className="flex-row flex-wrap gap-2">
               <Button
                 label={KIN_AGENT_PAGE.saveInstructions}
                 tone="primary"

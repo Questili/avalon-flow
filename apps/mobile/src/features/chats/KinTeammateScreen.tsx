@@ -37,6 +37,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_HAND_OVER } from "@t3tools/client-runtime/kin/kinHandOver";
+import { KIN_BRIEFS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { kinActiveDevices } from "@t3tools/client-runtime/kin/kinDevices";
 import {
@@ -530,13 +531,12 @@ function KinTeammatePlaces(props: {
   const { target, personId, places } = props;
   const { environmentId, orgId } = target;
   const named = useKinSectionNamed(environmentId);
-  const mayHand = useAtomValue(kinClient.handoverGive.permissionAtom(environmentId));
+  const maySetPlaces = useAtomValue(kinClient.personSetPlaces.permissionAtom(environmentId));
   const team = Option.getOrNull(
     AsyncResult.value(useAtomValue(kinClient.people({ environmentId, input: { orgId } }))),
   );
-  // Absent from a host that records no handovers: it shows only Money and Clients.
-  const handovers = mayHand ? (team?.handovers ?? null) : null;
-  const held = handovers?.filter((one) => one.personId === personId) ?? [];
+  // The host leaves `handovers` out when nobody holds one.
+  const held = (team?.handovers ?? []).filter((one) => one.personId === personId);
   const mailboxes = held.filter((one) => one.thing === "mailbox" && one.scope !== undefined);
   const connections = Option.getOrNull(
     AsyncResult.value(
@@ -599,45 +599,56 @@ function KinTeammatePlaces(props: {
       on: places[entry.place],
       change: (on: boolean) => void place(entry.place, on),
     })),
-    ...(handovers === null
-      ? []
-      : [
-          ...KIN_HANDOVER_SWITCHES.map((entry) => ({
-            key: entry.thing as string,
-            label: m(entry.label),
-            detail: m(entry.detail),
-            on: held.some((one) => one.thing === entry.thing),
-            change: (on: boolean) => void hand(entry.thing, on),
-          })),
-          ...mailboxes.map((one) => ({
-            key: `mailbox:${one.scope}`,
-            label: m(KIN_HANDOVER_COPY.mailbox(mailboxName(one.scope ?? ""))),
-            detail: m(KIN_HANDOVER_COPY.mailboxDetail),
-            on: true,
-            change: (on: boolean) => void hand("mailbox", on, one.scope),
-          })),
-        ]),
+    ...KIN_HANDOVER_SWITCHES.map((entry) => ({
+      key: entry.thing as string,
+      label: m(entry.label),
+      detail: m(entry.detail),
+      on: held.some((one) => one.thing === entry.thing),
+      change: (on: boolean) => void hand(entry.thing, on),
+    })),
+    ...mailboxes.map((one) => ({
+      key: `mailbox:${one.scope}`,
+      label: m(KIN_HANDOVER_COPY.mailbox(mailboxName(one.scope ?? ""))),
+      detail: m(KIN_HANDOVER_COPY.mailboxDetail),
+      on: true,
+      change: (on: boolean) => void hand("mailbox", on, one.scope),
+    })),
   ];
+  // Without the owner level (a teammate handed `people`), what they can see is read only.
+  if (!maySetPlaces)
+    return (
+      <ListSection title={KIN_TEAM_COPY.canSee} footer={KIN_TEAM_COPY.sharedAlways}>
+        {KIN_PLACE_SWITCHES.map((entry, index) => (
+          <View
+            key={entry.place}
+            className={index === 0 ? undefined : "border-t border-border-subtle"}
+          >
+            <ListRowLayout
+              label={named(entry.label)}
+              description={named(entry.detail)}
+              detail={places[entry.place] ? KIN_BRIEFS.on : KIN_BRIEFS.off}
+            />
+          </View>
+        ))}
+      </ListSection>
+    );
   return (
-    <ListSection
-      title={handovers === null ? KIN_TEAM_COPY.canSee : m(KIN_HANDOVER_COPY.title)}
-      footer={
-        problem ??
-        (handovers === null ? KIN_TEAM_COPY.sharedAlways : m(KIN_HANDOVER_COPY.description))
-      }
-    >
-      {rows.map((row, index) => (
-        <View key={row.key} className={index === 0 ? undefined : "border-t border-border-subtle"}>
-          <KinWorkToggleRow
-            label={row.label}
-            description={row.detail}
-            value={asked[row.key] ?? row.on}
-            disabled={asked[row.key] !== undefined}
-            onValueChange={row.change}
-          />
-        </View>
-      ))}
-    </ListSection>
+    <View className="gap-2">
+      {problem === null ? null : <ErrorBanner message={problem} />}
+      <ListSection title={m(KIN_HANDOVER_COPY.title)} footer={m(KIN_HANDOVER_COPY.description)}>
+        {rows.map((row, index) => (
+          <View key={row.key} className={index === 0 ? undefined : "border-t border-border-subtle"}>
+            <KinWorkToggleRow
+              label={row.label}
+              description={row.detail}
+              value={asked[row.key] ?? row.on}
+              disabled={asked[row.key] !== undefined}
+              onValueChange={row.change}
+            />
+          </View>
+        ))}
+      </ListSection>
+    </View>
   );
 }
 
