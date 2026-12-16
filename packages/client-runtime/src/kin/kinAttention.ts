@@ -123,8 +123,6 @@ export const KIN_NEEDS_YOU_PAGE = 8;
 
 import { KIN_DEAL_SENSES, KIN_ENTRY_SENSES } from "./kinOpenCounts.ts";
 
-export { KIN_DEAL_SENSES, KIN_ENTRY_SENSES };
-
 /**
  * What the host says of each list entry that is late, due today or off its check, by its key, in
  * the fact's own words, for its row and its page. Empty from a host older than list sections.

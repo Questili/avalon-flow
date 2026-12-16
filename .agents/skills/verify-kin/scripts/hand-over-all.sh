@@ -30,10 +30,10 @@ kv as owner web wait "$open_count open task" >/dev/null || fail "the dialog didn
 refused="$(kv as arjun rpc kin.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$(from "$ARJUN")}" 2>&1 || true)"
 [[ "$(held "$ZOYA")" == "$open_count" ]] || fail "Arjun gave Zoya's tasks away: $refused"
 
-titles="$(q "select group_concat(title, '|') from kin_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$ZOYA' and state in ('open','doing','waiting')")"
+titles="$(q "select group_concat(title, char(31)) from kin_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$ZOYA' and state in ('open','doing','waiting')")"
 # Message seq counts within a chat, so count what reached Arjun's own chats instead: any line naming
 # one of her tasks, but Kin's holder notice (kin-holder-…), which is about lateness, not the move.
-named="$(node -e 'const q=String.fromCharCode(39);process.stdout.write(process.argv[1].split("|").map((t)=>`m.body like ${q}%${t.replaceAll(q,q+q)}%${q}`).join(" or "))' "$titles")"
+named="$(node -e 'const q=String.fromCharCode(39);process.stdout.write(process.argv[1].split("\x1f").map((t)=>`instr(m.body, ${q}${t.replaceAll(q,q+q)}${q}) > 0`).join(" or "))' "$titles")"
 in_chats() { q "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.kind = 'direct' and c.direct_key like '$ARJUN:%' and m.message_id not like 'kin-holder-%' and ($named)"; }
 chats0="$(in_chats)"
 banners0="$(banners)"

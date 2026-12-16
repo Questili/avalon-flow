@@ -4,7 +4,8 @@ import type { settingsNavGroups, SettingsSearchItem } from "../components/settin
 import { kinClient } from "./kinClient";
 import { kinDeveloperOnAtom } from "./kinDeveloperState";
 import { kinListShownAt } from "./kinListSwitch";
-import { KIN_CODING_SETTINGS, kinSettingsSearchHidden } from "./kinNoCode";
+import { KIN_CODING_SETTINGS } from "./kinNoCode";
+import { kinSettingsSearchHidden } from "./kinSettingsSearch";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 import { kinHostKeptTarget, kinHostTarget, useKinHost } from "./useKinHost";
 import { useKinSectionOn } from "./useKinShell";

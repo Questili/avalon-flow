@@ -9085,18 +9085,18 @@
   "0242e39cacd83e6d": "Ustaw jako moją własną skrzynkę",
   "9cab3f7090ca746b": "Avalon Flow przestaje obserwować ją dla firmy. Twoje logowanie zostaje zachowane.",
   "e6d419ad4672bd94": ["Ustawić ", ["address"], " jako Twoją własną skrzynkę?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow przestanie obserwować tę skrzynkę dla firmy i nie będą z niej odczytywane powiadomienia bankowe. Od teraz Twoi agenci czytają ją tylko wtedy, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Nigdy w turze innej osoby ani w czacie wspólnym czy grupowym. Tylko Ty potwierdzasz, co z niej wychodzi. Karty czekające na wysłanie z niej zostaną zamknięte bez wysłania. Notatki, zadania i szkice, które Avalon Flow już utworzył z jej poczty, pozostają firmowe.",
+  "10e101ed2aa4cdba": "Avalon Flow przestanie obserwować tę skrzynkę dla firmy i nie będą z niej odczytywane powiadomienia bankowe. Od teraz Twoi agenci czytają ją, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Avalon Flow sprawdza ją co godzinę, przygotowując prywatne podsumowanie. Na prośbę innej osoby stuknij „Allow once”, aby udostępnić jedno wyszukiwanie lub wątek. Tylko Ty potwierdzasz, co z niej wychodzi. Karty czekające na wysłanie z niej zostaną zamknięte bez wysłania. Notatki, zadania i szkice, które Avalon Flow już utworzył z jej poczty, pozostają firmowe.",
   "415c9675cae25366": "Ustaw jako moją",
   "fd1ade6736b95823": "Ustaw jako skrzynkę firmową",
   "0f48c8f8a26146d2": ["Ustawić ", ["address"], " jako skrzynkę firmową?"],
   "2a6f6534ae148d78": "Ustaw jako firmową",
-  "3478cdab6a59ef06": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Twoi agenci czytają ją tylko wtedy, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Nigdy w turze innej osoby ani w czacie wspólnym czy grupowym, a Avalon Flow nigdy nie obserwuje jej dla firmy.",
-        "other": "Twoi agenci czytają je tylko wtedy, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Nigdy w turze innej osoby ani w czacie wspólnym czy grupowym, a Avalon Flow nigdy nie obserwuje ich dla firmy."
+        "=1": "Twoi agenci czytają ją, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Avalon Flow sprawdza ją co godzinę, przygotowując prywatne podsumowanie, nigdy dla firmy. Na prośbę innej osoby stuknij „Allow once”, aby udostępnić jedno wyszukiwanie lub wątek.",
+        "other": "Twoi agenci czytają je, gdy pracują wyłącznie dla Ciebie: w Twoich własnych czatach z nimi oraz gdy Avalon Flow coś dla Ciebie przygotowuje. Avalon Flow sprawdza je co godzinę, przygotowując prywatne podsumowanie, nigdy dla firmy. Na prośbę innej osoby stuknij „Allow once”, aby udostępnić jedno wyszukiwanie lub wątek."
       }
     ]
   ],
@@ -9561,7 +9561,7 @@
   "c78f941fb7ddf58d": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała ten telefon. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
   "a99a18b3c434a921": "Osoba zarządzająca Avalon Flow Twojego zespołu odebrała Ci dostęp lub wylogowała tę przeglądarkę. Poproś ją o nowy link z zaproszeniem. Po otwarciu linku odzyskasz dostęp do czatów i zadań.",
   "7b7b7987fa461b91": "Limity są wyłączone na komputerze Avalon Flow.",
-  "b679486bad73767b": "Aby je włączyć, poproś osobę, która skonfigurowała komputer Avalon Flow.",
+  "cecb7f260b6d2f03": "Aby je włączyć, ustaw KIN_AGENT_WORK_LIMITS=true tam, gdzie zainstalowano Avalon Flow.",
   "67d60b5a28d6623a": "Nowa lista",
   "bd00c756e373fda6": "Śledź wszystko, co ma nazwę i kilka szczegółów. Lista pojawi się tutaj w sekcji Listy, a agenci mogą do niej dodawać.",
   "bb3fb21e1082762a": "Utwórz listę",
@@ -17381,6 +17381,10 @@
   "7e1e50a25986d222": "Przywróć przestrzeń",
   "512c0fd8ae5f4b68": "Zarchiwizowane",
   "f26cb365b98987ae": "Potwierdź archiwizację",
+  "3e2fd7b827575b4d": ["Zarchiwizowano przestrzeń zespołu. Wstrzymano: ", ["names"]],
+  "815508929accc408": ["Zarchiwizowano przestrzeń. Wstrzymano: ", ["names"]],
+  "637be67c3449cdaf": "Zarchiwizowano przestrzeń zespołu.",
+  "09b0a6f3971b2075": "Zarchiwizowano przestrzeń.",
   "b06682d8d3448947": "Te przepływy pracy zostaną wstrzymane:",
   "8f8812eb9fc04866": "Oczekujące uruchomienia tych wstrzymanych przepływów pracy zostaną zatrzymane:",
   "d15e010dd8feafd9": "W tej przestrzeni nic nie działa.",
@@ -17526,7 +17530,7 @@
   "fa4ed4ba3e58b479": "To nie jest pełna kopia zapasowa: import przywraca klientów, kontakty, projekty i wpisy. Klucze, logowania i dane bankowe zostają poza nią, podobnie jak zarchiwizowane czaty, prywatna pamięć i Trash.",
   "631ee75d005b9f39": [["names"], " – zalogowano"],
   "9ae4000ba3327b70": "Tylko kwoty udostępnione zespołowi.",
-  "0eea9719fe9b2c5f": "Nic ci nie udostępniono",
+  "23177baa054a5a39": "Liczby udostępnione Tobie i z Twoich projektów.",
   "0ad9235df250bfc5": "Utworzono przez przepływ pracy",
   "01668d2f3d2961e4": ["Utworzono przez przepływ pracy ", ["name"]],
   "fd11d2b11236decf": "Uzyskaj pomoc",
@@ -17715,13 +17719,13 @@
   "4d2c27e28b023bb2": "Zespół korzysta z udostępnionych narzędzi za pośrednictwem agentów firmy. Właściciel musi potwierdzić każdą płatność, wysyłkę poczty, zmianę dostępu, trwałe usunięcie i działanie o niejasnych skutkach.",
   "00c8e27bbc4fef48": "Połącz swoją prywatną skrzynkę Google lub Microsoft, aby Avalon Flow mógł szkicować ponowienia. Tylko ty możesz potwierdzić wysyłkę. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę.",
   "3db3a5118c85b020": "Avalon Flow zaczyna od teraz obserwować ją dla firmy. Poczta, która przyszła, gdy była Twoja, nie zostanie oznaczona, ale firmowi agenci będą mogli na prośbę czytać tę pocztę oraz wszystko inne w skrzynce. Wszystko, co z niej wychodzi, wymaga potwierdzenia właściciela. Karty czekające na wysłanie zostaną zamknięte bez wysłania. To, co z niej wysłałeś, pozostaje Twoje.",
-  "ea9f93dea1eabe36": [
+  "78fc933b027bb3cd": [
     [
       "count",
       "plural",
       {
-        "=1": "Agenci czytają ją tylko w twoich bezpośrednich czatach z nimi, nigdy do monitorowania firmy. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę.",
-        "other": "Agenci czytają je tylko w twoich bezpośrednich czatach z nimi, nigdy do monitorowania firmy. Właściciele widzą adresy i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę."
+        "=1": "Agenci czytają ją w twoich bezpośrednich czatach z nimi, nigdy do monitorowania firmy. Avalon Flow sprawdza ją co godzinę, przygotowując prywatne podsumowanie. Na prośbę innej osoby stuknij „Allow once”, aby udostępnić jedno wyszukiwanie lub wątek. Właściciele widzą adres i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę.",
+        "other": "Agenci czytają je w twoich bezpośrednich czatach z nimi, nigdy do monitorowania firmy. Avalon Flow sprawdza je co godzinę, przygotowując prywatne podsumowanie. Na prośbę innej osoby stuknij „Allow once”, aby udostępnić jedno wyszukiwanie lub wątek. Właściciele widzą adresy i stan połączenia, ale nie twoją pocztę. Tylko ty możesz potwierdzić wysyłkę."
       }
     ]
   ],
@@ -17735,6 +17739,9 @@
   "1dbe55ee6d9f14e0": "Członek zespołu",
   "732cef65b246c22e": "Tylko Ty masz rolę właściciela. Wybierz osobę z zespołu i nadaj jej tę rolę.",
   "f362ffb35a2dc106": "Właściciel udostępnia zespołowi faktury, płatności i wydatki. Nic jeszcze nie udostępniono.",
+  "e47f5745aee4827b": "Tutaj pojawiają się liczby udostępnione Tobie lub pochodzące z Twoich projektów.",
+  "fd8c7c8efccc6d9f": "Nic jeszcze do pokazania",
+  "87d98af6f0324d72": "Oznaczone wpisy i wiersze bankowe pozostają u właścicieli.",
   "b83ea1da7a69fd8d": "Otwiera czat z agentem, w którym możesz wysłać zdjęcia lub pliki PDF. Właściciele widzą zeskanowane rachunki.",
   "885fe4af92ce56e9": "Prowadzi księgowość",
   "b025c0d93ed74c81": "Widzi Pieniądze i zapisuje płatności, rachunki i zwroty. Tylko właściciele wystawiają faktury lub wysyłają pieniądze.",
@@ -17752,5 +17759,7 @@
   "c1130c03d2e967e4": "Zawsze widzi zadania udostępnione zespołowi. Każde zostaje, dopóki go nie wyłączysz.",
   "b64f8b362fc11a3b": ["Wysyła z ", ["name"]],
   "e4dca5b9ccb53ffb": ["Prowadzi: ", ["projects"]],
-  "bba7e095c8d9db46": "Czyta i wysyła z tej wspólnej skrzynki."
+  "bba7e095c8d9db46": "Czyta i wysyła z tej wspólnej skrzynki.",
+  "1a2a74a70186c67c": "Warunek tej reguły, poczta od nadawcy, którego rachunek został już zapisany, nie jest już obsługiwany. Wybierz nadawcę, frazę z tematu, plik lub rodzaj poczty, aby go zastąpić.",
+  "b1104ba59db21fa5": "Wybierz filtr, który zastąpi nieobsługiwany już warunek."
 }

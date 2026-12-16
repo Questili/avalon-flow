@@ -3,6 +3,8 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinGroupFormAtom } from "./kinGroupForm";
+import { kinLeadFormAtom } from "./kinLeadForm";
 import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { kinProfileSheetAtom, PROFILE_PARAM, setKinProfileHistory } from "./kinProfileState";
@@ -25,7 +27,11 @@ export function KinProfileSheetGate() {
       setKinProfileHistory(null);
     };
   }, [router]);
-  if (target === null || shown !== target.personId) return null;
+  // A New group or New lead form, kept outside the URL, stays on top alone; the profile comes after.
+  const groupForm = useAtomValue(kinGroupFormAtom);
+  const leadForm = useAtomValue(kinLeadFormAtom);
+  if (target === null || shown !== target.personId || groupForm !== null || leadForm !== null)
+    return null;
   return (
     <KinLazy
       line

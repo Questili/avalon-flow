@@ -251,6 +251,7 @@ function Importing(props: KinWorkTarget & { readonly shared: ImportAsset | null 
       decisions: kinImportDecisions(choices),
       batch: checked.batch,
       clientReview: checked.clientReview,
+      ...(checked.rowReview ? { rowReview: checked.rowReview } : {}),
     });
     writing.current = false;
     setBusy(null);

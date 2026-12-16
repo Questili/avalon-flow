@@ -1068,10 +1068,7 @@ export function resolveScopedNewThreadProjectRef<
   );
 }
 
-export {
-  orderItemsByPreferredIds,
-  resolveWindowTitleThreadStatus,
-} from "../kin/sidebarShellHelpers";
+export { orderItemsByPreferredIds } from "../kin/sidebarShellHelpers";
 
 export function resolveAdjacentThreadId<T>(input: {
   threadIds: readonly T[];

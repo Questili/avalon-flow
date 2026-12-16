@@ -3,7 +3,6 @@ import type { KinBlockGroup } from "@t3tools/contracts";
 import { KIN_RETRY } from "./kinAnswers.ts";
 
 export { KIN_BLOCK_RULES, kinBlockRule, type KinBlockRule } from "./kinBlockRules.ts";
-export { makeKinBlocks } from "./kinBlocksRpc.ts";
 
 const PLACES: Readonly<Record<string, string>> = {
   owner: "the owner's own chat",

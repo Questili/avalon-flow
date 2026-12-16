@@ -231,6 +231,7 @@ function setup(options: {
 function Tasks(props: {
   readonly me: KinPersonId;
   readonly org: string;
+  readonly saving?: KinRecordKey;
   readonly onOpen?: (key: KinRecordKey) => void;
   readonly initial?: KinWorkFilter;
   readonly onSearchAll?: (text: string) => void;
@@ -256,7 +257,12 @@ function Tasks(props: {
           }
           changes={
             {
-              state: { pending: {}, answers: {}, edit: null, notice: null },
+              state: {
+                pending: props.saving ? { [props.saving]: { state: "done" } } : {},
+                answers: {},
+                edit: null,
+                notice: null,
+              },
               changes: {
                 run: async (record: KinRecord, action: unknown) => {
                   host.changed.push({ key: record.key, action });
@@ -339,6 +345,32 @@ describe("Tasks on the web, by whose move", () => {
     await using _screen = await render(<Tasks me={rhea.personId} org="ambermill-9" />);
     await userEvent.dblClick(page.getByRole("button", { name: `Mark done: ${bakeryForm.title}` }));
     expect(host.changed).toEqual([{ key: "T-3", action: { type: "state", state: "done" } }]);
+  });
+
+  it("keeps keyboard focus on the task while Mark done saves", async () => {
+    setup({
+      ownerLevel: true,
+      records: [bakeryForm],
+      moves: [{ key: bakeryForm.key, group: "needsYou" }],
+      counts: { needsYou: 1, waiting: 0, rest: 0, doneRecently: 0 },
+    });
+    const { innerWidth, innerHeight } = window;
+    await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+    await page.viewport(390, 844);
+    await using screen = await render(<Tasks me={rhea.personId} org="ambermill-focus" />);
+    const tick = page.getByRole("button", { name: `Mark done: ${bakeryForm.title}` });
+    await expect.element(tick).toBeVisible();
+    (tick.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(host.changed).toEqual([
+      { key: bakeryForm.key, action: { type: "state", state: "done" } },
+    ]);
+    await screen.rerender(
+      <Tasks me={rhea.personId} org="ambermill-focus" saving={bakeryForm.key} />,
+    );
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("data-kin-row")).toBe(bakeryForm.key),
+    );
   });
 
   it("shows the host's reason on the row when it refuses the draft", async () => {

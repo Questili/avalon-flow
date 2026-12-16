@@ -23,7 +23,7 @@ import { mFallback, msg, type M } from "gt-i18n";
 import { readKinAskInPlace, type KinAskInPlaceCard, type KinAsksGetResult } from "./kinAskRead.ts";
 import { kinChoiceActInput, kinChoiceCardState } from "./kinChoicePresentation.ts";
 
-export { readKinAskInPlace, type KinAskInPlaceCard, type KinAsksGetResult } from "./kinAskRead.ts";
+export type { KinAskInPlaceCard, KinAsksGetResult } from "./kinAskRead.ts";
 
 // Only a card that carries blocks is decoded again as an ask; every other card draws as before.
 export const kinHasAskBlocks = (widget: KinWidget | undefined): widget is KinWidget =>

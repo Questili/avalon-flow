@@ -307,20 +307,21 @@ export function registerKinListCommands(
         const mod = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
         if (!mod || event.altKey || event.shiftKey || !/^Digit[1-5]$/.test(event.code))
           return false;
-        const rank = (element: HTMLElement) => {
-          const position = KIN_DESTINATION_ORDER.indexOf(element.dataset.kinDestination ?? "");
-          return position < 0 ? KIN_DESTINATION_ORDER.length : position;
-        };
-        const shown = [...document.querySelectorAll<HTMLElement>("[data-kin-destination]")]
-          .filter((element) => element.offsetParent !== null)
-          .toSorted((a, b) => rank(a) - rank(b));
+        const shown = [...document.querySelectorAll<HTMLElement>("[data-kin-destination]")].filter(
+          (element) => element.offsetParent !== null,
+        );
         const index = Number(event.code.slice(5)) - 1;
         const kept = kinHostKeptTarget(registry.get(kinHostAtom));
-        const places = kept === null ? [] : registry.get(kinPlacesAtom(kept)).destinations;
-        const link = shown[index];
-        // A narrow window's sidebar sheet hides its links while closed, so go by the nav's places.
-        const target = link === undefined ? kept : null;
-        const shortcut = (target: KinWorkTarget) => {
+        const linkFor = (destination: string) =>
+          shown.find((element) => element.dataset.kinDestination === destination);
+        const shortcut = (target: KinWorkTarget | null) => {
+          if (target === null) {
+            const link = KIN_DESTINATION_ORDER.map(linkFor).filter((row) => row !== undefined)[
+              index
+            ];
+            return link ? () => link.click() : null;
+          }
+          const places = registry.get(kinPlacesAtom(target)).destinations;
           const read = registry.get(
             kinClient.spacesList({
               environmentId: target.environmentId,
@@ -335,13 +336,16 @@ export function registerKinListCommands(
             );
           const destination = kinSpaceDestinations(places, directory, seesClients)[index];
           if (!destination) return null;
+          // A folded Space keeps its digit even when its link isn't mounted.
+          const link = linkFor(destination);
+          if (link) return () => link.click();
           const opens = kinPlaceSpace(directory?.spaces ?? [], destination, seesClients);
           return () =>
             void router.navigate(
               kinDestinationLink(destination, target, true, null, opens?.space ?? null),
             );
         };
-        const go = link !== undefined ? () => link.click() : target && shortcut(target);
+        const go = shortcut(kept);
         if (go === null) return false;
         event.preventDefault();
         if (!event.repeat) go();

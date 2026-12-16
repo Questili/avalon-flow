@@ -2498,6 +2498,17 @@ describe("KinPulse", () => {
       });
       // His, at owner level: the client's overdue invoices as a count and a total.
       const his = events.find((one) => one.factKeys[0]!.startsWith("meeting_soon:W-44"))!;
+      yield* sql`INSERT INTO kin_company_shell VALUES (${orgId}, 'not json', 1, ${owner}, 0)`;
+      yield* KinShell.invalidate(orgId);
+      assert.strictEqual((yield* Effect.result(draftWakeText(orgId, his)))._tag, "Failure");
+      yield* sql`UPDATE kin_company_shell SET shell_json = '[{"id":"invoices","on":false}]'
+        WHERE org_id = ${orgId}`;
+      yield* KinShell.invalidate(orgId);
+      const off = yield* draftWakeText(orgId, his);
+      assert.isDefined(off);
+      assert.notProperty(off!.data, "overdueInvoices");
+      yield* sql`DELETE FROM kin_company_shell WHERE org_id = ${orgId}`;
+      yield* KinShell.invalidate(orgId);
       const owners = yield* draftWakeText(orgId, his);
       assert.deepInclude(owners?.data, {
         // The seed's own overdue Lumen invoice and this one.
@@ -2620,6 +2631,72 @@ describe("KinPulse", () => {
           "and 2 more",
         ].join("\n"),
       );
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect(
+    "what a notice only counts is named the next day, oldest first, unless it is done",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* letMate;
+        const sql = yield* SqlClient.SqlClient;
+        const at = B + 3 * DAY + 12 * HOUR;
+        yield* TestClock.setTime(at);
+        // W-8 (due B + 2 days) and ten more, each an hour later: eleven late tasks.
+        for (let n = 30; n < 40; n++)
+          yield* insert({
+            id: `W-${n}`,
+            dueAt: B + 2 * DAY + (n - 29) * HOUR,
+            ownerKind: "person",
+            ownerId: mate,
+          });
+        const named = (body: string | undefined) =>
+          [...(body ?? "").matchAll(/• (W-\d+)/g)].map((m) => m[1]);
+        const told = sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_told
+        WHERE org_id = ${orgId} AND person_id = ${mate} AND sig NOT GLOB 'counted:*'
+        ORDER BY fact_key`.pipe(Effect.map((rows) => rows.map((row) => row.key.split(":")[1])));
+
+        yield* KinPulse.tick(orgId, at);
+        const [first] = yield* mateNotices;
+        assert.include(first, "11 of your tasks need you:");
+        assert.include(first, "and 6 more");
+        assert.deepStrictEqual(named(first), ["W-8", "W-30", "W-31", "W-32", "W-33"]);
+        assert.deepStrictEqual(yield* told, ["W-30", "W-31", "W-32", "W-33", "W-8"]);
+        // The same day says nothing more.
+        yield* KinPulse.tick(orgId, at + HOUR);
+        assert.lengthOf(yield* mateNotices, 1);
+
+        // Overnight one counted task is done and a new one falls late.
+        yield* sql`UPDATE kin_records SET state = 'done' WHERE record_id = 'r-W-36'`;
+        yield* insert({ id: "W-50", dueAt: at + 20 * HOUR, ownerKind: "person", ownerId: mate });
+        yield* TestClock.setTime(at + DAY);
+        yield* KinPulse.tick(orgId, at + DAY);
+        const notices = yield* mateNotices;
+        assert.lengthOf(notices, 2);
+        assert.include(notices[1], "6 of your tasks need you:");
+        assert.include(notices[1], "and 1 more");
+        assert.notInclude(notices[1], "Still open since");
+        assert.deepStrictEqual(named(notices[1]), ["W-34", "W-35", "W-37", "W-38", "W-39"]);
+      }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect("an ordinary notice reads its holder's told rows once", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* letMate;
+      const at = B + 3 * DAY + 12 * HOUR;
+      yield* TestClock.setTime(at);
+      let reads = 0;
+      yield* KinPulse.tick(orgId, at).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) => {
+          const [query, params] = statement.compile();
+          if (query.includes("AS failures") && params.includes(mate)) reads += 1;
+          return Effect.succeed(statement);
+        }),
+      );
+      assert.deepStrictEqual(yield* mateNotices, ["W-8 Invented W-8 was due yesterday."]);
+      assert.strictEqual(reads, 1);
     }).pipe(Effect.provide(chatLayer)),
   );
 
@@ -4610,6 +4687,44 @@ describe("list sections", () => {
           .map((fact) => ({ key: fact.key, actor: fact.actor, consequence: fact.consequence })),
       ),
     );
+
+  it.effect("an entry kept from its holder never brings back what a notice only counted", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* letMate;
+      yield* defineList("bookings", "BK", {
+        fields: [{ key: "bookedFor", label: "Booked for", type: "date", sensitive: false }],
+        remindOn: "bookedFor",
+      });
+      yield* showLists(1, [{ id: "list:bookings", on: true }]);
+      // Hers, late, but a list she can't see without Money: never named, never counted.
+      yield* insert({
+        id: "BK-9",
+        list: "bookings",
+        fields: JSON.stringify({ bookedFor: "2026-11-02" }),
+        ownerKind: "person",
+        ownerId: mate,
+        teamShared: 1,
+      });
+      const at = B + 3 * DAY + 12 * HOUR;
+      yield* TestClock.setTime(at);
+      // With W-8, eleven late tasks she sees: five named, six counted for today.
+      for (let n = 30; n < 40; n++)
+        yield* insert({
+          id: `W-${n}`,
+          dueAt: B + 2 * DAY + (n - 29) * HOUR,
+          ownerKind: "person",
+          ownerId: mate,
+        });
+      yield* KinPulse.tick(orgId, at);
+      const [first] = yield* mateNotices;
+      assert.include(first, "and 6 more");
+      assert.notInclude(first, "BK-9");
+      // Every 15 minutes for an hour, nothing she can see is new: no notice.
+      for (const minutes of [15, 30, 45, 60]) yield* KinPulse.tick(orgId, at + minutes * 60_000);
+      assert.lengthOf(yield* mateNotices, 1);
+    }).pipe(Effect.provide(chatLayer)),
+  );
 
   it.effect(
     "a section's late and due entries reach their holder once; off, or no section, nothing",

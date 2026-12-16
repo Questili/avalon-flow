@@ -3247,6 +3247,34 @@ describe("REST 512 KB output cap handling", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("a PR whose event GitHub lists late still gets its first review", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const number = github.openItem({
+        repo: REPO,
+        pull: true,
+        author: "invented-owner",
+        association: "OWNER",
+        title: "Add a hello script",
+      });
+      // GitHub's events can list minutes to hours after they happen, under their own date.
+      const [late] = github.world.events.splice(0, 1);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      github.world.events.unshift(late!);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      const reviews = (yield* events).filter((wake) => wake.number === number);
+      assert.deepStrictEqual(
+        reviews.map((wake) => wake.kind),
+        ["review"],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect(
     "user events polling holds since_at and events_etag when even fallback page truncates so a later poll still catches the trigger",
     () => {

@@ -224,6 +224,7 @@ import PrivateSchedules from "./migrations/K310_PrivateSchedules.ts";
 import ConnectionInsideHost from "./migrations/K311_ConnectionInsideHost.ts";
 import HelperAsker from "./migrations/K312_HelperAsker.ts";
 import WorkflowAudience from "./migrations/K313_WorkflowAudience.ts";
+import CheckInNativeEdit from "./migrations/K314_CheckInNativeEdit.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -549,6 +550,7 @@ const migrations = {
   "311_ConnectionInsideHost": ConnectionInsideHost,
   "312_HelperAsker": HelperAsker,
   "313_WorkflowAudience": WorkflowAudience,
+  "314_CheckInNativeEdit": CheckInNativeEdit,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 
@@ -562,18 +564,25 @@ export const kinMigrations = Object.keys(migrations)
 
 // The Migrator skips every id at or below the latest applied one, so a migration that
 // merged out of order would silently never run. Refuse to start instead.
-const refuseSkippedMigrations = Effect.fn("KinMigrations.refuseSkipped")(function* () {
+const migrationsCurrent = Effect.fn("KinMigrations.current")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const exists = yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ${table}`;
-  if (exists.length === 0) return;
-  const applied = new Map(
-    (yield* sql<{
-      migration_id: number;
-      name: string;
-    }>`SELECT migration_id, name FROM ${sql(table)}`).map((row) => [row.migration_id, row.name]),
-  );
-  const latest = Math.max(0, ...applied.keys());
+  if (exists.length === 0) return false;
+  const history = yield* sql<{
+    migration_id: number;
+    name: string;
+  }>`SELECT migration_id, name FROM ${sql(table)} ORDER BY migration_id`;
   const registered = yield* kinMigrationLoader;
+  // Even a no-op Migrator run takes a write transaction. Only an exact match is read-only.
+  if (
+    history.length === registered.length &&
+    registered.every(
+      ([id, name], index) => history[index]!.migration_id === id && history[index]!.name === name,
+    )
+  )
+    return true;
+  const applied = new Map(history.map((row) => [row.migration_id, row.name]));
+  const latest = Math.max(0, ...applied.keys());
   const newest = registered.at(-1)?.[0] ?? 0;
   if (latest > newest) {
     return yield* new Migrator.MigrationError({
@@ -584,7 +593,7 @@ const refuseSkippedMigrations = Effect.fn("KinMigrations.refuseSkipped")(functio
   const skipped = registered.filter(([id]) => id < latest && !applied.has(id));
   // Two branches can take the same number; the Migrator would treat the second as already run.
   const renamed = registered.filter(([id, name]) => applied.has(id) && applied.get(id) !== name);
-  if (skipped.length === 0 && renamed.length === 0) return;
+  if (skipped.length === 0 && renamed.length === 0) return false;
   const names = (list: typeof registered) => list.map(([id, name]) => `${id}_${name}`).join(", ");
   return yield* new Migrator.MigrationError({
     kind: "BadState",
@@ -596,6 +605,6 @@ const refuseSkippedMigrations = Effect.fn("KinMigrations.refuseSkipped")(functio
 });
 
 export const runKinMigrations = Effect.fn("KinMigrations.run")(function* () {
-  yield* refuseSkippedMigrations();
+  if (yield* migrationsCurrent()) return [];
   return yield* run({ table, loader: kinMigrationLoader });
 });

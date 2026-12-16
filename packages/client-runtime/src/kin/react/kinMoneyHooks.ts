@@ -369,9 +369,12 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     const state: KinDatesState =
       held === null || (held.read._tag !== "ready" && held.request !== request)
         ? { _tag: "loading" }
-        : held.read._tag !== "ready"
-          ? held.read
-          : { ...held.read, refreshing: held.request !== request };
+        : held.read._tag === "refused"
+          ? // Money's dates are for people who see Money; the calendars beside them are everyone's.
+            { _tag: "ready", rows: [], more: false, refreshing: false }
+          : held.read._tag !== "ready"
+            ? held.read
+            : { ...held.read, refreshing: held.request !== request };
     return { state, retry: () => setAttempt((count) => count + 1) };
   }
 

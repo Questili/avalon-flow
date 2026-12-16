@@ -70,7 +70,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import type { PersonIdentity } from "../chat/KinIdentity.ts";
+import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
 import { billsOnly } from "../lead/billsOnly.ts";
@@ -78,7 +78,7 @@ import { hashedEventId } from "../lead/eventIds.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { shownAsPicture } from "../lead/turn/content.ts";
 import { PDF_PAGE_IMAGES } from "../lead/turn/pdfPageImages.ts";
-import { ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
+import { ownerLevelSql } from "../people/KinAccess.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { personNamed } from "../people/personNamed.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -98,7 +98,8 @@ import { billReader } from "./billReader.ts";
 import { KinRecords, type Writer } from "./KinRecords.ts";
 import { currencyDigits, dayIn, farAbove, largestIn } from "./money.ts";
 import { fold } from "./nameMatch.ts";
-import { asViewer, confirm, ownerOnly, theOwner, update } from "./ownerWork.ts";
+import { asViewer, confirm, ownerAtSave, theOwner, update } from "./ownerWork.ts";
+import { TapHandover } from "./tapHandover.ts";
 import { payloadHashOf } from "../operations/ActionGateway.ts";
 import * as Operations from "../operations/Operations.ts";
 import { endOfDay, ownerZone, workFailure } from "./recordRows.ts";
@@ -3555,12 +3556,14 @@ const governedKeep = Effect.fn("KinBills.governedKeep")(function* <
   });
   const ops = yield* Operations.resolve();
   const sql = yield* SqlClient.SqlClient;
+  // A Books card's tap keeps it as the books' card action, which its holder may run.
+  const tapped = yield* TapHandover;
   // The keeper's level, then the governed check, in one transaction: a refusal's row under the
   // request's own id rolls back with it, so a retry once allowed again still records.
-  const done = yield* requireOwnerLevel(orgId, person.personId, ownerOnly).pipe(
+  const done = yield* ownerAtSave(person, (yield* KinIdentity).owner).pipe(
     Effect.andThen(
       ops.run(
-        "bills.keep",
+        tapped === "books" ? "money.books" : "bills.keep",
         {
           orgId,
           actor: { kind: "person", personId: person.personId },
@@ -4171,7 +4174,7 @@ const offerDuplicate = Effect.fn("KinBills.offerDuplicate")(function* (
     source: "host",
     orgId,
     agentId: KinAgentId.make(row.agentId),
-    to: { level: "owner" },
+    to: { holders: "books" },
     about: [`bill:${hash}`],
     clientId: `bill-review:${signature}`,
     render: () => ({

@@ -252,9 +252,11 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
+import { KIN_CODING_SETTINGS, kinSettingHidden } from "./kinNoCode";
 import { kinSettingsPageHolding, kinSettingsRowHolding } from "./kinSettingsHolding";
+import { KIN_WEB_ONLY } from "./kinWebOnly";
 
-export { kinSettingsPageHolding, kinSettingsRowHolding };
+export { kinSettingsPageHolding };
 
 const KIN_SETTINGS_PATH_PAGES: Readonly<Record<KinSettingsPath, KinSettingsPage>> = {
   "/settings/company": "company",
@@ -286,3 +288,27 @@ const KIN_SETTINGS_FOUND: ReadonlyMap<
  * on, if it has one. Null for a setting that isn't Kin's.
  */
 export const kinSettingFound = (id: string) => KIN_SETTINGS_FOUND.get(id) ?? null;
+
+const KIN_SEARCH_IDS: ReadonlySet<string> = new Set(
+  KIN_SETTINGS_SEARCH_ITEMS.map((item) => item.id),
+);
+
+/**
+ * What the app's settings search leaves out for Kin: Kin's own settings without a host running
+ * Kin, Deal stages while Deals is off, in the Kin web app the coding settings, and over Kin the
+ * coding pages the sidebar leaves out until Developer mode (`codingPagesHidden`).
+ */
+export const kinSettingsSearchHidden =
+  (
+    kin: {
+      readonly host: boolean;
+      readonly dealsOn: boolean;
+      readonly codingPagesHidden?: boolean;
+    },
+    kinOnly = KIN_WEB_ONLY,
+  ) =>
+  (item: SettingsSearchItem): boolean =>
+    (KIN_SEARCH_IDS.has(item.id) && !kin.host) ||
+    (item.id === "kin-deals" && !kin.dealsOn) ||
+    (kinOnly && (KIN_CODING_SETTINGS.has(item.to) || kinSettingHidden(item.id, true))) ||
+    (kin.codingPagesHidden === true && KIN_CODING_SETTINGS.has(item.to));

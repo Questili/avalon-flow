@@ -26,3 +26,5 @@ Confirmed against `8a3a53f82ce`
 **Fixed 2026-11-27** (spec change), against `fix/kin-triage-off-at-once`: `claimTrigger` and `postIssueComment` both read the stored switch in the transaction that claims a wake or the comment receipt, respectively. Off leaves no new claim. `OffAtOnce` is now checked for both actions: 11 rules hold across 325,978 states; 16/16 variants caught, including `off-at-claim` (read → off → wake) and `off-at-post` (wake → off → post). The runner's Covers list is unchanged.
 
 Confirmed against `73a62308020`
+
+**Re-confirmed 2026-12-16** (no spec change). A re-review's diff (`changesSince` in `GitHubWatch.ts`) is what changed since the reviewed head, or the whole PR against its base when that range may hold a merge: the prompt's text, not whether or how often a trigger wakes. The owner's events feed no longer stops at an older-dated row; it keeps reading the page, as the model's look already reads the whole thread.

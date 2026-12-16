@@ -5,8 +5,11 @@ import {
   KinMailRuleCardState,
   type KinWidgetId,
   KinMailRuleCreateInput,
+  kinMailRuleHasFilter,
   kinMailRuleHasRetiredClass,
+  kinMailRuleRetiredOnly,
   type KinMailRuleMatch,
+  type KinMailRuleStoredHold,
   type KinMailRule,
   type KinMailRuleHistory,
   type KinMailRulePreview,
@@ -78,6 +81,10 @@ const changed = failure(
 const unrunnable = failure(
   "invalid_state",
   "This rule can't run because its condition isn't supported anymore. Edit it to choose another condition, or remove it.",
+);
+const retiredNeedsFilter = failure(
+  "invalid_state",
+  "This rule's condition, mail from a sender whose bill was filed before, isn't supported anymore. Choose a sender, subject phrase, file or kind of mail to replace it.",
 );
 const notPaused = failure(
   "invalid_state",
@@ -417,7 +424,11 @@ const make = Effect.gen(function* () {
     const row = yield* one(ref);
     if (row.state === "removed") return yield* notFound;
     if (row.state === "proposed") return yield* notReady;
-    if (checkedMatch(row) === undefined) return yield* changed;
+    const stored = checkedMatch(row);
+    if (stored === undefined) return yield* changed;
+    // Dropping a retired condition and naming nothing else would widen the rule to every mail.
+    if (kinMailRuleRetiredOnly(stored) && !kinMailRuleHasFilter(input.match))
+      return yield* retiredNeedsFilter;
     const { matchJson, contentSha256: hash } = yield* checkedContent(input);
     if (hash !== row.contentHash || matchJson !== row.matchJson || input.what !== row.what) {
       const now = yield* Clock.currentTimeMillis;
@@ -499,7 +510,8 @@ const make = Effect.gen(function* () {
     type Entry = KinMailRuleHistory["entries"][number];
     type MailEntry = Extract<Entry, { kind: "mail" }>;
     const rows = yield* sql<
-      Omit<MailEntry, "kind" | "refs" | "manual"> & {
+      Omit<MailEntry, "kind" | "refs" | "manual" | "holdReason"> & {
+        holdReason: KinMailRuleStoredHold | null;
         class: string;
         refsJson: string | null;
         manual: 0 | 1;
@@ -540,11 +552,23 @@ const make = Effect.gen(function* () {
         LEFT JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
       ORDER BY a.noticed_at DESC, a.arrival_id DESC, r.settled_at DESC, r.event_id DESC`;
     const entries = rows.map(
-      ({ class: kind, refsJson, manual, gapRefs, retryAt, mailbox, ...entry }): Entry => {
+      ({
+        class: kind,
+        refsJson,
+        manual,
+        gapRefs,
+        retryAt,
+        mailbox,
+        holdReason,
+        ...entry
+      }): Entry => {
         if (kind !== "gap")
           return {
             kind: "mail",
             ...entry,
+            ...(holdReason === "condition_retired"
+              ? { holdReason: "wording_changed" as const, conditionRetired: true as const }
+              : { holdReason }),
             ...(manual === 1 ? { manual: true as const } : {}),
             refs: Option.getOrNull(decodeRefs(refsJson)),
           };

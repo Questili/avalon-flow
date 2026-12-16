@@ -1,7 +1,7 @@
 import { KIN_SEND_HOLD_MS, KIN_STOP_PENDING_MAX_MS } from "@t3tools/client-runtime/kin/kinLive";
 import { EnvironmentId, KinChatId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { expectKinScreenAccessible } from "./kinA11y.testkit";
 
 // The host: what Send was sent, and a refusal it answers with when set; which runs were asked to
@@ -535,6 +535,23 @@ const said = () =>
   document.querySelector('p.sr-only[aria-live="polite"][aria-atomic="true"]')?.textContent;
 
 describe("sending from a chat", () => {
+  it("lets go of each closed chat's draft subscription without losing its words", async () => {
+    setup(null);
+    const subscriptions: WeakRef<object>[] = [];
+    for (const chatId of ["draft-a", "draft-b", "draft-c"]) {
+      await using _screen = await screen(chatId);
+      const box = page.getByRole("textbox");
+      await userEvent.fill(box, "Invented: " + chatId);
+      const atom = kinDraftAtom(kinDraftKey(EnvironmentId.make("env-1"), "org-1", chatId));
+      expect(appAtomRegistry.get(atom)).toBe("Invented: " + chatId);
+      subscriptions.push(new WeakRef(appAtomRegistry.getNodes().get(atom)!));
+    }
+    await cdp().send("HeapProfiler.collectGarbage");
+    expect(subscriptions.filter((ref) => ref.deref() !== undefined)).toHaveLength(0);
+    await using _again = await screen("draft-a");
+    await expect.element(page.getByRole("textbox")).toHaveValue("Invented: draft-a");
+  });
+
   it("sends what was typed once, to this chat, and empties the box", async () => {
     setup(null);
     await using _screen = await screen("chat-a");
@@ -586,6 +603,28 @@ describe("sending from a chat", () => {
 
     held.reject(new Error("Invented: storage unavailable"));
     await expect.element(box).toHaveValue("Invented: the van is booked for Saturday");
+  });
+
+  it("does not announce an old refusal again when a later send is echoed", async () => {
+    setup("refused");
+    await using _screen = await screen("chat-echo");
+    const box = page.getByRole("textbox");
+    await userEvent.type(box, "Invented: first");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Not sent: you can't post here");
+    expect(said()).toBe("Not sent");
+
+    host.refuse = null;
+    await userEvent.type(box, "Invented: next");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(said()).toBe("Sent"));
+    await act(() => kinOutbox.forgetEchoed(new Set([String(host.sends[1]!.clientMessageId)])));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Not sent: you can't post here");
+    expect(said()).toBe("Sent");
   });
 
   it("shows the host's refusal on the message, and Edit puts its words back in the box", async () => {

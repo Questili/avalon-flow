@@ -479,6 +479,8 @@ const IssuePlan = Schema.Struct({
   key: Schema.String,
   rev: Schema.Number,
   number: Schema.String,
+  /** The date an undated draft's card showed; cards sealed before it carry none. */
+  day: Schema.optionalKey(KinDay),
   draw: CardDraw,
 });
 export type IssuePlan = typeof IssuePlan.Type;

@@ -1,15 +1,27 @@
 import { isElectron } from "../env";
-import type { SettingsSearchItem } from "../components/settings/settingsSearch";
-import { KIN_CODING_SETTINGS } from "./kinRootLanding";
-import { KIN_SETTINGS_SEARCH_ITEMS } from "./kinSettingsSearch";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 
-export {
-  KIN_CODING_SETTINGS,
-  kinCodingLanding,
-  kinRootLanding,
-  redirectCodingToKin,
-} from "./kinRootLanding";
+export { kinCodingLanding, redirectCodingToKin } from "./kinRootLanding";
+
+/** T3 Code's Settings pages that only serve coding threads; the Kin web app shows none of them. */
+export const KIN_CODING_SETTINGS: ReadonlySet<string> = new Set([
+  "/settings/chat",
+  "/settings/diffs",
+  "/settings/voice",
+  "/settings/snap-shot",
+  "/settings/threads",
+  "/settings/browser",
+  "/settings/devices",
+  "/settings/scheduled-tasks",
+  "/settings/projects",
+  "/settings/source-control",
+  "/settings/worktrees",
+  "/settings/archived",
+  // Kin keeps nothing in Labs once linking to other machines is off
+  "/settings/labs",
+  // MCP servers for coding agents
+  "/settings/tools",
+]);
 
 /**
  * Rows and sections on the Settings pages Kin keeps that only serve coding threads, by their
@@ -122,27 +134,3 @@ export function kinSettingsShown<Item extends { readonly id?: string; readonly t
 ): ReadonlyArray<Item> {
   return kinOnly ? items.filter((item) => !codingSetting(item)) : items;
 }
-
-const KIN_SEARCH_IDS: ReadonlySet<string> = new Set(
-  KIN_SETTINGS_SEARCH_ITEMS.map((item) => item.id),
-);
-
-/**
- * What the app's settings search leaves out for Kin: Kin's own settings without a host running
- * Kin, Deal stages while Deals is off, in the Kin web app the coding settings, and over Kin the
- * coding pages the sidebar leaves out until Developer mode (`codingPagesHidden`).
- */
-export const kinSettingsSearchHidden =
-  (
-    kin: {
-      readonly host: boolean;
-      readonly dealsOn: boolean;
-      readonly codingPagesHidden?: boolean;
-    },
-    kinOnly = KIN_WEB_ONLY,
-  ) =>
-  (item: SettingsSearchItem): boolean =>
-    (KIN_SEARCH_IDS.has(item.id) && !kin.host) ||
-    (item.id === "kin-deals" && !kin.dealsOn) ||
-    (kinOnly && codingSetting(item)) ||
-    (kin.codingPagesHidden === true && KIN_CODING_SETTINGS.has(item.to));

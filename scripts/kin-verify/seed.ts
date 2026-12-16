@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { acceptInvite, agentOf, database, ownerToken, originOf, runTurn } from "./actors.ts";
+import { AMBERMILL_PROFILE } from "./ambermill.ts";
 import { benchImport, benchTurns } from "./benchSeed.ts";
 import { lookbookImport, lookbookMoney, lookbookTurns } from "./lookbookSeed.ts";
 import {
@@ -246,13 +247,7 @@ export async function seed(
     await owner.call("kin.work.setCompanyProfile", {
       orgId: ORG,
       rev: profile.rev,
-      legalName: "Ambermill Studio LLP",
-      tradeName: "Ambermill",
-      address: "4 Example Lane, Bengaluru 560001",
-      placeOfSupply: "Karnataka",
-      // Without one, Money asks for the country before anything else.
-      country: "IN",
-      homeCurrency: "INR",
+      ...AMBERMILL_PROFILE,
     });
     for (const agent of AGENTS) {
       const created = (await owner.call("kin.lead.create", {

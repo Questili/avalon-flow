@@ -37,7 +37,7 @@ import { kinHostLacksCall } from "./kinHost.ts";
 import { kinLimitsOn } from "./kinLimitsOff.ts";
 import { kinSentences } from "./kinScreenState.ts";
 
-export { KIN_MAIL_RULE_METHODS, makeKinMailRules } from "./kinMailRulesRpc.ts";
+export { KIN_MAIL_RULE_METHODS } from "./kinMailRulesRpc.ts";
 
 /**
  * Mail rules under a company mailbox in Settings → Connections, said once for web and phone.
@@ -175,6 +175,7 @@ export const KIN_MAIL_RULES = {
     monthly_limit: "Held: limit reached",
     sender_unverified: "Held: sender not verified",
   } satisfies Record<KinMailRuleHoldReason, string>,
+  heldRetired: "Held: its condition isn't supported anymore",
   /** What a run did, from what Kin saw it post. */
   ranAnd: {
     posted_message: "Ran: the lead answered in the rule's chat",
@@ -720,6 +721,7 @@ const recordKey = (refs: unknown): string | null => {
 
 function happened(entry: Extract<KinMailRuleEntry, { kind: "mail" }>): string {
   const copy = KIN_MAIL_RULES.happened;
+  if (entry.conditionRetired === true) return KIN_MAIL_RULES.heldRetired;
   if (entry.holdReason !== undefined && entry.holdReason !== null)
     return KIN_MAIL_RULES.heldBecause[entry.holdReason];
   if (entry.state !== "woke") return copy[entry.state];

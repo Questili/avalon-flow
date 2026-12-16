@@ -9,7 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 
-import { summarizeUiFuzz } from "./summarize.ts";
+import { bombadilAvailable, summarizeUiFuzz } from "./summarize.ts";
 
 const here = import.meta.dirname;
 const root = NodePath.resolve(here, "../../..");
@@ -23,6 +23,12 @@ const { values: args } = NodeUtil.parseArgs({
   },
 });
 if (!args.out) throw new Error("--out <dir> is required (outside ~/.t3)");
+if (!bombadilAvailable(args.bombadil)) {
+  console.error(
+    `[kin-ui] could not run Bombadil at ${args.bombadil}: set BOMBADIL to its executable path`,
+  );
+  process.exit(1);
+}
 const out = NodePath.resolve(args.out);
 if (out.startsWith(NodePath.join(NodeOS.homedir(), ".t3")))
   throw new Error(`Refusing to write under ~/.t3: ${out}`);
@@ -188,7 +194,7 @@ try {
     );
     const started = Date.now();
     const log = NodeFS.openSync(NodePath.join(dir, "bombadil.log"), "w");
-    const code = await new Promise<number>((resolve) => {
+    const code = await new Promise<number>((resolve, reject) => {
       NodeChildProcess.spawn(
         args.bombadil,
         [
@@ -217,7 +223,13 @@ try {
           ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
         ],
         { stdio: ["ignore", log, log] },
-      ).on("exit", (c) => resolve(c ?? 1));
+      )
+        .once("error", (error) =>
+          reject(
+            new Error(`${role}: could not run Bombadil at ${args.bombadil}: ${error.message}`),
+          ),
+        )
+        .once("exit", (c) => resolve(c ?? 1));
     });
     await stopServer();
     summary[role] = {

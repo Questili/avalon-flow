@@ -253,7 +253,11 @@ describe("kinSpaceHome", () => {
       kinSpaceHome({ ...view, ownerLevel: true }, m).choices.map((one) => one.label);
     expect(label(tasksView({ hiddenParts: [] }))).toEqual(["Tasks", "Tasks as a list"]);
     const composed = kinSpaceComposeHome("tasks", tasksView({ hiddenParts: [] }).body);
-    expect(label({ ...tasksView(), body: composed })).toEqual(["Tasks", "Tasks"]);
+    expect(label({ ...tasksView(), body: composed })).toEqual(["Tasks as a list", "Tasks"]);
+    const hidden = kinSpaceComposeHome("tasks", tasksView().body);
+    expect(label({ ...tasksView(), body: hidden })).toEqual(["Tasks as a list", "Tasks"]);
+    const custom = kinSpaceComposeHome("tasks", tasksView({}, "Urgent tasks").body);
+    expect(label({ ...tasksView(), body: custom })).toEqual(["Urgent tasks", "Tasks"]);
     const renamed = {
       ...composed,
       pages: composed.pages.map((page) => ({
@@ -263,7 +267,7 @@ describe("kinSpaceHome", () => {
         ),
       })),
     };
-    expect(label({ ...tasksView(), body: renamed })).toEqual(["Tasks", "Our queue"]);
+    expect(label({ ...tasksView(), body: renamed })).toEqual(["Tasks as a list", "Our queue"]);
   });
 
   it("orders composed Money parts to match KIN_MONEY_BLOCKS and keeps composed homes equivalent to rev0", () => {

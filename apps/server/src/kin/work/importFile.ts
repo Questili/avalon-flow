@@ -520,6 +520,7 @@ type Stored = {
     fields: ReturnType<typeof parseFields>;
   }>;
   readonly contacts: ReadonlyArray<{
+    recordId: string;
     key: string;
     partyId: string;
     name: string;
@@ -553,8 +554,14 @@ const storedFor = Effect.fn("KinImportFile.stored")(function* (orgId: KinOrgId, 
     SELECT origin_key AS origin, title AS name, ${clientFamily(sql, sql`category`)} AS family, state
     FROM kin_records WHERE org_id = ${orgId} AND origin_key >= ${`import:${batch}:client:`}
       AND origin_key < ${`import:${batch}:client;`} ORDER BY origin_key`;
-  const contacts = yield* sql<{ key: string; partyId: string; name: string; fields: string }>`
-    SELECT key, party_id AS "partyId", title AS name, fields_json AS fields FROM kin_records
+  const contacts = yield* sql<{
+    recordId: string;
+    key: string;
+    partyId: string;
+    name: string;
+    fields: string;
+  }>`
+    SELECT record_id AS "recordId", key, party_id AS "partyId", title AS name, fields_json AS fields FROM kin_records
     WHERE org_id = ${orgId} AND register_id = 'contacts' AND state <> 'dropped'
       AND origin_key NOT GLOB ${`import:${batch}:contact:*`}
       AND party_id IS NOT NULL
@@ -658,7 +665,15 @@ const addWarning = (omissions: Omissions, line: number | null, reason: string) =
   const prior = omissions.get(line) ?? [];
   if (!prior.includes(reason)) omissions.set(line, [...prior, reason]);
 };
+type RowReview = NonNullable<KinImportCheck["rowReview"]>;
+type ContactReview = RowReview["contacts"][string];
 type Resolved = {
+  readonly rowReview: {
+    readonly contacts: Record<string, ContactReview>;
+    readonly stages: Record<string, string>;
+    readonly skipped: Record<string, string>;
+  };
+  readonly left: string[];
   readonly check: Omit<
     KinImportCheck,
     "batch" | "rows" | "columns" | "mapping" | "checked" | "leftOut" | "more"
@@ -738,6 +753,8 @@ const numbersOf = (name: string) =>
     .match(/\p{N}+/gu)
     ?.join(" ") ?? "";
 
+const STAGE_SKIPPED = "Left out, as you chose for its stage.";
+
 const resolve = (
   csv: Csv,
   mapping: KinImportMapping,
@@ -746,12 +763,21 @@ const resolve = (
   header: { readonly batch: string; readonly file: string },
   today: string,
   dealsOn: boolean,
+  review?: RowReview,
 ): Resolved | KinChatError => {
+  const contacts: Record<string, ContactReview> = {};
+  const stagesBySource: Record<string, string> = {};
+  const skipped: Record<string, string> = {};
+  const left: string[] = [];
   const omissions: Omissions = new Map();
   const leave = (line: number, reason: string) => {
     omissions.set(line, [reason]);
   };
   const warn = (line: number, reason: string) => addWarning(omissions, line, reason);
+  const omit = (line: number, reason: string, summary = reason) => {
+    left.push(summary);
+    warn(line, reason);
+  };
   const columns = (target: KinImportTarget) =>
     mapping.columns.flatMap((one, index) => (one === target ? [index] : []));
   const cell = (target: KinImportTarget) => {
@@ -782,7 +808,10 @@ const resolve = (
     owner: cell("owner"),
   };
 
-  const hasDeals = dealsOn && columns("deal.title").length > 0;
+  const hasDeals =
+    dealsOn &&
+    columns("deal.title").length > 0 &&
+    (!review || Object.keys(review.stages).length > 0);
   const conventions = new Map<number, ColumnMark>();
   let needsCurrency = false;
   const rows: Array<Row> = [];
@@ -1117,6 +1146,10 @@ const resolve = (
       checkedClients.set(source, { recordId, key, name, family });
       matched += 1;
     }
+    if (review?.skipped[source]) {
+      omit(group[0]!.line, review.skipped[source]);
+      continue;
+    }
     emit(
       {
         client: {
@@ -1154,10 +1187,50 @@ const resolve = (
         (one) => one,
       ).map((one) => clip(one, 500));
       const role = firstOf(person, (row) => row.role);
-      const had =
-        theirs.find((one) =>
-          personEmails.some((email) => one.emails.includes(email.toLowerCase())),
-        ) ?? theirs.find((one) => fold(one.name) === fold(personName));
+      const line = person[0]!.line;
+      const contactSource = `p${line}`;
+      if (review?.skipped[contactSource]) {
+        omit(line, review.skipped[contactSource]);
+        continue;
+      }
+      // A rename does not move a fill to a namesake. A planned creation must not
+      // turn into a fill, either. Legacy Apply requests have no row review.
+      const checked = review?.contacts[contactSource];
+      const had = checked
+        ? theirs.find((one) => one.recordId === checked.id)
+        : (theirs.find((one) =>
+            personEmails.some((email) => one.emails.includes(email.toLowerCase())),
+          ) ?? theirs.find((one) => fold(one.name) === fold(personName)));
+      if (review && (checked === undefined) !== (had === undefined)) {
+        const field = phones.length && !role && !personEmails.length ? "’s phone" : "";
+        omit(line, `${clip(personName, 36)}${field}: the contact changed since the check.`);
+        continue;
+      }
+      if (checked && had) {
+        const existing = contactAll(had.fields, "phone");
+        if (
+          !checked.keep.includes("phones") &&
+          existing.length &&
+          phones.some((phone) => !existing.includes(phone))
+        )
+          omit(line, `${clip(personName, 36)}’s phone: already filled since the check.`);
+        if (
+          !checked.keep.includes("emails") &&
+          had.emails.length &&
+          personEmails.some((email) => !had.emails.includes(email.toLowerCase()))
+        )
+          omit(line, `${clip(personName, 36)}’s email: already filled since the check.`);
+        const currentRole = fieldText(had.fields, "role");
+        if (!checked.keep.includes("role") && role && currentRole && currentRole !== role)
+          omit(line, `${clip(personName, 36)}’s role: already filled since the check.`);
+      }
+      if (had && !review) {
+        const keep: Array<"phones" | "emails" | "role"> = [];
+        if (contactAll(had.fields, "phone").length) keep.push("phones");
+        if (had.emails.length) keep.push("emails");
+        if (fieldText(had.fields, "role") !== null) keep.push("role");
+        contacts[contactSource] = { id: had.recordId, keep };
+      }
       if (had === undefined) will.contacts += 1;
       else if (matches.length > 0 && matches.at(-1)!.source === source) {
         const kept = [
@@ -1178,14 +1251,16 @@ const resolve = (
       emit(
         {
           contact: {
-            source: `p${person[0]!.line}`,
+            source: contactSource,
             client: source,
             name: personName,
-            ...(role === "" ? {} : { role: clip(role, 500) }),
-            ...(personEmails.length === 0
+            ...(role === "" || checked?.keep.includes("role") ? {} : { role: clip(role, 500) }),
+            ...(personEmails.length === 0 || checked?.keep.includes("emails")
               ? {}
               : { emails: personEmails.map((one) => clip(one, 500)).slice(0, 20) }),
-            ...(phones.length === 0 ? {} : { phones: phones.slice(0, 20) }),
+            ...(phones.length === 0 || checked?.keep.includes("phones")
+              ? {}
+              : { phones: phones.slice(0, 20) }),
             ...(had === undefined ? {} : { match: had.key }),
           },
         },
@@ -1202,11 +1277,28 @@ const resolve = (
       const first = deal[0]!;
       const dealSource = `d${first.line}`;
       if (!dealsOn) {
+        skipped[dealSource] = DEALS_OFF;
         if (!stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`))
           warn(first.line, DEALS_OFF);
         continue;
       }
-      const known = stageFor(first.stage);
+      const skippedAtCheck = review?.skipped[dealSource];
+      if (skippedAtCheck) {
+        omit(
+          first.line,
+          skippedAtCheck,
+          skippedAtCheck === STAGE_SKIPPED
+            ? `${clip(first.deal, 36)} (stage skipped).`
+            : skippedAtCheck,
+        );
+        continue;
+      }
+      const reviewedStage = review?.stages[dealSource];
+      if (reviewedStage !== undefined && !stored.stages.some((one) => one.id === reviewedStage)) {
+        omit(first.line, `${clip(first.deal, 36)}: its stage is no longer available.`);
+        continue;
+      }
+      const known = reviewedStage ?? stageFor(first.stage);
       const decided = decisions.stages?.[fold(first.stage)];
       const stage =
         known ??
@@ -1227,9 +1319,11 @@ const resolve = (
         continue;
       }
       if (stage === "skip") {
-        warn(first.line, "Left out, as you chose for its stage.");
+        skipped[dealSource] = STAGE_SKIPPED;
+        warn(first.line, STAGE_SKIPPED);
         continue;
       }
+      stagesBySource[dealSource] = stage;
       const fresh = !stored.dealOrigins.has(`import:${header.batch}:deal:${dealSource}`);
       const price = fresh ? first.price : undefined;
       const money =
@@ -1326,6 +1420,8 @@ const resolve = (
     amountChoices,
     omissions,
     checkedClients,
+    rowReview: { contacts, stages: stagesBySource, skipped },
+    left,
     lineOf,
     datesPassed,
   };
@@ -1375,9 +1471,10 @@ const fileOf = Effect.fn("KinImportFile.file")(function* (
 
 const linesOf = (lines: ReadonlyArray<string>) => Stream.fromIterable(lines);
 const leftOutOf = (omissions: ReadonlyMap<number | null, ReadonlyArray<string>>) => {
-  const all = [...omissions].flatMap(([line, reasons]) =>
-    reasons.map((reason): KinImportLeftOut => ({ line, reason })),
-  );
+  // In file order, so the check and the import list the same rows the same way.
+  const all = [...omissions]
+    .toSorted(([a], [b]) => (a ?? 0) - (b ?? 0))
+    .flatMap(([line, reasons]) => reasons.map((reason): KinImportLeftOut => ({ line, reason })));
   return { leftOut: all.slice(0, LISTED), more: Math.max(0, all.length - LISTED) };
 };
 
@@ -1401,6 +1498,7 @@ const plan = Effect.fn("KinImportFile.plan")(function* (
     onProblem: (problem) => {
       if (problem.line !== null && resolved.amountChoices.has(problem.line))
         rejected.add(problem.line);
+      if (problem.source) resolved.rowReview.skipped[problem.source] = problem.reason;
       recordProblem(resolved, problem);
     },
   });
@@ -1424,6 +1522,7 @@ const resolvedFor = Effect.fn("KinImportFile.resolved")(function* (
   batch: string,
   mapping: KinImportMapping,
   decisions: KinImportDecisions | undefined,
+  review?: RowReview,
 ) {
   if (mapping.columns.length !== csv.headers.length)
     return yield* invalid("The columns changed since the file was read. Choose the file again.");
@@ -1441,6 +1540,7 @@ const resolvedFor = Effect.fn("KinImportFile.resolved")(function* (
     { batch, file: file.name },
     today,
     dealsOn,
+    review,
   );
   if (isKinError(resolved)) return yield* resolved;
   // Bind every group, not just the bounded list shown in the preview. The batch itself must
@@ -1500,6 +1600,7 @@ export const check = Effect.fn("KinImportFile.check")(function* (
     } satisfies KinImportCheck;
   const { report, amountExamples } = yield* plan(input.orgId, personId, input.file.name, resolved);
   const needsMark = mapping.decimalMark === undefined && amountExamples.length > 0;
+  const ready = resolved.check.ready && !needsMark;
   return {
     ...base,
     ...resolved.check,
@@ -1507,7 +1608,8 @@ export const check = Effect.fn("KinImportFile.check")(function* (
       ...resolved.check.asks,
       ...(amountExamples.length ? { decimalMark: needsMark, amountExamples } : {}),
     },
-    ready: resolved.check.ready && !needsMark,
+    ready,
+    ...(ready ? { rowReview: resolved.rowReview } : {}),
     will: {
       prospects: report.prospects,
       clients: report.clients.create - report.prospects,
@@ -1535,6 +1637,7 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
     batch,
     input.mapping,
     input.decisions,
+    input.rowReview,
   );
   if (input.clientReview !== resolved.clientReview) return yield* CLIENTS_CHANGED;
   const undecided = invalid("Some rows still need a decision. Decide them, then import.");
@@ -1555,11 +1658,21 @@ export const apply = Effect.fn("KinImportFile.apply")(function* (
     guard,
     file: input.file.name,
     checkedClients: resolved.checkedClients,
-    onProblem: (problem) => recordProblem(accepted, problem),
+    checkedContacts: input.rowReview?.contacts,
+    onProblem: (problem) => {
+      recordProblem(accepted, problem);
+      if (input.rowReview && problem.line !== null) resolved.left.push(problem.reason);
+    },
   });
   if (upload !== null) yield* releaseImportFile(upload);
+  const imported =
+    report.clients.create + report.contacts.create + report.deals.create + report.filled;
+  const first = resolved.left[0];
   return {
     batch,
+    ...(first
+      ? { receipt: `Imported ${imported}. Left out ${resolved.left.length}: ${clip(first, 85)}` }
+      : {}),
     added: {
       prospects: report.prospects,
       clients: report.clients.create - report.prospects,

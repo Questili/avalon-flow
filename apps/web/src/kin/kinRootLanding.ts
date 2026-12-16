@@ -4,6 +4,7 @@ import { KIN_INVITE_LINK_PATH } from "@t3tools/shared/kinJoinLink";
 import { redirect } from "@tanstack/react-router";
 
 import { GUEST_PAGE_PATH } from "../guestPage";
+import { KIN_CODING_SETTINGS } from "./kinNoCode";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 
 declare module "@tanstack/react-router" {
@@ -26,26 +27,6 @@ const KIN_KEEPS = [
   GUEST_PAGE_PATH,
   KIN_INVITE_LINK_PATH,
 ];
-
-/** T3 Code's Settings pages that only serve coding threads; the Kin web app shows none of them. */
-export const KIN_CODING_SETTINGS: ReadonlySet<string> = new Set([
-  "/settings/chat",
-  "/settings/diffs",
-  "/settings/voice",
-  "/settings/snap-shot",
-  "/settings/threads",
-  "/settings/browser",
-  "/settings/devices",
-  "/settings/scheduled-tasks",
-  "/settings/projects",
-  "/settings/source-control",
-  "/settings/worktrees",
-  "/settings/archived",
-  // Kin keeps nothing in Labs once linking to other machines is off
-  "/settings/labs",
-  // MCP servers for coding agents
-  "/settings/tools",
-]);
 
 // T3 Code's two-part addresses that aren't a thread's `/<environmentId>/<threadId>`.
 const NOT_A_THREAD = new Set(["draft", "projects", "settings", "kin"]);

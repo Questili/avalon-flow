@@ -1,6 +1,6 @@
 import {
   KinEventId,
-  KinMailRuleHoldReason,
+  KinMailRuleStoredHold,
   KinOrgId,
   type KinAgentId,
   type KinChatId,
@@ -198,7 +198,7 @@ export class KinLeadPromptError extends Schema.TaggedError<KinLeadPromptError>()
     mailRuleHold: Schema.optional(
       Schema.Struct({
         eventId: KinEventId,
-        reason: KinMailRuleHoldReason,
+        reason: KinMailRuleStoredHold,
       }),
     ),
     mailRuleDrop: Schema.optional(Schema.Struct({ eventId: KinEventId })),

@@ -36,6 +36,7 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
 import { holds } from "../people/handoverRows.ts";
+import { TapHandover } from "./tapHandover.ts";
 import { ownerLevel, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -152,11 +153,15 @@ export const viewerOf = Effect.fn("KinWork.viewer")(function* (
   const { owner } = yield* KinIdentity;
   const person = people.find((candidate) => candidate.orgId === orgId);
   if (person === undefined) return yield* ownerOnly;
+  const tapped = yield* TapHandover;
   return {
     person,
     teammate:
       person.orgId !== owner.orgId ||
-      !(yield* ownerLevel(orgId, person.personId).pipe(Effect.mapError(() => ownerOnly))),
+      !(
+        (yield* ownerLevel(orgId, person.personId).pipe(Effect.mapError(() => ownerOnly))) ||
+        (tapped !== undefined && (yield* holds(orgId, person.personId, tapped).pipe(workFailure)))
+      ),
   };
 });
 export type Viewer = Effect.Success<ReturnType<typeof viewerOf>>;
@@ -183,9 +188,10 @@ export const ownerAtSave = Effect.fn("KinWork.ownerAtSave")(function* (
   handover?: KinHandoverThing,
 ) {
   if (person.orgId !== owner.orgId) return yield* ownerOnly;
-  if (handover === undefined)
+  const granted = handover ?? (yield* TapHandover);
+  if (granted === undefined)
     return yield* requireOwnerLevel(person.orgId, person.personId, ownerOnly).pipe(workFailure);
-  if (!(yield* holds(person.orgId, person.personId, handover).pipe(workFailure)))
+  if (!(yield* holds(person.orgId, person.personId, granted).pipe(workFailure)))
     return yield* ownerOnly;
 });
 

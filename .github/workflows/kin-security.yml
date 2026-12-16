@@ -28,10 +28,11 @@ permissions:
   contents: read
 
 concurrency:
-  # Cancel superseded PR runs to save minutes, while giving every push to main
-  # its own group so a burst of merges never drops a queued security scan.
-  group: kin-security-${{ github.event.pull_request.number || github.sha }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to a PR or to main replaces the run for the commit before it (ci.yml and
+  # kin.yml do the same): a burst of merges otherwise holds a runner per commit. A merge's
+  # commits were already scanned on its PR; weekly and manual runs stand alone.
+  group: kin-security-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.sha }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   secrets:

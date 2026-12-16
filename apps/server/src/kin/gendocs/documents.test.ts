@@ -13,6 +13,7 @@ import {
   KIN_CHOICE_DISMISS_ACTION,
   KinAgentId,
   KinChatError,
+  type KinChatId,
   KinNewInvoiceInput,
   KinOrgId,
   KinPersonId,
@@ -71,6 +72,7 @@ import { ensureBankList } from "../work/statements/bankList.ts";
 import { codingAgentSource } from "../lead/OutsideContent.ts";
 import * as LeadDocuments from "./leadDocuments.ts";
 import { answerReceiptCard } from "./receiptProposals.ts";
+import { remakeAfterIssueTap } from "./make.ts";
 import { createsMoney, makeReceipt, recordReceipt, unsetAgainst } from "./receipts.ts";
 import { assembleInputs, needsEntry, parseRecipe } from "./recipe.ts";
 import { labelChange } from "./recipeLabels.ts";
@@ -1283,6 +1285,38 @@ describe("recipe documents", () => {
       assert.deepStrictEqual(issuedMetadata, [{ pinned: 1, bank: "000111222333" }]);
       const refused = yield* Effect.flip(LeadDocuments.make(scope, request));
       assert.include(refused.message, "The new invoice must still be a draft.");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("an Issue card's tap tells its chat which documents weren't made with the number", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* LeadDocuments.make(scope, invoice({ inputs: { billTo: "9 Invented Road, Pune" } }));
+      const owner = { actor: { _tag: "person", personId: ownerId }, via: "owner" } as const;
+      // The card's tap issues the number; its documents are made again once that commits.
+      yield* Amounts.issueEntry(orgId, owner, "INV-1");
+      const [lead] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+        FROM kin_leads WHERE org_id = ${orgId} LIMIT 1`;
+      const remake = remakeAfterIssueTap({
+        orgId,
+        chatId: lead!.chatId,
+        entryKey: "INV-1",
+        requester: { _tag: "owner", personId: ownerId, writer: owner },
+        admit: Effect.void,
+      });
+      failing.reason = "invoice.pdf: an invented render failure";
+      yield* remake;
+      assert.deepStrictEqual(notices, [
+        {
+          chatId: lead!.chatId,
+          body: "INV-1 is issued, but its documents weren't all made again with its number (Nothing was made. The invoice recipe didn't render because invoice.pdf: an invented render failure). Ask the agent to issue INV-1 again to make them.",
+        },
+      ]);
+      failing.reason = undefined;
+      yield* remake;
+      assert.lengthOf(notices, 1);
+      assert.strictEqual(latestData().number, "INV/26-27/001");
     }).pipe(Effect.provide(layer)),
   );
 
