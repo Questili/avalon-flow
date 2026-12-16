@@ -273,19 +273,9 @@ type UpdateInput = {
   readonly text: string;
 };
 
-type SendFileMeta = {
-  readonly id?: string;
-  readonly name: string;
-  readonly mimeType: string;
-  readonly sizeBytes: number;
-};
 type SentFiles = {
   readonly names: ReadonlyArray<string>;
-  readonly attachments: ReadonlyArray<{
-    readonly name: string;
-    readonly mimeType: string;
-    readonly sizeBytes: number;
-  }>;
+  /** Files IDs from a new-format receipt; `undefined` for a main-format receipt row. */
   readonly fileIds?: ReadonlySet<string> | undefined;
 };
 type PreparedAttachments = {
@@ -297,8 +287,8 @@ type SendInput = UpdateInput & {
   readonly level: SendLevel | "update";
   /** Copies of Files items `kin_send` checked first (`files/chatFiles.ts`), on its first part. */
   readonly attachments?: ReadonlyArray<KinAttachment>;
-  /** Requested Files metadata checked before copying bytes so replays and refusals copy nothing. */
-  readonly requestedFiles?: ReadonlyArray<SendFileMeta>;
+  /** Requested Files IDs checked before copying bytes so replays and refusals copy nothing. */
+  readonly requestedFileIds?: ReadonlyArray<string>;
   /** Copies file bytes into `KinAttachmentStore` only when this wake-up has not sent yet. */
   readonly prepareAttachments?: () => Effect.Effect<PreparedAttachments, KinChatError>;
 };
@@ -373,7 +363,6 @@ const sentFilesFrom = (
   fileIds?: ReadonlySet<string>,
 ): SentFiles => ({
   names: attachments.map((one) => one.name),
-  attachments: attachments.map(({ name, mimeType, sizeBytes }) => ({ name, mimeType, sizeBytes })),
   ...(fileIds === undefined ? {} : { fileIds }),
 });
 
@@ -392,22 +381,10 @@ const parseSendHash = (
     : { baseHash: raw.slice(0, sep) };
 };
 
-const filesCarriedBySent = (requested: ReadonlyArray<SendFileMeta>, sent: SentFiles): boolean => {
-  if (requested.length === 0) return true;
-  if (sent.attachments.length === 0) return false;
-  if (sent.fileIds !== undefined && requested.every((one) => one.id !== undefined))
-    return requested.every((one) => sent.fileIds!.has(one.id!));
-  const remaining = [...sent.attachments];
-  for (const one of requested) {
-    const index = remaining.findIndex(
-      (att) =>
-        att.name === one.name && att.mimeType === one.mimeType && att.sizeBytes === one.sizeBytes,
-    );
-    if (index === -1) return false;
-    remaining.splice(index, 1);
-  }
-  return true;
-};
+const fileSetMatches = (requested: ReadonlySet<string>, sent: SentFiles): boolean =>
+  requested.size === 0 ||
+  sent.fileIds === undefined ||
+  [...requested].every((id) => sent.fileIds!.has(id));
 
 type SkipInput = {
   readonly orgId: KinOrgId;
@@ -1641,10 +1618,20 @@ const make = Effect.gen(function* () {
     if (receipt === undefined && posted === undefined && held === undefined) return;
     // Old in-flight sends have no stored steer boundary, so recovery must not repost their text.
     const through = receipt === undefined ? Infinity : Number(receipt.key.slice(prefix.length));
-    const attachments =
+    // Exclude automatically placed reply pictures so recovered receipts match a first send's file list.
+    const pictureIds = new Set(
+      posted === undefined
+        ? []
+        : (yield* sql<{ attachmentId: string }>`SELECT attachment_id AS "attachmentId"
+              FROM kin_turn_figures
+              WHERE org_id = ${wake.orgId} AND message_id = ${posted.messageId}
+                AND kind = 'picture' AND attachment_id IS NOT NULL`).map((row) => row.attachmentId),
+    );
+    const attachments = (
       posted?.attachmentsJson === undefined || posted.attachmentsJson === null
         ? []
-        : Option.getOrElse(decodeStoredAttachments(posted.attachmentsJson), () => []);
+        : Option.getOrElse(decodeStoredAttachments(posted.attachmentsJson), () => [])
+    ).filter((one) => !pictureIds.has(one.id));
     return {
       through,
       hash: receipt?.hash,
@@ -1730,29 +1717,18 @@ const make = Effect.gen(function* () {
             new TextEncoder().encode(stableStringify([input.text, requestedLevel])),
           )
           .pipe(Effect.map(Hex.encode));
-        const requested: ReadonlyArray<SendFileMeta> =
-          input.requestedFiles ??
-          (input.attachments ?? []).map(({ name, mimeType, sizeBytes }) => ({
-            name,
-            mimeType,
-            sizeBytes,
-          }));
-        const requestedFileIds =
-          requested.length > 0 && requested.every((one) => one.id !== undefined)
-            ? new Set(requested.map((one) => one.id!))
-            : undefined;
-        const hash =
-          requestedFileIds === undefined
-            ? baseHash
-            : `${baseHash}:${stableStringify([...requestedFileIds].toSorted())}`;
+        const requestedIds = new Set(
+          input.requestedFileIds ?? (input.attachments ?? []).map((one) => one.id),
+        );
+        const hash = `${baseHash}:${stableStringify([...requestedIds].toSorted())}`;
         const clientMessageId = sendClientMessageId(wake.wakeupId);
-        // Check existing receipts before copying any file bytes so replays and refusals copy nothing.
+        // Check existing receipts and repeats before copying any file bytes so replays and refusals copy nothing.
         if (yield* wasStopped(wake)) return yield* notRunning;
         if (wake.sendReceipt !== undefined) {
           if (
             wake.sendReceipt.text !== input.text ||
             wake.sendReceipt.level !== requestedLevel ||
-            !filesCarriedBySent(requested, wake.sendReceipt.files)
+            !fileSetMatches(requestedIds, wake.sendReceipt.files)
           )
             return yield* alreadySent;
           return wake.sendReceipt.result;
@@ -1769,7 +1745,7 @@ const make = Effect.gen(function* () {
           if (parsed !== undefined && parsed.baseHash !== baseHash) return yield* alreadySent;
           if (existingStored.posted !== undefined) {
             const sentFiles = sentFilesFrom(existingStored.posted.attachments, parsed?.fileIds);
-            if (!filesCarriedBySent(requested, sentFiles)) return yield* alreadySent;
+            if (!fileSetMatches(requestedIds, sentFiles)) return yield* alreadySent;
             const result = sendResultFor(existingStored.posted.messageId, sentFiles.names);
             wake.sentThrough = existingStored.through;
             wake.sendReceipt = {
@@ -1782,7 +1758,13 @@ const make = Effect.gen(function* () {
             wake.replied = true;
             return result;
           }
-          if (requested.length > 0) return yield* alreadySent;
+          if (requestedIds.size > 0) return yield* alreadySent;
+        }
+        if (input.prepareAttachments !== undefined && requestedLevel !== "check_in") {
+          const text = yield* replyText(wake, body);
+          if (text === "") return yield* new KinReplySendError({ reason: "not posted" });
+          if (alreadySaid(kept?.said ?? (yield* saidBodies(wake)), text))
+            return yield* new KinReplySendError({ reason: "repeat" });
         }
         const prepared =
           input.prepareAttachments === undefined ? undefined : yield* input.prepareAttachments();
@@ -1798,7 +1780,7 @@ const make = Effect.gen(function* () {
                 if (parsed !== undefined && parsed.baseHash !== baseHash) return yield* alreadySent;
                 if (stored.posted !== undefined) {
                   const sentFiles = sentFilesFrom(stored.posted.attachments, parsed?.fileIds);
-                  if (!filesCarriedBySent(requested, sentFiles)) return yield* alreadySent;
+                  if (!fileSetMatches(requestedIds, sentFiles)) return yield* alreadySent;
                   return {
                     result: sendResultFor(stored.posted.messageId, sentFiles.names),
                     through: stored.through,
@@ -1873,15 +1855,17 @@ const make = Effect.gen(function* () {
                       kept,
                     );
               const postedAttachments = delivered?.attachments ?? [];
+              const sentAttachments =
+                delivered === undefined || attachments === undefined
+                  ? []
+                  : attachments.filter((copy) =>
+                      postedAttachments.some((keptCopy) => keptCopy.id === copy.id),
+                    );
               const files = sentFilesFrom(
-                postedAttachments,
-                delivered !== undefined &&
-                  attachments !== undefined &&
-                  attachments.every((copy) =>
-                    postedAttachments.some((keptCopy) => keptCopy.id === copy.id),
-                  )
-                  ? requestedFileIds
-                  : undefined,
+                sentAttachments,
+                delivered !== undefined && sentAttachments.length === (attachments?.length ?? 0)
+                  ? requestedIds
+                  : new Set(),
               );
               const result: SendResult =
                 delivered === undefined

@@ -347,7 +347,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
           ...words,
           orgId,
           wakeupId,
-          requestedFiles: prepared.files,
+          requestedFileIds: prepared.files.map((one) => one.id),
           prepareAttachments: () =>
             prepared.copy().pipe(
               Effect.provideContext(services),

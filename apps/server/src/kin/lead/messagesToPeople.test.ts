@@ -2371,7 +2371,8 @@ it.effect("an agent sends a Files item only to people who can already open it", 
     assert.strictEqual(recoveredDifferent.value.message, alreadySentMessage);
     assert.strictEqual(storedCopies.length, copiesAfterFirst);
 
-    // A main-format receipt row (hash of [text, level] only) matches a same-file retry after upgrade.
+    // A main-format receipt row (bare sha256 of [text, level]) matches as main does: same text
+    // and level returns the original receipt (with posted file names) for any files, copying nothing.
     const mainHash = sha256Hex(stableStringify([replyText, "now"]));
     yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${mainHash}
       WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND call_key GLOB 'kin-send:*'`;
@@ -2383,13 +2384,24 @@ it.effect("an agent sends a Files item only to people who can already open it", 
     });
     assert.isTrue(mainSame.ok, JSON.stringify(mainSame.value));
     assert.deepStrictEqual(mainSame.value, replied.value);
+    // A different file or a renamed file on a main-format row returns the same receipt, copying nothing.
     const mainDifferent = yield* call("kin_send", {
       text: replyText,
       level: "now",
       files: [notes.id],
     });
-    assert.isFalse(mainDifferent.ok);
-    assert.strictEqual(mainDifferent.value.message, alreadySentMessage);
+    assert.isTrue(mainDifferent.ok, JSON.stringify(mainDifferent.value));
+    assert.deepStrictEqual(mainDifferent.value, replied.value);
+    yield* sql`UPDATE kin_files SET name = 'Rates-v2.md' WHERE org_id = ${orgId} AND file_id = ${rates.id}`;
+    yield* recover(wakeupId);
+    const mainRenamed = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(mainRenamed.ok, JSON.stringify(mainRenamed.value));
+    assert.deepStrictEqual(mainRenamed.value, replied.value);
+    yield* sql`UPDATE kin_files SET name = 'Rates.md' WHERE org_id = ${orgId} AND file_id = ${rates.id}`;
     const mainPlain = yield* call("kin_send", { text: replyText, level: "now" });
     assert.isTrue(mainPlain.ok, JSON.stringify(mainPlain.value));
     assert.deepStrictEqual(mainPlain.value, replied.value);
@@ -2428,6 +2440,14 @@ it.effect("an agent sends a Files item only to people who can already open it", 
     });
     assert.isFalse(plainPlusFile.ok);
     assert.strictEqual(plainPlusFile.value.message, alreadySentMessage);
+    yield* recover(plainWakeup);
+    const plainPlusFileRecovered = yield* call("kin_send", {
+      text: "All done.",
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isFalse(plainPlusFileRecovered.ok);
+    assert.strictEqual(plainPlusFileRecovered.value.message, alreadySentMessage);
     assert.strictEqual(storedCopies.length, copiesAfterFirst);
     yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(plainWakeup) });
 
