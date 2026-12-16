@@ -846,6 +846,9 @@ summary of that hour's mail, so mail news can be up to an hour late; the agent t
 needs you. If a mail in that hour carried a sign-in code, a password or a reset link, the summary
 says one arrived, never what it was. Bank alerts, mail a mail rule handles and bills by mail are
 still handled as they arrive, and asking an agent to find or read a mail works at once, as always.
+Your own mailbox (below) gets the same hourly summary in your own direct chat with the Chief of
+staff, for you alone: no one else, no group and no company summary sees it. Nothing is read from it
+while it's paused or signed out, or once you leave the company.
 
 Anyone can also connect their own mail under **Settings → Connections → Your mailboxes**, one
 account or several (**Connect another mailbox**). Their calendars' events show beside your
