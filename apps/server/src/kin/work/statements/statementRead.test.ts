@@ -1395,7 +1395,7 @@ describe("statement files", () => {
           text(
             [
               "Currency: EUR",
-              '"Opening Balance: 10.000,00"',
+              '"Opening Balance: 10.000,00, brought forward"',
               '"Closing Balance: 8.765,44"',
               "Date,Description,Debit,Credit,Balance",
               '2026-11-20,Harbor,"1.234,56",,"8.765,44"',
@@ -1407,32 +1407,57 @@ describe("statement files", () => {
     });
 
     it("reads each amount by its own marks: main's reading, then this one", () => {
-      // [printed, minor units on main, minor units now], in euros.
-      const cells: ReadonlyArray<readonly [string, number | undefined, number | undefined]> = [
-        // Both marks: the last is the decimal.
-        ["1.234,56", undefined, 123_456],
-        ["1.234.567,89", undefined, 123_456_789],
-        ["1,234.56", 123_456, 123_456],
-        ["€ 1.234,56 Cr", undefined, 123_456],
-        // One comma: a decimal unless three digits follow a whole part other than a lone 0.
-        ["12,00", 120_000, 1_200],
-        ["12,5", undefined, 1_250],
-        ["0,00", 0, 0],
-        ["0,880", 88_000, 88],
-        ["0,12345", undefined, undefined],
-        ["12,0000", undefined, undefined],
-        ["1,200", 120_000, 120_000],
-        ["1,25,000", 12_500_000, 12_500_000],
-        ["1,234,56", 12_345_600, 12_345_600],
-        // Points: repeated ones group thousands; a lone one reads as it always did.
-        ["1.234.567", undefined, 123_456_700],
-        ["1.200", 120, 120],
-        ["20.11.2026", undefined, undefined],
-        // Everything else as before.
-        ["1 234,56", undefined, undefined],
+      // [printed, the currency's minor digits, minor units on main, minor units now].
+      const cells: ReadonlyArray<
+        readonly [string, number, number | undefined, number | undefined]
+      > = [
+        // One comma and one or two digits: a decimal comma.
+        ["12,00", 2, 120_000, 1_200],
+        ["12,50", 2, 125_000, 1_250],
+        ["1,23", 2, 12_300, 123],
+        ["11,20", 2, 112_000, 1_120],
+        ["0,20", 2, 2_000, 20],
+        ["0,5", 2, undefined, 50],
+        ["1234,56", 2, undefined, 123_456],
+        ["(12,00)", 2, 120_000, 1_200],
+        ["12,00", 3, 1_200_000, 12_000],
+        ["12,50", 3, 1_250_000, 12_500],
+        ["1,23", 3, 123_000, 1_230],
+        // Three-digit point groups before one comma: a decimal comma.
+        ["1.234,56", 2, undefined, 123_456],
+        ["10.000,00", 2, undefined, 1_000_000],
+        ["1.234.567,89", 2, undefined, 123_456_789],
+        ["€ 1.234,56 Cr", 2, undefined, 123_456],
+        // Everything else as main: three digits after one comma, whatever comes before it.
+        ["0,880", 2, 88_000, 88_000],
+        ["0,001", 2, 100, 100],
+        ["0,250", 2, 25_000, 25_000],
+        ["0,880", 3, 880_000, 880_000],
+        ["0,001", 3, 1_000, 1_000],
+        ["0,250", 3, 250_000, 250_000],
+        ["1,200", 2, 120_000, 120_000],
+        ["0,00", 2, 0, 0],
+        ["1,25,000", 2, 12_500_000, 12_500_000],
+        ["1,234,56", 2, 12_345_600, 12_345_600],
+        ["1,234.56", 2, 123_456, 123_456],
+        ["0,12345", 2, undefined, undefined],
+        ["12,0000", 2, undefined, undefined],
+        ["1 234,56", 2, undefined, undefined],
+        // Points without a comma, as main.
+        ["1.200", 2, 120, 120],
+        ["1.234.567", 2, undefined, undefined],
+        ["123.456.789", 2, undefined, undefined],
+        ["100.200.300", 2, undefined, undefined],
+        ["12.345.678.901", 2, undefined, undefined],
+        ["20.11.2026", 2, undefined, undefined],
+        // Yen and won, as main.
+        ["12,00", 0, 1_200, 1_200],
+        ["12,50", 0, 1_250, 1_250],
+        ["0,880", 0, 880, 880],
+        ["1,200", 0, 1_200, 1_200],
       ];
-      for (const [printed, , now] of cells)
-        assert.strictEqual(parseAmount(printed, 2)?.minor, now, printed);
+      for (const [printed, digits, , now] of cells)
+        assert.strictEqual(parseAmount(printed, digits)?.minor, now, `${printed} (${digits})`);
       assert.deepInclude(parseAmount("(12,00)", 2), { minor: 1_200, negative: true });
     });
 
@@ -1444,6 +1469,14 @@ describe("statement files", () => {
       assert.deepInclude(await outcome(forward("10,000.00;8,800.00", "1,200")), {
         amounts: [120_000],
         check: "adds_up",
+      });
+      // Three digits after a comma read as main, a lone 0 before them too.
+      assert.deepStrictEqual(await outcome(forward("1,000;0,880", "0,120")), {
+        amounts: [12_000],
+        opening: 100_000,
+        closing: 88_000,
+        check: "adds_up",
+        ticked: "all",
       });
       // A memo's comma says nothing of another row's amount.
       for (const [rent, minor] of [
@@ -1508,6 +1541,44 @@ describe("statement files", () => {
           }
         }),
     );
+
+    it("keeps a PDF's dotted reference number a reference, its amount in Debit or Credit", async () => {
+      for (const [placement, x, balance] of [
+        ["debit", 330, "88.00"],
+        ["credit", 420, "112.00"],
+      ] as const) {
+        const read = await readStatementFile(
+          pdf([
+            [
+              [{ x: 40, text: "Currency: EUR" }],
+              [{ x: 40, text: "Opening Balance : 100.00" }],
+              [
+                { x: 40, text: "Date" },
+                { x: 100, text: "Description" },
+                { x: 220, text: "Reference" },
+                { x: 330, text: "Debit" },
+                { x: 420, text: "Credit" },
+                { x: 500, text: "Balance" },
+              ],
+              [
+                { x: 40, text: "20/11/2026" },
+                { x: 100, text: "Harbor" },
+                { x: 220, text: "123.456.789" },
+                { x, text: "12.00" },
+                { x: 500, text: balance },
+              ],
+            ],
+          ]),
+        );
+        if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+        assert.deepInclude(read.statement.rows[0], {
+          reference: "123.456.789",
+          amountMinor: 1_200,
+          direction: placement,
+        });
+        assert.strictEqual(read.statement.check.status, "adds_up");
+      }
+    });
   });
 
   it("refuses what isn't a statement", async () => {

@@ -191,21 +191,17 @@ const AMOUNT =
   /^(?<pre>[+-]|\()?\s*(?:₹|rs\.?|inr|[$€£¥]|c)?\s*(?<sign>[+-])?\s*(?<num>\d{1,3}(?:,\d{2,3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)\s*(?<post>\)|-)?\s*(?<mark>cr|dr|c|d)?\.?$/i;
 
 /**
- * An amount's digits as `AMOUNT` reads them: a decimal comma becomes a point and the points
- * grouping it go ("1.234,56", "12,00", "0,880"), as do points grouping a whole number
- * ("1.234.567"). Anything else, a lone "1,200" or "1.200" included, stays as printed.
+ * A decimal comma as `AMOUNT` reads it, a point: one comma and one or two digits ("12,00"), or
+ * three-digit point groups before one ("1.234,56"). Anything else, and yen, stays as printed.
  */
-const pointDecimal = (text: string) =>
-  text.replace(/\d[\d.,]*\d/g, (num) => {
-    const comma = /^(\d+(?:\.\d{3})*),(\d+)$/.exec(num);
-    if (comma !== null) {
-      const [, whole = "", fraction = ""] = comma;
-      return whole.includes(".") || fraction.length !== 3 || whole === "0"
-        ? `${whole.replaceAll(".", "")}.${fraction}`
-        : num;
-    }
-    return /^\d{1,3}(?:\.\d{3}){2,}$/.test(num) ? num.replaceAll(".", "") : num;
-  });
+const pointDecimal = (text: string, digits: number) =>
+  digits === 0
+    ? text
+    : text.replace(/\d[\d.,]*\d/g, (num) =>
+        /^(?:\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+,\d+)$/.test(num)
+          ? num.replaceAll(".", "").replace(",", ".")
+          : num,
+      );
 
 /**
  * An amount as statements print it, in minor units of a currency with `digits` of them:
@@ -216,9 +212,9 @@ export const parseAmount = (
   digits = 2,
   kind: Statement["kind"] = "account",
 ): ParsedAmount | undefined => {
-  const said = pointDecimal(text.trim().replace(/ /g, " "));
+  const said = text.trim().replace(/ /g, " ");
   if (said === "" || said.length > 40) return undefined;
-  const found = AMOUNT.exec(said);
+  const found = AMOUNT.exec(pointDecimal(said, digits));
   if (found?.groups === undefined) return undefined;
   const { pre, sign, num, post, mark } = found.groups;
   const [whole, fraction = ""] = num!.replace(/,/g, "").split(".");
@@ -245,7 +241,7 @@ const SHAPES = [0, 1, 2, 3, 4].map((digits) =>
 );
 /** Only something printed as money: with paise or grouping, so a cheque number never reads as one. */
 export const looksLikeMoney = (text: string, digits = 2) =>
-  (pointDecimal(text) !== text || (SHAPES[digits] ?? SHAPES[2]!).test(text)) &&
+  (SHAPES[digits] ?? SHAPES[2]!).test(pointDecimal(text, digits)) &&
   parseAmount(text, digits) !== undefined;
 
 /** The line naming a date, the narration and an amount: the columns the rows sit under. */
@@ -602,7 +598,7 @@ const FORWARD_LABEL = new RegExp(
 const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statement["kind"]) => {
   const inline = (labels: string) =>
     new RegExp(
-      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?${digits === 0 ? String.raw`[\d,]+` : String.raw`(?:\d+(?:\.\d{3})*,\d{${digits}}(?![\d,]|\.\d)|[\d,]+\.\d{${digits}})`}\s*(?:cr|dr)?)`,
+      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?${digits === 0 ? String.raw`[\d,]+` : String.raw`(?:(?:\d{1,3}(?:\.\d{3})+${digits > 2 ? "" : String.raw`|\d+`}),\d{${digits}}(?!\d|[.,]\d)|[\d,]+\.\d{${digits}})`}\s*(?:cr|dr)?)`,
       "gi",
     );
   const stated = inline(
