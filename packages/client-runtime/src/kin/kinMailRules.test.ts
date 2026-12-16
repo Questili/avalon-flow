@@ -1435,7 +1435,6 @@ describe("kinMailRuleCardView: a lead's proposal card in chat", () => {
     widget: KinWidget,
     options: {
       readonly nowMs?: number;
-      readonly ownerLevel?: boolean;
       readonly readOnly?: boolean;
       readonly viewerPersonId?: KinPersonId | null;
     } = {},
@@ -1529,10 +1528,8 @@ describe("kinMailRuleCardView: a lead's proposal card in chat", () => {
   });
 
   it.each([
-    ["the owner level", { ownerLevel: true }, BUTTONS],
-    ["a viewer whose level isn't known yet (the host decides)", {}, BUTTONS],
-    ["a viewer below the owner level", { ownerLevel: false }, []],
-    ["a viewer who may only read the chat", { ownerLevel: true, readOnly: true }, []],
+    ["whoever may write in the chat it was drawn in (the host decides)", {}, BUTTONS],
+    ["a viewer who may only read the chat", { readOnly: true }, []],
   ] as const)("offers Turn on and Not now to %s", (_who, options, actions) => {
     expect(view(cardWidget(), options)?.actions).toEqual(actions);
   });
@@ -1666,7 +1663,7 @@ describe("kinMailRuleCardView: a lead's proposal card in chat", () => {
       "A newer card replaced this one, so nothing was turned on.",
     ],
   ] as const)("settles %s, with no buttons", (_state, widget, options, status) => {
-    const card = view(widget, { ownerLevel: true, ...options });
+    const card = view(widget, options);
     expect(card?.status).toBe(status);
     expect(card?.actions).toEqual([]);
     expect(card?.accessibilityLabel.endsWith(status)).toBe(true);

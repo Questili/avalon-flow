@@ -588,6 +588,14 @@ export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAud
     }
     const shared = yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId });
     if (!shared) return "readable" as const;
+    if (input.type === "mail_rule") {
+      // A teammate's own rule card, in their own chat, is theirs to answer (`mailRuleTap`).
+      const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
+      const asker = plans?.find((plan) => plan.kind === "mail_rule")?.personId;
+      const { people } = yield* nonOwnerReaders(input.orgId, input.chatId);
+      if (asker !== undefined && people.every((person) => person === asker))
+        return "readable" as const;
+    }
     if (OWNER_ONLY_OPEN_CARD_TYPES.has(input.type)) {
       return "owner_only" as const;
     }

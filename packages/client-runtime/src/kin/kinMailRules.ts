@@ -949,9 +949,7 @@ export function kinMailRuleCardView(
   widget: KinWidget,
   options: {
     readonly nowMs: number;
-    /** False below the owner level; unknown offers the buttons, and the host decides. */
-    readonly ownerLevel?: boolean | undefined;
-    /** The viewer may only read this chat. */
+    /** The viewer may only read this chat. The card is in its asker's own chat: the host decides. */
     readonly readOnly?: boolean | undefined;
     /** The reader, so a card they turned on reads "by you". */
     readonly viewerPersonId?: KinPersonId | null | undefined;
@@ -1019,7 +1017,7 @@ export function kinMailRuleCardView(
       : [{ label: labels.limit, value: KIN_MAIL_RULES.capLine(card.monthlyCap) }]),
   ];
   const what = visible(card.what);
-  const answers = open && options.ownerLevel !== false && options.readOnly !== true;
+  const answers = open && options.readOnly !== true;
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,

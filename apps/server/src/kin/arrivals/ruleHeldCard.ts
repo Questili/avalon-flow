@@ -16,7 +16,7 @@ import { turnThreadSql } from "../lead/turnThread.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { type CardPlan, type RuleHeldPlan, sealPlans } from "../widgets/cardPlans.ts";
-import { ruleSetter } from "./ruleAccess.ts";
+import { ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { monthlyMailRuleLimit } from "./ruleLimit.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
 
@@ -195,15 +195,31 @@ export const runRuleHeld = Effect.fn("KinMailRules.runHeldCard")(function* (
   plan: RuleHeldPlan,
 ) {
   const { orgId } = tap;
-  if ((yield* ruleSetter(orgId, KinPersonId.make(tap.personId)))?.owner !== true)
+  const personId = KinPersonId.make(tap.personId);
+  const sql = yield* SqlClient.SqlClient;
+  const [rule] = yield* sql<{
+    state: string;
+    month: string | null;
+    cap: number;
+    saidBy: string;
+    connectionId: string;
+  }>`SELECT state, month, monthly_cap AS cap, said_by AS "saidBy",
+      connection_id AS "connectionId" FROM kin_mail_rules
+    WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId}`;
+  // A limit is the company's to raise; held senders are also the rule's own maker's to release.
+  const owner = (yield* ruleSetter(orgId, personId))?.owner === true;
+  const maker =
+    plan.why === "sender_failed" &&
+    rule?.saidBy === personId &&
+    (yield* ruleMaker(orgId, personId, rule.connectionId))?.reads === true;
+  if (!owner && !maker)
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only an owner can answer this.",
+      message:
+        plan.why === "sender_failed"
+          ? "Only an owner or the person who set up this rule can answer this."
+          : "Only an owner can answer this.",
     });
-  const sql = yield* SqlClient.SqlClient;
-  const [rule] = yield* sql<{ state: string; month: string | null; cap: number }>`SELECT state,
-      month, monthly_cap AS cap FROM kin_mail_rules
-    WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId}`;
   if (rule === undefined || rule.state === "removed")
     return {
       title: "No longer needed",

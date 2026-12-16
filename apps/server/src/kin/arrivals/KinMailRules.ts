@@ -37,12 +37,13 @@ import { looksLikeSignInMail } from "../connections/mailSecretGuard.ts";
 import { type SenderCheckReason, type SenderCheckVerdict } from "../connections/MailText.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { holdsSql } from "../people/handoverRows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
 import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { holdRuleMail, stopQueuedRuleMail } from "./ruleLifecycle.ts";
 import { monthlyMailRuleLimit } from "./ruleLimit.ts";
+import { ruleSetter } from "./ruleAccess.ts";
 import { recordManualRuleMail, wakeRuleMail, type WakeMail } from "./ruleWake.ts";
 import {
   mailRuleHeaderFacts,
@@ -52,6 +53,7 @@ import {
 } from "./ruleMatch.ts";
 import {
   badMailRule as badRule,
+  checkMailRuleMaker,
   checkMailRuleOwner as stillOwner,
   companyMailRuleMailbox as companyMailbox,
   mailRuleDirectLead as directLead,
@@ -85,6 +87,10 @@ const notReady = failure("invalid_state", "Turn on the mail rule before running 
 const tapUsed = failure(
   "invalid_state",
   "That tap already turned on a different mail rule. Set this one up again.",
+);
+const makerCantRead = failure(
+  "invalid_state",
+  "The person who set up this rule can no longer read its mailbox, so it won't run.",
 );
 const oldResume = failure("invalid_state", "Tap Resume again to turn on this mail rule.");
 const unavailable = failure(
@@ -167,8 +173,10 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
     );
+  const personIn = (people: People, orgId: KinOrgId) =>
+    people.find((one) => one._tag === "person" && one.orgId === orgId);
   const owner = Effect.fn("KinMailRules.owner")(function* (people: People, orgId: KinOrgId) {
-    const person = people.find((one) => one._tag === "person" && one.orgId === orgId);
+    const person = personIn(people, orgId);
     if (person === undefined) return yield* notAllowed;
     yield* stillOwner(orgId, person.personId);
     return person.personId;
@@ -177,8 +185,9 @@ const make = Effect.gen(function* () {
     r.connection_id AS "connectionId", r.match_json AS "matchJson", r.what,
     r.agent_id AS "agentId", r.chat_id AS "chatId", r.said_by AS "saidBy",
     COALESCE(p.display_name, '') AS "setterName", r.source_event AS "sourceEvent", r.activation,
-    CASE WHEN p.person_id IS NOT NULL AND p.removed_at IS NULL
-      AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))} THEN 1 ELSE 0 END AS demoted,
+    CASE WHEN p.person_id IS NOT NULL AND p.removed_at IS NULL AND NOT ${sql.literal(
+      holdsSql("p.org_id", "p.person_id", "mailbox", "r.connection_id"),
+    )} THEN 1 ELSE 0 END AS demoted,
     r.content_sha256 AS "contentHash", r.state, r.paused_why AS "pausedWhy",
     r.monthly_cap AS "monthlyCap", r.month, r.fired, r.last_wake_at AS "lastWakeAt",
     r.created_at AS "createdAt", r.updated_at AS "updatedAt",
@@ -191,6 +200,19 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<RuleRow>`${rules} WHERE r.org_id = ${orgId} AND r.rule_id = ${ruleId}`;
     if (row === undefined) return yield* notFound;
     return row;
+  });
+  /** The owner level, or the person whose own rule this is: a teammate manages only theirs. */
+  const ownerOrMaker = Effect.fn("KinMailRules.ownerOrMaker")(function* (
+    people: People,
+    ref: KinMailRuleRef,
+  ) {
+    const person = personIn(people, ref.orgId);
+    if (person === undefined) return yield* notAllowed;
+    const row = yield* one(ref);
+    const level = yield* ruleSetter(ref.orgId, person.personId);
+    if (level === undefined) return yield* notAllowed;
+    if (!level.owner && row.saidBy !== person.personId) return yield* notAllowed;
+    return { personId: person.personId, owner: level.owner, row };
   });
   const checkedMatch = (row: RuleRow) =>
     mailRuleContentHash(row.matchJson, row.what) === row.contentHash
@@ -210,7 +232,7 @@ const make = Effect.gen(function* () {
     } = row;
     return {
       ...view,
-      // The wake's own check (`ruleSetter`): on the team, not owner level.
+      // The wake's own check (`ruleMaker`): on the team, no longer reading the mailbox.
       ...(demoted === 1 ? { setterDemoted: true as const } : {}),
       ...(lastStartedAt === null ? {} : { lastRanAt: iso(lastStartedAt) }),
       match,
@@ -251,7 +273,10 @@ const make = Effect.gen(function* () {
     expectedHash?: string,
   ) {
     const { orgId, connectionId, agentId, chatId, what, tapId } = input;
-    const personId = yield* owner(people, orgId);
+    const person = personIn(people, orgId);
+    if (person === undefined) return yield* notAllowed;
+    const { personId } = person;
+    yield* checkMailRuleMaker(orgId, personId, connectionId);
     if (!isCreate(input)) return yield* badRule;
     const { matchJson, contentSha256: hash, monthlyCap } = yield* checkedContent(input);
     if (expectedHash !== undefined && hash !== expectedHash) return yield* changed;
@@ -312,8 +337,7 @@ const make = Effect.gen(function* () {
     input: KinMailRuleRef,
     state: "paused" | "removed",
   ) {
-    yield* owner(people, input.orgId);
-    const row = yield* one(input);
+    const { row } = yield* ownerOrMaker(people, input);
     if (row.state === "removed" && state !== "removed") return yield* notFound;
     if (row.state !== state) {
       const now = yield* Clock.currentTimeMillis;
@@ -373,8 +397,7 @@ const make = Effect.gen(function* () {
     input: KinMailRuleResumeInput,
   ) {
     const { orgId, ruleId, agentId, chatId, tapId } = input;
-    const personId = yield* owner(people, orgId);
-    const row = yield* one(input);
+    const { personId, row } = yield* ownerOrMaker(people, input);
     const match = checkedMatch(row);
     if (match === undefined) return yield* changed;
     if (kinMailRuleHasRetiredClass(match)) return yield* unrunnable;
@@ -389,6 +412,7 @@ const make = Effect.gen(function* () {
     if (row.state !== "paused") return yield* notPaused;
     if (row.sourceEvent === tapId) return yield* oldResume;
     yield* companyMailbox(orgId, row.connectionId);
+    yield* checkMailRuleMaker(orgId, personId, row.connectionId);
     yield* directLead(orgId, personId, agentId, chatId);
     const now = yield* Clock.currentTimeMillis;
     yield* sql`UPDATE kin_mail_rules SET state = 'on', paused_why = NULL, said_by = ${personId},
@@ -402,12 +426,16 @@ const make = Effect.gen(function* () {
     people: People,
     { orgId, connectionId, removed }: KinMailRulesListInput,
   ) {
-    yield* owner(people, orgId);
+    const person = personIn(people, orgId);
+    const level = person === undefined ? undefined : yield* ruleSetter(orgId, person.personId);
+    if (person === undefined || level === undefined) return yield* notAllowed;
+    const whose = level.owner ? sql`` : sql`AND r.said_by = ${person.personId}`;
     const recentRemoval =
       removed === true
         ? sql`r.state = 'removed' AND r.updated_at >= ${(yield* Clock.currentTimeMillis) - KEEP_MS}`
         : sql`r.state != 'removed'`;
-    const rows = yield* sql<RuleRow>`${rules} WHERE r.org_id = ${orgId} AND ${recentRemoval}
+    const rows =
+      yield* sql<RuleRow>`${rules} WHERE r.org_id = ${orgId} AND ${recentRemoval} ${whose}
       ${connectionId === undefined ? sql`` : sql`AND r.connection_id = ${connectionId}`}
       ORDER BY r.created_at, r.rule_id`;
     const now = yield* Clock.currentTimeMillis;
@@ -419,8 +447,9 @@ const make = Effect.gen(function* () {
     people: People,
     input: KinMailRuleRef,
   ) {
-    yield* owner(people, input.orgId);
-    const row = yield* one(input);
+    const { personId, row } = yield* ownerOrMaker(people, input);
+    // Its runs name the mailbox's senders: only while its maker still reads that mailbox.
+    yield* checkMailRuleMaker(input.orgId, personId, row.connectionId);
     const since = (yield* Clock.currentTimeMillis) - KEEP_MS;
     type Entry = KinMailRuleHistory["entries"][number];
     type MailEntry = Extract<Entry, { kind: "mail" }>;
@@ -620,7 +649,9 @@ const make = Effect.gen(function* () {
       const match = checkedMatch(row);
       if (match === undefined) return yield* changed;
       if (kinMailRuleHasRetiredClass(match)) return yield* unrunnable;
-      yield* stillOwner(orgId, row.saidBy);
+      yield* checkMailRuleMaker(orgId, row.saidBy, row.connectionId).pipe(
+        Effect.catchTags({ KinChatError: () => makerCantRead }),
+      );
       const mailbox = yield* companyMailbox(orgId, row.connectionId);
       yield* directLead(orgId, row.saidBy, row.agentId, row.chatId);
       return { row, mailbox, filter: { connectionId: row.connectionId, ...match } };
