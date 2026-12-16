@@ -63,6 +63,7 @@ import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { catchUpMailGap, mailGapCatchUpOf } from "../arrivals/mailGapCatchUp.ts";
 import * as MailRules from "../arrivals/KinMailRules.ts";
+import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatService from "../chat/KinChatService.ts";
@@ -107,6 +108,7 @@ import { personSees } from "../work/teamView.ts";
 import { round } from "../watches/KinWatchRounds.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
+import { takeAlerts } from "../work/statements/bankAlerts.ts";
 import {
   approveFixtureAlertSender,
   fixtureBankAlertReader,
@@ -751,6 +753,33 @@ const tap = (widgetId: string, personId: KinPersonId, confirmed = true, checked?
     );
     return asked?._tag === "send" ? yield* connections.sendAsk(orgId, asked.askId) : asked;
   });
+/** The chat, the level gate and the tap's own handler, as a running server wires them. */
+const served = () =>
+  Layer.mergeAll(
+    LevelGate.layer.pipe(Layer.provideMerge(ChatService.layer)),
+    Layer.mock(KinDocRenderer)({}),
+    Layer.mock(KinWorkspace)({}),
+    Layer.mock(KinBudget)({}),
+  );
+/** The owner's tap on the first answer of Kin's own card, answered as the server answers it. */
+const tapFirstAnswer = Effect.fn("test.tapFirstAnswer")(function* (card: {
+  readonly widgetId: string;
+  readonly revision: number;
+}) {
+  const chat = yield* ChatService.KinChatService;
+  const testScope = yield* Effect.scope;
+  const answerServices = yield* Effect.context<Effect.Services<ReturnType<typeof answerChoice>>>();
+  yield* chat.attachChoiceAnswers((input) =>
+    answerChoice(input, testScope).pipe(Effect.provide(answerServices)),
+  );
+  yield* chat.act(people(owner), {
+    widgetId: KinWidgetId.make(card.widgetId),
+    revision: card.revision,
+    actionId: KIN_CHOICE_CARD_ACTION,
+    value: "option-1",
+    clientActionId: `tap-${card.widgetId}`,
+  });
+});
 /** A finished try as a card's warning names it: its ask, when it ended, and what it sent where. */
 const tryOf = (askId: string) =>
   Effect.gen(function* () {
@@ -1438,7 +1467,7 @@ it.effect("pausing releases both queued and batched mail to the playbook", () =>
 it.effect.each([true, false])(
   "the cap holds the next arrivals only when work limits are on, tells once, and resets on the company's first (enabled = %s)",
   (limited) =>
-    setUp((fake) =>
+    setUpWithGate(served, (fake) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const before = Date.parse("2026-11-30T18:00:00Z");
@@ -1479,12 +1508,29 @@ it.effect.each([true, false])(
             (yield* storedRuleMail).map(({ reason }) => reason),
             [null, "monthly_limit", "monthly_limit"],
           );
-          // Named as the Settings list names the rule, so one of several on a mailbox is clear.
-          assert.deepStrictEqual(notices, [
-            {
-              body: "Any mail to this mailbox: this mail rule on accounts@invented-co.example reached its limit of 1 run and is held until Tuesday, 1 December. Matched mail stays in the rule’s history in Settings → Connections.",
-            },
-          ]);
+          // Told once, on a card only an owner answers; named as the Settings list names the rule.
+          assert.deepStrictEqual(notices, []);
+          const [card] = yield* sql<{ widgetId: string; revision: number; question: string }>`
+            SELECT w.widget_id AS "widgetId", w.revision,
+              json_extract(w.state_json, '$.question') AS question FROM kin_widgets w
+            JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+            WHERE w.org_id = ${orgId} AND p.option_id = 'option-1'
+              AND json_extract(p.plan_json, '$.kind') = 'rule_held_run'`;
+          assert.strictEqual(
+            card?.question,
+            "Any mail to this mailbox: this mail rule on accounts@invented-co.example reached its limit of 1 run and is held until Tuesday, 1 December. Matched mail stays in the rule’s history in Settings → Connections. Allow more runs this month?",
+          );
+          // Tapped once the company's month (Kolkata) has turned: nothing to allow, nothing released.
+          yield* tapFirstAnswer(card!);
+          assert.deepStrictEqual(
+            yield* sql`SELECT json_extract(state_json, '$.outcome.title') AS title
+              FROM kin_widgets WHERE widget_id = ${card!.widgetId}`,
+            [{ title: "That month has ended" }],
+          );
+          assert.deepStrictEqual(
+            (yield* storedRuleMail).map((row) => row.state),
+            ["woke", "held_cap", "held_cap"],
+          );
         } else {
           assert.lengthOf(
             (yield* storedRuleEvents).filter(
@@ -1567,39 +1613,133 @@ it.effect("a rule sees mail even when a mailbox without that rule recorded it fi
   ),
 );
 
-it.effect("a named sender without an aligned pass is held", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const mailbox = yield* connect(fake, "google", ACCOUNTS);
-      yield* readMail(mailbox);
-      yield* turnOnRule(mailbox, { named: true });
-      ruleMail(fake, ACCOUNTS, NOW, 1, false);
-      assert.include(yield* readTouches(readMail(mailbox)), "connections");
-      assert.deepStrictEqual(
-        (yield* storedRuleEvents).map(({ event }) =>
-          event._tag === "pulse" ? (event.rule?.ruleId ?? event.agentId) : undefined,
-        ),
-        [lead],
-      );
-      const [held] = yield* storedRuleMail;
-      assert.include(held, {
-        state: "held_unverified",
-        senderCheck: "not checked",
-        reason: "sender_unverified",
-      });
-      // An older rule that would only hold the mail never stops a newer rule that runs on it.
-      yield* TestClock.adjust("1 minute");
-      const open = yield* turnOnRule(mailbox, { useCoOwner: true });
-      ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 2, false);
-      yield* readMail(mailbox);
-      assert.deepStrictEqual(
-        (yield* storedRuleEvents).map(({ event }) =>
-          event._tag === "pulse" ? (event.rule?.ruleId ?? event.agentId) : undefined,
-        ),
-        [lead, open.ruleId],
-      );
-    }),
-  ),
+it.effect(
+  "a named sender the mail server couldn't check runs; failed checks wait on one card",
+  () =>
+    setUpWithGate(served, (fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const mailbox = yield* connect(fake, "google", ACCOUNTS);
+        yield* readMail(mailbox);
+        const rule = yield* turnOnRule(mailbox, { named: true });
+        ruleMail(fake, ACCOUNTS, NOW, 1, false);
+        assert.include(yield* readTouches(readMail(mailbox)), "connections");
+        assert.deepStrictEqual(
+          (yield* storedRuleEvents).map(({ event }) =>
+            event._tag === "pulse" ? (event.rule?.ruleId ?? event.agentId) : undefined,
+          ),
+          [rule.ruleId],
+        );
+        assert.include((yield* storedRuleMail)[0], { state: "woke", senderCheck: "not checked" });
+        for (const number of [2, 3])
+          fake.deliver({
+            to: ACCOUNTS,
+            from: "Juniper Cold Chain <ledger@juniper.example>",
+            subject: "Invoice 42",
+            body: "Juniper Cold Chain invoice.",
+            messageId: `<invoice-${number}@juniper.example>`,
+            at: NOW,
+            authResults: ["mx.google.com; dmarc=fail header.from=juniper.example"],
+          });
+        yield* readMail(mailbox);
+        yield* readMail(mailbox);
+        const cards = yield* sql<{ widgetId: string; revision: number; question: string }>`
+        SELECT w.widget_id AS "widgetId", w.revision,
+          json_extract(w.state_json, '$.question') AS question FROM kin_widgets w
+        JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+        WHERE w.org_id = ${orgId} AND p.option_id = 'option-1'
+          AND json_extract(p.plan_json, '$.kind') = 'rule_held_run'`;
+        assert.lengthOf(cards, 1);
+        assert.match(
+          cards[0]!.question,
+          /: 2 emails for this mail rule failed the sender check, so they are held\. Run them anyway\?$/,
+        );
+        // Held after the card went up: Run doesn't release it, and it gets a card of its own.
+        yield* TestClock.adjust("1 minute");
+        fake.deliver({
+          to: ACCOUNTS,
+          from: "Juniper Cold Chain <ledger@juniper.example>",
+          subject: "Invoice 42",
+          body: "Juniper Cold Chain invoice.",
+          messageId: "<invoice-4@juniper.example>",
+          at: yield* Clock.currentTimeMillis,
+          authResults: ["mx.google.com; dmarc=fail header.from=juniper.example"],
+        });
+        yield* readMail(mailbox);
+        yield* tapFirstAnswer(cards[0]!);
+        yield* readMail(mailbox);
+        assert.deepStrictEqual(
+          (yield* storedRuleMail).map(({ state, senderCheck }) => [state, senderCheck]),
+          [
+            ["woke", "not checked"],
+            ["woke", "failed"],
+            ["batched", "failed"],
+            ["held_unverified", "failed"],
+          ],
+        );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_card_plans WHERE org_id = ${orgId}
+            AND option_id = 'option-1' AND json_extract(plan_json, '$.kind') = 'rule_held_run'`,
+          2,
+        );
+        // Its queued wake still runs: a failed check the owner let through isn't dropped.
+        const released = (yield* storedRuleEvents).flatMap(({ event }) =>
+          event._tag === "pulse" && event.rule !== undefined ? [event] : [],
+        );
+        assert.lengthOf(released, 2);
+        assert.property(yield* checkRuleWake(released[1]!), "setterName");
+      }),
+    ),
+);
+
+it.effect(
+  "a bank alert the mail server didn't confirm waits on a card; Record writes it once",
+  () =>
+    setUpWithGate(served, (fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const box = yield* connect(fake, "google", ACCOUNTS);
+        yield* approveFixtureAlertSender(orgId, owner);
+        const taken = yield* takeAlerts(orgId, {
+          connectionId: box,
+          threadId: "harbor-upi",
+          messages: [
+            {
+              messageId: "<upi-1@harborbank.example>",
+              fromAddress: "alerts@harborbank.example",
+              subject: "UPI debit",
+              date: "Mon, 16 Nov 2026 10:00:00 +0530",
+              authResults: [],
+              text: "Rs.1,250.00 has been debited from account **4821 on 16-11-26. Your UPI transaction reference number is 632211110019.",
+            },
+          ],
+          now: NOW,
+        });
+        assert.deepInclude(taken, { recorded: 0, rejected: 1 });
+        // Marked handled only now its card is up; without one it is read again next pass.
+        assert.deepStrictEqual(yield* sql`SELECT reference FROM kin_bank_alerts`, [
+          { reference: "check:0002" },
+        ]);
+        const entries = sql`SELECT amount_minor AS "amountMinor" FROM kin_records
+        WHERE org_id = ${orgId} AND register_id = 'bank_transactions'`;
+        assert.deepStrictEqual(yield* entries, []);
+        const [card] = yield* sql<{ widgetId: string; revision: number; question: string }>`
+        SELECT w.widget_id AS "widgetId", w.revision,
+          json_extract(w.state_json, '$.question') AS question FROM kin_widgets w
+        JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+        WHERE w.org_id = ${orgId} AND w.chat_id = 'fin-owner' AND p.option_id = 'option-1'
+          AND json_extract(p.plan_json, '$.kind') = 'bank_alert_record'`;
+        assert.strictEqual(
+          card?.question,
+          "Sender couldn't be checked. An alert that says it is from Harbor Bank: ₹1,250.00 out of the account ending 4821 on 2026-11-16. Record it?",
+        );
+        yield* tapFirstAnswer(card!);
+        assert.deepStrictEqual(yield* entries, [{ amountMinor: 125_000 }]);
+        assert.deepStrictEqual(yield* sql`SELECT outcome FROM kin_bank_alerts`, [
+          { outcome: "recorded" },
+        ]);
+      }),
+    ),
 );
 
 it.effect.each([
@@ -1653,7 +1793,7 @@ it.effect.each([
   ),
 );
 
-it.effect("mail classified as own, sign_in, or failed_checks never starts a rule", () =>
+it.effect("mail classified as own or sign_in never starts a rule, and failed checks are held", () =>
   setUp((fake) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1682,12 +1822,15 @@ it.effect("mail classified as own, sign_in, or failed_checks never starts a rule
         (yield* arrivalRows).map((row) => row.class),
         ["sign_in", "failed_checks"],
       );
-      assert.deepStrictEqual(yield* storedRuleMail, []);
+      assert.deepStrictEqual(
+        (yield* storedRuleMail).map(({ state }) => state),
+        ["held_unverified"],
+      );
       assert.deepStrictEqual(yield* sql`SELECT rule_id FROM kin_mail_rules WHERE fired > 0`, []);
       // A normal eligible mail in the same mailbox proves the filter was live.
       ruleMail(fake, ACCOUNTS, NOW, 1);
       yield* readMail(mailbox);
-      assert.lengthOf(yield* storedRuleMail, 1);
+      assert.lengthOf(yield* storedRuleMail, 2);
     }),
   ),
 );
@@ -4307,16 +4450,17 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             yield* readMail(box);
             const [stored] = yield* storedRuleMail;
             const checked = order === "single";
+            // Not checked still runs: its agent is told the sender isn't confirmed.
             assert.include(stored, {
               ruleId: rule.ruleId,
               senderCheck: checked ? "passed" : "not checked",
-              ...(checked ? {} : { state: "held_unverified", reason: "sender_unverified" }),
+              state: "woke",
             });
             assert.strictEqual(
               (yield* storedRuleEvents).filter(
                 ({ event }) => event._tag === "pulse" && event.rule?.ruleId === rule.ruleId,
               ).length,
-              checked ? 1 : 0,
+              1,
             );
             assert.deepStrictEqual(yield* billLedger, [{ state: "waiting", reason: null }]);
             yield* drain();
@@ -12932,14 +13076,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 const isChatError = Schema.is(KinChatError);
 describe("one ask: a company mailbox's Confirm card is an ask to the owners", () => {
   const BRIGHTWELL = "Brightwell Ops <ops@brightwell.example>";
-  /** The chat, the level gate and the tap's own handler, as a running server wires them. */
-  const served = () =>
-    Layer.mergeAll(
-      LevelGate.layer.pipe(Layer.provideMerge(ChatService.layer)),
-      Layer.mock(KinDocRenderer)({}),
-      Layer.mock(KinWorkspace)({}),
-      Layer.mock(KinBudget)({}),
-    );
   type Taps = {
     readonly chat: ChatService.KinChatService["Service"];
     /** The latest Confirm card, as stored. */

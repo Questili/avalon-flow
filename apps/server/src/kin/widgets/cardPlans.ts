@@ -95,6 +95,8 @@ export const CARD_HANDOVERS = {
   repay_partner: "books",
   bill_duplicate: "books",
   bill_sender: "books",
+  bank_alert_record: "books",
+  bank_alert_dismiss: "books",
   recommend: "company",
   leaver: "people",
 } as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
@@ -115,6 +117,7 @@ export const isMoneyAskPlan = (plan: CardPlan) =>
   isCompanyAskPlan(plan) ||
   plan.kind === "undo_repaid" ||
   plan.kind === "bill_duplicate" ||
+  plan.kind === "bank_alert_record" ||
   plan.kind === "issue_invoice";
 
 /**
@@ -831,7 +834,47 @@ const PrivateSharePlan = Schema.Struct({
 });
 export type PrivateSharePlan = typeof PrivateSharePlan.Type;
 export const isPrivateShare = Schema.is(PrivateSharePlan);
+/**
+ * A mail rule's held mail (`arrivals/ruleHeldCard.ts`): mail whose sender check failed, or mail
+ * past the rule's monthly limit for `month`. Run lets it run; Keep leaves it held.
+ */
+const RuleHeldPlan = Schema.Struct({
+  kind: Schema.Literals(["rule_held_run", "rule_held_keep"]),
+  ruleId: Schema.String,
+  why: Schema.Literals(["sender_failed", "monthly_limit"]),
+  month: Schema.NullOr(Schema.String),
+  label: Schema.String,
+  /** The newest hold the card told of: Run releases mail held up to then, not after. */
+  heldThrough: Schema.NullOr(Schema.Number),
+});
+export type RuleHeldPlan = typeof RuleHeldPlan.Type;
+export const isRuleHeld = Schema.is(RuleHeldPlan);
+/**
+ * A bank alert set aside (`work/statements/bankAlertCard.ts`): Record writes the figures it read
+ * as the bank's entry; Dismiss records nothing.
+ */
+const BankAlertPlan = Schema.Struct({
+  kind: Schema.Literals(["bank_alert_record", "bank_alert_dismiss"]),
+  alertId: Schema.String,
+  address: Schema.String,
+  bankName: Schema.String,
+  alert: Schema.Struct({
+    direction: Schema.Literals(["debit", "credit"]),
+    amountMinor: Schema.Number,
+    currency: Schema.String,
+    account: Schema.String,
+    date: Schema.String,
+    reference: Schema.String,
+    counterparty: Schema.NullOr(Schema.String),
+    balanceMinor: Schema.NullOr(Schema.Number),
+    sentAt: Schema.Number,
+  }),
+});
+export type BankAlertPlan = typeof BankAlertPlan.Type;
+export const isBankAlertPlan = Schema.is(BankAlertPlan);
 export const CardPlan = Schema.Union([
+  RuleHeldPlan,
+  BankAlertPlan,
   FilingPlan,
   Schema.Struct({
     kind: Schema.Literal("agent_create"),

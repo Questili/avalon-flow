@@ -117,7 +117,7 @@ export const mailRuleMatchProblem = (match: MailRuleFilters) => {
 };
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const excluded = new Set<string>(["gap", "own", "sign_in", "failed_checks"]);
+const excluded = new Set<string>(["gap", "own", "sign_in"]);
 
 export const mailRuleHeaderFacts = (
   mail: Pick<MailArrival, "from" | "fromAddress" | "hasFile" | "authResults">,
@@ -190,7 +190,7 @@ export const matchMailRule = (
       }))
   )
     return "no_match";
-  if (mail.senderCheck === "failed" || (rule.from.length > 0 && mail.senderCheck !== "passed"))
-    return "held_unverified";
+  // A sender the mail server couldn't check runs, told as unconfirmed; a failed check is held.
+  if (mail.senderCheck === "failed" || mail.class === "failed_checks") return "held_unverified";
   return "match";
 };
