@@ -24,6 +24,8 @@ import {
 } from "../../apps/server/src/mcp/McpToolExposure.ts";
 import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { REVIEW_REFUSAL } from "../../apps/server/src/kin/lead/outsideReview.ts";
+import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import { Base64 } from "effect/encoding";
@@ -62,11 +64,13 @@ import {
   noticeConsequence,
 } from "../../apps/server/src/kin/pulse/senses/money.ts";
 import {
+  CreateInput,
   dueShows,
   madeIn,
   repeatedPromise,
   suggestedBillResult,
 } from "../../apps/server/src/kin/work/leadWork.ts";
+import { LISTS } from "../../apps/server/src/kin/work/lists.ts";
 import { PEOPLE_LABEL } from "../../apps/server/src/kin/lead/peopleRead.ts";
 import {
   endOfDay,
@@ -2892,6 +2896,146 @@ export const kinTurnBlocks = (files: KinTurnFiles | undefined, prompt: string, c
         text(`${prompt}${files.text}`),
       ];
 
+const decodeRecordCreate = Schema.decodeUnknownExit(CreateInput);
+const CREATE_ROW_KEYS = Object.keys(
+  (
+    advertisedJsonSchema(KinWorkToolkit.tools.record_create, { kin: true }).properties as {
+      readonly records?: { readonly items?: { readonly properties?: Record<string, unknown> } };
+    }
+  ).records?.items?.properties ?? {},
+).filter((key) => key !== "taxNumber" && key !== "taxPlace");
+const DEAL_CREATE_KEYS = new Set([
+  "list",
+  "title",
+  "client",
+  "owner",
+  "due",
+  "notes",
+  "amount",
+  "currency",
+  "sensitive",
+  "fields",
+  "next",
+  "besides",
+]);
+const DEAL_FIELDS: ReadonlyArray<string> = ["stage", "source", "lostReason", "concerns"];
+const CREDIT_NOTE_CREATE_KEYS = new Set(["list", "title", "amount", "currency", "fields"]);
+const ROUTED_CREATE_FIELDS = new Map<string, ReadonlyArray<string>>([
+  ["kind", ["clients"]],
+  ["cameFrom", ["clients"]],
+  ["heardFrom", ["clients"]],
+  ["deal", ["work"]],
+  ["from", ["work"]],
+  ["tell", ["work"]],
+  ["leftover", ["work"]],
+  ["next", ["deals"]],
+  ["billingContact", ["contacts"]],
+]);
+const STORED_FIELD_LISTS = new Map<string, Array<string>>();
+for (const [list, def] of Object.entries(LISTS)) {
+  if (list === "deals" || list === "docs") continue;
+  for (const key of def.fields) {
+    if (!STORED_FIELD_LISTS.has(key)) STORED_FIELD_LISTS.set(key, []);
+    STORED_FIELD_LISTS.get(key)!.push(list);
+  }
+}
+const BUILT_IN_CREATE_LISTS = new Map<string, keyof typeof LISTS>();
+for (const [id, def] of Object.entries(LISTS)) {
+  if (id === "docs") continue;
+  BUILT_IN_CREATE_LISTS.set(id, id as keyof typeof LISTS);
+  BUILT_IN_CREATE_LISTS.set(def.name.toLowerCase(), id as keyof typeof LISTS);
+}
+
+/**
+ * Stateless `record_create` argument validation matching `leadWork.ts` (`CreateInput` decode +
+ * built-in list field rules) so the eval fake response and grader reject writes the real service
+ * would refuse without storing a row.
+ */
+export const recordCreateRefusal = (input: unknown): string | undefined => {
+  if (!isRecord(input)) return "Invalid record_create input.";
+  const candidate =
+    input.sourceEventId === undefined ? { ...input, sourceEventId: "event-1" } : input;
+  const exit = decodeRecordCreate(candidate);
+  if (Exit.isFailure(exit)) {
+    const error: unknown = Cause.squash(exit.cause);
+    return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
+  }
+  for (const row of exit.value.records) {
+    const defaulted = row.list === undefined;
+    const builtIn =
+      row.list === undefined ? "work" : BUILT_IN_CREATE_LISTS.get(row.list.toLowerCase());
+    const list = builtIn ?? row.list ?? "work";
+    const name =
+      builtIn !== undefined ? LISTS[builtIn].name : list === "credit_notes" ? "Credit notes" : list;
+    const takes = (key: string) => {
+      if (list === "deals") return DEAL_CREATE_KEYS.has(key);
+      if (list === "credit_notes") return CREDIT_NOTE_CREATE_KEYS.has(key);
+      if (key === "fields") return builtIn === undefined;
+      const routed = ROUTED_CREATE_FIELDS.get(key);
+      if (routed !== undefined) return routed.includes(list);
+      if (builtIn === undefined) return true;
+      const stored = STORED_FIELD_LISTS.get(key);
+      return stored === undefined || stored.includes(list);
+    };
+    const unexpected = Object.entries(row).find(
+      ([key, value]) =>
+        value !== undefined &&
+        (!CREATE_ROW_KEYS.includes(key) ||
+          (((key !== "fields" && key !== "next") || list === "credit_notes") && !takes(key))),
+    );
+    if (unexpected !== undefined) {
+      const [key] = unexpected;
+      const quoted = JSON.stringify(key.slice(0, 64));
+      const belongs = CREATE_ROW_KEYS.includes(key)
+        ? (ROUTED_CREATE_FIELDS.get(key) ?? STORED_FIELD_LISTS.get(key))?.filter(
+            (other) => other !== list,
+          )
+        : undefined;
+      const valid = CREATE_ROW_KEYS.filter(takes).join(", ");
+      if (list === "deals" && key === "state")
+        return `${name} takes no ${quoted} on create: a new deal starts open (optional fields.stage from deal_stages); mark a deal won (state "done") or lost (state "dropped", fields.lostReason), or a quote accepted (state "done"), with record_update. Pass one of: ${valid}.`;
+      const defaultedNote = defaulted
+        ? belongs !== undefined && belongs.length > 0
+          ? ` (No list was given, so list defaulted to "work"; pass list: ${JSON.stringify(belongs[0])}.)`
+          : ' (No list was given, so list defaulted to "work"; pass list to write to another list.)'
+        : "";
+      return belongs !== undefined && belongs.length > 0
+        ? `${name} takes no ${quoted}, which goes on ${belongs.join(" or ")}; pass one of: ${valid}.${defaultedNote}`
+        : `${name} takes no ${quoted}; pass one of: ${valid}.${defaultedNote}`;
+    }
+    if (list === "credit_notes") {
+      if (
+        typeof row.fields?.invoice !== "string" ||
+        typeof row.fields?.reason !== "string" ||
+        typeof row.amount !== "string"
+      )
+        return "A credit note needs fields.invoice, amount and fields.reason.";
+    }
+    if (list === "deals") {
+      if (row.client === undefined) return "A deal needs its client or prospect: give client.";
+      const given = isRecord(row.fields) ? row.fields : {};
+      const extra = Object.keys(given).filter((key) => !DEAL_FIELDS.includes(key));
+      if (extra.length > 0) return `A deal has no ${extra.join(", ")}.`;
+      if (given.lostReason !== undefined && given.lostReason !== null)
+        return "A new deal is open; record why it was lost with record_update.";
+      continue;
+    }
+    if (
+      list === "work" &&
+      row.deal !== undefined &&
+      (row.category ?? "obligation") !== "obligation"
+    )
+      return "A row on a deal is a promise: category obligation.";
+    if (row.next !== undefined)
+      return defaulted
+        ? 'next is a deal\'s next step (no list was given, so list defaulted to "work"; pass list: "deals" for a deal); give a task its own due.'
+        : "next is a deal's next step; give a task its own due.";
+    if (list === "goals" && (row.measure === undefined || row.target === undefined))
+      return "A goal needs its measure and target, and due as its date.";
+  }
+  return undefined;
+};
+
 /** Kin's tools, by bare name. */
 const KIN_TOOLS = names(...KIN_TOOLKITS, TasksKeyToolkit);
 export const isKinTool = (tool: string) => KIN_TOOLS.has(tool);
@@ -2934,6 +3078,14 @@ export const replyMock = (
       ? Object.fromEntries(Object.entries(filled).filter(([key]) => key !== "pictures"))
       : filled;
   const error = isRecord(mock) ? mock.$error : undefined;
+  if (name === "record_create" && error === undefined) {
+    const refusal = recordCreateRefusal(input);
+    if (refusal !== undefined)
+      return {
+        mock: undefined,
+        error: { _tag: "KinChatError", reason: "invalid_state", message: refusal },
+      };
+  }
   if (error === undefined && mock !== undefined && mock !== "default")
     sample.mockHistory.set(name, [
       ...(sample.mockHistory.get(name) ?? []),

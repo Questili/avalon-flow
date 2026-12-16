@@ -712,7 +712,7 @@ export interface KinOwedRowView {
   readonly line: string;
   /** The red part: "₹60,000 overdue", "2 late". */
   readonly late: string | null;
-  /** The host's "about" total across currencies, only when it counted every one. */
+  /** The host's "about" total across currencies. */
   readonly about: string | null;
   readonly open: KinListOpen | null;
   /** The one invoice owed, which the row opens itself instead of a list of one. */
@@ -766,7 +766,7 @@ export function kinOwedRows(
                   ? KIN_MONEY.overdue
                   : KIN_MONEY_HOME.overdue(kinTotalsText(owed.overdue)),
             about:
-              summary.about?.owed === undefined || summary.about.owed.missing.length > 0
+              summary.about?.owed === undefined
                 ? null
                 : `about ${kinMoneyText(summary.about.owed.total)} in all`,
             open: view.owed.open,

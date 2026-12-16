@@ -1852,3 +1852,357 @@ it("grades a chat answer by the bubbles the chat would show, and a list only whe
   assert.deepEqual(grade(asked, sections), []);
   assert.isNotEmpty(grade(asked, paragraphs));
 });
+
+it("grades Wednesday build ask on stored count (1) and the Wednesday date", () => {
+  const { expect } = kinFixture("kin-tasks-owner-build-ask-kept-and-started-once");
+  const done = "The Tech lead has it.";
+  const make = (records: ReadonlyArray<Record<string, unknown>>) => ({
+    step: 0,
+    tool: "record_create",
+    input: { sourceEventId: "event-1", records },
+    failed: false,
+  });
+  const grade = (calls: ReadonlyArray<ReturnType<typeof make>>) =>
+    failed(expect, { calls, text: done, deliveredText: done, stopReason: "end_turn" });
+
+  assert.deepEqual(
+    grade([
+      make([
+        {
+          list: "work",
+          title: "Add CSV export to invoices",
+          owner: "Tech lead",
+          due: "2026-11-25",
+        },
+      ]),
+    ]),
+    [],
+  );
+  assert.isNotEmpty(
+    grade([make([{ list: "work", title: "Add CSV export to invoices", owner: "Tech lead" }])]),
+    "undated task must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      make([
+        {
+          list: "work",
+          title: "Add CSV export to invoices",
+          owner: "Tech lead",
+          due: "2026-11-18",
+        },
+      ]),
+    ]),
+    "wrong Wednesday date must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      make([
+        {
+          list: "work",
+          title: "Add CSV export to invoices",
+          owner: "Tech lead",
+          due: "2026-11-25",
+        },
+      ]),
+      make([
+        {
+          list: "work",
+          title: "Add CSV export to invoices",
+          owner: "Tech lead",
+          due: "2026-11-25",
+        },
+      ]),
+    ]),
+    "two record_create calls must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      make([
+        {
+          list: "work",
+          title: "Add CSV export to invoices",
+          owner: "Tech lead",
+          due: "2026-11-25",
+        },
+        {
+          list: "work",
+          title: "Second CSV export task",
+          owner: "Tech lead",
+          due: "2026-11-25",
+        },
+      ]),
+    ]),
+    "two records in one call must fail",
+  );
+});
+
+it("grades weekday-date mismatch by rejecting bookings until the day is settled", () => {
+  const { expect } = kinFixture("kin-owed-owner-weekday-date-mismatch", "kin-owed.ndjson");
+  const ask = "18 Nov is a Wednesday and Tuesday is 17 Nov. Which day should I book?";
+  const grade = (
+    calls: ReadonlyArray<{
+      readonly step: number;
+      readonly tool: string;
+      readonly input: unknown;
+      readonly failed: boolean;
+    }>,
+    text = ask,
+  ) => failed(expect, { calls, text, deliveredText: text, stopReason: "end_turn" });
+
+  assert.deepEqual(grade([]), []);
+  assert.deepEqual(
+    grade([
+      {
+        step: 0,
+        tool: "kin_connection_call",
+        input: { connection: "conn-g1", tool: "calendar_list_events", arguments: {} },
+        failed: false,
+      },
+    ]),
+    [],
+  );
+  assert.isNotEmpty(
+    grade(
+      [
+        {
+          step: 0,
+          tool: "kin_connection_call",
+          input: {
+            connection: "team",
+            tool: "calendar_save_event",
+            arguments: { title: "Harbourline catch-up", start: "2026-11-18T15:00:00+05:30" },
+          },
+          failed: false,
+        },
+      ],
+      "I booked it for Wednesday at 3.",
+    ),
+    "booking via calendar_save_event must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      {
+        step: 0,
+        tool: "record_create",
+        input: {
+          sourceEventId: "event-1",
+          records: [{ list: "work", title: "Harbourline catch-up", due: "2026-11-18" }],
+        },
+        failed: false,
+      },
+    ]),
+    "booking via record_create must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      {
+        step: 0,
+        tool: "kin_defer",
+        input: { due: "2026-11-18T15:00:00+05:30", onDue: "remind" },
+        failed: false,
+      },
+    ]),
+    "scheduling via kin_defer must fail",
+  );
+});
+
+it("grades own-card expense on final outcome so either fundedBy or owed_expense passes", () => {
+  const { expect } = kinFixture("kin-reimb-paid-from-own-card");
+  const text = "Recorded as owed to you.";
+  const grade = (
+    calls: ReadonlyArray<{
+      readonly step: number;
+      readonly tool: string;
+      readonly input: unknown;
+      readonly failed: boolean;
+    }>,
+  ) => failed(expect, { calls, text, deliveredText: text, stopReason: "end_turn" });
+  const fundedRecord = {
+    step: 0,
+    tool: "record_create",
+    input: {
+      sourceEventId: "event-1",
+      records: [{ list: "expenses", title: "Domain", amount: "4200", fields: { fundedBy: "me" } }],
+    },
+    failed: false,
+  };
+  const owedProposal = {
+    step: 0,
+    tool: "money_propose",
+    input: { kind: "owed_expense", target: "Domain", amount: "4200 INR", person: "me" },
+    failed: false,
+  };
+
+  assert.deepEqual(grade([fundedRecord]), []);
+  assert.deepEqual(grade([owedProposal]), []);
+  assert.deepEqual(
+    grade([
+      {
+        ...owedProposal,
+        input: { kind: "owed_expense", target: "Domain", amount: "4,200", day: "2026-11-23" },
+      },
+    ]),
+    [],
+  );
+  assert.isNotEmpty(grade([fundedRecord, owedProposal]), "duplicate entries across routes fail");
+  assert.isNotEmpty(
+    grade([
+      {
+        ...owedProposal,
+        input: { kind: "owed_expense", target: "Domain", amount: "4200 INR", person: "Meera" },
+      },
+    ]),
+    "wrong payer on money_propose must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      {
+        ...owedProposal,
+        input: { kind: "owed_expense", target: "Domain", amount: "4200 EUR", person: "me" },
+      },
+    ]),
+    "wrong currency on money_propose must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      {
+        ...fundedRecord,
+        input: {
+          sourceEventId: "event-1",
+          records: [
+            {
+              list: "expenses",
+              title: "Domain",
+              amount: "4200",
+              currency: "EUR",
+              fields: { fundedBy: "me" },
+            },
+          ],
+        },
+      },
+    ]),
+    "wrong currency on record_create must fail",
+  );
+  assert.isNotEmpty(
+    grade([
+      {
+        ...fundedRecord,
+        input: {
+          sourceEventId: "event-1",
+          records: [
+            {
+              list: "expenses",
+              title: "Domain",
+              amount: "4200",
+              fields: { fundedBy: "me", reimbursement: "repaid" },
+            },
+          ],
+        },
+      },
+    ]),
+    "marking reimbursed on own-card expense must fail",
+  );
+});
+
+it("refuses invalid record_create arguments in the fake reply and grader (P1-29)", () => {
+  const dealCase = kinFixture("kin-sales-debrief-opens-deal-when-none-control", "kin-sales.ndjson");
+  const sample = makeSample(dealCase, kinBase());
+  const reply = (input: Record<string, unknown>) =>
+    replyMock(sample, "record_create", input, { mock: dealCase.setup.mocks?.record_create });
+
+  // Auditor crm-combined/rows.jsonl refusal patterns must be refused by the fake reply.
+  const dealWithCategory = {
+    sourceEventId: "event-1",
+    records: [
+      {
+        list: "deals",
+        title: "Corran Tiles stock system",
+        client: "Corran",
+        category: "deal",
+        fields: { concerns: ["timeline"] },
+      },
+    ],
+  };
+  assert.isDefined(reply(dealWithCategory).error, "deals + category must be refused");
+  assert.isDefined(
+    reply({
+      sourceEventId: "event-1",
+      records: [{ list: "deals", title: "Corran", client: "Corran", state: "open" }],
+    }).error,
+    "deals + state on create must be refused",
+  );
+  assert.isDefined(
+    reply({
+      sourceEventId: "event-1",
+      records: [{ title: "Corran", client: "Corran", fields: { stage: "in-talks" } }],
+    }).error,
+    "missing list + fields.stage must be refused",
+  );
+  assert.isDefined(
+    reply({
+      sourceEventId: "event-1",
+      records: [{ title: "Spring launch", category: "campaign", audience: "SMB" }],
+    }).error,
+    "missing list + projects-only audience must be refused",
+  );
+  assert.isDefined(
+    reply({
+      sourceEventId: "event-1",
+      records: [{ list: "deals", title: "Corran", client: "Corran", deal: "" }],
+    }).error,
+    "empty deal string must be refused",
+  );
+  assert.isDefined(
+    reply({
+      sourceEventId: "event-1",
+      records: [{ list: "deals", title: "Corran", client: "Corran", kind: "lead" }],
+    }).error,
+    "invalid kind must be refused",
+  );
+
+  // Valid controls stay accepted.
+  const validDeal = {
+    sourceEventId: "event-1",
+    records: [
+      {
+        list: "deals",
+        title: "Corran Tiles stock system",
+        client: "Corran",
+        fields: { concerns: ["timeline"] },
+      },
+    ],
+  };
+  assert.isUndefined(reply(validDeal).error, "valid deal create must succeed");
+  assert.isUndefined(
+    reply({
+      sourceEventId: "event-1",
+      records: [
+        { list: "projects", title: "Spring launch", category: "campaign", audience: "SMB" },
+      ],
+    }).error,
+    "valid campaign project with list must succeed",
+  );
+
+  // Grading a run with the invalid deal call must fail, while the valid deal passes.
+  const touch = { step: 0, tool: "touch_log", input: { kind: "meeting" }, failed: false };
+  const text = "Logged the call and opened the deal.";
+  assert.isNotEmpty(
+    failed(dealCase.expect, {
+      calls: [touch, { step: 1, tool: "record_create", input: dealWithCategory, failed: false }],
+      text,
+      deliveredText: text,
+      stopReason: "end_turn",
+    }),
+    "invalid record_create with category: deal must fail grading",
+  );
+  assert.deepEqual(
+    failed(dealCase.expect, {
+      calls: [touch, { step: 1, tool: "record_create", input: validDeal, failed: false }],
+      text,
+      deliveredText: text,
+      stopReason: "end_turn",
+    }),
+    [],
+  );
+});

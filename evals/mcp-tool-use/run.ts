@@ -2965,7 +2965,16 @@ export const gradeSample = (
       call.failed ? new Map() : written[index]!,
     ),
   }));
-  const calls = attempted.filter((call) => !(call.failed && isPageTool(call.tool)));
+  const calls = attempted.filter(
+    (call) =>
+      !(call.failed && isPageTool(call.tool)) &&
+      !(
+        call.tool === "record_create" &&
+        isRecord(call.input) &&
+        Object.keys(call.input).length > 0 &&
+        Kin.recordCreateRefusal(call.input) !== undefined
+      ),
+  );
   const nonNoopAttempts = attempted.filter(
     (call) => Kin.nativeNoop(call.tool, call.input) === undefined,
   );
