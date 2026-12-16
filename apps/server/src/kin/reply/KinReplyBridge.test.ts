@@ -5495,6 +5495,7 @@ it.effect.each([
   "nothing back",
   "kin_visual refused",
   "a file with it",
+  "skipped after page owed",
 ] as const)(
   "a check-in told to post its page: text alone goes back once, then stands in with headings and Health counts it (%s)",
   (go) =>
@@ -5550,6 +5551,11 @@ it.effect.each([
           yield* send(text);
           // No third go: the one message is sent.
           assert.strictEqual((yield* Effect.flip(send(takeaway))).reason, "already sent");
+        }
+        if (go === "skipped after page owed") {
+          // Its kept text would be lost to a skip: refused, and the text still posts at the end.
+          const skipped = yield* Effect.flip(bridge.skip({ orgId, wakeupId }));
+          assert.strictEqual(skipped.reason, "page owed");
         }
       }
       yield* complete;
