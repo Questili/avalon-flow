@@ -7,9 +7,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { state, box, markPermission } = vi.hoisted(() => ({
-  state: { result: null as unknown, connected: true, canMark: true },
-  markPermission: {},
+const { state, box, ownerPermission, agentsPermission } = vi.hoisted(() => ({
+  state: { result: null as unknown, connected: true, owner: true },
+  ownerPermission: {},
+  agentsPermission: {},
   box: ({ children }: Props) => <div>{children}</div>,
 }));
 
@@ -27,12 +28,14 @@ vi.mock("gt-react-native", async () => {
 });
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => {} }) }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (atom: unknown) => (atom === markPermission ? state.canMark : state.result),
+  useAtomValue: (atom: unknown) =>
+    atom === ownerPermission || atom === agentsPermission ? state.owner : state.result,
 }));
 vi.mock("./state/kinClient", () => ({
   kinClient: {
     hostStatusList: () => ({}),
-    hostRestartHandled: { permissionAtom: () => markPermission },
+    hostRestartHandled: { permissionAtom: () => ownerPermission },
+    leadCreate: { permissionAtom: () => agentsPermission },
   },
   refreshKinHost: () => {},
 }));
@@ -66,10 +69,10 @@ const fine = (area: KinHostStatusRow["area"]): KinHostStatusRow => ({
 });
 const AREAS = ["memory_online", "backup", "disk_space", "last_restart", "agents"] as const;
 
-const draw = (result: unknown, connected = true, can = true, canMark = true) => {
+const draw = (result: unknown, connected = true, can = true, owner = true) => {
   state.result = result;
   state.connected = connected;
-  state.canMark = canMark;
+  state.owner = owner;
   const tap = { busy: false, line: null, failed: false, go: () => {} };
   return renderToStaticMarkup(
     <KinHostStatus
@@ -119,6 +122,16 @@ describe("the phone's host Status", () => {
     expect(labels(reader)).toEqual(["Space", "Last restart"]);
     expect(buttons(reader)).toEqual(["Show more"]);
     expect(reader).not.toContain("Mark this once you&#x27;ve dealt with the skipped work.");
+  });
+
+  it("offers Open Connections only to the owner level, who has a Connections page on the phone", () => {
+    const rows = AREAS.map((area) => fine(area)).concat({
+      ...fine("connections"),
+      state: "failing",
+      sentence: "A connection stopped answering.",
+    });
+    expect(buttons(draw(AsyncResult.success(rows)))).toEqual(["Open Connections", "Show more"]);
+    expect(buttons(draw(AsyncResult.success(rows), true, false, false))).toEqual(["Show more"]);
   });
 
   it("says a refusal without a retry, and a failure with one", () => {

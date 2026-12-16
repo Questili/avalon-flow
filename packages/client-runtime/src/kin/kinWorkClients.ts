@@ -152,6 +152,7 @@ export const KIN_TEAMMATE_PROJECTS = {
   on: "On it",
   add: "Add to a project",
   leadHint: "A project's lead is set on its page.",
+  loadFailed: "Couldn't load their projects.",
   remove: (project: string) => `Take them off ${project}`,
 } as const;
 

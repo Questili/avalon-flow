@@ -84,6 +84,7 @@ import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTe
 import { useKinSectionNamed, useKinShell } from "./state/useKinShell";
 import { useKinOpenCounts, useKinProfiles } from "./state/useKinProfiles";
 import { KinFoldSection, KinWorkToggleRow } from "./components/KinWorkPieces";
+import { useKinSeesClients } from "./state/kinChatOnly";
 
 export type KinTeammateParams = {
   readonly environmentId: string;
@@ -274,6 +275,7 @@ function KinTeammateDetails(props: {
 
   const shown = problem ?? props.problem;
   const page = kinTeammatePage(teammate, props.viewer, managesPeople);
+  const seesClients = useKinSeesClients(props.target.environmentId);
   const away = profile === null ? null : kinAwayLine(profile, { mine: false });
   const linkSection =
     offered.link === null ? null : (
@@ -410,6 +412,8 @@ function KinTeammateDetails(props: {
                 </KinPageFold>
               );
             case "projects":
+              // Projects are read through Clients: a teammate handed people without it reads none.
+              if (seesClients !== true) return null;
               return (
                 <KinTeammateProjectsFold key={fold} target={props.target} personId={personId} />
               );
@@ -689,65 +693,78 @@ function KinTeammateProjects(props: {
     setBusy(false);
   };
   return (
-    <ListSection
-      title={KIN_TEAMMATE_PROJECTS.title}
-      footer={problem ?? KIN_TEAMMATE_PROJECTS.leadHint}
-    >
-      {view === null ? (
-        <View className="items-center py-4">
-          <AppActivityIndicator />
-        </View>
-      ) : view.rows.length === 0 ? (
-        <View className="px-4 py-3">
-          <Text textRole="body" className="text-foreground-muted">
-            {KIN_TEAMMATE_PROJECTS.none}
-          </Text>
-        </View>
-      ) : (
-        view.rows.map((row, index) => (
-          <View
-            key={row.key}
-            className={cn("flex-row items-center", index > 0 && "border-t border-border-subtle")}
-          >
-            <View className="min-w-0 flex-1">
-              <ListRow
-                label={row.title}
-                detail={row.line}
-                onPress={() =>
-                  navigation.navigate("KinProject", { environmentId, orgId, project: row.key })
-                }
+    <View className="gap-2">
+      {problem === null ? null : <ErrorBanner message={problem} />}
+      <ListSection title={KIN_TEAMMATE_PROJECTS.title} footer={KIN_TEAMMATE_PROJECTS.leadHint}>
+        {view === null ? (
+          AsyncResult.isFailure(result) ? (
+            <View className="px-4 py-3">
+              <ErrorBanner
+                message={kinFailureText(
+                  squashAtomCommandFailure(result),
+                  KIN_TEAMMATE_PROJECTS.loadFailed,
+                  undefined,
+                  m,
+                )}
               />
             </View>
-            {canChange && row.removable ? (
-              <View className="pr-2">
-                <IconButton
-                  icon="xmark"
-                  accessibilityLabel={KIN_TEAMMATE_PROJECTS.remove(row.title)}
-                  disabled={busy}
-                  onPress={() => void change(row.key, false)}
+          ) : (
+            <View className="items-center py-4">
+              <AppActivityIndicator />
+            </View>
+          )
+        ) : view.rows.length === 0 ? (
+          <View className="px-4 py-3">
+            <Text textRole="body" className="text-foreground-muted">
+              {KIN_TEAMMATE_PROJECTS.none}
+            </Text>
+          </View>
+        ) : (
+          view.rows.map((row, index) => (
+            <View
+              key={row.key}
+              className={cn("flex-row items-center", index > 0 && "border-t border-border-subtle")}
+            >
+              <View className="min-w-0 flex-1">
+                <ListRow
+                  label={row.title}
+                  detail={row.line}
+                  onPress={() =>
+                    navigation.navigate("KinProject", { environmentId, orgId, project: row.key })
+                  }
                 />
               </View>
-            ) : null}
-          </View>
-        ))
-      )}
-      {view === null || !canChange || view.addable.length === 0 ? null : (
-        <View className="border-t border-border-subtle">
-          <Menu
-            title={KIN_TEAMMATE_PROJECTS.add}
-            accessibilityLabel={KIN_TEAMMATE_PROJECTS.add}
-            actions={view.addable.map((row) => ({ id: row.key, title: row.title }))}
-            onPressAction={({ nativeEvent }) => {
-              const row = view.addable.find((one) => one.key === nativeEvent.event);
-              if (row !== undefined && !busy) void change(row.key, true);
-            }}
-          >
-            <View pointerEvents="none">
-              <ListRowLayout icon="plus" label={KIN_TEAMMATE_PROJECTS.add} disabled={busy} />
+              {canChange && row.removable ? (
+                <View className="pr-2">
+                  <IconButton
+                    icon="xmark"
+                    accessibilityLabel={KIN_TEAMMATE_PROJECTS.remove(row.title)}
+                    disabled={busy}
+                    onPress={() => void change(row.key, false)}
+                  />
+                </View>
+              ) : null}
             </View>
-          </Menu>
-        </View>
-      )}
-    </ListSection>
+          ))
+        )}
+        {view === null || !canChange || view.addable.length === 0 ? null : (
+          <View className="border-t border-border-subtle">
+            <Menu
+              title={KIN_TEAMMATE_PROJECTS.add}
+              accessibilityLabel={KIN_TEAMMATE_PROJECTS.add}
+              actions={view.addable.map((row) => ({ id: row.key, title: row.title }))}
+              onPressAction={({ nativeEvent }) => {
+                const row = view.addable.find((one) => one.key === nativeEvent.event);
+                if (row !== undefined && !busy) void change(row.key, true);
+              }}
+            >
+              <View pointerEvents="none">
+                <ListRowLayout icon="plus" label={KIN_TEAMMATE_PROJECTS.add} disabled={busy} />
+              </View>
+            </Menu>
+          </View>
+        )}
+      </ListSection>
+    </View>
   );
 }
