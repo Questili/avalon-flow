@@ -19,7 +19,8 @@ import { capText } from "../text.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { sealPlans, type PrivateSharePlan } from "../widgets/cardPlans.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { effectiveAudience, turnAsker, turnChat } from "./Audience.ts";
+import { destination, effectiveAudience, mayReadChat, turnAsker, turnChat } from "./Audience.ts";
+import * as KinLevels from "./KinLevels.ts";
 import { outsideStamp, renderSource } from "./OutsideContent.ts";
 import { turnThreadSql } from "./turnThread.ts";
 
@@ -59,6 +60,8 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
       (yield* effectiveAudience(ctx)) !== "owner_only"
     )
       return undefined;
+    // Outside text only narrows: a post the gate would refuse on a clean turn is left to refuse.
+    if (!(yield* gateWouldPost(ctx, to.chatId))) return undefined;
     personId = (yield* turnAsker(ctx)) ?? ctx.ownerPersonId;
   }
   const sql = yield* SqlClient.SqlClient;
@@ -94,6 +97,7 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
     chatId: to.chatId,
     text,
     ...(read === undefined ? {} : { afterReading: renderSource(read, false) }),
+    ...(mailbox === null ? { afterOutside: true as const } : {}),
   }));
   const actions = plans.map(privateShareShown);
   const card = yield* chat.ask(
@@ -124,6 +128,25 @@ export const holdPrivateShare = Effect.fn("KinPrivateShare.hold")(function* (
 
 const notSent = (text: string) => ({ title: "Not sent", text });
 
+/** As the gate decides a post (`KinLevelGate.gated`): its level, `destination` and reads. */
+const gateWouldPost = Effect.fn("KinPrivateShare.gateWouldPost")(function* (
+  ctx: Turn,
+  chatId: KinChatId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [owners] = yield* sql<{ chatId: string }>`SELECT owner_chat_id AS "chatId"
+    FROM kin_leads WHERE org_id = ${ctx.orgId} AND agent_id = ${ctx.agentId}`;
+  const level = KinLevels.lowest(
+    yield* KinLevels.effectiveLevel({ orgId: ctx.orgId, agentId: ctx.agentId, chatId }),
+    yield* KinLevels.wakeupLevel({ ...ctx, wakeupId: ctx.wakeupId }),
+  );
+  return (
+    (KinLevels.atLeast(level, "L1") || owners?.chatId === chatId) &&
+    (yield* destination(ctx, chatId)) === "allowed" &&
+    (yield* mayReadChat(ctx, chatId))
+  );
+});
+
 /** The person's tap on their Send card, in the tap's transaction: only theirs sends it. */
 export const runPrivateShare = Effect.fn("KinPrivateShare.run")(function* (
   tap: ActionTap,
@@ -152,7 +175,7 @@ export const runPrivateShare = Effect.fn("KinPrivateShare.run")(function* (
   const [member] = yield* sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${orgId}
     AND chat_id = ${plan.chatId} AND principal_kind = 'person' AND person_id = ${personId}
     AND left_at IS NULL`;
-  if (member === undefined && !(yield* ownerLevel(orgId, personId)))
+  if (member === undefined && !(plan.afterOutside === true && (yield* ownerLevel(orgId, personId))))
     return notSent(`You're no longer in ${plan.toName}, so nothing went.`);
   const chatId = KinChatId.make(plan.chatId);
   yield* chat.send(

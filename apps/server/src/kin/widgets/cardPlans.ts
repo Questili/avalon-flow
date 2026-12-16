@@ -890,6 +890,8 @@ const PrivateSharePlan = Schema.Struct({
   chatId: Schema.String,
   text: Schema.String,
   afterReading: Schema.optional(Schema.String),
+  /** Held after outside text, not a mailbox: an owner-level tapper needn't be in the chat. */
+  afterOutside: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PrivateSharePlan = typeof PrivateSharePlan.Type;
 export const isPrivateShare = Schema.is(PrivateSharePlan);

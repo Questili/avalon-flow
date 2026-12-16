@@ -2031,6 +2031,14 @@ it.effect(
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
         VALUES ('theirs-meera', ${orgId}, 'theirs', 'person', 'meera', NULL, 'member', ${at}),
           ('theirs-lead', ${orgId}, 'theirs', 'agent', NULL, ${agentId}, 'member', ${at})`;
+      // Ivo, a teammate, has his own chat with the lead too.
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('ivo', ${orgId}, 'ivo', 'Ivo', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('ivos', ${orgId}, 'direct', ${`ivo:${agentId}`}, 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('ivos-ivo', ${orgId}, 'ivos', 'person', 'ivo', NULL, 'member', ${at}),
+          ('ivos-lead', ${orgId}, 'ivos', 'agent', NULL, ${agentId}, 'member', ${at})`;
       const meera = { _tag: "person" as const, orgId, personId: KinPersonId.make("meera") };
       const post = (chatId: string, body: string) =>
         call("kin_chat_post", { chatId, body, intent: "evidence", clientMessageId: body });
@@ -2056,6 +2064,15 @@ it.effect(
       assert.strictEqual(
         card?.question,
         "Send this to Meera? It was written after reading outside text.",
+      );
+      // Ivo's chat, refused on a clean turn, stays refused: no card offers it.
+      assert.include(errorOf(yield* post("ivos", "Invented: the rates for Ivo")), {
+        reason: "not_allowed",
+        message: PRIVATE_DESTINATION,
+      });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_widgets WHERE chat_id = ${own.chatId} AND closed_at IS NULL`,
+        1,
       );
       // A post in the turn's own chat is unchanged.
       assert.isFalse((yield* post(own.chatId, "Invented: noted here")).isError);

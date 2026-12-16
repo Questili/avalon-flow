@@ -3917,6 +3917,18 @@ it.effect("a turn private to the owner passes words on to anyone else only on hi
       );
       yield* tap(ctx, forGroup!.widgetId, forGroup!.state.options[0]!.optionId);
       assert.deepStrictEqual(yield* bodies(group), [words]);
+      // Once he has left the group, his tap on another such card sends nothing there.
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${group} AND person_id = ${owner.personId}`;
+      yield* holdPrivateShare(fromTurn, { chatId: group }, `${words} Again.`).pipe(
+        Effect.provideContext(services),
+      );
+      const after = (yield* ownerCard(ctx))
+        .filter((one) => one.state.question.startsWith("Send this to Company chat?"))
+        .at(-1);
+      assert.notStrictEqual(after?.widgetId, forGroup!.widgetId);
+      yield* tap(ctx, after!.widgetId, after!.state.options[0]!.optionId);
+      assert.deepStrictEqual(yield* bodies(group), [words]);
     }),
   ),
 );
