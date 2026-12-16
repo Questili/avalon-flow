@@ -830,6 +830,8 @@ it.effect.each([
           // G07: auto-memory's folder, under the host's home, named the account to a teammate.
           autoMemoryEnabled: false,
           autoDreamEnabled: false,
+          // The memory checkout's git status would move ahead of the cached instructions.
+          includeGitInstructions: false,
           env: { ANTHROPIC_BASE_URL: "https://gateway.test", ENABLE_TOOL_SEARCH: "false" },
         },
         env: {
@@ -1124,6 +1126,7 @@ it.effect(
         includeCoAuthoredBy: false,
         autoMemoryEnabled: false,
         autoDreamEnabled: false,
+        includeGitInstructions: false,
         env: { ENABLE_TOOL_SEARCH: "false" },
         idleCompaction: false,
         ...dietSettings,

@@ -340,6 +340,9 @@ const apply = (
       // Its folder is named after the host's account: a lead never sees it (G07).
       autoMemoryEnabled: false,
       autoDreamEnabled: false,
+      // Leads run in their memory checkout: each memory commit would rewrite the git status
+      // snapshot that sits ahead of the cached instructions. A delegated task keeps it.
+      ...(plan.seat === "delegated" ? {} : { includeGitInstructions: false }),
       ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
       env: fenced
         ? { ...kinSearch }

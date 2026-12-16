@@ -88,6 +88,9 @@ export const FENCED_ENV_ALLOWLIST = {
     "CLAUDE_CODE_ENABLE_TELEMETRY",
     "CLAUDE_CODE_DISABLE_TERMINAL_TITLE",
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+    // Kin's launch sets these; dropped, a fenced turn would cache for 5 minutes, not an hour.
+    "CLAUDE_CODE_PROMPT_CACHE_TTL",
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY",
     "ENABLE_TOOL_SEARCH",
     "MAX_THINKING_TOKENS",
     "API_TIMEOUT_MS",
