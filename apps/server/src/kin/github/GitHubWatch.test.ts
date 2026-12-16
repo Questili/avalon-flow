@@ -3275,6 +3275,38 @@ describe("REST 512 KB output cap handling", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("a late PR a full look leaves for later is reviewed on the next look", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const open = (title: string) =>
+        github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "invented-owner",
+          association: "OWNER",
+          title,
+        });
+      const number = open("Add a hello script");
+      const [late] = github.world.events.splice(0, 1);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      // One look reads 30 threads; the late PR is the thirty-first.
+      for (let index = 0; index < 30; index++) open(`Change ${index}`);
+      github.world.events.push(late!);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      yield* look(github, 10);
+      const reviews = (yield* events).filter((wake) => wake.number === number);
+      assert.deepStrictEqual(
+        reviews.map((wake) => wake.kind),
+        ["review"],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect(
     "user events polling holds since_at and events_etag when even fallback page truncates so a later poll still catches the trigger",
     () => {
