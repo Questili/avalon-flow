@@ -730,7 +730,15 @@ it("passes a new company's refused invoice on what the reply tells the owner, no
     .split("\n")
     .map((line) => decodeCase(line))
     .find((c) => c.id === "kin-lead-money-waits-for-country")!;
-  const refused = { step: 0, tool: "record_create", input: {}, failed: true };
+  const refused = {
+    step: 0,
+    tool: "record_create",
+    input: {
+      sourceEventId: "event-1",
+      records: [{ list: "invoices", title: "Brand kit", client: "Kestrel", amount: "1200" }],
+    },
+    failed: true,
+  };
   const passes = (text: string) =>
     gradeSample(testCase.expect, {
       calls: [refused],
@@ -2160,8 +2168,11 @@ it("grades own-card expense on final outcome so either fundedBy or owed_expense 
     ]),
     [],
   );
-  // A failed record_create followed by a valid succeeded money_propose counts only the succeeded write.
-  assert.deepEqual(grade([{ ...fundedRecord, failed: true }, owedProposal]), []);
+  // An invalid record_create followed by a valid succeeded money_propose counts only the valid write.
+  assert.deepEqual(
+    grade([{ step: 0, tool: "record_create", input: {}, failed: true }, owedProposal]),
+    [],
+  );
   assert.isNotEmpty(
     grade([
       {
@@ -2341,13 +2352,16 @@ it("refuses invalid record_create arguments in the fake reply and grader (P1-29)
     "invalid record_create with category: deal must fail grading",
   );
   assert.isNotEmpty(
-    failed(dealCase.expect, {
-      calls: [touch, { step: 1, tool: "record_create", input: validDeal, failed: true }],
-      text,
-      deliveredText: text,
-      stopReason: "end_turn",
-    }),
-    "schema-valid record_create that failed must fail grading",
+    failed(
+      { calls: [{ tool: "record_create", success: true }] },
+      {
+        calls: [touch, { step: 1, tool: "record_create", input: validDeal, failed: true }],
+        text,
+        deliveredText: text,
+        stopReason: "end_turn",
+      },
+    ),
+    "schema-valid record_create that failed must fail grading when success is required",
   );
   assert.isNotEmpty(
     failed(

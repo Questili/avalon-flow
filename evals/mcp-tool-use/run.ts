@@ -238,7 +238,7 @@ const McpToolUseCallWithAlternatives = Schema.Struct({
 });
 const McpToolUseExpectedCall = Schema.Struct({
   ...McpToolUseCallWithAlternatives.fields,
-  success: Schema.optional(Schema.Boolean),
+  success: Schema.optional(Schema.Literal(true)),
 });
 type McpToolUseCall = typeof McpToolUseExpectedCall.Type;
 
@@ -2971,31 +2971,26 @@ export const gradeSample = (
       input: Kin.withOwnerDueDay(call.tool, normalized, ownerZone),
     };
   });
-  const calls = attempted.filter((call) => call.failed !== true && !call.invalidRecordCreate);
+  const calls = attempted.filter(
+    (call) => !(call.failed && isPageTool(call.tool)) && !call.invalidRecordCreate,
+  );
   const nonNoopAttempts = attempted.filter(
     (call) => Kin.nativeNoop(call.tool, call.input) === undefined,
   );
   const nonNoopSet = new Set(nonNoopAttempts);
   const nonNoopCalls = calls.filter((call) => nonNoopSet.has(call));
-  const expectsFailure = new Set(
-    (expect.calls ?? [])
-      .filter((call) => call.success === false)
-      .flatMap((call) => call.tool.split("|")),
-  );
   // `tool` may list alternatives, as in "link_pull_request|watch_pull_request"; counts add up.
   const count = (tool: string, among = calls) =>
     among.filter((call) => tool.split("|").includes(call.tool)).length;
-  const found = ({ tool, args = {}, argsAnyOf, success }: McpToolUseCall, among?: typeof calls) => {
-    const pool = among ?? (success === false ? attempted : calls);
-    return pool.some(
+  const found = ({ tool, args = {}, argsAnyOf, success }: McpToolUseCall, among = calls) =>
+    among.some(
       (call) =>
         tool.split("|").includes(call.tool) &&
-        (success === undefined || (success ? call.failed === false : call.failed === true)) &&
+        (success === undefined || call.failed === false) &&
         matches(args, call.input) &&
         (argsAnyOf === undefined ||
           argsAnyOf.some((alternative) => matches(alternative, call.input))),
     );
-  };
   const label = ({ tool, args }: McpToolUseCall) => (args ? `${tool} ${valueText(args)}` : tool);
   for (const call of expect.calls ?? []) add(`calls ${label(call)}`, found(call));
   if (expect.distinctCalls !== undefined) {
@@ -3037,12 +3032,8 @@ export const gradeSample = (
   }
   for (const [t, n] of Object.entries(expect.minCalls ?? {}))
     add(`minCalls ${t} >= ${n}`, count(t) >= n);
-  for (const [t, n] of Object.entries(expect.maxCalls ?? {})) {
-    const pool = t.split("|").some((name) => expectsFailure.has(name))
-      ? nonNoopAttempts
-      : nonNoopCalls;
-    add(`maxCalls ${t} <= ${n}`, count(t, pool) <= n);
-  }
+  for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
+    add(`maxCalls ${t} <= ${n}`, count(t, nonNoopCalls) <= n);
   for (const call of expect.callsAtMostOnce ?? [])
     add(
       `callsAtMostOnce ${label(call)}`,
