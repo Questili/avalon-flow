@@ -4,6 +4,7 @@ import { afterAll } from "vite-plus/test";
 // Its connection runtime would keep polling for the primary host in the meantime.
 afterAll(async () => {
   // Importing the registry in setup loads @effect/atom-react before files can mock it.
-  const { appAtomRegistry } = await import("../rpc/atomRegistry");
-  appAtomRegistry.reset();
+  const registry: { reset?: () => void } = (await import("../rpc/atomRegistry")).appAtomRegistry;
+  // A file that mocks the registry holds no connection runtime to release.
+  registry.reset?.();
 });
