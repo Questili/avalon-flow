@@ -1249,11 +1249,15 @@ export const remindTarget = (
   labels: { readonly dateLabel?: string | undefined; readonly dueLabel?: string | undefined },
   named: string,
 ) => {
-  const word = typedName(named);
   const field = fieldKey(fields, named);
   if (fields.some((one) => one.key === field)) return field;
-  if (word === OWN_DATE || word === labels.dateLabel?.trim().toLowerCase()) return OWN_DATE;
-  if (word === "due" || word === labels.dueLabel?.trim().toLowerCase()) return "due";
+  // Matched as `ownColumnOf` folds a field when saving: a `Due.` field is the due day, so is `Due.`.
+  const key = keyFor(plain(named));
+  const names = (label: string | undefined) =>
+    label !== undefined &&
+    (typedName(named) === typedName(label) || (key !== undefined && key === keyFor(plain(label))));
+  if (names(OWN_DATE) || names(labels.dateLabel)) return OWN_DATE;
+  if (names("due") || names(labels.dueLabel)) return "due";
   return field;
 };
 

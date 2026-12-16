@@ -35,3 +35,5 @@ Confirmed against `de2553ba2c6`
 **Limits B2** (2026-12-10, `fix/mail-calendar-resend` (mail and calendar limits), re-confirmed: every rule holds, 244,584 states, 8,856 ms). `leadWork.ts` only drops the 4,000-character bound on an entry's notes (`Notes` is free text), never a task's giver, holder, hand-off or notice. No model change.
 
 **Clear every chat** (2026-12-10, `ops/clear-all-chats`, re-confirmed: every rule holds, 244,584 states, 9,825 ms; 12/12 broken variants caught in 10,617 ms). `recordRows.definedDetail` lists a file whose chat was cleared from `kin_kept_files`, and `KinRecords.update` accepts a file already on the entry; giving, handing back and promising tasks are untouched.
+
+**Any writer gives** (2026-12-16, spec change, no rule removed or weakened). `teamView.ts` lets a teammate give an open task they may write (`teamWrites`, `can.give`): one they hold, one they gave, or, unlabelled, one in a project they are on. The model let only the holder give, so `Give` now takes `Writes(actor)`, and a non-holder project teammate's hand-off and its hand-back to them are explored under every existing rule.

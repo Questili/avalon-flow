@@ -413,6 +413,7 @@ const make = Effect.gen(function* () {
         AND call_key NOT LIKE 'schedule:%'
         AND call_key NOT LIKE 'github-review:%'
         AND call_key NOT LIKE 'setup:%'
+        AND call_key NOT LIKE 'kin-relay:%'
       LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("MemoryWriter.lostOnRestartCalls")));
     if (call === undefined) return false;
     const key = sessionKey(orgId, wakeupId);

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import type { ExportedConfig } from "expo/config-plugins";
 
 const repoEnv: Record<string, string | undefined> = {};
 vi.mock("../../../../scripts/lib/public-config.ts", () => ({ loadRepoEnv: () => repoEnv }));
@@ -33,4 +34,40 @@ it("lists only the providers agents may run on in the Kin-only app, and every on
   expect(drivers(kinOnlyProviders(providers, false, true))).toEqual(["claudeAgent"]);
   expect(drivers(kinOnlyProviders(providers, true, true))).toEqual(["codex", "claudeAgent"]);
   expect(drivers(kinOnlyProviders(providers, false, false))).toEqual(drivers(providers));
+});
+
+it("names the app's scheme for a Share into the Kin-only app, so a warm share reaches the inbox", async () => {
+  vi.resetModules();
+  repoEnv.EXPO_PUBLIC_KIN_ONLY = "1";
+  const config = (await import("../../app.config.ts")).default;
+  const plugins = config.plugins ?? [];
+  const sharing = plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === "expo-sharing");
+  const { default: withSharing } = await import("expo-sharing/plugin/build/withShareExtension");
+  const { default: withKinOpensFiles } = await import("../../plugins/withKinOpensFiles.cjs");
+  const applied = withSharing(
+    withKinOpensFiles({ ...config, _internal: { projectRoot: process.cwd() } }),
+    (sharing as [string, object])[1],
+  );
+  const run = async <T>(modName: "strings" | "manifest", modResults: T): Promise<T> => {
+    const mod = (applied as ExportedConfig).mods?.android?.[modName];
+    if (!mod) return modResults;
+    const request = { platform: "android", modName, introspect: false, projectRoot: "." };
+    return (await mod({ ...applied, modResults, modRequest: request } as never)).modResults as T;
+  };
+  const strings = await run("strings", { resources: {} as Record<string, unknown> });
+  const scheme = (
+    strings.resources.string as Array<{ $: { name: string }; _: string }> | undefined
+  )?.find((item) => item.$.name === "share_into_scheme")?._;
+  const activity = { $: { "android:name": ".MainActivity" }, "intent-filter": [] as unknown[] };
+  await run("manifest", {
+    manifest: {
+      application: [{ $: { "android:name": ".MainApplication" }, activity: [activity] }],
+    },
+  });
+  const actions = (
+    activity["intent-filter"] as Array<{ action: Array<{ $: Record<string, string> }> }>
+  ).flatMap((filter) => filter.action.map((action) => action.$["android:name"]));
+
+  expect(actions.filter((action) => action === "android.intent.action.SEND")).toHaveLength(1);
+  expect(scheme).toBe(config.scheme);
 });

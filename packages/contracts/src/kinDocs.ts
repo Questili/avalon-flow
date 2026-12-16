@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError, AuthKinChatScope } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinNextPageCursor, KinPageInputFields, KinRequestId } from "./kinSchemas.ts";
+import { KinConnectionId } from "./kinConnections.ts";
 import { KinEmbed } from "./kinEmbed.ts";
 import { KinMemoryItemId, KinWorkerId } from "./kinLead.ts";
 import { KinSocialPlatform } from "./kinSocial.ts";
@@ -100,6 +101,10 @@ export const KinDocFile = Schema.Struct({
       date: Schema.NullOr(Schema.String),
       untrusted: Schema.Literal(true),
       privateTo: Schema.optional(KinPersonId),
+      /** Saved for a teammate from a company mailbox handed to them: theirs too while they hold it. */
+      heldBy: Schema.optional(
+        Schema.Struct({ personId: KinPersonId, connectionId: KinConnectionId }),
+      ),
     }),
   ),
   attachmentId: TrimmedNonEmptyString,

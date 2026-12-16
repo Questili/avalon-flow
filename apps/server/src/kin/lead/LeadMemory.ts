@@ -558,10 +558,10 @@ export const authority = Layer.effect(
             stagedReceipts:
               row.startedAt < serverStartedAt &&
               (yield* sql`SELECT 1 FROM kin_lead_tool_calls WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
-                -- A schedule is saved, and a review posted, when its call runs; neither waits for the turn's end.
+                -- A schedule is saved, and a review or relay posted, when its call runs; none wait for the turn's end.
                 AND call_key NOT LIKE 'schedule:%' AND call_key NOT LIKE 'github-review:%'
-                AND call_key NOT LIKE 'setup:%' AND call_key NOT LIKE 'personal-schedule:%' LIMIT 1`)
-                .length > 0,
+                AND call_key NOT LIKE 'setup:%' AND call_key NOT LIKE 'personal-schedule:%'
+                AND call_key NOT LIKE 'kin-relay:%' LIMIT 1`).length > 0,
           };
         },
         Effect.mapError((error) =>
