@@ -61,6 +61,32 @@ const seedDoc = Effect.fn("fixes.seedDoc")(function* (
 });
 
 describe("Files, the first review's fix round", () => {
+  test("only an owner gets Trash on a filing folder or a folder containing it", () =>
+    Effect.gen(function* () {
+      const { files, roleOf } = yield* setup;
+      const company = yield* roleOf("company");
+      const unfiled = yield* roleOf("unfiled");
+      const top = yield* files.list(orgId, member, {});
+      assert.strictEqual(top.items.find((item) => item.id === company)?.canTrash, false);
+      assert.isUndefined((yield* files.get(orgId, owner, { id: company })).item.canTrash);
+      const box = itemOf(yield* files.makeFolder(orgId, owner, company, "Storage"));
+      const read = files.get(orgId, member, { id: box.id });
+      assert.isUndefined((yield* read).item.canTrash);
+      itemOf(yield* files.move(orgId, owner, [unfiled], box.id));
+      assert.strictEqual((yield* read).item.canTrash, false);
+      assert.strictEqual(
+        (yield* files.search(orgId, member, "Storage")).hits[0]?.item.canTrash,
+        false,
+      );
+      assert.strictEqual(
+        (yield* failure(files.trash(orgId, member, [box.id]))).reason,
+        "not_allowed",
+      );
+      itemOf(yield* files.move(orgId, owner, [unfiled], company));
+      assert.isUndefined((yield* read).item.canTrash);
+      itemOf(yield* files.trash(orgId, member, [box.id]));
+    }));
+
   test("1. a copy or move never opens a file to more people, by role or by label, without the person's own choice", () =>
     Effect.gen(function* () {
       const { files, folder, brief, roleOf } = yield* hiddenClient;

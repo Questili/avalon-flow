@@ -264,6 +264,17 @@ describe("kinFileActions", () => {
     expect(offered({ parentId: null })).toEqual(["open"]);
   });
 
+  it("hides only Trash for a protected folder and keeps old hosts unchanged", () => {
+    const folder = item({ kind: "folder", role: "company" });
+    expect(kinFileActions({ ...folder, canTrash: false }).map((one) => one.action)).toEqual([
+      "open",
+      "rename",
+      "move",
+      "copy",
+    ]);
+    expect(kinFileActions(folder).map((one) => one.action)).toContain("trash");
+  });
+
   it("opens a file as each app asks, and a document always in place", () => {
     expect(kinFileActionLabel("open", item({}), "download")).toBe("Download");
     expect(kinFileActionLabel("open", item({}), "open")).toBe("Open");
