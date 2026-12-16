@@ -432,6 +432,27 @@ const nonOwnerReaders = Effect.fn("KinPrivateCards.nonOwnerReaders")(function* (
 });
 
 /**
+ * A payment's receipt card (`receiptProposals.ts`) for a teammate who keeps the books: theirs to
+ * read and answer only where every non-owner reader of its chat keeps the books too. Undefined for
+ * any other card.
+ */
+export const booksReceiptCard = Effect.fn("KinPrivateCards.booksReceiptCard")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  widgetId: KinWidgetId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [receipt] = yield* sql<{ chatId: KinChatId }>`SELECT w.chat_id AS "chatId"
+    FROM kin_receipt_proposals p
+    JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
+    WHERE p.org_id = ${orgId} AND p.widget_id = ${widgetId} LIMIT 1`;
+  if (receipt === undefined) return undefined;
+  const { people } = yield* nonOwnerReaders(orgId, receipt.chatId);
+  const keepers = yield* holders(orgId, "books");
+  return people.includes(personId) && people.every((person) => keepers.has(person));
+});
+
+/**
  * Whether a choice card can be read by every reader of a chat's turn audience (used by `outbox`,
  * `askTurnText`, `openAskLines`, and shared-turn chat reads). Checks current chat sharing and
  * non-owner visibility so an owners-only or priced card never leaks into a shared room turn.
@@ -631,14 +652,16 @@ export const canPersonReadChoiceWidget = Effect.fn("KinPrivateCards.canPersonRea
     if (Option.isNone(parsed)) return false;
     const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
     const plans = (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [];
-    return yield* canPersonReadCard({
-      orgId,
-      personId,
-      isOwner: false,
-      card: parsed.value,
-      ask,
-      plans,
-    });
+    return (
+      (yield* canPersonReadCard({
+        orgId,
+        personId,
+        isOwner: false,
+        card: parsed.value,
+        ask,
+        plans,
+      })) || (yield* booksReceiptCard(orgId, personId, widgetId)) === true
+    );
   },
 );
 
@@ -720,7 +743,8 @@ export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoice
         ask: asks.get(widgetId),
         plans: plansByWidget.get(widgetId) ?? [],
       });
-      if (readable) allowed.add(widgetId);
+      if (readable || (yield* booksReceiptCard(orgId, personId, widgetId)) === true)
+        allowed.add(widgetId);
     }
     return allowed;
   },
@@ -800,14 +824,14 @@ export const cardsForViewer = Effect.fn("KinPrivateCards.forViewer")(function* (
     const plans = plansByWidget.get(widgetId) ?? [];
     const readable =
       "personId" in viewer
-        ? yield* canPersonReadCard({
+        ? (yield* canPersonReadCard({
             orgId,
             personId: viewer.personId,
             isOwner,
             card,
             ask,
             plans,
-          })
+          })) || (yield* booksReceiptCard(orgId, viewer.personId, widgetId)) === true
         : yield* canChatAudienceReadWidget({
             orgId,
             chatId,

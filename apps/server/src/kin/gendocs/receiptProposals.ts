@@ -6,6 +6,7 @@ import {
   kinRateShown,
   type KinOrgId,
   KinPersonId,
+  KinWidgetId,
   formatKinWhen,
   kinWhenFormat,
   KIN_TEXT_LOCALE,
@@ -19,6 +20,7 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import * as KinShell from "../shell/KinShell.ts";
 import { shortHash } from "../shortHash.ts";
+import { booksReceiptCard } from "../chat/privateCards.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { dayIn, formatMoney } from "../work/money.ts";
@@ -771,7 +773,12 @@ export const answerReceiptCard = Effect.fn("KinReceipts.answerCard")(function* (
     FROM kin_receipt_proposals p
     WHERE p.org_id = ${input.orgId} AND p.widget_id = ${input.widgetId}`;
   if (row === undefined) return undefined;
-  if (!(yield* ownerLevel(input.orgId, KinPersonId.make(input.personId))))
+  const personId = KinPersonId.make(input.personId);
+  const owner = yield* ownerLevel(input.orgId, personId);
+  if (
+    !owner &&
+    (yield* booksReceiptCard(input.orgId, personId, KinWidgetId.make(input.widgetId))) !== true
+  )
     return yield* refused(REFUSAL_WORDS.confirmPayment);
   if (input.via === "reaction")
     return yield* refused("Tap Confirm or Cancel on the card to answer a receipt.");
@@ -823,7 +830,6 @@ export const answerReceiptCard = Effect.fn("KinReceipts.answerCard")(function* (
       message:
         "The figures changed since this card was made, so nothing was recorded. Tap Cancel and ask Avalon Flow again for a fresh card.",
     });
-  const personId = KinPersonId.make(input.personId);
   const writer: Writer = { actor: { _tag: "person", personId }, via: "owner", askedBy: personId };
   const record = Effect.gen(function* () {
     const takeBack = request.takeBack;
@@ -881,7 +887,7 @@ export const answerReceiptCard = Effect.fn("KinReceipts.answerCard")(function* (
   // in the tap's transaction; a refused or stale tap failed above and records nothing.
   const done = yield* ops
     .run(
-      "money.confirm",
+      owner ? "money.confirm" : "money.books",
       {
         orgId: input.orgId,
         actor: { kind: "person", personId },

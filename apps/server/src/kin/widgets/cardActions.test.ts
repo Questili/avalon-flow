@@ -3926,7 +3926,10 @@ it.effect("a foreign credit question refuses a teammate's tap", () =>
       WHERE org_id = ${kin.orgId} AND person_id = 'zoya'`;
       assert.include(
         yield* kin.tap(kin.person("zoya"), widget.widgetId, "option-1", "record").pipe(Effect.flip),
-        { reason: "not_allowed", message: "Only an owner confirms money received." },
+        {
+          reason: "not_allowed",
+          message: "Only an owner, or a teammate who keeps the books, confirms money received.",
+        },
       );
       assert.deepStrictEqual(yield* kin.payments(), []);
     }),
