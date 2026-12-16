@@ -8583,10 +8583,26 @@ describe("the company profile", () => {
       yield* markFileRead({ orgId, wakeupId: "wake-2" }, "file");
       assert.deepStrictEqual((yield* asked(2)).proposed, ["Address: none → 2 Invented Road"]);
       assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
+      // A photo and a file read in one turn, either way round: the file keeps the card.
+      for (const [n, first, second] of [
+        [4, "photo", "file"],
+        [5, "file", "photo"],
+      ] as const) {
+        yield* turn(n, "Our address is in the attached file", ["shopfront.jpg", "address.pdf"]);
+        yield* markFileRead({ orgId, wakeupId: `wake-${n}` }, first);
+        yield* markFileRead({ orgId, wakeupId: `wake-${n}` }, second);
+        const both = yield* asked(n);
+        assert.deepStrictEqual(
+          [both.proposed, both.changed],
+          [[`Address: none → ${n} Invented Road`], undefined],
+          `${first} then ${second}`,
+        );
+      }
+      assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
       // A photo, such as a logo sent in the chat, still lets their own ask apply at once.
-      yield* turn(3, "Here is our shopfront; we moved to 3 Invented Road", ["shopfront.jpg"]);
-      yield* markFileRead({ orgId, wakeupId: "wake-3" }, "photo");
-      assert.deepStrictEqual((yield* asked(3)).changed, ["Address: none → 3 Invented Road"]);
+      yield* turn(6, "Here is our shopfront; we moved to 6 Invented Road", ["shopfront.jpg"]);
+      yield* markFileRead({ orgId, wakeupId: "wake-6" }, "photo");
+      assert.deepStrictEqual((yield* asked(6)).changed, ["Address: none → 6 Invented Road"]);
     }).pipe(Effect.provide(layer)),
   );
 
