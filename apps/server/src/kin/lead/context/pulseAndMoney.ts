@@ -282,10 +282,24 @@ export const pulseAndMoneyProviders: ReadonlyArray<LeadContextProvider> = [
         const figures = yield* weeklyFigures({ orgId: ctx.orgId, now: ctx.now, chatId });
         return figures.split("\n").filter((line) => line !== "");
       }).pipe(
+        Effect.tap((found) =>
+          found.length === 0
+            ? Effect.void
+            : sensitiveShown({ orgId: ctx.orgId, wakeupId: ctx.input.wakeupId }),
+        ),
         Effect.provideService(SqlClient.SqlClient, ctx.sql),
         Effect.catch(readFailed("Kin page lines unavailable")),
       );
-      if (lines === null || lines.length === 0) return [];
+      if (lines === null)
+        return [
+          partEntry(
+            ownerPart(
+              "message",
+              "Avalon Flow couldn't read its own lines for the page this turn: say on the page that Money wasn't read, never that there is nothing to report.",
+            ),
+          ),
+        ];
+      if (lines.length === 0) return [];
       return [partEntry(ownerPart("message", quote(QUOTE_LABELS.pageLines, lines, true)))];
     }),
   },

@@ -1781,6 +1781,15 @@ it.effect.each<{
       "```kin_visual Tuesday morning\nf_testpage01\n```\n\nA steady week; Orbit's renewal is the one call.",
     ],
   },
+  // Left as a card of its own, the page would arrive without ringing.
+  {
+    name: "its own page and nothing said after it",
+    scheduleId: "checkin-morning",
+    overdue: true,
+    page: true,
+    written: [],
+    stored: ["```kin_visual Tuesday morning\nf_testpage01\n```\n\nTuesday morning"],
+  },
   {
     name: "an afternoon check-in",
     scheduleId: "checkin-afternoon",

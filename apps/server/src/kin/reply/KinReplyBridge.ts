@@ -931,6 +931,16 @@ const make = Effect.gen(function* () {
       AND NOT EXISTS (SELECT 1 FROM kin_events m WHERE m.org_id = e.org_id
         AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
       ORDER BY e.event_id LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
+  // A schedule woke this turn and nobody spoke in it (`toldToPostPage`). Plain text reaches the
+  // chat only without the send-only voice, so the voice is not asked here.
+  const scheduledTurn = (wake: Wake) =>
+    scheduledWake(wake.orgId, wake.wakeupId, { ...wake.lane, voice: "send" }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orElseSucceed(() => false),
+    );
+  // Where a page shows in a message. No title here: `placeFigures` takes it from the stored page,
+  // and a `]` in one would break the line.
+  const pageLine = (page: { readonly id: string }) => `![](${KIN_FIGURE_SCHEME}${page.id})`;
   // A schedule's text reads as a page however it was written: label lines become headings, and
   // the seeded briefs fall back to one heading (`kinAsPage`). The morning page's is
   // `KinChatRepository.briefForm`'s.
@@ -939,22 +949,13 @@ const make = Effect.gen(function* () {
     text: string,
   ) {
     if (wake.replied || kinIsPage(text)) return text;
-    // Plain text reaches the chat only without the send-only voice, so the voice is not asked here.
-    const scheduled = scheduledWake(wake.orgId, wake.wakeupId, {
-      ...wake.lane,
-      voice: "send",
-    }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => false),
-    );
+    const scheduled = scheduledTurn(wake);
     // Beside its page the text is the takeaway, never a heading over the page. A schedule's page
     // leads its one message, the takeaway its caption and the push's line (`kinPageGist`).
     const pages = yield* pendingPages(wake);
     if (pages.length > 0)
       return !text.includes(KIN_FIGURE_SCHEME) && (yield* scheduled)
-        ? [...pages.map((page) => `![${page.title}](${KIN_FIGURE_SCHEME}${page.id})`), text].join(
-            "\n\n",
-          )
+        ? [...pages.map(pageLine), text].join("\n\n")
         : text;
     const brief = yield* briefIn(wake);
     if (brief !== undefined) return kinAsPage(text, SEEDED_BRIEFS.has(brief.scheduleId));
@@ -1053,7 +1054,27 @@ const make = Effect.gen(function* () {
   // week's figures go on the text page, or follow it when it has no room. A failed turn posts nothing.
   const settlePage = Effect.fn("KinReplyBridge.settlePage")(
     function* (wake: Wake, finished: boolean) {
-      if (!finished || wake.withheld !== null || (yield* postedPage(wake))) return;
+      if (!finished || wake.withheld !== null) return;
+      if (yield* postedPage(wake)) {
+        // A schedule's page drawn with nothing said after it still goes as one message that
+        // rings, its title the caption; left to `settleFigures` it would be a silent card.
+        const pages = yield* pendingPages(wake);
+        if (pages.length === 0 || wake.replied || !(yield* scheduledTurn(wake))) return;
+        const result = yield* deliver(
+          wake,
+          `kin-page:${wake.wakeupId}`,
+          [[...pages.map(pageLine), pages[0]!.title].join("\n\n").trim()],
+          -1,
+        );
+        if (result._tag !== "posted") {
+          wake.withheld ??= result;
+          return;
+        }
+        wake.lastReply = result.last;
+        wake.answered = true;
+        wake.replied = true;
+        return;
+      }
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
       // Kin's page carries the company's money: only for a turn only the owner level reads.
@@ -1618,7 +1639,13 @@ const make = Effect.gen(function* () {
             const [reminder] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${wake.orgId}
               AND agent_id = ${wake.agentId} AND wakeup_id = ${wake.wakeupId} AND tag = 'deferral.due'
               AND json_extract(json, '$.subject.type') = 'reminder' ORDER BY event_id LIMIT 1`;
-            const level = wake.startedByPerson || reminder !== undefined ? "now" : requestedLevel;
+            // A schedule's page rings whatever level was asked: the person set it to hear it.
+            const paged =
+              requestedLevel === "quiet" &&
+              (yield* pendingPages(wake)).length > 0 &&
+              (yield* scheduledTurn(wake));
+            const level =
+              wake.startedByPerson || reminder !== undefined || paged ? "now" : requestedLevel;
             if (stored !== undefined) {
               if (!stored.held || level !== "check_in") return yield* alreadySent;
               return {
