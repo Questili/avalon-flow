@@ -487,9 +487,11 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
           sent_at: Number.isFinite(parsedTime) ? parsedTime : null,
         };
         if (!revoked && (reading === "unread" || (reading._tag === "rejected" && reading.unsure))) {
-          // A concurrent ledger change needs a fresh reading, not a decision from a person.
+          // A currency change needs a fresh reading. During an outage, a newly approved
+          // ending already has its own card waiting to report how many were counted.
           const shown =
             !currencyChanged &&
+            !(reading === "unread" && seen?.recId != null) &&
             address !== undefined &&
             authorized !== undefined &&
             (yield* askAboutAlert(orgId, {
