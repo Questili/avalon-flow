@@ -224,6 +224,7 @@ import {
   CALENDAR_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
+  addressesIn,
   SOLO_ALLOWED_CALENDAR_TOOLS,
   type MailAgendaEvent,
   type MailArrival,
@@ -237,6 +238,8 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
+import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -1994,6 +1997,15 @@ const make = Effect.gen(function* () {
     account: row.accountLabel,
     addresses: sendAsOf(row).map((one) => one.address),
   });
+  /** While Money is off, mail from known bank senders is left out of an agent's mailbox reads. */
+  const quietBanks = (orgId: KinOrgId) =>
+    sectionOnFor(orgId, "money").pipe(
+      Effect.flatMap((on) => quietBankSenderAddresses(orgId, on)),
+      provideSql,
+      Effect.orElseSucceed(() => new Set<string>()),
+    );
+  const quietFrom = (quiet: ReadonlySet<string>, from: string | null) =>
+    quiet.has(normalizeAddress(addressesIn(from)[0]) ?? "");
   // Pictures drawn from attachments, per turn: a turn's reads share one chat upload's allowance.
   const attachmentPages = new Map<string, ReturnType<typeof attachmentPageBudget>>();
   const turnPages = (wakeupId: string) => {
@@ -2041,7 +2053,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (file.threadId !== threadId)
+    if (file.threadId !== threadId || quietFrom(yield* quietBanks(orgId), file.from))
       return yield* new KinGatewayError({
         reason: "protocol",
         message: `No message ${messageId} in that thread.`,
@@ -2096,14 +2108,16 @@ const make = Effect.gen(function* () {
     const attachmentId = args["attachmentId"];
     if (provider !== undefined && tool.name === MAIL_TOOL.read && attachmentId !== undefined)
       return yield* attachmentRead(turn, row, provider, args);
-    if (provider !== undefined)
+    if (provider !== undefined) {
+      const quiet = yield* quietBanks(orgId);
       return yield* withSignIn(orgId, row, (force) =>
         Effect.all([tokenOf(orgId, row, force), Clock.currentTimeMillis]).pipe(
           Effect.flatMap(([token, now]) =>
-            provider.call(http, token, mailboxOf(row), tool.name, args, now),
+            provider.call(http, token, mailboxOf(row), tool.name, args, now, quiet),
           ),
         ),
       );
+    }
     return yield* withSignIn(orgId, row, (force) =>
       target(orgId, row, force).pipe(
         Effect.flatMap((to) => gateway.callTool(to, tool, args, { read })),
@@ -5395,6 +5409,8 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    if (quietFrom(yield* quietBanks(orgId), file.from))
+      return yield* fail("not_found", "Avalon Flow couldn't find that mail attachment.");
     if (file.mail !== undefined)
       return yield* fail(
         "invalid_state",

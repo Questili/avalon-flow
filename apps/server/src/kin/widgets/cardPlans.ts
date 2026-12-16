@@ -12,6 +12,7 @@ import {
   KinRecordState,
   KinTrimmedText,
   type KinWidgetId,
+  ModelSelection,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -839,6 +840,9 @@ export const CardPlan = Schema.Union([
     domain: KinLeadCreateInput.fields.domain,
     charter: KinLeadCreateInput.fields.charter,
     create: Schema.Boolean,
+    // With these, the card changes that agent's model instead of creating one.
+    agentId: Schema.optional(Schema.String),
+    model: Schema.optional(ModelSelection),
   }),
   Schema.Struct({
     kind: Schema.Literal("space_archive"),

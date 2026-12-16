@@ -64,6 +64,7 @@ import {
   projectOpensAs,
   seenBy,
   seesProjectTerms,
+  stableBinding,
   teamChangeFields,
   teamSeesChange,
   type KinViewer,
@@ -424,69 +425,13 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
   // With Invoices and quotes off, an overdue invoice is no reason a project is at risk.
   const invoicesOn = yield* KinShell.sectionOnFor(orgId, "invoices");
   const filter = sql.and([sql`p.org_id = ${orgId}`, sql`p.register_id = 'projects'`, ...where]);
-  // oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- only narrows whose contact is read; WHERE scopes the rows, the touches apply the viewer
-  const clientsOfRows = sql`SELECT p.party_id FROM kin_records p WHERE ${filter} AND p.state = 'open'`;
   const checkIn = yield* playbookClientValues(orgId, "client_checkin_days");
   const ownDays = Object.entries(checkIn.byClient);
   const zone = yield* ownerZone(orgId);
   const today = dayIn(now, zone);
   const cutoff = (days: number) => endOfDay(addDays(today, -days), zone);
-  const checkInCutoff =
-    ownDays.length === 0
-      ? sql`${cutoff(checkIn.value)}`
-      : sql`CASE p.party_id${ownDays.reduce(
-          (whens, [partyId, days]) => sql`${whens} WHEN ${partyId} THEN ${cutoff(days)}`,
-          sql``,
-        )} ELSE ${cutoff(checkIn.value)} END`;
-  const quietFrom = sql`COALESCE(lc.at, pa.created_at)`;
-  const mayReadLog =
-    viewer._tag === "ownerLevel" && !viewer.keyed
-      ? sql`1`
-      : sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = p.org_id AND r.record_id = p.party_id
-      AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)})`;
-  const quiet = sql`(p.state = 'open' AND pa.state = 'open' AND ${mayReadLog}
-    AND COALESCE(pa.category, 'client') = 'client' AND ${quietFrom} <= ${checkInCutoff})`;
   const waitingLong = sql`r.state = 'waiting' AND ${waitingSince(sql, "r")} < ${now - WEEK_MS}`;
-  const health = sql`CASE WHEN p.state IN ('done', 'dropped') THEN 3
-    WHEN p.due_at < ${now} THEN 0
-    WHEN COALESCE(n.late, 0) + COALESCE(n."waitingLong", 0) + COALESCE(i.overdue, 0) > 0
-      OR ${quiet} THEN 1
-    ELSE 2 END`;
-  const rows = yield* sql<ProjectRowSql>`
-    SELECT p.record_id AS "recordId", p.key, p.title, p.party_id AS "partyId",
-      pa.key AS "partyKey", pa.title AS "partyTitle", pa.category AS "partyCategory",
-      pa.sensitive AS "partySensitive", p.category,
-      p.owner_kind AS "ownerKind", p.owner_id AS "ownerId", p.state, p.due_at AS "dueAt",
-      p.due_all_day AS "dueAllDay", p.sensitive, p.rev, n.open, n.late, n."waitingLong",
-      n."lateKey", n."waitingKey", i."invoiceKey", i.overdue AS "overdueInvoices", lc.at AS "lastContactAt", ${quietFrom} AS "quietFrom",
-      ${quiet} AS quiet, COUNT(*) OVER () AS matching
-    FROM kin_records p
-    LEFT JOIN kin_records pa ON pa.org_id = p.org_id AND pa.record_id = p.party_id
-    LEFT JOIN (
-      SELECT r.project_id, COUNT(*) AS open,
-        SUM(r.due_at IS NOT NULL AND r.due_at < ${now}) AS late,
-        SUM(${waitingLong}) AS "waitingLong",
-        MIN(CASE WHEN r.due_at < ${now} THEN r.key END) AS "lateKey",
-        MIN(CASE WHEN ${waitingLong} THEN r.key END) AS "waitingKey"
-      FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
-        AND r.state IN ${sql.in(OPEN)} AND r.project_id IS NOT NULL AND ${seen(sql, viewer)}
-      GROUP BY r.project_id) n ON n.project_id = p.record_id
-    LEFT JOIN (
-      SELECT r.project_id, COUNT(*) AS overdue, MIN(r.key) AS "invoiceKey"
-      FROM kin_records r WHERE r.org_id = ${orgId} AND r.project_id IS NOT NULL
-        AND ${invoicesOn ? sql`1` : sql`0`}
-        AND ${overdueInvoice(sql, now)} AND ${crmSeenBy(sql, viewer)}
-      GROUP BY r.project_id) i ON i.project_id = p.record_id
-    LEFT JOIN (${lastContactRows(sql, orgId, clientsOfRows, now, viewer)}) lc
-      ON lc."partyId" = p.party_id
-    WHERE ${filter}
-    ORDER BY ${
-      order === "target"
-        ? sql`p.state IN ('done', 'dropped'), p.due_at IS NULL, p.due_at, lower(p.title), p.key`
-        : sql`${health}, p.due_at IS NULL, p.due_at, lower(p.title), p.key`
-    }
-    LIMIT ${limit} OFFSET ${offset}`;
-  return rows.map((row) => {
+  const toProjectRow = (row: ProjectRowSql) => {
     const late = row.late ?? 0;
     const noContact =
       row.quiet !== 1
@@ -545,7 +490,184 @@ const projectRowsWhere = Effect.fn("KinCrm.projectRows")(function* (
       } satisfies KinProjectRow,
       because,
     };
-  });
+  };
+  if (order === "target") {
+    // Target order depends only on `p`, so page projects first and aggregate work, invoices and
+    // contacts only for the page rather than scanning every project-linked row in the company.
+    // oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- `filter` carries the caller's viewer predicate; work, invoices and contacts apply `viewer` below
+    const page = yield* sql<
+      Pick<
+        ProjectRowSql,
+        | "matching"
+        | "recordId"
+        | "key"
+        | "title"
+        | "partyId"
+        | "partyKey"
+        | "partyTitle"
+        | "partyCategory"
+        | "partySensitive"
+        | "category"
+        | "ownerKind"
+        | "ownerId"
+        | "state"
+        | "dueAt"
+        | "dueAllDay"
+        | "sensitive"
+        | "rev"
+      > & { readonly partyState: string | null; readonly partyCreatedAt: number | null }
+    >`SELECT p.record_id AS "recordId", p.key, p.title, p.party_id AS "partyId",
+        pa.key AS "partyKey", pa.title AS "partyTitle", pa.category AS "partyCategory",
+        pa.sensitive AS "partySensitive", pa.state AS "partyState",
+        pa.created_at AS "partyCreatedAt", p.category,
+        p.owner_kind AS "ownerKind", p.owner_id AS "ownerId", p.state, p.due_at AS "dueAt",
+        p.due_all_day AS "dueAllDay", p.sensitive, p.rev, COUNT(*) OVER () AS matching
+      FROM kin_records p
+      LEFT JOIN kin_records pa ON pa.org_id = p.org_id AND pa.record_id = p.party_id
+      WHERE ${filter}
+      ORDER BY p.state IN ('done', 'dropped'), p.due_at IS NULL, p.due_at, lower(p.title), p.key
+      LIMIT ${stableBinding(sql, limit)} OFFSET ${stableBinding(sql, offset)}`;
+    if (page.length === 0) return [];
+    const projectIds = page.map((row) => row.recordId);
+    const workRows = yield* sql<{
+      readonly projectId: string;
+      readonly open: number;
+      readonly late: number | null;
+      readonly waitingLong: number | null;
+      readonly lateKey: string | null;
+      readonly waitingKey: string | null;
+    }>`SELECT r.project_id AS "projectId", COUNT(*) AS open,
+        SUM(r.due_at IS NOT NULL AND r.due_at < ${now}) AS late,
+        SUM(${waitingLong}) AS "waitingLong",
+        MIN(CASE WHEN r.due_at < ${now} THEN r.key END) AS "lateKey",
+        MIN(CASE WHEN ${waitingLong} THEN r.key END) AS "waitingKey"
+      FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
+        AND r.state IN ${sql.in(OPEN)} AND r.project_id IN ${sql.in(projectIds)}
+        AND ${seen(sql, viewer)}
+      GROUP BY r.project_id`;
+    const workBy = new Map(workRows.map((row) => [row.projectId, row]));
+    const invoiceRows = !invoicesOn
+      ? []
+      : yield* sql<{
+          readonly projectId: string;
+          readonly overdue: number;
+          readonly invoiceKey: string | null;
+        }>`SELECT r.project_id AS "projectId", COUNT(*) AS overdue, MIN(r.key) AS "invoiceKey"
+          FROM kin_records r WHERE r.org_id = ${orgId} AND r.project_id IN ${sql.in(projectIds)}
+            AND ${overdueInvoice(sql, now)} AND ${crmSeenBy(sql, viewer)}
+          GROUP BY r.project_id`;
+    const invoiceBy = new Map(invoiceRows.map((row) => [row.projectId, row]));
+    const openClientIds = [
+      ...new Set(
+        page.flatMap((row) =>
+          row.state === "open" &&
+          row.partyId !== null &&
+          row.partyState === "open" &&
+          (row.partyCategory ?? "client") === "client"
+            ? [row.partyId]
+            : [],
+        ),
+      ),
+    ];
+    const readableClients =
+      openClientIds.length === 0
+        ? new Set<string>()
+        : viewer._tag === "ownerLevel" && !viewer.keyed
+          ? new Set(openClientIds)
+          : new Set(
+              (yield* sql<{ readonly recordId: string }>`SELECT r.record_id AS "recordId"
+                  FROM kin_records r
+                  WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(openClientIds)}
+                    AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}`).map(
+                (row) => row.recordId,
+              ),
+            );
+    const lastBy = yield* lastContacts(orgId, [...readableClients], now, viewer);
+    return page.map((row) => {
+      const work = workBy.get(row.recordId);
+      const invoice = invoiceBy.get(row.recordId);
+      const lastContactAt = row.partyId === null ? null : (lastBy.get(row.partyId) ?? null);
+      const quietFrom = lastContactAt ?? row.partyCreatedAt ?? 0;
+      const clientDays =
+        row.partyId !== null && Object.hasOwn(checkIn.byClient, row.partyId)
+          ? checkIn.byClient[row.partyId]!
+          : checkIn.value;
+      const isQuiet =
+        row.state === "open" &&
+        row.partyId !== null &&
+        row.partyState === "open" &&
+        (row.partyCategory ?? "client") === "client" &&
+        readableClients.has(row.partyId) &&
+        row.partyCreatedAt !== null &&
+        quietFrom <= cutoff(clientDays);
+      return toProjectRow({
+        ...row,
+        open: work?.open ?? null,
+        late: work?.late ?? null,
+        waitingLong: work?.waitingLong ?? null,
+        lateKey: work?.lateKey ?? null,
+        waitingKey: work?.waitingKey ?? null,
+        invoiceKey: invoice?.invoiceKey ?? null,
+        overdueInvoices: invoice?.overdue ?? null,
+        lastContactAt,
+        quietFrom,
+        quiet: isQuiet ? 1 : 0,
+      });
+    });
+  }
+  // oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- only narrows whose contact is read; WHERE scopes the rows, the touches apply the viewer
+  const clientsOfRows = sql`SELECT p.party_id FROM kin_records p WHERE ${filter} AND p.state = 'open'`;
+  const checkInCutoff =
+    ownDays.length === 0
+      ? sql`${cutoff(checkIn.value)}`
+      : sql`CASE p.party_id${ownDays.reduce(
+          (whens, [partyId, days]) => sql`${whens} WHEN ${partyId} THEN ${cutoff(days)}`,
+          sql``,
+        )} ELSE ${cutoff(checkIn.value)} END`;
+  const quietFrom = sql`COALESCE(lc.at, pa.created_at)`;
+  const mayReadLog =
+    viewer._tag === "ownerLevel" && !viewer.keyed
+      ? sql`1`
+      : sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = p.org_id AND r.record_id = p.party_id
+      AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)})`;
+  const quiet = sql`(p.state = 'open' AND pa.state = 'open' AND ${mayReadLog}
+    AND COALESCE(pa.category, 'client') = 'client' AND ${quietFrom} <= ${checkInCutoff})`;
+  const health = sql`CASE WHEN p.state IN ('done', 'dropped') THEN 3
+    WHEN p.due_at < ${now} THEN 0
+    WHEN COALESCE(n.late, 0) + COALESCE(n."waitingLong", 0) + COALESCE(i.overdue, 0) > 0
+      OR ${quiet} THEN 1
+    ELSE 2 END`;
+  const rows = yield* sql<ProjectRowSql>`
+    SELECT p.record_id AS "recordId", p.key, p.title, p.party_id AS "partyId",
+      pa.key AS "partyKey", pa.title AS "partyTitle", pa.category AS "partyCategory",
+      pa.sensitive AS "partySensitive", p.category,
+      p.owner_kind AS "ownerKind", p.owner_id AS "ownerId", p.state, p.due_at AS "dueAt",
+      p.due_all_day AS "dueAllDay", p.sensitive, p.rev, n.open, n.late, n."waitingLong",
+      n."lateKey", n."waitingKey", i."invoiceKey", i.overdue AS "overdueInvoices", lc.at AS "lastContactAt", ${quietFrom} AS "quietFrom",
+      ${quiet} AS quiet, COUNT(*) OVER () AS matching
+    FROM kin_records p
+    LEFT JOIN kin_records pa ON pa.org_id = p.org_id AND pa.record_id = p.party_id
+    LEFT JOIN (
+      SELECT r.project_id, COUNT(*) AS open,
+        SUM(r.due_at IS NOT NULL AND r.due_at < ${now}) AS late,
+        SUM(${waitingLong}) AS "waitingLong",
+        MIN(CASE WHEN r.due_at < ${now} THEN r.key END) AS "lateKey",
+        MIN(CASE WHEN ${waitingLong} THEN r.key END) AS "waitingKey"
+      FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
+        AND r.state IN ${sql.in(OPEN)} AND r.project_id IS NOT NULL AND ${seen(sql, viewer)}
+      GROUP BY r.project_id) n ON n.project_id = p.record_id
+    LEFT JOIN (
+      SELECT r.project_id, COUNT(*) AS overdue, MIN(r.key) AS "invoiceKey"
+      FROM kin_records r WHERE r.org_id = ${orgId} AND r.project_id IS NOT NULL
+        AND ${invoicesOn ? sql`1` : sql`0`}
+        AND ${overdueInvoice(sql, now)} AND ${crmSeenBy(sql, viewer)}
+      GROUP BY r.project_id) i ON i.project_id = p.record_id
+    LEFT JOIN (${lastContactRows(sql, orgId, clientsOfRows, now, viewer)}) lc
+      ON lc."partyId" = p.party_id
+    WHERE ${filter}
+    ORDER BY ${health}, p.due_at IS NULL, p.due_at, lower(p.title), p.key
+    LIMIT ${stableBinding(sql, limit)} OFFSET ${stableBinding(sql, offset)}`;
+  return rows.map(toProjectRow);
 });
 
 /** Each of these projects' health and why, for the owner, by record id: what the pulse reads. */
@@ -739,10 +861,14 @@ export const projects = Effect.fn("KinCrm.projects")(function* (
               WHERE m.value = 'person:' || ${input.person}))`,
         ]),
   ];
-  const [count] = yield* sql<{ total: number }>`SELECT COUNT(*) AS total FROM kin_records p
-    WHERE ${sql.and([sql`p.org_id = ${orgId}`, sql`p.register_id = 'projects'`, ...where])}`;
   const rows = yield* projectRowsWhere(orgId, now, where, "target", limit, offset, viewer);
-  const total = count?.total ?? 0;
+  const total =
+    rows[0]?.matching ??
+    (offset === 0 && limit > 0
+      ? 0
+      : ((yield* sql<{ total: number }>`SELECT COUNT(*) AS total FROM kin_records p
+            WHERE ${sql.and([sql`p.org_id = ${orgId}`, sql`p.register_id = 'projects'`, ...where])}`)[0]
+          ?.total ?? 0));
   const next = offset + rows.length;
   return { rows: rows.map((row) => row.row), total, nextCursor: next < total ? `o:${next}` : null };
 });

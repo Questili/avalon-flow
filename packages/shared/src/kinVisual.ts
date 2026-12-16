@@ -597,7 +597,7 @@ export const KIN_VISUAL_PAGE_BASE = [
   `${kinVisualLibraryTag(KIN_VISUAL_LIBRARIES[0])} (any chart), then kin.echarts("#c", option) on an element with a fixed pixel height: it applies the theme and resizes, so leave text, axis and background colours unset.`,
   `${kinVisualLibraryTag(KIN_VISUAL_LIBRARIES[1])} (diagrams from text), then <pre class="mermaid">flowchart LR; Visit-->Paid</pre><script>kin.mermaid()</script>.`,
   `${kinVisualLibraryTag(KIN_VISUAL_LIBRARIES[2])} (custom SVG, map shapes from GeoJSON in the page).`,
-  "Use theme variables, not fixed colours: --background, --foreground, --muted, --card, --border, --primary, --accent, --destructive, --success, --chart-1 to --chart-6, --radius, --font-sans, --space-1 to --space-6; in script kin.colors() is the chart colours and kin.dark() the theme.",
+  "Use theme variables, not fixed colours: text in --foreground or --muted-foreground; fills --background, --muted, --card; --border, --primary, --accent, --destructive, --success, --warning, --chart-1 to --chart-6, --radius, --font-sans, --space-1 to --space-6; in script kin.colors() is the chart colours and kin.dark() the theme.",
   `The brand is --brand-primary, --brand-secondary, --brand-font and <img src="${KIN_BRAND_LOGO}">, each falling back to the theme. A file sent in this chat shows by its id: <img src="${KIN_VISUAL_FILE_SCHEME}ATTACHMENT_ID">; an image of your own is a data: URL.`,
 ].join("\n");
 

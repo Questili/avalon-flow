@@ -2419,6 +2419,25 @@ it.effect(
     ),
 );
 
+it.effect("a model change asked in chat waits on the Agents holder's card", () =>
+  runTeammate(({ ctx, mate }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner } = ctx;
+      yield* sql`INSERT INTO kin_handovers VALUES (${orgId}, 'meera', 'agents', '', ${owner.personId}, 0)`;
+      yield* mate.ask("model-event", "Keep the Chief of staff on its model.");
+      const lead = yield* resolveLead(scopeFor(chief));
+      const [agent] = yield* LeadProvision.leadsIn(orgId, { liveOnly: true, agentId: chief });
+      const saved = yield* updateAgent(lead, { agent: agent!.name, model: agent!.model.model });
+      assert.include(saved.saved, "Asked on a card");
+      const [card] = yield* ownerCard({ ...ctx, owner: mate.meera, chiefChat: mate.direct });
+      assert.include(card!.state.question, agent!.name);
+      yield* tap({ ...ctx, owner: mate.meera }, card!.widgetId, "option-1");
+      const [after] = yield* ownerCard({ ...ctx, owner: mate.meera, chiefChat: mate.direct });
+      assert.strictEqual(after!.state.outcome?.title, "Changed");
+    }).pipe(Effect.provide(ctx.services)),
+  ),
+);
+
 /** The routed event's turn at the Tech lead, so its tools answer for Meera. */
 const techTurn = Effect.fn("HandoffTest.techTurn")(function* (
   ctx: Effect.Success<typeof setup>,
