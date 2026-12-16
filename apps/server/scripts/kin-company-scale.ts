@@ -122,15 +122,13 @@ interface Budget {
 
 // Ceilings calibrated with ~3-4x headroom (50 ms minimum floor for fast reads) over measured
 // 3-run medians across all 25 people, plus 1.5-2.5x wire-byte headroom under 64 KiB.
-// Teammate `clients` measured ~63 ms p50 / 67 ms max (vs ~2 ms owner) due to correlated SQL in
-// crm.ts partyRowsWhere; budgeted at 250 ms here as a follow-up.
 const READ_BUDGETS: Readonly<Record<string, Budget>> = {
   lists: { maxMs: 50, maxBytes: 16 * 1024 },
   projects: { maxMs: 50, maxBytes: 16 * 1024 },
   tasks: { maxMs: 50, maxBytes: 64 * 1024 },
   dueToday: { maxMs: 50, maxBytes: 24 * 1024 },
   summary: { maxMs: 50, maxBytes: 16 * 1024 },
-  clients: { maxMs: 250, maxBytes: 32 * 1024 },
+  clients: { maxMs: 50, maxBytes: 32 * 1024 },
   chatSnapshot: { maxMs: 50, maxBytes: 32 * 1024 },
   chatHistory: { maxMs: 50, maxBytes: 48 * 1024 },
   needsYou: { maxMs: 75, maxBytes: 16 * 1024 },
