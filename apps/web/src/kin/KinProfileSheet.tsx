@@ -70,6 +70,8 @@ import { KinRecoveryCode } from "./KinRecoveryCode";
 import { KinPersonTasks } from "./KinPersonTasks";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
+import { kinGroupFormAtom } from "./kinGroupForm";
+import { kinLeadFormAtom } from "./kinLeadForm";
 import { useKinProfiles } from "./kinPictures";
 import { useKinHostAt } from "./useKinHost";
 import { useKinWorkZone } from "./useKinWork";
@@ -135,7 +137,11 @@ export function KinProfileSheetHost() {
       kinHistory = null;
     };
   }, [router]);
-  if (target === null || shown !== target.personId) return null;
+  // A New group or New lead form, kept outside the URL, stays on top alone; the profile comes after.
+  const groupForm = useAtomValue(kinGroupFormAtom);
+  const leadForm = useAtomValue(kinLeadFormAtom);
+  if (target === null || shown !== target.personId || groupForm !== null || leadForm !== null)
+    return null;
   const close = () => {
     const { history } = router;
     if (history.location.state.kinProfilePushed === true) return history.back();

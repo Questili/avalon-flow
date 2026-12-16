@@ -108,6 +108,91 @@ export function TeamLayout({
       </Dialog>
     );
   const form = edit.fields?.form;
+  // A field's form takes Team layout's place, as a step above does; its state stays in `edit`.
+  if (form)
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !edit.busy) form.cancel();
+        }}
+      >
+        <DialogPopup showCloseButton={!edit.busy}>
+          <DialogHeader>
+            <DialogTitle>{form.title}</DialogTitle>
+            <DialogDescription>{form.hint}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="flex flex-col gap-4 text-sm">
+              {form.lists ? (
+                <LayoutOptions
+                  title={m(fieldsCopy.list)}
+                  options={form.lists}
+                  disabled={edit.busy}
+                />
+              ) : (
+                <p className="wrap-anywhere">
+                  {form.list}
+                  {form.target && (
+                    <>
+                      {" "}
+                      · <strong>{form.target}</strong>
+                    </>
+                  )}
+                </p>
+              )}
+              {form.name && (
+                <label className="flex flex-col gap-1">
+                  {m(fieldsCopy.name)}
+                  <Input
+                    disabled={edit.busy}
+                    value={form.name.value}
+                    maxLength={60}
+                    onValueChange={form.name.change}
+                  />
+                </label>
+              )}
+              {form.kinds && (
+                <LayoutOptions
+                  title={m(fieldsCopy.type)}
+                  options={form.kinds}
+                  disabled={edit.busy}
+                />
+              )}
+              {form.choices && (
+                <label className="flex flex-col gap-1">
+                  {m(fieldsCopy.choices)}
+                  <Textarea
+                    disabled={edit.busy}
+                    value={form.choices.value}
+                    onChange={(event) => form.choices?.change(event.currentTarget.value)}
+                  />
+                </label>
+              )}
+              {form.step && <p className="text-muted-foreground">{m(fieldsCopy.step)}</p>}
+              {form.issue && (
+                <p aria-live="polite" className="text-muted-foreground">
+                  {form.issue}
+                </p>
+              )}
+            </div>
+          </DialogPanel>
+          {edit.problem && (
+            <p role="alert" className="px-6 text-sm text-destructive-foreground">
+              {edit.problem}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={edit.busy} onClick={form.cancel}>
+              {m(copy.cancel)}
+            </Button>
+            <Button disabled={edit.busy || !form.valid} onClick={form.submit}>
+              {form.title}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    );
   return (
     <Dialog
       open
@@ -244,7 +329,7 @@ export function TeamLayout({
               </section>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              {view.space === "prospects" && !edit.changed && !form && (
+              {view.space === "prospects" && !edit.changed && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -271,7 +356,7 @@ export function TeamLayout({
             </div>
           </div>
         </DialogPanel>
-        {!form && edit.problem && (
+        {edit.problem && (
           <p role="alert" className="px-6 text-sm text-destructive-foreground">
             {edit.problem}
           </p>
@@ -286,89 +371,6 @@ export function TeamLayout({
             </Button>
           )}
         </DialogFooter>
-        {form && (
-          <Dialog
-            open
-            onOpenChange={(open) => {
-              if (!open && !edit.busy) form.cancel();
-            }}
-          >
-            <DialogPopup showCloseButton={!edit.busy}>
-              <DialogHeader>
-                <DialogTitle>{form.title}</DialogTitle>
-                <DialogDescription>{form.hint}</DialogDescription>
-              </DialogHeader>
-              <DialogPanel>
-                <div className="flex flex-col gap-4 text-sm">
-                  {form.lists ? (
-                    <LayoutOptions
-                      title={m(fieldsCopy.list)}
-                      options={form.lists}
-                      disabled={edit.busy}
-                    />
-                  ) : (
-                    <p className="wrap-anywhere">
-                      {form.list}
-                      {form.target && (
-                        <>
-                          {" "}
-                          · <strong>{form.target}</strong>
-                        </>
-                      )}
-                    </p>
-                  )}
-                  {form.name && (
-                    <label className="flex flex-col gap-1">
-                      {m(fieldsCopy.name)}
-                      <Input
-                        disabled={edit.busy}
-                        value={form.name.value}
-                        maxLength={60}
-                        onValueChange={form.name.change}
-                      />
-                    </label>
-                  )}
-                  {form.kinds && (
-                    <LayoutOptions
-                      title={m(fieldsCopy.type)}
-                      options={form.kinds}
-                      disabled={edit.busy}
-                    />
-                  )}
-                  {form.choices && (
-                    <label className="flex flex-col gap-1">
-                      {m(fieldsCopy.choices)}
-                      <Textarea
-                        disabled={edit.busy}
-                        value={form.choices.value}
-                        onChange={(event) => form.choices?.change(event.currentTarget.value)}
-                      />
-                    </label>
-                  )}
-                  {form.step && <p className="text-muted-foreground">{m(fieldsCopy.step)}</p>}
-                  {form.issue && (
-                    <p aria-live="polite" className="text-muted-foreground">
-                      {form.issue}
-                    </p>
-                  )}
-                </div>
-              </DialogPanel>
-              {edit.problem && (
-                <p role="alert" className="px-6 text-sm text-destructive-foreground">
-                  {edit.problem}
-                </p>
-              )}
-              <DialogFooter>
-                <Button variant="outline" disabled={edit.busy} onClick={form.cancel}>
-                  {m(copy.cancel)}
-                </Button>
-                <Button disabled={edit.busy || !form.valid} onClick={form.submit}>
-                  {form.title}
-                </Button>
-              </DialogFooter>
-            </DialogPopup>
-          </Dialog>
-        )}
       </DialogPopup>
     </Dialog>
   );
