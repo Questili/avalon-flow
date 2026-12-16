@@ -212,7 +212,8 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
-import { stampEvent } from "../lead/OutsideContent.ts";
+import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
+import { CodingAgentTap, tapper } from "../work/keyCall.ts";
 import { captureChatPromises } from "../work/chatPromises.ts";
 import { canManageGroup, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
@@ -2058,12 +2059,15 @@ const make = Effect.gen(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(cardTapError),
         )));
+    const key = yield* CodingAgentTap;
     const body = yield* encodeAction({
       widgetId: request.widgetId,
       revision: request.revision,
       actionId: request.actionId,
       ...(request.value === undefined ? {} : { value: request.value }),
-      ...(tap === null ? {} : { text: tap.text }),
+      ...(tap === null
+        ? {}
+        : { text: key === undefined ? tap.text : `My coding agent “${key.label}”: ${tap.text}` }),
       // The server finished this tap itself, so it doesn't wake the lead.
       ...((reminder ?? scheduled ?? socialTap ?? packTap)?.wake === false ||
       runs ||
@@ -2366,6 +2370,7 @@ const make = Effect.gen(function* () {
       widgetId: widget.widgetId,
       clientId: { kind: "act", id: request.clientActionId },
       ...(runs ? { replies: false as const } : {}),
+      keySource: key === undefined ? undefined : codingAgentSource(key.label),
     });
     if (sealed !== undefined && choice !== null)
       yield* CardPlans.markRan({
@@ -2379,7 +2384,7 @@ const make = Effect.gen(function* () {
     if (answer !== null) {
       const decidedBy = {
         personId: identity.personId,
-        name: (yield* requireRecord(repo.getPerson(identity))).displayName,
+        ...(yield* tapper((yield* requireRecord(repo.getPerson(identity))).displayName)),
       };
       const outcome = changed ?? handled;
       // Compare-and-set on the revision the tap saw: the first answer settles the card.
@@ -2618,12 +2623,18 @@ const make = Effect.gen(function* () {
         ? previous.value
         : yield* requireRecord(repo.getMessage(widget));
     }
+    const key = yield* CodingAgentTap;
     const body = yield* encodeAction({
       widgetId: widget.widgetId,
       revision: request.revision,
       actionId: request.actionId,
       // Not `text`: the agent reads that as the person's own words, and the card's result already tells it.
-      ...(settled.said === undefined ? {} : { answer: settled.said }),
+      ...(settled.said === undefined
+        ? {}
+        : {
+            answer:
+              key === undefined ? settled.said : `My coding agent “${key.label}”: ${settled.said}`,
+          }),
       handled: true,
       ask: true,
     }).pipe(Effect.mapError(() => invalidState));
@@ -2637,6 +2648,7 @@ const make = Effect.gen(function* () {
       widgetId: widget.widgetId,
       replies: false,
       publish: false,
+      keySource: key === undefined ? undefined : codingAgentSource(key.label),
       clientId: { kind: "act", id: request.clientActionId },
     });
     const at = (yield* requireRecord(repo.getMessage(widget))).seq;
@@ -2869,7 +2881,7 @@ const make = Effect.gen(function* () {
         audience: "chat",
         state: {
           ...card,
-          dismissed: { personId: identity.personId, name: capText(name, 200), at },
+          dismissed: { personId: identity.personId, ...(yield* tapper(capText(name, 200))), at },
         },
         awaiting: [],
         expectedRevision: widget.revision,

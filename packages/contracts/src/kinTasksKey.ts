@@ -28,6 +28,7 @@ export const KinTasksKey = Schema.Struct({
   /** Whether the reader may remove it; absent from an older host. */
   canRevoke: Schema.optional(Schema.Boolean),
   reach: Schema.optional(KinTasksKeyReach),
+  answerCards: Schema.optional(Schema.Boolean),
 });
 export type KinTasksKey = typeof KinTasksKey.Type;
 
@@ -36,6 +37,7 @@ export const KinTasksKeysIssueInput = Schema.Struct({
   orgId: KinOrgId,
   label: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(KIN_TASKS_KEY_LABEL_MAX_LENGTH))),
   reach: Schema.optional(KinTasksKeyReach),
+  answerCards: Schema.optional(Schema.Boolean),
 });
 export type KinTasksKeysIssueInput = typeof KinTasksKeysIssueInput.Type;
 /** The public address a coding agent anywhere reaches this host by, when the host knows one. */
