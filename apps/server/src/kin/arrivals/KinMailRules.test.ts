@@ -1155,13 +1155,7 @@ it.effect(
 
 it.effect.each([
   ["live failure", "passed", liveFail, true, "no_match"],
-  [
-    "two live results",
-    "passed",
-    { ...livePass, results: [dmarcPass, dmarcPass] },
-    true,
-    "no_match",
-  ],
+  ["two live results", "passed", { ...livePass, results: [dmarcPass, dmarcPass] }, true, "queued"],
   ["live pass", "not checked", livePass, true, "queued"],
   ["unreadable mail", "passed", null, true, "unavailable"],
   ["no sender filter", "not checked", null, false, "queued"],

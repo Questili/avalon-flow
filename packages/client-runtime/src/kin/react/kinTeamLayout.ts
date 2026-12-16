@@ -43,6 +43,7 @@ export const SPACE_MANAGE = {
   archived: msg("Archived"),
   confirm: msg("Confirm archive"),
   willPause: msg("These workflows will pause:"),
+  willStopWaiting: msg("Waiting runs on these paused workflows will stop:"),
   nothing: msg("Nothing runs from this Space."),
   privateHint: msg(
     "Your records and layout stay intact. You can restore this Space from Archived.",
@@ -77,10 +78,18 @@ export const kinSpaceSourceLists = (
 
 /** Plain-words workflow impact shown before archiving a private or team Space. */
 export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
-  const active = (view.processes ?? []).filter((flow) => flow.status === "active");
-  return active.length > 0
-    ? [m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")
-    : m(SPACE_MANAGE.nothing);
+  const processes = view.processes ?? [];
+  const active = processes.filter((flow) => flow.status === "active");
+  const waiting = processes.filter((flow) => flow.status === "paused" && flow.pending === true);
+  const parts = [
+    ...(active.length > 0
+      ? [[m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")]
+      : []),
+    ...(waiting.length > 0
+      ? [[m(SPACE_MANAGE.willStopWaiting), ...waiting.map((flow) => flow.name)].join("\n")]
+      : []),
+  ];
+  return parts.length > 0 ? parts.join("\n\n") : m(SPACE_MANAGE.nothing);
 }
 
 export function useTeamLayout(

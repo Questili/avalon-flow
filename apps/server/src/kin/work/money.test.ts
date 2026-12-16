@@ -1819,7 +1819,7 @@ describe("lists through the tools", () => {
         if (first === "invoice")
           assert.strictEqual(
             one.records[1]!.bill,
-            `${entry.key} keeps the receipt and stays To pay: only the owner or a co-owner marks it paid. Say so, or offer mark_bill_paid if a bank debit paid it.`,
+            `${entry.key} keeps the receipt and stays To pay: only an owner or whoever keeps the books marks it paid, by a tap. Say so, or offer mark_bill_paid if they say it was paid or a bank debit paid it.`,
           );
         assert.include(entry.fieldsJson, '"card"');
         assert.sameMembers((yield* files(entry.key))!, names);

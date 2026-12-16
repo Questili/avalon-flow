@@ -1044,6 +1044,9 @@ export const KinEvent = Schema.Union([
     outsideNotListed: Schema.optional(PositiveInt),
     // The one mail that woke it, as `kin_arrivals` keeps it (`arrivals/ArrivalStore.ts`).
     arrivalId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+    // The hour's ordinary mail as a small model summed it up (`arrivals/mailDigest.ts`), one line
+    // a mail, alongside its `outside` lines: outside text too.
+    mailDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(200_000))),
     rule: Schema.optional(
       Schema.Struct({
         ruleId: Schema.String.check(Schema.isMaxLength(128)),

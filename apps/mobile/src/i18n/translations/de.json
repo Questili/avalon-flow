@@ -8568,6 +8568,12 @@
   "46e41d41b4371a88": "Zurück",
   "f798e6bd2d9d6740": "Diese Datei ist nicht mehr vorhanden",
   "004caec5cbf3444f": "Sie wurde möglicherweise gelöscht oder ist nicht für dich freigegeben.",
+  "a4620bf76d66be52": "Erlauben",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " liegt in deinem eigenen Netzwerk. Dieser Verbindung den Zugriff darauf erlauben?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", eine Adresse in deinem Netzwerk"],
   "8bec121532fc4933": "Diesen Ordner gibt es hier nicht mehr",
   "683d465eeb9755ec": "Zu den Dateien",
   "317efee891654e75": "Diese Datei ist zu groß für die Anzeige hier.",
@@ -15237,7 +15243,6 @@
   "b8621dc367f22530": "T3 Code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "16d1331d666983ae": "Du kannst das für jeden Agenten in den Web- oder Desktop-Einstellungen unter Anbieter ändern.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Erlauben",
   "25c7d7571a5d3ccf": "Nicht erlauben",
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % übrig"],
   "10dd7f02db88e9bd": [
@@ -16260,6 +16265,7 @@
   "512c0fd8ae5f4b68": "Archiviert",
   "f26cb365b98987ae": "Archivieren bestätigen",
   "b06682d8d3448947": "Diese Workflows werden pausiert:",
+  "8f8812eb9fc04866": "Wartende Durchläufe dieser pausierten Workflows werden gestoppt:",
   "d15e010dd8feafd9": "In diesem Bereich läuft nichts.",
   "07fd637d6dce88a9": "Deine Daten und das Layout bleiben erhalten. Unter „Archiviert“ kannst du diesen Bereich wiederherstellen.",
   "199d15a5a85d717b": "Workflows bleiben pausiert, bis du sie einzeln fortsetzt.",
@@ -16597,7 +16603,7 @@
   "94f3fd28a36b9af8": "Avalon Flow hat noch nicht geprüft, was dieses Tool tut, daher wartet es auf einen Eigentümer.",
   "64176993cf5b1ce4": "Es wartet auf einen Eigentümer.",
   "26efb2256a0b42b0": "Nur der Eigentümer verwaltet Verbindungen.",
-  "9fde84fdddd4f378": "Ein: Teammitglieder können diese Verbindung über die Agenten der Firma nutzen, außer Tools mit „Nur Eigentümer-Ebene“. Alles, was Geld oder E-Mails sendet oder etwas löschen oder ändern könnte, wer Zugriff hat, wartet auf die Bestätigung eines Eigentümers. Aus: Nur die Eigentümer können sie nutzen.",
+  "4d2c27e28b023bb2": "Teammitglieder nutzen freigegebene Werkzeuge über die Agenten des Unternehmens. Zahlungen, ausgehende E-Mails, Zugriffsänderungen, endgültiges Löschen und unklare Aktionen muss immer ein Inhaber bestätigen.",
   "00c8e27bbc4fef48": "Verbinde dein persönliches Google- oder Microsoft-Postfach, damit Avalon Flow Nachfass-Entwürfe schreiben kann. Nur du kannst den Versand bestätigen. Eigentümer sehen Adresse und Verbindungsstatus, aber nicht deine E-Mails.",
   "3db3a5118c85b020": "Avalon Flow überwacht es ab sofort für das Unternehmen. E-Mails, die eingingen, während es dir gehörte, werden nicht markiert, aber die Agenten des Unternehmens können diese E-Mails und alles andere darin auf Anfrage lesen. Alles, was daraus gesendet wird, erfordert die Bestätigung eines Eigentümers. Wartende Sendekarten schließen ungesendet. Was du daraus gesendet hast, bleibt deins.",
   "ea9f93dea1eabe36": [

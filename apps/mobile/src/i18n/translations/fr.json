@@ -11739,6 +11739,12 @@
       }
     ]
   ],
+  "a4620bf76d66be52": "Autoriser",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " se trouve dans votre propre réseau. Autoriser cette connexion à y accéder ?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", une adresse dans votre réseau"],
   "5ab61492f25b40ff": [
     [
       "status",
@@ -15259,7 +15265,6 @@
   "b8621dc367f22530": "T3 Code lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
   "16d1331d666983ae": "Vous pouvez modifier ce choix pour chaque agent dans Réglages → Fournisseurs, sur le web ou l'ordinateur.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Autoriser",
   "25c7d7571a5d3ccf": "Ne pas autoriser",
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % restant"],
   "10dd7f02db88e9bd": [
@@ -16283,6 +16288,7 @@
   "512c0fd8ae5f4b68": "Archivé",
   "f26cb365b98987ae": "Confirmer l’archivage",
   "b06682d8d3448947": "Ces workflows seront suspendus :",
+  "8f8812eb9fc04866": "Les exécutions en attente de ces workflows en pause s’arrêteront :",
   "d15e010dd8feafd9": "Aucun workflow ne tourne dans cet espace.",
   "07fd637d6dce88a9": "Vos données et la disposition sont conservées. Vous pouvez restaurer cet espace depuis les archives.",
   "199d15a5a85d717b": "Les workflows restent en pause jusqu’à ce que vous les relanciez un par un.",
@@ -16618,7 +16624,7 @@
   "94f3fd28a36b9af8": "Avalon Flow n’a pas encore vérifié ce que fait cet outil, donc il attend un propriétaire.",
   "64176993cf5b1ce4": "Il attend un propriétaire.",
   "26efb2256a0b42b0": "Seul le propriétaire gère les connexions.",
-  "9fde84fdddd4f378": "Activé : les coéquipiers peuvent utiliser cette connexion via les agents de l’entreprise, sauf les outils réglés sur « Niveau propriétaire uniquement ». Tout ce qui envoie de l’argent ou des e-mails, ou pourrait supprimer quelque chose ou modifier qui a accès, attend la confirmation d’un propriétaire. Désactivé : seuls les propriétaires peuvent l’utiliser.",
+  "4d2c27e28b023bb2": "L’équipe utilise les outils partagés via les agents de l’entreprise. Un propriétaire doit confirmer chaque paiement, envoi d’e-mail, changement d’accès, suppression définitive ou action aux effets incertains.",
   "00c8e27bbc4fef48": "Connectez votre boîte personnelle Google ou Microsoft pour qu’Avalon Flow puisse rédiger des brouillons de relance. Vous seul pouvez confirmer un envoi. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails.",
   "3db3a5118c85b020": "Avalon Flow commence dès maintenant à la surveiller pour l'entreprise. Les e-mails reçus pendant qu'elle vous appartenait ne seront pas signalés, mais les agents de l'entreprise pourront les lire, ainsi que tout le reste, sur demande. Ce qui en part nécessite la confirmation d'un propriétaire. Les cartes en attente d'envoi sont fermées sans être envoyées. Ce que vous en avez envoyé reste à vous.",
   "ea9f93dea1eabe36": [

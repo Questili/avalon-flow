@@ -107,25 +107,25 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
   const all = yield* allLists(input.orgId);
   // Only owner-level readers learn which list statements go to; a teammate never gets that list.
   const bank = team === undefined ? (yield* findBankList(input.orgId))?.id : undefined;
+  const candidates = [...all.values()]
+    // Docs and deals are lists underneath, with their own screens and RPCs.
+    .filter(
+      (def) =>
+        def.id !== "docs" &&
+        def.id !== "deals" &&
+        (input.archived === true || def.archivedAt === null),
+    )
+    .filter(
+      (def) => team === undefined || shared.has(def.id) || (!refused.money && def.builtIn === null),
+    );
   const open = yield* openCounts(
     input.orgId,
     team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]),
+    team === undefined ? undefined : candidates.map((def) => def.id),
   );
   return {
-    lists: [...all.values()]
-      // Docs and deals are lists underneath, with their own screens and RPCs.
-      .filter(
-        (def) =>
-          def.id !== "docs" &&
-          def.id !== "deals" &&
-          (input.archived === true || def.archivedAt === null),
-      )
-      .filter(
-        (def) =>
-          team === undefined ||
-          shared.has(def.id) ||
-          (!refused.money && def.builtIn === null && open.has(def.id)),
-      )
+    lists: candidates
+      .filter((def) => team === undefined || shared.has(def.id) || open.has(def.id))
       .map((def) => toDefinition(def, open.get(def.id) ?? 0, input.accept, def.id === bank)),
     billToByName: true,
   };
@@ -350,6 +350,7 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         (yield* openCounts(
           input.orgId,
           isOwner ? KIN_OWNER_LEVEL : viewerOfPeople([viewer.person.personId]),
+          [def.id],
         )).get(def.id) ?? 0,
         input.accept,
         isOwner && (yield* findBankList(input.orgId))?.id === def.id,

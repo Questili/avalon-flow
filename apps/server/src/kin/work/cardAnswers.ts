@@ -41,6 +41,7 @@ import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
 import { remakeForEntry } from "../gendocs/make.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
+import { setAlertDismissed } from "./statements/bankAlertCard.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import {
   archiveCards,
@@ -50,6 +51,8 @@ import {
   isPrivateShare,
   isProfilePlan,
   isQuiet,
+  isRuleHeld,
+  isBankAlertPlan,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
@@ -189,6 +192,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan?.kind === "undo_repaid" ||
     (input.plan !== undefined &&
       (isQuiet(input.plan) ||
+        isRuleHeld(input.plan) ||
+        isBankAlertPlan(input.plan) ||
         isCharacterPlan(input.plan) ||
         isProfilePlan(input.plan) ||
         isConnectionNotePlan(input.plan) ||
@@ -425,6 +430,12 @@ export const dismissChoice = Effect.fn("KinCardAnswers.dismiss")(function* (
   input: Parameters<ChoiceDismissHandler>[0],
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // A bank alert's card dismissed is the alert dismissed, as its own Dismiss answer does.
+  const [alert] = yield* sql<{ alertId: string }>`SELECT json_extract(plan_json, '$.alertId')
+      AS "alertId" FROM kin_card_plans WHERE org_id = ${input.orgId}
+      AND widget_id = ${input.widget.widgetId} AND option_id = 'option-2'
+      AND json_extract(plan_json, '$.kind') = 'bank_alert_dismiss'`;
+  if (alert !== undefined) yield* setAlertDismissed(input.orgId, alert.alertId, !input.undo);
   const card = { orgId: input.orgId, widgetId: input.widget.widgetId, personId: input.personId };
   const question = input.undo
     ? yield* undismissQuestion({ ...card, dismissedAt: input.dismissedAt })

@@ -71,23 +71,43 @@ export const takeHeldRulePlaybook = Effect.fn("KinMailRules.takeHeldPlaybook")(f
   );
 });
 
+/** The mail one pass may wake an agent for, a mail a wake: few new senders and notices at once. */
+export const wakeablePlaybookMail = Effect.fn("KinMailRules.wakeablePlaybook")(function* (
+  candidates: Iterable<PlaybookMail>,
+) {
+  if (!(yield* agentWorkLimits)) return Array.from(candidates);
+  let newSenders = 0;
+  let notices = 0;
+  return Array.from(candidates).filter(({ mailClass }) => {
+    if (mailClass === "unknown_person") return newSenders++ < NEW_SENDERS_PER_POLL;
+    if (mailClass === "automated_notice") return notices++ < NEW_SENDERS_PER_POLL;
+    return true;
+  });
+});
+
 export const wakePlaybookMail = Effect.fn("KinMailRules.wakePlaybook")(function* (
   orgId: KinOrgId,
   at: number,
   candidates: Iterable<PlaybookMail>,
 ) {
-  if (!(yield* agentWorkLimits)) return yield* wakeMatches(orgId, at, Array.from(candidates));
-  let newSenders = 0;
-  let notices = 0;
-  const matches = Array.from(candidates).filter(({ mailClass }) => {
-    if (mailClass === "unknown_person") return newSenders++ < NEW_SENDERS_PER_POLL;
-    if (mailClass === "automated_notice") return notices++ < NEW_SENDERS_PER_POLL;
-    return true;
-  });
-  return yield* wakeMatches(orgId, at, matches);
+  return yield* wakeMatches(orgId, at, yield* wakeablePlaybookMail(candidates));
 });
 
-export const routeLateRuleHolds = Effect.fn("KinMailRules.routeLateHolds")(function* (at: number) {
+/**
+ * Ordinary mail the feed would have woken an agent for: held for its mailbox's hourly digest
+ * (`mailDigest.ts`), its route kept in the otherwise unused `refs_json`.
+ */
+export const holdForDigest = Effect.fn("KinMailRules.holdForDigest")(function* (
+  orgId: KinOrgId,
+  candidates: Iterable<PlaybookMail>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  for (const match of candidates)
+    yield* sql`UPDATE kin_arrivals SET state = 'looking', refs_json = ${playbookRoute(match)}
+      WHERE org_id = ${orgId} AND arrival_id = ${match.arrivalId} AND state IN ('new', 'looking')`;
+});
+
+export const routeLateRuleHolds = Effect.fn("KinMailRules.routeLateHolds")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const mailboxes = yield* sql<{ orgId: string; connectionId: string }>`SELECT DISTINCT
     org_id AS "orgId", connection_id AS "connectionId" FROM kin_arrivals
@@ -99,7 +119,7 @@ export const routeLateRuleHolds = Effect.fn("KinMailRules.routeLateHolds")(funct
       .withTransaction(
         Effect.gen(function* () {
           const matches = yield* takeHeldRulePlaybook(orgId, mailbox.connectionId);
-          yield* wakePlaybookMail(orgId, at, matches);
+          yield* holdForDigest(orgId, matches);
         }),
       )
       .pipe(

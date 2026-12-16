@@ -9097,6 +9097,12 @@
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
   "f4cf6fbfb67edd31": "Escaneie este código com o celular da pessoa ou envie o link abaixo.",
   "475fb6dfd8082433": "Aguardando entrada…",
+  "a4620bf76d66be52": "Permitir",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " está dentro da sua própria rede. Permitir que esta conexão o acesse?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", um endereço dentro da sua rede"],
   "d8570b8fbd48f80f": ["Código de acesso para ", ["name"]],
   "d4e8c45bad5c2150": [["name"], " entrou"],
   "41d33ebdf68c9282": [
@@ -15164,7 +15170,6 @@
   "b8621dc367f22530": "O T3 Code lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
   "16d1331d666983ae": "Você pode mudar isso para cada agente em Configurações → Provedores, na web ou no desktop.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Permitir",
   "25c7d7571a5d3ccf": "Não permitir",
   "ab1e5c251a7e98be": [
     "Segmento ",
@@ -16176,6 +16181,7 @@
   "512c0fd8ae5f4b68": "Arquivado",
   "f26cb365b98987ae": "Confirmar arquivamento",
   "b06682d8d3448947": "Estes fluxos de trabalho serão pausados:",
+  "8f8812eb9fc04866": "As execuções aguardando nestes fluxos de trabalho pausados serão interrompidas:",
   "d15e010dd8feafd9": "Nada é executado neste espaço.",
   "07fd637d6dce88a9": "Seus registros e o layout serão mantidos. Você pode restaurar este espaço em Arquivados.",
   "199d15a5a85d717b": "Os fluxos continuam pausados até você retomá-los individualmente.",
@@ -16499,7 +16505,7 @@
   "94f3fd28a36b9af8": "O Avalon Flow ainda não verificou o que esta ferramenta faz, então ela espera um proprietário.",
   "64176993cf5b1ce4": "Espera um proprietário.",
   "26efb2256a0b42b0": "Somente o proprietário gerencia as conexões.",
-  "9fde84fdddd4f378": "Ligado: colegas de equipe podem usar esta conexão pelos agentes da empresa, exceto ferramentas definidas como \"Apenas nível de proprietário\". Tudo o que envia dinheiro ou e-mail, ou pode excluir algo ou mudar quem tem acesso, espera a confirmação de um proprietário. Desligado: só os proprietários podem usá-la.",
+  "4d2c27e28b023bb2": "A equipe usa as ferramentas compartilhadas por meio dos agentes da empresa. Um proprietário deve confirmar cada pagamento, envio de e-mail, alteração de acesso, exclusão permanente ou ação de efeito incerto.",
   "00c8e27bbc4fef48": "Conecte sua caixa pessoal do Google ou Microsoft para que o Avalon Flow possa rascunhar acompanhamentos. Só você pode confirmar um envio. Proprietários veem o endereço e o status da conexão, não seus e-mails.",
   "3db3a5118c85b020": "O Avalon Flow passa a monitorá-la para a empresa agora. E-mails que chegaram enquanto ela era sua não serão sinalizados, mas os agentes da empresa ainda podem ler esses e-mails e tudo o mais nela quando solicitados. O que sair dela precisa da confirmação de um proprietário. Cartões aguardando envio por ela serão fechados sem envio. O que você enviou por ela continua sendo seu.",
   "ea9f93dea1eabe36": [

@@ -38,6 +38,7 @@ import {
 } from "../gendocs/receiptProposals.ts";
 import { SHARED_REFUSAL, aborted, peopleBehind, turnChat, turnHolds } from "../lead/Audience.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
+import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
@@ -99,10 +100,12 @@ import {
 } from "../work/statements/creditPayment.ts";
 import {
   billNotRecorded,
+  billPaidBlocks,
   billPaidLabel,
   billPaidLine,
   drawBill,
   drawBillPaid,
+  hasBankDebit,
   markBillPaid,
   recordBill,
   recordBillLabel,
@@ -929,39 +932,60 @@ const billPaidShown = (plan: BillPaidPlan) => ({
   line: billPaidLine(plan),
 });
 
+const BillPaidInput = Schema.Struct({
+  target: KinTrimmedText.check(Schema.isMaxLength(200)),
+  day: Schema.optionalKey(KinDay),
+});
+
 const markBillPaidEntry = define({
   name: "money.mark_bill_paid",
   kind: "mark_bill_paid",
   protected: true,
   tapper: CARD_HANDOVERS.mark_bill_paid,
   sealedBy: "agent",
-  input: Target,
+  input: BillPaidInput,
   shown: billPaidShown,
   prepare: Effect.fn("KinActionCatalogue.prepareBillPaid")(function* (
-    input: Target,
+    input: typeof BillPaidInput.Type,
     ctx: AgentCtx,
   ) {
     yield* mayDraw(ctx, "record_update", { kind: "mark_bill_paid", target: input.target });
-    const plan = yield* drawBillPaid(ctx.lead.orgId, input.target, ctx.turn.drawn);
-    return { plan, ...billPaidShown(plan) };
+    const plan = yield* drawBillPaid(ctx.lead.orgId, input, ctx.turn.drawn);
+    const show = billPaidBlocks(plan);
+    return { plan, ...billPaidShown(plan), ...(show === undefined ? {} : { show }) };
   }),
   check: Effect.fn("KinActionCatalogue.checkBillPaid")(function* (plan: BillPaidPlan, ctx: TapCtx) {
     if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BILL_REFUSAL);
     yield* refuseOff(ctx.tap.orgId, "expenses");
-    yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+    if (hasBankDebit(plan)) {
+      yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+      yield* holds(
+        ctx,
+        [
+          { at: { recordId: plan.recordId }, rev: plan.rev },
+          { at: { recordId: plan.bill.recordId }, rev: plan.bill.rev },
+        ],
+        `${plan.key} or ${plan.bill.key} changed since this was offered`,
+        billPaidFactKey(plan.key),
+      );
+      return;
+    }
     yield* holds(
       ctx,
-      [
-        { at: { recordId: plan.recordId }, rev: plan.rev },
-        { at: { recordId: plan.bill.recordId }, rev: plan.bill.rev },
-      ],
-      `${plan.key} or ${plan.bill.key} changed since this was offered`,
-      billPaidFactKey(plan.key),
+      [{ at: { recordId: plan.bill.recordId }, rev: plan.bill.rev }],
+      `${plan.bill.key} changed since this was offered`,
     );
   }),
   run: Effect.fn("KinActionCatalogue.runBillPaid")(function* (plan: BillPaidPlan, ctx: TapCtx) {
     const done = yield* markBillPaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
-    return done ?? nothingDone(`${plan.key} or ${plan.bill.key} changed since this was offered`);
+    return (
+      done ??
+      nothingDone(
+        hasBankDebit(plan)
+          ? `${plan.key} or ${plan.bill.key} changed since this was offered`
+          : `${plan.bill.key} changed since this was offered`,
+      )
+    );
   }),
 });
 
@@ -2044,11 +2068,24 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
       const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connection_asks
         WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}`;
       if (row?.state !== "open") return yield* refuse("That proposal isn't waiting any more.");
-      const plan: MailPlan = { kind, connectionAskId: input.connectionAskId };
+      const shared = yield* connectionAskForHolders(ctx.orgId, { askId: input.connectionAskId });
+      const plan: MailPlan = {
+        kind,
+        connectionAskId: input.connectionAskId,
+        ...(shared ? { connectionCall: true as const } : {}),
+      };
       return { plan, ...mailShown(plan) };
     }),
     check: Effect.fn("KinActionCatalogue.checkMail")(function* (plan: MailPlan, ctx: TapCtx) {
-      if (!ctx.owner) return yield* notAllowed(REFUSAL_WORDS.confirmSend);
+      if (
+        !ctx.owner &&
+        !(
+          plan.connectionCall &&
+          (yield* Handovers.holds(ctx.tap.orgId, ctx.tap.personId, "connections")) &&
+          (yield* connectionAskForHolders(ctx.tap.orgId, { askId: plan.connectionAskId }))
+        )
+      )
+        return yield* notAllowed(REFUSAL_WORDS.confirmSend);
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
         FROM kin_connection_asks
@@ -2083,6 +2120,7 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
           {
             target: plan.connectionAskId,
             args: { connectionAskId: plan.connectionAskId, kind: plan.kind },
+            allowPersonalMailbox: plan.connectionCall,
             writeRow: false,
             execute: () =>
               connectionsNow.pipe(

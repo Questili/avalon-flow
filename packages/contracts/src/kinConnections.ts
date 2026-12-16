@@ -92,6 +92,8 @@ export const KinConnection = Schema.Struct({
   reach: KinConnectionReach,
   /** Company remote connections only: false restricts the whole connection to owner-level asks. */
   teammatesAllowed: Schema.optional(Schema.Boolean),
+  /** An owner allowed it to reach its address inside their own network. */
+  reachesInside: Schema.optionalKey(Schema.Literal(true)),
   state: KinConnectionState,
   /** The owner paused it: agents can't reach it, and nothing else about it changes. */
   paused: Schema.Boolean,
@@ -312,6 +314,8 @@ export const KinConnectionAddInput = Schema.Struct({
   auth: Schema.optional(Schema.Literals(["none", "key"])),
   header: Schema.optional(HeaderName),
   key: Schema.optional(KinConnectionKey),
+  /** An owner's Allow: the host `KinChatError.insideHost` named, for this connection alone. */
+  allowInside: Schema.optional(Schema.String.check(Schema.isMaxLength(253))),
 });
 export type KinConnectionAddInput = typeof KinConnectionAddInput.Type;
 
