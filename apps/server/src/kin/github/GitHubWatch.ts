@@ -1809,15 +1809,25 @@ export const make = Effect.gen(function* () {
   const lateSeen = new Map<KinOrgId, Set<string>>();
   /** Threads read since the org's cursors last moved, with what GitHub said of each then. */
   const weighed = new Map<KinOrgId, Map<string, number>>();
-  /** Each agent PR's ETag as last read, so an unchanged one costs a conditional call. */
-  const pullTags = new Map<string, string>();
+  /** Each agent PR's ETag as last read, per org, so an unchanged one costs a conditional call. */
+  const pullTags = new Map<KinOrgId, Map<string, string>>();
+  const pullTagsOf = (orgId: KinOrgId) => {
+    const known = pullTags.get(orgId);
+    if (known !== undefined) return known;
+    const made = new Map<string, string>();
+    pullTags.set(orgId, made);
+    return made;
+  };
   /** Whether an agent's open PR changed: its checks first, by the stored ETag, then the PR. */
-  const agentPullMoved = Effect.fn("KinGitHubWatch.agentPullMoved")(function* (pull: {
-    readonly repo: string;
-    readonly number: number;
-    readonly headSha: string;
-    readonly etag: string | null;
-  }) {
+  const agentPullMoved = Effect.fn("KinGitHubWatch.agentPullMoved")(function* (
+    orgId: KinOrgId,
+    pull: {
+      readonly repo: string;
+      readonly number: number;
+      readonly headSha: string;
+      readonly etag: string | null;
+    },
+  ) {
     const cachedPages = parseChecksEtags(pull.etag);
     if (cachedPages.length === 0) return true;
     for (const entry of cachedPages) {
@@ -1828,12 +1838,13 @@ export const make = Effect.gen(function* () {
       if (checks.status !== 304) return true;
     }
     const key = `${pull.repo.toLowerCase()}#${pull.number}`;
-    const tag = pullTags.get(key);
+    const tags = pullTagsOf(orgId);
+    const tag = tags.get(key);
     const answer = yield* get(
       `repos/${pull.repo}/pulls/${pull.number}`,
       tag === undefined ? undefined : { "If-None-Match": tag },
     );
-    if (answer.headers.etag !== undefined) pullTags.set(key, answer.headers.etag);
+    if (answer.headers.etag !== undefined) tags.set(key, answer.headers.etag);
     return answer.status !== 304;
   });
 
@@ -1979,7 +1990,8 @@ export const make = Effect.gen(function* () {
         (by(account.login) &&
           (recorded !== undefined || isAgentsOwn(current.body, current.author, bot, posts))));
     if (kinsPull) {
-      if (read.pullTag !== undefined) pullTags.set(at, read.pullTag);
+      if (!current.open) pullTags.get(orgId)?.delete(at);
+      else if (read.pullTag !== undefined) pullTagsOf(orgId).set(at, read.pullTag);
       const failing = current.open ? yield* failingChecks(orgId, current) : undefined;
       if (!current.open)
         yield* sql`UPDATE kin_github_agent_pulls SET open = 0
@@ -2430,14 +2442,22 @@ export const make = Effect.gen(function* () {
 
     // An agent's open PRs, for checks that fail with nothing else changing on the PR: each is
     // read whole only when GitHub says its checks or the PR changed.
-    for (const pull of yield* sql<{
+    const agentPulls = yield* sql<{
       repo: string;
       number: number;
       headSha: string;
       etag: string | null;
     }>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
-      FROM kin_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`)
-      if (!threads.has(keyOf(pull.repo, pull.number)) && (yield* agentPullMoved(pull)))
+      FROM kin_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`;
+    // Only this org's tags: another org's look must not cost this one its conditional reads.
+    const openKeys = new Set(agentPulls.map((pull) => keyOf(pull.repo, pull.number)));
+    const tags = pullTags.get(orgId);
+    if (tags !== undefined) {
+      for (const key of tags.keys()) if (!openKeys.has(key)) tags.delete(key);
+      if (tags.size === 0) pullTags.delete(orgId);
+    }
+    for (const pull of agentPulls)
+      if (!threads.has(keyOf(pull.repo, pull.number)) && (yield* agentPullMoved(orgId, pull)))
         note(pull.repo, pull.number);
 
     // New commits notify no one: a reviewed PR's head is read from one list per such repo.

@@ -240,7 +240,7 @@ describe("KinGitHubLogin", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("a failed owner read warns but still refuses the GitHub login change", () =>
+  it.effect("a failed owner read warns and leaves GitHub sign-in unchanged until retry", () =>
     Effect.gen(function* () {
       const h = yield* harness;
       const warnings: unknown[] = [];
@@ -256,7 +256,10 @@ describe("KinGitHubLogin", () => {
           ]),
         ),
       );
-      assert.strictEqual(failure.reason, "not_allowed");
+      assert.deepEqual(failure, {
+        reason: "unavailable",
+        message: "Avalon Flow couldn't reach its GitHub login.",
+      });
       assert.strictEqual(yield* h.calls, "");
       assert.include(
         JSON.stringify(warnings),
@@ -274,6 +277,7 @@ describe("KinGitHubLogin", () => {
         message: "Only an owner manages connections.",
       });
       assert.equal((yield* refusal(h.login.start(member, { orgId }))).reason, "not_allowed");
+      assert.equal((yield* refusal(h.login.cancel(member, { orgId }))).reason, "not_allowed");
       assert.equal((yield* refusal(h.login.disconnect(member, { orgId }))).reason, "not_allowed");
       assert.equal((yield* refusal(h.login.status(stranger, { orgId }))).reason, "not_found");
       assert.isNull((yield* h.login.status(coOwner, { orgId })).account);
