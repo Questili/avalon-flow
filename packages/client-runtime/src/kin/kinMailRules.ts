@@ -190,6 +190,7 @@ export const KIN_MAIL_RULES = {
     mailbox_unavailable: "Held: the mailbox was no longer connected",
     destination_unavailable: "Held: its lead or chat was no longer available",
     wording_changed: "Held: the rule was changed outside Avalon Flow",
+    condition_retired: "Held: its condition isn't supported anymore",
     monthly_limit: "Held: limit reached",
     sender_unverified: "Held: sender not verified",
   } satisfies Record<KinMailRuleHoldReason, string>,

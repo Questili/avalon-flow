@@ -153,12 +153,9 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
   if ((yield* directRuleLead(rule.orgId, rule.saidBy, rule.agentId, rule.chatId)) === undefined)
     return held("destination_unavailable");
   const match = Option.getOrUndefined(decodeMatch(rule.matchJson));
-  if (
-    mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash ||
-    match === undefined ||
-    kinMailRuleHasRetiredClass(match)
-  )
+  if (mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash || match === undefined)
     return held("wording_changed");
+  if (kinMailRuleHasRetiredClass(match)) return held("condition_retired");
   return { mailbox, setterName: author.name, match, ownerMade: setter.owner };
 });
 
@@ -460,7 +457,8 @@ export const reportRuleWordingChanged = Effect.fn("KinMailRules.reportChanged")(
 ) {
   if (pulse.rule === undefined || pulse.chatId === undefined) return;
   const checked = yield* checkRuleWake(pulse);
-  if (!("held" in checked) || checked.held !== "wording_changed") return;
+  if (!("held" in checked)) return;
+  if (checked.held !== "wording_changed" && checked.held !== "condition_retired") return;
   const sql = yield* SqlClient.SqlClient;
   const [mailbox] = yield* sql<{ label: string }>`SELECT c.label FROM kin_mail_rules r
     JOIN kin_connections c ON c.org_id = r.org_id AND c.connection_id = r.connection_id
@@ -469,7 +467,9 @@ export const reportRuleWordingChanged = Effect.fn("KinMailRules.reportChanged")(
   yield* notice(
     { orgId: pulse.orgId, ruleId: pulse.rule.ruleId, chatId: pulse.chatId },
     `changed:${pulse.eventId}`,
-    `The mail rule on ${mailbox.label} was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.`,
+    checked.held === "condition_retired"
+      ? `The mail rule on ${mailbox.label} uses a condition that isn't supported anymore, so it won't run. Edit it in Settings → Connections to choose another filter, or remove it.`
+      : `The mail rule on ${mailbox.label} was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.`,
     at,
   );
 });

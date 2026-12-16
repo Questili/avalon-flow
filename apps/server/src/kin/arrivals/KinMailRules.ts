@@ -5,7 +5,9 @@ import {
   KinMailRuleCardState,
   type KinWidgetId,
   KinMailRuleCreateInput,
+  kinMailRuleHasFilter,
   kinMailRuleHasRetiredClass,
+  kinMailRuleRetiredOnly,
   type KinMailRuleMatch,
   type KinMailRule,
   type KinMailRuleHistory,
@@ -78,6 +80,10 @@ const changed = failure(
 const unrunnable = failure(
   "invalid_state",
   "This rule can't run because its condition isn't supported anymore. Edit it to choose another condition, or remove it.",
+);
+const retiredNeedsFilter = failure(
+  "invalid_state",
+  "This rule's condition, mail from a sender whose bill was filed before, isn't supported anymore. Choose a sender, subject phrase, file or kind of mail to replace it.",
 );
 const notPaused = failure(
   "invalid_state",
@@ -417,7 +423,11 @@ const make = Effect.gen(function* () {
     const row = yield* one(ref);
     if (row.state === "removed") return yield* notFound;
     if (row.state === "proposed") return yield* notReady;
-    if (checkedMatch(row) === undefined) return yield* changed;
+    const stored = checkedMatch(row);
+    if (stored === undefined) return yield* changed;
+    // Dropping a retired condition and naming nothing else would widen the rule to every mail.
+    if (kinMailRuleRetiredOnly(stored) && !kinMailRuleHasFilter(input.match))
+      return yield* retiredNeedsFilter;
     const { matchJson, contentSha256: hash } = yield* checkedContent(input);
     if (hash !== row.contentHash || matchJson !== row.matchJson || input.what !== row.what) {
       const now = yield* Clock.currentTimeMillis;

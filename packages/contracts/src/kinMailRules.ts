@@ -63,6 +63,18 @@ export const KinMailRuleOfferedMatch = Schema.Struct({
 /** Classes kept decodable so stored rules still load, even though mail is never classified as them. */
 export const kinMailRuleHasRetiredClass = (match: KinMailRuleMatch | null): boolean =>
   match?.classes?.includes("known_biller") === true;
+/** Whether a rule names any filter at all; one with none fits every mail to its mailbox. */
+export const kinMailRuleHasFilter = (match: KinMailRuleMatch): boolean =>
+  match.from.length > 0 ||
+  match.subjectHas.length > 0 ||
+  match.withFile === true ||
+  match.classes !== null;
+/** A stored rule whose only conditions are retired: without them it would fit every mail. */
+export const kinMailRuleRetiredOnly = (match: KinMailRuleMatch | null): boolean =>
+  match !== null &&
+  kinMailRuleHasRetiredClass(match) &&
+  match.classes?.every((one) => one === "known_biller") === true &&
+  !kinMailRuleHasFilter({ ...match, classes: null });
 type KinMailRuleSender = KinMailRuleMatch["from"][number];
 
 /** A kind of mail in words, as a rule's line and page say it. */
@@ -314,6 +326,7 @@ export const KinMailRuleHoldReason = Schema.Literals([
   "destination_unavailable",
   "setter_demoted",
   "wording_changed",
+  "condition_retired",
   "monthly_limit",
   "sender_unverified",
 ]);

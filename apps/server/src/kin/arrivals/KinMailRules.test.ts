@@ -77,6 +77,7 @@ import {
   matchingRules,
 } from "./ruleWake.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
+import { matchMailRule } from "./ruleMatch.ts";
 
 const orgId = KinOrgId.make("org");
 const agentId = KinAgentId.make("finance");
@@ -2274,5 +2275,70 @@ it.effect(
       });
       assert.deepStrictEqual(fixed.match?.classes, null);
       assert.isTrue((yield* activeRuleIds(orgId, connectionId)).has("rule_legacy_biller"));
+    }).pipe(Effect.provide(fixture)),
+);
+
+it.effect(
+  "a rule whose only condition is retired stays held when saved with no filter, and runs only its own mail once given one",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      const what = "File bills from known billers.";
+      const legacy = (ruleId: string, stored: object) => {
+        const json = JSON.stringify(stored);
+        return sql`INSERT INTO kin_mail_rules (org_id, rule_id, connection_id, match_json, what,
+          agent_id, chat_id, said_by, source_event, content_sha256, state, monthly_cap, created_at, updated_at)
+          VALUES (${orgId}, ${ruleId}, ${connectionId}, ${json}, ${what}, ${agentId}, ${chatId},
+            ${meera}, ${`tap-${ruleId}`}, ${mailRuleContentHash(json, what)}, 'on', 30, 1, 1)`;
+      };
+      const retiredOnly = {
+        from: [],
+        subjectHas: [],
+        withFile: null,
+        classes: ["known_biller"] as const,
+      };
+      yield* legacy("rule_retired", retiredOnly);
+      yield* legacy("rule_mixed", { ...retiredOnly, from: [{ domain: "juniper.example" }] });
+      const active = () => activeRuleIds(orgId, connectionId);
+      const mail = (fromAddress: string, subject: string) => ({
+        class: "client",
+        connectionId,
+        fromAddress,
+        hasFile: false,
+        senderCheck: "passed" as const,
+        subject,
+      });
+      const lunch = mail("hello@elsewhere.example", "Team lunch");
+      const bill = mail("bill@juniper.example", "Juniper invoice");
+      const runs = (ruleId: string) =>
+        Effect.map(rules.list(owners, { orgId, connectionId }), ({ rules }) => {
+          const rule = rules.find((one) => one.ruleId === ruleId)!;
+          return [lunch, bill].map((one) => matchMailRule({ ...rule.match!, connectionId }, one));
+        });
+      assert.deepStrictEqual([...(yield* active())], []);
+
+      // Edit → Save unchanged: the form leaves the retired condition out and names nothing else.
+      const empty = { from: [], subjectHas: [], withFile: null, classes: null };
+      const refused = yield* rules
+        .update(owners, { orgId, ruleId: "rule_retired", match: empty, what })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.reason, "invalid_state");
+      assert.include(refused.message, "isn't supported anymore");
+      assert.deepStrictEqual([...(yield* active())], []);
+      const kept = (yield* rules.list(owners, { orgId, connectionId })).rules;
+      assert.deepStrictEqual(kept.find((one) => one.ruleId === "rule_retired")?.match, retiredOnly);
+
+      const juniper = { ...empty, from: [{ domain: "juniper.example" }] };
+      yield* rules.update(owners, { orgId, ruleId: "rule_retired", match: juniper, what });
+      assert.deepStrictEqual(yield* runs("rule_retired"), ["no_match", "match"]);
+      // With a condition still valid beside the retired one, saving keeps that one as today.
+      yield* rules.update(owners, { orgId, ruleId: "rule_mixed", match: juniper, what });
+      assert.deepStrictEqual(yield* runs("rule_mixed"), ["no_match", "match"]);
+      assert.sameMembers([...(yield* active())], ["rule_retired", "rule_mixed"]);
+
+      // Any mail stays a rule someone can choose: its card reads "Any mail to this mailbox".
+      const anyMail = yield* rules.createFromTap(owners, { ...tap, match: empty });
+      assert.deepStrictEqual(yield* runs(anyMail.ruleId), ["match", "match"]);
     }).pipe(Effect.provide(fixture)),
 );
