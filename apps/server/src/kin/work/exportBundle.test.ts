@@ -2248,4 +2248,140 @@ ${body}`;
         assert.include(ownerZip.get("MISSING.txt")!.toString(), "2 unreadable bar pins");
       }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "round-trips prospects, client source/tags/nickname, multi-value contacts, and legacy v1 bundles (P1-07)",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        yield* org(from, "Invented Studio", owner);
+        yield* org(into, "Restored Studio", ownerInto);
+        const sql = yield* SqlClient.SqlClient;
+        const records = yield* KinRecords.KinRecords;
+        const importer = yield* KinImport.KinImport;
+        const me = { _tag: "person" as const, personId: owner };
+        const writer = { actor: me, via: "import" as const };
+
+        const prospect = yield* records.create(from, writer, {
+          list: "clients",
+          originKey: "test:prospect",
+          title: "Invented Kestrel",
+          owner: me,
+          category: "prospect",
+          fields: {
+            source: "Spring fair",
+            tags: ["referral", "example"],
+            nickname: "Kestrel",
+          },
+        });
+        yield* records.create(from, writer, {
+          list: "contacts",
+          originKey: "test:contact",
+          title: "Invented Sam",
+          owner: me,
+          partyId: prospect.row.recordId,
+          fields: {
+            role: "Operations",
+            emails: ["sam@example.test", "sam2@example.test"],
+            phones: ["+47 900 00 001", "+47 900 00 002"],
+            tags: ["vip", "billing"],
+          },
+        });
+
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        const jsonl = zip.get("avalon-flow.jsonl")!.toString();
+        const exportedLines = jsonl
+          .trim()
+          .split("\n")
+          .map((raw) => JSON.parse(raw) as Record<string, unknown>);
+        const contactLine = exportedLines.find(
+          (row) =>
+            typeof row.entry === "object" &&
+            row.entry !== null &&
+            (row.entry as { list?: string }).list === "contacts",
+        )?.entry as {
+          fields?: Record<string, unknown>;
+          fieldLists?: Record<string, ReadonlyArray<string>>;
+        };
+        // Scalar values stay in `fields` (so older readers still decode the contact),
+        // while arrays ride in the optional sibling `fieldLists`.
+        assert.deepStrictEqual(contactLine.fields, {
+          role: "Operations",
+          email: "sam@example.test",
+          phone: "+47 900 00 001",
+        });
+        assert.deepStrictEqual(contactLine.fieldLists, {
+          emails: ["sam@example.test", "sam2@example.test"],
+          phones: ["+47 900 00 001", "+47 900 00 002"],
+          tags: ["vip", "billing"],
+        });
+
+        const restored = yield* importer.apply(
+          into,
+          ownerInto,
+          Stream.fromIterable(jsonl.split("\n")),
+        );
+        assert.deepStrictEqual(restored.problems, []);
+
+        const after = yield* sql<{
+          registerId: string;
+          title: string;
+          category: string | null;
+          fieldsJson: string;
+        }>`SELECT register_id AS "registerId", title, category, fields_json AS "fieldsJson"
+          FROM kin_records WHERE org_id = ${into} ORDER BY register_id, title`;
+        const byTitle = new Map(
+          after.map((row) => [
+            row.title,
+            {
+              category: row.category,
+              fields: JSON.parse(row.fieldsJson) as Record<string, unknown>,
+            },
+          ]),
+        );
+        assert.deepStrictEqual(byTitle.get("Invented Kestrel"), {
+          category: "prospect",
+          fields: {
+            source: "Spring fair",
+            tags: ["referral", "example"],
+            nickname: "Kestrel",
+          },
+        });
+        assert.deepStrictEqual(byTitle.get("Invented Sam"), {
+          category: null,
+          fields: {
+            role: "Operations",
+            email: "sam@example.test",
+            emails: ["sam@example.test", "sam2@example.test"],
+            phone: "+47 900 00 001",
+            phones: ["+47 900 00 001", "+47 900 00 002"],
+            tags: ["vip", "billing"],
+          },
+        });
+
+        // Legacy v1 bundle (no cameFrom/tags/nickname/fieldLists, single email/phone)
+        // still imports identically with zero problems, and an older reader stripping `fieldLists`
+        // still imports the scalar contact cleanly.
+        const legacyOrg = KinOrgId.make("org-legacy-v1");
+        const legacyOwner = KinPersonId.make("owner-legacy-v1");
+        yield* org(legacyOrg, "Legacy Restore", legacyOwner);
+        const strippedLines = exportedLines.map((row) => {
+          if (typeof row.entry === "object" && row.entry !== null && "fieldLists" in row.entry) {
+            const { fieldLists: _ignored, ...olderEntry } = row.entry as Record<string, unknown>;
+            return JSON.stringify({ entry: olderEntry });
+          }
+          return JSON.stringify(row);
+        });
+        const olderReader = yield* importer.apply(
+          legacyOrg,
+          legacyOwner,
+          Stream.fromIterable(strippedLines),
+        );
+        assert.deepStrictEqual(olderReader.problems, []);
+        assert.strictEqual(olderReader.clients.create, 1);
+        assert.strictEqual(olderReader.entries.create, 1);
+      }).pipe(Effect.provide(layer)),
+  );
 });

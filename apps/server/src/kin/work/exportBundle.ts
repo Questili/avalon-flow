@@ -370,10 +370,14 @@ const make = Effect.fn("KinExport.make")(function* (
   const day = (ms: number | null, allDay: number) =>
     ms === null ? undefined : allDay === 1 ? dayIn(ms, zone) : iso(ms);
 
-  /** A field as `kin import` takes it; what it can't take (files, other people, lists of names) stays out. */
+  /** Built-in list array fields that hold old-company person/agent ids and cannot be ported raw. */
+  const UNPORTABLE_ARRAYS = new Set(["members", "attendees", "alsoOn"]);
+
+  /** A field as `kin import` takes it; scalar values stay in `fields`, built-in lists go in sibling `fieldLists`. */
   const fieldsOf = (row: RecordRow, def: ListDef | undefined) => {
     const values: FieldValues = parseFields(row.fieldsJson);
-    const out: Record<string, string | { amount: string; currency: string }> = {};
+    const fields: Record<string, string | { amount: string; currency: string }> = {};
+    const fieldLists: Record<string, ReadonlyArray<string>> = {};
     const builtIn = LISTS[row.registerId as keyof typeof LISTS];
     for (const [key, value] of Object.entries(values)) {
       const spec = def?.fields.find((one) => one.key === key);
@@ -393,18 +397,27 @@ const make = Effect.fn("KinExport.make")(function* (
         spec === undefined || preset?.fields.some((one) => one.key === key) || def?.builtIn !== null
           ? key
           : (keyFor(spec.label) ?? key);
-      if (typeof value === "object" && !Array.isArray(value) && "currency" in value) {
-        out[outKey] = { amount: decimal(value.minor, value.currency), currency: value.currency };
+      if (Array.isArray(value)) {
+        if (def?.builtIn !== null && !UNPORTABLE_ARRAYS.has(key)) {
+          const items = value
+            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map((item) => item.trim())
+            .filter((item) => item.length <= 500)
+            .slice(0, 20);
+          if (items.length > 0) fieldLists[outKey] = items;
+        }
+      } else if (typeof value === "object" && "currency" in value) {
+        fields[outKey] = { amount: decimal(value.minor, value.currency), currency: value.currency };
       } else if (typeof value === "string") {
         if (spec?.type === "person") {
-          if (value === `person:${owner}`) out[outKey] = "owner";
+          if (value === `person:${owner}`) fields[outKey] = "owner";
         } else if (spec !== undefined && legacyFieldType(spec) === "link") {
           const linked = parties.get(value);
-          if (linked !== undefined) out[outKey] = linked;
-        } else if (value.trim() !== "" && value.length <= 500) out[outKey] = value;
+          if (linked !== undefined) fields[outKey] = linked;
+        } else if (value.trim() !== "" && value.length <= 500) fields[outKey] = value;
       }
     }
-    return out;
+    return { fields, fieldLists };
   };
 
   const selectRecords = sql`SELECT record_id AS "recordId", register_id AS "registerId", key,
@@ -445,10 +458,22 @@ const make = Effect.fn("KinExport.make")(function* (
         const value = fields[key];
         return typeof value === "string" && value.trim() !== "" ? value : undefined;
       };
+      const tags = Array.isArray(fields.tags)
+        ? fields.tags
+            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map((item) => item.trim())
+            .filter((item) => item.length <= 60)
+            .slice(0, 20)
+        : [];
       const client: ImportClient = {
         source: row.key,
         name: row.title,
-        ...(row.category === "vendor" || row.category === "client" ? { kind: row.category } : {}),
+        ...(row.category === "vendor" || row.category === "client" || row.category === "prospect"
+          ? { kind: row.category }
+          : {}),
+        ...some("cameFrom", text("source")),
+        ...(tags.length === 0 ? {} : { tags }),
+        ...some("nickname", text("nickname")),
         ...(row.state === "dropped" ? { state: "dropped" as const } : {}),
         ...some("gstin", text("gstin")),
         ...(fields.accountsForTax === "true" || fields.accountsForTax === "false"
@@ -510,7 +535,7 @@ const make = Effect.fn("KinExport.make")(function* (
         const def = lists.get(row.registerId);
         const number = numbers.find((one) => one.recordId === row.recordId)?.number;
         const paid = payments.filter((one) => one.recordId === row.recordId);
-        const fields = fieldsOf(row, def);
+        const { fields, fieldLists } = fieldsOf(row, def);
         const steps = stepsOf(row);
         const entry: ImportEntry = {
           source: row.key,
@@ -529,6 +554,7 @@ const make = Effect.fn("KinExport.make")(function* (
           ...(steps.length > 0 ? { steps } : {}),
           ...(row.registerId === "work" ? { urgent: row.urgent === 1 } : {}),
           ...(Object.keys(fields).length === 0 ? {} : { fields }),
+          ...(Object.keys(fieldLists).length === 0 ? {} : { fieldLists }),
           ...(row.sensitive === 1 ? { sensitive: true } : {}),
           ...(row.confirmed === 0 ? { suggested: true } : {}),
           ...(number !== undefined && NUMBER.test(number) ? { number } : {}),

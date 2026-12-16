@@ -759,6 +759,7 @@ const make = Effect.gen(function* () {
         ...(spec.address === undefined ? {} : { address: spec.address }),
         ...(spec.cameFrom === undefined ? {} : { source: spec.cameFrom }),
         ...(spec.tags === undefined || spec.tags.length === 0 ? {} : { tags: [...spec.tags] }),
+        ...(spec.nickname === undefined ? {} : { nickname: spec.nickname }),
       };
       if (spec.match !== undefined) {
         const key = spec.match;
@@ -1272,6 +1273,18 @@ const make = Effect.gen(function* () {
           const fields: Record<string, FieldValue> = {};
           for (const [key, value] of Object.entries(spec.fields ?? {}))
             fields[key] = yield* fieldValue(line, def, key, value);
+          for (const [key, list] of Object.entries(spec.fieldLists ?? {})) {
+            const fieldSpec = def.fields.find((one) => one.key === key);
+            if (fieldSpec?.type === "file")
+              return yield* invalid(
+                `${fieldSpec.label} holds files; Avalon Flow doesn't import files.`,
+              );
+            if (fieldSpec?.type === "money")
+              return yield* invalid(`${fieldSpec.label} takes an amount.`);
+            if (fieldSpec?.type === "person")
+              return yield* invalid(`${fieldSpec.label} takes one person.`);
+            fields[key] = [...list];
+          }
           const rule = numberingOf(def);
           if (spec.number !== undefined) {
             if (rule === undefined)
@@ -1357,6 +1370,7 @@ const make = Effect.gen(function* () {
         ...(spec.phones === undefined || spec.phones.length === 0
           ? {}
           : { phones: [...spec.phones] }),
+        ...(spec.tags === undefined || spec.tags.length === 0 ? {} : { tags: [...spec.tags] }),
       };
       if (spec.match !== undefined) {
         const key = spec.match;
@@ -1605,6 +1619,7 @@ const make = Effect.gen(function* () {
           spec.confirmed === true ||
           (spec.payments?.length ?? 0) > 0 ||
           Object.keys(spec.fields ?? {}).length > 0 ||
+          Object.keys(spec.fieldLists ?? {}).length > 0 ||
           seen.entry.has(spec.source) ||
           sources.has(spec.source) ||
           memo.found.get(originOf("entry", spec.source)) !== undefined
