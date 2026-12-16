@@ -5391,9 +5391,17 @@ it.effect.each([
         row.close === "skip"
           ? bridge.skip({ orgId, wakeupId }).pipe(Effect.orDie, Effect.asVoid)
           : (fake.onFollowUp ?? Effect.void).pipe(
-              Effect.andThen(bridge.send({ orgId, wakeupId, text: reply, level: "now" })),
+              Effect.andThen(
+                bridge.send({ orgId, wakeupId, text: reply, level: "now" }).pipe(
+                  Effect.asVoid,
+                  // A check-in's text goes back once for its page; with none, it goes as written.
+                  Effect.catchIf(
+                    (back) => row.input === "check-in" && back.reason === "page owed",
+                    () => Effect.void,
+                  ),
+                ),
+              ),
               Effect.orDie,
-              Effect.asVoid,
             );
     if (row.input === "failed") {
       yield* bridge.complete({ orgId, wakeupId, projectId, rootRunId: runId, rescue: false });
@@ -5480,37 +5488,80 @@ it.effect.each(["mixed", "steered"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([false, true])(
-  "a check-in told to post its page: text alone stands in with headings and Health counts it (page: %s)",
-  (page) =>
+it.effect.each([
+  "its page first",
+  "its page on the second go",
+  "text again",
+  "nothing back",
+  "kin_visual refused",
+] as const)(
+  "a check-in told to post its page: text alone goes back once, then stands in with headings and Health counts it (%s)",
+  (go) =>
     Effect.gen(function* () {
-      const { bridge, orgId, wakeupId, complete, sql, posted, chatId } = yield* setupSend({
+      const { bridge, orgId, wakeupId, complete, sql, posted, chatId, fake } = yield* setupSend({
         sendOnly: "default",
         event: checkInEvent("checkin-afternoon"),
       });
       const text = "Clients: Orbit Dental went quiet.\n\nWork: two reviews wait.";
-      if (page) {
-        // As `KinChatService.visual` stages a turn's page for the reply it goes under.
-        yield* sql`INSERT INTO kin_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
-            kind, embed_json, client_message_id, attachment_id, created_at)
-          VALUES (${orgId}, 'f_testpage02', ${wakeupId}, ${agentId}, ${chatId}, 'visual',
-            ${JSON.stringify({ _tag: "visual", title: "Afternoon", attachmentId: "kin-page-2", height: 360 })},
-            'kin-visual:page2', 'kin-page-2', 0)`;
+      const headed = "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.";
+      // As `KinChatService.visual` stages a turn's page for the reply it goes under.
+      const page = sql`INSERT INTO kin_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+          kind, embed_json, client_message_id, attachment_id, created_at)
+        VALUES (${orgId}, 'f_testpage02', ${wakeupId}, ${agentId}, ${chatId}, 'visual',
+          ${JSON.stringify({ _tag: "visual", title: "Afternoon", attachmentId: "kin-page-2", height: 360 })},
+          'kin-visual:page2', 'kin-page-2', 0)`;
+      const takeaway = "Orbit Dental went quiet; two reviews wait.";
+      const send = (words: string) => bridge.send({ orgId, wakeupId, text: words, level: "now" });
+      if (go === "its page first") {
+        yield* page;
         // An earlier miss: this check-in's page clears it.
         whyHealthState(sql).pageMisses.set(orgId, { count: 2, since: 0 });
+        yield* send(text);
+      } else if (go === "kin_visual refused") {
+        yield* bridge.pageFailed(threadId);
+        yield* send(text);
+      } else {
+        const back = yield* Effect.flip(send(text));
+        assert.strictEqual(back.reason, "page owed");
+        assert.deepStrictEqual(yield* posted, []);
+        if (go === "its page on the second go") {
+          yield* page;
+          yield* send(takeaway);
+        }
+        if (go === "text again") {
+          yield* send(text);
+          // No third go: the one message is sent.
+          assert.strictEqual((yield* Effect.flip(send(takeaway))).reason, "already sent");
+        }
       }
-      yield* bridge.send({ orgId, wakeupId, text, level: "now" });
       yield* complete;
+      const pageLine = "```kin_visual Afternoon\nf_testpage02\n```";
       assert.deepStrictEqual(
         (yield* posted).map((post) => post.body),
         [
-          page
-            ? `\`\`\`kin_visual Afternoon\nf_testpage02\n\`\`\`\n\n${text}`
-            : "## Clients\nOrbit Dental went quiet.\n\n## Work\ntwo reviews wait.",
+          go === "its page first"
+            ? `${pageLine}\n\n${text}`
+            : go === "its page on the second go"
+              ? `${pageLine}\n\n${takeaway}`
+              : headed,
         ],
       );
-      assert.strictEqual(whyHealthState(sql).pageMisses.get(orgId)?.count, page ? undefined : 1);
+      const paged = go === "its page first" || go === "its page on the second go";
+      assert.strictEqual(whyHealthState(sql).pageMisses.get(orgId)?.count, paged ? undefined : 1);
+      assert.lengthOf(fake.prompts, 0);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a turn a person typed is never sent back for a page", () =>
+  Effect.gen(function* () {
+    const { bridge, orgId, wakeupId, complete, posted, text } = yield* setupSend({
+      sendOnly: "default",
+      ask: "How did the afternoon go?",
+    });
+    yield* bridge.send({ orgId, wakeupId, text, level: "now" });
+    yield* complete;
+    assert.deepStrictEqual((yield* posted).map((post) => post.body).at(-1), text);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([false, true])(

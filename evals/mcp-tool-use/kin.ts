@@ -1416,6 +1416,10 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
       if (!(reason in UPDATE_REFUSALS)) throw new Error(`unknown update refusal: ${reason}`);
       return UPDATE_REFUSALS[reason];
     })
+    .replace(/\{\{SEND_REFUSAL:([a-z -]+)\}\}/g, (_, reason: keyof typeof SEND_REFUSALS) => {
+      if (!(reason in SEND_REFUSALS)) throw new Error(`unknown send refusal: ${reason}`);
+      return SEND_REFUSALS[reason];
+    })
     .replaceAll("{{CONNECTION_ASKED}}", ASKED)
     .replaceAll("{{SEVERAL_ACCOUNTS}}", SEVERAL_ACCOUNTS)
     // A teammate's own mailbox as an owner-only turn hears of it (`{{OTHERS_OWN_MAILBOXES:Zoya}}`).

@@ -298,6 +298,7 @@ export class KinReplySendError extends Schema.TaggedError<KinReplySendError>()(
       "not running",
       "not posted",
       "repeat",
+      "page owed",
     ]),
   },
 ) {
@@ -431,6 +432,10 @@ type Wake = {
     readonly result: SendResult;
   };
   sentThrough: number | undefined;
+  // A schedule's text sent back once for its page (`send`): posted as it was if none comes back.
+  pageAsked?: { readonly text: string; readonly level: SendLevel };
+  // `kin_visual` refused or failed in this turn, so its text stands in for the page.
+  pageFailed?: true;
   skipped?: {
     readonly note?: string;
     readonly lastSteer: number;
@@ -538,6 +543,8 @@ export class KinReplyBridge extends Context.Service<
     ) => Effect.Effect<SendResult | UpdateResult, KinReplySendError | KinReplyUpdateError>;
     readonly update: (input: UpdateInput) => Effect.Effect<UpdateResult, KinReplyUpdateError>;
     readonly skip: (input: SkipInput) => Effect.Effect<string, KinReplySkipError>;
+    /** `kin_visual` refused or failed in the turn on `threadId`: its text may stand in. */
+    readonly pageFailed: (threadId: ThreadId) => Effect.Effect<void>;
     /**
      * A message was steered into the wake-up: re-reads its lane, which may now owe a reply.
      * `steer` names its number and events, so a reply after it marks them answered.
@@ -1662,6 +1669,21 @@ const make = Effect.gen(function* () {
                 last: undefined,
               };
             }
+            // A schedule's text with no page goes back to the agent once (`SEND_REFUSALS`).
+            if (
+              wake.pageAsked === undefined &&
+              wake.pageFailed === undefined &&
+              !wake.startedByPerson &&
+              (yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.orElseSucceed(() => false),
+              )) &&
+              (yield* pendingPages(wake)).length === 0 &&
+              !(yield* postedPage(wake))
+            ) {
+              wake.pageAsked = { text: input.text, level: requestedLevel };
+              return yield* new KinReplySendError({ reason: "page owed" });
+            }
             const through = lastSteerOf(wake);
             const delivered =
               level === "check_in"
@@ -2532,16 +2554,30 @@ const make = Effect.gen(function* () {
           Effect.catchCause((cause) => Effect.logWarning("Kin draft notice failed", { cause })),
         );
       });
+      // Sent back for its page and nothing came back: the first text goes as it would have.
+      const unanswered = Effect.suspend(() => {
+        const asked = wake.pageAsked;
+        return stopped ||
+          asked === undefined ||
+          wake.sentThrough !== undefined ||
+          wake.skipped !== undefined
+          ? Effect.void
+          : send({ orgId: wake.orgId, wakeupId: wake.wakeupId, ...asked }).pipe(Effect.ignore);
+      });
       const finish = (finalize: boolean) =>
-        wake.lock.withPermits(1)(
-          Effect.gen(function* () {
-            if (wake.done) return { answered: true, finalText: false, nudged: false };
-            const turn = yield* settle(wake, input.rootRunId);
-            stopped = yield* flushReplies(wake, stopped, !input.rescue);
-            if (stopped) return { answered: false, ...turn };
-            if (finalize) yield* settleDelivery;
-            return { answered: !stopped && (yield* answered(wake)), ...turn };
-          }),
+        unanswered.pipe(
+          Effect.andThen(
+            wake.lock.withPermits(1)(
+              Effect.gen(function* () {
+                if (wake.done) return { answered: true, finalText: false, nudged: false };
+                const turn = yield* settle(wake, input.rootRunId);
+                stopped = yield* flushReplies(wake, stopped, !input.rescue);
+                if (stopped) return { answered: false, ...turn };
+                if (finalize) yield* settleDelivery;
+                return { answered: !stopped && (yield* answered(wake)), ...turn };
+              }),
+            ),
+          ),
         );
       // What follows, such as the memory commit, isn't work on the owner's message.
       const settled = (stopped: boolean) =>
@@ -3262,6 +3298,12 @@ const make = Effect.gen(function* () {
     complete,
     recordRelayAttempt,
     send,
+    pageFailed: Effect.fn("KinReplyBridge.pageFailed")((threadId: ThreadId) =>
+      Effect.sync(() => {
+        const wake = wakes.get(threadId);
+        if (wake !== undefined) wake.pageFailed = true;
+      }),
+    ),
     update,
     skip,
     steered,
