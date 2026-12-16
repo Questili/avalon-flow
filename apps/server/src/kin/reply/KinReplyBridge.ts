@@ -28,7 +28,7 @@ import {
   MessageId,
   formatKinWhen,
   type KinAgentId,
-  type KinAttachment,
+  KinAttachment,
   type KinMessage,
   type KinTroubleCause,
   type KinOrgId,
@@ -273,18 +273,43 @@ type UpdateInput = {
   readonly text: string;
 };
 
+type SendFileMeta = {
+  readonly id?: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+};
+type SentFiles = {
+  readonly names: ReadonlyArray<string>;
+  readonly attachments: ReadonlyArray<{
+    readonly name: string;
+    readonly mimeType: string;
+    readonly sizeBytes: number;
+  }>;
+  readonly fileIds?: ReadonlySet<string> | undefined;
+};
+type PreparedAttachments = {
+  readonly attachments: ReadonlyArray<KinAttachment>;
+  readonly drop: (keep: ReadonlyArray<{ readonly id: string }>) => Effect.Effect<void>;
+};
 type SendLevel = "now" | "quiet" | "check_in";
 type SendInput = UpdateInput & {
   readonly level: SendLevel | "update";
   /** Copies of Files items `kin_send` checked first (`files/chatFiles.ts`), on its first part. */
   readonly attachments?: ReadonlyArray<KinAttachment>;
-  /** Canonical file identities (id and sha256) for same-turn deduplication. */
-  readonly fileKeys?: ReadonlyArray<string>;
+  /** Requested Files metadata checked before copying bytes so replays and refusals copy nothing. */
+  readonly requestedFiles?: ReadonlyArray<SendFileMeta>;
+  /** Copies file bytes into `KinAttachmentStore` only when this wake-up has not sent yet. */
+  readonly prepareAttachments?: () => Effect.Effect<PreparedAttachments, KinChatError>;
 };
 type UpdateResult = { readonly shown: true; readonly messageId: KinMessageId };
 
 type SendResult =
-  | { readonly sent: true; readonly messageId: KinMessageId }
+  | {
+      readonly sent: true;
+      readonly messageId: KinMessageId;
+      readonly files?: ReadonlyArray<string>;
+    }
   | { readonly held: true; readonly when: string };
 
 export class KinReplySendError extends Schema.TaggedError<KinReplySendError>()(
@@ -333,6 +358,56 @@ class KinReplyUpdateError extends Schema.TaggedError<KinReplyUpdateError>()("Kin
 
 const decodeSendText = Schema.decodeUnknownEffect(KinAgentMessageBody);
 const decodeStoredEvent = Schema.decodeEffect(Schema.fromJsonString(KinEvent));
+const decodeStoredAttachments = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(KinAttachment)),
+);
+
+const sendResultFor = (
+  messageId: KinMessageId,
+  names: ReadonlyArray<string>,
+): Extract<SendResult, { readonly sent: true }> =>
+  names.length === 0 ? { sent: true, messageId } : { sent: true, messageId, files: names };
+
+const sentFilesFrom = (
+  attachments: ReadonlyArray<KinAttachment>,
+  fileIds?: ReadonlySet<string>,
+): SentFiles => ({
+  names: attachments.map((one) => one.name),
+  attachments: attachments.map(({ name, mimeType, sizeBytes }) => ({ name, mimeType, sizeBytes })),
+  ...(fileIds === undefined ? {} : { fileIds }),
+});
+
+const decodeStoredFileIds = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+const parseSendHash = (
+  raw: string,
+): { readonly baseHash: string; readonly fileIds?: ReadonlySet<string> } => {
+  const sep = raw.indexOf(":");
+  if (sep === -1) return { baseHash: raw };
+  const parsed = decodeStoredFileIds(raw.slice(sep + 1));
+  return Option.isSome(parsed)
+    ? { baseHash: raw.slice(0, sep), fileIds: new Set(parsed.value) }
+    : { baseHash: raw.slice(0, sep) };
+};
+
+const filesCarriedBySent = (requested: ReadonlyArray<SendFileMeta>, sent: SentFiles): boolean => {
+  if (requested.length === 0) return true;
+  if (sent.attachments.length === 0) return false;
+  if (sent.fileIds !== undefined && requested.every((one) => one.id !== undefined))
+    return requested.every((one) => sent.fileIds!.has(one.id!));
+  const remaining = [...sent.attachments];
+  for (const one of requested) {
+    const index = remaining.findIndex(
+      (att) =>
+        att.name === one.name && att.mimeType === one.mimeType && att.sizeBytes === one.sizeBytes,
+    );
+    if (index === -1) return false;
+    remaining.splice(index, 1);
+  }
+  return true;
+};
 
 type SkipInput = {
   readonly orgId: KinOrgId;
@@ -441,9 +516,8 @@ type Wake = {
   sendReceipt?: {
     readonly text: string;
     readonly level: SendLevel;
-    readonly hash: string;
     readonly result: SendResult;
-    readonly byHash: Map<string, SendResult>;
+    readonly files: SentFiles;
   };
   sentThrough: number | undefined;
   // A schedule's text sent back once for its page (`send`): if none comes back, it posts as if
@@ -555,7 +629,10 @@ export class KinReplyBridge extends Context.Service<
     readonly recordRelayAttempt: (attempt: RelayAttempt) => Effect.Effect<void>;
     readonly send: (
       input: SendInput,
-    ) => Effect.Effect<SendResult | UpdateResult, KinReplySendError | KinReplyUpdateError>;
+    ) => Effect.Effect<
+      SendResult | UpdateResult,
+      KinReplySendError | KinReplyUpdateError | KinChatError
+    >;
     readonly update: (input: UpdateInput) => Effect.Effect<UpdateResult, KinReplyUpdateError>;
     readonly skip: (input: SkipInput) => Effect.Effect<string, KinReplySkipError>;
     /** `kin_visual` refused or failed in the turn on `threadId`: its text may stand in. */
@@ -870,6 +947,7 @@ const make = Effect.gen(function* () {
           return {
             _tag: "posted" as const,
             messageId: messages[0]!.messageId,
+            attachments: messages[0]!.attachments ?? [],
             last: { messageId: last.messageId, body: last.body },
           };
         }),
@@ -1235,10 +1313,7 @@ const make = Effect.gen(function* () {
   ) {
     const text = yield* replyText(wake, body);
     if (text === "") return yield* new KinReplySendError({ reason: "not posted" });
-    if (
-      (attachments?.length ?? 0) === 0 &&
-      alreadySaid(kept?.said ?? (yield* saidBodies(wake)), text)
-    )
+    if (alreadySaid(kept?.said ?? (yield* saidBodies(wake)), text))
       return yield* new KinReplySendError({ reason: "repeat" });
     const parts = kept?.parts ?? (yield* replyParts(wake, text));
     const result = yield* deliver(wake, key, parts, kept?.ordinal ?? Infinity, {
@@ -1543,42 +1618,40 @@ const make = Effect.gen(function* () {
   const storedSend = Effect.fn("KinReplyBridge.storedSend")(function* (
     wake: Pick<Wake, "orgId" | "wakeupId" | "agentId">,
     chatId: KinChatId,
-    hash?: string,
   ) {
-    const baseKey = sendClientMessageId(wake.wakeupId);
-    const prefix = `${baseKey}:`;
-    const receipts = yield* sql<{
+    const key = sendClientMessageId(wake.wakeupId);
+    const prefix = `${key}:`;
+    const [receipt] = yield* sql<{
       key: string;
       hash: string;
     }>`SELECT call_key AS key, request_hash AS hash
       FROM kin_lead_tool_calls WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
-        AND call_key GLOB ${`${prefix}*`} ORDER BY call_key`;
-    const matched = hash === undefined ? receipts[0] : receipts.find((row) => row.hash === hash);
-    const split = (key: string) => {
-      const sep = key.lastIndexOf(":");
-      return { clientKey: key.slice(0, sep), through: Number(key.slice(sep + 1)) };
-    };
-    const lookupKey = matched === undefined ? baseKey : split(matched.key).clientKey;
-    const [posted] = yield* sql<Slot>`SELECT message_id AS "messageId", body FROM kin_messages
+        AND call_key GLOB ${`${prefix}*`} ORDER BY call_key LIMIT 1`;
+    const [posted] = yield* sql<{
+      messageId: KinMessageId;
+      body: string;
+      attachmentsJson: string | null;
+    }>`SELECT message_id AS "messageId", body, attachments_json AS "attachmentsJson" FROM kin_messages
       WHERE org_id = ${wake.orgId} AND chat_id = ${chatId} AND author_agent_id = ${wake.agentId}
-        AND source_wakeup_id = ${wake.wakeupId} AND client_message_id = ${storedClientId("send", lookupKey)}
+        AND source_wakeup_id = ${wake.wakeupId} AND client_message_id = ${storedClientId("send", key)}
       ORDER BY seq LIMIT 1`;
     const [held] = yield* sql`SELECT 1 FROM kin_held_posts WHERE org_id = ${wake.orgId}
-      AND chat_id = ${chatId} AND agent_id = ${wake.agentId} AND kind = ${baseKey}
+      AND chat_id = ${chatId} AND agent_id = ${wake.agentId} AND kind = ${key}
       ORDER BY hold_id LIMIT 1`;
-    if (receipts.length === 0 && posted === undefined && held === undefined) return;
+    if (receipt === undefined && posted === undefined && held === undefined) return;
     // Old in-flight sends have no stored steer boundary, so recovery must not repost their text.
-    const through =
-      matched !== undefined
-        ? split(matched.key).through
-        : receipts[0] !== undefined
-          ? split(receipts[0].key).through
-          : Infinity;
+    const through = receipt === undefined ? Infinity : Number(receipt.key.slice(prefix.length));
+    const attachments =
+      posted?.attachmentsJson === undefined || posted.attachmentsJson === null
+        ? []
+        : Option.getOrElse(decodeStoredAttachments(posted.attachmentsJson), () => []);
     return {
       through,
-      hash: receipts[0]?.hash,
-      matchedHash: matched !== undefined,
-      posted: matched !== undefined || receipts.length === 0 ? posted : undefined,
+      hash: receipt?.hash,
+      posted:
+        posted === undefined
+          ? undefined
+          : { messageId: posted.messageId, body: posted.body, attachments },
       held: held !== undefined,
     };
   });
@@ -1651,149 +1724,186 @@ const make = Effect.gen(function* () {
           return yield* new KinReplySendError({ reason: "already skipped" });
         if (wake.lane.team === true) return yield* new KinReplySendError({ reason: "team" });
         if (wake.lane.quiet === true) return yield* new KinReplySendError({ reason: "quiet" });
-        const fileKeys =
-          input.fileKeys !== undefined
-            ? [...new Set(input.fileKeys)].toSorted()
-            : (input.attachments ?? []).map((attachment) => attachment.id).toSorted();
-        const hasFiles = fileKeys.length > 0;
-        const hashInput = hasFiles
-          ? [input.text, requestedLevel, fileKeys]
-          : [input.text, requestedLevel];
-        const hash = yield* digest
-          .digest(Digest.sha256, new TextEncoder().encode(stableStringify(hashInput)))
+        const baseHash = yield* digest
+          .digest(
+            Digest.sha256,
+            new TextEncoder().encode(stableStringify([input.text, requestedLevel])),
+          )
           .pipe(Effect.map(Hex.encode));
-        const baseClientMessageId = sendClientMessageId(wake.wakeupId);
-        const { result, through, last } = yield* sql.withTransaction(
-          Effect.gen(function* () {
-            if (yield* wasStopped(wake)) return yield* notRunning;
-            let extraFileSend = false;
-            if (wake.sendReceipt !== undefined) {
-              const cached = wake.sendReceipt.byHash.get(hash);
-              if (cached !== undefined)
-                return {
-                  result: cached,
-                  through: wake.sentThrough,
-                  last: undefined,
-                };
-              if (!hasFiles) return yield* alreadySent;
-              extraFileSend = true;
-            }
-            if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-            const body = yield* decodeSendText(input.text).pipe(
-              // oxlint-disable-next-line t3code/require-error-cause -- a schema error can contain the full unpublished draft.
-              Effect.mapError(() => new KinReplySendError({ reason: "not posted" })),
-            );
-            const stored = yield* storedSend(wake, wake.lane.chatId, hash);
-            if (stored !== undefined) {
-              if (stored.matchedHash && stored.posted !== undefined)
-                return {
-                  result: { sent: true, messageId: stored.posted.messageId } satisfies SendResult,
-                  through: stored.through,
-                  last: undefined,
-                };
-              if (stored.hash === undefined && stored.posted !== undefined && !hasFiles)
-                return {
-                  result: { sent: true, messageId: stored.posted.messageId } satisfies SendResult,
-                  through: stored.through,
-                  last: undefined,
-                };
-              if (!hasFiles && stored.hash !== undefined && !stored.matchedHash)
-                return yield* alreadySent;
-              if (hasFiles) extraFileSend = true;
-            }
-            const clientMessageId = extraFileSend
-              ? `${baseClientMessageId}:f:${hash.slice(0, 16)}`
-              : baseClientMessageId;
-            const [reminder] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${wake.orgId}
-              AND agent_id = ${wake.agentId} AND wakeup_id = ${wake.wakeupId} AND tag = 'deferral.due'
-              AND json_extract(json, '$.subject.type') = 'reminder' ORDER BY event_id LIMIT 1`;
-            // A schedule's page rings whatever level was asked: the person set it to hear it.
-            const paged =
-              requestedLevel === "quiet" &&
-              (yield* pendingPages(wake)).length > 0 &&
-              (yield* scheduledTurn(wake));
-            // A held post is read by the next company check-in: a private turn's posts quietly.
-            const level =
-              wake.startedByPerson || reminder !== undefined || paged
-                ? "now"
-                : requestedLevel === "check_in" &&
-                    (yield* privateTo(wake).pipe(
-                      Effect.provideService(SqlClient.SqlClient, sql),
-                    )) !== null
-                  ? "quiet"
-                  : requestedLevel;
-            if (stored !== undefined && !extraFileSend) {
-              if (!stored.held || level !== "check_in") return yield* alreadySent;
-              return {
-                result: yield* holdSend(wake, clientMessageId, body),
-                through: stored.through,
-                last: undefined,
-              };
-            }
-            // A schedule's text with no page goes back to the agent once (`SEND_REFUSALS`); one
-            // with files is already made.
-            if (
-              wake.pageAsked === undefined &&
-              wake.pageFailed === undefined &&
-              (input.attachments?.length ?? 0) === 0 &&
-              !wake.startedByPerson &&
-              (yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.orElseSucceed(() => false),
-              )) &&
-              (yield* pendingPages(wake)).length === 0 &&
-              !(yield* postedPage(wake))
-            ) {
-              wake.pageAsked = {
-                text: input.text,
-                level: requestedLevel,
-                through: lastSteerOf(wake),
-                ordinal: Math.max(-1, ...wake.heard.map((one) => one.ordinal)) + 1,
-                said: yield* saidBodies(wake),
-                parts: yield* replyParts(wake, yield* replyText(wake, body)),
-              };
-              return yield* new KinReplySendError({ reason: "page owed" });
-            }
-            const through = kept?.through ?? lastSteerOf(wake);
-            const delivered =
-              level === "check_in"
-                ? undefined
-                : yield* sentWords(
-                    wake,
-                    clientMessageId,
-                    body,
-                    level === "quiet" ? true : undefined,
-                    input.attachments,
-                    kept,
-                  );
-            const result: SendResult =
-              delivered === undefined
-                ? yield* holdSend(wake, clientMessageId, body)
-                : { sent: true, messageId: delivered.messageId };
-            // A posted send marks its events in `deliver`; a held one is answered here.
-            if (delivered === undefined) yield* repliedBy(wake, kept?.ordinal ?? Infinity)();
-            // The steer boundary belongs to the committed send, not to the provider transcript.
-            const receiptKey = `${clientMessageId}:${through}`;
-            const [receipt] =
-              yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
-                VALUES (${wake.orgId}, ${wake.wakeupId}, ${receiptKey}, ${hash})
-                ON CONFLICT DO NOTHING RETURNING call_key`;
-            if (receipt === undefined) return yield* alreadySent;
-            return { result, through, last: delivered?.last };
-          }),
-        );
-        if (wake.sendReceipt === undefined) {
-          wake.sentThrough = through;
-          wake.sendReceipt = {
-            text: input.text,
-            level: requestedLevel,
-            hash,
-            result,
-            byHash: new Map([[hash, result]]),
-          };
-        } else {
-          wake.sendReceipt.byHash.set(hash, result);
+        const requested: ReadonlyArray<SendFileMeta> =
+          input.requestedFiles ??
+          (input.attachments ?? []).map(({ name, mimeType, sizeBytes }) => ({
+            name,
+            mimeType,
+            sizeBytes,
+          }));
+        const requestedFileIds =
+          requested.length > 0 && requested.every((one) => one.id !== undefined)
+            ? new Set(requested.map((one) => one.id!))
+            : undefined;
+        const hash =
+          requestedFileIds === undefined
+            ? baseHash
+            : `${baseHash}:${stableStringify([...requestedFileIds].toSorted())}`;
+        const clientMessageId = sendClientMessageId(wake.wakeupId);
+        // Check existing receipts before copying any file bytes so replays and refusals copy nothing.
+        if (yield* wasStopped(wake)) return yield* notRunning;
+        if (wake.sendReceipt !== undefined) {
+          if (
+            wake.sendReceipt.text !== input.text ||
+            wake.sendReceipt.level !== requestedLevel ||
+            !filesCarriedBySent(requested, wake.sendReceipt.files)
+          )
+            return yield* alreadySent;
+          return wake.sendReceipt.result;
         }
+        if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
+        const body = yield* decodeSendText(input.text).pipe(
+          // oxlint-disable-next-line t3code/require-error-cause -- a schema error can contain the full unpublished draft.
+          Effect.mapError(() => new KinReplySendError({ reason: "not posted" })),
+        );
+        const existingStored = yield* storedSend(wake, wake.lane.chatId);
+        if (existingStored !== undefined) {
+          const parsed =
+            existingStored.hash === undefined ? undefined : parseSendHash(existingStored.hash);
+          if (parsed !== undefined && parsed.baseHash !== baseHash) return yield* alreadySent;
+          if (existingStored.posted !== undefined) {
+            const sentFiles = sentFilesFrom(existingStored.posted.attachments, parsed?.fileIds);
+            if (!filesCarriedBySent(requested, sentFiles)) return yield* alreadySent;
+            const result = sendResultFor(existingStored.posted.messageId, sentFiles.names);
+            wake.sentThrough = existingStored.through;
+            wake.sendReceipt = {
+              text: input.text,
+              level: requestedLevel,
+              result,
+              files: sentFiles,
+            };
+            wake.answered = true;
+            wake.replied = true;
+            return result;
+          }
+          if (requested.length > 0) return yield* alreadySent;
+        }
+        const prepared =
+          input.prepareAttachments === undefined ? undefined : yield* input.prepareAttachments();
+        const attachments = prepared?.attachments ?? input.attachments;
+        const committed = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              if (yield* wasStopped(wake)) return yield* notRunning;
+              if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
+              const stored = yield* storedSend(wake, wake.lane.chatId);
+              if (stored !== undefined) {
+                const parsed = stored.hash === undefined ? undefined : parseSendHash(stored.hash);
+                if (parsed !== undefined && parsed.baseHash !== baseHash) return yield* alreadySent;
+                if (stored.posted !== undefined) {
+                  const sentFiles = sentFilesFrom(stored.posted.attachments, parsed?.fileIds);
+                  if (!filesCarriedBySent(requested, sentFiles)) return yield* alreadySent;
+                  return {
+                    result: sendResultFor(stored.posted.messageId, sentFiles.names),
+                    through: stored.through,
+                    last: undefined,
+                    files: sentFiles,
+                    postedAttachments: stored.posted.attachments,
+                  };
+                }
+              }
+              const [reminder] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${wake.orgId}
+                AND agent_id = ${wake.agentId} AND wakeup_id = ${wake.wakeupId} AND tag = 'deferral.due'
+                AND json_extract(json, '$.subject.type') = 'reminder' ORDER BY event_id LIMIT 1`;
+              // A schedule's page rings whatever level was asked: the person set it to hear it.
+              const paged =
+                requestedLevel === "quiet" &&
+                (yield* pendingPages(wake)).length > 0 &&
+                (yield* scheduledTurn(wake));
+              // A held post is read by the next company check-in: a private turn's posts quietly.
+              const level =
+                wake.startedByPerson || reminder !== undefined || paged
+                  ? "now"
+                  : requestedLevel === "check_in" &&
+                      (yield* privateTo(wake).pipe(
+                        Effect.provideService(SqlClient.SqlClient, sql),
+                      )) !== null
+                    ? "quiet"
+                    : requestedLevel;
+              if (stored !== undefined) {
+                if (!stored.held || level !== "check_in") return yield* alreadySent;
+                return {
+                  result: yield* holdSend(wake, clientMessageId, body),
+                  through: stored.through,
+                  last: undefined,
+                  files: sentFilesFrom([]),
+                  postedAttachments: [] as ReadonlyArray<KinAttachment>,
+                };
+              }
+              // A schedule's text with no page goes back to the agent once (`SEND_REFUSALS`); one
+              // with files is already made.
+              if (
+                wake.pageAsked === undefined &&
+                wake.pageFailed === undefined &&
+                (attachments?.length ?? 0) === 0 &&
+                !wake.startedByPerson &&
+                (yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orElseSucceed(() => false),
+                )) &&
+                (yield* pendingPages(wake)).length === 0 &&
+                !(yield* postedPage(wake))
+              ) {
+                wake.pageAsked = {
+                  text: input.text,
+                  level: requestedLevel,
+                  through: lastSteerOf(wake),
+                  ordinal: Math.max(-1, ...wake.heard.map((one) => one.ordinal)) + 1,
+                  said: yield* saidBodies(wake),
+                  parts: yield* replyParts(wake, yield* replyText(wake, body)),
+                };
+                return yield* new KinReplySendError({ reason: "page owed" });
+              }
+              const through = kept?.through ?? lastSteerOf(wake);
+              const delivered =
+                level === "check_in"
+                  ? undefined
+                  : yield* sentWords(
+                      wake,
+                      clientMessageId,
+                      body,
+                      level === "quiet" ? true : undefined,
+                      attachments,
+                      kept,
+                    );
+              const postedAttachments = delivered?.attachments ?? [];
+              const files = sentFilesFrom(
+                postedAttachments,
+                delivered !== undefined &&
+                  attachments !== undefined &&
+                  attachments.every((copy) =>
+                    postedAttachments.some((keptCopy) => keptCopy.id === copy.id),
+                  )
+                  ? requestedFileIds
+                  : undefined,
+              );
+              const result: SendResult =
+                delivered === undefined
+                  ? yield* holdSend(wake, clientMessageId, body)
+                  : sendResultFor(delivered.messageId, files.names);
+              // A posted send marks its events in `deliver`; a held one is answered here.
+              if (delivered === undefined) yield* repliedBy(wake, kept?.ordinal ?? Infinity)();
+              // The steer boundary belongs to the committed send, not to the provider transcript.
+              const receiptKey = `${clientMessageId}:${through}`;
+              const [receipt] =
+                yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+                  VALUES (${wake.orgId}, ${wake.wakeupId}, ${receiptKey}, ${hash})
+                  ON CONFLICT DO NOTHING RETURNING call_key`;
+              if (receipt === undefined) return yield* alreadySent;
+              return { result, through, last: delivered?.last, files, postedAttachments };
+            }),
+          )
+          .pipe(Effect.onError(() => (prepared === undefined ? Effect.void : prepared.drop([]))));
+        if (prepared !== undefined) yield* prepared.drop(committed.postedAttachments);
+        const { result, through, last, files } = committed;
+        wake.sentThrough = through;
+        wake.sendReceipt = { text: input.text, level: requestedLevel, result, files };
         wake.answered = true;
         if (last !== undefined) {
           wake.lastReply = last;
@@ -1803,7 +1913,7 @@ const make = Effect.gen(function* () {
         return result;
       }).pipe(
         Effect.mapError((error) =>
-          error._tag === "KinReplySendError"
+          error._tag === "KinReplySendError" || error._tag === "KinChatError"
             ? error
             : new KinReplySendError({ reason: "not posted" }),
         ),

@@ -10,7 +10,7 @@ import { KinScheduled } from "../../scheduled/KinScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { UPDATE_REFUSALS } from "../../reply/turnVoice.ts";
-import { KinChatError, KinMemoryItemId, KinWakeupId, type KinAttachment } from "@t3tools/contracts";
+import { KinChatError, KinMemoryItemId, KinWakeupId } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -36,8 +36,7 @@ import {
 import { laneFor } from "../../reply/replyLane.ts";
 import { proposeMailRule } from "../../arrivals/proposeMailRule.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
-import { KinChatRepository } from "../../chat/KinChatRepository.ts";
-import { chatPeople, sendFiles } from "../../files/chatFiles.ts";
+import { chatPeople, prepareSendFiles } from "../../files/chatFiles.ts";
 import { KinServer } from "../../KinServer.ts";
 import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
 import { KinHandoff } from "../Handoff.ts";
@@ -325,18 +324,12 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         const { orgId } = lead;
         const wakeupId = KinWakeupId.make(lead.wakeupId);
         const { files = [], ...words } = input;
-        const send = (
-          attachments: ReadonlyArray<KinAttachment>,
-          fileKeys?: ReadonlyArray<string>,
-        ) =>
-          bridge.value.send({
+        if (files.length === 0)
+          return yield* bridge.value.send({
             ...words,
             orgId,
             wakeupId,
-            ...(attachments.length === 0 ? {} : { attachments }),
-            ...(fileKeys === undefined || fileKeys.length === 0 ? {} : { fileKeys }),
           });
-        if (files.length === 0) return yield* send([]);
         if (input.level === "update" || input.level === "check_in")
           return yield* new KinChatError({
             reason: "invalid_state",
@@ -345,32 +338,29 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         const lane = yield* laneFor({ orgId, agentId: lead.agentId, wakeupId });
         if (Option.isNone(lane)) return yield* notRunning;
         const services = Option.getOrThrow((yield* KinServer).services);
-        const repo = Context.get(services, KinChatRepository);
-        let postedFiles: ReadonlyArray<string> = [];
-        const { posted, names } = yield* sendFiles(
+        const prepared = yield* prepareSendFiles(
           lead,
           files,
           yield* chatPeople(orgId, lane.value.chatId),
-          send,
-          (result) =>
-            "sent" in result
-              ? repo.getMessage({ orgId, messageId: result.messageId }).pipe(
-                  Effect.map((one) => {
-                    const attachments = Option.getOrUndefined(one)?.attachments ?? [];
-                    postedFiles = attachments.map((attachment) => attachment.name);
-                    return attachments;
-                  }),
-                )
-              : Effect.succeed([]),
         ).pipe(Effect.provideContext(services));
-        const replay = names.length === 0 && postedFiles.length > 0;
-        const sentFiles = names.length > 0 ? names : postedFiles;
-        if (!("sent" in posted) || sentFiles.length === 0) return posted;
-        return {
-          ...posted,
-          ...(replay ? { alreadySent: true as const } : {}),
-          files: sentFiles,
-        };
+        return yield* bridge.value.send({
+          ...words,
+          orgId,
+          wakeupId,
+          requestedFiles: prepared.files,
+          prepareAttachments: () =>
+            prepared.copy().pipe(
+              Effect.provideContext(services),
+              Effect.mapError((error) =>
+                isKinChatError(error)
+                  ? error
+                  : new KinChatError({
+                      reason: "unavailable",
+                      message: "Files can't be sent now.",
+                    }),
+              ),
+            ),
+        });
       },
       Effect.mapError(
         (error) => new KinChatError({ reason: "invalid_state", message: error.message }),

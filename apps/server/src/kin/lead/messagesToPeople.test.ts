@@ -72,6 +72,8 @@ import * as People from "../people/KinPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { listedOnSharedThread } from "./SharedTools.ts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
+import { sha256Hex } from "../shortHash.ts";
 import * as Reach from "./Reach.ts";
 
 const chief = KinAgentId.make("chief");
@@ -2282,8 +2284,9 @@ it.effect("an agent sends a Files item only to people who can already open it", 
       threadId,
       startedAt: 0,
     });
-    const summary = yield* save("Summary.md", "One-line wrap-up.");
     const replyText = "Sent Zoya the call notes; the rates are here.";
+    const alreadySentMessage =
+      "Nothing more was sent: this turn's one message is already sent. End the turn.";
     const replied = yield* call("kin_send", {
       text: replyText,
       level: "now",
@@ -2305,104 +2308,96 @@ it.effect("an agent sends a Files item only to people who can already open it", 
         ),
       );
     assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+    const copiesAfterFirst = storedCopies.length;
 
-    // Same-file replay stays idempotent, says it was already sent, and names the posted files.
+    // Same-file replay returns the original receipt with its file list and copies no new bytes.
     const sameFile = yield* call("kin_send", {
       text: replyText,
       level: "now",
       files: [rates.id],
     });
     assert.isTrue(sameFile.ok, JSON.stringify(sameFile.value));
-    assert.strictEqual(sameFile.value.alreadySent, true);
-    assert.deepStrictEqual(sameFile.value.files, ["Rates.md"]);
-    assert.strictEqual(sameFile.value.messageId, replied.value.messageId);
+    assert.deepStrictEqual(sameFile.value, replied.value);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+    // Files-then-plain with matching text and level returns the original receipt.
+    const filesThenPlain = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+    });
+    assert.isTrue(filesThenPlain.ok, JSON.stringify(filesThenPlain.value));
+    assert.deepStrictEqual(filesThenPlain.value, replied.value);
+
+    // A different file or superset is refused with already sent, posting and copying nothing.
+    for (const extraFiles of [[notes.id], [rates.id, notes.id]] as const) {
+      const different = yield* call("kin_send", {
+        text: replyText,
+        level: "now",
+        files: extraFiles,
+      });
+      assert.isFalse(different.ok, `expected refusal for files=${JSON.stringify(extraFiles)}`);
+      assert.strictEqual(different.value.message, alreadySentMessage);
+    }
     assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
 
-    // A different file with the same text and level posts as its own message with an accurate receipt.
-    const differentFile = yield* call("kin_send", {
-      text: replyText,
-      level: "now",
-      files: [notes.id],
-    });
-    assert.isTrue(differentFile.ok, JSON.stringify(differentFile.value));
-    assert.isUndefined(differentFile.value.alreadySent);
-    assert.deepStrictEqual(differentFile.value.files, ["Call notes.md"]);
-    assert.notStrictEqual(differentFile.value.messageId, replied.value.messageId);
-    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"], ["Call notes.md"]]);
-
-    // Replaying that second file deduplicates to the second message and lists its file.
-    const replaySecond = yield* call("kin_send", {
-      text: replyText,
-      level: "now",
-      files: [notes.id],
-    });
-    assert.isTrue(replaySecond.ok, JSON.stringify(replaySecond.value));
-    assert.strictEqual(replaySecond.value.alreadySent, true);
-    assert.deepStrictEqual(replaySecond.value.files, ["Call notes.md"]);
-    assert.strictEqual(replaySecond.value.messageId, differentFile.value.messageId);
-
-    // A different file set with the same text and level also posts as its own message.
-    const bothFiles = yield* call("kin_send", {
-      text: replyText,
-      level: "now",
-      files: [rates.id, notes.id],
-    });
-    assert.isTrue(bothFiles.ok, JSON.stringify(bothFiles.value));
-    assert.isUndefined(bothFiles.value.alreadySent);
-    assert.deepStrictEqual(bothFiles.value.files, ["Rates.md", "Call notes.md"]);
-    assert.deepStrictEqual(yield* postedNames(), [
-      ["Rates.md"],
-      ["Call notes.md"],
-      ["Rates.md", "Call notes.md"],
-    ]);
-
-    // After bridge recovery, persisted receipts still replay accurately and deliver new files.
+    // After bridge recovery, persisted receipts keep the same replay and refusal rules.
     const bridge = yield* ReplyBridge.KinReplyBridge;
-    yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(wakeupId) });
-    yield* bridge.begin({
-      orgId,
-      agentId: chief,
-      wakeupId: KinWakeupId.make(wakeupId),
-      threadId,
-      startedAt: 0,
-    });
-    const recoveredFirst = yield* call("kin_send", {
+    const recover = (id: string) =>
+      Effect.gen(function* () {
+        yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(id) });
+        yield* bridge.begin({
+          orgId,
+          agentId: chief,
+          wakeupId: KinWakeupId.make(id),
+          threadId,
+          startedAt: 0,
+        });
+      });
+    yield* recover(wakeupId);
+    const recoveredSame = yield* call("kin_send", {
       text: replyText,
       level: "now",
       files: [rates.id],
     });
-    assert.isTrue(recoveredFirst.ok, JSON.stringify(recoveredFirst.value));
-    assert.strictEqual(recoveredFirst.value.alreadySent, true);
-    assert.deepStrictEqual(recoveredFirst.value.files, ["Rates.md"]);
-    assert.strictEqual(recoveredFirst.value.messageId, replied.value.messageId);
-
-    const recoveredSecond = yield* call("kin_send", {
+    assert.isTrue(recoveredSame.ok, JSON.stringify(recoveredSame.value));
+    assert.deepStrictEqual(recoveredSame.value, replied.value);
+    const recoveredDifferent = yield* call("kin_send", {
       text: replyText,
       level: "now",
       files: [notes.id],
     });
-    assert.isTrue(recoveredSecond.ok, JSON.stringify(recoveredSecond.value));
-    assert.strictEqual(recoveredSecond.value.alreadySent, true);
-    assert.deepStrictEqual(recoveredSecond.value.files, ["Call notes.md"]);
-    assert.strictEqual(recoveredSecond.value.messageId, differentFile.value.messageId);
+    assert.isFalse(recoveredDifferent.ok);
+    assert.strictEqual(recoveredDifferent.value.message, alreadySentMessage);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
 
-    const recoveredNew = yield* call("kin_send", {
+    // A main-format receipt row (hash of [text, level] only) matches a same-file retry after upgrade.
+    const mainHash = sha256Hex(stableStringify([replyText, "now"]));
+    yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${mainHash}
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND call_key GLOB 'kin-send:*'`;
+    yield* recover(wakeupId);
+    const mainSame = yield* call("kin_send", {
       text: replyText,
       level: "now",
-      files: [summary.id],
+      files: [rates.id],
     });
-    assert.isTrue(recoveredNew.ok, JSON.stringify(recoveredNew.value));
-    assert.isUndefined(recoveredNew.value.alreadySent);
-    assert.deepStrictEqual(recoveredNew.value.files, ["Summary.md"]);
-    assert.deepStrictEqual(yield* postedNames(), [
-      ["Rates.md"],
-      ["Call notes.md"],
-      ["Rates.md", "Call notes.md"],
-      ["Summary.md"],
-    ]);
+    assert.isTrue(mainSame.ok, JSON.stringify(mainSame.value));
+    assert.deepStrictEqual(mainSame.value, replied.value);
+    const mainDifferent = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [notes.id],
+    });
+    assert.isFalse(mainDifferent.ok);
+    assert.strictEqual(mainDifferent.value.message, alreadySentMessage);
+    const mainPlain = yield* call("kin_send", { text: replyText, level: "now" });
+    assert.isTrue(mainPlain.ok, JSON.stringify(mainPlain.value));
+    assert.deepStrictEqual(mainPlain.value, replied.value);
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
     yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(wakeupId) });
 
-    // Control: plain-text sends with no files deduplicate as today, while a file send delivers.
+    // Control: plain-then-plain deduplicates as today, and plain-then-file is refused without copying.
     const askedAgain = yield* chats.send(owner!, {
       chatId: ownerChat,
       body: "Confirm you're done.",
@@ -2431,15 +2426,57 @@ it.effect("an agent sends a Files item only to people who can already open it", 
       level: "now",
       files: [rates.id],
     });
-    assert.isTrue(plainPlusFile.ok, JSON.stringify(plainPlusFile.value));
-    assert.deepStrictEqual(plainPlusFile.value.files, ["Rates.md"]);
-    assert.deepStrictEqual(yield* postedNames(), [
-      ["Rates.md"],
-      ["Call notes.md"],
-      ["Rates.md", "Call notes.md"],
-      ["Summary.md"],
-      [],
-      ["Rates.md"],
-    ]);
+    assert.isFalse(plainPlusFile.ok);
+    assert.strictEqual(plainPlusFile.value.message, alreadySentMessage);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
+    yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(plainWakeup) });
+
+    // Reordered same file set returns the original receipt both in-memory and from a main-format row.
+    const askedPair = yield* chats.send(owner!, {
+      chatId: ownerChat,
+      body: "Send both files.",
+      clientMessageId: "send-both-files",
+    });
+    const pairWakeup = yield* startAgentWakeup({
+      orgId,
+      agentId: chief,
+      threadId,
+      message: askedPair,
+    });
+    yield* bridge.begin({
+      orgId,
+      agentId: chief,
+      wakeupId: KinWakeupId.make(pairWakeup),
+      threadId,
+      startedAt: 0,
+    });
+    const pairFirst = yield* call("kin_send", {
+      text: "Both files are here.",
+      level: "now",
+      files: [rates.id, notes.id],
+    });
+    assert.isTrue(pairFirst.ok, JSON.stringify(pairFirst.value));
+    assert.deepStrictEqual(pairFirst.value.files, ["Rates.md", "Call notes.md"]);
+    const copiesAfterPair = storedCopies.length;
+    const reordered = yield* call("kin_send", {
+      text: "Both files are here.",
+      level: "now",
+      files: [notes.id, rates.id],
+    });
+    assert.isTrue(reordered.ok, JSON.stringify(reordered.value));
+    assert.deepStrictEqual(reordered.value, pairFirst.value);
+    const pairMainHash = sha256Hex(stableStringify(["Both files are here.", "now"]));
+    yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${pairMainHash}
+      WHERE org_id = ${orgId} AND wakeup_id = ${pairWakeup} AND call_key GLOB 'kin-send:*'`;
+    yield* recover(pairWakeup);
+    const reorderedRecovered = yield* call("kin_send", {
+      text: "Both files are here.",
+      level: "now",
+      files: [notes.id, rates.id],
+    });
+    assert.isTrue(reorderedRecovered.ok, JSON.stringify(reorderedRecovered.value));
+    assert.deepStrictEqual(reorderedRecovered.value, pairFirst.value);
+    assert.strictEqual(storedCopies.length, copiesAfterPair);
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"], [], ["Rates.md", "Call notes.md"]]);
   }).pipe(Effect.provide(layer)),
 );
