@@ -946,6 +946,61 @@ describe("Kin client wire deduplication", () => {
           expect(yield* batch(6, { _tag: "person", personId: "zoya" })).toBe(4);
           expect(yield* batch(7, agent)).toBe(5);
           expect(count("kin.spaces.list")).toBe(2);
+
+          // Role change switches to a lower personal sequence space (e.g. 100 -> snapshot 3 -> 4).
+          // Refresh state must be epoch-local so lower sequences still refresh and stale agent keys
+          // from the old epoch don't trigger a spurious fetch on a human edit.
+          expect(yield* batch(100, agent)).toBe(6);
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 3, team: true });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 3, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(7);
+          // W-200 was agent-owned at seq 100; a human edit to it in the new epoch must not refetch.
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 4,
+            list: "work",
+            record: {
+              recordId: "r-100",
+              key: KinRecordKey.make("W-200"),
+              title: "Reassigned to human during gap",
+              state: "doing",
+              owner: { _tag: "person", personId: "zoya" },
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:02.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 4, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(7);
+          // A visible agent task change at personal seq 5 (< 100) MUST refresh kin.leads.list.
+          expect(yield* batch(5, agent)).toBe(8);
+
+          // A reset landing in the middle of an unfinished burst fetches once for the reset, then
+          // each following agent batch still refreshes.
+          yield* Queue.offer(work, {
+            _tag: "upsert",
+            seq: 6,
+            list: "work",
+            record: {
+              recordId: "r-unfinished",
+              key: KinRecordKey.make("W-600"),
+              title: "Interrupted burst task",
+              state: "doing",
+              owner: agent,
+              createdAt: "2026-11-19T05:00:00.000Z",
+              updatedAt: "2026-11-19T05:00:02.000Z",
+            } as never,
+          });
+          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 2, team: true });
+          yield* Queue.offer(work, { _tag: "synchronized", seq: 2, team: true });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          expect(count("kin.leads.list")).toBe(9);
+          expect(yield* batch(3, agent)).toBe(10);
+          expect(yield* batch(4, agent)).toBe(11);
         }),
       ),
   );

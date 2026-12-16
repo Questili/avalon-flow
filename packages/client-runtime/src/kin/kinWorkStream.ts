@@ -313,9 +313,11 @@ export function kinWorkLiveFold<E, R, EE, RR>(
               epoch += 1;
               rows = kinWorkRowsStart(event.seq, epoch);
               named = {
-                ...named,
-                latest: Math.max(named.latest ?? 0, event.seq),
-                unnamed: Math.max(named.unnamed, event.seq),
+                latest: event.seq,
+                changed: {},
+                unnamed: event.seq,
+                lists: {},
+                unlisted: 0,
               };
               resumeAt(event);
               return NOTHING;
@@ -323,8 +325,9 @@ export function kinWorkLiveFold<E, R, EE, RR>(
               resumeAt(event);
               rows ??= kinWorkRowsStart(event.seq, epoch);
               named = { ...named, latest: Math.max(named.latest ?? 0, event.seq) };
-              const seq = Math.max(last?.seq ?? 0, event.seq);
-              return last !== null && last.seq === seq && last.rows === rows
+              const prev = last !== null && last.rows?.epoch === rows.epoch ? last : null;
+              const seq = prev !== null ? Math.max(prev.seq, event.seq) : event.seq;
+              return prev !== null && prev.seq === seq && prev.rows === rows
                 ? NOTHING
                 : emit({ seq, summary: held, failed: last?.failed ?? false });
             }

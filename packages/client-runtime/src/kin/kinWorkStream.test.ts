@@ -221,9 +221,19 @@ describe("kinWorkLiveFold, from a host that sends rows", () => {
         yield* h.send(whole(3, 2, true));
         const live = yield* h.next;
         // Every read covering any list moves, so each screen reads its own view again.
-        expect(live).toMatchObject({ seq: 3, unnamed: 3, summary: { open: 2 } });
+        expect(live).toMatchObject({
+          seq: 3,
+          unnamed: 3,
+          lists: {},
+          unlisted: 0,
+          summary: { open: 2 },
+        });
         expect(live.rows).toMatchObject({ epoch: before + 1, floor: 3 });
         expect(resume.at).toEqual({ seq: 3, team: true });
+        // A lower-numbered change in the new epoch still advances its list's move mark.
+        yield* h.send({ _tag: "upsert", seq: 4, list: "work", record: task("W-4") });
+        yield* h.send({ _tag: "synchronized", seq: 4, team: true });
+        expect(yield* h.next).toMatchObject({ seq: 4, unnamed: 3, lists: { work: 4 } });
       }),
     ),
   );

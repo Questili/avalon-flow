@@ -762,10 +762,12 @@ export function makeKinClient<R, ER>(
             (lead.tracking ?? []).flatMap((item) => (item.key === undefined ? [] : [item.key])),
           ) ?? [],
         );
-        // A new epoch starts its arrivals again from zero.
+        // A new epoch starts its arrivals, move high-water mark, and seen agent keys over.
         if (held.rows.epoch !== lastEpoch) {
           lastEpoch = held.rows.epoch;
           lastArrival = 0;
+          agentWorkMoved = 0;
+          seenAgentKeys.clear();
         }
         let nextArrival = lastArrival;
         for (const entry of held.rows.entries.values()) {
