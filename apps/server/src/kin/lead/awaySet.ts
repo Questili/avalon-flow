@@ -74,9 +74,15 @@ export const ownTypedTurn = Effect.fn("KinOwnTypedTurn.resolve")(function* (
   const sql = yield* SqlClient.SqlClient;
   const asker = yield* turnAsker(lead);
   if (asker === null) return null;
-  const events = yield* sql<{ eventId: string; chatId: string | null; speaker: string | null }>`
+  const events = yield* sql<{
+    eventId: string;
+    chatId: string | null;
+    messageId: string | null;
+    speaker: string | null;
+  }>`
     SELECT e.event_id AS "eventId", CASE WHEN e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL
         THEN json_extract(e.json, '$.chatId') END AS "chatId",
+      json_extract(e.json, '$.messageId') AS "messageId",
       (SELECT m.author_person_id FROM kin_messages m WHERE m.org_id = e.org_id
         AND e.tag = 'chat.message' AND m.message_id = json_extract(e.json, '$.messageId')
         AND m.chat_id = json_extract(e.json, '$.chatId') AND ${sql.literal(ownTypedSql("m"))})
@@ -95,7 +101,12 @@ export const ownTypedTurn = Effect.fn("KinOwnTypedTurn.resolve")(function* (
   )
     return null;
   if (!(yield* privateDirectChat(sql, lead.orgId, chatId, asker, lead.agentId))) return null;
-  return { personId: asker, chatId, eventIds: events.map((event) => event.eventId) };
+  return {
+    personId: asker,
+    chatId,
+    eventIds: events.map((event) => event.eventId),
+    messageIds: events.flatMap((event) => event.messageId ?? []),
+  };
 });
 
 /**

@@ -96,8 +96,17 @@ export const markFileRead = Effect.fn("KinOutsideContent.markFileRead")(function
   turn: Pick<Turn, "orgId" | "wakeupId">,
   kind: "file" | "photo",
 ) {
-  yield* stampEvent(turn.orgId, fileReadKey(turn.wakeupId), kind);
+  // "file" wins: a photo read first must not hide a file read after it in the same turn.
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${turn.orgId}, ${fileReadKey(turn.wakeupId)}, ${kind})
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from
+      WHERE excluded.outside_from = 'file'`;
 });
+
+/** What this turn read from a file someone attached: "file" or "photo", else undefined. */
+export const fileReadThisTurn = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
+  storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
 
 export const expenseFileRefusal = Effect.fn("KinOutsideContent.expenseFileRefusal")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,

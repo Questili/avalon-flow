@@ -14,6 +14,7 @@ import {
   KinWritableListFieldType,
   KinListId,
   type KinOrgId,
+  KinPersonId,
   KinRecordKey,
   KinChatId,
   KinRecordState,
@@ -48,15 +49,18 @@ import {
 } from "../gendocs/receiptProposals.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { turnAsker, turnChat } from "../lead/Audience.ts";
-import { outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { fileReadThisTurn, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { setUpAsked } from "../shell/setUp.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
 import { budgetsAnswer, budgetsView, setBudget } from "./budgets.ts";
 import {
   agentProfile,
+  applyChange,
   attachChangeCard,
   changeLines,
+  changesInvoiceFacts,
   countryFirst,
   proposeChange,
   readProfile,
@@ -107,7 +111,8 @@ import {
   suggestedStateLabel,
 } from "./recordRows.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
-import { KIN_OWN_REFUSAL, refuseKinOwn } from "../people/KinAccess.ts";
+import { KIN_OWN_REFUSAL, ownerLevel, refuseKinOwn } from "../people/KinAccess.ts";
+import { ownTypedTurn } from "../lead/awaySet.ts";
 import {
   attachCard,
   carryOut,
@@ -146,6 +151,28 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
  * was made for, bound to it by `bind` in the card's own commit. A retry with the same
  * `clientMessageId` finds the same card. Its detail is shown whole; a long one folds on screen.
  */
+/**
+ * The owner or co-owner whose own typed words, in their own chat with this agent, are all that woke
+ * a turn that read no outside text and no attached file (a photo, such as a logo, is fine): what
+ * they ask of the company's set-up applies with no card. The set-up turn's changes are the agent's
+ * own suggestions, not an ask, so they keep their cards; a co-owner's first word counts as one too.
+ */
+export const ownerTypedAsk = Effect.fn("KinOwnerCards.ownerTypedAsk")(function* (lead: Lead) {
+  if ((yield* outsideStamp(lead)) !== undefined) return undefined;
+  if ((yield* fileReadThisTurn(lead)) === "file") return undefined;
+  const typed = yield* ownTypedTurn(lead);
+  if (typed === null) return undefined;
+  const personId = KinPersonId.make(typed.personId);
+  if (!(yield* ownerLevel(lead.orgId, personId))) return undefined;
+  const setUp = yield* setUpAsked({
+    ...typed,
+    orgId: lead.orgId,
+    agentId: lead.agentId,
+    owner: true,
+  });
+  return setUp ? undefined : personId;
+});
+
 /** The yes option's id on an `askOwner` card: it is listed first. */
 const OWNER_CARD_YES = "option-1";
 
@@ -1516,6 +1543,8 @@ export const ProfileResult = Schema.Struct({
   rev: Schema.Number,
   /** What a set asked for, waiting on the owner's Confirm on the card Kin showed them. */
   proposed: Schema.optional(Schema.Array(Schema.String)),
+  /** What a set changed at once, old beside new: the owner level typed the ask themselves. */
+  changed: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.optional(Schema.String),
   /** The company said it is not registered for its tax. */
   taxNote: Schema.optional(Schema.String),
@@ -1525,9 +1554,9 @@ export const ProfileResult = Schema.Struct({
 });
 const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof ProfileInput.Type) {
   yield* admitted(lead, "company_profile", input);
-  const { profile: current, shown, countryNeeded } = yield* agentProfile(lead.orgId);
-  const { rev, updatedAt: _updatedAt, bank, ...rest } = shown;
+  const { profile: current, shown: before, countryNeeded } = yield* agentProfile(lead.orgId);
   let proposed: ReadonlyArray<string> | undefined;
+  let changed: ReadonlyArray<string> | undefined;
   if (input.set !== undefined) {
     if (input.sourceEventId === undefined)
       return yield* invalid("Pass this turn's sourceEventId to change the profile.");
@@ -1552,21 +1581,37 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       ...fields,
       ...(logoId === undefined ? {} : { logo: taken?.logo ?? null }),
     };
+    const rev = before.rev;
     const lines = changeLines(current, patch);
-    if (lines.length > 0) {
+    const changeId = `pc_${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${rev}|${stableStringify(patch)}`)}`;
+    const now = yield* Clock.currentTimeMillis;
+    const store = proposeChange({
+      orgId: lead.orgId,
+      changeId,
+      agentId: lead.agentId,
+      wakeupId: lead.wakeupId,
+      patch,
+      baseRev: rev,
+      now,
+    });
+    const typist =
+      lines.length > 0 && !changesInvoiceFacts(current, patch)
+        ? yield* ownerTypedAsk(lead)
+        : undefined;
+    if (typist !== undefined) {
+      // Applied as Confirm applies it, as theirs; an older unanswered card can't undo it.
+      changed = yield* (yield* SqlClient.SqlClient).withTransaction(
+        Effect.andThen(store, applyChange(lead.orgId, changeId, typist, now)),
+      );
+      yield* (yield* KinLevelGate).closeReplaced(
+        lead,
+        yield* replaceOlderChanges(lead.orgId, changeId, now),
+      );
+    } else if (lines.length > 0) {
       // Asked where the turn was asked: a co-owner's turn can't post in the owner's own chat.
       const chat = yield* turnChat(lead);
       if (chat === undefined) return yield* invalid("There is no owner chat to confirm this in.");
-      const changeId = `pc_${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${rev}|${stableStringify(patch)}`)}`;
-      yield* proposeChange({
-        orgId: lead.orgId,
-        changeId,
-        agentId: lead.agentId,
-        wakeupId: lead.wakeupId,
-        patch,
-        baseRev: rev,
-        now: yield* Clock.currentTimeMillis,
-      });
+      yield* store;
       // Bank details and tax ids go on invoices: they change only by the owner's own Confirm.
       const stamp = yield* outsideStamp(lead);
       const read =
@@ -1590,15 +1635,17 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       );
       yield* (yield* KinLevelGate).closeReplaced(
         lead,
-        yield* replaceOlderChanges(lead.orgId, changeId, yield* Clock.currentTimeMillis),
+        yield* replaceOlderChanges(lead.orgId, changeId, now),
       );
       proposed = lines;
     }
   }
+  const after = changed === undefined ? undefined : yield* agentProfile(lead.orgId);
+  const { rev, updatedAt: _updatedAt, bank, ...rest } = after?.shown ?? before;
   const kept = (value: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(value).filter(([, one]) => one !== null));
   const shownBank = kept(bank);
-  const taxNote = notRegisteredFact(current);
+  const taxNote = notRegisteredFact(after?.profile ?? current);
   return {
     profile: { ...kept(rest), ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }) },
     rev,
@@ -1607,6 +1654,12 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       : {
           proposed: [...proposed],
           next: "Nothing has changed yet. Avalon Flow showed this change on a card in this chat; it applies when they tap Confirm. Say so in one line.",
+        }),
+    ...(changed === undefined
+      ? {}
+      : {
+          changed: [...changed],
+          next: "Saved now, with no card: they asked for it themselves. Say in one line what changed.",
         }),
     ...(taxNote === undefined ? {} : { taxNote }),
     ...(countryNeeded === undefined ? {} : { countryNeeded }),
