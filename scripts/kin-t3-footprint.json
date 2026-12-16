@@ -590,6 +590,7 @@
     "apps/web/src/state/queries.ts",
     "apps/web/test/environmentHttpTest.ts",
     "apps/web/test/fakeEnvironment.ts",
+    "apps/web/test/render.tsx",
     "apps/web/tsconfig.json",
     "apps/web/vite.config.ts",
     "docs/internals/04_environment-auth.md",
