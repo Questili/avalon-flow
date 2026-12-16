@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { scheduleSetter, turnAsker, turnChat } from "../lead/Audience.ts";
+import { chatAsker, scheduleSetter, turnAsker, turnChat } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { mailboxPerson } from "./turnMailbox.ts";
@@ -179,10 +179,9 @@ export const PRIVATE_NOTES = (name: string) =>
   `This turn read ${name}'s own mailbox, so nothing from it goes in your journal or to the team: save it with memory_write, which keeps it private to ${name}.`;
 
 /**
- * Why a private turn may not call `tool`, or undefined. Every turn: no journal or labels; memory
- * it writes is private to the person (`LeadMemory`). A turn nobody
- * asked in person (a draft wake, a reminder, another agent): only `WOKEN_PRIVATE_TOOLS`. One the
- * person started themself writes where they may, as any turn of theirs.
+ * Why a private turn may not call `tool`, or undefined: never the journal or labels. A turn the
+ * person started, or their own schedule woke in their own chat, writes as any of theirs (taps
+ * still guard what reaches others); any other wake gets only `WOKEN_PRIVATE_TOOLS`.
  */
 export const privateRefusal = Effect.fn("KinPrivateTurn.refusal")(function* (
   turn: Turn,
@@ -198,6 +197,13 @@ export const privateRefusal = Effect.fn("KinPrivateTurn.refusal")(function* (
   if (MEMORY_WRITES.has(tool) && (yield* memoryPrivateTo(turn)) !== null)
     return PRIVATE_NOTES(name);
   if (yield* startedBy(turn, personId)) return undefined;
+  const chat = yield* turnChat(turn);
+  if (chat !== undefined && (yield* chatAsker(turn)) === personId) {
+    const own = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${turn.orgId}
+      AND chat_id = ${chat.chatId} AND kind = 'direct'
+      AND direct_key = ${directKey(KinPersonId.make(personId), turn.agentId)}`;
+    if (own.length > 0) return undefined;
+  }
   if (!WOKEN_PRIVATE_TOOLS.has(tool)) return PRIVATE_WRITE(name);
   // A post or card names its chat: only the turn's own, which is theirs.
   const chatId = Predicate.hasProperty(args, "chatId") ? args.chatId : undefined;
