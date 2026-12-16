@@ -597,6 +597,7 @@
     "docs/user/usage.md",
     "evals/README.md",
     "evals/mcp-tool-use/README.md",
+    "evals/mcp-tool-use/cases/pull-requests.ndjson",
     "evals/mcp-tool-use/compare-arms.ts",
     "evals/mcp-tool-use/device-grading.ts",
     "evals/mcp-tool-use/regrade.ts",
