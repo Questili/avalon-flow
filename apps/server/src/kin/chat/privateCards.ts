@@ -500,16 +500,20 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
   },
 );
 
-const OWNER_ONLY_OPEN_CARD_TYPES = new Set(["approval", "owner_check"]);
+// Cards only an owner can answer, whatever is handed over: a holder shown one could not act on it.
+const OWNER_ONLY_OPEN_CARD_TYPES = new Set([
+  "approval",
+  "owner_check",
+  "mail_rule",
+  "statement_review",
+  "statement_password",
+  "bill_batch",
+  "money_in_check",
+  "memory_changes",
+]);
 export const OPEN_CARD_HANDOVERS: ReadonlyMap<string, KinHandoverThing> = new Map([
-  ["mail_rule", "connections"],
-  ["statement_review", "books"],
-  ["statement_password", "books"],
-  ["bill_batch", "books"],
-  ["money_in_check", "books"],
   ["social_week", "connections"],
   ["social_pack", "connections"],
-  ["memory_changes", "agents"],
   ["country", "company"],
   ["host_trouble", "company"],
 ]);

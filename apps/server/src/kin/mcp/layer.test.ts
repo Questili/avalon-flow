@@ -2125,7 +2125,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           Effect.provide(services),
         );
         const served = [...new Set([...servedNames, ...kinGitHub, ...LEAD_T3_TOOLS])];
-        assert.strictEqual(Reflect.get(SHARED_TOOLS, "mail_rule"), "connections");
+        // Mail rules stay with owners: listed, refused per turn, never a handover's.
+        assert.isFunction(Reflect.get(SHARED_TOOLS, "mail_rule"));
         assert.sameMembers(served, Object.keys(SHARED_TOOLS));
         // And once the turn read a connected service's text; connections stay out of shared turns.
         // Proposing a mail rule still passes the gate: nothing activates without the owner's tap.
@@ -2155,7 +2156,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
         for (const name of ["team_say", "kin_tool_added_later", "social_draft"])
           assert.isFalse(yield* visibleOnKinEndpoint(name, sharedThread), name);
-        // Listed on shared threads, with the handover checked per turn.
+        // Listed on shared threads, and refused per turn below owner level.
         for (const name of ["statement_read", "kin_issue", "mail_rule"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
         assert.strictEqual(SHARED_TOOLS.kin_connection_offer, "connections");
