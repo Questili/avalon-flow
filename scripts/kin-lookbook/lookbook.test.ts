@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- writes and reads look book sets in a temporary folder.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -7,6 +8,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { PNG } from "pngjs";
 
 import { anythingChanged, compareManifests, compareSets, diffPixels, NOISE } from "./compare.ts";
+import { freezeEnv } from "./freeze.ts";
 import { fileOf, type Manifest, readManifest, writeManifest } from "./manifest.ts";
 
 const blank = (width: number, height: number, paint?: (x: number, y: number) => number) => {
@@ -38,6 +40,41 @@ const manifest = (files: ReadonlyArray<string>, title = "Kin"): Manifest => ({
 });
 
 describe("kin look book", () => {
+  it("applies the look book clock to both server entry points but not other commands", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "lookbook-clock-"));
+    try {
+      const root = NodePath.resolve(import.meta.dirname, "../..");
+      const now = (entry: string) =>
+        NodeChildProcess.execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "--eval",
+            'Date.now = () => 0; await import("./scripts/kin-lookbook/preload.ts");console.log(Date.now())',
+            NodePath.join(root, entry),
+          ],
+          {
+            cwd: root,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              KIN_SIM_APP_ROOT: root,
+              ...freezeEnv({
+                epoch: 12345,
+                origin: 0,
+                starts: NodePath.join(dir, "starts"),
+              }),
+            },
+          },
+        ).trim();
+      assert.strictEqual(now("apps/web/src/bin.ts"), "0");
+      assert.strictEqual(now("apps/server/src/bin.ts"), "12345");
+      assert.strictEqual(now("apps/server/scripts/kin-verify-server.ts"), "12345");
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("finds no change between equal images, or within rendering noise", () => {
     assert.deepStrictEqual(diffPixels(blank(40, 40), blank(40, 40)), { differing: 0, boxes: [] });
     assert.strictEqual(
