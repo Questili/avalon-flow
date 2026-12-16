@@ -10541,14 +10541,34 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             },
           ],
         };
-        const rule = (mailbox: string | null, by: KinPersonId, prepared = invoice) =>
-          Connections.confirmRefusal(orgId, { personId: mailbox }, by, prepared);
+        const rule = (
+          mailbox: string | null,
+          by: KinPersonId,
+          prepared: Parameters<typeof Connections.confirmRefusal>[3] = invoice,
+        ) => Connections.confirmRefusal(orgId, { personId: mailbox }, by, prepared);
         assert.strictEqual(yield* rule(member, member), Connections.MONEY_CONFIRM);
         assert.isNull(yield* rule(member, member, { ...invoice, attachments: [] }));
         assert.isNull(yield* rule(coOwner, coOwner));
         assert.strictEqual(yield* rule(coOwner, owner), OWN_CONFIRM_ONLY);
         assert.isNull(yield* rule(null, coOwner));
         assert.isNotNull(yield* rule(null, member, { ...invoice, attachments: [] }));
+        // Someone taken off the team confirms nothing from the company's, an event included.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${member}`;
+        assert.isNotNull(
+          yield* rule(null, member, {
+            _tag: "eventDelete",
+            calendarId: "primary",
+            calendarName: null,
+            eventId: "ev-1",
+            title: "Sync",
+            start: "2026-11-30T10:00:00Z",
+            end: "2026-11-30T10:30:00Z",
+            occurrence: false,
+            notifyGuests: false,
+            revision: "1",
+          }),
+        );
       }),
     ),
   );

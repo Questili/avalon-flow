@@ -816,7 +816,11 @@ journey("14. Zoya reads the company calendar freely and adds an event with her o
       updated: started,
     });
     yield* ask(lead, "What's on the company calendar this week?", zoya, own.chatId);
-    const [listed] = yield* play(lead.threadId, [mailCall(mailbox, "calendar_list_events", {})]);
+    const [tools, listed] = yield* play(lead.threadId, [
+      { name: "kin_connection_tools", arguments: {} },
+      mailCall(mailbox, "calendar_list_events", {}),
+    ]);
+    assert.notInclude(JSON.stringify(tools), "sendsAs");
     assert.include(JSON.stringify(listed), "Dispatch sync");
 
     yield* ask(lead, "Put a pickup slot on it for Monday at ten.", zoya, own.chatId);
