@@ -45,6 +45,7 @@ import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { describeImport } from "../cli/importCommand.ts";
 import { EXPORT_READS, exportLink, exportZip, readExportToken } from "./exportBundle.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { newCompanyProfileJson } from "./companyProfile.ts";
@@ -2246,6 +2247,213 @@ ${body}`;
         }
         assert.include(ownerZip.get("MISSING.txt")!.toString(), "settings/bar");
         assert.include(ownerZip.get("MISSING.txt")!.toString(), "2 unreadable bar pins");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "carries unified handovers via KinHandovers.give and same-owner instructions, reports counts, and rolls back on plan (P1-49)",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        yield* org(from, "Invented Studio", owner);
+        const sql = yield* SqlClient.SqlClient;
+        const importer = yield* KinImport.KinImport;
+        const otherMember = KinPersonId.make("member-other");
+        const goneMember = KinPersonId.make("member-gone");
+
+        // Source org: owner handle 'rhea', co-owner Meera, teammates Zoya (@mate), Dev (@other), Tara (@gone).
+        yield* sql`UPDATE kin_people SET handle = 'rhea', display_name = 'Rhea' WHERE org_id = ${from} AND person_id = ${owner}`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_money, sees_clients)
+          VALUES (${coOwner}, ${from}, 'co', 'Meera', ${at}, 'co_owner', 0, 0),
+            (${member}, ${from}, 'mate', 'Zoya', ${at}, 'member', 1, 1),
+            (${otherMember}, ${from}, 'other', 'Dev', ${at}, 'member', 0, 1),
+            (${goneMember}, ${from}, 'gone', 'Tara', ${at}, 'member', 1, 0)`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES ('chief-src', ${from}, 'Chief', 'lead', ${owner}, ${at}),
+            ('fin-src', ${from}, 'Finance', 'lead', ${owner}, ${at}),
+            ('ops-src', ${from}, 'Ops', 'lead', ${owner}, ${at}),
+            ('extra-src', ${from}, 'Growth', 'lead', ${owner}, ${at})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('chat-chief-src', ${from}, 'direct', ${`${owner}:chief-src`}, 0, ${at}),
+            ('chat-fin-src', ${from}, 'direct', ${`${owner}:fin-src`}, 0, ${at}),
+            ('chat-extra-src', ${from}, 'direct', ${`${owner}:extra-src`}, 0, ${at})`;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, charter, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES ('chief-src', ${from}, 'Chief', 'chief-of-staff', 'Run the day.', 0, '{}', '[]', 'chat-chief-src'),
+            ('fin-src', ${from}, 'Finance', 'finance', 'Books.', 0, '{}', '[]', 'chat-fin-src'),
+            ('extra-src', ${from}, 'Growth', 'growth', 'Sales.', 0, '{}', '[]', 'chat-extra-src')`;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host,
+            auth, reach, state, account_label, created_at, updated_at, removed_at)
+          VALUES (${from}, 'conn-mail-src', 'google', 'Billing Gmail', 'builtin', NULL, 'gmail.googleapis.com',
+              'oauth', 'open', 'active', 'billing@invented.example', ${NOW}, ${NOW}, NULL),
+            (${from}, 'conn-removed-src', 'google', 'Old Gmail', 'builtin', NULL, 'gmail.googleapis.com',
+              'oauth', 'open', 'active', 'old@invented.example', ${NOW}, ${NOW}, ${NOW})`;
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${from}, ${member}, 'books', '', ${owner}, ${NOW}),
+            (${from}, ${member}, 'mailbox', 'conn-mail-src', ${owner}, ${NOW}),
+            (${from}, ${member}, 'mailbox', 'conn-removed-src', ${owner}, ${NOW})`;
+        const secretToken = "ghp_INVENTED" + "I".repeat(28);
+        yield* sql`INSERT INTO kin_agent_instructions (org_id, agent_id, person_id, body, updated_at)
+          VALUES (${from}, 'chief-src', ${owner}, 'Keep morning briefs under five bullets.', ${NOW}),
+            (${from}, 'fin-src', ${owner}, 'List overdue invoices first.', ${NOW}),
+            (${from}, 'extra-src', ${owner}, 'Keep outreach short.', ${NOW}),
+            (${from}, 'ops-src', ${owner}, ${`Use token ${secretToken}`}, ${NOW}),
+            (${from}, 'chief-src', ${coOwner}, ${`Meera private instruction ${CANARY}`}, ${NOW})`;
+
+        const zip = yield* unzip(
+          Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
+        );
+        const jsonl = zip.get("avalon-flow.jsonl")!.toString();
+        assert.notInclude(jsonl, CANARY);
+        assert.notInclude(jsonl, secretToken);
+        assert.notInclude(jsonl, "old@invented.example");
+
+        // Same owner handle 'rhea'; @mate Zoya already holds clients; @other is differently named
+        // ('Arjun'); @gone is absent; Finance has a different existing instruction; Growth is absent.
+        const targetOrg = KinOrgId.make("org-p149-target");
+        const targetOwner = KinPersonId.make("owner-p149");
+        const targetZoya = KinPersonId.make("zoya-p149");
+        const targetArjun = KinPersonId.make("arjun-p149");
+        yield* org(targetOrg, "Target Studio", targetOwner);
+        yield* sql`UPDATE kin_people SET handle = 'rhea', display_name = 'Rhea' WHERE org_id = ${targetOrg} AND person_id = ${targetOwner}`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_money, sees_clients)
+          VALUES (${targetZoya}, ${targetOrg}, 'mate', 'Zoya', ${at}, 'member', 0, 1),
+            (${targetArjun}, ${targetOrg}, 'other', 'Arjun', ${at}, 'member', 0, 0)`;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url, url_host,
+            auth, reach, state, account_label, created_at, updated_at, removed_at)
+          VALUES (${targetOrg}, 'conn-mail-new', 'google', 'Billing Gmail', 'builtin', NULL, 'gmail.googleapis.com',
+              'oauth', 'open', 'active', 'billing@invented.example', ${NOW}, ${NOW}, NULL)`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES ('chief-new', ${targetOrg}, 'Chief', 'lead', ${targetOwner}, ${at}),
+            ('fin-new', ${targetOrg}, 'Finance', 'lead', ${targetOwner}, ${at})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('chat-chief-new', ${targetOrg}, 'direct', ${`${targetOwner}:chief-new`}, 0, ${at}),
+            ('chat-fin-new', ${targetOrg}, 'direct', ${`${targetOwner}:fin-new`}, 0, ${at})`;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, charter, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES ('chief-new', ${targetOrg}, 'Chief', 'chief-of-staff', 'Run the day.', 0, '{}', '[]', 'chat-chief-new'),
+            ('fin-new', ${targetOrg}, 'Finance', 'finance', 'Books.', 0, '{}', '[]', 'chat-fin-new')`;
+        yield* sql`INSERT INTO kin_agent_instructions (org_id, agent_id, person_id, body, updated_at)
+          VALUES (${targetOrg}, 'fin-new', ${targetOwner}, 'Existing finance rule.', ${NOW})`;
+
+        // 1. plan (check) reports counts and persists NOTHING (handovers, flags, scopes, ops, instructions).
+        const planned = yield* importer.plan(
+          targetOrg,
+          targetOwner,
+          Stream.fromIterable(jsonl.split("\n")),
+        );
+        assert.deepStrictEqual(planned.problems, []);
+        assert.deepStrictEqual(planned.handovers, { granted: 3, alreadyHeld: 1, leftOut: 2 });
+        assert.deepStrictEqual(planned.instructions, { written: 1, alreadySet: 1, leftOut: 1 });
+        assert.include(
+          describeImport(planned),
+          "Handovers: 3 to grant, 1 already held, 2 left out (undo does not take access back).",
+        );
+        assert.include(
+          describeImport(planned),
+          "Agent instructions: 1 to write, 1 already set, 1 left out (undo does not clear instructions).",
+        );
+        assert.lengthOf(yield* sql`SELECT * FROM kin_handovers WHERE org_id = ${targetOrg}`, 0);
+        assert.lengthOf(yield* sql`SELECT * FROM kin_operations WHERE org_id = ${targetOrg}`, 0);
+        assert.deepStrictEqual(
+          yield* sql<{ seesMoney: number }>`SELECT sees_money AS "seesMoney" FROM kin_people
+            WHERE org_id = ${targetOrg} AND person_id = ${targetZoya}`,
+          [{ seesMoney: 0 }],
+        );
+        assert.lengthOf(
+          yield* sql`SELECT * FROM kin_agent_instructions WHERE org_id = ${targetOrg} AND agent_id = 'chief-new'`,
+          0,
+        );
+
+        // 2. apply grants through KinHandovers.give (syncing finance scope + operation audit rows),
+        //    leaves differently-named @other (Arjun) ungranted, and keeps Finance's existing instruction.
+        const applied = yield* importer.apply(
+          targetOrg,
+          targetOwner,
+          Stream.fromIterable(jsonl.split("\n")),
+        );
+        assert.deepStrictEqual(applied.problems, []);
+        assert.deepStrictEqual(applied.handovers, { granted: 3, alreadyHeld: 1, leftOut: 2 });
+        assert.deepStrictEqual(applied.instructions, { written: 1, alreadySet: 1, leftOut: 1 });
+        assert.include(
+          describeImport(applied),
+          "Handovers: 3 granted, 1 already held, 2 left out (undo does not take access back).",
+        );
+        assert.include(
+          describeImport(applied),
+          "Agent instructions: 1 written, 1 already set, 1 left out (undo does not clear instructions).",
+        );
+        assert.deepStrictEqual(
+          yield* sql<{ personId: string; seesMoney: number; seesClients: number }>`
+            SELECT person_id AS "personId", sees_money AS "seesMoney", sees_clients AS "seesClients"
+            FROM kin_people WHERE org_id = ${targetOrg} AND person_id IN (${targetZoya}, ${targetArjun})
+            ORDER BY person_id`,
+          [
+            { personId: targetArjun, seesMoney: 0, seesClients: 0 },
+            { personId: targetZoya, seesMoney: 1, seesClients: 1 },
+          ],
+        );
+        assert.deepStrictEqual(
+          yield* sql<{ personId: string; thing: string; scope: string; givenBy: string }>`
+            SELECT person_id AS "personId", thing, scope, given_by AS "givenBy"
+            FROM kin_handovers WHERE org_id = ${targetOrg} ORDER BY thing, scope`,
+          [
+            { personId: targetZoya, thing: "books", scope: "", givenBy: targetOwner },
+            {
+              personId: targetZoya,
+              thing: "mailbox",
+              scope: "conn-mail-new",
+              givenBy: targetOwner,
+            },
+          ],
+        );
+        // Product give path synced finance scope membership and wrote operation audit rows.
+        const financeScope = yield* sql<{ personId: string }>`SELECT m.person_id AS "personId"
+          FROM kin_scope_members m
+          WHERE m.org_id = ${targetOrg} AND m.scope_id = 'dept:finance'
+            AND m.person_id = ${targetZoya}`;
+        assert.lengthOf(financeScope, 1);
+        const opsRows = yield* sql<{ operation: string; via: string; target: string | null }>`
+          SELECT operation, via, target FROM kin_operations
+          WHERE org_id = ${targetOrg} AND operation = 'handovers.give' ORDER BY op_id`;
+        assert.lengthOf(opsRows, 3);
+        for (const op of opsRows) {
+          assert.strictEqual(op.via, "import");
+          assert.strictEqual(op.target, targetZoya);
+        }
+        assert.deepStrictEqual(
+          yield* sql<{ agentId: string; body: string }>`SELECT agent_id AS "agentId", body
+            FROM kin_agent_instructions WHERE org_id = ${targetOrg} ORDER BY agent_id`,
+          [
+            { agentId: "chief-new", body: "Keep morning briefs under five bullets." },
+            { agentId: "fin-new", body: "Existing finance rule." },
+          ],
+        );
+
+        // 3. Different importing owner handle: instructions are left out, never written to another owner.
+        const otherOwnerOrg = KinOrgId.make("org-p149-other-owner");
+        const otherOwner = KinPersonId.make("owner-other-p149");
+        yield* org(otherOwnerOrg, "Other Owner Studio", otherOwner);
+        yield* sql`UPDATE kin_people SET handle = 'someone-else', display_name = 'Alex'
+          WHERE org_id = ${otherOwnerOrg} AND person_id = ${otherOwner}`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES ('chief-other', ${otherOwnerOrg}, 'Chief', 'lead', ${otherOwner}, ${at})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('chat-chief-other', ${otherOwnerOrg}, 'direct', ${`${otherOwner}:chief-other`}, 0, ${at})`;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, charter, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES ('chief-other', ${otherOwnerOrg}, 'Chief', 'chief-of-staff', 'Run the day.', 0, '{}', '[]', 'chat-chief-other')`;
+        const otherOwnerRes = yield* importer.apply(
+          otherOwnerOrg,
+          otherOwner,
+          Stream.fromIterable(jsonl.split("\n")),
+        );
+        assert.deepStrictEqual(otherOwnerRes.instructions, {
+          written: 0,
+          alreadySet: 0,
+          leftOut: 3,
+        });
+        assert.lengthOf(
+          yield* sql`SELECT * FROM kin_agent_instructions WHERE org_id = ${otherOwnerOrg}`,
+          0,
+        );
       }).pipe(Effect.provide(layer)),
   );
 });

@@ -1,8 +1,10 @@
 import { capText } from "../text.ts";
 import {
   calendarTimeMillis,
+  KIN_AGENT_INSTRUCTIONS_MAX,
   KinCurrency,
   KinDay,
+  KinHandoverThing,
   KinLabelText,
   KinWritableListFieldType,
   KinListId,
@@ -241,11 +243,29 @@ export const ImportDeal = Schema.Struct({
 });
 export type ImportDeal = typeof ImportDeal.Type;
 
+export const ImportHandover = Schema.Struct({
+  handle: Line,
+  person: Line,
+  thing: KinHandoverThing,
+  mailbox: Schema.optional(Line),
+});
+export type ImportHandover = typeof ImportHandover.Type;
+
+export const ImportAgentInstruction = Schema.Struct({
+  exporterHandle: Line,
+  agent: Line,
+  domain: Schema.optional(Line),
+  body: KinTrimmedText.check(Schema.isMaxLength(KIN_AGENT_INSTRUCTIONS_MAX)),
+});
+export type ImportAgentInstruction = typeof ImportAgentInstruction.Type;
+
 export const ImportRow = Schema.Union([
   Schema.Struct({ client: ImportClient }),
   Schema.Struct({ project: ImportProject }),
   Schema.Struct({ entry: Schema.Union([ImportEntryMatch, ImportEntry]) }),
   Schema.Struct({ contact: ImportContact }),
   Schema.Struct({ deal: ImportDeal }),
+  Schema.Struct({ handover: ImportHandover }),
+  Schema.Struct({ agentInstruction: ImportAgentInstruction }),
 ]);
 export type ImportRow = typeof ImportRow.Type;

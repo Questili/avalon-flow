@@ -52,7 +52,7 @@ type Counts = KinImport.ImportReport["entries"];
 const counts = (name: string, one: Counts, matchedBy = "name") =>
   `${name}: ${one.create} new, ${one.unchanged} imported before, ${one.matched} matched by ${matchedBy}, ${one.changed} changed in Avalon Flow since (left alone), ${one.problems} with problems`;
 
-const describeImport = (report: KinImport.ImportReport) =>
+export const describeImport = (report: KinImport.ImportReport) =>
   [
     `${report.applied ? "Imported" : "Plan for"} batch ${report.batch}: ${report.rows} rows${report.asOf === null ? "" : `, kept up until ${report.asOf}`}.`,
     ...report.lists.map(
@@ -65,6 +65,19 @@ const describeImport = (report: KinImport.ImportReport) =>
     counts("Payments", report.payments),
     counts("Contacts", report.contacts),
     counts("Deals", report.deals),
+    ...(report.handovers.granted + report.handovers.alreadyHeld + report.handovers.leftOut === 0
+      ? []
+      : [
+          `Handovers: ${report.handovers.granted} ${report.applied ? "granted" : "to grant"}, ${report.handovers.alreadyHeld} already held, ${report.handovers.leftOut} left out${report.handovers.granted > 0 ? " (undo does not take access back)" : ""}.`,
+        ]),
+    ...(report.instructions.written +
+      report.instructions.alreadySet +
+      report.instructions.leftOut ===
+    0
+      ? []
+      : [
+          `Agent instructions: ${report.instructions.written} ${report.applied ? "written" : "to write"}, ${report.instructions.alreadySet} already set, ${report.instructions.leftOut} left out${report.instructions.written > 0 ? " (undo does not clear instructions)" : ""}.`,
+        ]),
     ...(report.fileProblems === 0
       ? []
       : [`Rows that don't fit the file format: ${report.fileProblems} with problems`]),
