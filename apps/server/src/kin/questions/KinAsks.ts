@@ -31,6 +31,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { tapper } from "../work/keyCall.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -52,6 +53,7 @@ import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts"
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import { confinedAsker, markPrivate, privateTo } from "../connections/privateTurn.ts";
+import * as Operations from "../operations/Operations.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -271,6 +273,7 @@ const encodeStrings = Schema.encodeEffect(StringList);
 const StoredAnswer = Schema.Struct({
   personId: KinPersonId,
   name: Schema.String,
+  codingAgent: Schema.optionalKey(Schema.Literal(true)),
   button: Schema.String,
   dismissed: Schema.optionalKey(Schema.Literal(true)),
   words: Schema.optionalKey(Schema.String),
@@ -826,6 +829,7 @@ const make = Effect.gen(function* () {
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),
+                  ...(answer.saved.codingAgent ? { codingAgent: true as const } : {}),
                 },
                 ...(answer.via !== "tap"
                   ? {}
@@ -856,6 +860,28 @@ const make = Effect.gen(function* () {
         yield* sql.afterCommit(
           hub.publish({ type: "waiting.updated", orgId: row.orgId, item: resolved }),
         );
+    }
+    // A private read wakes only the asking chat. Allow once is reported by the settled call.
+    if (elsewhere && row.source === "host" && row.recipient === "person") {
+      const held = yield* heldCallOutcome(row.orgId, row.widgetId);
+      if (held?.mailboxPerson != null) {
+        if (held.state === "sending") return;
+        const closed = yield* sql<{ id: string }>`UPDATE kin_connection_asks SET state = 'declined',
+          decided_at = ${now}, decided_by = ${answer?.saved.personId ?? null}
+          WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId} AND state = 'open'
+          RETURNING ask_id AS id`;
+        yield* Operations.syncAskOperations(
+          sql,
+          row.orgId,
+          closed.map((one) => one.id),
+          "refused",
+          "Mailbox read not allowed.",
+          now,
+          answer?.saved.personId,
+        );
+        if (!extra?.retiring) yield* outbox(row, ending, now, "settled-asker");
+        return;
+      }
     }
     if (!extra?.retiring && !extra?.awaitSend && !answer?.saved.dismissed)
       yield* outbox(row, ending, now, extra?.passive ? "passive" : "normal", answer?.saved.button);
@@ -1657,7 +1683,14 @@ const make = Effect.gen(function* () {
           : ((index < 0 ? undefined : card.options[index]) ??
             card.options.find((candidate) => candidate.optionId === input.button));
     if (option === undefined) return yield* invalid("Unknown option.");
-    const sealed = yield* planFor({ ...row, optionId: option.optionId });
+    // Dismissing the whole bank card settles the alert just like its Dismiss button.
+    const dismissOption =
+      dismissed && row.handover === "books"
+        ? [...(yield* plansOf(row.orgId, row.widgetId))].find(
+            ([, plan]) => plan.kind === "bank_alert_dismiss",
+          )?.[0]
+        : undefined;
+    const sealed = yield* planFor({ ...row, optionId: dismissOption ?? option.optionId });
     if (input.via === "words") {
       if (
         row.protected === 1 ||
@@ -1788,7 +1821,7 @@ const make = Effect.gen(function* () {
     const name = (yield* personName(row.orgId, input.personId)) ?? row.personName;
     const saved = {
       personId: input.personId,
-      name,
+      ...(yield* tapper(name)),
       button: option.label,
       ...(dismissed ? { dismissed: true as const } : {}),
       ...(input.words === undefined ? {} : { words: input.words }),
@@ -2091,6 +2124,8 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
   // A held call, in the one chat that hears it in full: how it ended, and what it returned.
   if (input.ending !== "due") {
     const held = yield* heldCallIn(row.orgId, row.askId, input.chatId);
+    if (held?.mailboxPerson != null && targetPerson === undefined)
+      return { text: `${row.askId}: the private mailbox result cannot be shared here.` };
     const told = held === undefined ? undefined : heldCallText(held);
     if (told !== undefined) return { text: `${row.askId}: ${told}` };
   }

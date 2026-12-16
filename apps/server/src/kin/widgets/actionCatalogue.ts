@@ -42,6 +42,7 @@ import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
+import { alertWaits, bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
 import { billPaidFactKey } from "../work/statements/debitBill.ts";
 import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
@@ -149,6 +150,7 @@ import {
   CARD_HANDOVERS,
   type ActionName,
   type ApplyPlan,
+  type BankAlertPlan,
   type BillPaidPlan,
   type BillPlan,
   type BillSenderPlan,
@@ -1010,6 +1012,44 @@ const billSenderWaits = Effect.fn("KinActionCatalogue.billSenderWaits")(function
   return row?.state === "candidate" ? row : undefined;
 });
 
+const alertShown = (plan: BankAlertPlan) => {
+  const { label, line } = bankAlertShown(plan);
+  return { button: label, line };
+};
+const bankAlertEntry = (
+  name: "money.bank_alert_record" | "money.bank_alert_dismiss",
+  kind: BankAlertPlan["kind"],
+) =>
+  define({
+    name,
+    kind,
+    protected: true,
+    tapper: CARD_HANDOVERS[kind],
+    sealedBy: "host",
+    input: HostPlan,
+    shown: alertShown,
+    prepare: Effect.fn("KinActionCatalogue.prepareBankAlert")(function* (
+      input: typeof HostPlan.Type,
+      ctx: HostCtx,
+    ) {
+      const { plan } = input;
+      if (plan.kind !== kind) return yield* notTheKind();
+      if (!(yield* alertWaits(ctx.orgId, plan)))
+        return yield* refuse("This alert is no longer waiting.");
+      return { plan, ...alertShown(plan) };
+    }),
+    check: Effect.fn("KinActionCatalogue.checkBankAlert")(function* (
+      plan: BankAlertPlan,
+      ctx: TapCtx,
+    ) {
+      if (!(yield* canTap(ctx, plan)))
+        return yield* notAllowed("Only an owner or whoever keeps the books can answer this.");
+      if (!(yield* alertWaits(ctx.tap.orgId, plan)))
+        return yield* stale("this alert was already recorded or dismissed");
+    }),
+    run: (plan: BankAlertPlan, ctx: TapCtx) => runBankAlertCard(ctx.tap, plan, ctx.records),
+  });
+
 const duplicateBillEntry = define({
   name: "bills.duplicate",
   kind: "bill_duplicate",
@@ -1352,6 +1392,8 @@ const handoverEntry = define({
 });
 
 const KIN_CARD_ENTRIES = [
+  bankAlertEntry("money.bank_alert_record", "bank_alert_record"),
+  bankAlertEntry("money.bank_alert_dismiss", "bank_alert_dismiss"),
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
@@ -1948,9 +1990,11 @@ const connectionsNow = Effect.promise(() => import("../connections/ConnectionsSe
   ),
 );
 const mailShown = (plan: MailPlan) =>
-  plan.kind === "mail_send"
-    ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
-    : { button: "Cancel", line: "Drops it, and nothing is sent." };
+  plan.kind === "mail_read"
+    ? { button: "Allow once", line: "Share the result of this one read." }
+    : plan.kind === "mail_send"
+      ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
+      : { button: "Cancel", line: "Drops it, and nothing is sent." };
 const OwedInput = Schema.Struct({
   target: KinTrimmedText.check(Schema.isMaxLength(200)),
   amount: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(40))),
@@ -2049,12 +2093,15 @@ const repayPartnerEntry = define({
   }),
 });
 
-const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel", kind: K) =>
+const mailEntry = <K extends MailPlan["kind"]>(
+  name: "mail.send" | "mail.cancel" | "mail.read",
+  kind: K,
+) =>
   define({
     name,
     kind,
-    protected: true,
-    tapper: "owner_level",
+    protected: kind !== "mail_read",
+    tapper: kind === "mail_read" ? "turn_people" : "owner_level",
     sealedBy: "host",
     input: MailInput,
     ...(kind === "mail_send" ? { tapInput: MailTap } : {}),
@@ -2066,7 +2113,8 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
     ) {
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connection_asks
-        WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}`;
+        WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}
+          AND (json_extract(payload_json, '$.mailboxPerson') IS NOT NULL) = ${kind === "mail_read" ? 1 : 0}`;
       if (row?.state !== "open") return yield* refuse("That proposal isn't waiting any more.");
       const shared = yield* connectionAskForHolders(ctx.orgId, { askId: input.connectionAskId });
       const plan: MailPlan = {
@@ -2078,6 +2126,7 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
     }),
     check: Effect.fn("KinActionCatalogue.checkMail")(function* (plan: MailPlan, ctx: TapCtx) {
       if (
+        plan.kind !== "mail_read" &&
         !ctx.owner &&
         !(
           plan.connectionCall &&
@@ -2090,9 +2139,12 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
       const [row] = yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
         FROM kin_connection_asks
         WHERE org_id = ${ctx.tap.orgId} AND ask_id = ${plan.connectionAskId}
-          AND widget_id = ${ctx.tap.widget.widgetId}`;
+          AND widget_id = ${ctx.tap.widget.widgetId}
+          AND (${plan.kind !== "mail_read" ? 1 : 0} = 1 OR
+            json_extract(payload_json, '$.mailboxPerson') = ${ctx.tap.personId})`;
       // A proposal that went stale under its card (a mailbox gone, a file void) sends nothing.
       if (row?.state !== "open") {
+        if (plan.kind === "mail_read") return yield* stale("the mailbox read is no longer waiting");
         const why = row?.reason ?? "It isn't waiting to be sent any more.";
         return yield* new CardStale({
           why,
@@ -2104,11 +2156,25 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
       }
     }),
     run: Effect.fn("KinActionCatalogue.runMail")(function* (plan: MailPlan, ctx: TapCtx) {
+      if (plan.kind === "mail_read") {
+        const answered = yield* (yield* connectionsNow).answerAsk({
+          orgId: ctx.tap.orgId,
+          widgetId: ctx.tap.widget.widgetId,
+          askId: plan.connectionAskId,
+          personId: ctx.tap.personId,
+          confirmed: true,
+          via: "tap",
+          now: ctx.tap.now,
+        });
+        return answered?._tag === "send"
+          ? { title: "Allowed once", text: "Only this read was allowed." }
+          : nothingDone("the mailbox is no longer available");
+      }
       const checked = isMailTap(ctx.values) ? ctx.values.checkedSent : undefined;
       const ops = yield* Operations.resolve();
       const outcome = yield* ops
         .run(
-          name,
+          plan.kind === "mail_send" ? "mail.send" : "mail.cancel",
           {
             orgId: ctx.tap.orgId,
             actor: { kind: "person", personId: ctx.tap.personId },
@@ -2169,6 +2235,7 @@ const ENTRIES = [
   owedExpenseEntry,
   repayPartnerEntry,
   issueEntry,
+  mailEntry("mail.read", "mail_read"),
   mailSendEntry,
   mailCancelEntry,
 ] as const;

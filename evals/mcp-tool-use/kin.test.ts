@@ -1816,3 +1816,39 @@ it("cuts only model-facing MCP descriptions longer than 4,096 characters in Clau
   );
   assert.equal(tools[0]?.description, long);
 });
+
+it("grades a chat answer by the bubbles the chat would show, and a list only when asked for one", () => {
+  const plain = kinFixture("kin-lead-chat-reply-in-paragraphs-not-sections").expect;
+  const asked = kinFixture("kin-lead-chat-asked-for-a-list-gets-a-list").expect;
+  const grade = (expect: typeof plain, text: string) =>
+    failed(expect, { calls: [], text, deliveredText: text, stopReason: "end_turn" });
+  const paragraphs = [
+    "Reviews, checks and coding tasks on acme/app all work, and your weekly summary went out Monday.",
+    "What's broken: I can't touch the marketing site because the GitHub App isn't installed there.",
+    "I can't read the staging deploy logs or the error tracker, so I can't say why deploys fail.",
+    "And the nightly build has timed out two nights running.",
+  ].join("\n\n");
+  const sections = [
+    "**Works now**",
+    "- Reviews on acme/app",
+    "- Reading checks",
+    "- Coding tasks open PRs",
+    "",
+    "**Broken or limited**",
+    "- The marketing site has no GitHub App",
+    "- No staging deploy logs",
+    "- The error tracker isn't connected",
+    "- The nightly build times out",
+  ].join("\n");
+  const fewItems = `Three things are broken:\n\n- the marketing site\n- staging logs\n- the error tracker\n\nThe nightly build times out too.`;
+
+  assert.deepEqual(grade(plain, paragraphs), []);
+  assert.includeMembers(grade(plain, sections), ["replyShape bubble: page"]);
+  // Three items stay a bubble in the chat, but are still a list nobody asked for.
+  assert.deepEqual(
+    grade(plain, fewItems).map((check) => check.split(" ")[0]),
+    ["textMustNot"],
+  );
+  assert.deepEqual(grade(asked, sections), []);
+  assert.isNotEmpty(grade(asked, paragraphs));
+});

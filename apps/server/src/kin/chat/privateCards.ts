@@ -156,7 +156,7 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
 }) {
   if (input.isOwner) return true;
   if (
-    input.card.send !== undefined &&
+    (input.card.send !== undefined || input.plans.some((plan) => plan.kind === "mail_read")) &&
     ((input.ask?.recipient === "person" && input.ask.personId === input.personId) ||
       (input.ask === undefined &&
         input.card.addressedTo?.kind === "person" &&

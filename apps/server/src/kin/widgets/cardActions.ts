@@ -23,7 +23,6 @@ import { routeShown, runRoute } from "../lead/routeCard.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
 import { quietShown, runQuiet } from "../lead/quietRunCard.ts";
 import { ruleHeldShown, runRuleHeld } from "../arrivals/ruleHeldCard.ts";
-import { bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
 import { characterShown, runCharacterCard } from "../lead/characterCard.ts";
 import { profileShown, runProfileCard } from "../lead/peopleUpdate.ts";
 import { connectionNoteShown, runConnectionNoteCard } from "../connections/ConnectionRows.ts";
@@ -147,7 +146,10 @@ const labelOf = (plan: PresentedPlan): string => {
     case "owed_expense":
     case "repay_partner":
     case "issue_invoice":
+    case "bank_alert_record":
+    case "bank_alert_dismiss":
     case "bill_duplicate":
+    case "mail_read":
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
@@ -174,9 +176,6 @@ const labelOf = (plan: PresentedPlan): string => {
     case "rule_held_run":
     case "rule_held_keep":
       return ruleHeldShown(plan).label;
-    case "bank_alert_record":
-    case "bank_alert_dismiss":
-      return bankAlertShown(plan).label;
     case "character_apply":
     case "character_keep":
       return characterShown(plan).label;
@@ -222,7 +221,10 @@ const lineOf = (plan: PresentedPlan): string => {
     case "owed_expense":
     case "repay_partner":
     case "issue_invoice":
+    case "bank_alert_record":
+    case "bank_alert_dismiss":
     case "bill_duplicate":
+    case "mail_read":
     case "mail_send":
     case "mail_cancel":
     case "relay_send":
@@ -249,9 +251,6 @@ const lineOf = (plan: PresentedPlan): string => {
     case "rule_held_run":
     case "rule_held_keep":
       return ruleHeldShown(plan).line;
-    case "bank_alert_record":
-    case "bank_alert_dismiss":
-      return bankAlertShown(plan).line;
     case "character_apply":
     case "character_keep":
       return characterShown(plan).line;
@@ -706,7 +705,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (isFactCard(plan)) return yield* runFactCard(tap, plan, deps.records);
   if (isQuiet(plan)) return yield* runQuiet(tap, plan);
   if (isRuleHeld(plan)) return yield* runRuleHeld(tap, plan);
-  if (isBankAlertPlan(plan)) return yield* runBankAlertCard(tap, plan, deps.records);
   if (isCharacterPlan(plan)) return yield* runCharacterCard(tap, plan);
   if (isProfilePlan(plan)) return yield* runProfileCard(tap, plan);
   if (isConnectionNotePlan(plan)) return yield* runConnectionNoteCard(tap, plan);

@@ -169,6 +169,12 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       chat: yield* KinChatService,
     });
     // A connection's Confirm moved its proposal to sending, or stale: the send runs once it commits.
+    if (input.plan.kind === "mail_read" && done !== undefined && !isStalePlan(done)) {
+      const connections = yield* KinConnections;
+      yield* sql.afterCommit(
+        afterTap(connections.sendAsk(input.orgId, input.plan.connectionAskId), scope),
+      );
+    }
     if (input.plan.kind === "mail_send")
       yield* sql.afterCommit(afterTap(sendConfirmed(input, input.plan.connectionAskId), scope));
     if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));

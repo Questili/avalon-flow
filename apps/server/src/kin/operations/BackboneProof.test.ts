@@ -81,7 +81,6 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import { heldResultShown } from "../lead/cardTapDeliveries.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { restartWatch } from "../tasksKey/acts.ts";
-import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
 import type { TasksKeyHolder } from "../tasksKey/TasksKeys.ts";
 import * as KinTriggerSink from "../triggers/KinTriggerSink.ts";
 import { KIN_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
@@ -2926,12 +2925,8 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           } as never).pipe(Effect.exit);
           assert.isTrue(Exit.isFailure(viaRpc));
 
-          // Her coding-agent key has no tool that answers a card: a card stays a tap in the app.
-          assert.isFalse(
-            TASKS_KEY_TOOLS.some((name) => /answer|confirm|tap|widget|card/i.test(name)),
-            TASKS_KEY_TOOLS.join(", "),
-          );
-          // Whatever reaches the confirm itself as her, by any door, is refused there.
+          // A key that answers cards answers as her, so the confirm itself is what refuses her,
+          // by any door.
           const direct = yield* h.connections
             .answerAsk({
               orgId: h.orgId,

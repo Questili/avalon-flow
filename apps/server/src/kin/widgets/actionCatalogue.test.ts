@@ -35,6 +35,7 @@ import {
 } from "../questions/KinAsks.testkit.ts";
 import { defineList, listDef, presetDefinition, proposalFor, propose } from "../work/registers.ts";
 import { drawPayment } from "../work/statements/creditPayment.ts";
+import { approveFixtureAlertSender } from "../work/statements/bankAlerts.testkit.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
 import { recordOwedExpense } from "../work/owedExpense.ts";
 import {
@@ -275,8 +276,49 @@ const milestoneDue = Effect.fn("test.milestoneDue")(function* (
   };
 });
 
+const bankAlert = (kind: "bank_alert_record" | "bank_alert_dismiss") =>
+  Effect.fn("test.bankAlert")(function* (env: Env) {
+    const alertId = kind;
+    if (kind === "bank_alert_record") yield* approveFixtureAlertSender(orgId, rhea.personId);
+    const input = {
+      plan:
+        kind === "bank_alert_dismiss"
+          ? { kind, alertId }
+          : {
+              kind,
+              alertId,
+              address: "alerts@harborbank.example",
+              bankName: "Harbor Bank",
+              alert: {
+                direction: "debit",
+                amountMinor: 125000,
+                currency: "INR",
+                account: "4821",
+                date: "2026-11-16",
+                reference: "INV123456",
+                counterparty: null,
+                balanceMinor: null,
+                sentAt: started,
+              },
+            },
+    };
+    yield* env.sql`INSERT INTO kin_bank_alerts (org_id, alert_id, connection_id, thread_id, outcome, seen_at)
+        VALUES (${orgId}, ${alertId}, 'box', 'thread', ${kind === "bank_alert_record" ? "unverified" : "unparsed"}, ${started})`;
+    const mark = (value: string | null) => env.sql`UPDATE kin_bank_alerts SET reference = ${value}
+      WHERE org_id = ${orgId} AND alert_id = ${alertId}`;
+    const ready = { input, ctx: hostCtx };
+    return {
+      ready,
+      change: mark("dismissed"),
+      again: mark(null).pipe(Effect.as(ready)),
+      witness: env.sql`SELECT outcome, reference FROM kin_bank_alerts WHERE org_id = ${orgId} AND alert_id = ${alertId}`,
+    };
+  });
+
 /** Kin's own cards' actions, each sealed by the host from its card's record. */
 const KIN_CARD_FIXTURES = {
+  "money.bank_alert_record": bankAlert("bank_alert_record"),
+  "money.bank_alert_dismiss": bankAlert("bank_alert_dismiss"),
   "bills.duplicate": Effect.fn("test.duplicate")(function* (env: Env) {
     const { card, next } = yield* possibleBill(env);
     const sealed = yield* planFor({
@@ -482,6 +524,7 @@ const KIN_CARD_FIXTURES = {
 /** A company mailbox's proposal waiting on its card, as `KinConnections.askFor` stores it. */
 const mailFixture = Effect.fn("test.mailFixture")(function* (env: Env, name: ActionName) {
   const askId = `ask_${name.replace(".", "_")}`;
+  const read = name === "mail.read";
   yield* env.sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind,
       url_host, auth, reach, state, created_at, updated_at)
     VALUES (${orgId}, 'juniper-mail', 'google', 'Gmail', 'builtin', '', 'oauth', 'closed',
@@ -489,7 +532,8 @@ const mailFixture = Effect.fn("test.mailFixture")(function* (env: Env, name: Act
     ON CONFLICT DO NOTHING`;
   yield* env.sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
       pin_digest, payload_json, agent_id, wakeup_id, chat_id, widget_id, proposed_at)
-    VALUES (${orgId}, ${askId}, 'juniper-mail', 'mail_send', 'pin', '{}', ${env.lead.agentId},
+    VALUES (${orgId}, ${askId}, 'juniper-mail', ${read ? "mail_search" : "mail_send"}, 'pin',
+      ${read ? JSON.stringify({ _tag: "call", mailboxPerson: meera.personId, args: { query: "venue" } }) : "{}"}, ${env.lead.agentId},
       ${env.lead.wakeupId}, ${env.direct.chatId}, ${`guard-${name}`}, ${started})`;
   const ctx: PrepareCtx = { by: "host", orgId };
   return {
@@ -813,6 +857,7 @@ const FIXTURES = {
         WHERE org_id = ${orgId} AND record_id = ${draft.recordId}`,
     };
   }),
+  "mail.read": (env: Env) => mailFixture(env, "mail.read"),
   "mail.send": (env: Env) => mailFixture(env, "mail.send"),
   "mail.cancel": (env: Env) => mailFixture(env, "mail.cancel"),
 } satisfies Record<ActionName, unknown>;
@@ -1084,6 +1129,8 @@ it("each action names its handover, owner level or the turn’s people", () => {
       [...CATALOGUE].map(([name, entry]) => [name, [entry.tapper, entry.protected]]),
     ),
     {
+      "money.bank_alert_record": ["books", true],
+      "money.bank_alert_dismiss": ["books", true],
       "bills.sender": ["books", false],
       "bills.duplicate": ["books", true],
       "people.leaver": ["people", true],
@@ -1108,6 +1155,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "money.owed_expense": ["turn_people", true],
       "money.repay_partner": ["books", true],
       "money.issue": ["owner_level", true],
+      "mail.read": ["turn_people", false],
       "mail.send": ["owner_level", true],
       "mail.cancel": ["owner_level", true],
     },

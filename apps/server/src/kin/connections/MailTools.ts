@@ -335,7 +335,9 @@ export const attachmentBytes = Effect.fn("KinMail.attachmentBytes")(function* (
   const size = Math.floor((encoded.replace(/=+$/, "").length * 3) / 4);
   const problem = checkMailFile({ ...file, bytes: size });
   if (problem !== undefined) return yield* problem;
-  if (file.bytes !== null && size !== file.bytes)
+  // Outlook (base64) lists a file a little over its bytes, counting the whole attachment; Gmail
+  // (base64url) lists the bytes themselves.
+  if (file.bytes !== null && (encoding === "base64" ? size > file.bytes : size !== file.bytes))
     return yield* failure("protocol", "Avalon Flow couldn't read that mail attachment.");
   return Buffer.from(encoded, encoding);
 });
@@ -445,6 +447,11 @@ const readTools = (vendor: MailVendor) => {
     type: "string",
     description: `A calendar id; ${words.mainCalendar} when left out.`,
   };
+  const mailboxPerson = {
+    type: "string",
+    description:
+      "Ask this teammate by name for one search or thread read. Use connection mail or their mailbox address.",
+  };
   const reads = listed(read, [
     {
       name: MAIL_TOOL.list,
@@ -458,7 +465,7 @@ const readTools = (vendor: MailVendor) => {
       description: `Search ${words.account}'s mail with ${words.search}. With several ${vendor.name} accounts, connection ${vendor.preset} searches them all.`,
       inputSchema: {
         type: "object",
-        properties: { query: { type: "string" }, max: max(25), pageToken },
+        properties: { query: { type: "string" }, max: max(25), pageToken, mailboxPerson },
         required: ["query"],
       },
     },
@@ -469,6 +476,7 @@ const readTools = (vendor: MailVendor) => {
       inputSchema: {
         type: "object",
         properties: {
+          mailboxPerson,
           threadId: { type: "string" },
           messageId: { type: "string", description: "Read on in this one message only." },
           attachmentId: {

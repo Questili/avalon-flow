@@ -253,7 +253,7 @@ export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: b
     : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
 
 export const REPLY_SHAPE =
-  "Your reply: write in your character's voice; keep a quick question short, and give a real question the paragraphs or structure it needs.";
+  "Your reply: write in your character's voice; keep a quick question short, and give a real question the plain paragraphs it needs.";
 
 export const FALLBACK_LEAD_NAME = "Agent";
 

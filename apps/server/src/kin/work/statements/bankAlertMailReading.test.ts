@@ -1,6 +1,8 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
+import { decodeJsonReply } from "@t3tools/provider-core/server/textGenerationOperations";
+import { type AlertProposal, replySchema } from "./BankAlertReader.ts";
 import * as Effect from "effect/Effect";
 
 import type { AlertMail, AlertRejection } from "./bankAlerts.ts";
@@ -45,6 +47,7 @@ Harbor Bank`;
 
 const transaction = {
   kind: "transaction" as const,
+  status: "completed" as AlertProposal["status"],
   direction: "debit" as "credit" | "debit",
   amount: "1,250.00",
   currency: "Rs." as string | null,
@@ -105,6 +108,7 @@ Reference: HRBW2611260042
 Harbor Bank`;
 const wireRead = {
   kind: "transaction" as const,
+  status: "completed" as AlertProposal["status"],
   direction: "credit" as "credit" | "debit",
   amount: "18,250.00",
   currency: "USD" as string | null,
@@ -667,25 +671,74 @@ ${UPI_DEBIT}`),
         const reading = yield* read(input, transaction);
         assert.strictEqual(reading._tag, "rejected");
         assert.strictEqual(reading._tag === "rejected" && reading.reason, "unverified");
-        assert.strictEqual(reading._tag === "rejected" && reading.alert?.account, "4821");
+        assert.strictEqual(
+          reading._tag === "rejected" && "alert" in reading && reading.alert?.account,
+          "4821",
+        );
       }),
   );
 });
+
+it.effect("only trailing prose is ignored; the bank status must be one the reader knows", () =>
+  Effect.gen(function* () {
+    const decode = (text: string) =>
+      decodeJsonReply(
+        { operation: "generateStructuredText", outputSchema: replySchema },
+        "Fixture",
+        text,
+      );
+    const json = JSON.stringify({ ...transaction, counterparty: "Lake } View" });
+    assert.deepStrictEqual(yield* decode(`${json}\nThat is the only movement.`), {
+      ...transaction,
+      counterparty: "Lake } View",
+    });
+    for (const invalid of [
+      `Answer: ${json}`,
+      `${json} ${json}`,
+      json.replace("completed", "probably"),
+    ])
+      assert.strictEqual((yield* decode(invalid).pipe(Effect.result))._tag, "Failure");
+  }),
+);
 
 describe("bank status context", () => {
   const debit = "INR 1,250.00 debited from account **4821 on 18-11-2026. Reference REF887766.";
   const credit = "INR 1,250.00 credited to account **4821 on 18-11-2026. Reference REF887766.";
   const fee = "Cancellation fee of " + debit;
-  const check = (text: string, direction: "credit" | "debit" = "debit") =>
+  const check = (
+    text: string,
+    direction: "credit" | "debit" = "debit",
+    status: AlertProposal["status"] = "completed",
+  ) =>
     read(mail(text, { subject: "Transaction Alert" }), {
       ...transaction,
       direction,
+      status,
       currency: "INR",
       date_printed: "18-11-2026",
       reference: "REF887766",
       counterparty: null,
       balance: null,
     });
+
+  it.effect(
+    "an undone debit is not a movement; an explicit credit back can be in another language",
+    () =>
+      Effect.gen(function* () {
+        for (const status of ["reversed", "refunded", "pending", "credited_back"] as const)
+          assert.strictEqual(
+            (yield* check(`${debit}\nEstado: anulado.`, "debit", status))._tag,
+            "rejected",
+          );
+        const returned =
+          "Se abonaron INR 1,250.00 a su cuenta **4821 el 18-11-2026. Referencia REF887766.";
+        const result = yield* check(returned, "credit", "credited_back");
+        assert.strictEqual(result._tag, "alert");
+        if (result._tag === "alert")
+          assert.include(result.alert, { direction: "credit", amountMinor: 125000 });
+        assert.strictEqual((yield* check(debit, "credit", "credited_back"))._tag, "rejected");
+      }),
+  );
 
   it.effect.each([
     ["status legend", debit, "Possible statuses: Successful; Failed; Pending."],
@@ -866,8 +919,8 @@ describe("bank status context", () => {
   ])("refuses a debit with a failed status field: %s", (status) =>
     Effect.gen(function* () {
       const refused = { _tag: "rejected", reason: "unparsed" } as const;
-      assert.deepStrictEqual(yield* check(`${debit}\n${status}`), refused);
-      assert.deepStrictEqual(yield* check(`${status}\n${debit}`), refused);
+      assert.deepStrictEqual(yield* check(`${debit}\n${status}`, "debit", "failed"), refused);
+      assert.deepStrictEqual(yield* check(`${status}\n${debit}`, "debit", "failed"), refused);
       assert.strictEqual((yield* check(`${credit}\n${status}`, "credit"))._tag, "alert");
     }),
   );
