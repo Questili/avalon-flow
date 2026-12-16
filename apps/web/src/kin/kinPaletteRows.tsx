@@ -317,11 +317,12 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(has("money")
+    // Everyone with Work reads their calendars on Dates; its Money dates stay with Money.
+    ...(has("tasks")
       ? [
           row(
             "dates",
-            "Dates: everything due, across every list",
+            has("money") ? "Dates: everything due, across every list" : "Dates: your calendars",
             CalendarDaysIcon,
             ["dates", "calendar", "due", "agenda", "renewals", "gst", "filing"],
             async () => {
