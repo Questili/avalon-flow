@@ -9,7 +9,8 @@ import {
   kinPrimarySpace,
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
-import { KIN_NAV_ARCHIVED_LABEL, KIN_NAV_COPY } from "@t3tools/client-runtime/kin/kinNavCopy";
+import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
+import { KIN_LISTS_PLACE_NAME } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -476,7 +477,7 @@ function useKinNavUtilities(
           {
             id: "lists",
             icon: ListIcon,
-            name: KIN_NAV_COPY.listsTitle,
+            name: KIN_LISTS_PLACE_NAME,
             active: /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(pathname),
             data: { "data-kin-page": "lists" },
             link: (
