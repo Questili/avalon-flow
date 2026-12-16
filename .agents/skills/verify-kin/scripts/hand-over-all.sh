@@ -11,7 +11,10 @@ DEV="$(q "select person_id from kin_people where display_name = 'Dev Malhotra'")
 CAPTURE="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/userdata/kin-push-capture.jsonl"
 TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("arjun-hand-"+process.argv[1]).digest("hex"))' "$RUN")"
 kv as arjun rpc kin.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
-banners() { [[ -f "$CAPTURE" ]] && node -e 'const [f,t]=process.argv.slice(1);process.stdout.write(String(require("node:fs").readFileSync(f,"utf8").split("\n").filter(Boolean).map(JSON.parse).filter((p)=>p.token===t&&p.payload?.aps?.alert!==undefined).length))' "$CAPTURE" "$TOKEN" || echo 0; }
+# The task-move banners on his new phone, one body a line. Kin's own notice of late or due-today
+# work he now holds ("<agent> · Your tasks") is apart from the move: earlier scripts leave some.
+moves() { [[ -f "$CAPTURE" ]] && node -e 'const [f,t]=process.argv.slice(1);for(const p of require("node:fs").readFileSync(f,"utf8").split("\n").filter(Boolean).map(JSON.parse))if(p.token===t&&p.payload?.aps?.alert?.title==="Tasks")console.log(p.payload.aps.alert.body)' "$CAPTURE" "$TOKEN" || true; }
+banners() { moves | grep -c . || true; }
 held() { q "select count(*) from kin_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$1' and state in ('open','doing','waiting')"; }
 keys_of() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify(JSON.parse(s).keys)))'; }
 from() { printf '{"_tag":"person","personId":"%s"}' "$1"; }
@@ -28,9 +31,10 @@ refused="$(kv as arjun rpc kin.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$
 [[ "$(held "$ZOYA")" == "$open_count" ]] || fail "Arjun gave Zoya's tasks away: $refused"
 
 titles="$(q "select group_concat(title, '|') from kin_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$ZOYA' and state in ('open','doing','waiting')")"
-first="${titles%%|*}"
-# Message seq counts within a chat, so count what reached Arjun's own chats instead.
-in_chats() { q "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.kind = 'direct' and c.direct_key like '$ARJUN:%' and m.body like '%$first%'"; }
+# Message seq counts within a chat, so count what reached Arjun's own chats instead: any line naming
+# one of her tasks, but Kin's holder notice (kin-holder-…), which is about lateness, not the move.
+named="$(node -e 'const q=String.fromCharCode(39);process.stdout.write(process.argv[1].split("|").map((t)=>`m.body like ${q}%${t.replaceAll(q,q+q)}%${q}`).join(" or "))' "$titles")"
+in_chats() { q "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.kind = 'direct' and c.direct_key like '$ARJUN:%' and m.message_id not like 'kin-holder-%' and ($named)"; }
 chats0="$(in_chats)"
 banners0="$(banners)"
 cseq0="$(q "select coalesce(max(seq), 0) from kin_record_changes")"
@@ -46,7 +50,10 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 told=$(($(banners) - banners0))
-[[ "$told" == 1 ]] || fail "Arjun's phone got $told banners for the hand-over, not one"
+[[ "$told" == 1 ]] || fail "Arjun's phone got $told banners for the hand-over, not one: $(moves | tr '\n' ';')"
+gave="Rhea Kapoor gave you $open_count tasks"
+[[ "$open_count" == 1 ]] && gave="Rhea Kapoor gave you"
+expect_in "$(moves | tail -1)" "$gave" "the hand-over's banner doesn't say what she gave him"
 [[ "$(in_chats)" == "$chats0" ]] || fail "the hand-over posted a line in Arjun's chats"
 
 kv as owner rpc kin.work.handOver "{\"from\":$(from "$ARJUN"),\"to\":$(from "$ZOYA"),\"keys\":$keys}" >/dev/null

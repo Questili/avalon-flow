@@ -50,7 +50,10 @@ done
 project_more dev P-1
 no_money "P-1's More fold" "$(kv as dev web snapshot --full)"
 for words in "Lumen Grove" "fixed price" "Retainer" "Orbit Dental"; do
-  no_money "search \"$words\"" "$(kv as dev rpc kin.search "{\"text\":\"$words\",\"everything\":true}" 2>&1 || true)"
+  # Built first: macOS bash 3.2 brace-expands a comma'd JSON inside "$(…)" passed as an argument.
+  found="$(kv as dev rpc kin.search "{\"text\":\"$words\",\"everything\":true}" 2>&1 || true)"
+  expect_not_in "$found" "kin-verify:" "Dev's search for \"$words\" failed instead of answering"
+  no_money "search \"$words\"" "$found"
 done
 for call in 'records_query {"list":"quotes"}' 'records_query {"list":"invoices"}' 'record_get {"key":"QT-1"}' 'record_get {"key":"INV-1"}'; do
   tool="${call%% *}"
