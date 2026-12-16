@@ -1,6 +1,7 @@
 import { capText } from "../text.ts";
 import {
   formatKinMoney,
+  KIN_AGENT_INSTRUCTIONS_MAX,
   KIN_EXPORT_HOLDS,
   KIN_EXPORT_LEAVES,
   KIN_EXPORT_ROUTE,
@@ -41,9 +42,12 @@ import * as SecretScan from "../memory/secretScan.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
+import { handoverRows } from "../people/handoverRows.ts";
 import type {
+  ImportAgentInstruction,
   ImportClient,
   ImportEntry,
+  ImportHandover,
   ImportHeader,
   ImportList,
   ImportProject,
@@ -1210,10 +1214,87 @@ const make = Effect.fn("KinExport.make")(function* (
     "",
   ].join("\n");
 
+  // Unified active non-owner handovers (including Money and Clients switches, excluding removed/personal
+  // mailboxes) and the exporting owner's own secret-screened agent instructions.
+  const handoverExportRows = Stream.unwrap(
+    Effect.gen(function* () {
+      const held = yield* handoverRows(orgId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orDie,
+      );
+      if (held.length === 0) return Stream.empty;
+      const peopleById = new Map(
+        (yield* sql<{ personId: string; handle: string; displayName: string }>`
+          SELECT person_id AS "personId", handle, display_name AS "displayName"
+          FROM kin_people WHERE org_id = ${orgId} AND removed_at IS NULL`).map((row) => [
+          row.personId,
+          row,
+        ]),
+      );
+      const boxesById = new Map(
+        (yield* sql<{ connectionId: string; mailbox: string }>`
+          SELECT connection_id AS "connectionId", COALESCE(account_label, label) AS mailbox
+          FROM kin_connections
+          WHERE org_id = ${orgId} AND kind = 'builtin' AND person_id IS NULL AND removed_at IS NULL`).map(
+          (row) => [row.connectionId, row.mailbox],
+        ),
+      );
+      const out: Array<string> = [];
+      for (const one of held) {
+        const who = peopleById.get(one.personId);
+        if (who === undefined) continue;
+        const mailbox = one.thing === "mailbox" ? boxesById.get(one.scope ?? "") : undefined;
+        if (one.thing === "mailbox" && mailbox === undefined) continue;
+        const handover: ImportHandover = {
+          handle: who.handle,
+          person: who.displayName,
+          thing: one.thing,
+          ...some("mailbox", mailbox),
+        };
+        out.push(line({ handover }));
+      }
+      return Stream.fromIterable(out);
+    }),
+  );
+  const agentInstructionRows = Stream.unwrap(
+    Effect.gen(function* () {
+      const [exporter] = yield* sql<{ handle: string }>`SELECT handle FROM kin_people
+        WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
+      if (exporter === undefined) return Stream.empty;
+      const rows = yield* sql<{
+        agent: string;
+        domain: string | null;
+        body: string;
+      }>`SELECT a.display_name AS agent, l.domain, i.body
+        FROM kin_agent_instructions i
+        JOIN kin_agents a ON a.org_id = i.org_id AND a.agent_id = i.agent_id
+        LEFT JOIN kin_leads l ON l.org_id = i.org_id AND l.agent_id = i.agent_id
+        WHERE i.org_id = ${orgId} AND i.person_id = ${personId}
+          AND a.role = 'lead' AND a.retired_at IS NULL AND trim(i.body) <> ''
+        ORDER BY i.agent_id`;
+      const kept: Array<string> = [];
+      for (const row of rows) {
+        const trimmed = row.body.trim();
+        if (trimmed === "" || trimmed.length > KIN_AGENT_INSTRUCTIONS_MAX) continue;
+        if (!(yield* safeToWrite("agent-instructions", trimmed, false))) continue;
+        const agentInstruction: ImportAgentInstruction = {
+          exporterHandle: exporter.handle,
+          agent: row.agent,
+          ...some("domain", row.domain),
+          body: trimmed,
+        };
+        kept.push(line({ agentInstruction }));
+      }
+      return Stream.fromIterable(kept);
+    }),
+  );
+
   const lines = Stream.make(line(header)).pipe(
     Stream.concat(clientRows),
     Stream.concat(projectRows),
     Stream.concat(entryRows),
+    Stream.concat(handoverExportRows),
+    Stream.concat(agentInstructionRows),
   );
   const paths = new Set<string>();
   return zipStream(
