@@ -115,7 +115,24 @@ it.effect(
       assert.include(yield* memberClient["kin.audit.list"]({ orgId, limit: 1 }).pipe(Effect.flip), {
         _tag: "KinApprovalError",
         reason: "not_owner",
+        message: "Owner only.",
       });
+      // Shadow just the people table so the owner lookup fails while the audit stays readable.
+      yield* sql`CREATE TEMP TABLE kin_people AS SELECT org_id, person_id FROM main.kin_people`;
+      const unavailable = {
+        _tag: "KinApprovalError",
+        reason: "unavailable",
+        message: "Avalon Flow audit is unavailable.",
+      };
+      assert.include(
+        yield* ownerClient["kin.audit.list"]({ orgId, limit: 1 }).pipe(Effect.flip),
+        unavailable,
+      );
+      assert.include(
+        yield* ownerClient["kin.audit.verify"]({ orgId }).pipe(Effect.flip),
+        unavailable,
+      );
+      yield* sql`DROP TABLE temp.kin_people`;
       assert.deepStrictEqual(yield* ownerClient["kin.audit.list"]({ orgId, limit: 1 }), {
         entries: [],
         hasMore: false,

@@ -1979,7 +1979,8 @@ export const make = Effect.gen(function* () {
         (by(account.login) &&
           (recorded !== undefined || isAgentsOwn(current.body, current.author, bot, posts))));
     if (kinsPull) {
-      if (read.pullTag !== undefined) pullTags.set(at, read.pullTag);
+      if (!current.open) pullTags.delete(at);
+      else if (read.pullTag !== undefined) pullTags.set(at, read.pullTag);
       const failing = current.open ? yield* failingChecks(orgId, current) : undefined;
       if (!current.open)
         yield* sql`UPDATE kin_github_agent_pulls SET open = 0
@@ -2430,13 +2431,16 @@ export const make = Effect.gen(function* () {
 
     // An agent's open PRs, for checks that fail with nothing else changing on the PR: each is
     // read whole only when GitHub says its checks or the PR changed.
-    for (const pull of yield* sql<{
+    const agentPulls = yield* sql<{
       repo: string;
       number: number;
       headSha: string;
       etag: string | null;
     }>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
-      FROM kin_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`)
+      FROM kin_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`;
+    const openKeys = new Set(agentPulls.map((pull) => keyOf(pull.repo, pull.number)));
+    for (const key of pullTags.keys()) if (!openKeys.has(key)) pullTags.delete(key);
+    for (const pull of agentPulls)
       if (!threads.has(keyOf(pull.repo, pull.number)) && (yield* agentPullMoved(pull)))
         note(pull.repo, pull.number);
 

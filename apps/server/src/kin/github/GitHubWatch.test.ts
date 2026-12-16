@@ -1394,6 +1394,30 @@ describe("KinGitHubWatch", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("forgets the ETag of an agent PR that leaves the open set", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const number = github.openItem({
+        repo: REPO,
+        pull: true,
+        author: "invented-owner",
+        association: "OWNER",
+        title: "Agent change",
+        body: signed("Closes #1", "Tech lead"),
+      });
+      yield* look(github);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_github_agent_pulls SET open = 0 WHERE number = ${number}`;
+      yield* look(github);
+      yield* sql`UPDATE kin_github_agent_pulls SET open = 1 WHERE number = ${number}`;
+      github.requests.length = 0;
+      yield* look(github);
+      const pull = github.requests.find((one) => one.call === `GET repos/${REPO}/pulls/${number}`);
+      assert.isFalse(pull?.conditional);
+    }).pipe(Effect.provide(layer));
+  });
+
   describe("issue triage settings", () => {
     const repo = "tidewater/dispatch";
     const triageTest = <E>(

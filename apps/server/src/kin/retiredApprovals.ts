@@ -77,7 +77,7 @@ export const makeKinRetiredApprovalHandlers = Effect.fn("makeKinRetiredApprovalH
               error: error._tag,
             }),
           ),
-          Effect.orElseSucceed(() => false),
+          Effect.mapError(failed),
         ));
       if (identity.owner.orgId !== orgId || !level || person === undefined) {
         return yield* new KinApprovalError({ reason: "not_owner", message: "Owner only." });
