@@ -12,7 +12,8 @@ const CREDIT = /\b(?:credit(?:ed)?|received|deposit(?:ed)?|paid in|money (?:in|a
 // "Debit card" and "credit card" name a card, not a way money moved.
 const CARD_NAME = /\b(?:debit|credit)\s+card\b/gi;
 // A credit card's spend is the card's debt, not money out of a bank account.
-const CARD_DEBT = /\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
+const CARD_DEBT =
+  /\bdebited\s+from\s+(?:your\s+)?credit\s+card\b|\bcredit\s+card\b[\s\S]*\b(?:used (?:for|at)|purchased?|spent|spend)\b/i;
 const BALANCE = /\b(?:balance|bal)\b/i;
 const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
@@ -229,24 +230,18 @@ export const verifyBankAlert = (
   if (!endings.has(lastFour) || (endings.size > 1 && endingsIn(at.block)[0] !== lastFour))
     return null;
 
-  const balanceShown = (matches: (figure: { printed: string; negative: boolean }) => boolean) =>
-    figures.some(
-      (figure) =>
-        matches(figure) &&
-        BALANCE.test(figure.block) &&
-        figure.currencies.every((token) => currencyCode(token) === currency),
-    );
-  // A balance the mail signs before its currency is negative only when the reader read the
-  // sign too. Read without it, the balance stays as it always was.
-  const signed = read.balance === null ? null : /^[-−](.+)$/.exec(read.balance)?.[1];
+  // When opening and closing balances have the same digits, use the last figure's own sign.
+  const unsigned = read.balance?.replace(/^[-−]/, "");
+  const balance = figures.findLast(
+    (figure) =>
+      (figure.printed === read.balance || (figure.negative && figure.printed === unsigned)) &&
+      BALANCE.test(figure.block) &&
+      figure.currencies.every((token) => currencyCode(token) === currency),
+  );
   const balanceMinor =
-    read.balance === null
+    balance === undefined
       ? null
-      : balanceShown(({ printed }) => printed === read.balance)
-        ? (minorOf(read.balance, currency) ?? null)
-        : signed != null && balanceShown(({ printed, negative }) => negative && printed === signed)
-          ? (minorOf(`-${signed}`, currency) ?? null)
-          : null;
+      : (minorOf(balance.negative ? `-${unsigned}` : balance.printed, currency) ?? null);
   const counterparty =
     read.counterparty === null || read.counterparty.length > 120 ? "" : tidy(read.counterparty);
   return {
