@@ -239,6 +239,7 @@ export const KinLeadToolkit = turnEventToolkit(
       Schema.Struct({
         sent: Schema.Literal(true),
         messageId: KinMessageId,
+        alreadySent: Schema.optional(Schema.Literal(true)),
         files: Schema.optional(Schema.Array(Schema.String)),
       }),
       Schema.Struct({ held: Schema.Literal(true), when: Schema.String }),

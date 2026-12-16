@@ -77,7 +77,10 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
   turn: Turn,
   ids: ReadonlyArray<string>,
   recipients: ReadonlyArray<KinPersonId>,
-  post: (attachments: ReadonlyArray<KinAttachment>) => Effect.Effect<A, E, R>,
+  post: (
+    attachments: ReadonlyArray<KinAttachment>,
+    fileKeys: ReadonlyArray<string>,
+  ) => Effect.Effect<A, E, R>,
   kept: (posted: A) => Effect.Effect<ReadonlyArray<{ readonly id: string }>, E2, R2>,
 ) {
   const { files, actor } = yield* filesForTurn(turn);
@@ -145,6 +148,7 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
     return yield* new KinChatError({ reason: "unavailable", message: "Files can't be sent now." });
   const checked = { ...actor, people: everyone };
   const copies: Array<KinAttachment> = [];
+  const fileKeys: Array<string> = [];
   const drop = (keep: ReadonlyArray<{ readonly id: string }>) =>
     store.value.remove(
       copies.filter((copy) => !keep.some((one) => one.id === copy.id)).map((copy) => copy.id),
@@ -156,6 +160,7 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
       const bytes = stored === undefined ? undefined : yield* load({ ...stored, mimeType: null });
       if (bytes === undefined || one.sha256 === null || sha256Hex(bytes) !== one.sha256)
         return yield* refuse(`${one.id} changed while it was being sent: try again.`);
+      fileKeys.push(`${one.id}:${one.sha256}`);
       copies.push(
         yield* store.value.storeUpload({ name: one.name, mimeType: one.mimeType, bytes }),
       );
@@ -171,7 +176,7 @@ export const sendFiles = Effect.fn("KinFiles.sendFiles")(function* <A, E, R, E2,
       return yield* refuse(
         `This turn saw private information, so it sends files only to owners and co-owners. ${WAY_OUT}`,
       );
-    return yield* post(copies);
+    return yield* post(copies, fileKeys);
   }).pipe(Effect.onError(() => drop([])));
   // Unsure which copies the message holds, it keeps them all rather than lose one it shows.
   const held = yield* kept(posted).pipe(Effect.orElseSucceed(() => copies));

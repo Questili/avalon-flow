@@ -2282,21 +2282,164 @@ it.effect("an agent sends a Files item only to people who can already open it", 
       threadId,
       startedAt: 0,
     });
+    const summary = yield* save("Summary.md", "One-line wrap-up.");
+    const replyText = "Sent Zoya the call notes; the rates are here.";
     const replied = yield* call("kin_send", {
-      text: "Sent Zoya the call notes; the rates are here.",
+      text: replyText,
       level: "now",
       files: [rates.id],
     });
     assert.isTrue(replied.ok, JSON.stringify(replied.value));
     assert.deepStrictEqual(replied.value.files, ["Rates.md"]);
-    const [reply] = yield* sql<{
+    const ownerReplies = sql<{
       attachments: string | null;
     }>`SELECT attachments_json AS attachments
       FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerChat}
-        AND author_kind = 'agent' ORDER BY seq DESC LIMIT 1`;
-    assert.strictEqual(
-      (JSON.parse(reply!.attachments!) as Array<{ name: string }>)[0]?.name,
-      "Rates.md",
-    );
+        AND author_kind = 'agent' ORDER BY seq`;
+    const postedNames = () =>
+      ownerReplies.pipe(
+        Effect.map((rows) =>
+          rows.map((row) =>
+            (JSON.parse(row.attachments ?? "[]") as Array<{ name: string }>).map((one) => one.name),
+          ),
+        ),
+      );
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+
+    // Same-file replay stays idempotent, says it was already sent, and names the posted files.
+    const sameFile = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(sameFile.ok, JSON.stringify(sameFile.value));
+    assert.strictEqual(sameFile.value.alreadySent, true);
+    assert.deepStrictEqual(sameFile.value.files, ["Rates.md"]);
+    assert.strictEqual(sameFile.value.messageId, replied.value.messageId);
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+
+    // A different file with the same text and level posts as its own message with an accurate receipt.
+    const differentFile = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [notes.id],
+    });
+    assert.isTrue(differentFile.ok, JSON.stringify(differentFile.value));
+    assert.isUndefined(differentFile.value.alreadySent);
+    assert.deepStrictEqual(differentFile.value.files, ["Call notes.md"]);
+    assert.notStrictEqual(differentFile.value.messageId, replied.value.messageId);
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"], ["Call notes.md"]]);
+
+    // Replaying that second file deduplicates to the second message and lists its file.
+    const replaySecond = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [notes.id],
+    });
+    assert.isTrue(replaySecond.ok, JSON.stringify(replaySecond.value));
+    assert.strictEqual(replaySecond.value.alreadySent, true);
+    assert.deepStrictEqual(replaySecond.value.files, ["Call notes.md"]);
+    assert.strictEqual(replaySecond.value.messageId, differentFile.value.messageId);
+
+    // A different file set with the same text and level also posts as its own message.
+    const bothFiles = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id, notes.id],
+    });
+    assert.isTrue(bothFiles.ok, JSON.stringify(bothFiles.value));
+    assert.isUndefined(bothFiles.value.alreadySent);
+    assert.deepStrictEqual(bothFiles.value.files, ["Rates.md", "Call notes.md"]);
+    assert.deepStrictEqual(yield* postedNames(), [
+      ["Rates.md"],
+      ["Call notes.md"],
+      ["Rates.md", "Call notes.md"],
+    ]);
+
+    // After bridge recovery, persisted receipts still replay accurately and deliver new files.
+    const bridge = yield* ReplyBridge.KinReplyBridge;
+    yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(wakeupId) });
+    yield* bridge.begin({
+      orgId,
+      agentId: chief,
+      wakeupId: KinWakeupId.make(wakeupId),
+      threadId,
+      startedAt: 0,
+    });
+    const recoveredFirst = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(recoveredFirst.ok, JSON.stringify(recoveredFirst.value));
+    assert.strictEqual(recoveredFirst.value.alreadySent, true);
+    assert.deepStrictEqual(recoveredFirst.value.files, ["Rates.md"]);
+    assert.strictEqual(recoveredFirst.value.messageId, replied.value.messageId);
+
+    const recoveredSecond = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [notes.id],
+    });
+    assert.isTrue(recoveredSecond.ok, JSON.stringify(recoveredSecond.value));
+    assert.strictEqual(recoveredSecond.value.alreadySent, true);
+    assert.deepStrictEqual(recoveredSecond.value.files, ["Call notes.md"]);
+    assert.strictEqual(recoveredSecond.value.messageId, differentFile.value.messageId);
+
+    const recoveredNew = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [summary.id],
+    });
+    assert.isTrue(recoveredNew.ok, JSON.stringify(recoveredNew.value));
+    assert.isUndefined(recoveredNew.value.alreadySent);
+    assert.deepStrictEqual(recoveredNew.value.files, ["Summary.md"]);
+    assert.deepStrictEqual(yield* postedNames(), [
+      ["Rates.md"],
+      ["Call notes.md"],
+      ["Rates.md", "Call notes.md"],
+      ["Summary.md"],
+    ]);
+    yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(wakeupId) });
+
+    // Control: plain-text sends with no files deduplicate as today, while a file send delivers.
+    const askedAgain = yield* chats.send(owner!, {
+      chatId: ownerChat,
+      body: "Confirm you're done.",
+      clientMessageId: "confirm-done",
+    });
+    const plainWakeup = yield* startAgentWakeup({
+      orgId,
+      agentId: chief,
+      threadId,
+      message: askedAgain,
+    });
+    yield* bridge.begin({
+      orgId,
+      agentId: chief,
+      wakeupId: KinWakeupId.make(plainWakeup),
+      threadId,
+      startedAt: 0,
+    });
+    const plainFirst = yield* call("kin_send", { text: "All done.", level: "now" });
+    assert.isTrue(plainFirst.ok, JSON.stringify(plainFirst.value));
+    const plainReplay = yield* call("kin_send", { text: "All done.", level: "now" });
+    assert.isTrue(plainReplay.ok, JSON.stringify(plainReplay.value));
+    assert.deepStrictEqual(plainReplay.value, plainFirst.value);
+    const plainPlusFile = yield* call("kin_send", {
+      text: "All done.",
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(plainPlusFile.ok, JSON.stringify(plainPlusFile.value));
+    assert.deepStrictEqual(plainPlusFile.value.files, ["Rates.md"]);
+    assert.deepStrictEqual(yield* postedNames(), [
+      ["Rates.md"],
+      ["Call notes.md"],
+      ["Rates.md", "Call notes.md"],
+      ["Summary.md"],
+      [],
+      ["Rates.md"],
+    ]);
   }).pipe(Effect.provide(layer)),
 );

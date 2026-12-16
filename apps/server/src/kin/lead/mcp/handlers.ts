@@ -325,12 +325,16 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         const { orgId } = lead;
         const wakeupId = KinWakeupId.make(lead.wakeupId);
         const { files = [], ...words } = input;
-        const send = (attachments: ReadonlyArray<KinAttachment>) =>
+        const send = (
+          attachments: ReadonlyArray<KinAttachment>,
+          fileKeys?: ReadonlyArray<string>,
+        ) =>
           bridge.value.send({
             ...words,
             orgId,
             wakeupId,
             ...(attachments.length === 0 ? {} : { attachments }),
+            ...(fileKeys === undefined || fileKeys.length === 0 ? {} : { fileKeys }),
           });
         if (files.length === 0) return yield* send([]);
         if (input.level === "update" || input.level === "check_in")
@@ -342,6 +346,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         if (Option.isNone(lane)) return yield* notRunning;
         const services = Option.getOrThrow((yield* KinServer).services);
         const repo = Context.get(services, KinChatRepository);
+        let postedFiles: ReadonlyArray<string> = [];
         const { posted, names } = yield* sendFiles(
           lead,
           files,
@@ -349,12 +354,23 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
           send,
           (result) =>
             "sent" in result
-              ? repo
-                  .getMessage({ orgId, messageId: result.messageId })
-                  .pipe(Effect.map((one) => Option.getOrUndefined(one)?.attachments ?? []))
+              ? repo.getMessage({ orgId, messageId: result.messageId }).pipe(
+                  Effect.map((one) => {
+                    const attachments = Option.getOrUndefined(one)?.attachments ?? [];
+                    postedFiles = attachments.map((attachment) => attachment.name);
+                    return attachments;
+                  }),
+                )
               : Effect.succeed([]),
         ).pipe(Effect.provideContext(services));
-        return names.length === 0 ? posted : { ...posted, files: names };
+        const replay = names.length === 0 && postedFiles.length > 0;
+        const sentFiles = names.length > 0 ? names : postedFiles;
+        if (!("sent" in posted) || sentFiles.length === 0) return posted;
+        return {
+          ...posted,
+          ...(replay ? { alreadySent: true as const } : {}),
+          files: sentFiles,
+        };
       },
       Effect.mapError(
         (error) => new KinChatError({ reason: "invalid_state", message: error.message }),
