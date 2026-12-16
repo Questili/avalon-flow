@@ -224,7 +224,9 @@ it.effect("a coding agent key's list and revoke are scoped to the company", () =
 const readIssue = Schema.decodeUnknownSync(KinTasksKeysIssueInput);
 const readLegacyKeyList = Schema.decodeUnknownSync(
   Schema.Struct({
-    keys: Schema.Array(KinTasksKey.mapFields(({ reach: _reach, ...fields }) => fields)),
+    keys: Schema.Array(
+      KinTasksKey.mapFields(({ reach: _reach, answerCards: _answerCards, ...fields }) => fields),
+    ),
   }),
 );
 
@@ -233,7 +235,12 @@ it.effect("the signed-in person chooses each new key's reach once", () =>
     const { orgId, zoya } = yield* team;
     const legacyInput = readIssue({ orgId });
     const tasks = yield* TasksKeys.issue(zoya.app, legacyInput);
-    const requested = { orgId, reach: "everything" as const, sessionId: tasks.key.sessionId };
+    const requested = {
+      orgId,
+      reach: "everything" as const,
+      answerCards: true,
+      sessionId: tasks.key.sessionId,
+    };
     const wide = yield* TasksKeys.issue(zoya.app, requested);
     const keySession = yield* (yield* SessionStore)
       .verify(tasks.secret)
@@ -243,12 +250,13 @@ it.effect("the signed-in person chooses each new key's reach once", () =>
     assert.strictEqual(yield* reason(TasksKeys.list(keySession, { orgId })), "not_allowed");
     assert.strictEqual(yield* reason(TasksKeys.revoke(keySession, requested)), "not_allowed");
     assert.notStrictEqual(wide.key.sessionId, tasks.key.sessionId);
-    assert.deepInclude(tasks.key, { reach: "tasks" });
-    assert.deepInclude(wide.key, { reach: "everything" });
+    assert.deepInclude(tasks.key, { reach: "tasks", answerCards: false });
+    assert.deepInclude(wide.key, { reach: "everything", answerCards: true });
     const keys = (yield* TasksKeys.list(zoya.app, { orgId })).keys;
     assert.sameDeepMembers(keys, [tasks.key, wide.key]);
 
     assert.notProperty(readLegacyKeyList({ keys }).keys[0], "reach");
+    assert.notProperty(readLegacyKeyList({ keys }).keys[0], "answerCards");
   }).pipe(Effect.provide(layer)),
 );
 

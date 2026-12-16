@@ -91,7 +91,7 @@ export interface KinChoiceCardView {
     readonly refused: boolean;
   } | null;
   /** Who settled it, by name then; null from a host that doesn't say. */
-  readonly decidedBy: { readonly personId: KinPersonId; readonly name: string } | null;
+  readonly decidedBy: NonNullable<KinChoiceCardState["decidedBy"]> | null;
   /** What the answer did that its tapper or an owner can reverse, in the host's words. */
   readonly undo: { readonly label: string; readonly line: string } | null;
   /** Who undid what a default Kin took, by name then, and when; null on any other card. */
@@ -110,6 +110,7 @@ export interface KinChoiceCardView {
   readonly awaiting: ReadonlyArray<KinPersonId>;
   /** Set while the person it asked dismissed it without choosing: who, by name then, and when. */
   readonly dismissed: {
+    readonly codingAgent?: true;
     readonly personId: KinPersonId;
     readonly name: string;
     readonly atMs: number;
@@ -881,6 +882,7 @@ export function kinChoiceCardView(
         : {
             personId: card.dismissed.personId,
             name: card.dismissed.name,
+            ...(card.dismissed.codingAgent ? { codingAgent: true as const } : {}),
             atMs: Date.parse(card.dismissed.at),
           },
     // Unanswered cards are never rewritten, so `updatedAt` is still the time it was posted. An
@@ -995,9 +997,14 @@ export function kinChoiceDismissedLine(
 ): { readonly text: string; readonly undo: boolean } | null {
   const { dismissed } = view;
   if (dismissed === null) return null;
-  return dismissed.personId === viewerPersonId
-    ? { text: KIN_CHOICE_DISMISS_COPY.dismissed, undo: true }
-    : { text: `Dismissed by ${dismissed.name}`, undo: false };
+  const undo = dismissed.personId === viewerPersonId;
+  return {
+    text:
+      undo && !dismissed.codingAgent
+        ? KIN_CHOICE_DISMISS_COPY.dismissed
+        : `Dismissed by ${dismissed.name}`,
+    undo,
+  };
 }
 
 // Imperative first words an agent's option starts with, and how the outcome says them.
@@ -1088,7 +1095,7 @@ export function kinChoiceDecidedLine(
 ): string | null {
   const { answer, decidedBy } = view;
   if (answer === null || decidedBy === null || view.outcome?.refused === true) return null;
-  const mine = decidedBy.personId === viewerPersonId;
+  const mine = !decidedBy.codingAgent && decidedBy.personId === viewerPersonId;
   if (mine && view.outcome === null && view.send === null) return null;
   const who = mine ? "You" : decidedBy.name;
   if (view.send !== null) {

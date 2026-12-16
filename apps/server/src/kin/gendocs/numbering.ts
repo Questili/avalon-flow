@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { billedParty, billingClientId, hasBillTo } from "../work/billTo.ts";
 import type { Documented } from "./amounts.ts";
 import { followsCodingAgent } from "../lead/OutsideContent.ts";
-import { markedKey } from "../work/keyCall.ts";
+import { CodingAgentTap, markedKey } from "../work/keyCall.ts";
 import { companyMoney } from "../work/companyProfile.ts";
 import { CREDIT_NOTE_TAP, CREDIT_NOTE_VOID, KinRecords, type Writer } from "../work/KinRecords.ts";
 import { KIN_OWN_REFUSAL, refuseKinOwn } from "../people/KinAccess.ts";
@@ -630,11 +630,12 @@ const BY_THE_PERSON = new KinChatError({
     "Words from a person's coding agent can't issue or void an entry: the person issues or voids it in Avalon Flow.",
 });
 /**
- * Issuing and voiding need a person: never a write through a coding agent's key, nor a turn that
+ * Issuing and voiding need a person: never a direct write through a coding agent's key, nor a turn that
  * follows words it sent or wrote, directly or passed on.
  */
 const byAPerson = Effect.fn("KinNumbers.byAPerson")(function* (orgId: KinOrgId, writer: Writer) {
-  if ((yield* markedKey(writer)) !== undefined) return yield* BY_THE_PERSON;
+  if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined)
+    return yield* BY_THE_PERSON;
   if (
     writer.actor._tag === "agent" &&
     writer.wakeupId !== undefined &&

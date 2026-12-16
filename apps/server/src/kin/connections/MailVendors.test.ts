@@ -9,7 +9,13 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { ServerConfig } from "../../config.ts";
-import { type FakeMail, fileStore, makeFakeMail, wholeMail } from "./FakeMail.ts";
+import {
+  type FakeMail,
+  fileStore,
+  makeFakeMail,
+  OUTLOOK_LISTS_OVER,
+  wholeMail,
+} from "./FakeMail.ts";
 import { admitMailAttachment } from "./mailAttachmentRead.ts";
 import { MAIL_TOOL, type MailActivity, type Mailbox, type MailProvider } from "./MailProvider.ts";
 import type { KinGatewayError } from "./McpGateway.ts";
@@ -171,7 +177,10 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
           const found = yield* provider.message(http, token, mailbox, mail.id);
           assert.strictEqual(found?.messageId, mail.messageId);
           assert.strictEqual(found?.body?.text, "Inkspot Cloud");
-          assert.include(found?.body?.attachments[0], { name: "inkspot.pdf", bytes: 1 });
+          assert.include(found?.body?.attachments[0], {
+            name: "inkspot.pdf",
+            bytes: provider.preset === "google" ? 1 : 1 + OUTLOOK_LISTS_OVER,
+          });
           assert.isFalse(
             requests.some(
               (url) => url.pathname.includes("/threads/") || url.searchParams.has("$filter"),
@@ -290,7 +299,7 @@ const CASES: ReadonlyArray<readonly [string, (run: Run) => Effect.Effect<void, K
               attachmentId: provider.preset === "google" ? "part:1" : `${first.id}-a0`,
               name: "brief.pdf",
               type: "application/pdf",
-              bytes: 17,
+              bytes: provider.preset === "google" ? 17 : 17 + OUTLOOK_LISTS_OVER,
             },
           ]);
           assert.include(thread.messages[0].to, BILLING);
@@ -1173,7 +1182,7 @@ it.effect("an Outlook mail whose only file is inline still lists it", () =>
         {
           name: "receipt.png",
           type: "image/png",
-          bytes: 6,
+          bytes: 6 + OUTLOOK_LISTS_OVER,
           attachmentId: `${mail.id}-a0`,
           inline: true,
         },
@@ -1202,7 +1211,7 @@ it.effect("an Outlook cloud link is listed without an id and its read says what 
         {
           name: "logo.png",
           type: "image/png",
-          bytes: 6,
+          bytes: 6 + OUTLOOK_LISTS_OVER,
           attachmentId: `${mail.id}-a1`,
           inline: true,
         },
