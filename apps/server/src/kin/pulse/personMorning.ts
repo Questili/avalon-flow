@@ -200,7 +200,7 @@ export const morningBody = (sections: {
 /**
  * Each teammate whose day starts now gets their page once: their own late and due work, follow-ups
  * today and deals that need a word (only what they haven't been told as it stands), and what is
- * coming up. Those facts count as told, so no other notice repeats them. Returns who got one.
+ * coming up. The facts it names count as told, so no other notice repeats them. Returns who got one.
  */
 export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input: {
   readonly ctx: SenseContext;
@@ -327,20 +327,23 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       const due = fact.sense === "theirs_late" ? dueOf(fact) : undefined;
       if (due === undefined) return [];
       return [
-        fact.scope.clientTitle === undefined
-          ? `${fact.subject.title} was owed by ${when(due)}.`
-          : `${fact.scope.clientTitle} owed ${fact.subject.title} by ${when(due)}.`,
+        {
+          fact,
+          line:
+            fact.scope.clientTitle === undefined
+              ? `${fact.subject.title} was owed by ${when(due)}.`
+              : `${fact.scope.clientTitle} owed ${fact.subject.title} by ${when(due)}.`,
+        },
       ];
     });
-    const clients = [
-      ...(followUps === 0 ? [] : [`Follow-ups today: ${followUps}.`]),
-      ...(promised.length === 0 ? [] : [`Promised this week: ${promised.length}.`]),
-      ...promised.map(
-        (row) =>
-          `${row.title} for ${row.client}, ${row.dueAt <= to ? "due today" : `by ${when(row)}`}.`,
-      ),
+    const clients: ReadonlyArray<{ readonly line: string; readonly fact?: KinPulseFact }> = [
+      ...(followUps === 0 ? [] : [{ line: `Follow-ups today: ${followUps}.` }]),
+      ...(promised.length === 0 ? [] : [{ line: `Promised this week: ${promised.length}.` }]),
+      ...promised.map((row) => ({
+        line: `${row.title} for ${row.client}, ${row.dueAt <= to ? "due today" : `by ${when(row)}`}.`,
+      })),
       ...owedLate,
-      ...deals.map((fact) => fact.consequence),
+      ...deals.map((fact) => ({ fact, line: fact.consequence })),
     ];
     // Money still owed or unanswered, for a reader who may see it: every morning until settled.
     const money = yield* morningMoneyLines({
@@ -361,9 +364,19 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       if (due === undefined) return [];
       const line = holderLine(ctx, fact, due.dueAt);
       return [
-        `${line.key} ${line.title}, ${line.state}${line.reminder === undefined ? "" : `. ${line.reminder}`}`,
+        {
+          fact,
+          line: `${line.key} ${line.title}, ${line.state}${line.reminder === undefined ? "" : `. ${line.reminder}`}`,
+        },
       ];
     });
+    // A fact past a section's cut is only counted ("and 3 more"): it stays untold, so it is named
+    // later, and as facts come oldest first (`senseIn`), ahead of newer ones.
+    const counted = new Set(
+      [needsYou, clients].flatMap((lines) =>
+        lines.slice(SHOWN).flatMap((one) => (one.fact === undefined ? [] : [one.fact.key])),
+      ),
+    );
     const steps = !clientsOn
       ? []
       : yield* sql<{
@@ -434,7 +447,12 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       .filter((one) => !ahead.has(one.recordId))
       .toSorted((a, b) => a.at - b.at)
       .map((one) => one.line);
-    const body = morningBody({ needsYou, money, clients, comingUp });
+    const body = morningBody({
+      needsYou: needsYou.map((one) => one.line),
+      money,
+      clients: clients.map((one) => one.line),
+      comingUp,
+    });
     const messageId = yield* noticeHolder({
       orgId,
       personId,
@@ -452,7 +470,7 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       orgId,
       personId,
       eventId: messageId,
-      facts: [...deals, ...work],
+      facts: [...deals, ...work].filter((fact) => !counted.has(fact.key)),
       at,
       zone: ctx.zone,
     });

@@ -900,6 +900,41 @@ describe("a teammate's morning page", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect("counts what doesn't fit as more, and names those first the next morning", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      const names = Array.from({ length: 11 }, (_, i) => `Sample Studio ${i + 10}`);
+      for (const [i, title] of names.entries())
+        yield* insert({ id: `C-${i + 10}`, list: "clients", title, category: "prospect" });
+      const named = Effect.fn("test.named")(function* () {
+        const pages = yield* pagesTo(zoya);
+        return names.filter((name) => pages.at(-1)!.body.includes(name));
+      });
+      // Who the brief marked as told: the prospect's key, from `deal_no_next_step:<key>:<since>`.
+      const told = sql<{ key: string }>`SELECT t.fact_key AS key FROM kin_pulse_told t
+        JOIN kin_messages m ON m.org_id = t.org_id AND m.message_id = t.event_id
+        WHERE t.org_id = ${orgId} AND t.person_id = ${zoya} AND m.form = 'brief'
+          AND t.fact_key LIKE 'deal_no_next_step:%' ORDER BY t.fact_key`.pipe(
+        Effect.map((rows) => rows.map((row) => row.key.split(":")[1])),
+      );
+      const keysOf = (shown: ReadonlyArray<string>) =>
+        shown.map((name) => `C-${name.slice("Sample Studio ".length)}`);
+
+      yield* tickAt(MONDAY);
+      const first = yield* named();
+      assert.deepStrictEqual(first, names.slice(0, 8));
+      assert.include((yield* pagesTo(zoya))[0]!.body, "- and 3 more");
+      assert.deepStrictEqual(yield* told, keysOf(first));
+
+      yield* tickAt(MONDAY + DAY);
+      assert.lengthOf(yield* pagesTo(zoya), 2);
+      assert.deepStrictEqual(yield* named(), names.slice(8));
+      assert.deepStrictEqual(yield* told, keysOf(names));
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("a morning with nothing untold sends no page, so no push and no unread", () =>
     Effect.gen(function* () {
       yield* seed;
