@@ -5985,6 +5985,14 @@ it.effect.each(["team", "mine"] as const)(
       const restored = yield* ask(space, false);
       assert.include(String(restored.value.receipt), "stay paused");
       yield* check(3, "paused");
+
+      yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+        VALUES (${orgId},'Print slips',1,'waiting','waiting',0,0)`;
+      yield* kin.turn("chief", chat, "Archive the board again");
+      const held = (yield* ask()).value.widgetId;
+      const detail = ((yield* kin.widget(held)).state as CardState).detail ?? "";
+      assert.include(detail, "Print slips");
+      assert.notInclude(detail, "Count orders");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

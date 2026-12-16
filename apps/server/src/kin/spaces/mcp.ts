@@ -498,7 +498,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     if (!chief) return yield* chiefOnly;
     if (Object.keys(input).some((key) => key !== "archive" && key !== "space" && key !== "team"))
       return yield* invalid("Send only space and archive.");
-    const { snapshot, canResume } = yield* KinSpaces.retirement(person, input.space);
+    const { snapshot, canResume, waiting } = yield* KinSpaces.retirement(person, input.space);
     const { space, rev, name, archived, workflows } = snapshot;
     if (archived === input.archive)
       return yield* invalid(
@@ -548,6 +548,9 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
             detail: [
               workflows.length ? "These workflows will pause:" : "No workflows will pause.",
               ...workflows.map((one) => "• " + one.name),
+              ...(waiting.length
+                ? ["Paused workflows with waiting runs:", ...waiting.map((one) => "• " + one.name)]
+                : []),
               "Records stay. Restore from Spaces → Archived.",
             ].join("\n"),
             yes: "Archive space",

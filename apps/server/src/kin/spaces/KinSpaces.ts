@@ -28,6 +28,7 @@ import {
   KinWorkCreateInput,
   KinWorkUpdateInput,
   kinSpaceAggregate,
+  kinSpaceArchiveWorkflows,
   kinSpaceBlockKit,
   kinSpaceCanChoose,
   kinSpaceBlocks,
@@ -1234,14 +1235,24 @@ const rawAt = Effect.fn("KinSpaces.rawAt")(function* (
   return row;
 });
 
-const refused = (rev: number, errors: ReadonlyArray<KinSpaceProblem>) =>
-  ({ ok: false, rev, errors }) as const;
+const refused = (
+  rev: number,
+  errors: ReadonlyArray<KinSpaceProblem>,
+): Extract<KinSpaceShapeResult, { ok: false }> => ({ ok: false, rev, errors });
 
 const archiveAllowed = Effect.fn("KinSpaces.archiveAllowed")(function* (
   person: PersonIdentity,
   team: boolean,
 ) {
   if (team && !(yield* ownerLevel(person.orgId, person.personId))) return yield* notHere;
+});
+
+const archiveWorkflows = Effect.fn("KinSpaces.archiveWorkflows")(function* (
+  person: PersonIdentity,
+  space: string,
+) {
+  if (!(yield* ownerLevel(person.orgId, person.personId))) return [];
+  return kinSpaceArchiveWorkflows(yield* Processes.cards({ ...person, space }, "owners"));
 });
 
 export const retirement = Effect.fn("KinSpaces.retirement")(function* (
@@ -1255,17 +1266,9 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
   const now = yield* current(orgId, space, team ? TEAM : personId);
   if (!(yield* spaceOpenTo(person, yield* viewerFor([person], orgId), now)))
     return yield* unknownSpace;
-  const rows = yield* Processes.saved({ orgId, personId, space }, undefined, "owners");
-  const workflows = yield* Effect.forEach(
-    rows.filter((row) => row.status === "active"),
-    (row) =>
-      Effect.map(Processes.decode(row.body), (def) => ({
-        id: row.process_id,
-        rev: row.rev,
-        name: def.name,
-      })),
-  );
-  const mine = rows.filter((row) => row.status === "paused" && row.person_id === personId);
+  const workflows = now.archived ? [] : yield* archiveWorkflows(person, space);
+  const rows = now.archived ? yield* Processes.saved({ orgId, personId, space }) : [];
+  const mine = rows.filter((row) => row.status === "paused");
   const canResume =
     now.archived &&
     Option.isSome(
@@ -1278,13 +1281,14 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
     );
   return {
     canResume,
+    waiting: workflows.filter((flow) => flow.pending),
     snapshot: {
       space,
       personId,
       rev: now.rev,
       name: now.body.name,
       archived: now.archived,
-      workflows,
+      workflows: workflows.filter((flow) => !flow.pending),
     },
   };
 }, settled);
@@ -1532,6 +1536,25 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           if ((size?.n ?? 0) >= 50)
             return yield* invalid("This team already has 50 custom spaces.");
         } else if (!now.stored?.body) return yield* unknownSpace;
+        // Card taps already check their sealed retirement snapshot. On screen, losing a
+        // workflow is harmless, but a newly active one cannot keep running in an archived Space.
+        if (input.archive && screenPerson) {
+          const fresh = yield* archiveWorkflows(caller.person, space);
+          const shown = new Set(input.archiveActive);
+          if (fresh.some((flow) => !flow.pending && !shown.has(flow.id)))
+            return {
+              ...refused(now.rev, [
+                {
+                  code: "stale",
+                  message:
+                    input.archiveActive === undefined
+                      ? "Nothing was archived. Update Avalon Flow to review the active workflows."
+                      : "Workflows changed. Nothing was archived. Review the list and confirm again.",
+                },
+              ]),
+              archiveWorkflows: fresh,
+            };
+        }
         // Over a team list, the space is that list's own pages, never the starter it began from.
         const fields =
           added?.list === undefined
