@@ -7,8 +7,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
-const { state, box } = vi.hoisted(() => ({
-  state: { result: null as unknown, connected: true },
+const { state, box, markPermission } = vi.hoisted(() => ({
+  state: { result: null as unknown, connected: true, canMark: true },
+  markPermission: {},
   box: ({ children }: Props) => <div>{children}</div>,
 }));
 
@@ -25,9 +26,14 @@ vi.mock("gt-react-native", async () => {
   };
 });
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => {} }) }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => state.result }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: unknown) => (atom === markPermission ? state.canMark : state.result),
+}));
 vi.mock("./state/kinClient", () => ({
-  kinClient: { hostStatusList: () => ({}), hostRestartHandled: {} },
+  kinClient: {
+    hostStatusList: () => ({}),
+    hostRestartHandled: { permissionAtom: () => markPermission },
+  },
   refreshKinHost: () => {},
 }));
 vi.mock("./state/useKinHost", () => ({
@@ -60,9 +66,10 @@ const fine = (area: KinHostStatusRow["area"]): KinHostStatusRow => ({
 });
 const AREAS = ["memory_online", "backup", "disk_space", "last_restart", "agents"] as const;
 
-const draw = (result: unknown, connected = true, can = true) => {
+const draw = (result: unknown, connected = true, can = true, canMark = true) => {
   state.result = result;
   state.connected = connected;
+  state.canMark = canMark;
   const tap = { busy: false, line: null, failed: false, go: () => {} };
   return renderToStaticMarkup(
     <KinHostStatus
@@ -107,6 +114,11 @@ describe("the phone's host Status", () => {
       "Mark as handled",
       "Show more",
     ]);
+    // A teammate handed the company reads the rows; the taps and Mark as handled stay with owners.
+    const reader = draw(AsyncResult.success(rows), true, false, false);
+    expect(labels(reader)).toEqual(["Space", "Last restart"]);
+    expect(buttons(reader)).toEqual(["Show more"]);
+    expect(reader).not.toContain("Mark this once you&#x27;ve dealt with the skipped work.");
   });
 
   it("says a refusal without a retry, and a failure with one", () => {
