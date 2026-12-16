@@ -18,10 +18,10 @@ import type {
   KinOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { getMessages } from "gt-react-native";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
-import { m } from "../../../i18n/messages";
 import { nativeViewerErrorMessage, shareLocalAttachment } from "../../../lib/attachmentDownload";
 import {
   prepareTurnAttachments,
@@ -144,6 +144,7 @@ export async function kinFilesUploadDrafts(
     await kinFilesReleaseIds(environmentId, held);
     return { _tag: "failed", text } as const;
   };
+  const m = await getMessages();
   if (AsyncResult.isFailure(prepared))
     return failed(`${m(KIN_FILES.uploadDropped)} ${m(KIN_CHECK_CONNECTION)}`);
   if (prepared.value.status !== "ready") return failed(m(KIN_FILES.uploadFailed));
@@ -193,6 +194,7 @@ export async function kinFilesShare(input: {
 }): Promise<string | null> {
   const local = await kinFilesFetchLocal(input.environmentId, input.path, input.signal);
   if (input.signal.aborted) return null;
+  const m = await getMessages();
   if (local === null) return m(KIN_FILES.openFailed);
   try {
     await shareLocalAttachment({
@@ -202,7 +204,7 @@ export async function kinFilesShare(input: {
     });
     return null;
   } catch (cause) {
-    return nativeViewerErrorMessage(cause);
+    return nativeViewerErrorMessage(cause, m);
   } finally {
     local.dispose();
   }
@@ -214,7 +216,7 @@ export async function kinFilesChatOpen(input: {
   readonly orgId: KinOrgId;
   readonly id: KinFileId;
 }) {
-  const failed = m(KIN_FILES.openFailed);
+  const failed = (await getMessages())(KIN_FILES.openFailed);
   const answer = await runKinCommand(appAtomRegistry, kinFiles.get, {
     environmentId: input.environmentId,
     input: { orgId: input.orgId, id: input.id },
@@ -254,6 +256,7 @@ export async function kinFilesChatFetch(input: {
   readonly maxBytes: number;
   readonly signal: AbortSignal;
 }) {
+  const m = await getMessages();
   const failed = m(KIN_FILES.openFailed);
   const { opened } = input;
   const local = await kinFilesFetchLocal(input.environmentId, opened.url, input.signal);

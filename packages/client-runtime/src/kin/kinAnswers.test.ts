@@ -1,5 +1,5 @@
 import { EnvironmentAuthorizationError, KinChatError } from "@t3tools/contracts";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -26,7 +26,7 @@ describe("kinFailure", () => {
         refusal("limit", message),
         "",
         {},
-        ((words: string | Msg) => "translated: " + mFallback(words)) as M,
+        ((words: string | Msg) => "translated: " + mSource(words)) as M,
       ),
     ).toEqual({
       kind: "invalid",

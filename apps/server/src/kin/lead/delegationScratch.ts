@@ -20,18 +20,47 @@ export const WORKER_LAST_WORD =
  * A Kin agent's checkout is its memory, never a task's workspace: a task it delegates without a
  * project works in Scratch. Optional services so test runtimes without them still build.
  */
-export const makeDelegationScratch = Effect.gen(function* () {
+export const makeDelegationScratch = Effect.fn("KinDelegationScratch.make")(function* <
+  E extends { readonly message: string },
+>(
+  readProject: (
+    projectId: ProjectId,
+    options: { readonly includeDeleted: true },
+  ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string }>, E>,
+) {
   const managedFolders = yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders);
   const serverConfig = yield* Effect.serviceOption(ServerConfig);
 
-  /** Scratch's project for a Kin agent's parent checkout; `undefined` for any other. */
-  const project = Effect.fn("KinDelegationScratch.project")(function* <E>(
+  /**
+   * Whether the parent works in a Kin agent's checkout. A deleted project's checkout is still its
+   * agent's memory; a project the store never had has none to protect, as for T3's own tasks; a
+   * read that fails stops the task.
+   */
+  const inKinWorkspace = Effect.fn("KinDelegationScratch.inKinWorkspace")(function* (
     parent: OrchestrationV2ThreadProjection["thread"],
-    parentProject: Effect.Effect<{ readonly workspaceRoot: string }, E>,
   ) {
-    if (Option.isNone(serverConfig)) return undefined;
-    const parentRoot = parent.worktreePath ?? (yield* parentProject).workspaceRoot;
-    if (!isKinWorkspace(serverConfig.value.stateDir, parentRoot)) return undefined;
+    if (Option.isNone(serverConfig)) return false;
+    const parentRoot =
+      parent.worktreePath ??
+      Option.getOrUndefined(
+        yield* readProject(parent.projectId, { includeDeleted: true }).pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({
+                code: "orchestration_error",
+                message: `Unable to read project ${parent.projectId}: ${error.message}`,
+              }),
+          ),
+        ),
+      )?.workspaceRoot;
+    return parentRoot !== undefined && isKinWorkspace(serverConfig.value.stateDir, parentRoot);
+  });
+
+  /** Scratch's project for a Kin agent's parent checkout; `undefined` for any other. */
+  const project = Effect.fn("KinDelegationScratch.project")(function* (
+    parent: OrchestrationV2ThreadProjection["thread"],
+  ) {
+    if (!(yield* inKinWorkspace(parent))) return undefined;
     const scratch = Option.isNone(managedFolders)
       ? Option.none()
       : yield* managedFolders.value.ensureScratchProject.pipe(Effect.option);
@@ -76,16 +105,11 @@ export const makeDelegationScratch = Effect.gen(function* () {
   });
 
   /** The task as a Kin agent's worker reads it: its own brief, then `WORKER_LAST_WORD`. */
-  const brief = Effect.fn("KinDelegationScratch.brief")(function* <E>(
+  const brief = Effect.fn("KinDelegationScratch.brief")(function* (
     parent: OrchestrationV2ThreadProjection["thread"],
-    parentProject: Effect.Effect<{ readonly workspaceRoot: string }, E>,
     task: string,
   ) {
-    if (Option.isNone(serverConfig)) return task;
-    const parentRoot = parent.worktreePath ?? (yield* parentProject).workspaceRoot;
-    return isKinWorkspace(serverConfig.value.stateDir, parentRoot)
-      ? `${task}\n\n${WORKER_LAST_WORD}`
-      : task;
+    return (yield* inKinWorkspace(parent)) ? `${task}\n\n${WORKER_LAST_WORD}` : task;
   });
 
   return { project, workspace, brief };

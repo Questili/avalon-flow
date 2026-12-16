@@ -6,7 +6,7 @@
  */
 
 import { kinNoticesOnlyChat, type KinFileItem, type KinOrgId } from "@t3tools/contracts";
-import { mFallback, msg, part, plural } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { clampFileAttachmentUploadBytes } from "../state/attachments.ts";
@@ -53,7 +53,7 @@ export const kinFileSendable = (item: Pick<KinFileItem, "kind" | "doc" | "trashe
 export function kinFileSendTooLarge(
   file: { readonly name: string; readonly bytes?: number | undefined },
   maxBytes: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (file.bytes === undefined || file.bytes <= maxBytes) return null;
   return resolve(
@@ -143,7 +143,7 @@ export async function kinFileSendToChat<Opened extends KinFileSendOpened, Body>(
   readonly stage: (opened: Opened, body: Body) => Promise<string | null> | string | null;
   readonly resolve?: M;
 }): Promise<KinFileSendOutcome> {
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const { item, maxBytes } = input;
   if (!kinFileSendable(item)) return { _tag: "refused", message: resolve(KIN_FILE_SEND.gone) };
   const listed = kinFileSendTooLarge(item, maxBytes, resolve);

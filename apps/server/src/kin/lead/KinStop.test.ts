@@ -38,7 +38,7 @@ import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime } from "../../../testkit/DeterministicRuntime.ts";
 import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { KinReplyBridge } from "../reply/KinReplyBridge.ts";
@@ -116,6 +116,17 @@ const lastRunStatus = (threadId: ThreadId) =>
     threads
       .getThreadProjection(threadId)
       .pipe(Effect.map((projection) => projection.runs.at(-1)?.status)),
+  );
+/** T3's own worker may be the one carrying a stop, so the stored end is what says it landed. */
+const runInterrupted = (threadId: ThreadId) =>
+  Effect.flatMap(ThreadManagement.ThreadManagementService, (threads) =>
+    threads.streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" }).pipe(
+      Stream.filter(
+        ({ event }) => event.type === "run.updated" && event.payload.status === "interrupted",
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+    ),
   );
 const stillRunningOf = (state: KinOrgState) => (state.paused ? state.stillRunning : undefined);
 /** A fan-out that stops nothing; what runs is written as invented projection rows. */
@@ -893,6 +904,7 @@ describe("KinStop", () => {
           }
           yield* worker.drain();
           for (const slot of [first!, second!]) {
+            yield* runInterrupted(slot.threadId);
             assert.strictEqual(yield* lastRunStatus(slot.threadId), "interrupted");
           }
         }).pipe(
@@ -2016,6 +2028,8 @@ describe("KinStop", () => {
 
           // The stream drops and the run ends before it comes back.
           yield* Deferred.succeed(drop, undefined);
+          yield* Deferred.succeed(release, undefined);
+          yield* runInterrupted(leadThread);
           yield* letGo(release);
           assert.strictEqual(yield* lastRunStatus(leadThread), "interrupted");
           assert.notProperty(yield* stop.view(owner, orgId), "stillRunning");

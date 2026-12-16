@@ -20,11 +20,8 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("gt-react-native", async () => {
-  const { m } = await import("../../i18n/messages");
-  return {
-    ...(await vi.importActual<typeof import("gt-react-native")>("gt-react-native")),
-    useMessages: () => m,
-  };
+  const gt = await vi.importActual<typeof import("gt-react-native")>("gt-react-native");
+  return { ...gt, useMessages: () => gt.mSource };
 });
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => {} }) }));
 vi.mock("@effect/atom-react", () => ({

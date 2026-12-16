@@ -3,6 +3,13 @@ import { translatableMessage } from "../errors/translatable.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
+import * as EnvironmentSessions from "./environmentSessions.ts";
+import {
+  type EnvironmentConnection as SessionConnection,
+  INITIAL_SESSION_GENERATION,
+  nextSessionGeneration,
+  type SessionGeneration,
+} from "./environmentSessions.ts";
 import { reuseUnchanged } from "./serverConfigProjection.ts";
 export { runStreamInEnvironment, followStreamInEnvironment } from "./environmentStreams.ts";
 import {
@@ -22,7 +29,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import type { ConnectionAttemptError, SupervisorConnectionState } from "../connection/model.ts";
+import type { ConnectionAttemptError } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import {
   type EnvironmentRpcInput,
@@ -680,10 +687,11 @@ export const selectEnvironmentQueryData = <A, E>(result: AsyncResult.AsyncResult
 
 /** The supervisor's state and session, and the supervisor: a new one is a new registration. */
 type EnvironmentConnection = readonly [
-  SupervisorConnectionState,
-  Option.Option<RpcSession.RpcSession>,
+  ...SessionConnection,
   EnvironmentSupervisor.EnvironmentSupervisor["Service"],
 ];
+const sessionConnection = (connection: EnvironmentConnection | null): SessionConnection | null =>
+  connection && [connection[0], connection[1]];
 
 const connectionAtomsByRuntime = new WeakMap<
   object,
@@ -763,9 +771,8 @@ const sessionGenerationAtomsByRuntime = new WeakMap<
 >();
 
 /**
- * Counts established sessions; it changes only when a new one comes up, so failed one-shot reads
- * can watch it to run again. Keyed on the session object because the supervisor's `generation`
- * restarts when the registry installs a new supervisor (re-pairing, route edits).
+ * Counts established sessions (`nextSessionGeneration`), so failed one-shot reads can watch it to
+ * run again. `EnvironmentSessions.sessionGeneration` is the same count for services.
  */
 export function environmentSessionGenerationAtom<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
@@ -775,19 +782,11 @@ export function environmentSessionGenerationAtom<R, ER>(
   if (family === undefined) {
     const connectionAtom = environmentConnectionAtoms(runtime);
     const sessionsSeen = Atom.family((id: EnvironmentIdType) =>
-      Atom.make(
-        (get): { readonly session: RpcSession.RpcSession | null; readonly count: number } => {
-          const previous = Option.getOrElse(
-            get.self<{ readonly session: RpcSession.RpcSession | null; readonly count: number }>(),
-            () => ({ session: null, count: 0 }),
-          );
-          const connection = AsyncResult.getOrElse(get(connectionAtom(id)), () => null);
-          if (connection === null || connection[0].phase !== "connected") return previous;
-          const session = Option.getOrNull(connection[1]);
-          return session === null || session === previous.session
-            ? previous
-            : { session, count: previous.count + 1 };
-        },
+      Atom.make((get): SessionGeneration =>
+        nextSessionGeneration(
+          Option.getOrElse(get.self<SessionGeneration>(), () => INITIAL_SESSION_GENERATION),
+          sessionConnection(AsyncResult.getOrElse(get(connectionAtom(id)), () => null)),
+        ),
       ),
     );
     family = Atom.family((id: EnvironmentIdType) =>
@@ -1122,6 +1121,33 @@ export function createEnvironmentCommand<R, ER, Input, A, E>(
       ),
   });
 }
+
+/**
+ * A command for services, as `createEnvironmentCommand` is for atoms: `permission` gets the same
+ * scope check first, and guarded requests inside `effect` check their destination again.
+ */
+export const runEnvironmentCommand = Effect.fn("EnvironmentCommand.run")(function* <A, E>(
+  environmentId: EnvironmentIdType,
+  effect: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+  permission?: { readonly method: string; readonly input?: unknown },
+) {
+  const sessions = yield* EnvironmentSessions.EnvironmentSessions;
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  if (permission !== undefined) {
+    yield* sessions.authorize(environmentId, permission.method, permission.input);
+  }
+  return yield* registry.run(
+    environmentId,
+    effect.pipe(Effect.provideService(RpcPermissionGuard, { authorize: sessions.authorize })),
+  );
+});
+
+/** `createEnvironmentRpcCommand` for services: one guarded request with its scope check. */
+export const runEnvironmentRpcCommand = <TTag extends EnvironmentUnaryRpcTag>(
+  environmentId: EnvironmentIdType,
+  tag: TTag,
+  input: EnvironmentRpcInput<TTag>,
+) => runEnvironmentCommand(environmentId, requestGuarded(tag, input), { method: tag, input });
 
 export function createEnvironmentRpcQueryAtomFamily<
   R,

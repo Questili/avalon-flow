@@ -1,7 +1,7 @@
 import type { KinPresence } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import type { AsyncResult } from "effect/reactivity";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { kinPresenceLine, type KinStopState } from "./kinLive.ts";
 
@@ -103,7 +103,7 @@ export function kinStopOutcome(
 }
 
 /** The group Stop dialog's words, for web and phone alike. */
-export function kinStopDialogCopy(resolve: M = mFallback) {
+export function kinStopDialogCopy(resolve: M = mSource) {
   return {
     title: resolve(msg("Stop agents in this chat?")),
     titleOne: (name: string) => resolve(msg`Stop ${{ name }}?`),

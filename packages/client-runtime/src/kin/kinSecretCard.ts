@@ -8,6 +8,16 @@ export type KinSecretCardExtra = {
   readonly use?: { readonly kind: "connection_key"; readonly label: string } | undefined;
 };
 
+/** A company card's short label, where T3's own would name the wrong lifetime or reader. */
+export const kinSecretLabel = (
+  item: KinSecretCardExtra & { readonly delivery?: string | undefined },
+  resolve: M,
+) => {
+  if (item.use !== undefined) return resolve(msg("Hidden from agent"));
+  if (item.lifetime !== "reply" || item.delivery !== "file") return undefined;
+  return resolve(msg("Agent access for this reply"));
+};
+
 /** A company card's words: T3's 24 hours and "the agent can read" aren't true for it. */
 export const kinSecretNote = (
   item: KinSecretCardExtra & { readonly delivery?: string | undefined; readonly fields?: unknown },

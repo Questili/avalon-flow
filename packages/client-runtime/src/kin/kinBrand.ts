@@ -9,7 +9,7 @@ import {
   type KinCompanyProfileSetInput,
   type KinOrgId,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 export const KIN_BRAND = {
   title: "Brand",
@@ -146,7 +146,7 @@ export const KIN_LOGO_ACCEPT = "image/png,image/jpeg,image/svg+xml,.png,.jpg,.jp
  */
 export function kinLogoFile(
   file: { readonly name: string; readonly type: string; readonly size: number },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ):
   | {
       readonly ok: true;

@@ -5,7 +5,7 @@ import {
   mapRemoteEnvironmentError,
 } from "../connection/errors.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { AuthStandardClientScopes, EnvironmentId } from "@t3tools/contracts";
 
 import { KIN_JOIN_LINK_SPENT } from "./kinInviteOnboarding.ts";
@@ -341,7 +341,7 @@ describe("kinAccessEndedCopy", () => {
   it("sends a teammate to a new join link and promises no Let back in, which never applies to them", () => {
     for (const device of ["phone", "browser"] as const) {
       for (const left of [false, true]) {
-        const detail = mFallback(kinAccessEndedCopy(device, left).detail);
+        const detail = mSource(kinAccessEndedCopy(device, left).detail);
         expect(detail.toLowerCase()).toContain(`this ${device}`);
         expect(detail).toContain(
           "new join link: opening it brings you back with your chats and tasks.",

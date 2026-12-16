@@ -19,8 +19,8 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock("gt-react-native", async () => {
-  const { m } = await import("../../i18n/messages");
-  return { useMessages: () => m, useLocale: () => "en" };
+  const { mSource } = await vi.importActual<typeof import("gt-react-native")>("gt-react-native");
+  return { useMessages: () => mSource, useLocale: () => "en" };
 });
 vi.mock("./state/useKinStop", async () => {
   // The host's pause state as the app reads it on opening: no press on this phone.

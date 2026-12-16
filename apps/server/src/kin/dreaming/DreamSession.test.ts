@@ -23,7 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime } from "../../../testkit/DeterministicRuntime.ts";
 import { orchestrationHarness, orgId, toolCall } from "../lead/WakeupRunner.testkit.ts";
 import * as DreamSession from "./DreamSession.ts";
 

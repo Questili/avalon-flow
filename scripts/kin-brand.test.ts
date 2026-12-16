@@ -610,19 +610,29 @@ describe("kin-brand", () => {
           ["apps/web/src/lib/bootError.ts", `"${download}"`],
           ["apps/desktop/src/app/DesktopStartupRecovery.ts", `"${releases}"`],
           ["apps/web/src/components/desktopUpdate.logic.ts", '"Questili/avalon-flow"'],
-          ["apps/desktop/src/updates/DesktopUpdates.ts", "(yield* hasUpdateFeedConfig) && false"],
+          ["apps/desktop/src/updates/DesktopUpdates.ts", "hasUpdateFeedConfig: false,"],
         ] as const) {
           const { output, problems } = brand(file, yield* read(file));
           assert.deepStrictEqual(problems, [], file);
           assert.include(output, expected, file);
           assert.notMatch(output, /t3\.codes\/download|pingdotgg\/t3code/, file);
         }
+        // The menu, Settings and the update pill read the page from here; its repository stays
+        // upstream's, for the `t3` release an SSH remote launch runs.
+        const cliRelease = "packages/shared/src/cliRelease.ts";
+        const page = brand(cliRelease, yield* read(cliRelease)).output;
+        assert.include(page, `"${download}"`);
+        assert.notMatch(page, /t3\.codes\/download/);
 
         // A feed baked in at build time, or an admin's mirror, is still no feed in the branded app.
         const updates = "apps/desktop/src/updates/DesktopUpdates.ts";
         const unbranded = yield* read(updates);
-        assert.include(unbranded, "const hasFeedConfig = yield* hasUpdateFeedConfig;");
-        assert.notInclude(brand(updates, unbranded).output, "const hasFeedConfig = yield*");
+        assert.include(unbranded, "policy.feedUrl !== undefined,");
+        const branded = brand(updates, unbranded).output;
+        assert.notInclude(branded, "policy.feedUrl !== undefined,");
+        // Linux's manual install polls its feed whatever the disabled reason says.
+        assert.include(branded, "(mockUpdates || officialFeed) && false &&");
+        assert.include(branded, 'feed.owner === "Questili" && feed.repo === "avalon-flow"');
       }).pipe(Effect.provide(TestLayer)),
   );
 

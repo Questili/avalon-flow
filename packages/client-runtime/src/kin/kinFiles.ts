@@ -21,7 +21,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, part, plural } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
 
@@ -183,7 +183,7 @@ export const KIN_FILES = {
 } as const;
 
 /** A doc in Trash says where it went; `deleted` is who deleted it and when, when known. */
-export const kinDocInTrash = (deleted: string | null, resolve: M = mFallback) =>
+export const kinDocInTrash = (deleted: string | null, resolve: M = mSource) =>
   deleted === null
     ? resolve(msg("This doc is in Trash. Restore it from Files › Trash."))
     : resolve(msg`${{ deleted }}. This doc is in Trash. Restore it from Files › Trash.`);
@@ -193,7 +193,7 @@ export function kinFileActionLabel(
   action: KinFileAction,
   item: Pick<KinFileItem, "kind" | "doc">,
   files: "download" | "open",
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (action !== "open")
     return resolve(
@@ -218,7 +218,7 @@ export const kinFilesTrail = (names: ReadonlyArray<string>) =>
   (names.length <= 3 ? names : [names[0], "…", ...names.slice(-2)]).join(" › ");
 
 /** A search hit's folder, as a person reads it: "Files › Clients › Lumen Grove". */
-export const kinFilesWhere = (path: ReadonlyArray<KinFileStep>, resolve: M = mFallback) =>
+export const kinFilesWhere = (path: ReadonlyArray<KinFileStep>, resolve: M = mSource) =>
   kinFilesCrumbs({ path }, resolve)
     .map((step) => step.name)
     .join(" › ");
@@ -246,7 +246,7 @@ export function kinFilesOutcome(
   kind: KinFileChangeKind,
   answer: AsyncResult.AsyncResult<KinFilesChangeResult, unknown>,
   to: KinFileStep | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinFilesOutcome {
   if (!AsyncResult.isSuccess(answer))
     return {
@@ -274,7 +274,7 @@ export function kinFilesOutcome(
 }
 
 /** The ⋯ button on a row, named for its item. */
-export const kinFileMoreLabel = (name: string, resolve: M = mFallback) =>
+export const kinFileMoreLabel = (name: string, resolve: M = mSource) =>
   resolve(msg`More actions for ${{ name }}`);
 
 /** The upload path's limit for one file; larger ones are refused before they leave the device. */
@@ -306,7 +306,7 @@ const KIND_WORDS = {
  * "12 KB", "3.4 MB": what a person reads, base 1024 as file managers show it. Nothing is counted
  * in bytes, so "1007 B" never sits above "1 KB": a file under 1 KB is "1 KB", an empty one "0 KB".
  */
-export function kinFileSize(bytes: number | undefined, resolve: M = mFallback): string {
+export function kinFileSize(bytes: number | undefined, resolve: M = mSource): string {
   if (bytes === undefined) return "";
   const units = ["KB", "MB", "GB", "TB"] as const;
   let value = bytes === 0 ? 0 : Math.max(bytes, 1024) / 1024;
@@ -320,7 +320,7 @@ export function kinFileSize(bytes: number | undefined, resolve: M = mFallback): 
 }
 
 /** Who made a change, as every Kin screen names them; Kin itself is "Avalon Flow". */
-function kinFileByName(by: KinFileBy, names: KinWhoNames, resolve: M = mFallback) {
+function kinFileByName(by: KinFileBy, names: KinWhoNames, resolve: M = mSource) {
   if (by._tag === "system") return resolve(KIN_FILES.avalon);
   if (by._tag === "agent")
     return kinWorkName({ _tag: "agent", agentId: by.agentId }, names, resolve(KIN_FILES.you));
@@ -331,7 +331,7 @@ function kinFileByName(by: KinFileBy, names: KinWhoNames, resolve: M = mFallback
  * Who made one version, in full: "Maya", "Maya's coding agent", "Finance, for Maya", or
  * "Avalon Flow". An agent's save is a version like anyone's, named for the person it worked for.
  */
-export function kinFileAuthor(by: KinFileBy, names: KinWhoNames, resolve: M = mFallback): string {
+export function kinFileAuthor(by: KinFileBy, names: KinWhoNames, resolve: M = mSource): string {
   if (by._tag === "system") return resolve(KIN_FILES.avalon);
   const person = (personId: NonNullable<Extract<KinFileBy, { _tag: "agent" }>["for"]>) =>
     kinWorkName({ _tag: "person", personId }, names, resolve(KIN_FILES.you));
@@ -352,7 +352,7 @@ const dayFormat = kinWhenFormat("date");
 const dayYearFormat = kinWhenFormat("dateYear");
 
 /** "today 14:02", "yesterday 09:10", "12 Nov", or "12 Nov 2025" for another year. */
-function kinFileWhen(at: string, now: Date, resolve: M = mFallback): string {
+function kinFileWhen(at: string, now: Date, resolve: M = mSource): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "";
   const days = kinDaysBetween(now, date);
@@ -385,7 +385,7 @@ export function kinFileRow(
   item: KinFileItem,
   names: KinWhoNames,
   now: Date,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinFileRowView {
   const icon = kinFileIcon(item);
   const kind = resolve(KIND_WORDS[icon]);
@@ -415,7 +415,7 @@ export function kinFileRow(
 function kinFileTrashLine(
   trashed: NonNullable<KinFileItem["trashed"]>,
   names: KinWhoNames,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const who = kinFileByName(trashed.by, names, resolve);
   const days = trashed.daysLeft;
@@ -467,7 +467,7 @@ export function kinFilesBrowse(items: ReadonlyArray<KinFileItem>, sort: KinFiles
 /** The path a person can walk back up: the top first, then each folder down to the open one. */
 export function kinFilesCrumbs(
   result: Pick<KinFilesListResult, "folder" | "path">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinFileStep & { readonly top: boolean }> {
   const steps = [...result.path];
   if (result.folder !== undefined) steps.push({ id: result.folder.id, name: result.folder.name });
@@ -513,7 +513,7 @@ export function kinFileOwnersOnlySwitch(
     KinFileItem,
     "doc" | "trashed" | "parentId" | "audience" | "narrower" | "ownersFixed" | "role" | "untrusted"
   >,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly checked: boolean; readonly off: string | null } | null {
   if (item.trashed !== undefined || item.parentId === null) return null;
   if (item.doc !== undefined && item.narrower !== true) return null;
@@ -549,7 +549,7 @@ export function kinFilesChangedText(
   kind: KinFileChangeKind,
   changed: Pick<KinFilesChanged, "items" | "placed">,
   to: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const count = changed.items.length;
   const name = changed.items[0]?.name ?? "";
@@ -607,19 +607,19 @@ export function kinFilesRefusal(cause: unknown, what: string) {
 }
 
 /** The question's title: named people now, or only people given that place later. */
-export function kinFilesWiderTitle(gains: ReadonlyArray<unknown>, resolve: M = mFallback): string {
+export function kinFilesWiderTitle(gains: ReadonlyArray<unknown>, resolve: M = mSource): string {
   return resolve(gains.length === 0 ? KIN_FILES.widerLaterTitle : KIN_FILES.widerTitle);
 }
 
 /** The go-ahead: "Let them see it" only when there is a "them". */
-export function kinFilesWidenLabel(gains: ReadonlyArray<unknown>, resolve: M = mFallback): string {
+export function kinFilesWidenLabel(gains: ReadonlyArray<unknown>, resolve: M = mSource): string {
   return resolve(gains.length === 0 ? KIN_FILES.widenLater : KIN_FILES.widen);
 }
 
 /** Who would gain sight of an item moved or copied into a wider folder. */
 export function kinFilesWiderText(
   gains: ReadonlyArray<{ readonly name: string }>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const names = gains.map((gain) => gain.name);
   const count = names.length;
@@ -636,7 +636,7 @@ export function kinFilesWiderText(
 }
 
 /** Empty Trash's confirm: it names exactly what goes. */
-export function kinFilesEmptyTrashTitle(count: number, resolve: M = mFallback): string {
+export function kinFilesEmptyTrashTitle(count: number, resolve: M = mSource): string {
   return resolve(
     msg`${plural(
       { count },
@@ -651,7 +651,7 @@ export function kinFilesEmptyTrashTitle(count: number, resolve: M = mFallback): 
 /** What Empty Trash deletes, by name: the first few, then how many more. */
 export function kinFilesEmptyTrashDetail(
   names: ReadonlyArray<string>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const shown = names.slice(0, 3).join(", ");
   const more = names.length - 3;
@@ -662,7 +662,7 @@ export function kinFilesEmptyTrashDetail(
     : resolve(msg`${{ shown }} will be deleted for good. This can't be undone.`);
 }
 
-export function kinFilesEmptied(removed: number, resolve: M = mFallback): string {
+export function kinFilesEmptied(removed: number, resolve: M = mSource): string {
   return resolve(
     msg`${plural(
       { removed },
@@ -683,7 +683,7 @@ export function kinFilesNameTaken(
   siblings: ReadonlyArray<Pick<KinFileItem, "id" | "name">>,
   name: string,
   self: KinFileItem["id"] | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const wanted = name.trim().normalize("NFC");
   const clash = siblings.find((item) => item.id !== self && item.name.normalize("NFC") === wanted);
@@ -695,7 +695,7 @@ export function kinFilesNameTaken(
 /** What an upload under way says from its first moment: the file, or how many. */
 export function kinFilesUploading(
   files: ReadonlyArray<{ readonly name: string }>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const count = files.length;
   if (count === 1) return resolve(msg`Uploading ${{ name: files[0]!.name }}…`);
@@ -707,7 +707,7 @@ export function kinFilesUploading(
 /** Files an upload didn't keep (the connection or the host dropped it), named so they can be sent again. */
 export function kinFilesNotUploaded(
   files: ReadonlyArray<{ readonly name: string }>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const count = files.length;
   if (count === 1)
@@ -722,7 +722,7 @@ export function kinFilesNotUploaded(
 /** Files this device won't send: too large for the upload path, or empty. */
 export function kinFilesUploadRefused(
   files: ReadonlyArray<{ readonly name: string; readonly size: number }>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const tooLarge = files.find((file) => file.size > KIN_FILES_MAX_BYTES);
   if (tooLarge !== undefined)
@@ -737,7 +737,7 @@ export function kinFilesUploadRefused(
 
 /** Moving or copying into a folder: none into itself, below itself, or where it already is. */
 /** The picker's way to put it in the folder open there, naming that folder: "Move to Archive". */
-export const kinFilesPutLabel = (copy: boolean, folder: string, resolve: M = mFallback) =>
+export const kinFilesPutLabel = (copy: boolean, folder: string, resolve: M = mSource) =>
   copy ? resolve(msg`Copy to ${{ folder }}`) : resolve(msg`Move to ${{ folder }}`);
 
 /**
@@ -748,7 +748,7 @@ export function kinFilesClashText(
   refused: string,
   folder: string,
   name: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (!refused.startsWith("Something of that name is already")) return refused;
   return resolve(
@@ -760,7 +760,7 @@ export function kinFilesPickerProblem(
   moving: ReadonlyArray<Pick<KinFileItem, "id" | "parentId">>,
   target: { readonly id: KinFileItem["id"]; readonly path: ReadonlyArray<KinFileStep> },
   copy: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const chain = new Set([...target.path.map((step) => step.id), target.id]);
   if (moving.some((item) => chain.has(item.id))) return resolve(KIN_FILES.pickerInside);
@@ -826,7 +826,7 @@ export function kinFileVersions(
   changes: ReadonlyArray<KinFileChange>,
   names: KinWhoNames,
   now: Date,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinFileVersionView> {
   const saves = changes.filter(
     (line) =>

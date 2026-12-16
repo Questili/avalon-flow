@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { kinNow } from "./kinNow.ts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import { KIN_FOLD_MESSAGE, kinFoldStart } from "./kinFold.ts";
 import { kinMessageText } from "./kinMessagePage.ts";
 import {
@@ -338,7 +338,7 @@ export const kinFoldDecision = (row: Pick<KinFoldFeedRow, "decision">) =>
 
 function kinAuthorLabel(message: KinMessage, viewer: KinFeedViewer): string {
   const { author } = message;
-  const resolve = viewer.resolve ?? mFallback;
+  const resolve = viewer.resolve ?? mSource;
   if (author._tag === "agent")
     return viewer.agentNames.get(author.agentId) ?? resolve(msg("Agent"));
   if (author._tag === "human")
@@ -1320,7 +1320,7 @@ export const kinImageText = (image: { readonly alt: string | null }) =>
   image.alt?.trim() ? `Image: ${image.alt.trim()}` : "Image";
 
 /** Words as a folded bubble shows them, read aloud as plain text: its start and "Show more". */
-export function kinFoldedWords(words: string, resolve: M = mFallback): string {
+export function kinFoldedWords(words: string, resolve: M = mSource): string {
   const start = kinFoldStart(words, KIN_FOLD_MESSAGE);
   return start === null
     ? kinPlainText(words)

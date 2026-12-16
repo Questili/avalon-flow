@@ -1,5 +1,4 @@
 import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { m } from "../../../i18n/messages";
 import { KIN_ONLY } from "../../../lib/kinOnly";
 import {
   KIN_ONLY_NO_HOST,
@@ -10,7 +9,7 @@ import {
   KIN_TEAMMATE_UNREACHABLE,
 } from "../kinOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, type M } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useState, type ReactNode } from "react";
@@ -64,7 +63,7 @@ import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
 const ACCESS_ENDED = kinAccessEndedCopy("phone");
 
 /** A Kin chat or the chat list that can't open, in the words web uses too (`KIN_DEAD_END`). */
-export function kinDeadEnd(tag: keyof typeof KIN_DEAD_END) {
+export function kinDeadEnd(tag: keyof typeof KIN_DEAD_END, m: M) {
   const copy = KIN_DEAD_END[tag];
   return {
     title: m(copy.title),
@@ -149,7 +148,7 @@ export function KinScreenState(props: {
                 onAction: () => navigation.navigate("SettingsEnvironmentNew"),
               }
             : {
-                ...kinDeadEnd("noHost"),
+                ...kinDeadEnd("noHost", m),
                 onAction: () => navigation.navigate("SettingsEnvironments"),
               })}
         />
@@ -166,7 +165,7 @@ export function KinScreenState(props: {
       ) : (
         <EmptyState
           variant="plain"
-          {...(KIN_ONLY ? KIN_ONLY_UNAUTHORIZED : kinDeadEnd("unauthorized"))}
+          {...(KIN_ONLY ? KIN_ONLY_UNAUTHORIZED : kinDeadEnd("unauthorized", m))}
         />
       );
     case "noIdentity":
@@ -177,7 +176,7 @@ export function KinScreenState(props: {
           detail="Ask your team to add you, then come back."
         />
       ) : (
-        <EmptyState variant="plain" {...kinDeadEnd("noIdentity")} />
+        <EmptyState variant="plain" {...kinDeadEnd("noIdentity", m)} />
       );
     case "error":
       return (

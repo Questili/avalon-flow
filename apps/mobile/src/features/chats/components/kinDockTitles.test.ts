@@ -1,4 +1,4 @@
-import { mFallback, type M } from "gt-react-native";
+import { mSource, type M } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -9,7 +9,7 @@ import {
 } from "./kinDockTitles";
 
 // Stands in for the language on screen: every title that reaches it comes back marked.
-const shown = ((message, values) => `«${mFallback(message, values)}»`) as M;
+const shown = ((message, values) => `«${mSource(message, values)}»`) as M;
 
 describe("kinDockNativeTitles", () => {
   it("names every place of the dock in the language on screen, so the native bar never falls back to English", () => {

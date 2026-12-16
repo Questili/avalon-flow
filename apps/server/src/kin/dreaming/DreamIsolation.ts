@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { DREAM_THREAD_PREFIX } from "../lead/sessionPolicy.ts";
 import {
   type AuthSettings,
@@ -27,11 +27,11 @@ const narrowModes = new Set<string>(["default", "plan", "dontAsk", "acceptEdits"
  * apart from the owner's model credentials, and its only tools read and edit the checkout. Approvals for anything else reach DreamSession, which declines.
  */
 const isolateClaudeDream = (
-  options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions,
+  options: ClaudeAdapter.ClaudeAgentSdkQueryOptions,
   auth: AuthSettings,
   confinement: HookCallbackMatcher,
   environment: NodeJS.ProcessEnv,
-): ClaudeAdapterV2.ClaudeAgentSdkQueryOptions => {
+): ClaudeAdapter.ClaudeAgentSdkQueryOptions => {
   const {
     mcpServers: _mcpServers,
     allowedTools: _allowedTools,
@@ -118,14 +118,14 @@ export const dreamOptionFields = new Set([
 
 /** Wraps the Claude query runner; a no-op for every thread that is not a Kin dream. */
 export const claudeQueryRunner = <E, R>(
-  base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunner, E, R>,
+  base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner, E, R>,
 ) =>
   Layer.effect(
-    ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
+    ClaudeAdapter.ClaudeAgentSdkQueryRunner,
     Effect.gen(function* () {
-      const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+      const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
       const confiner = yield* makeConfiner();
-      return ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+      return ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
         ...runner,
         open: Effect.fn("KinDreamIsolation.open")(function* (input) {
           if (!input.threadId.startsWith(threadPrefix)) return yield* runner.open(input);

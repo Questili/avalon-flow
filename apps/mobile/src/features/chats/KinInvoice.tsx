@@ -49,7 +49,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react-native";
+import { getMessages, useGT, useMessages } from "gt-react-native";
 import { type ComponentProps, useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -593,7 +593,7 @@ async function shareFile(
     await downloadAndShareAttachment({ url, attachment, signal: new AbortController().signal });
     return null;
   } catch (cause) {
-    return nativeViewerErrorMessage(cause);
+    return nativeViewerErrorMessage(cause, await getMessages());
   }
 }
 
@@ -608,7 +608,7 @@ async function kinWritePreview(file: {
       attachment: { name: file.name, mimeType: file.mimeType },
     });
   } catch (cause) {
-    return nativeViewerErrorMessage(cause);
+    return nativeViewerErrorMessage(cause, await getMessages());
   }
 }
 

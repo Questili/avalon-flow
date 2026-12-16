@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts";
 
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { kinFailure } from "./kinAnswers.ts";
 import { kinClockSpan, kinZoneLabel, kinZoneName, kinZoneSearchText } from "./kinTimeZone.ts";
@@ -231,7 +231,7 @@ export function kinQuietSource(
   profile: KinPersonProfile,
   holding: KinProfileHolding,
   locale?: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   draft?: KinProfileDraft,
 ): string {
   const quiet = kinProfileQuiet(profile, holding);
@@ -248,7 +248,7 @@ export function kinQuietLine(
   profile: KinPersonProfile,
   holding: KinProfileHolding,
   locale?: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   draft?: KinProfileDraft,
 ): string {
   const quiet = kinProfileQuiet(profile, holding);

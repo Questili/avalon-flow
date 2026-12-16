@@ -3,7 +3,7 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as CodexAdapter from "../../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { AGENT_THREAD_ENV } from "../../../../preview/PortScanner.ts";
 import type { ProviderFake } from "../conformance.testkit.ts";
 import { codex } from "./codex.ts";
@@ -64,8 +64,8 @@ export const codexFake: ProviderFake = {
         handleServerNotification: () => Effect.void,
       } as unknown as CodexClient.CodexAppServerClient["Service"];
       const base = Layer.succeed(
-        CodexAdapterV2.CodexAppServerClientFactory,
-        CodexAdapterV2.CodexAppServerClientFactory.of({ open: () => Effect.succeed(client) }),
+        CodexAdapter.CodexAppServerClientFactory,
+        CodexAdapter.CodexAppServerClientFactory.of({ open: () => Effect.succeed(client) }),
       );
       // What T3's adapter sends for a thread: its MCP servers and its id on the shell's env.
       const original = {
@@ -80,7 +80,7 @@ export const codexFake: ProviderFake = {
         },
       };
       const opened = yield* Effect.gen(function* () {
-        const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+        const factory = yield* CodexAdapter.CodexAppServerClientFactory;
         const session = yield* factory.open({
           instanceId: ProviderInstanceId.make("codex"),
           threadId: ThreadId.make(thread),

@@ -1,6 +1,6 @@
 import type { KinLeadProfile, KinOrgState, KinStillRunning } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { kinAgentGroups } from "./kinAgentRetire.ts";
 import { KIN_RETRY, kinFailure } from "./kinAnswers.ts";
@@ -78,7 +78,7 @@ export const KIN_STOP_RETRY = {
 export function kinStillRunningLine(
   left: KinStillRunningNames,
   locale: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   short = false,
 ): string {
   const items = [...left.names];

@@ -1,5 +1,5 @@
 import type { KinComputerNotice, KinHostStatusRow } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { kinFailure } from "./kinAnswers.ts";
@@ -123,7 +123,7 @@ export function kinHostStatusView(
   rows: ReadonlyArray<KinHostStatusRow>,
   now: number,
   can: KinHostStatusAbilities | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinHostStatusView {
   const at = kinHostWhen(now);
   const restart = rows.find((row) => row.area === "last_restart");
@@ -206,7 +206,7 @@ export function kinComputerNotices(
   rows: ReadonlyArray<KinHostStatusRow> | null,
   now: number,
   can: KinHostStatusAbilities | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const current = kinHostStatusView(rows ?? [], now, can, resolve);
   return notices.map((notice) => {
@@ -250,7 +250,7 @@ export function kinComputerNotices(
 }
 
 /** What the Status part shows when the read failed, said as `kinFailure` says it. */
-export function kinHostStatusFailure(cause: unknown, resolve: M = mFallback) {
+export function kinHostStatusFailure(cause: unknown, resolve: M = mSource) {
   const failure = kinFailure(cause, resolve(KIN_HOST_STATUS_COPY.failed));
   return failure.kind === "refused"
     ? { refused: true, retry: false, text: resolve(KIN_HOST_STATUS_COPY.refused) }
@@ -260,11 +260,11 @@ export function kinHostStatusFailure(cause: unknown, resolve: M = mFallback) {
 /** The line after Mark as handled. */
 export const kinRestartHandledLine = (
   result: { readonly cleared: boolean },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) => resolve(result.cleared ? KIN_HOST_STATUS_COPY.handled : KIN_HOST_STATUS_COPY.alreadyHandled);
 
 /** The label of a row's reused control; the page's own controls keep their own words. */
-export function kinHostStatusControlLabel(control: KinHostStatusControl, resolve: M = mFallback) {
+export function kinHostStatusControlLabel(control: KinHostStatusControl, resolve: M = mSource) {
   switch (control) {
     case "free_space":
       return KIN_HOST_COPY.freeSpace;

@@ -11,7 +11,7 @@ import {
   type KinRecord,
   type KinRecordDetail,
 } from "@t3tools/contracts";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -705,7 +705,7 @@ describe("a list by its definition", () => {
     }
 
     // Avalon Flow's own words are read from the catalog; a company's own stay as it wrote them.
-    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    const marked = ((message: string | Msg) => `«${mSource(message)}»`) as M;
     const plain = (labels: ReadonlyArray<string>) => labels.filter((label) => !label.includes("«"));
     const tasks = list({
       list: KinListId.make("work"),
@@ -1558,7 +1558,7 @@ describe("payment receipt entry fields", () => {
     expect(kinListColumns(customNoNoun, [record({ key: "EQ-1" })])[0]?.label).toBe("Entry");
 
     // Every built-in column name is read from the catalog; a list's own words stay as they are.
-    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    const marked = ((message: string | Msg) => `«${mSource(message)}»`) as M;
     expect(
       [
         workDef,

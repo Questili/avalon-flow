@@ -1,5 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { T, useGT } from "gt-react-native";
+import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
@@ -40,7 +40,7 @@ import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
-import { m } from "../../i18n/messages";
+import { openAccount } from "../layout/account-presentation";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
@@ -93,6 +93,7 @@ function PairingForm({
   linked,
   account,
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
+  const m = useMessages();
   const gt = useGT();
   const kinOnly = kinOnlyConnectCopy(gt);
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
@@ -206,9 +207,9 @@ function PairingForm({
   };
 
   const handleSubmit = async () => {
-    const refuseJoinLink = (problem: string) => {
+    const refuseJoinLink = (problem: Error) => {
       setOwnAttempt(true);
-      setSubmitError(problem);
+      setSubmitError(errorDisplayMessage(problem, m) ?? problem.message);
     };
     if (openJoinLink(navigation, hostInput, refuseJoinLink)) return;
     const pairingUrl = buildPairingUrl(hostInput, codeInput);
@@ -245,7 +246,7 @@ function PairingForm({
         tone="primary"
         label={gt`Sign in to ${{ product: "T3 Connect" }}`}
         disabled={account === "loading"}
-        onPress={() => navigation.navigate("SettingsAuth")}
+        onPress={openAccount}
       />
       <Text className="px-2 text-center text-sm leading-normal text-foreground-muted">
         {gt`Connect to all your computers automatically.`}

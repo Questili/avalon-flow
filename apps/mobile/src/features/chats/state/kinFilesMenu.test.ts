@@ -1,6 +1,12 @@
+import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinFileMenuActions, kinFilePreviewKind } from "./kinFilesMenu";
+import { kinFileMenuActions as menuActions, kinFilePreviewKind } from "./kinFilesMenu";
+
+const kinFileMenuActions = (
+  item: Parameters<typeof menuActions>[0],
+  may: Parameters<typeof menuActions>[1],
+) => menuActions(item, may, mSource);
 
 const file: Parameters<typeof kinFileMenuActions>[0] = {
   kind: "file",

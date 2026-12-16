@@ -4,7 +4,7 @@ import {
   type KinListDefinition,
   type KinRecordDetail,
 } from "@t3tools/contracts";
-import { mFallback, type M } from "gt-i18n";
+import { mSource, type M } from "gt-i18n";
 
 import { kinIsBillToField } from "./kinBillTo.ts";
 import {
@@ -28,7 +28,7 @@ export function kinListEntryControls(
   context: KinListContext,
   me: Pick<KinAccessMeResult, "access" | "places" | "shell"> | null,
   mayUpdate: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const ownerLevel = kinOwnerLevel(me?.access);
   const team = def !== null && kinListOpenToTeam(def, me?.shell);

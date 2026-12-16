@@ -1,5 +1,5 @@
 import { kinOwnerLevel, type KinAccessMeResult } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 /**
  * What part of the company a viewer is looking at. The owner and co-owners see everything, so an
@@ -28,7 +28,7 @@ export type KinScopedPlace = "money" | "clients" | "projects" | "docs" | "tasks"
 export function kinScopeNote(
   place: KinScopedPlace,
   scope: KinViewerScope,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (scope.all) return null;
   switch (place) {
@@ -56,7 +56,7 @@ export function kinScopeNote(
 export function kinNothingShown(
   place: KinScopedPlace,
   scope: KinViewerScope,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly title: string; readonly detail: string } | null {
   if (scope.all) return null;
   switch (place) {
@@ -107,7 +107,7 @@ export function kinNothingShown(
 export function kinMoneyNothingShown(
   scope: KinViewerScope,
   keepsBooks: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly title: string; readonly detail: string } | null {
   if (scope.all || !keepsBooks) return kinNothingShown("money", scope, resolve);
   return {

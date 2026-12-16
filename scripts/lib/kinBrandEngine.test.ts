@@ -567,7 +567,9 @@ describe("paths", () => {
     assert.isTrue(isTestPath("apps/web/src/a.browser.test.tsx"));
     assert.isTrue(isTestPath("apps/server/src/peer/PeerLinks.testkit.ts"));
     assert.isTrue(isTestPath("apps/server/test/helpers.ts"));
+    assert.isTrue(isTestPath("apps/server/stories/ThreadLifecycle.story.ts"));
     assert.isFalse(isTestPath("apps/web/src/testing.ts"));
+    assert.isFalse(isTestPath("apps/web/src/history.ts"));
 
     assert.isTrue(
       matchesGlob(

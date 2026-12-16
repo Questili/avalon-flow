@@ -7,7 +7,7 @@ import {
   type KinWidget,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -154,7 +154,7 @@ describe("kinCardView", () => {
         undefined,
         undefined,
         null,
-        ((message: string | Msg) => `«${mFallback(message)}»`) as M,
+        ((message: string | Msg) => `«${mSource(message)}»`) as M,
       ),
     ).toEqual({ kind: "unknown", text: `«${KIN_UPDATE_CARD_TEXT}»` });
     // A send card wider than this build reads, waiting on Confirm: the same, and it still draws
@@ -1494,7 +1494,7 @@ describe("choice cards", () => {
       `A mail “Re: Invoice” to anita@orbitdental.example went at ${formatKinWhen(seen, "time")} and is in the account's sent mail; ticking and confirming sends a second copy.`,
     );
     // Every line goes through the reader's language.
-    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    const marked = ((message: string | Msg) => `«${mSource(message)}»`) as M;
     expect(kinMayHaveGoneLine(named, tried, marked)).toBe(`«${kinMayHaveGoneLine(named, tried)}»`);
     expect(kinMayHaveGoneLine(tick, tried, marked)).toBe(`«${kinMayHaveGoneLine(tick, tried)}»`);
     // A try through a draft that may still be in Drafts says so, in the reader's words too.

@@ -20,6 +20,8 @@ import {
 } from "../../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { PreviewControlsToolkit } from "../../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
 import { PreviewToolkit } from "../../../apps/server/src/mcp/toolkits/preview/tools.ts";
+import { automaticFeedbackNote } from "../../../apps/server/src/feedback/FeedbackReport.ts";
+import { SourceControlRateLimitPausedError } from "../../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
 import { TURN_EVENT_TOOLS } from "../../../apps/server/src/kin/lead/eventIds.ts";
 import { CAPTION_PROMPT, RESCUE_PROMPT } from "../../../apps/server/src/kin/reply/classify.ts";
 import { KIN_CALL_REFUSAL, kinOptions, kinDated, kinRunPlacement } from "../kin.ts";
@@ -53,7 +55,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "91c9d2099fe238ba";
+export const REVIEWED_RUNNER = "4a4f3087752ec1b3";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -147,6 +149,9 @@ const previewUnavailable = new Contracts.PreviewAutomationUnavailableError({
   environmentId: Contracts.EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
 }).message;
 const decodePreviewError = Schema.decodeUnknownOption(Contracts.PreviewAutomationError);
+const decodeForgePause = Schema.decodeUnknownOption(SourceControlRateLimitPausedError);
+// run.ts appends the row layout guide to t3_theme_read and refuses a bad t3_theme_set layout.
+const SIDEBAR_ROW_LAYOUT_SOURCE = sources(["packages/shared/src/sidebarRowLayout.ts"]);
 const CLASSIFY_SOURCE = sources(["apps/server/src/kin/reply/classify.ts"]);
 const BUBBLES_SOURCE = sources(["packages/contracts/src/kinPage.ts"]);
 const TURN_VOICE_SOURCE = sources(["apps/server/src/kin/reply/turnVoice.ts"]);
@@ -225,6 +230,21 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
   if (tools.has("record_create")) later.recordCreateRefusal = RECORD_CREATE_SOURCES;
   if (tools.has("tool_search")) later["mcp/McpToolExposure.ts"] = TOOL_EXPOSURE_SOURCE;
   if (tools.has("t3_theme_read")) later.THEME_GUIDE = hash(THEME_GUIDE);
+  if (tools.has("t3_theme_read") || tools.has("t3_theme_set"))
+    later["shared/sidebarRowLayout.ts"] = SIDEBAR_ROW_LAYOUT_SOURCE;
+  if (tools.has("t3_feedback")) later.automaticFeedbackNote = hash(automaticFeedbackNote(true));
+  // A pull_request_read mock that is a forge rate-limit pause answers with that pause's message.
+  if (tools.has("pull_request_read"))
+    later.forgePause = hashJson(
+      mockResults(setup.mocks?.pull_request_read).map((mock) =>
+        Option.match(decodeForgePause(mock), {
+          onNone: () => null,
+          onSome: (pause) =>
+            new Contracts.PullRequestOperationError({ operation: "detail", detail: pause.detail })
+              .message,
+        }),
+      ),
+    );
   if (tools.has("request_secret")) later.SECRET_REQUEST_UNSAVED_NOTE = hashJson(unsavedSecretNote);
   if (tools.has("delegate_task") || tools.has("task_status"))
     later.ORCHESTRATOR_MCP_RUNNING_TASK_NEXT = hash(ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);

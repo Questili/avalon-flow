@@ -47,6 +47,7 @@ import { kinListShownAt } from "../kin/kinListSwitch";
 import { KinSidebar } from "../kin/KinSidebar";
 import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
 import { KinThreadSidebar } from "../kin/KinThreadSidebar";
+import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -526,6 +527,7 @@ export function AppSidebarLayout({
         {children}
         <KinDeveloperHost />
         {kinOnly ? null : <BackgroundThreadAnnouncer />}
+        {kinOnly ? null : <RecentThreadSwitcher />}
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

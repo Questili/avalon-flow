@@ -197,14 +197,17 @@ export function KinThisPhoneScreen() {
     if (!inCodingApp && kinLeftEverything(held, ids) && navigation.isFocused()) {
       navigation.dispatch(StackActions.popToTop());
     }
-    const notice = kinPushLeaveNotice({
-      team,
-      leaver,
-      left: group.flatMap((one) => {
-        const outcome = outcomes.get(one.environmentId);
-        return outcome === undefined ? [] : [{ computer: nameOf(one), outcome }];
-      }),
-    });
+    const notice = kinPushLeaveNotice(
+      {
+        team,
+        leaver,
+        left: group.flatMap((one) => {
+          const outcome = outcomes.get(one.environmentId);
+          return outcome === undefined ? [] : [{ computer: nameOf(one), outcome }];
+        }),
+      },
+      m,
+    );
     // A computer that couldn't sign this phone out keeps it listed and may still alert it.
     if (unreached.length > 0)
       Dialog.alert(

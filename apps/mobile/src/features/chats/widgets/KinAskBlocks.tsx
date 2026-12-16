@@ -16,7 +16,7 @@ import type { EnvironmentId, KinOrgId, KinPersonId, KinWidgetId } from "@t3tools
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import { use, useRef, type ComponentRef, type ReactNode } from "react";
 import { TextInput, View, type KeyboardTypeOptions } from "react-native";
 
@@ -46,7 +46,6 @@ import { ComposerAttachmentButton } from "../../threads/ComposerAttachmentButton
 import { kinAttachmentFailure } from "../state/kinAttachmentFailure";
 import { kinClient } from "../state/kinClient";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { m } from "../../../i18n/messages";
 import {
   composerAttachmentUploadKey,
   type ComposerAttachmentUploadState,
@@ -453,7 +452,8 @@ export async function uploadKinAskFiles(input: {
     attachments: askDraftKeys(input).flatMap((key) => getComposerDraftSnapshot(key).attachments),
     states: appAtomRegistry.get(composerAttachmentUploadsAtom),
   });
-  if (now === "uploading") return { ok: false, text: m(KIN_ASK_FILE_UPLOADING) };
+  if (now === "uploading")
+    return { ok: false, text: (await getMessages())(KIN_ASK_FILE_UPLOADING) };
   for (const one of input.ask) {
     if (one.kind !== "attach") continue;
     const key = attachKey(input.environmentId, input.orgId, input.widgetId, one.id);

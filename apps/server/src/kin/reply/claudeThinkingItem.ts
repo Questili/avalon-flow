@@ -1,9 +1,9 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 
-import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 
 // The Claude adapter names a thinking block's item `<message id>:thinking:<index>`;
-// ClaudeAdapterV2.test.ts pins that against the adapter's own output.
+// ClaudeAdapter.test.ts pins that against the adapter's own output.
 export const claudeThinkingItemId = (messageId: string, index: number) =>
   `${messageId}:thinking:${index}`;
 const THINKING_ITEM_ID = /:thinking:\d+$/u;

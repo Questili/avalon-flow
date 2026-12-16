@@ -861,7 +861,7 @@ function KinChatStateView(props: {
       ? kinChatGoneCopy(state.reason)
       : state._tag === "offline"
         ? { ...OFFLINE_COPY, title: m(OFFLINE_COPY.title) }
-        : kinDeadEndCopy(state._tag);
+        : kinDeadEndCopy(state._tag, m);
   return (
     <Empty size="compact">
       <EmptyHeader>

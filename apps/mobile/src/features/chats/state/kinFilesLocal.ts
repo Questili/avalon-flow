@@ -5,10 +5,9 @@ import {
 } from "@t3tools/client-runtime/kin/kinFiles";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { getMessages, msg, type M } from "gt-react-native";
 import { Platform } from "react-native";
 
-import { m } from "../../../i18n/messages";
 import {
   createComposerFileAttachment,
   removeDocumentPickerCacheFiles,
@@ -30,9 +29,10 @@ export async function kinFilesPick(from: "file" | "photo"): Promise<{
   readonly error: string | null;
 }> {
   let picked: ReadonlyArray<Picked>;
+  const m = await getMessages();
   const endHandoff = beginForegroundHandoff();
   try {
-    picked = from === "file" ? await pickDocuments() : await pickLibrary();
+    picked = from === "file" ? await pickDocuments() : await pickLibrary(m);
   } catch (cause) {
     return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(KIN_FILES.uploadFailed) };
   } finally {
@@ -85,7 +85,7 @@ async function pickDocuments(): Promise<ReadonlyArray<Picked>> {
   return result.canceled ? [] : result.assets;
 }
 
-async function pickLibrary(): Promise<ReadonlyArray<Picked>> {
+async function pickLibrary(m: M): Promise<ReadonlyArray<Picked>> {
   const picker = await import("expo-image-picker");
   const { File } = await import("expo-file-system");
   const result = await picker.launchImageLibraryAsync({

@@ -1,10 +1,9 @@
 import { kinJoinReadProblem } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinJoinLinkRead } from "@t3tools/shared/kinJoinLink";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import { AppState } from "react-native";
 
 import * as Dialog from "../components/ui/Dialog";
-import { m } from "../i18n/messages";
 import { whenRootNavigationReady } from "./rootNavigation";
 
 type Problem = Exclude<KinJoinLinkRead["_tag"], "Link">;
@@ -35,7 +34,10 @@ export function kinJoinRefusalAlerts(alert: (problem: Problem) => void) {
 }
 
 export const joinRefusals = kinJoinRefusalAlerts((problem) =>
-  whenRootNavigationReady(() =>
-    Dialog.alert(m(msg("Could not open link")), m(kinJoinReadProblem(problem))),
+  whenRootNavigationReady(
+    () =>
+      void getMessages().then((m) =>
+        Dialog.alert(m(msg("Could not open link")), m(kinJoinReadProblem(problem))),
+      ),
   ),
 );

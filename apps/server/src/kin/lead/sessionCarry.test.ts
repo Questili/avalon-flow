@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { WARM_SESSION_MS, type CarryFacts, carryFacts, decideCarry } from "./sessionCarry.ts";
 import { agentId, harness, orgId, seedCarry, selection, wake } from "./WakeupRunner.testkit.ts";
-import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime } from "../../../testkit/DeterministicRuntime.ts";
 
 const clean: CarryFacts = {
   enabled: true,

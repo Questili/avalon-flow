@@ -1,4 +1,4 @@
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { filterCommandPaletteGroups } from "../components/CommandPalette.logic";
@@ -38,8 +38,8 @@ const rows = kinSettingsShown(SETTINGS_SEARCH_ITEMS, true).map((item) => ({
     SETTINGS_SECTION_LABELS[item.to],
     SETTINGS_NAV_LABELS[item.to],
     ...("searchTerms" in item ? (item.searchTerms ?? []) : []),
-  ].map((term) => mFallback(term)),
-  title: mFallback(item.title),
+  ].map((term) => mSource(term)),
+  title: mSource(item.title),
   icon: null,
   run: async () => undefined,
 }));

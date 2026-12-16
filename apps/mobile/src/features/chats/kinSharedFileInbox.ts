@@ -1,10 +1,9 @@
 import { StackActions } from "@react-navigation/native";
 import * as Linking from "expo-linking";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
@@ -65,7 +64,7 @@ function land(landing: KinSharedFileLanding): () => void {
       const org =
         host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs.orgs[0] : undefined;
       if (host._tag !== "host" || org === undefined) {
-        Dialog.alert(m(KIN_SHARED_FILE_ALERT.noKin));
+        void getMessages().then((m) => Dialog.alert(m(KIN_SHARED_FILE_ALERT.noKin)));
         void forgetKinSharedFile(landing.file.uri);
         return;
       }
@@ -93,7 +92,7 @@ async function sharedOnAndroid() {
   const landing = kinSharedPayloadLanding(getSharedPayloads());
   clearSharedPayloads();
   if (landing !== "notFile") return landing;
-  Dialog.alert(m(KIN_SHARED_FILE_ALERT.notFile));
+  Dialog.alert((await getMessages())(KIN_SHARED_FILE_ALERT.notFile));
   return null;
 }
 

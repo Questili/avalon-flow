@@ -1,3 +1,4 @@
+import * as HomeWidgets from "../../homeWidgets.ts";
 import { McpSignIn } from "../../mcpApps/McpSignIn.ts";
 import { WorkspaceFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
@@ -14,9 +15,9 @@ import { knownProjects, nativeScheduler } from "../triggers/kinSchedules.testkit
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import * as CodexAdapter from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
-import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as CodexAdapter from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import { provideDeterministicTestRuntime } from "../../../testkit/DeterministicRuntime.ts";
 import { cacheSessionsOf, KinCacheSessions, recordCopyRequest } from "../host/cacheSessions.ts";
 import { savedScope, storedRoster } from "../host/sessionRoster.ts";
 import * as Stream from "effect/Stream";
@@ -202,7 +203,8 @@ import { ThreadSearch } from "../../orchestration-v2/ThreadSearch.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { ThreadImportService } from "../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
-import * as HandoffTestkit from "../../peer/handoff/ThreadHandoff.testkit.ts";
+import * as HandoffImport from "../../peer/handoff/HandoffImport.ts";
+import * as ThreadHandoff from "../../peer/handoff/ThreadHandoff.ts";
 import { HostResources } from "../../resourceTelemetry/HostResources.ts";
 import { PeerForwarding } from "../../peer/PeerForwarding.ts";
 import { PeerLinkRequests } from "../../peer/PeerLinkRequests.ts";
@@ -344,6 +346,7 @@ const scheduledTasks = Layer.mock(ScheduledTaskService)({
           schedule: { type: "webhook", signature: null },
           projectId: liveThreadShell(ThreadId.make("ordinary-thread")).projectId,
           threadId: null,
+          sendMode: "queue",
           workspaceStrategy: { type: "root" },
           modelSelection: selection,
           runtimeMode: "approval-required",
@@ -373,6 +376,7 @@ const scheduledTasks = Layer.mock(ScheduledTaskService)({
         id: ScheduledTaskId.make(`scheduled-task:${input.commandId}`),
         schedule: input.schedule,
         threadId: null,
+        sendMode: input.sendMode ?? "queue",
         createdBy: input.createdBy ?? "system",
         creationSource: input.creationSource ?? "server",
         createdAt: now,
@@ -452,10 +456,15 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(McpSignIn)({}),
   Layer.mock(WorkspaceFolders)({}),
   ThreadViewers.layer,
+  // T3's widget tools keep their own store, on a database of its own. Fresh, because the
+  // migrations layer is shared by reference and would otherwise run on only one of the two.
+  HomeWidgets.layer.pipe(Layer.provide(Layer.fresh(Sqlite.layerMemory))),
   Layer.mock(ThreadImportService)({}),
   // Upstream's MCP server reads a thread's shell on every request; this test has none.
   Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadShell: () => Effect.succeed(null) }),
-  HandoffTestkit.layerUnused,
+  // No tool here moves a thread; these stand for the services the toolkit declares.
+  Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+  Layer.mock(HandoffImport.HandoffImport)({}),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const httpServerAt = (port: number) =>
@@ -578,8 +587,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
         // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent and Space workflows.
+        // T3's replay harness builds the real pull request cache, which parks its hourly prune.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 14 : 0);
+          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 14 : 0) + 1);
         const services = yield* Deferred.await(ready);
         const kin = Context.get(services, Kin.KinServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);

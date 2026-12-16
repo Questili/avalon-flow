@@ -6,7 +6,7 @@ import {
   ProviderInstanceId,
   type ServerConfig,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -26,7 +26,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("gt-react-native", async (importOriginal) => {
   const actual = await importOriginal<typeof import("gt-react-native")>();
-  return { ...actual, useMessages: () => actual.mFallback };
+  return { ...actual, useMessages: () => actual.mSource };
 });
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
@@ -72,7 +72,7 @@ async function render(model: string) {
 
 it("tells the owner a heavy model uses up the allowance and where to pair a lighter one", async () => {
   const container = await render("claude-opus-5-5");
-  expect(container.textContent).toContain(mFallback(KIN_MODEL_COST.heavyAgent));
+  expect(container.textContent).toContain(mSource(KIN_MODEL_COST.heavyAgent));
 });
 
 it("says nothing about cost for a lighter model", async () => {

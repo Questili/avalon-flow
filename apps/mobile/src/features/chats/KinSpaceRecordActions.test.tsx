@@ -9,7 +9,7 @@ import {
   type KinSpaceList,
   type KinSpaceRecordSlot,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { Suspense, isValidElement, type ReactElement } from "react";
 import { expect, it } from "vite-plus/test";
 
@@ -34,7 +34,7 @@ function makeKit(options: {
   };
   const noop = () => {};
   return {
-    m: mFallback,
+    m: mSource,
     target: { environmentId: ENV, orgId: ORG },
     now: 0,
     param: rowKey,

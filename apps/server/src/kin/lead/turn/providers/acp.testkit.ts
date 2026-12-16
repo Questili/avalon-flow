@@ -1,8 +1,5 @@
 import { ProviderDriverKind } from "@t3tools/contracts";
-import type {
-  AcpAdapterV2RuntimeInput,
-  AcpMakeRuntime,
-} from "@t3tools/provider-acp/server/adapter";
+import type { AcpAdapterRuntimeInput, AcpMakeRuntime } from "@t3tools/provider-acp/server/adapter";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -65,7 +62,7 @@ export const makeAcpFake = (
           acpMcpServers: mounted,
           httpMcpServers: mounted,
           clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
-        } as unknown as AcpAdapterV2RuntimeInput;
+        } as unknown as AcpAdapterRuntimeInput;
         let given = original;
         const activations: Array<AcpSessionRuntime.AcpSessionActivationOptions | undefined> = [];
         const modes: Array<string> = [];

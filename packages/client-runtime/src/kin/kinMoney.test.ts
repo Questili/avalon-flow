@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -733,7 +733,7 @@ describe("Money's list tabs", () => {
       { label: "Overdue", selected: true },
     ]);
     // Each tab, and the chip beside them, is read from the catalog.
-    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    const marked = ((message: string | Msg) => `«${mSource(message)}»`) as M;
     const late = { ...KIN_LIST_DEFAULT_FILTER, late: true };
     expect(
       [invoices, list("quotes")]

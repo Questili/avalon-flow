@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
-import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
+import { mSource, msg, part, plural, select, type M } from "gt-i18n";
 import {
   kinClaimText,
   kinMarkedParts,
@@ -388,7 +388,7 @@ export const KIN_SEND_CHECKED = "I've checked the sent mail";
 export function kinMayHaveGoneLine(
   sendTry: Pick<KinSendTry, "at" | "seenInSentAt" | "subject" | "to" | "draftLeft">,
   now: Date = new Date(),
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const line = kinMayHaveGoneSentence(sendTry, now, resolve);
   return sendTry.draftLeft === true && sendTry.seenInSentAt === undefined
@@ -638,7 +638,7 @@ function kinSendView(
 /** Where a held call's answer went, or why its confirmer got none, in the reader's language. */
 function kinSendAnswerLine(
   answer: KinSendAnswer,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly warn: boolean; readonly text: string } {
   const name = kinVisibleText(answer.name) || answer.name;
   const agent = kinVisibleText(answer.agent) || answer.agent;
@@ -698,7 +698,7 @@ function kinSendAnswerLine(
 function kinSendAskedBy(
   askedBy: NonNullable<KinSendCard["askedBy"]>,
   settled: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const name = kinVisibleText(askedBy.name) || askedBy.name;
   const asked = resolve(msg`${{ name }} asked for this.`);
@@ -767,7 +767,7 @@ const line = (text: string) => text.replace(/\s+/g, " ").trim();
 export function kinChoiceCardView(
   widget: KinWidget,
   now: Date = kinNow(),
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinChoiceCardView | null {
   const state = decode(widget.state);
   if (Option.isNone(state)) return null;

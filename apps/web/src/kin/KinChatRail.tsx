@@ -1,15 +1,13 @@
 import { KIN_RAIL_MIN_ITEMS, kinRailItems } from "@t3tools/client-runtime/kin/kinChatRail";
 import type { KinChatRow } from "@t3tools/client-runtime/kin/kinChatScreen";
 import type { LegendListRef } from "@legendapp/list/react";
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type ComponentRef, type RefObject } from "react";
 
 import { useStableCallback } from "../hooks/useStableCallback";
 
 import {
   isTimelineMinimapTurnVisible,
   resolveTimelineMinimapCurrentIndex,
-  resolveTimelineMinimapHasPersistentGutter,
-  resolveTimelineMinimapHitStrip,
   resolveTimelineMinimapVisibleRange,
   TIMELINE_MINIMAP_TARGET_OFFSET,
 } from "../components/chat/MessagesTimeline.logic";
@@ -34,8 +32,8 @@ export function useKinChatRail(
   const items = kinRailItems(rows);
   const [strips] = useState(() => new Map<string, HTMLSpanElement>());
   const [gutter, setGutter] = useState(0);
-  const [current, setCurrent] = useState<number | null>(null);
-  const [atEnd, setAtEnd] = useState(true);
+  // The rail holds its own place and end, so a scroll re-renders only the rail.
+  const minimap = useRef<ComponentRef<typeof TimelineMinimap>>(null);
   const frame = useRef<number | null>(null);
 
   // Always this render's rows: a frame scheduled before paging must not read old row indices.
@@ -80,11 +78,11 @@ export function useKinChatRail(
       visibleEnd: range.end,
       rowIndices: items.map((item) => item.rowIndex),
     });
-    setCurrent((was) => (was === next ? was : next));
-    const end =
+    minimap.current?.setCurrentIndex(next);
+    minimap.current?.setAtEnd(
       viewport !== undefined &&
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
-    setAtEnd((was) => (was === end ? was : end));
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1,
+    );
   });
   const onScroll = useStableCallback(() => {
     if (frame.current !== null) return;
@@ -113,18 +111,19 @@ export function useKinChatRail(
     };
   };
 
-  const hitStrip = resolveTimelineMinimapHitStrip(gutter);
-  const shown = items.length >= KIN_RAIL_MIN_ITEMS && hitStrip.width > 0;
+  const shown = items.length >= KIN_RAIL_MIN_ITEMS && gutter >= 1;
   // The measuring layer stays so a pane that widens brings the rail back.
   const rail = (
     <div ref={measure} className="pointer-events-none absolute inset-0">
       {!shown ? null : (
         <TimelineMinimap
+          // A rail that just came back reads its place again.
+          ref={(handle) => {
+            minimap.current = handle;
+            if (handle) onScroll();
+          }}
           items={items}
-          hasPersistentGutter={resolveTimelineMinimapHasPersistentGutter(gutter)}
-          hitStrip={hitStrip}
-          currentIndex={current}
-          atEnd={atEnd}
+          gutter={gutter}
           stripMap={strips}
           onWheel={(event) => {
             const node = listRef.current?.getScrollableNode();

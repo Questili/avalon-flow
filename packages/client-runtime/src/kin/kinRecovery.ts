@@ -3,7 +3,7 @@ import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import { KIN_INVITE_LINK_PATH } from "@t3tools/shared/kinJoinLink";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { formatKinTime } from "./kinScreenState.ts";
 
@@ -49,7 +49,7 @@ export const KIN_RECOVERY_COPY = {
 export const kinRecoveryCodeLine = (
   code: { readonly madeAt: string; readonly usedAt: string | null },
   now: Date,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) =>
   code.usedAt === null
     ? resolve(

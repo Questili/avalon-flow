@@ -26,7 +26,7 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import type { KinPermission } from "./kinAccess.ts";
 import { KIN_CHECK_CONNECTION, kinFailureText } from "./kinAnswers.ts";
@@ -321,7 +321,7 @@ export function kinMailRuleState(
   },
 ): KinMailRuleStateView {
   const copy = KIN_MAIL_RULES;
-  const resolve = options.resolve ?? mFallback;
+  const resolve = options.resolve ?? mSource;
   if (rule.wordingChanged || rule.match === null)
     return { label: copy.states.changed, tone: "error", detail: copy.changed, needsLead: false };
   const state: KinMailRuleState = rule.state;

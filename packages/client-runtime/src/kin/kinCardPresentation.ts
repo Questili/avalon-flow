@@ -27,7 +27,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { kinHeldLine } from "./kinAgentRetire.ts";
 import { kinBillBatchCardView, type KinBillBatchCardView } from "./kinBills.ts";
@@ -448,7 +448,7 @@ function lastRunLine(
 export function kinScheduledTaskCardView(
   widget: KinWidget,
   timeZone?: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinDeferralCardView | null {
   const decoded = decodeScheduledTask(widget.state);
   if (Option.isNone(decoded)) return null;
@@ -569,7 +569,7 @@ export function kinCardView(
   modelName: KinModelName = () => null,
   /** The signed-in person, so a card they asked for doesn't tell them so. */
   viewer: KinPersonId | null = null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinCardView {
   const view = kinLiveCardView(
     widget,

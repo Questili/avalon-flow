@@ -1,5 +1,5 @@
 import type { KinBrief, KinBriefSaveInput, KinCheckIn, KinCoveringBrief } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { kinClockText, kinZoneLabel } from "./kinTimeZone.ts";
 
@@ -78,7 +78,7 @@ export function kinCheckInDays(days: ReadonlyArray<number>): string {
 export function kinCheckInTime(
   at: string,
   around: boolean | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   locale?: string,
 ) {
   const time = kinClockText(at, locale);
@@ -90,7 +90,7 @@ export function kinCheckInLine(
   checkIn: KinCheckIn,
   withAgent = true,
   locale?: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const line = `${kinCheckInTime(checkIn.at, checkIn.around, resolve, locale)} · ${kinCheckInDays(checkIn.days)}`;
   return withAgent ? `${line} · ${checkIn.agentName}` : line;
@@ -181,7 +181,7 @@ export function kinCheckInName(checkIn: Pick<KinCheckIn, "scheduleId" | "title">
 }
 
 /** "Around 9:30 AM · Every day", or "Off · Around 6:30 PM · Weekdays". */
-export function kinBriefLine(brief: KinBrief, locale?: string, resolve: M = mFallback): string {
+export function kinBriefLine(brief: KinBrief, locale?: string, resolve: M = mSource): string {
   const line = `${kinCheckInTime(brief.at, brief.around, resolve, locale)} · ${kinCheckInDays(brief.days)}`;
   return brief.on ? line : `${KIN_BRIEFS.off} · ${line}`;
 }

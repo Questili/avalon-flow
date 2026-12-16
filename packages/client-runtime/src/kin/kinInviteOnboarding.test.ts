@@ -10,22 +10,20 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { KIN_JOIN_LINK_SPENT, mapKinInviteError } from "./kinInviteOnboarding.ts";
 import { BearerConnectionCredential, BearerConnectionProfile } from "../connection/catalog.ts";
-import * as Connectivity from "../connection/connectivity.ts";
-import * as ConnectionCredentialStore from "../connection/credentialStore.ts";
 import * as ConnectionDriver from "../connection/driver.ts";
 import { BearerConnectionTarget } from "../connection/model.ts";
 import * as Onboarding from "../connection/onboarding.ts";
-import * as ConnectionProfileStore from "../connection/profileStore.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
-import * as ConnectionWakeups from "../connection/wakeups.ts";
-import * as ClientCapabilities from "../platform/capabilities.ts";
-import * as Persistence from "../platform/persistence.ts";
 import { layerRemoteHttpClient, RemoteEnvironmentAuthUndeclaredStatusError } from "../rpc/http.ts";
+import {
+  type InMemoryStorage,
+  makeFakePlatform,
+  makeInMemoryStorage,
+} from "../../testkit/FakePlatform.ts";
 
 const INVITE_LINK = "https://remote.example.test/kin/invite#org.invite.secret";
 const environmentId = EnvironmentId.make("environment-paired");
@@ -35,9 +33,17 @@ const savedTarget = new BearerConnectionTarget({
   label: "Saved",
 });
 
+const savedProfile = new BearerConnectionProfile({
+  connectionId: savedTarget.connectionId,
+  environmentId,
+  label: savedTarget.label,
+  httpBaseUrl: "https://remote.example.test/",
+  wsBaseUrl: "wss://remote.example.test/",
+});
+
 function layerInviteOnboarding(
   calls: Array<{ readonly url: string; readonly init: RequestInit }>,
-  saved: ReadonlyArray<BearerConnectionTarget> = [],
+  storage: InMemoryStorage = makeInMemoryStorage(),
   transport?: typeof fetch,
 ) {
   const fetchFn = ((input, init = {}) => {
@@ -74,53 +80,53 @@ function layerInviteOnboarding(
     }
     return Promise.reject(new Error(`Unexpected request: ${url}`));
   }) satisfies typeof fetch;
-  const profile = new BearerConnectionProfile({
-    connectionId: savedTarget.connectionId,
-    environmentId,
-    label: savedTarget.label,
-    httpBaseUrl: "https://remote.example.test/",
-    wsBaseUrl: "wss://remote.example.test/",
-  });
+  // The app's own stores, in memory; the connection itself is never attempted here.
   const dependencies = Layer.mergeAll(
-    Layer.succeed(ClientCapabilities.ClientPresentation, { metadata: { label: "T3 Code Test" } }),
+    Layer.unwrap(
+      makeFakePlatform({
+        storage,
+        clientMetadata: {
+          surface: "web",
+          deviceType: "desktop",
+          label: "T3 Code Test",
+          os: "macos",
+        },
+      }).pipe(Effect.map((platform) => platform.makeLayer())),
+    ),
     layerRemoteHttpClient(transport ?? fetchFn),
-    Layer.mock(Persistence.ConnectionTargetStore)({
-      list: Effect.succeed(saved),
-      listDisabled: Effect.succeed([]),
-      listPinned: Effect.succeed([]),
-    }),
-    Layer.mock(Persistence.ConnectionRegistrationStore)({
-      register: () => Effect.void,
-      setEnabled: () => Effect.void,
-      setPinned: () => Effect.void,
-    }),
-    Layer.mock(Persistence.EnvironmentCacheStore)({}),
-    Layer.mock(ConnectionProfileStore.ConnectionProfileStore)({
-      get: () => Effect.succeedSome(profile),
-    }),
-    Layer.mock(ConnectionCredentialStore.ConnectionCredentialStore)({ put: () => Effect.void }),
-    Layer.mock(ClientCapabilities.SshEnvironmentGateway)({}),
-    Layer.mock(Connectivity.Connectivity)({ status: Effect.succeed("online") }),
     Layer.mock(ConnectionDriver.ConnectionDriver)({ connect: () => Effect.never }),
-    Layer.mock(ConnectionWakeups.ConnectionWakeups)({ changes: Stream.never }),
   );
   return Onboarding.layer.pipe(
     Layer.provideMerge(EnvironmentRegistry.layer.pipe(Layer.provideMerge(dependencies))),
   );
 }
 
+/** A phone that already saved this host. */
+function savedStorage() {
+  const storage = makeInMemoryStorage();
+  storage.targetsByEnv.set(environmentId, [savedTarget]);
+  storage.profiles.set(savedTarget.connectionId, savedProfile);
+  return storage;
+}
+
+/** Joins with a link through the app's own entry point, as the connect screens do. */
+const joinWith = (pairingUrl: string) =>
+  Onboarding.ConnectionOnboarding.pipe(
+    Effect.flatMap((onboarding) =>
+      onboarding.registerPairing({ pairingUrl, newEnvironmentOnly: true }),
+    ),
+  );
+
 describe("redeeming a teammate's invite while connecting", () => {
   it.effect("redeems a teammate invite without exchanging its secret as a device code", () =>
     Effect.gen(function* () {
       const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
-      const registration = yield* Onboarding.preparePairingRegistration({
-        pairingUrl: INVITE_LINK,
-        newEnvironmentOnly: true,
-      }).pipe(Effect.provide(layerInviteOnboarding(calls)));
+      const storage = makeInMemoryStorage();
+      yield* joinWith(INVITE_LINK).pipe(Effect.provide(layerInviteOnboarding(calls, storage)));
 
-      expect(registration.credential).toEqual(
+      expect([...storage.credentials.values()]).toEqual([
         new BearerConnectionCredential({ token: "teammate-token" }),
-      );
+      ]);
       expect(calls.map(({ url }) => url)).toEqual([
         "https://remote.example.test/.well-known/t3/environment",
         `https://remote.example.test${KIN_INVITE_ACCEPT_ROUTE}`,
@@ -137,10 +143,10 @@ describe("redeeming a teammate's invite while connecting", () => {
     const canParse = URL.canParse;
     return Effect.gen(function* () {
       Reflect.deleteProperty(URL, "canParse");
-      const exit = yield* Onboarding.preparePairingRegistration({
-        pairingUrl: INVITE_LINK,
-        newEnvironmentOnly: true,
-      }).pipe(Effect.provide(layerInviteOnboarding(calls)), Effect.exit);
+      const exit = yield* joinWith(INVITE_LINK).pipe(
+        Effect.provide(layerInviteOnboarding(calls)),
+        Effect.exit,
+      );
 
       expect(exit).toMatchObject({
         _tag: "Failure",
@@ -177,7 +183,7 @@ describe("redeeming a teammate's invite while connecting", () => {
         expect(calls.map((call) => call.url)).toEqual([
           "https://remote.example.test/.well-known/t3/environment",
         ]);
-      }).pipe(Effect.provide(layerInviteOnboarding(calls, [savedTarget])));
+      }).pipe(Effect.provide(layerInviteOnboarding(calls, savedStorage())));
     },
   );
 });
@@ -257,11 +263,8 @@ describe("the invite's secret in transit", () => {
         response.end();
       });
 
-      const error = yield* Onboarding.preparePairingRegistration({
-        pairingUrl: `${host.origin}/kin/invite#org.invite.secret`,
-        newEnvironmentOnly: true,
-      }).pipe(
-        Effect.provide(layerInviteOnboarding([], [], (input, init) => fetch(input, init))),
+      const error = yield* joinWith(`${host.origin}/kin/invite#org.invite.secret`).pipe(
+        Effect.provide(layerInviteOnboarding([], undefined, (input, init) => fetch(input, init))),
         Effect.flip,
       );
 

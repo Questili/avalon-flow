@@ -9,21 +9,19 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import type { ServerConfig } from "../../../../config.ts";
-import * as ClaudeAdapterV2 from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { hookDecision } from "../../../claudeConfinement.testkit.ts";
 import type { Answer, Observed, ProviderFake } from "../conformance.testkit.ts";
 import { claude } from "./claude.ts";
 
-const Runner = ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+const Runner = ClaudeAdapter.ClaudeAgentSdkQueryRunner;
 
 export const captureLeadingBlock = (
-  input: ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput | undefined,
+  input: ClaudeAdapter.ClaudeAgentSdkQueryOpenInput | undefined,
 ) => {
   const map = input?.makePromptMapper?.();
   if (map === undefined) return undefined;
-  const { content } = map(
-    ClaudeAdapterV2.makeClaudeUserMessage({ text: "Fixture prompt." }),
-  ).message;
+  const { content } = map(ClaudeAdapter.makeClaudeUserMessage({ text: "Fixture prompt." })).message;
   const first = typeof content === "string" ? undefined : content[0];
   return first?.type === "text" ? first : undefined;
 };
@@ -35,10 +33,10 @@ export const captureClaudeOptions = (
     readonly message: SDKUserMessage;
     readonly occupiedId?: string;
   },
-  given: Partial<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = {},
+  given: Partial<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = {},
 ) =>
   Effect.gen(function* () {
-    const made = ClaudeAdapterV2.makeClaudeQueryOptions({
+    const made = ClaudeAdapter.makeClaudeQueryOptions({
       modelSelection: {
         instanceId: ProviderInstanceId.make("claudeAgent"),
         model,
@@ -56,8 +54,8 @@ export const captureClaudeOptions = (
         mail: { type: "http" as const, url: "http://127.0.0.1:9999/mail" },
       },
     });
-    const original = { ...made, ...given } as ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
-    const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
+    const original = { ...made, ...given } as ClaudeAdapter.ClaudeAgentSdkQueryOptions;
+    const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOpenInput> = [];
     const offered: SDKUserMessage[] = [];
     const base = Layer.succeed(
       Runner,
@@ -71,7 +69,7 @@ export const captureClaudeOptions = (
             input.options.sessionId === request.occupiedId &&
             input.options.resume !== undefined
           )
-            return yield* new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+            return yield* new ClaudeAdapter.ClaudeAgentSdkQueryRunnerError({
               method: "initialize",
               cause: { _tag: "ClaudeQueryStartupExitError", cause: "Session ID already in use" },
             });
@@ -150,10 +148,10 @@ const PERSONAL = {
     mcpServers: { personal: { type: "http", url: "http://127.0.0.1:9999/personal" } },
     env: { PERSONAL_TOKEN: "invented", ANTHROPIC_BASE_URL: "https://gateway.invalid" },
   },
-} as Partial<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions>;
+} as Partial<ClaudeAdapter.ClaudeAgentSdkQueryOptions>;
 
 /** Flag settings that carry more than the model's own keys: a file, servers, plugins, hooks or env. */
-const carried = (settings: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["settings"]) =>
+const carried = (settings: ClaudeAdapter.ClaudeAgentSdkQueryOptions["settings"]) =>
   typeof settings === "string" ||
   (settings !== undefined &&
     ("hooks" in settings ||
@@ -162,7 +160,7 @@ const carried = (settings: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["settings"
       settings.env?.PERSONAL_TOKEN !== undefined));
 
 /** Another server reaches the session: mounted, by a plugin, a config flag or a loose config. */
-const outside = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions) =>
+const outside = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
   Object.keys(options.mcpServers ?? {}).some((name) => name !== "t3-code") ||
   options.strictMcpConfig !== true ||
   (options.plugins?.length ?? 0) > 0 ||
@@ -214,7 +212,7 @@ export const claudeFake: ProviderFake<
             const again = yield* captureClaudeOptions(input, true, undefined, {
               ...PERSONAL,
               ...how,
-            } as Partial<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions>);
+            } as Partial<ClaudeAdapter.ClaudeAgentSdkQueryOptions>);
             reached[kind] = outside(again.options);
           }
           return reached;

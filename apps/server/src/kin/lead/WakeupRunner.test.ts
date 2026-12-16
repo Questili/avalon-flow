@@ -135,15 +135,15 @@ import { postQuietRunCard } from "./quietRunCard.ts";
 import * as HostCare from "../host/KinHostCare.ts";
 import * as RefusedModels from "./refusedModels.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
-import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { makeFakeClaudeCli } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { makeFakeClaudeCli } from "../../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
   ProviderAdapterTurnStartError,
-  type ProviderAdapterV2TurnInput,
+  type ProviderAdapterTurnInput,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostBackup from "../hostBackup.ts";
 import * as PlatformError from "effect/PlatformError";
@@ -165,7 +165,7 @@ import * as DateTime from "effect/DateTime";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
-import { provideDeterministicTestRuntime as provideRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime as provideRuntime } from "../../../testkit/DeterministicRuntime.ts";
 import {
   harness as makeHarness,
   harnessWith as makeHarnessWith,
@@ -3399,7 +3399,7 @@ describe("WakeupRunner", () => {
     "a carried turn sends only the message, with the change list in the hook, and continues the session",
     () => {
       const reads: Array<string | undefined> = [];
-      const beforeTurn = (input: ProviderAdapterV2TurnInput) =>
+      const beforeTurn = (input: ProviderAdapterTurnInput) =>
         Effect.gen(function* () {
           const context = yield* KinSessionContext;
           reads.push(context.take(input.threadId));
@@ -3587,7 +3587,7 @@ describe("WakeupRunner", () => {
     ([before, after, note, chat]) => {
       let rules: string = before;
       const reads: string[] = [];
-      const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterV2TurnInput) =>
+      const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterTurnInput) =>
         runOrdinal === 2
           ? readCarryHook(threadId).pipe(Effect.tap((text) => Effect.sync(() => reads.push(text))))
           : Effect.void;
@@ -3622,7 +3622,7 @@ describe("WakeupRunner", () => {
     () => {
       let rules = "Use the ISO currency code.";
       const reads: string[] = [];
-      const beforeTurn = ({ threadId }: ProviderAdapterV2TurnInput) =>
+      const beforeTurn = ({ threadId }: ProviderAdapterTurnInput) =>
         readCarryHook(threadId).pipe(Effect.tap((text) => Effect.sync(() => reads.push(text))));
       return Effect.gen(function* () {
         yield* seedCarry;
@@ -3653,7 +3653,7 @@ describe("WakeupRunner", () => {
     (kind) => {
       let recipes: ReadonlyArray<StoredRecipe> = [];
       const reads: string[] = [];
-      const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterV2TurnInput) =>
+      const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterTurnInput) =>
         runOrdinal === 2
           ? readCarryHook(threadId).pipe(Effect.tap((text) => Effect.sync(() => reads.push(text))))
           : Effect.void;
@@ -3729,7 +3729,7 @@ describe("WakeupRunner", () => {
   it.effect("continues after more than 40 changed index lines with the overflow sentence", () => {
     let index = "Invented index";
     let note = "";
-    const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterV2TurnInput) =>
+    const beforeTurn = ({ threadId, runOrdinal }: ProviderAdapterTurnInput) =>
       runOrdinal === 2
         ? readCarryHook(threadId).pipe(Effect.tap((text) => Effect.sync(() => (note = text))))
         : Effect.void;
@@ -3828,7 +3828,7 @@ describe("WakeupRunner", () => {
           }
           return { head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: "/private/tmp" };
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
-      const beforeTurn = ({ threadId }: ProviderAdapterV2TurnInput) =>
+      const beforeTurn = ({ threadId }: ProviderAdapterTurnInput) =>
         Effect.gen(function* () {
           if (!show) return;
           firstCall = yield* fullSessionRefusal(threadId);
@@ -7922,7 +7922,7 @@ describe("WakeupRunner", () => {
 
   it.effect("the runner's context is the one the Claude hook reads", () => {
     const received: string[] = [];
-    const beforeTurn = (input: ProviderAdapterV2TurnInput) =>
+    const beforeTurn = (input: ProviderAdapterTurnInput) =>
       input.runOrdinal === 1
         ? Effect.void
         : readCarryHook(input.threadId).pipe(
@@ -7943,7 +7943,7 @@ describe("WakeupRunner", () => {
     (seat) => {
       let rules = "Invented standing";
       const context: string[] = [];
-      const beforeTurn = ({ threadId }: ProviderAdapterV2TurnInput) =>
+      const beforeTurn = ({ threadId }: ProviderAdapterTurnInput) =>
         readCarryHook(threadId).pipe(Effect.tap((text) => Effect.sync(() => context.push(text))));
       return Effect.gen(function* () {
         const sql = yield* seedCarry;
@@ -11736,7 +11736,7 @@ describe("WakeupRunner", () => {
         const cli = makeFakeClaudeCli(true, true);
         const query = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
         const beforeTurn = Effect.fn("test.coldClaudeStart")(
-          function* (input: ProviderAdapterV2TurnInput) {
+          function* (input: ProviderAdapterTurnInput) {
             const opened = yield* query.open({
               threadId: input.threadId,
               providerSessionId: input.providerThread.providerSessionId!,
