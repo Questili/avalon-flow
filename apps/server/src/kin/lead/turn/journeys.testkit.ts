@@ -127,6 +127,7 @@ const registrations = Layer.mergeAll(
       KinLeadToolkit.tools.kin_hand_off,
       KinLeadToolkit.tools.kin_schedule,
       KinLeadToolkit.tools.memory_write,
+      KinLeadToolkit.tools.people_read,
     ),
     leadHandlers,
   ),

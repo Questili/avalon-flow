@@ -84,7 +84,7 @@ type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly w
 
 /** What each helper reads with, after its brief: Kin adds this, the lead never writes it. */
 const HELPER_LAST_WORD =
-  "You are a research helper: read only, with kin_connection_tools and kin_connection_call (mail_search, mail_read_thread; name an attachment you couldn't open, with its mail), records_query, record_get, docs_search, doc_read, files_list and files_read. You can't send, record or write anything. End with your findings as your last message: each with its source (mailbox, date, sender, subject, attachment name), then what you could not check.";
+  "You are a research helper: read only, with the read tools you were given, such as kin_connection_tools and kin_connection_call (mail_search, mail_read_thread; name an attachment you couldn't open, with its mail), records_query, docs_search, doc_read, files_read, memory_search and kin_chat_read. You can't send, record or write anything. End with your findings as your last message: each with its source (mailbox, date, sender, subject, attachment name), then what you could not check.";
 
 const REPORT_NEXT =
   "Write one doc with the report (doc_create), then reply once with its link. Say what was not covered.";

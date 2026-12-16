@@ -79,10 +79,12 @@ helperJourney(
         at: started,
       });
 
-      const [read, send, save, meet, remember, handOff, delegate] = yield* ctx.play(
+      const [read, people, send, save, meet, remember, handOff, delegate] = yield* ctx.play(
         child,
         [
           mailCall("mail_read_thread", { threadId: mail.threadId }),
+          // Any read the turn has, by the turn's own gates: not only mail, records and files.
+          { name: "tool_call", arguments: { name: "people_read", arguments: {} } },
           mailCall("mail_send", { to: ["loans@bank.example"], subject: "Re", body: "Attached" }),
           mailCall("mail_save_attachment", { threadId: mail.threadId, attachmentId: "a-1" }),
           mailCall("calendar_save_event", { title: "Bank call", start: "2026-12-17T10:00:00Z" }),
@@ -93,6 +95,7 @@ helperJourney(
         { subagent: true },
       );
       assert.include(JSON.stringify(read?.response?.result), "Q3 stock statement");
+      assert.include(JSON.stringify(people?.response?.result), "Zoya", JSON.stringify(people));
       for (const refused of [send, save, meet])
         assert.include(JSON.stringify(refused?.response?.result), "A research helper only reads");
       assert.deepStrictEqual(ctx.mail.sent(), []);

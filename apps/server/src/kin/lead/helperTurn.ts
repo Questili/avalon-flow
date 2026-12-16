@@ -3,6 +3,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KIN_READ_TOOLS } from "../mcp/readTools.ts";
+
 type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string };
 
 /**
@@ -15,18 +17,23 @@ export class KinResearchHelper extends Context.Service<
 >()("t3/kin/lead/helperTurn/KinResearchHelper") {}
 
 /**
- * What a helper may call: reads of mail, records, docs and files. `kin_connection_call` runs
- * only a tool whose recorded mode is read, and never a send, calendar change or attachment save
+ * What a helper may call: Kin's read tools (`KIN_READ_TOOLS`, which can't write) and the other
+ * reads a turn has, each through the starting turn's own gates. `kin_connection_call` runs only a
+ * tool whose recorded mode is read, and never a send, calendar change or attachment save
  * (`ConnectionsService`).
  */
 export const HELPER_TOOLS: ReadonlySet<string> = new Set([
+  ...KIN_READ_TOOLS,
   "kin_connection_tools",
   "kin_connection_call",
-  "records_query",
-  "record_get",
+  "kin_chat_read",
+  "kin_chat_search",
+  "memory_search",
+  "memory_read",
+  "kin_github_read",
+  "social_read",
   "statement_rows",
-  "docs_search",
-  "doc_read",
+  "bills_list",
   "files_list",
   "files_read",
 ]);
@@ -35,7 +42,7 @@ export const HELPER_REFUSAL =
   "A research helper only reads, so nothing ran. Put what you would do, and why, in your findings; the agent that started you decides.";
 
 export const HELPER_SESSION_REFUSAL =
-  "A research helper reads through Avalon Flow's tools only, so this didn't run. Use kin_connection_call, records_query, doc_read or files_read.";
+  "A research helper reads through Avalon Flow's read tools only, so this didn't run. Use them (kin_connection_call for mail, records_query, doc_read, files_read and the rest you were given).";
 
 /** Whether this turn started research helpers: every task its run hands out is then one. */
 export const isHelperTurn = Effect.fn("KinResearchHelpers.isHelperTurn")(function* (turn: Turn) {
