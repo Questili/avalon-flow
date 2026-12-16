@@ -1239,18 +1239,18 @@ change, because an owner can hand a teammate part of what owners do. Open the pe
 chat ("let Zoya manage connections") and confirm the card it makes. Each one stays until an owner
 switches it off. A teammate can't pass one on, and one never opens what another one covers.
 
-| Switch                       | They can                                                                                        | Stays with owners                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| **Keeps the books**          | See Money, record a payment or undo one, and confirm cards about payments, bills and repayments | Issuing invoices, budgets and sending money    |
-| **Manages people**           | Invite and remove teammates and their devices                                                   | Owners, who is an owner, and these switches    |
-| **Manages agents**           | Create and change agents, their check-ins and the team rules                                    | What agents remember                           |
-| **Manages connections**      | Connect company services and approve their tools, including GitHub and Social                   | Mail rules and the list of calls agents made   |
-| **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash                    | Document templates and **What we sell**        |
-| **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export |
+| Switch                       | They can                                                                                        | Stays with owners                               |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| **Keeps the books**          | See Money, record a payment or undo one, and confirm cards about payments, bills and repayments | Issuing invoices, budgets and sending money     |
+| **Manages people**           | Invite and remove teammates and their devices                                                   | Owners, who is an owner, and these switches     |
+| **Manages agents**           | Create and change agents, their check-ins and the team rules                                    | What agents remember                            |
+| **Manages connections**      | Connect company services and approve their tools, including GitHub and Social                   | Everyone's mail rules and the calls agents made |
+| **Manages files**            | Organise company files and docs, set who opens a folder, and empty the trash                    | Document templates and **What we sell**         |
+| **Manages company settings** | Company details, time zone, AI limits, goals and numbers to watch; pause and resume the company | The host computer, updates, backups and export  |
 
 A shared mailbox is handed over in chat, by its name. Agents can then read it and draft from it
 for that teammate, and a mail goes when that teammate taps **Confirm** on its card in their own
-chat; a mail carrying a quote or invoice still waits for an owner. Every teammate's agent reads the
+chat; a mail carrying a quote or invoice still waits for an owner. That teammate can also ask their agent for a mail rule on it, turn it on with one tap, and pause or remove it under **Settings → Connections**; it stops if the mailbox is taken back or they leave, and owners see and can turn off every rule. Every teammate's agent reads the
 company calendar, and adds or changes an event once the teammate who asked taps **Confirm**. Turning on **Keeps the books** also
 turns on **Can see Money**, and turning Money off turns the books off.
 
