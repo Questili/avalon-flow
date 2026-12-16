@@ -44,7 +44,11 @@ export function KinSendToChatSheet(props: {
   readonly orgId: KinOrgId;
   /** The file's name, under the title. */
   readonly subject: string;
-  readonly send: (chat: KinPinnableChat, confirmed: boolean) => Promise<KinFileSendOutcome>;
+  readonly send: (
+    chat: KinPinnableChat,
+    confirmed: boolean,
+    confirmedCannotOpen?: number | null,
+  ) => Promise<KinFileSendOutcome>;
   /** Once staged; the chat opens over this screen when unset. */
   readonly onSent?: (chatId: KinChatId) => void;
   /** Why no chat can take it, said in place of the list (a file over the chat's limit). */
@@ -63,6 +67,7 @@ export function KinSendToChatSheet(props: {
   const [asking, setAsking] = useState<{
     readonly chat: KinPinnableChat;
     readonly line: string;
+    readonly cannotOpen: number | null;
   } | null>(null);
 
   const inbox = Option.getOrNull(AsyncResult.value(inboxResult))?.value ?? null;
@@ -77,13 +82,18 @@ export function KinSendToChatSheet(props: {
 
   const said = problem ?? props.refused ?? null;
 
-  const pick = async (chat: KinPinnableChat, confirmed: boolean) => {
+  const pick = async (
+    chat: KinPinnableChat,
+    confirmed: boolean,
+    confirmedCannotOpen?: number | null,
+  ) => {
     if (pending !== null) return;
     setPending(chat.chatId);
     setProblem(null);
-    const outcome = await props.send(chat, confirmed);
+    const outcome = await props.send(chat, confirmed, confirmedCannotOpen);
     setPending(null);
-    if (outcome._tag === "confirm") return setAsking({ chat, line: outcome.line });
+    if (outcome._tag === "confirm")
+      return setAsking({ chat, line: outcome.line, cannotOpen: outcome.cannotOpen });
     if (outcome._tag === "refused") return setProblem(outcome.message);
     props.onClose();
     if (props.onSent === undefined) openChat(environmentId, orgId, chat.chatId);
@@ -118,7 +128,7 @@ export function KinSendToChatSheet(props: {
               label={m(KIN_FILE_SEND.sendCopy)}
               loading={pending !== null}
               disabled={pending !== null}
-              onPress={() => void pick(asking.chat, true)}
+              onPress={() => void pick(asking.chat, true, asking.cannotOpen)}
             />
             <Button
               tone="secondary"
@@ -181,11 +191,12 @@ export function KinFileSendSheet(props: {
       subject={item.name}
       refused={kinFileSendTooLarge(item, maxBytes, m)}
       onClose={props.onClose}
-      send={(chat, confirmed) =>
+      send={(chat, confirmed, confirmedCannotOpen) =>
         kinFileSendToChat<KinFileSendOpened & { readonly url: string }, DraftComposerAttachment>({
           item,
           chat: chat.title,
           confirmed,
+          ...(confirmedCannotOpen === undefined ? {} : { confirmedCannotOpen }),
           maxBytes,
           reach: () =>
             kinFilesCannotOpen({ environmentId, orgId, chatId: chat.chatId, id: item.id }),
