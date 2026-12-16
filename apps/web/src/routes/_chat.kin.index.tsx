@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { KinNoChat } from "../kin/KinPage";
-import { validatedSearch } from "../kin/kinPlaces";
+import { validatedSearch } from "../kin/kinPlaceSearch";
 
 export const Route = createFileRoute("/_chat/kin/")({
   // `settings`: the Settings section open over the page, `at`: the setting it opens at (see

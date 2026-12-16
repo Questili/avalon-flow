@@ -5,14 +5,12 @@ import {
 import { useMessages } from "gt-react";
 import { toastManager } from "../components/ui/toast";
 import { useComposerDraftStore } from "../composerDraftStore";
-import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import {
   kinAskDraft,
   kinComposerDraftKey,
-  kinPickPhotosAtom,
   kinReadiedDraftAtom,
 } from "@t3tools/client-runtime/kin/kinDraft";
-import { kinPendingRefAtom, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinPendingRefAtom, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinPendingRef";
 import { kinAgentChatProblem } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
@@ -92,16 +90,4 @@ export function useKinOpenAgentChat() {
     openChat(environmentId, orgId, result.value.chatId, draft);
     return null;
   };
-}
-
-/**
- * Adding bills: the viewer's chat with the agent that reads them, made the first time, with
- * "Bills to add" in its box and its file picker opening. Nothing is sent until the person sends it.
- */
-export function useKinOpenBillsChat() {
-  const openAgentChat = useKinOpenAgentChat();
-  return (environmentId: EnvironmentId, orgId: KinOrgId, agentId: KinAgentId) =>
-    openAgentChat(environmentId, orgId, agentId, KIN_BILLS.composer, (chatId) =>
-      appAtomRegistry.set(kinPickPhotosAtom(kinDraftKey(environmentId, orgId, chatId)), true),
-    );
 }

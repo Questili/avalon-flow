@@ -2,18 +2,20 @@ import {
   kinChatWaiting,
   type KinChatSummary,
   type KinOpenRead,
-  type KinOrgId,
   type KinPulseScreenRead,
-  type KinWaitingItem,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { kinCount } from "./kinCount.ts";
-import type { KinInboxState } from "./kinInboxModel.ts";
-import type { KinInboxScreenState } from "./kinScreenState.ts";
-import { kinTasksDealFactsOf } from "./kinTasksList.ts";
 import { kinWorkDueText, type KinWorkNames } from "./kinWork.ts";
 import { kinNeedsWaitingRow, type KinNeedsYouRow } from "./kinWorkHome.ts";
+
+export {
+  kinInboxScreenWithOpen,
+  kinInboxWithOpen,
+  kinOpenShown,
+  kinOpenTasksCount,
+} from "./kinOpenCounts.ts";
 
 /**
  * Every place that shows or counts what waits on a person reads one list, the host's
@@ -24,61 +26,6 @@ import { kinNeedsWaitingRow, type KinNeedsYouRow } from "./kinWorkHome.ts";
 function kinOpenFacts(read: KinOpenRead): KinPulseScreenRead {
   const facts = read.rows.flatMap((row) => (row.item._tag === "fact" ? [row.item.fact] : []));
   return { asOf: read.asOf, total: facts.length, facts };
-}
-
-/** What waits in chats, the viewer's own and others' to look at, in the list's order. */
-const kinOpenWaitingItems = (read: KinOpenRead): ReadonlyArray<KinWaitingItem> =>
-  read.rows.flatMap((row) => (row.item._tag === "waiting" ? [row.item.waiting] : []));
-
-const inboxCache = new WeakMap<KinInboxState, WeakMap<KinOpenRead, KinInboxState>>();
-
-/**
- * The inbox with this org's waiting rows taken from the list, so Waiting on you, its banner and
- * the chats it marks Needs you show the list's. Unchanged while there is no list (an older host),
- * or when the host's row cap cut some of the viewer's cards: the inbox holds every one.
- */
-export function kinInboxWithOpen(
-  inbox: KinInboxState,
-  orgId: KinOrgId | null,
-  read: KinOpenRead | null | undefined,
-): KinInboxState {
-  if (read == null || orgId === null) return inbox;
-  const held = inboxCache.get(inbox)?.get(read);
-  if (held !== undefined) return held;
-  const items = kinOpenWaitingItems(read);
-  if (items.filter((item) => item.waitsFor === undefined).length < read.counts.waiting)
-    return inbox;
-  const next: KinInboxState = {
-    ...inbox,
-    waiting: [...inbox.waiting.filter((item) => item.orgId !== orgId), ...items],
-  };
-  const byRead = inboxCache.get(inbox) ?? new WeakMap<KinOpenRead, KinInboxState>();
-  byRead.set(read, next);
-  inboxCache.set(inbox, byRead);
-  return next;
-}
-
-/** `kinInboxWithOpen` on a screen's inbox, once it is ready. */
-export function kinInboxScreenWithOpen(
-  state: KinInboxScreenState,
-  orgId: KinOrgId | null,
-  read: KinOpenRead | null | undefined,
-): KinInboxScreenState {
-  if (state._tag !== "ready") return state;
-  const value = kinInboxWithOpen(state.inbox.value, orgId, read);
-  return value === state.inbox.value ? state : { ...state, inbox: { ...state.inbox, value } };
-}
-
-/**
- * The Tasks badge and Tasks' Needs you heading: the list's tasks Tasks counts and its deal facts
- * (`kinNeedsYouCount`). Null from a host whose list doesn't count Tasks' tasks.
- */
-export function kinOpenTasksCount(
-  read: KinOpenRead,
-  viewer: { readonly ownerLevel: boolean; readonly me: string | null },
-): number | null {
-  if (read.counts.tasks === undefined) return null;
-  return read.counts.tasks + kinTasksDealFactsOf(kinOpenFacts(read), viewer).length;
 }
 
 /**
@@ -166,40 +113,4 @@ export function kinOpenAttention(
   );
   const facts = [...kinOpenFacts(open).facts, ...kept];
   return { ...read, total: facts.length, facts };
-}
-
-/**
- * The list as it stands once these facts were answered here: they leave at once, with their
- * count, until the host's list says where they stand now.
- */
-export function kinOpenShown(read: KinOpenRead, answered: ReadonlySet<string>): KinOpenRead {
-  // Older hosts counted computer notices in this list. Rows waiting on someone else never counted.
-  if (
-    answered.size === 0 &&
-    !read.rows.some(({ item }) => item._tag === "waiting" && !kinChatWaiting(item.waiting))
-  )
-    return read;
-  let removedWaiting = 0;
-  let removedFacts = 0;
-  const rows = read.rows.filter(({ item }) => {
-    if (item._tag === "waiting" && !kinChatWaiting(item.waiting)) {
-      if (item.waiting.waitsFor === undefined) removedWaiting++;
-      return false;
-    }
-    if (item._tag === "fact" && answered.has(item.fact.key)) {
-      removedFacts++;
-      return false;
-    }
-    return true;
-  });
-  if (rows.length === read.rows.length) return read;
-  return {
-    ...read,
-    rows,
-    counts: {
-      ...read.counts,
-      needsYou: Math.max(0, read.counts.needsYou - removedWaiting - removedFacts),
-      waiting: Math.max(0, read.counts.waiting - removedWaiting),
-    },
-  };
 }

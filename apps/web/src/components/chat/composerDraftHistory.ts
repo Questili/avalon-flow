@@ -4,6 +4,7 @@ import { EditorState, type Plugin, Selection } from "@tiptap/pm/state";
 
 import { collapseDetachedMarkdownSource } from "../../composer-markdown-source";
 import { COMPOSER_UNDO_GROUP_DELAY } from "../../composer-undo-grouping";
+import { registerComposerDraftHistoryClearBridge } from "../../kin/composerDraftHistoryBridge";
 
 export type ComposerEditorMode = "rich" | "plain" | "literal";
 
@@ -250,7 +251,7 @@ export function restoreComposerDraftEditorState(input: {
   return rehydrated;
 }
 
-export function clearComposerDraftHistory(draftKey: string): void {
+function clearComposerDraftHistory(draftKey: string): void {
   deleteEntry(draftKey);
 }
 
@@ -265,7 +266,7 @@ export function forgetComposerDraftEditorState(draftKey: string): void {
   entry.mode = null;
 }
 
-export function clearComposerDraftHistoryWhere(matches: (draftKey: string) => boolean): void {
+function clearComposerDraftHistoryWhere(matches: (draftKey: string) => boolean): void {
   for (const key of draftHistoryByKey.keys()) {
     if (matches(key)) deleteEntry(key);
   }
@@ -277,3 +278,9 @@ export function clearAllComposerDraftHistory(): void {
   }
   draftHistoryByKey.clear();
 }
+
+registerComposerDraftHistoryClearBridge({
+  clearComposerDraftHistory,
+  clearComposerDraftHistoryWhere,
+  forgetComposerDraftEditorState,
+});

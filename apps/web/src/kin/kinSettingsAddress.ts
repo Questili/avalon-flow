@@ -3,7 +3,7 @@ import type { KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation"
 import { type RouterHistory, useLocation, useRouter } from "@tanstack/react-router";
 
 import { kinListAt, kinReturnHref } from "./kinListSwitch";
-import { kinSettingsPageHolding, kinSettingsRowHolding } from "./kinSettingsSearch";
+import { kinSettingsPageHolding, kinSettingsRowHolding } from "./kinSettingsHolding";
 import { kinHostKeptTarget } from "./useKinHost";
 
 export function kinMovedSettingsSearch(host: KinHost, page: KinSettingsPage, at: string) {

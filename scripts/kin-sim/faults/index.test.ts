@@ -111,7 +111,7 @@ it("cites shared adapters and the web and mobile code that consumes them", () =>
   for (const [method, web, mobile, shared] of [
     ["kin.messages.send", "KinChatFeed", "KinComposer", "kinOutboxDelivery.ts"],
     ["kin.chat.subscribe", "Conversation", "KinLiveChat", "kinStreams.ts"],
-    ["kin.mailRules.history", "KinMailRulePage", "RulePage", "kinMailRules.ts"],
+    ["kin.mailRules.history", "KinMailRulePage", "RulePage", "kinMailRulesRpc.ts"],
   ] as const) {
     const entry = inventory.get(method);
     expect(entry?.surfaces, method).toEqual(expect.arrayContaining(["web", "mobile", "shared"]));
