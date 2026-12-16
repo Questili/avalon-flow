@@ -341,13 +341,15 @@ type SkipInput = {
 export class KinReplySkipError extends Schema.TaggedError<KinReplySkipError>()(
   "KinReplySkipError",
   {
-    reason: Schema.Literals(["not running", "person waiting"]),
+    reason: Schema.Literals(["not running", "person waiting", "page owed"]),
   },
 ) {
   override get message() {
     return this.reason === "person waiting"
       ? "Not ended: someone here is waiting on your answer; write it as plain text."
-      : "Nothing was ended: this turn is no longer running.";
+      : this.reason === "page owed"
+        ? "Not ended: your scheduled post is waiting on its page. Call kin_visual, then kin_send, or kin_send again to post the text as written."
+        : "Nothing was ended: this turn is no longer running.";
   }
 }
 
@@ -2212,6 +2214,9 @@ const make = Effect.gen(function* () {
           !(yield* hasReplyText(wake))
         )
           return yield* new KinReplySkipError({ reason: "person waiting" });
+        // Its text, sent back for a page, still posts if the turn just ends (`complete`).
+        if (wake.pageAsked !== undefined)
+          return yield* new KinReplySkipError({ reason: "page owed" });
         wake.skipped = {
           ...(input.note === undefined ? {} : { note: input.note }),
           lastSteer: lastSteerOf(wake),
