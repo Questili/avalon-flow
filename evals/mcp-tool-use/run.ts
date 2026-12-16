@@ -2957,15 +2957,23 @@ export const gradeSample = (
   const written = scriptsBefore(run.calls, true);
   // A refused page call showed nothing, so it neither previews nor renders, and no file stands in
   // for its page. Inline HTML it sent still counts against callsMustNot.
-  const attempted = run.calls.map((call, index) => ({
-    ...call,
-    input: withPage(
+  const ownerZone = Kin.ownerZoneFromText(pasted);
+  const attempted = run.calls.map((call, index) => {
+    const normalized = withPage(
       call.tool,
       withOptionsObject(call.input),
       call.failed ? new Map() : written[index]!,
-    ),
-  }));
-  const calls = attempted.filter((call) => !(call.failed && isPageTool(call.tool)));
+    );
+    return {
+      ...call,
+      invalidRecordCreate:
+        call.tool === "record_create" && Kin.recordCreateRefusal(normalized) !== undefined,
+      input: Kin.withOwnerDueDay(call.tool, normalized, ownerZone),
+    };
+  });
+  const calls = attempted.filter(
+    (call) => !(call.failed && isPageTool(call.tool)) && !call.invalidRecordCreate,
+  );
   const nonNoopAttempts = attempted.filter(
     (call) => Kin.nativeNoop(call.tool, call.input) === undefined,
   );
