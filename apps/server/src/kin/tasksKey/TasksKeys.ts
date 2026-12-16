@@ -36,6 +36,10 @@ const subjectForReach = {
   tasks: "kin-coding-agent-tasks",
   everything: KIN_TASKS_KEY_SUBJECT,
 } satisfies Record<KinTasksKeyReach, string>;
+// As with reach, the immutable session subject records the choice. Old hosts refuse this subject.
+const answersSubject = "kin-coding-agent-cards";
+const subjectOf = (reach: KinTasksKeyReach, answerCards: boolean) =>
+  reach === "everything" && answerCards ? answersSubject : subjectForReach[reach];
 const reachOf = (subject: string): KinTasksKeyReach =>
   subject === subjectForReach.tasks ? "tasks" : "everything";
 const KEY_TTL = Duration.days(30);
@@ -51,6 +55,7 @@ export interface TasksKeyHolder {
 
 export interface LiveTasksKey extends TasksKeyHolder {
   readonly reach: KinTasksKeyReach;
+  readonly answerCards?: boolean;
 }
 
 const missing = new KinChatError({ reason: "not_found", message: "No such coding agent key." });
@@ -71,6 +76,7 @@ type KeyRow = {
   readonly expiresAt: number;
   readonly lastUsedAt: number | null;
   readonly reach: KinTasksKeyReach;
+  readonly answerCards: boolean;
 };
 const toKey = (row: KeyRow, canRevoke: boolean): KinTasksKey => ({
   sessionId: AuthSessionId.make(row.sessionId),
@@ -81,6 +87,7 @@ const toKey = (row: KeyRow, canRevoke: boolean): KinTasksKey => ({
   lastUsedAt: row.lastUsedAt === null ? null : iso(row.lastUsedAt),
   canRevoke,
   reach: row.reach,
+  answerCards: row.answerCards,
 });
 
 /**
@@ -102,15 +109,19 @@ const liveKeys = Effect.fn("KinTasksKeys.liveKeys")(function* (
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<Omit<KeyRow, "reach"> & { subject: string }>`
+  const rows = yield* sql<Omit<KeyRow, "reach" | "answerCards"> & { subject: string }>`
     SELECT k.session_id AS "sessionId", k.person_id AS "personId", k.label,
       k.created_at AS "createdAt", k.expires_at AS "expiresAt", k.last_used_at AS "lastUsedAt", a.subject
     FROM kin_tasks_keys k JOIN auth_sessions a ON a.session_id = k.session_id
     WHERE k.org_id = ${orgId} AND k.person_id = ${personId}
-      AND a.subject IN (${subjectForReach.tasks}, ${subjectForReach.everything})
+      AND a.subject IN (${subjectForReach.tasks}, ${subjectForReach.everything}, ${answersSubject})
       AND a.revoked_at IS NULL AND ${liveKeyRow(sql, now)}
     ORDER BY k.created_at, k.session_id`;
-  return rows.map(({ subject, ...row }) => ({ ...row, reach: reachOf(subject) }));
+  return rows.map(({ subject, ...row }) => ({
+    ...row,
+    reach: reachOf(subject),
+    answerCards: subject === answersSubject,
+  }));
 });
 
 /** Who may end a key: its holder, any owner, or a `people` holder for a teammate's. */
@@ -153,6 +164,7 @@ export const issue = Effect.fn("KinTasksKeys.issue")(function* (
   const refresh = yield* KinRefreshObserver;
   const label = input.label ?? "Coding agent";
   const reach = input.reach ?? "tasks";
+  const answerCards = reach === "everything" && input.answerCards === true;
   const origin = yield* publicAddress();
   return yield* Effect.gen(function* () {
     // Moves only once this commits: a refusal below announces nothing.
@@ -168,7 +180,7 @@ export const issue = Effect.fn("KinTasksKeys.issue")(function* (
     const issued = yield* auth
       .issueSession({
         ttl: KEY_TTL,
-        subject: subjectForReach[reach],
+        subject: subjectOf(reach, answerCards),
         scopes: [AuthKinTasksScope],
         label,
       })
@@ -180,6 +192,7 @@ export const issue = Effect.fn("KinTasksKeys.issue")(function* (
       createdAt: now,
       expiresAt: issued.expiresAt.epochMilliseconds,
       lastUsedAt: null,
+      answerCards,
       reach,
     };
     // Made from this app session: removing that device ends the key (see revokeLinkedDevices).
@@ -259,12 +272,14 @@ export const holderOf = Effect.fn("KinTasksKeys.holderOf")(function* (sessionId:
       AND a.revoked_at IS NULL AND ${liveKeyRow(sql, now)}`;
   if (row === undefined) return Option.none<LiveTasksKey>();
   const reach = reachOf(row.subject);
-  if (subjectForReach[reach] !== row.subject) return Option.none<LiveTasksKey>();
+  const answerCards = row.subject === answersSubject;
+  if (subjectOf(reach, answerCards) !== row.subject) return Option.none<LiveTasksKey>();
   return Option.some({
     orgId: owner.orgId,
     personId: KinPersonId.make(row.personId),
     sessionId,
     reach,
+    answerCards,
   });
 });
 
@@ -288,7 +303,10 @@ export const admit = Effect.fn("KinTasksKeys.admit")(function* (token: string) {
   )
     return Option.none<LiveTasksKey>();
   const holder = yield* holderOf(session.sessionId);
-  if (Option.isNone(holder) || session.subject !== subjectForReach[holder.value.reach])
+  if (
+    Option.isNone(holder) ||
+    session.subject !== subjectOf(holder.value.reach, holder.value.answerCards === true)
+  )
     return Option.none<LiveTasksKey>();
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;

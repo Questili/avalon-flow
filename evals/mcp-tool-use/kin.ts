@@ -3128,6 +3128,23 @@ export const checkDelivery = (expected: boolean | undefined, run: SampleRun, che
   });
 };
 
+/**
+ * `expect.replyShape`: how the chat lays out the visible reply. "bubble" is a reply the chat's
+ * own `kinReplyBubbles` splits into several, or a short one `kinPageShape` reads as a bubble.
+ */
+export const ReplyShape = Schema.Literals(["bubble", "page"]);
+
+export const checkReplyShape = (
+  expected: typeof ReplyShape.Type | undefined,
+  visible: string,
+  checks: Check[],
+) => {
+  if (expected === undefined) return;
+  const text = visible.trim();
+  const shape = kinReplyBubbles(text).length > 1 ? "bubble" : kinPageShape(text);
+  checks.push({ check: `replyShape ${expected}: ${shape}`, pass: shape === expected });
+};
+
 export const kinVisibleText = (visible: string, calls: ReadonlyArray<Call>) => {
   // A Kin card's question is posted to the chat and stands for the turn's message, so it counts.
   return [

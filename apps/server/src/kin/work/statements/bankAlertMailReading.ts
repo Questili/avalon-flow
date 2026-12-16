@@ -24,25 +24,27 @@ export const authenticationRejection = (
       : "unverified";
 
 const MAX_TEXT = 20_000;
+const unsure = { _tag: "rejected", reason: "unparsed", unsure: true } as const;
 
 export const readApprovedAlert = Effect.fn("KinBankAlerts.readApproved")(function* (
   mail: AlertMail,
   address: string,
   accounts: ReadonlyArray<string>,
   fallbackCurrency: string,
-  reader: BankAlertReader.BankAlertReader["Service"],
+  reader: BankAlertReader.BankAlertReader["Service"] | "unsure",
 ) {
   const notVouched = authenticationRejection(mail, address);
   if (notVouched === "sender") return rejected(notVouched);
-  if (notVouched === undefined) return yield* readAlert(mail, accounts, fallbackCurrency, reader);
+  const reading =
+    reader === "unsure" ? unsure : yield* readAlert(mail, accounts, fallbackCurrency, reader);
+  if (notVouched === undefined) return reading;
   // Never recorded by itself: what it reads goes on a card for a person to record (`bankAlertCard.ts`).
-  const reading = yield* readAlert(mail, accounts, fallbackCurrency, reader);
-  if (reading._tag !== "alert") return rejected("unverified");
+  if (reading._tag !== "alert" && !reading.unsure) return rejected("unverified");
   const domain = address.slice(address.lastIndexOf("@") + 1);
   return {
     _tag: "rejected",
     reason: "unverified",
-    alert: reading.alert,
+    ...(reading._tag === "alert" ? { alert: reading.alert } : { unsure: true as const }),
     checkFailed: senderCheck(mail.authResults, domain).verdict === "failed",
   } as const;
 });
@@ -62,6 +64,7 @@ const readAlert = Effect.fn("KinBankAlerts.readAlert")(function* (
     return rejected(printed.size === 0 ? "unparsed" : "other_account");
 
   const proposal = yield* reader.read({ subject: mail.subject, text: mail.text });
+  if (proposal === "unsure") return unsure;
   if (proposal === "not_one_transaction") return rejected("unparsed");
   const alert = verifyBankAlert(mail.text, proposal, fallbackCurrency, sentAt);
   if (alert === null) return rejected("unparsed");

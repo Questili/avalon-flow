@@ -18,11 +18,6 @@ const NON_AMOUNT_LABEL =
   /\b(?:account|a\/c|card)(?:\s+(?:no\.?|number|ending(?:\s+(?:in|with))?))?\s*:?\s*$|\b(?:ref(?:erence)?|utr)(?:\s+(?:no\.?|number))?\s*:?\s*$/i;
 const NOT_MOVED =
   /\b(?:not|never|failed|declined|rejected|reversed|scheduled|pending|will|ignore|reply|due|upcoming|hold|blocked|requested|to be)\b/i;
-const STATUS_FIELD =
-  /(?:^|([.!]\s+))(?:(?:transaction|txn|payment|transfer|debit|UPI|IMPS|NEFT|RTGS|card)\s+){0,2}status\b(.*)$/i;
-const DONE = /^(?:successful|success|completed|complete|confirmed|processed|approved|done)\b/i;
-const UNDONE =
-  /^(?:failed|declined|reversed|cancelled|canceled|unsuccessful|refunded|rejected)(?:\s*\([^()]*\)|\s+-\s+.+)?[.!,:;)\]]*$/i;
 const CURRENCY_LABEL = /\bcurrency(?: code)?\s*:\s*(\S+)/gi;
 const CURRENCY_TOKEN = String.raw`(?:[A-Z]{3}|[A-Za-z]{0,3}\p{Sc}|[Rr][Ss]\.?)`;
 const currencyBefore = new RegExp(String.raw`(?<![\p{L}\p{Sc}])(${CURRENCY_TOKEN})[ \t]*$`, "u");
@@ -58,28 +53,6 @@ const minorOf = (printed: string, currency: string) => {
 };
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const hasUndoneStatus = (text: string) => {
-  const lines = text
-    .split(/[\r\n]+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  let undone = false;
-  for (const [i, line] of lines.entries()) {
-    const field = STATUS_FIELD.exec(line);
-    if (!field) continue;
-    const tail = field[2]!.trim();
-    if (field[1] && tail !== ":") continue;
-    const inline = tail.replace(/^[:–-]\s*/, "");
-    const value = inline || lines[i + 1] || "";
-    // A column of possible statuses is a legend, not this movement's result.
-    const next = lines[i + 2] ?? "";
-    if (!inline && /^\w+$/.test(next) && (DONE.test(next) || UNDONE.test(next))) continue;
-    if (DONE.test(value)) return false;
-    if (UNDONE.test(value)) undone = true;
-  }
-  return undone;
-};
 
 const wayOf = (block: string) => {
   const words = block.replace(CARD_NAME, " ");
@@ -179,8 +152,8 @@ export const verifyBankAlert = (
   )
     return null;
 
-  // A failed payment can be followed by a real credit back to the account.
-  if (direction === "debit" && hasUndoneStatus(text)) return null;
+  const returned = read.status === "credited_back" && direction === "credit";
+  if (read.status !== "completed" && !returned) return null;
 
   const figures = [...figuresIn(text)];
   const currencyLabels = [...text.matchAll(CURRENCY_LABEL)].map((m) => m[1]!);
@@ -213,12 +186,14 @@ export const verifyBankAlert = (
   const mailWay = () => {
     if (NOT_MOVED.test(text) || CARD_DEBT.test(text)) return null;
     if (figures.some((f) => f.moneyLike && !BALANCE.test(f.block) && !isAmount(f))) return null;
-    return wayOf(
+    const way = wayOf(
       text
         .split(BLOCK)
         .filter((block) => !BALANCE.test(block))
         .join("\n"),
     );
+    // The bank may confirm the credit back in another language. Never override a conflicting way.
+    return way ?? (returned ? "credit" : null);
   };
   const at = figures.find(({ printed, block, currencies, moneyLike }) => {
     const named = [...currencies, ...currencyLabels];

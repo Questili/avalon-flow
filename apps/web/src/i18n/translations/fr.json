@@ -1,4 +1,6 @@
 {
+  "0452cc0f42c44c50": "peut répondre aux cartes",
+  "2e9084ac857a5364": "Autoriser cet agent à confirmer ou à ignorer des cartes à ma place",
   "bc82a4cb6c395b4b": "Trop d'essais. Patientez un instant, puis réessayez.",
   "e1b5caaaf3d1c308": "Utilisez l'adresse https:// de votre Avalon Flow.",
   "d7a7db2f0bf9715f": "Cette connexion reste ouverte pendant 10 minutes. Appuyez sur Continuer pour l'utiliser.",
@@ -13019,6 +13021,12 @@
   "92347683e33e9f02": "Rediriger vers cette machine, pour toute app ici",
   "3c7763243445b28d": "Arrêter le serveur",
   "ab3eb29c2afd79f9": "Réponse requise",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " se trouve dans votre propre réseau. Autoriser cette connexion à y accéder ?"
+  ],
+  "a4620bf76d66be52": "Autoriser",
+  "1b7a4a7cd9f3f476": [["host"], ", une adresse dans votre réseau"],
   "bb587c71ad619254": "Impossible de charger les sous-agents",
   "56a3cb02e961194c": "Aucun sous-agent pour le moment",
   "82bae19370780d87": "Vérifier à nouveau",

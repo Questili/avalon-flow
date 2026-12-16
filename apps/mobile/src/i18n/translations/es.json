@@ -1,4 +1,5 @@
 {
+  "0452cc0f42c44c50": "puede responder a tarjetas",
   "bc82a4cb6c395b4b": "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
   "e1b5caaaf3d1c308": "Usa la dirección https:// de tu Avalon Flow.",
   "d7a7db2f0bf9715f": "Este inicio de sesión sigue abierto durante 10 minutos. Pulsa Continuar para usarlo.",
@@ -9140,6 +9141,12 @@
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
   "f4cf6fbfb67edd31": "Escanea este código con su teléfono o envíales el enlace de abajo.",
   "475fb6dfd8082433": "Esperando a que se una…",
+  "a4620bf76d66be52": "Permitir",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " está dentro de tu propia red. ¿Permitir que esta conexión llegue a él?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", una dirección dentro de tu red"],
   "d8570b8fbd48f80f": ["Código de acceso para ", ["name"]],
   "d4e8c45bad5c2150": [["name"], " se ha unido"],
   "41d33ebdf68c9282": [
@@ -15198,7 +15205,6 @@
   "b8621dc367f22530": "T3 Code lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
   "16d1331d666983ae": "Puedes cambiarlo para cada agente en Configuración → Proveedores en la web o el escritorio.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Permitir",
   "25c7d7571a5d3ccf": "No permitir",
   "ab1e5c251a7e98be": [
     "Segmento ",

@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { T, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -27,6 +27,7 @@ import { useId, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import { Checkbox } from "../components/ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -89,7 +90,7 @@ export function KinTasksKeysSection(
   const listed = Option.getOrNull(AsyncResult.value(result));
   const keys = listed?.keys ?? null;
   const live = keys?.filter((key) => !removed.has(key.sessionId)) ?? null;
-  const rows = live === null ? null : kinTasksKeyRows(live);
+  const rows = live === null ? null : kinTasksKeyRows(live, undefined, m);
   const refresh = () => appAtomRegistry.refresh(query);
   const removal = asking === null ? null : kinTasksKeyRemoveCopy(asking.label, holder);
   const guide =
@@ -200,6 +201,7 @@ export function KinTasksKeysSection(
               <KinSettingsRow
                 key={row.sessionId}
                 title={row.label}
+                wrap
                 detail={`${row.reach} · ${row.line}`}
                 control={
                   canRemove && row.canRemove ? (
@@ -260,6 +262,8 @@ export function KinTasksKeysSection(
   );
 }
 
+const choiceRow = "flex min-h-11 cursor-pointer gap-3 rounded-md px-2 py-2 hover:bg-accent";
+
 /** Asks for the key's name, then shows the key once. The secret lives in this dialog's state only. */
 function KinTasksKeyDialog(props: {
   readonly environmentId: EnvironmentId;
@@ -272,6 +276,7 @@ function KinTasksKeyDialog(props: {
   const [made, setMade] = useState<KinTasksKeysIssueResult | null>(null);
   const [label, setLabel] = useState("");
   const [reach, setReach] = useState<KinTasksKeyReach>("tasks");
+  const [answerCards, setAnswerCards] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const labelId = useId();
@@ -284,7 +289,12 @@ function KinTasksKeyDialog(props: {
     setProblem(null);
     const outcome = await issue({
       environmentId: props.environmentId,
-      input: { orgId: props.orgId, label: checked.label, reach },
+      input: {
+        orgId: props.orgId,
+        label: checked.label,
+        reach,
+        ...(reach === "everything" && answerCards ? { answerCards: true } : {}),
+      },
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) {
@@ -343,15 +353,13 @@ function KinTasksKeyDialog(props: {
                     aria-labelledby={reachId}
                     value={reach}
                     disabled={busy}
-                    onValueChange={(value) =>
-                      setReach(value === "everything" ? "everything" : "tasks")
-                    }
+                    onValueChange={(value) => {
+                      setReach(value === "everything" ? "everything" : "tasks");
+                      setAnswerCards(false);
+                    }}
                   >
                     {KIN_TASKS_KEY_REACHES.map((choice) => (
-                      <label
-                        key={choice.reach}
-                        className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-accent"
-                      >
+                      <label key={choice.reach} className={`${choiceRow} items-start`}>
                         <span className="mt-0.5 flex">
                           <Radio value={choice.reach} />
                         </span>
@@ -362,6 +370,18 @@ function KinTasksKeyDialog(props: {
                       </label>
                     ))}
                   </RadioGroup>
+                  {reach === "everything" ? (
+                    <label className={`${choiceRow} items-center text-sm`}>
+                      <Checkbox
+                        checked={answerCards}
+                        disabled={busy}
+                        onCheckedChange={setAnswerCards}
+                      />
+                      <span>
+                        <T>Let this agent confirm or dismiss cards for me</T>
+                      </span>
+                    </label>
+                  ) : null}
                   <p className="text-xs text-muted-foreground">{KIN_TASKS_KEYS_COPY.reachFixed}</p>
                 </div>
                 {problem === null ? null : (

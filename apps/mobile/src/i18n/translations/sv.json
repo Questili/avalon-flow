@@ -1,4 +1,5 @@
 {
+  "0452cc0f42c44c50": "kan svara på kort",
   "bc82a4cb6c395b4b": "För många försök. Vänta en stund och försök igen.",
   "e1b5caaaf3d1c308": "Använd https://-adressen till ditt Avalon Flow.",
   "d7a7db2f0bf9715f": "Den här inloggningen är öppen i 10 minuter. Tryck på Fortsätt för att använda den.",
@@ -8500,6 +8501,12 @@
   "46e41d41b4371a88": "Tillbaka",
   "f798e6bd2d9d6740": "Den här filen finns inte kvar",
   "004caec5cbf3444f": "Den kan ha tagits bort eller delas inte med dig.",
+  "a4620bf76d66be52": "Tillåt",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " finns i ditt eget nätverk. Tillåta att den här anslutningen når den?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", en adress i ditt nätverk"],
   "8bec121532fc4933": "Den här mappen finns inte här längre",
   "683d465eeb9755ec": "Gå till Filer",
   "317efee891654e75": "Den här filen är för stor för att visas här.",
@@ -15046,7 +15053,6 @@
   "b8621dc367f22530": "T3 Code läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "16d1331d666983ae": "Du kan ändra detta för varje agent under Inställningar → Leverantörer på webben eller i skrivbordsappen.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Tillåt",
   "25c7d7571a5d3ccf": "Tillåt inte",
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % kvar"],
   "10dd7f02db88e9bd": [

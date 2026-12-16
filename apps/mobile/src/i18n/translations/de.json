@@ -1,4 +1,5 @@
 {
+  "0452cc0f42c44c50": "kann Karten beantworten",
   "bc82a4cb6c395b4b": "Zu viele Versuche. Warte einen Moment und versuche es erneut.",
   "e1b5caaaf3d1c308": "Verwende die https://-Adresse deines Avalon Flow.",
   "d7a7db2f0bf9715f": "Diese Anmeldung bleibt 10 Minuten lang offen. Tippe auf Weiter, um sie zu nutzen.",
@@ -8568,6 +8569,12 @@
   "46e41d41b4371a88": "Zurück",
   "f798e6bd2d9d6740": "Diese Datei ist nicht mehr vorhanden",
   "004caec5cbf3444f": "Sie wurde möglicherweise gelöscht oder ist nicht für dich freigegeben.",
+  "a4620bf76d66be52": "Erlauben",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " liegt in deinem eigenen Netzwerk. Dieser Verbindung den Zugriff darauf erlauben?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", eine Adresse in deinem Netzwerk"],
   "8bec121532fc4933": "Diesen Ordner gibt es hier nicht mehr",
   "683d465eeb9755ec": "Zu den Dateien",
   "317efee891654e75": "Diese Datei ist zu groß für die Anzeige hier.",
@@ -15237,7 +15244,6 @@
   "b8621dc367f22530": "T3 Code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "16d1331d666983ae": "Du kannst das für jeden Agenten in den Web- oder Desktop-Einstellungen unter Anbieter ändern.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Erlauben",
   "25c7d7571a5d3ccf": "Nicht erlauben",
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % übrig"],
   "10dd7f02db88e9bd": [

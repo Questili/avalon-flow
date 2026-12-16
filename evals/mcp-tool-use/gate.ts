@@ -265,6 +265,7 @@ export const NOT_GRADER: ReadonlySet<string> = new Set([
   "trim-capture.ts",
   "estimate.ts",
   "kin-checks.ts",
+  "kin-bank-alert.ts",
   "kin-first-reader.ts",
   "kin-first-reader-adapter.ts",
   "kin-first-reader-grade.ts",

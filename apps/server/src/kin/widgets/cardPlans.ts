@@ -39,6 +39,7 @@ export const MONEY_ACTIONS = {
 
 /** A connection's Confirm card: sealed only by the host, owner level without being money. */
 const MAIL_ACTIONS = {
+  "mail.read": "mail_read",
   "mail.send": "mail_send",
   "mail.cancel": "mail_cancel",
 } as const;
@@ -48,6 +49,8 @@ const MAIL_ACTIONS = {
  * and none carries a draw, so no agent's ask can carry one.
  */
 export const KIN_CARD_ACTIONS = {
+  "money.bank_alert_record": "bank_alert_record",
+  "money.bank_alert_dismiss": "bank_alert_dismiss",
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
@@ -478,14 +481,14 @@ export type IssuePlan = typeof IssuePlan.Type;
  * `kin_connection_asks` it names. Sealed by the host when it posts the card, never by an agent.
  */
 const MailPlan = Schema.Struct({
-  kind: Schema.Literals(["mail_send", "mail_cancel"]),
+  kind: Schema.Literals(["mail_send", "mail_cancel", "mail_read"]),
   connectionAskId: Schema.String,
   connectionCall: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MailPlan = typeof MailPlan.Type;
 /** A connection's Confirm or Cancel: Kin's own, never drawn again for an agent or a default. */
 export const isMailPlan = (plan: { readonly kind: string }): plan is MailPlan =>
-  plan.kind === "mail_send" || plan.kind === "mail_cancel";
+  plan.kind === "mail_send" || plan.kind === "mail_cancel" || plan.kind === "mail_read";
 const RunPlan = Schema.Union([
   RecordPlan,
   StartPlan,
@@ -854,23 +857,26 @@ export const isRuleHeld = Schema.is(RuleHeldPlan);
  * A bank alert set aside (`work/statements/bankAlertCard.ts`): Record writes the figures it read
  * as the bank's entry; Dismiss records nothing.
  */
-const BankAlertPlan = Schema.Struct({
-  kind: Schema.Literals(["bank_alert_record", "bank_alert_dismiss"]),
-  alertId: Schema.String,
-  address: Schema.String,
-  bankName: Schema.String,
-  alert: Schema.Struct({
-    direction: Schema.Literals(["debit", "credit"]),
-    amountMinor: Schema.Number,
-    currency: Schema.String,
-    account: Schema.String,
-    date: Schema.String,
-    reference: Schema.String,
-    counterparty: Schema.NullOr(Schema.String),
-    balanceMinor: Schema.NullOr(Schema.Number),
-    sentAt: Schema.Number,
+const BankAlertPlan = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("bank_alert_dismiss"), alertId: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("bank_alert_record"),
+    alertId: Schema.String,
+    address: Schema.String,
+    bankName: Schema.String,
+    alert: Schema.Struct({
+      direction: Schema.Literals(["debit", "credit"]),
+      amountMinor: Schema.Number,
+      currency: Schema.String,
+      account: Schema.String,
+      date: Schema.String,
+      reference: Schema.String,
+      counterparty: Schema.NullOr(Schema.String),
+      balanceMinor: Schema.NullOr(Schema.Number),
+      sentAt: Schema.Number,
+    }),
   }),
-});
+]);
 export type BankAlertPlan = typeof BankAlertPlan.Type;
 export const isBankAlertPlan = Schema.is(BankAlertPlan);
 export const CardPlan = Schema.Union([

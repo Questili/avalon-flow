@@ -154,7 +154,7 @@ it.effect(
 it.effect("each of the six groups is tried through a key, directly and the indirect way", () =>
   Effect.gen(function* () {
     const { orgId, records, key, make, stateOf, sql } = yield* setup;
-    // Direct: no tool answers a card, pays, invites, connects, runs the host or deletes.
+    // Only the opt-in card tool may answer; no direct payment, invitation, connection or deletion.
     for (const word of [
       "confirm",
       "approve",
@@ -171,7 +171,9 @@ it.effect("each of the six groups is tried through a key, directly and the indir
       "money_in_check",
     ])
       assert.notInclude(
-        TASKS_KEY_TOOLS.flatMap((tool) => [tool, ...tool.split("_")]),
+        TASKS_KEY_TOOLS.flatMap((tool) =>
+          tool === "answer_card" ? [] : [tool, ...tool.split("_")],
+        ),
         word,
       );
     // Indirect: task and entry tools named on an expense or an invoice find nothing, and nothing
@@ -512,7 +514,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.messages.markRead": "not a person action (screens only: read receipts)",
   "kin.asks.get": ["read_chat", "list_needs_you"],
   "kin.asks.dismissAll": "stays in the app: 1 (tapping a card)",
-  "kin.widgets.act": "stays in the app: 1 (tapping a card)",
+  "kin.widgets.act": ["answer_card"],
   "kin.messages.react":
     "stays in the app: 1 (tapping a card) (a reaction is an answer to an agent's ask)",
   "kin.groups.create": "stays in the app: 3 (people, roles, switches, invitations, removing)",
