@@ -209,6 +209,9 @@ export const make = Effect.gen(function* () {
           else
             yield* sql`DELETE FROM kin_handovers WHERE org_id = ${input.orgId}
             AND person_id = ${input.personId} AND thing = ${input.thing} AND scope = ${scope}`;
+          // The books widen what they read of Money (`teamView.ts`): their open lists follow at once.
+          if (input.thing === "books" && Option.isSome(records))
+            yield* records.value.peopleMoved(input.orgId, [input.personId]);
           const refresh = yield* KinRefreshObserver;
           yield* refresh.touch(input.orgId, "people");
           yield* refresh.touch(input.orgId, "leads");
