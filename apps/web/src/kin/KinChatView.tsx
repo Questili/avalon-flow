@@ -259,9 +259,9 @@ import { useKinDeveloperHints } from "./KinDeveloper";
 import { kinDeveloperChatHints, kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
 import { KinStandInLine } from "./KinStandInLine";
-import { KIN_COMPOSER_ATTRIBUTE } from "./KinPageLine";
+import { kinLazy, KinLazy } from "./KinLazy";
+import { KIN_COMPOSER_ATTRIBUTE, KinLoadingLine } from "./KinPageLine";
 import { KIN_UNSENT_ATTRIBUTE } from "./KinUpdatedLine";
-import { KinConnectServer, KinConnectServerButton } from "./KinConnectServer";
 import { kinDeadEndCopy } from "./kinTeammateMark";
 import { kinHostKeptTarget, useKinHost, useKinHostAt } from "./useKinHost";
 import { useKinCountryNeeded } from "./useKinMoney";
@@ -310,6 +310,13 @@ const noPinsAtom = Atom.make<AsyncResult.AsyncResult<KinChatPinsResult, unknown>
   AsyncResult.initial(),
 );
 const decodeChatId = Schema.decodeUnknownOption(KinChatId);
+
+const KinConnectServer = kinLazy(() =>
+  import("./KinConnectServer").then((module) => ({ default: module.KinConnectServer })),
+);
+const KinConnectServerButton = kinLazy(() =>
+  import("./KinConnectServer").then((module) => ({ default: module.KinConnectServerButton })),
+);
 
 // Mirrors the host's reactable cards; the host still refuses the rest.
 const REACTABLE_WIDGETS = new Set(["choice", "task", "routine"]);
@@ -842,7 +849,13 @@ function KinChatStateView(props: {
       </div>
     );
   }
-  if (state._tag === "noHost") return <KinConnectServer />;
+  if (state._tag === "noHost") {
+    return (
+      <KinLazy fallback={<KinLoadingLine />}>
+        <KinConnectServer />
+      </KinLazy>
+    );
+  }
   const copy =
     state._tag === "gone"
       ? kinChatGoneCopy(state.reason)
@@ -857,7 +870,9 @@ function KinChatStateView(props: {
       </EmptyHeader>
       {state._tag === "unpaired" ? (
         <EmptyContent>
-          <KinConnectServerButton />
+          <KinLazy fallback={<KinLoadingLine />}>
+            <KinConnectServerButton />
+          </KinLazy>
         </EmptyContent>
       ) : null}
       {state._tag === "gone" && props.draftKey !== null ? (

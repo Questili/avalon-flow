@@ -55,7 +55,7 @@ import { KinCheckInsPage } from "./KinCheckIns";
 import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
 import { kinDeveloperOnAtom } from "./kinDeveloperState";
-import { KinSettingsNotifications } from "./KinNotifications";
+import { KinSettingsNotifications } from "./settings/KinNotificationsPage";
 import { kinSettingsShown } from "./kinNoCode";
 import { KinRecommendationsSettings } from "./KinRecommendations";
 import {
