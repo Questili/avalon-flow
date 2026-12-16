@@ -15,7 +15,6 @@ import {
   KIN_CHOICE_CARD_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KinChoiceCardState,
-  decodeKinAskBlocks,
   KinAgentId,
   KinChatId,
   KinChatError,
