@@ -3272,7 +3272,16 @@ it.effect(
       const made = yield* createDesk();
       if (!made.ok || !made.space) return assert.fail("Expected a private Space");
       yield* sql`UPDATE kin_space_processes SET space_id=${made.space} WHERE org_id=${orgId}`;
-      yield* KinSpaces.shape(caller, { orgId, space: made.space, rev: made.rev, archive: true });
+      const preview = yield* KinSpaces.view([owner], { orgId, space: made.space });
+      yield* KinSpaces.shape(caller, {
+        orgId,
+        space: made.space,
+        rev: made.rev,
+        archive: true,
+        archiveActive: preview
+          .processes!.filter((flow) => flow.status === "active")
+          .map((flow) => flow.id),
+      });
       yield* Effect.flip(change("resume", name, made.space));
     }).pipe(Effect.provide(layer)),
 );
