@@ -219,6 +219,20 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       ? []
       : yield* sql<Outcome>`SELECT * FROM kin_process_runs WHERE org_id=${orgId} AND process_id=${id}
       AND version=${row.version} AND status NOT IN ('skipped','queued','executing') ORDER BY updated_at DESC,rowid DESC LIMIT 1`;
+    // Like reviews, offer one unresolved step at a time, oldest attempt first.
+    const [failed] =
+      peer || row.status === "draft"
+        ? []
+        : yield* sql<
+            Pick<Outcome, "run_id" | "step" | "outcome">
+          >`SELECT run_id,step,outcome FROM kin_process_runs
+      WHERE org_id=${orgId} AND process_id=${id} AND version=${row.version} AND status='failed' ORDER BY updated_at,rowid LIMIT 1`;
+    const receipt =
+      latest && latest.status !== "review" ? (latest.outcome ?? "Waiting to start") : "";
+    const report =
+      failed?.outcome && failed.run_id !== latest?.run_id
+        ? [receipt, "Earlier failure: " + failed.outcome].filter(Boolean).join(" · ")
+        : receipt;
     const [review] =
       peer || row.status !== "active"
         ? []
@@ -238,16 +252,13 @@ export const cards = Effect.fn("SpaceProcesses.cards")(function* (
       summary: peer ? "" : yield* workflowSummary(person, def, "display"),
       manual: !peer && def.start.when === "button",
       ...(!peer && def.start.when === "recordButton" ? { recordList: def.start.list } : {}),
-      ...(latest && latest.status !== "review"
-        ? { latest: latest.outcome ?? "Waiting to start" }
-        : {}),
+      ...(report ? { latest: report } : {}),
       ...(latest?.figures ? { figures: yield* readFigures(latest.figures) } : {}),
       ...(review?.question
         ? { review: { run: review.run_id + ":" + review.step, question: review.question } }
         : {}),
-      ...(row.status === "active" && latest?.status === "failed"
-        ? { retry: latest.run_id + ":" + latest.step }
-        : {}),
+      ...(failed && row.status === "active" ? { retry: failed.run_id + ":" + failed.step } : {}),
+      ...(failed && row.status === "paused" ? { canStopFailed: true as const } : {}),
       ...(row.status === "paused" && (yield* hasArchivedList(orgId, def))
         ? { listArchived: true as const }
         : {}),

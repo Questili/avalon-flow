@@ -726,8 +726,10 @@ const SpaceProcess = Schema.Struct({
     Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
   ),
   review: Schema.optional(Schema.Struct({ run: Schema.String, question: Schema.String })),
-  /** The failed run and step a retry repeats, when the latest run failed. */
+  /** The next unresolved run and step a retry repeats, independent of the latest outcome. */
   retry: Schema.optional(Schema.String),
+  /** Failed steps can be stopped while paused, but are not waiting runs. */
+  canStopFailed: Schema.optional(Schema.Literal(true)),
   /** Paused with runs still waiting, which the owner may stop. */
   pending: Schema.optional(Schema.Literal(true)),
 });
