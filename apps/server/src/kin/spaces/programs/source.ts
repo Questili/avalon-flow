@@ -359,11 +359,17 @@ export const eventInputs = Effect.fn("KinPrograms.eventInputs")(function* (
   if (start.when === "created" && change.kind !== "created") return null;
   if (start.when === "changed" && change.kind !== "updated") return null;
   // Workflows don't chain: as the record triggers skip what a run writes (K300), a date start
-  // passes over a record a workflow made, both when it is scheduled and when it runs.
+  // passes over a record while the date it reads was last written by a run (`runWriter`),
+  // both when it is scheduled and when it runs. Walks `idx_kin_record_changes_record` backwards.
   if (start.when === "date") {
-    const [made] = yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
-      AND record_id = ${change.recordId} AND origin_key LIKE 'process:%' LIMIT 1`;
-    if (made !== undefined) return null;
+    const [last] = yield* sql<{ byRun: number }>`SELECT (c.actor_kind = 'agent' AND c.via = 'lead'
+        AND c.wakeup_id IS NULL AND c.chat_id IS NULL AND c.coding_agent_key IS NULL) AS "byRun"
+      FROM kin_record_changes c
+      WHERE c.org_id = ${orgId} AND c.record_id = ${change.recordId}
+        AND EXISTS (SELECT 1 FROM json_each(c.fields_json) f
+          WHERE json_extract(f.value, '$.field') = ${start.field})
+      ORDER BY c.seq DESC LIMIT 1`;
+    if (last?.byRun === 1) return null;
   }
 
   // A button or calendar start pins the current revision. Its last edit supplies neither a trigger nor prior values.

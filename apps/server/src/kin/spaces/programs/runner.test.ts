@@ -33,6 +33,7 @@ import { control, propose } from "./lifecycle.ts";
 import type { Process } from "./model.ts";
 import { tick } from "./runner.ts";
 import { cards } from "./store.ts";
+import { runWriter } from "./work.ts";
 type ControlAction = Parameters<typeof control>[1]["action"];
 const act = (
   ctx: Ctx,
@@ -1755,6 +1756,63 @@ it.effect(
         );
       }).pipe(Effect.provide(TestClock.layer())),
     ),
+);
+
+it.effect("a date start follows who last wrote the date, a person or a workflow run", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { create, records, writer } = yield* calendar(ctx);
+      const { orgId, personId } = ctx;
+      yield* TestClock.setTime(Date.parse("2026-11-02T14:00:00Z"));
+      const list = yield* proposalFor(orgId, {
+        name: "Members",
+        team: true,
+        fields: [{ label: "Renewal", type: "date" }],
+      });
+      yield* defineList(orgId, list, 0);
+      const key = `list:${list.id}` as const;
+      const dated = yield* activated(ctx, {
+        ...onDate,
+        start: { when: "date", list: key, field: "renewal", days: 0 },
+      });
+      const maker = yield* activated(ctx, {
+        name: "Start trial",
+        start: { when: "button" },
+        steps: ["Person edits", "Run edits"].map((title) => ({
+          action: "createEntry",
+          with: { list: key, title, renewal: "2026-11-20" },
+        })),
+      });
+      yield* act(ctx, maker.id, maker.rev, "run", "trial");
+      yield* drain(orgId);
+      const made = yield* create("Run dates", "2026-11-20", list.id);
+      // No step edits an existing entry's date yet, so these write as a run's steps would.
+      const byRun = runWriter(personId, chief);
+      const redate = (title: string, by: Writer) =>
+        Effect.gen(function* () {
+          const [row] = yield* ctx.sql<{ key: string; rev: number }>`SELECT key, rev
+            FROM kin_records WHERE org_id = ${orgId} AND title = ${title}`;
+          yield* records.update(
+            orgId,
+            by,
+            row!.key,
+            { fields: { renewal: "2026-11-03" } },
+            row!.rev,
+          );
+        });
+      yield* redate("Person edits", writer);
+      yield* redate("Run edits", byRun);
+      yield* redate(made.title, byRun);
+      yield* TestClock.adjust("24 hours");
+      yield* drain(orgId);
+      yield* TestClock.adjust("24 hours");
+      yield* drain(orgId);
+      assert.lengthOf(yield* tasks(ctx, "Call Person edits"), 1);
+      assert.isEmpty(yield* tasks(ctx, "Call Run edits"));
+      assert.isEmpty(yield* tasks(ctx, "Call Run dates"));
+      assert.lengthOf(yield* runs(ctx, dated.id), 1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ),
 );
 
 it.effect(
