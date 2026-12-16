@@ -6,6 +6,7 @@ import {
   KinPersonId as PersonId,
   type KinPulseFact,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -197,6 +198,25 @@ export const morningBody = (sections: {
   ].join("\n\n");
 };
 
+type Line = { readonly line: string; readonly fact?: KinPulseFact };
+
+/**
+ * A section's lines with the ones it shows first, in its own order, then the rest it only counts.
+ * Untold facts take the room first, oldest first, so a line it repeats every morning (a count, a
+ * standing promise) never keeps one from being named.
+ */
+const fit = (lines: ReadonlyArray<Line>): ReadonlyArray<Line> => {
+  if (lines.length <= SHOWN) return lines;
+  const facts = lines
+    .filter((one) => one.fact !== undefined)
+    .toSorted(
+      (a, b) => DateTime.toEpochMillis(a.fact!.since) - DateTime.toEpochMillis(b.fact!.since),
+    );
+  const shown = new Set(facts.slice(0, SHOWN));
+  for (const one of lines) if (shown.size < SHOWN && one.fact === undefined) shown.add(one);
+  return [...lines.filter((one) => shown.has(one)), ...lines.filter((one) => !shown.has(one))];
+};
+
 /**
  * Each teammate whose day starts now gets their page once: their own late and due work, follow-ups
  * today and deals that need a word (only what they haven't been told as it stands), and what is
@@ -370,10 +390,12 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
         },
       ];
     });
+    const needsYouFit = fit(needsYou);
+    const clientsFit = fit(clients);
     // A fact past a section's cut is only counted ("and 3 more"): it stays untold, so it is named
-    // later, and as facts come oldest first (`senseIn`), ahead of newer ones.
+    // on the next page.
     const counted = new Set(
-      [needsYou, clients].flatMap((lines) =>
+      [needsYouFit, clientsFit].flatMap((lines) =>
         lines.slice(SHOWN).flatMap((one) => (one.fact === undefined ? [] : [one.fact.key])),
       ),
     );
@@ -448,9 +470,9 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       .toSorted((a, b) => a.at - b.at)
       .map((one) => one.line);
     const body = morningBody({
-      needsYou: needsYou.map((one) => one.line),
+      needsYou: needsYouFit.map((one) => one.line),
       money,
-      clients: clients.map((one) => one.line),
+      clients: clientsFit.map((one) => one.line),
       comingUp,
     });
     const messageId = yield* noticeHolder({

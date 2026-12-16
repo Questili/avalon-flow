@@ -935,6 +935,40 @@ describe("a teammate's morning page", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect("standing promises never crowd out what she hasn't been told", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      // Seven promises of hers due later this week: with their count, eight lines every morning.
+      for (let n = 0; n < 7; n++)
+        yield* insert({
+          id: `W-${60 + n}`,
+          list: "work",
+          title: `Promise ${60 + n}`,
+          category: "obligation",
+          partyId: "C-1",
+          dueAt: MONDAY + 4 * DAY + n * HOUR,
+        });
+      const names = Array.from({ length: 11 }, (_, i) => `Sample Studio ${i + 10}`);
+      for (const [i, title] of names.entries())
+        yield* insert({ id: `C-${i + 10}`, list: "clients", title, category: "prospect" });
+
+      for (let day = 0; day < 4; day++) yield* tickAt(MONDAY + day * DAY);
+      const pages = (yield* pagesTo(zoya)).map((page) => page.body);
+      const namedIn = pages.map((body) => names.filter((name) => body.includes(name)));
+      // Every prospect named once, within two mornings; no page names nothing new.
+      assert.deepStrictEqual(namedIn.flat().toSorted(), names.toSorted());
+      assert.lengthOf(pages, 2);
+      for (const some of namedIn) assert.isNotEmpty(some);
+      // The repeated lines take what room is left: none the first morning, five the second.
+      assert.notInclude(pages[0], "Promised this week");
+      assert.include(pages[0], "- and 11 more");
+      assert.include(pages[1], "Promised this week: 7.");
+      assert.include(pages[1], "- and 3 more");
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("a morning with nothing untold sends no page, so no push and no unread", () =>
     Effect.gen(function* () {
       yield* seed;
