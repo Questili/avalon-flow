@@ -108,6 +108,39 @@ describe("a list made with New list", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a completed entry still makes Archive owner-only even with zero open entries", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const records = yield* KinRecords.KinRecords;
+      const { list, rev } = yield* OwnerMoney.defineList(as(zoyaId), leave);
+      const read = OwnerMoney.lists(as(zoyaId), { orgId }).pipe(
+        Effect.map(({ lists }) => lists.find((def) => def.list === list)),
+      );
+      const empty = yield* read;
+      const actor = { _tag: "person" as const, personId: zoyaId };
+      const writer = { actor, via: "owner" as const, teammate: true };
+      const { row } = yield* records.create(orgId, writer, {
+        list,
+        title: "Friday leave",
+        owner: actor,
+        originKey: "leave-friday",
+      });
+      const open = yield* read;
+      yield* records.update(orgId, writer, row.key, { state: "done" });
+      const done = yield* read;
+      assert.strictEqual(done?.open, 0);
+      assert.isFalse(done?.canArchive);
+      assert.isTrue(empty?.canArchive);
+      assert.isFalse(open?.canArchive);
+      const archive = { orgId, list, rev, archived: true };
+      assert.strictEqual(
+        yield* refusal(OwnerMoney.updateList(as(zoyaId), archive)),
+        "Only an owner can archive a list that has entries.",
+      );
+      assert.isNotNull((yield* OwnerMoney.updateList(as(coraId), archive)).archivedAt);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("is the co-owner's to make too", () =>
     Effect.gen(function* () {
       yield* seed;
