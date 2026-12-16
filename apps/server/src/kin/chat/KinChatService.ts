@@ -925,7 +925,7 @@ type HostAsk = {
   readonly source: "host";
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
-  readonly to: KinPersonId | { readonly level: "owner" };
+  readonly to: Asks.Recipient;
   readonly about: ReadonlyArray<string>;
   readonly dueAt?: number;
   /** When it stops taking answers, if not due + 7 days (`KinAsks.open`'s ceiling holds). */

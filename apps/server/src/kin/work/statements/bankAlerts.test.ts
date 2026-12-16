@@ -1445,6 +1445,7 @@ it.effect("revocation during reading wins over the in-flight model result", () =
         read: () =>
           Effect.succeed({
             kind: "transaction" as const,
+            status: "completed" as const,
             direction: "debit" as const,
             amount: "1,250.00",
             currency: "Rs.",
@@ -1502,6 +1503,7 @@ it.effect("an address revoked after the activity lookup never reaches the model"
 
 const unlabelled = {
   kind: "transaction",
+  status: "completed",
   direction: "debit",
   amount: "1250.00",
   currency: null,

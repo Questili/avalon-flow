@@ -48,7 +48,7 @@ export const ruleHeldShown = (plan: RuleHeldPlan) =>
  * Kin's own choice card in a lead's chat, its answers sealed: it waits in Needs you and never
  * rings. False when Kin can't post one here, so the caller can say it another way.
  */
-export const askKinCard = Effect.fn("KinMailRules.askKinCard")(function* (input: {
+const askKinCard = Effect.fn("KinMailRules.askKinCard")(function* (input: {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
   readonly chatId: KinChatId;

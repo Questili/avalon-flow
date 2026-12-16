@@ -2,6 +2,7 @@ import { KIN_TEXT_LOCALE } from "@t3tools/contracts";
 import { cutText, capText } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import type { McpSchema } from "effect/ai";
+import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 
 import type { OutsideReadItem } from "../lead/OutsideContent.ts";
@@ -172,6 +173,16 @@ const parsed = (result: McpSchema.CallToolResult): unknown => {
   } catch {
     return undefined;
   }
+};
+const SearchResult = Schema.Struct({
+  threads: Schema.Array(Schema.Struct({ threadId: Schema.String, subject: Schema.String })),
+});
+const isSearchResult = Schema.is(SearchResult);
+export const threadSubjects = (result: McpSchema.CallToolResult) => {
+  const shown = parsed(result);
+  return isSearchResult(shown)
+    ? shown.threads.map(({ threadId, subject }) => ({ threadId, subject: clean(subject) }))
+    : [];
 };
 const named = (value: unknown, key: string) => {
   const one = Predicate.hasProperty(value, key) ? value[key] : undefined;
