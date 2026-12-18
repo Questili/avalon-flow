@@ -244,7 +244,15 @@ function ConnectionRecord(props: {
                   icon="link"
                   label={status.label}
                   description={status.detail}
-                  detail={connection.urlHost}
+                  {...(connection.reachesInside === true
+                    ? {
+                        meta: (
+                          <Text textRole="footnote" className="text-foreground-muted">
+                            {COPY.reachesInside(connection.urlHost, m)}
+                          </Text>
+                        ),
+                      }
+                    : { detail: connection.urlHost })}
                 />
               )}
             </View>
@@ -504,11 +512,7 @@ function ConnectionRecord(props: {
             />
           </ListSection>
 
-          <ListSection
-            {...(canMove && !takes && kinIsMailConnection(connection)
-              ? { footer: m(MINE.takeAsCoOwner) }
-              : {})}
-          >
+          <ListSection>
             <ListActionRow
               tone="accent"
               label={kinIsMailConnection(connection) ? m(ACCOUNT.nameTitle) : m(COPY.rename)}
@@ -559,7 +563,7 @@ const toolLine = (
     row.state === "changed" ? m(COPY.changedTitle) : null,
     holdReasonLine,
     ownerOnlyLine,
-    row.alwaysAsk ? m(COPY.alwaysAsk) : null,
+    row.alwaysAsk && row.audience === null ? m(COPY.alwaysAsk) : null,
     row.openWeb ? m(COPY.openWeb) : null,
   ]
     .filter((part): part is string => part !== null && part !== "")

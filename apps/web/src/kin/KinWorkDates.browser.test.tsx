@@ -5,12 +5,14 @@ import { page, userEvent } from "vite-plus/test/browser";
 const host = vi.hoisted(() => ({
   calendarAsked: [] as Array<Record<string, unknown>>,
   calendarFails: true,
+  datesRefused: false,
 }));
 
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
   const Cause = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const allowed = Atom.make(true);
   const command = (label: string, run: (input: Record<string, unknown>) => unknown) => ({
@@ -26,41 +28,45 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     kinClient: {
       ...real.kinClient,
       workDates: command("test:dates", () =>
-        AsyncResult.success({
-          rows: [
-            {
-              record: {
-                recordId: "rec-1",
-                orgId: "org-tidewater",
-                key: "W-1",
-                title: "Book the Tidewater Freight trucks",
-                state: "open",
-                waitingOn: null,
-                owner: { _tag: "person", personId: "person-rhea" },
-                category: null,
-                side: "ours",
-                dueAt: "2026-11-27T00:00:00.000Z",
-                dueAllDay: true,
-                late: false,
-                confirmed: true,
-                sensitive: false,
-                working: false,
-                pullRequest: null,
-                rev: 1,
-                createdAt: "2026-11-10T08:00:00.000Z",
-                updatedAt: "2026-11-10T08:00:00.000Z",
-                closedAt: null,
-              },
-              listName: "Work",
-              stateLabel: "Not started",
-              kind: "due",
-              label: "Due",
-              at: "2026-11-27T00:00:00.000Z",
-              allDay: true,
-            },
-          ],
-          nextCursor: null,
-        }),
+        host.datesRefused
+          ? AsyncResult.failure(
+              Cause.fail(new KinChatError({ reason: "not_allowed", message: "Money is off." })),
+            )
+          : AsyncResult.success({
+              rows: [
+                {
+                  record: {
+                    recordId: "rec-1",
+                    orgId: "org-tidewater",
+                    key: "W-1",
+                    title: "Book the Tidewater Freight trucks",
+                    state: "open",
+                    waitingOn: null,
+                    owner: { _tag: "person", personId: "person-rhea" },
+                    category: null,
+                    side: "ours",
+                    dueAt: "2026-11-27T00:00:00.000Z",
+                    dueAllDay: true,
+                    late: false,
+                    confirmed: true,
+                    sensitive: false,
+                    working: false,
+                    pullRequest: null,
+                    rev: 1,
+                    createdAt: "2026-11-10T08:00:00.000Z",
+                    updatedAt: "2026-11-10T08:00:00.000Z",
+                    closedAt: null,
+                  },
+                  listName: "Work",
+                  stateLabel: "Not started",
+                  kind: "due",
+                  label: "Due",
+                  at: "2026-11-27T00:00:00.000Z",
+                  allDay: true,
+                },
+              ],
+              nextCursor: null,
+            }),
       ),
       myCalendar: command("test:calendar", (input) => {
         host.calendarAsked.push(input);
@@ -104,6 +110,7 @@ import { KinWorkDates } from "./KinWorkDates";
 function setup() {
   host.calendarAsked = [];
   host.calendarFails = true;
+  host.datesRefused = false;
 }
 
 const names = {
@@ -143,5 +150,29 @@ describe("Dates beside the calendar", () => {
       .not.toBeInTheDocument();
     // Try again skips the host's short-lived copy.
     expect(host.calendarAsked.map((input) => input.fresh)).toEqual([undefined, true]);
+  });
+
+  it("shows a teammate without Money their calendars, with no Money dates", async () => {
+    setup();
+    host.calendarFails = false;
+    host.datesRefused = true;
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinWorkDates
+          environmentId={"env-1" as never}
+          orgId={"org-tidewater" as never}
+          live={{ seq: 1 } as never}
+          stale={false}
+          directory={{ names } as never}
+          onOpenKey={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(page.getByRole("link", { name: /^Tidewater Freight review\./ }))
+      .toBeVisible();
+    await expect
+      .element(page.getByText("Book the Tidewater Freight trucks"))
+      .not.toBeInTheDocument();
   });
 });

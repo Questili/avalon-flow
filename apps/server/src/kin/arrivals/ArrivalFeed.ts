@@ -23,6 +23,7 @@ import { senderCheckSummary } from "../connections/MailText.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { cappedBackoffMs, DAY_MS, MINUTE_MS } from "../durations.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
+import { KinBudget } from "../lead/KinBudget.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { mailLine } from "../pulse/outside.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
@@ -37,11 +38,12 @@ import { catchUpMailGap, finishExpiredMailGaps, gapErrorKind } from "./mailGapCa
 import { type ArrivalRows, classify, senderOf } from "./classify.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts, matchMailRule } from "./ruleMatch.ts";
+import { digestHeldMail, digestOwnMail, mailDigester } from "./mailDigest.ts";
 import {
+  holdForDigest,
   playbookRoute,
   routeLateRuleHolds,
   takeHeldRulePlaybook,
-  wakePlaybookMail,
   type PlaybookMail,
 } from "./rulePlaybook.ts";
 import {
@@ -161,7 +163,7 @@ const make = Effect.gen(function* () {
       parked !== undefined,
     );
     if (!made) return undefined;
-    yield* billsOnMail(billArrival);
+    if (classified.class !== "sign_in") yield* billsOnMail(billArrival);
     return {
       arrivalId,
       class: classified.class,
@@ -278,7 +280,8 @@ const make = Effect.gen(function* () {
               connection !== undefined &&
               look !== undefined &&
               typeof look.by === "string" &&
-              (mailClass === "unknown_person" ||
+              (mailClass === "sign_in" ||
+                mailClass === "unknown_person" ||
                 mailClass === "automated_notice" ||
                 mailClass === "client" ||
                 mailClass === "names_money")
@@ -350,9 +353,7 @@ const make = Effect.gen(function* () {
               ({ arrivalId }) => !ruleCandidates.has(arrivalId) || heldIds.has(arrivalId),
             ),
           ];
-          yield* wakePlaybookMail(orgId, now, eligible).pipe(
-            Effect.provideService(KinEventQueue, queue),
-          );
+          yield* holdForDigest(orgId, eligible);
           if (connection !== undefined) {
             if (found.gap !== null)
               yield* ArrivalStore.gap(
@@ -413,6 +414,12 @@ const runtimeLayer = Layer.effectDiscard(
     const hub = yield* Effect.serviceOption(KinChatHub);
     const records = yield* Effect.serviceOption(KinRecords);
     const care = Option.getOrUndefined(yield* Effect.serviceOption(KinHostCare));
+    const digest = {
+      connections,
+      digester: yield* mailDigester,
+      budget: yield* Effect.serviceOption(KinBudget),
+    };
+    const ownDigest = { ...digest, chats: Option.some(chat), retryAt: new Map<string, number>() };
     const mailboxStopped = care?.mailboxStopped;
     const mailboxesRead = care?.mailboxesRead;
     const drain =
@@ -484,8 +491,7 @@ const runtimeLayer = Layer.effectDiscard(
             Effect.catch((cause) => Effect.logWarning("Kin couldn't prune arrivals", { cause })),
           );
         }
-        yield* routeLateRuleHolds(now).pipe(
-          Effect.provideService(KinEventQueue, queue),
+        yield* routeLateRuleHolds().pipe(
           Effect.catch((cause) => Effect.logWarning("Kin couldn't route held mail", { cause })),
         );
         // Scheduler maintenance: every org's live mail connections; each read is org-scoped.
@@ -617,6 +623,15 @@ const runtimeLayer = Layer.effectDiscard(
           }).pipe(Effect.catchCause(() => Effect.logWarning("Kin couldn't drain bill mail")));
         }
         moneyWasOff = moneyOff;
+        // Last, so the digest has this tick's mail and its reads never delay a bill or a rule.
+        yield* digestHeldMail(digest, now).pipe(
+          Effect.provideService(KinEventQueue, queue),
+          Effect.catch((cause) => Effect.logWarning("Kin couldn't digest held mail", { cause })),
+        );
+        yield* digestOwnMail(ownDigest, now).pipe(
+          Effect.provideService(KinEventQueue, queue),
+          Effect.catch((cause) => Effect.logWarning("Kin couldn't digest own mail", { cause })),
+        );
       }).pipe(Effect.catch((cause) => Effect.logWarning("Kin arrival scan failed", { cause }))),
     );
   }),

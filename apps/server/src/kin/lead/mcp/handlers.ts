@@ -6,12 +6,11 @@ import { ownTypedTurn } from "../awaySet.ts";
 import { chooseWork, workReceipt, workStarted, type WorkControl } from "../workControl.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as CheckIns from "../../pulse/checkIns.ts";
-import { plainBriefPage, scheduledWake, withBriefStyle } from "../../pulse/briefPage.ts";
 import { KinScheduled } from "../../scheduled/KinScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { UPDATE_REFUSALS } from "../../reply/turnVoice.ts";
-import { KinChatError, KinMemoryItemId, KinWakeupId, type KinAttachment } from "@t3tools/contracts";
+import { KinChatError, KinMemoryItemId, KinWakeupId } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -37,8 +36,7 @@ import {
 import { laneFor } from "../../reply/replyLane.ts";
 import { proposeMailRule } from "../../arrivals/proposeMailRule.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
-import { KinChatRepository } from "../../chat/KinChatRepository.ts";
-import { chatPeople, sendFiles } from "../../files/chatFiles.ts";
+import { chatPeople, prepareSendFiles } from "../../files/chatFiles.ts";
 import { KinServer } from "../../KinServer.ts";
 import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
 import { KinHandoff } from "../Handoff.ts";
@@ -63,6 +61,20 @@ const failure = (error: unknown) =>
   isKinChatError(error)
     ? error
     : new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." });
+
+/** A page that couldn't be made: the turn's text may stand in for it (`KinReplyBridge.send`). */
+const pageFailed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.tapError(() =>
+      Effect.gen(function* () {
+        const bridge = yield* Effect.serviceOption(KinReplyBridge);
+        const thread = (yield* McpInvocationContext).thread;
+        if (Option.isSome(bridge) && thread !== undefined)
+          yield* bridge.value.pageFailed(thread.threadId);
+      }),
+    ),
+    Effect.mapError(failure),
+  );
 
 const admitted = (
   lead: Effect.Success<ReturnType<typeof resolveLead>>,
@@ -277,21 +289,11 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
           message: "Avalon Flow record not found.",
         });
       const inputs = yield* pictureInputs(lead, lane.value.chatId, input.html);
-      // A scheduled turn's page wears the house look, in its preview as when posted.
-      const scheduled = yield* scheduledWake(lead.orgId, wakeupId, lane.value).pipe(
-        Effect.orElseSucceed(() => false),
-      );
-      const html = scheduled ? withBriefStyle(input.html) : input.html;
-      const preview = yield* reviewVisual(
-        wakeupId,
-        { ...input, html },
-        inputs,
-        scheduled && plainBriefPage(input.html),
-      );
+      const preview = yield* reviewVisual(wakeupId, input, inputs);
       if (preview !== null) return preview;
       const page = {
         title: input.title,
-        html,
+        html: input.html,
         ...(input.height === undefined ? {} : { height: input.height }),
       };
       const key = sha256Hex(stableStringify(page));
@@ -311,7 +313,7 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
             messageId: result.messageId,
             next: shownLine("page", false),
           };
-    }, Effect.mapError(failure)),
+    }, pageFailed),
   ),
   kin_send: McpToolAccess.actsAsCaller(
     Effect.fn("KinLeadToolkit.send")(
@@ -328,14 +330,12 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         const { orgId } = lead;
         const wakeupId = KinWakeupId.make(lead.wakeupId);
         const { files = [], ...words } = input;
-        const send = (attachments: ReadonlyArray<KinAttachment>) =>
-          bridge.value.send({
+        if (files.length === 0)
+          return yield* bridge.value.send({
             ...words,
             orgId,
             wakeupId,
-            ...(attachments.length === 0 ? {} : { attachments }),
           });
-        if (files.length === 0) return yield* send([]);
         if (input.level === "update" || input.level === "check_in")
           return yield* new KinChatError({
             reason: "invalid_state",
@@ -344,20 +344,29 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         const lane = yield* laneFor({ orgId, agentId: lead.agentId, wakeupId });
         if (Option.isNone(lane)) return yield* notRunning;
         const services = Option.getOrThrow((yield* KinServer).services);
-        const repo = Context.get(services, KinChatRepository);
-        const { posted, names } = yield* sendFiles(
+        const prepared = yield* prepareSendFiles(
           lead,
           files,
           yield* chatPeople(orgId, lane.value.chatId),
-          send,
-          (result) =>
-            "sent" in result
-              ? repo
-                  .getMessage({ orgId, messageId: result.messageId })
-                  .pipe(Effect.map((one) => Option.getOrUndefined(one)?.attachments ?? []))
-              : Effect.succeed([]),
         ).pipe(Effect.provideContext(services));
-        return names.length === 0 ? posted : { ...posted, files: names };
+        return yield* bridge.value.send({
+          ...words,
+          orgId,
+          wakeupId,
+          requestedFileIds: prepared.files.map((one) => one.id),
+          prepareAttachments: () =>
+            prepared.copy().pipe(
+              Effect.provideContext(services),
+              Effect.mapError((error) =>
+                isKinChatError(error)
+                  ? error
+                  : new KinChatError({
+                      reason: "unavailable",
+                      message: "Files can't be sent now.",
+                    }),
+              ),
+            ),
+        });
       },
       Effect.mapError(
         (error) => new KinChatError({ reason: "invalid_state", message: error.message }),

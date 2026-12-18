@@ -38,7 +38,6 @@ export const KinMailRuleCard = memo(function KinMailRuleCard(props: {
   readonly widget: KinWidget;
   readonly environmentId: EnvironmentId;
   readonly viewerPersonId: KinPersonId | null;
-  readonly ownerLevel: boolean | undefined;
   readonly readOnly: boolean;
 }) {
   const { environmentId } = props;
@@ -50,7 +49,6 @@ export const KinMailRuleCard = memo(function KinMailRuleCard(props: {
   const [lastStatus, setLastStatus] = useState<KinCardStatus | null>(null);
   const card = kinMailRuleCardView(props.widget, {
     nowMs,
-    ownerLevel: props.ownerLevel,
     readOnly: props.readOnly,
     viewerPersonId: props.viewerPersonId,
   });

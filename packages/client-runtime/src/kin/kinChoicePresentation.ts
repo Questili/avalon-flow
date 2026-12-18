@@ -91,7 +91,7 @@ export interface KinChoiceCardView {
     readonly refused: boolean;
   } | null;
   /** Who settled it, by name then; null from a host that doesn't say. */
-  readonly decidedBy: { readonly personId: KinPersonId; readonly name: string } | null;
+  readonly decidedBy: NonNullable<KinChoiceCardState["decidedBy"]> | null;
   /** What the answer did that its tapper or an owner can reverse, in the host's words. */
   readonly undo: { readonly label: string; readonly line: string } | null;
   /** Who undid what a default Kin took, by name then, and when; null on any other card. */
@@ -110,6 +110,7 @@ export interface KinChoiceCardView {
   readonly awaiting: ReadonlyArray<KinPersonId>;
   /** Set while the person it asked dismissed it without choosing: who, by name then, and when. */
   readonly dismissed: {
+    readonly codingAgent?: true;
     readonly personId: KinPersonId;
     readonly name: string;
     readonly atMs: number;
@@ -650,9 +651,7 @@ function kinSendAnswerLine(
     case "demoted":
       return {
         warn: true,
-        text: resolve(
-          msg`Its answer wasn't given to ${{ name }}: they are no longer an owner or co-owner.`,
-        ),
+        text: resolve(msg`Its answer wasn't given to ${{ name }}: they are no longer an owner.`),
       };
     case "retired":
       return {
@@ -706,18 +705,16 @@ function kinSendAskedBy(
   if (settled) return asked;
   const why =
     askedBy.why === "money"
-      ? msg("It may send money, so it waits for an owner or co-owner.")
+      ? msg("It may send money, so it waits for an owner.")
       : askedBy.why === "mail"
-        ? msg("It may send mail, so it waits for an owner or co-owner.")
+        ? msg("It may send mail, so it waits for an owner.")
         : askedBy.why === "delete"
-          ? msg("It may delete something for good, so it waits for an owner or co-owner.")
+          ? msg("It may delete something for good, so it waits for an owner.")
           : askedBy.why === "access"
-            ? msg("It may change who has access, so it waits for an owner or co-owner.")
+            ? msg("It may change who has access, so it waits for an owner.")
             : askedBy.why === "unjudged"
-              ? msg(
-                  "Avalon Flow hasn't checked what this tool does yet, so it waits for an owner or co-owner.",
-                )
-              : msg("It waits for an owner or co-owner.");
+              ? msg("Avalon Flow hasn't checked what this tool does yet, so it waits for an owner.")
+              : msg("It waits for an owner.");
   return `${asked} ${resolve(why)}`;
 }
 
@@ -885,6 +882,7 @@ export function kinChoiceCardView(
         : {
             personId: card.dismissed.personId,
             name: card.dismissed.name,
+            ...(card.dismissed.codingAgent ? { codingAgent: true as const } : {}),
             atMs: Date.parse(card.dismissed.at),
           },
     // Unanswered cards are never rewritten, so `updatedAt` is still the time it was posted. An
@@ -999,9 +997,14 @@ export function kinChoiceDismissedLine(
 ): { readonly text: string; readonly undo: boolean } | null {
   const { dismissed } = view;
   if (dismissed === null) return null;
-  return dismissed.personId === viewerPersonId
-    ? { text: KIN_CHOICE_DISMISS_COPY.dismissed, undo: true }
-    : { text: `Dismissed by ${dismissed.name}`, undo: false };
+  const undo = dismissed.personId === viewerPersonId;
+  return {
+    text:
+      undo && !dismissed.codingAgent
+        ? KIN_CHOICE_DISMISS_COPY.dismissed
+        : `Dismissed by ${dismissed.name}`,
+    undo,
+  };
 }
 
 // Imperative first words an agent's option starts with, and how the outcome says them.
@@ -1092,7 +1095,7 @@ export function kinChoiceDecidedLine(
 ): string | null {
   const { answer, decidedBy } = view;
   if (answer === null || decidedBy === null || view.outcome?.refused === true) return null;
-  const mine = decidedBy.personId === viewerPersonId;
+  const mine = !decidedBy.codingAgent && decidedBy.personId === viewerPersonId;
   if (mine && view.outcome === null && view.send === null) return null;
   const who = mine ? "You" : decidedBy.name;
   if (view.send !== null) {

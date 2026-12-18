@@ -43,7 +43,7 @@ export function KinWorkPlacePicker(given: {
   readonly choices: ReadonlyArray<KinWorkRef>;
   /** A task's done projects, offered after the open ones so a late task can still be filed there. */
   readonly done?: ReadonlyArray<KinWorkRef>;
-  /** The only keys this viewer may pick (`kinTaskProjectsAllowed`); null or absent for any. */
+  /** The only keys this viewer may pick; null or absent for any. */
   readonly only?: ReadonlySet<string> | null;
   readonly forTask?: boolean;
   readonly disabled: boolean;

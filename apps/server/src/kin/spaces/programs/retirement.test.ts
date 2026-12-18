@@ -169,6 +169,11 @@ it.effect(
           );
           assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
           assert.deepStrictEqual(yield* runs(ctx, id), [{ status: "review" }]);
+          const held = (yield* view(peer, space)).processes?.[0];
+          if (space === team) assert.isTrue(held?.pending);
+          else assert.isUndefined(held?.pending);
+          assert.isUndefined(held?.review);
+          assert.isUndefined(held?.latest);
           yield* press(maker, "activate", 3);
           assert.isDefined((yield* view(maker, space)).processes?.[0]?.review);
           if (maker === personId)
@@ -274,7 +279,7 @@ it.effect("a pause by another owner tells the maker once, from the screen or a C
       yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id=${personId}`;
       assert.strictEqual(
         (yield* resume).message,
-        `${maker!.name} is no longer an owner or co-owner, so nobody can turn on or run “Weekly numbers”. You can remove it in its Space.`,
+        `${maker!.name} is no longer an owner, so nobody can turn on or run “Weekly numbers”. You can remove it in its Space.`,
       );
     }),
   ),
@@ -525,6 +530,97 @@ it.effect("closing a team list pauses the workflows that use it, not unrelated o
   ),
 );
 
+it.effect("a Space archive names only the workflows it actually pauses in one tap", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { orgId, personId } = ctx;
+      const space = "team-inventedrota00001";
+      const people = [{ _tag: "person" as const, orgId, personId }];
+      const caller = KinSpaces.personCaller(people, orgId, "kin.spaces.shape");
+      if (!("person" in caller)) return yield* caller;
+      const target = { orgId, space, team: true as const };
+      yield* KinSpaces.shape(caller, {
+        ...target,
+        space: "tasks",
+        rev: 0,
+        create: { id: space, name: "Rota" },
+      });
+      const here = { ...person(ctx), space };
+      const make = (name: string) =>
+        propose({ ...actor(ctx), space }, name, {
+          draft: { ...reviewed, name },
+        });
+      const id = (yield* make("Check roster")).workflow.id!;
+      const before = yield* KinSpaces.view(people, target);
+      assert.strictEqual(before.processes?.[0]?.status, "draft");
+      const press = (id: string, rev: number, action: "activate" | "run" | "pause") =>
+        control(here, { id, rev, action, requestId: action + id + rev });
+      const archive = (rev: number, archiveActive?: readonly string[]) =>
+        KinSpaces.shape(caller, { ...target, rev, archive: true, archiveActive });
+      const restore = (rev: number) => KinSpaces.shape(caller, { ...target, rev, archive: false });
+      yield* press(id, 1, "activate");
+      assert.deepStrictEqual(yield* archive(1, []), {
+        ok: true,
+        rev: 2,
+        receipt: "Team space archived. Paused: Check roster",
+        pausedWorkflows: ["Check roster"],
+      });
+      assert.deepStrictEqual(yield* stored(ctx, id), { status: "paused", rev: 3, version: 1 });
+
+      yield* restore(2);
+      yield* press(id, 3, "activate");
+      yield* press(id, 4, "run");
+      yield* drain(orgId);
+      yield* press(id, 4, "pause");
+      const second = (yield* make("Check cover")).workflow.id!;
+      yield* press(second, 1, "activate");
+      const preview = yield* KinSpaces.retirement(caller.person, space);
+      assert.include(preview.card.detail, "Check roster");
+      assert.include(preview.card.detail, "Check cover");
+      const stale = yield* archive(1, [id]);
+      if (stale.ok) return assert.fail("Archived over a layout change");
+      assert.strictEqual(stale.errors[0]?.code, "stale");
+      assert.deepStrictEqual(yield* archive(3, [id]), {
+        ok: true,
+        rev: 4,
+        receipt: "Team space archived. Paused: Check cover",
+        pausedWorkflows: ["Check cover"],
+      });
+
+      yield* restore(4);
+      yield* press(id, 5, "activate");
+      yield* press(second, 3, "activate");
+      const resumed = yield* archive(5, [second]);
+      if (!resumed.ok) return assert.fail("A resumed workflow required another tap");
+      assert.deepStrictEqual(resumed.pausedWorkflows, ["Check cover", "Check roster"]);
+      assert.include(resumed.receipt, "Check roster");
+      assert.include(resumed.receipt, "Check cover");
+      for (const key of [id, second])
+        assert.strictEqual((yield* stored(ctx, key))?.status, "paused");
+
+      yield* restore(6);
+      yield* press(id, 7, "activate");
+      assert.deepStrictEqual(yield* archive(7, [id, second]), {
+        ok: true,
+        rev: 8,
+        receipt: "Team space archived. Paused: Check roster",
+        pausedWorkflows: ["Check roster"],
+      });
+      assert.isTrue((yield* KinSpaces.view(people, target)).team?.archived);
+
+      yield* restore(8);
+      yield* press(second, 5, "activate");
+      assert.deepStrictEqual(yield* archive(9), {
+        ok: true,
+        rev: 10,
+        receipt: "Team space archived. Paused: Check cover",
+        pausedWorkflows: ["Check cover"],
+      });
+      assert.strictEqual((yield* stored(ctx, second))?.status, "paused");
+    }),
+  ),
+);
+
 it.effect("archiving a team Space pauses its workflows, and restoring it leaves them paused", () =>
   run((ctx) =>
     Effect.gen(function* () {
@@ -611,4 +707,45 @@ it.effect(
         yield* Effect.flip(KinSpaces.shape(caller, { ...target, rev: 3, restore: 2 }));
       }),
     ),
+);
+
+it.effect("a member archives their private Space in one tap without a workflow preview", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId, personId } = ctx;
+      const space = "mine-inventedrota00001";
+      const people = [{ _tag: "person" as const, orgId, personId }];
+      const caller = KinSpaces.personCaller(people, orgId, "kin.spaces.shape");
+      if (!("person" in caller)) return yield* caller;
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+        VALUES (${orgId}, ${space}, ${personId}, 1, '{"version":1,"name":"Rota","pages":[{"id":"home","blocks":[]}]}', 'person:owner','rpc',1)`;
+      const made = yield* propose({ ...actor(ctx), space }, "private", { draft: reviewed });
+      const id = made.workflow.id!;
+      yield* control(
+        { ...person(ctx), space },
+        { id, rev: 1, action: "activate", requestId: "on" },
+      );
+      const page = KinSpaces.view(people, { orgId, space, homeOnly: true });
+      assert.strictEqual((yield* page).processes?.[0]?.id, id);
+      yield* sql`UPDATE kin_people SET access='member' WHERE org_id=${orgId} AND person_id=${personId}`;
+      // A role change normally pauses workflows. Recreate the same active member-owned
+      // row as the private chat archive fixture, without giving the member workflow access.
+      yield* sql`UPDATE kin_space_processes SET status='active' WHERE org_id=${orgId} AND process_id=${id}`;
+      assert.isUndefined((yield* page).processes);
+      const result = yield* KinSpaces.shape(caller, {
+        orgId,
+        space,
+        rev: 1,
+        archive: true,
+        archiveActive: [],
+      });
+      assert.deepStrictEqual(result, {
+        ok: true,
+        rev: 2,
+        receipt: "Space archived",
+        pausedWorkflows: [],
+      });
+      assert.strictEqual((yield* stored(ctx, id))?.status, "paused");
+    }),
+  ),
 );

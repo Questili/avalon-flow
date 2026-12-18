@@ -96,7 +96,7 @@ import { isT3Tool } from "../lead/t3Calls.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "../lead/billsOnly.ts";
 import { REVIEW_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "../lead/outsideReview.ts";
 import { TRIAGE_REFUSAL } from "../lead/outsideTriage.ts";
-import { PRIVATE_MEMORY } from "../connections/privateTurn.ts";
+import { PRIVATE_NOTES } from "../connections/privateTurn.ts";
 import {
   APPROVED_REFUSAL,
   approvedRefusal,
@@ -577,9 +577,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, and the scheduler's tick with its look in Sent and Space workflows.
+        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent and Space workflows.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 13 : 0);
+          assert.strictEqual(yield* Queue.size(runnerStarts), enabled ? 14 : 0);
         const services = yield* Deferred.await(ready);
         const kin = Context.get(services, Kin.KinServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);
@@ -2125,7 +2125,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           Effect.provide(services),
         );
         const served = [...new Set([...servedNames, ...kinGitHub, ...LEAD_T3_TOOLS])];
-        assert.strictEqual(Reflect.get(SHARED_TOOLS, "mail_rule"), "refused");
+        // Mail rules: listed, and each turn checks everyone behind it reads the mailbox.
+        assert.isFunction(Reflect.get(SHARED_TOOLS, "mail_rule"));
         assert.sameMembers(served, Object.keys(SHARED_TOOLS));
         // And once the turn read a connected service's text; connections stay out of shared turns.
         // Proposing a mail rule still passes the gate: nothing activates without the owner's tap.
@@ -2153,18 +2154,12 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         for (const name of ["kin_chat_post", "records_query", "kin_relay", "kin_defer"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
-        for (const name of [
-          "team_say",
-          "statement_read",
-          "kin_issue",
-          "kin_tool_added_later",
-          "mail_rule",
-          "social_draft",
-        ])
+        for (const name of ["team_say", "kin_tool_added_later", "social_draft"])
           assert.isFalse(yield* visibleOnKinEndpoint(name, sharedThread), name);
-        // Offering a service stays the owner's; listing and calling reach a teammate's own
-        // mailbox in a turn that is theirs alone (`turnMailbox.ts`), so a shared thread lists them.
-        assert.strictEqual(SHARED_TOOLS.kin_connection_offer, "refused");
+        // Listed on shared threads, and checked per turn below owner level.
+        for (const name of ["statement_read", "kin_issue", "mail_rule"])
+          assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
+        assert.strictEqual(SHARED_TOOLS.kin_connection_offer, "connections");
         for (const name of ["kin_connection_tools", "kin_connection_call"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
         // A page goes where a chart does; the gate checks its figures against every reader.
@@ -3305,9 +3300,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const memoryArgs = { kind: "claim", title: "Invented", body: "Invented" };
         const [ownerRow] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
           WHERE org_id = ${person.orgId} AND person_id = ${person.personId}`;
-        const privateRefusal = PRIVATE_MEMORY(ownerRow!.name);
-        assert.include(yield* call("memory_write", memoryArgs), privateRefusal);
-        assert.include(yield* proxyCall("memory_write", memoryArgs), privateRefusal);
+        const privateRefusal = PRIVATE_NOTES(ownerRow!.name);
+        const journalArgs = { text: "Invented" };
+        assert.include(yield* call("kin_journal", journalArgs), privateRefusal);
+        assert.include(yield* proxyCall("kin_journal", journalArgs), privateRefusal);
         yield* sql`DELETE FROM kin_private_turns
           WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
         // Bills gate:
@@ -3538,7 +3534,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;
         expect
           .soft(yield* propose(proposal))
-          .toContain("Only the owner or a co-owner can manage mail rules.");
+          .toContain("The person asking can't read this mailbox, so nothing was proposed.");
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${person.personId}`;
         // Reading an email in the same turn still lets an owner/co-owner get the Confirm card.
         yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
@@ -3694,7 +3690,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;
           expect
             .soft(yield* refused())
-            .toBe("Only the owner or a co-owner can answer this mail rule card.");
+            .toBe("You can no longer read this mailbox, so nothing was turned on.");
           yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${person.personId}`;
           yield* sql`UPDATE kin_connections SET removed_at = 1 WHERE connection_id = ${proposal.connectionId}`;
           const noMailbox =

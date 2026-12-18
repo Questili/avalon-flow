@@ -182,7 +182,7 @@ export const KIN_LISTS_PAGE = {
   loading: msg("Loading lists"),
   cannotAdd: msg("You can’t add entries to this list."),
   refused: msg("Lists aren't open to you"),
-  refusedDetail: msg("The owner or a co-owner decides who sees the company's lists."),
+  refusedDetail: msg("An owner decides who sees the company's lists."),
   search: msg("Search lists"),
   noMatch: msg("No list is called that."),
 } as const;
@@ -309,7 +309,7 @@ export const KIN_LISTS = {
   },
   onlyOwner: {
     title: "Lists aren't open to you",
-    detail: "The owner and co-owners keep lists and money. Ask one of them if you need something.",
+    detail: "Owners keep lists and money. Ask one of them if you need something.",
   },
 };
 
@@ -1221,7 +1221,7 @@ const shownFieldType = ({ type, link }: Pick<KinListField, "type" | "link">) =>
   type === "link" && link === "list" ? "text" : type;
 
 /** What `kin.work.lists` sends this build beyond the first clients' shape. */
-export const KIN_LIST_ACCEPT = ["number", "yesno", "remindOn", "check"] as const;
+export { KIN_LIST_ACCEPT } from "./kinListAccept.ts";
 
 /** A yes or no field's two answers, as stored and as read. */
 export const KIN_YES_NO = [
@@ -2070,6 +2070,10 @@ export const kinListEditDraftOf = (def: KinListDefinition): KinListEditDraft => 
   payments: def.payments === true,
   team: def.team === true,
 });
+
+/** Older hosts only sent the open count. Restore does not require an empty list. */
+export const kinListOffersArchiveOrRestore = (def: KinListDefinition, ownerLevel: boolean) =>
+  ownerLevel || def.archivedAt !== null || (def.canArchive ?? def.open === 0);
 
 /** Whether the list's settings offer "paid in parts": a list with amounts that isn't Invoices. */
 export const kinListCanTogglePayments = (def: KinListDefinition) =>

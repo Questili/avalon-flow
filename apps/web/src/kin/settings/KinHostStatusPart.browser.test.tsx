@@ -97,6 +97,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
     return R.success(answer.rows);
   }).pipe(A.keepAlive);
   const permission = A.make(() => host.canRead).pipe(A.keepAlive);
+  const canMark = A.make(true);
   host.refresh = () => registry.refresh(list);
   const fake = <C extends object>(command: C, over: object) => ({ ...command, ...over });
   return {
@@ -105,8 +106,9 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
     kinClient: {
       ...real.kinClient,
       hostStatusList: (() => list) as unknown as typeof real.kinClient.hostStatusList,
-      hostFreeSpace: fake(real.kinClient.hostFreeSpace, { permissionAtom: () => permission }),
+      hostStatusRead: fake(real.kinClient.hostStatusRead, { permissionAtom: () => permission }),
       hostRestartHandled: fake(real.kinClient.hostRestartHandled, {
+        permissionAtom: () => canMark,
         run: async (
           _registry: unknown,
           { input }: { readonly input: KinHostRestartHandledInput },
@@ -237,9 +239,7 @@ describe("KinHostStatusPart", () => {
   it("says a refusal without a retry", async () => {
     answer({ fail: "refused" });
     await using _screen = await render(part);
-    await expect
-      .element(page.getByText("Only the owner or a co-owner can see this status."))
-      .toBeVisible();
+    await expect.element(page.getByText("Only an owner can see this status.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -260,7 +260,7 @@ describe("KinHostStatusPart", () => {
 });
 
 describe("KinHostPage", () => {
-  it("shows a teammate nothing: the page and its Status part are the owner level's", async () => {
+  it("hides the page and its Status part without permission to read them", async () => {
     answer({ rows: [memory] });
     host.canRead = false;
     await using screen = await render(

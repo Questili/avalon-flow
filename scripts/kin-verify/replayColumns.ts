@@ -2,6 +2,7 @@
 export const replayColumns = new Map([
   ["effect_sql_migrations", "created_at migration_id name"],
   ["kin_agent_defaults", "models_json org_id scout_model_json"],
+  ["kin_agent_instructions", "agent_id body org_id person_id updated_at"],
   ["kin_agent_threads", "agent_id chat_id ended_at org_id started_at thread_id"],
   [
     "kin_agents",
@@ -144,9 +145,18 @@ export const replayColumns = new Map([
     "accepted_at action_id approver_human_id compact consumed_at exp_s grant_id iat_s jti key_thumbprint org_id revision",
   ],
   [
+    "kin_helper_batches",
+    "agent_id chat_id deadline_at ended_at for_person_id org_id reported_at started_at wakeup_id",
+  ],
+  [
+    "kin_helpers",
+    "brief child_thread_id ended_at findings ordinal org_id state task_id title wakeup_id",
+  ],
+  [
     "kin_handoffs",
     "asked_message_id created_at event_id from_agent_id message_id org_id reply_message_id route_state route_widget_id to_agent_id to_chat_id wants_answer",
   ],
+  ["kin_handovers", "given_at given_by org_id person_id scope thing"],
   [
     "kin_held_posts",
     "agent_id audience body chat_id deliver_at delivered_at held_at hold_id kind org_id person_id relay_json waits why_code why_wakeup_id",
@@ -266,7 +276,8 @@ export const replayColumns = new Map([
     "kin_pr_review_posts",
     "agent_id decided_at number org_id post_id proposed_at repo review_json state url widget_id",
   ],
-  ["kin_private_turns", "marked_at org_id person_id wakeup_id"],
+  ["kin_private_events", "event_id org_id person_id"],
+  ["kin_private_turns", "from_history marked_at org_id person_id wakeup_id"],
   [
     "kin_profile_changes",
     "agent_id applied_at base_rev change_id declined_at org_id patch_json proposed_at wakeup_id widget_id",
@@ -361,7 +372,7 @@ export const replayColumns = new Map([
   ["kin_scheduled_tasks", "chat_id item_id org_id paused recorded_at run_now_at state updated_at"],
   [
     "kin_schedules",
-    "agent_id asked_sha256 audience chat_id check_in content_sha256 created_at deleted_at inbox_thread_id loose_at org_id owner_time_json pending_enabled run_now_at said_by schedule_id scheduled_zone source_event task_id updated_at",
+    "agent_id asked_sha256 audience chat_id check_in content_sha256 created_at deleted_at inbox_thread_id loose_at native_edit_at org_id owner_time_json pending_enabled private_to run_now_at said_by schedule_id scheduled_zone source_event task_id updated_at",
   ],
   ["kin_scope_members", "derived_role granted_at granted_by org_id person_id role scope_id"],
   ["kin_scopes", "created_at kind label org_id ref_id scope_id"],
@@ -387,7 +398,7 @@ export const replayColumns = new Map([
   ["kin_space_editors", "org_id person_id space_id"],
   [
     "kin_space_processes",
-    "agent_id changed_at event next_at org_id person_id process_id rev source space_id status version",
+    "agent_id audience changed_at event next_at org_id person_id process_id rev source space_id status version",
   ],
   [
     "kin_space_shapes",
@@ -578,7 +589,7 @@ export const replayOtherColumns = new Map([
   ["kin_connection_turn_spend", "calls chars last_reserved org_id updated_at wakeup_id"],
   [
     "kin_connections",
-    "account_key account_label auth auth_header connection_id created_at instructions_accepted_digest instructions_accepted_text instructions_digest instructions_text issuer kind label last_error last_ok_at listed_at note org_id paused_at person_id preset protocol_version reach removed_at resource send_as_json sign_in_gen state teammates_allowed updated_at url url_host",
+    "account_key account_label auth auth_header connection_id created_at instructions_accepted_digest instructions_accepted_text instructions_digest instructions_text inside_host issuer kind label last_error last_ok_at listed_at note org_id paused_at person_id preset protocol_version reach removed_at resource send_as_json sign_in_gen state teammates_allowed updated_at url url_host",
   ],
   [
     "kin_floor_grants",

@@ -25,6 +25,7 @@ VARIABLES
   clock,     \* the host's wall clock, in ticks
   up,        \* Kin is running
   slot,      \* the check-in's window start in the day (kin_schedules + native timeOfDay)
+  firstDay,  \* first day whose slot is not earlier than this schedule's save
   moved,     \* the owner moved it (kin_schedules.source_event no longer the seed's)
   nextRun,   \* scheduled_tasks.next_run_at
   queued,    \* per day: the check-in event's notBefore, or 0 (kin_events, dedupe checkin:<day>)
@@ -50,10 +51,11 @@ VARIABLES
   taken,     \* d + 1 when day d's check-in took it to tell (kin_pulse_told left:<hold>), else 0
   jumps, outages
 
+timing == <<slot, firstDay>>
 told2 == <<toldAs, tells>>
 quiet == <<posted, to, held, deliverAt, delivered, rangInQuiet>>
 leftVars == <<left, taken>>
-vars == <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
+vars == <<clock, up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
           fact, told, skipped, taskShown, jumps, outages, told2, quiet, leftVars>>
 
 DayOf(c) == c \div Day
@@ -65,7 +67,7 @@ NextAfter(s, from) == IF from % Day < s THEN DayOf(from) * Day + s ELSE (DayOf(f
 
 Init ==
   /\ clock = 0 /\ up = TRUE /\ slot = SeedSlot /\ moved = FALSE
-  /\ nextRun = SeedSlot
+  /\ nextRun = SeedSlot /\ firstDay = 0
   /\ queued = [d \in DayRange |-> 0] /\ queuedAt = [d \in DayRange |-> 0]
   /\ woke = [d \in DayRange |-> 0] /\ wokeAt = [d \in DayRange |-> 0]
   /\ dueAt = [d \in DayRange |-> 0] /\ ran = [d \in DayRange |-> FALSE]
@@ -78,7 +80,10 @@ Init ==
   /\ rangInQuiet = FALSE
   /\ left = FALSE /\ taken = 0
 
-InWindow(c) == DayOf(c) \in DayRange /\ c >= Opens(DayOf(c)) /\ c <= Closes(DayOf(c))
+\* At fixed daily opens the save tick only matters through its first eligible day.
+FirstDay(s) == IF clock % Day <= s THEN DayOf(clock) ELSE DayOf(clock) + 1
+InWindow(c) == DayOf(c) \in DayRange /\ DayOf(c) >= firstDay
+               /\ c >= Opens(DayOf(c)) /\ c <= Closes(DayOf(c))
 Seen(c) == [d \in DayRange |-> upInWindow[d] \/ (up /\ InWindow(c) /\ DayOf(c) = d)]
 
 \* Quiet hours on each person's own clock: alerts are muted, messages post immediately.
@@ -102,6 +107,7 @@ Untaken == taken = 0 \/ Broken = "deliver-taken"
 Missed == /\ DayOf(clock) \in DayRange
           /\ clock >= Opens(DayOf(clock)) /\ clock - Opens(DayOf(clock)) < CatchUpGrace
           /\ nextRun > clock /\ ~ran[DayOf(clock)]
+          /\ (DayOf(clock) >= firstDay \/ Broken = "ignore-save")
           /\ Broken # "no-catch-up"
 
 \* Kin's scheduler, queue and tick look every few seconds: while Kin is up nothing due waits a tick.
@@ -113,7 +119,7 @@ Tick ==
   /\ clock < Horizon /\ ~Due
   /\ clock' = clock + 1
   /\ upInWindow' = [d \in DayRange |-> upInWindow[d] \/ (up /\ InWindow(clock + 1) /\ DayOf(clock + 1) = d)]
-  /\ UNCHANGED <<up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, fact, told, skipped,
+  /\ UNCHANGED <<up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, fact, told, skipped,
                  taskShown, jumps, outages, told2, quiet, leftVars>>
 
 (* The host's clock is set forward or back fifteen minutes. *)
@@ -122,19 +128,19 @@ ClockJumps ==
   /\ \E delta \in {-3, 3} : clock + delta >= 0 /\ clock + delta <= Horizon
        /\ clock' = clock + delta
   /\ jumps' = jumps + 1
-  /\ UNCHANGED <<up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow, fact,
+  /\ UNCHANGED <<up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow, fact,
                  told, skipped, taskShown, outages, told2, quiet, leftVars>>
 
 (* The host sleeps or Kin stops, then starts again; next_run_at is stored, never recomputed. *)
 GoesDown == up /\ outages < 1 /\ ~Due /\ up' = FALSE /\ outages' = outages + 1
   \* A held post is a stored row: a restart keeps it ("held-in-memory": it was only in memory).
   /\ held' = (held /\ Broken # "held-in-memory")
-  /\ UNCHANGED <<clock, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow, fact,
+  /\ UNCHANGED <<clock, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow, fact,
                  told, skipped, taskShown, jumps, told2, posted, to, deliverAt, delivered, rangInQuiet,
                  leftVars>>
 ComesUp == ~up /\ up' = TRUE
   /\ upInWindow' = Seen(clock)
-  /\ UNCHANGED <<clock, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, fact, told,
+  /\ UNCHANGED <<clock, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, fact, told,
                  skipped, taskShown, jumps, outages, told2, quiet, leftVars>>
 
 (* runNative → checkIn.ts queueCheckIn for day d, from a run that started at `clock`. told.ts
@@ -175,7 +181,7 @@ SlotRuns ==
   /\ IF clock - nextRun > Grace
        THEN UNCHANGED <<queued, queuedAt, told, skipped, dueAt, ran, taken>>
        ELSE Fire(DayOf(clock), nextRun)
-  /\ UNCHANGED <<clock, up, slot, moved, woke, wokeAt, upInWindow, fact, taskShown,
+  /\ UNCHANGED <<clock, up, timing, moved, woke, wokeAt, upInWindow, fact, taskShown,
                  jumps, outages, told2, quiet, left>>
 
 (* scheduledTasks.ts tick (at start-up and every tick) → checkInCatchUp.ts missedCheckIns: the
@@ -183,7 +189,7 @@ SlotRuns ==
 CatchUp ==
   /\ up /\ Missed
   /\ Fire(DayOf(clock), Opens(DayOf(clock)))
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, woke, wokeAt, upInWindow, fact,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, woke, wokeAt, upInWindow, fact,
                  taskShown, jumps, outages, told2, quiet, left>>
 
 (* KinEventQueue readiness: the event wakes the agent from notBefore on (stored +1 so 0 = none). *)
@@ -211,18 +217,19 @@ AgentWakes(d, kept) ==
   /\ wokeAt' = IF woke[d] = 0 THEN [wokeAt EXCEPT ![d] = clock] ELSE wokeAt
   /\ queued' = IF Broken = "no-dedupe" THEN [queued EXCEPT ![d] = 0] ELSE [queued EXCEPT ![d] = Horizon + 99]
   /\ queuedAt' = [queuedAt EXCEPT ![d] = 0]
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, dueAt, ran, upInWindow, fact, skipped,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, dueAt, ran, upInWindow, fact, skipped,
                  taskShown, jumps, outages, posted, rangInQuiet>>
 
 \* A moved slot's day is measured against its new window: being up in the old one no longer counts.
 Remeasured(s) ==
   [d \in DayRange |-> IF d = DayOf(clock)
-                      THEN up /\ clock >= d * Day + s /\ clock <= d * Day + s + Width
+                      THEN up /\ d >= FirstDay(s) /\ clock >= d * Day + s /\ clock <= d * Day + s + Width
                       ELSE upInWindow[d]]
 
 (* pulse/checkIns.ts save: the owner moves it ten minutes later; native next_run_at recomputed. *)
 OwnerMoves ==
   /\ ~moved /\ moved' = TRUE /\ slot' = MovedSlot
+  /\ firstDay' = FirstDay(MovedSlot)
   /\ nextRun' = NextAfter(MovedSlot, clock)
   /\ upInWindow' = Remeasured(MovedSlot)
   /\ UNCHANGED <<clock, up, queued, queuedAt, woke, wokeAt, dueAt, ran, fact, told, skipped,
@@ -231,22 +238,23 @@ OwnerMoves ==
 (* pulse/checkInSeeds.ts followOwnerZone: re-keys seed rows only (kin-seed source event). *)
 SeedFollows ==
   /\ slot # SeedSlot /\ (~moved \/ Broken = "follow-moved")
-  /\ slot' = SeedSlot /\ nextRun' = NextAfter(SeedSlot, clock)
+  /\ slot' = SeedSlot /\ firstDay' = FirstDay(SeedSlot)
+  /\ nextRun' = NextAfter(SeedSlot, clock)
   /\ upInWindow' = Remeasured(SeedSlot)
   /\ UNCHANGED <<clock, up, moved, queued, queuedAt, woke, wokeAt, dueAt, ran, fact, told,
                  skipped, taskShown, jumps, outages, told2, quiet, leftVars>>
 
 (* KinPulse tick senses the member's overdue task; pulse_handle got_it / not_a_problem / undo. *)
 FactAppears == fact = "none" /\ fact' = "open"
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
                  told, skipped, taskShown, jumps, outages, told2, quiet, leftVars>>
 \* The owner or the member holds it; nothing here depends on which.
 FactHeld == fact = "open" /\ fact' = "held"
   /\ taskShown' = (taskShown /\ Broken # "handle-hides-task")
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow, told,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow, told,
                  skipped, jumps, outages, told2, quiet, leftVars>>
 FactClears == fact \in {"open", "held"} /\ fact' = "cleared"
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
                  told, skipped, taskShown, jumps, outages, told2, quiet, leftVars>>
 
 (* An unprompted line to a person during their quiet hours: LevelGate.postTo / quietHold.ts posts
@@ -255,7 +263,7 @@ QuietPost(p) ==
   /\ ~posted /\ QuietFor(p, clock) /\ DayOf(clock) \in DayRange
   /\ posted' = TRUE /\ to' = p /\ delivered' = 1
   /\ rangInQuiet' = (QuietFor(p, clock) /\ (~CodeQuiet(p, clock) \/ Broken = "ring-in-quiet"))
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
                  fact, told, skipped, taskShown, jumps, outages, told2, held, deliverAt, leftVars>>
 
 (* Handoff.ts relay with checkIn on the first day, before the window or after it: the line is
@@ -265,7 +273,7 @@ Leave ==
   /\ ~posted /\ clock \in {QuietTicks, Day - 1}
   /\ posted' = TRUE /\ to' = "owner" /\ left' = TRUE /\ held' = TRUE
   /\ deliverAt' = clock + Day
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
                  fact, told, skipped, taskShown, jumps, outages, told2, delivered, rangInQuiet,
                  taken>>
 
@@ -275,7 +283,7 @@ Deliver ==
   /\ delivered < 2 /\ up /\ held /\ clock >= deliverAt /\ Untaken
   /\ IF Broken = "deliver-twice" THEN UNCHANGED <<held, to, deliverAt, left>> ELSE Released
   /\ delivered' = delivered + 1
-  /\ UNCHANGED <<clock, up, slot, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
+  /\ UNCHANGED <<clock, up, timing, moved, nextRun, queued, queuedAt, woke, wokeAt, dueAt, ran, upInWindow,
                  fact, told, skipped, taskShown, jumps, outages, told2, posted, rangInQuiet, taken>>
 
 Next ==
@@ -298,6 +306,8 @@ InsideWindow == \A d \in DayRange :
   (queued[d] # 0 /\ queued[d] <= Horizon + 1) =>
     queued[d] - 1 <= (IF dueAt[d] + Width >= queuedAt[d] THEN dueAt[d] + Width ELSE queuedAt[d])
 StaysMoved == moved => slot = MovedSlot
+\* CatchUp is enabled exactly when up /\ Missed, even if Fire finds nothing to tell.
+NoBackdatedCatchUp == (up /\ Missed) => DayOf(clock) >= firstDay
 FiresWhenUp == \A d \in DayRange : (clock > Closes(d) /\ upInWindow[d]) => ran[d]
 FactNeverAbsent == \A d \in DayRange : ~skipped[d]
 HandleKeepsTask == taskShown

@@ -83,12 +83,21 @@ it.each([
   ["a subject line", "Subject: Tidewater Freight"],
   ["a salutation", "Hi Meera,"],
   ["a sign-off", "Thanks,"],
-  ["a standalone intro", "Three steps for Tidewater:"],
   ["indented code", "    vp test run"],
   ["tab-indented code", "\tvp test run"],
 ])("keeps a reply with %s whole", (_, block) => {
   const body = `An introduction.\n\n${block}\n\nA closing line.`;
   expect(kinReplyBubbles(body)).toEqual([body]);
+});
+
+it("keeps a lead-in line in the bubble of the paragraph it introduces", () => {
+  expect(
+    kinReplyBubbles(
+      "What works: reviews.\n\nBroken, worst first:\n\nThe nightly build.\n\nThe logs.",
+    ),
+  ).toEqual(["What works: reviews.", "Broken, worst first:\n\nThe nightly build.", "The logs."]);
+  const pair = "Three steps for Tidewater:\n\nCall them today.";
+  expect(kinReplyBubbles(pair)).toEqual([pair]);
 });
 
 it("keeps indentation on the opening line of a reply", () => {

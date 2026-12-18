@@ -31,6 +31,7 @@ import {
   kinDeviceRemovedNotice,
   KIN_INVITE_DEFAULT_TTL_HOURS,
   KinRpcs,
+  kinHandoverAccess,
   kinRpcAccess,
   KinAgentId,
   KinMessageId,
@@ -84,6 +85,8 @@ import { money as moneySummary } from "../work/ownerMoney.ts";
 import { list as docsList } from "../work/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
+import * as Handovers from "./KinHandovers.ts";
+import * as Operations from "../operations/Operations.ts";
 import * as People from "./KinPeople.ts";
 import { MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 import { authorizeRpc } from "../../auth/RpcAuthorization.ts";
@@ -115,7 +118,9 @@ const layer = People.layer.pipe(
   Layer.provideMerge(identities),
   Layer.provideMerge(database),
 );
+const decodeAccessInput = Schema.decodeSync(KinPeopleSetAccessInput);
 const isAccessInput = Schema.is(KinPeopleSetAccessInput);
+const isKinChatError = Schema.is(KinChatError);
 const ownerSession = {
   sessionId: AuthSessionId.make("owner"),
   subject: "browser",
@@ -420,16 +425,6 @@ it.effect(
             method: "kin.people.letDeviceBackIn",
             owner: "allowed",
             coOwner: "The authenticated token is missing required scope: access:write.",
-          },
-          {
-            method: "kin.people.setAccess",
-            owner: "allowed",
-            coOwner: "Only the owner can do that.",
-          },
-          {
-            method: "kin.people.setOwnerName",
-            owner: "allowed",
-            coOwner: "Only the owner can do that.",
           },
           {
             method: "kin.refreshes.announce",
@@ -1598,8 +1593,7 @@ it.effect(
         access: "co_owner",
       });
 
-      // Cross-person isolation: a member cannot sign out another member, and a co-owner cannot
-      // sign out another co-owner's device (while owner can, and co-owner can sign out a member).
+      // Only owners can sign out someone else.
       assert.equal(
         yield* refused(
           service.revokeDevice(yield* as(ravi), {
@@ -1610,15 +1604,12 @@ it.effect(
         ),
         "not_allowed",
       );
-      assert.equal(
-        yield* refused(
-          service.revokeDevice(yield* as(meera), {
-            orgId,
-            personId: dev.person.personId,
-            sessionId: dev.sessionId,
-          }),
-        ),
-        "not_allowed",
+      assert.isTrue(
+        (yield* service.revokeDevice(yield* as(meera), {
+          orgId,
+          personId: dev.person.personId,
+          sessionId: dev.sessionId,
+        })).revoked,
       );
 
       // Atomicity: a failure while revoking the last device rolls back ALL of Asha's revocations.
@@ -2076,7 +2067,7 @@ it.effect("an invite the host's own command makes outlives the command", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("only the owner can list and revoke pending invites; revoked secrets are unknown", () =>
+it.effect("only owners can list and revoke pending invites; revoked secrets are unknown", () =>
   Effect.gen(function* () {
     const service = yield* People.KinPeople;
     const identity = yield* KinIdentity;
@@ -2147,7 +2138,7 @@ it.effect("only the owner can list and revoke pending invites; revoked secrets a
 );
 
 it.effect(
-  "removing access signs every device out, cancels unused links and keeps the person; only the owner may",
+  "removing access signs every device out, cancels unused links and keeps the person; only owners may",
   () =>
     Effect.gen(function* () {
       const service = yield* People.KinPeople;
@@ -2241,13 +2232,10 @@ it.effect(
       );
       // Gone, she has no place; her switches show the places a new link brings back.
       const held = yield* TeamView.placesOf(orgId, personId);
-      assert.deepEqual(
-        [held.clients, held.money, held.reaches],
-        [false, false, { clients: false, money: false }],
-      );
+      assert.deepEqual([held.clients, held.money], [false, false]);
       assert.deepEqual(
         list.places?.find((one) => one?.personId === personId),
-        { personId, clients: true, docs: true, money: true, leads: [] },
+        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
       );
       // The way back: a new link from the owner returns the same person, as she was.
       const returned = yield* service.accept({ secret: (yield* link()).secret });
@@ -2259,7 +2247,7 @@ it.effect(
         (yield* service.list(ownerSession, orgId)).places?.find(
           (one) => one?.personId === personId,
         ),
-        { personId, clients: true, docs: true, money: true, leads: [] },
+        { personId, clients: true, docs: true, money: true, leads: [], leading: [] },
       );
       const still = (yield* records.get(orgId, task.key))!;
       assert.deepEqual([still.ownerKind, still.ownerId], ["person", personId]);
@@ -2267,7 +2255,7 @@ it.effect(
 );
 
 it.effect(
-  "the owner alone makes a co-owner or a member; a co-owner acts on members but changes no kind; places switch per member",
+  "owners manage teammates and other owners, including the level a removed person returns at",
   () =>
     Effect.gen(function* () {
       const service = yield* People.KinPeople;
@@ -2495,31 +2483,14 @@ it.effect(
       // The Team list's load counts are owner-level, so a co-owner gets them too.
       const asCoOwner = yield* service.profiles(raviSession, orgId);
       assert.isDefined(asCoOwner.profiles[0]?.load);
-      // Their sheet offers Edit profile where updateProfile takes it: anyone but the owner.
-      assert.deepStrictEqual(
-        asCoOwner.profiles.map((profile) => [
-          profile.personId === identity.owner.personId,
-          profile.canEdit,
-        ]),
-        asCoOwner.profiles.map((profile) => [
-          profile.personId === identity.owner.personId,
-          profile.personId !== identity.owner.personId,
-        ]),
-      );
-      // A co-owner hands out links and takes a member's access away like the owner...
+      assert.isTrue(asCoOwner.profiles.every((profile) => profile.canEdit));
+      // A co-owner hands out links and takes a member's access away like the owner.
       const link = yield* service.createInvite(raviSession, {
         orgId,
         displayName: "Meera",
         personId: meera.person.personId,
       });
       yield* service.revokeInvite(raviSession, { orgId, inviteId: link.inviteId });
-      const selfRemove = yield* service
-        .removeAccess(raviSession, { orgId, personId: ravi.person.personId })
-        .pipe(Effect.flip);
-      assert.include(selfRemove, {
-        reason: "not_allowed",
-        message: "Only the owner changes who is a co-owner.",
-      });
       const ownLink = yield* service.linkDevice(raviSession, { orgId });
       const ownLinked = yield* service.accept({ secret: ownLink.secret });
       const ownDevice = yield* sessions.verify(ownLinked.accessToken);
@@ -2538,80 +2509,44 @@ it.effect(
           personId: memberToRemove.personId,
         })).revoked,
       );
-      // ...but changes nobody's kind, their own included, and never acts on the owner.
-      for (const change of [
-        { personId: meera.person.personId, access: "co_owner" as const },
-        { personId: ravi.person.personId, access: "member" as const },
-      ])
-        assert.propertyVal(
-          yield* service.setAccess(raviSession, { orgId, ...change }).pipe(Effect.flip),
-          "reason",
-          "not_allowed",
-        );
-      assert.propertyVal(
-        yield* service
-          .removeAccess(raviSession, { orgId, personId: identity.owner.personId })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
-      );
-      assert.propertyVal(
-        yield* service
-          .setAccess(ownerSession, { orgId, personId: identity.owner.personId, access: "member" })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
-      );
-
-      assert.propertyVal(
-        yield* service
-          .setOwnerName(raviSession, { orgId, displayName: "Not the owner" })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
-      );
-
-      // A removed co-owner comes back a co-owner, so only the owner's link brings her back.
-      yield* service.setAccess(ownerSession, {
-        orgId,
-        personId: meera.person.personId,
-        access: "co_owner",
-      });
+      const target = { orgId, personId: meera.person.personId };
+      // The installed app sends these literals, including when changing a return level.
+      const change = (access: "co_owner" | "member") =>
+        service.setAccess(raviSession, decodeAccessInput({ ...target, access }));
+      assert.equal((yield* change("co_owner")).access, "co_owner");
+      assert.equal((yield* change("member")).access, "member");
+      assert.equal(yield* kind(meeraSession), "member");
+      yield* change("co_owner");
+      const host = { orgId, personId: identity.owner.personId };
       for (const action of [
-        service.removeAccess(raviSession, { orgId, personId: meera.person.personId }),
-        service.revokeDevice(raviSession, {
-          orgId,
-          personId: meera.person.personId,
-          sessionId: meeraSession.sessionId,
-        }),
+        service.removeAccess(raviSession, host).pipe(Effect.asVoid),
+        service.setAccess(raviSession, { ...host, access: "member" }).pipe(Effect.asVoid),
       ])
-        assert.propertyVal(yield* action.pipe(Effect.flip), "reason", "not_allowed");
-      yield* service.removeAccess(ownerSession, { orgId, personId: meera.person.personId });
-      assert.propertyVal(
-        yield* service
-          .createInvite(raviSession, {
-            orgId,
-            displayName: "Meera",
-            personId: meera.person.personId,
-          })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
+        assert.include(yield* action.pipe(Effect.flip), {
+          reason: "not_allowed",
+          message: "This account signs in to the host. It must stay an owner.",
+        });
+      assert.equal(
+        (yield* service.setOwnerName(raviSession, { orgId, displayName: "Ravi K" })).personId,
+        ravi.person.personId,
       );
-      // The level she comes back at is the owner's to read and set, not a co-owner's.
+      yield* service.removeAccess(raviSession, target);
       assert.deepStrictEqual(
         (yield* service.list(raviSession, orgId)).removed?.find(
-          (one) => one.personId === meera.person.personId,
+          (one) => one.personId === target.personId,
         ),
-        { personId: meera.person.personId },
+        { personId: target.personId, access: "co_owner" },
       );
-      assert.propertyVal(
-        yield* service
-          .setAccess(raviSession, { orgId, personId: meera.person.personId, access: "member" })
-          .pipe(Effect.flip),
-        "reason",
-        "not_allowed",
+      const back = yield* service.createInvite(raviSession, { ...target, displayName: "Meera" });
+      assert.isTrue(
+        (yield* service.listInvites(raviSession, orgId)).invites.some(
+          (i) => i.inviteId === back.inviteId,
+        ),
       );
+      yield* change("member");
+      const returned = yield* service.accept({ secret: back.secret });
+      assert.equal(returned.person.personId, target.personId);
+      assert.equal(returned.person.access, "member");
 
       // Back to member: the next request reads it, and owner-level work is refused again.
       yield* service.setAccess(ownerSession, {
@@ -2626,6 +2561,53 @@ it.effect(
         "not_allowed",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("competing owners cannot remove each other or leave the company without an owner", () =>
+  Effect.gen(function* () {
+    const service = yield* People.KinPeople;
+    const { owner } = yield* KinIdentity;
+    const sessions = yield* SessionStore;
+    const sql = yield* SqlClient.SqlClient;
+    const { orgId } = owner;
+    yield* pairSession(ownerSession.sessionId);
+    const join = Effect.fn("test.joinOwner")(function* (displayName: string) {
+      const link = yield* service.createInvite(ownerSession, { orgId, displayName });
+      const joined = yield* service.accept({ secret: link.secret });
+      const target = { orgId, personId: joined.person.personId };
+      yield* service.setAccess(ownerSession, { ...target, access: "co_owner" });
+      return { target, session: yield* sessions.verify(joined.accessToken) };
+    });
+    const a = yield* join("Ana");
+    const b = yield* join("Bea");
+    // Exercise the last-owner rule independently of the host-seat rule.
+    yield* sql`UPDATE kin_people SET access='member' WHERE person_id=${owner.personId}`;
+    const outcomes = yield* Effect.all(
+      [
+        Effect.result(service.removeAccess(a.session, b.target)),
+        Effect.result(service.removeAccess(b.session, a.target)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.lengthOf(outcomes.filter(Result.isSuccess), 1);
+    const left = Result.isSuccess(outcomes[0]) ? a : b;
+    for (const action of [
+      service.removeAccess(left.session, left.target).pipe(Effect.asVoid),
+      service.setAccess(left.session, { ...left.target, access: "member" }).pipe(Effect.asVoid),
+    ])
+      assert.include(yield* action.pipe(Effect.flip), {
+        reason: "not_allowed",
+        message: "Make another teammate an owner first. The team needs at least one owner.",
+      });
+    assert.deepEqual(
+      (yield* sql<{
+        id: string;
+      }>`SELECT person_id AS id FROM kin_people WHERE access IN ('owner','co_owner') AND removed_at IS NULL`).map(
+        (r) => r.id,
+      ),
+      [left.target.personId],
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 const at = "1970-01-01T00:00:00.000Z";
@@ -5434,4 +5416,525 @@ it.effect(
         "not_found",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a teammate handed people manages teammates, never owners or their own access, and loses it on takeBack",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.KinPeople;
+      const sessions = yield* SessionStore;
+      const identity = yield* KinIdentity;
+      const sql = yield* SqlClient.SqlClient;
+      const chats = yield* Service.KinChatService;
+      const handovers = yield* Handovers.make.pipe(Effect.provide(Operations.layer));
+      const { orgId, personId: ownerId } = identity.owner;
+      const reason = (error: unknown) =>
+        isKinChatError(error)
+          ? error.reason
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      const refusal = (error: unknown) => {
+        if (!isKinChatError(error)) assert.fail(`expected KinChatError, got ${String(error)}`);
+        return error;
+      };
+      const gateServices = Option.some(
+        Context.make(KinIdentity, identity).pipe(
+          Context.add(SqlClient.SqlClient, sql),
+        ) as unknown as Context.Context<Services>,
+      );
+      const admitted = (session: AuthenticatedSession, tag: string) =>
+        admits(session, gateServices, kinRpcAccess(tag)).pipe(Effect.isSuccess);
+
+      // Retagged RPCs carry `handover:people`; owner-only and sign-in RPCs stay owner level.
+      for (const tag of [
+        "kin.people.listInvites",
+        "kin.people.revokeInvite",
+        "kin.people.createInvite",
+        "kin.people.removeAccess",
+        "kin.reach.list",
+        "kin.reach.set",
+        "kin.lead.access.list",
+        "kin.lead.access.grant",
+        "kin.lead.access.revoke",
+      ])
+        assert.strictEqual(kinRpcAccess(tag), kinHandoverAccess("people"), tag);
+      assert.strictEqual(kinRpcAccess("kin.people.setOwnerName"), "owner_level");
+      for (const tag of [
+        "kin.people.setAccess",
+        "kin.people.setPlaces",
+        "kin.handovers.give",
+        "kin.handovers.takeBack",
+        "kin.people.letDeviceBackIn",
+        "kin.people.recoveryCode",
+        "kin.people.makeRecoveryCode",
+        "kin.people.removeRecoveryCode",
+      ])
+        assert.strictEqual(kinRpcAccess(tag), "owner_level", tag);
+
+      yield* pairSession(ownerSession.sessionId);
+      const join = (displayName: string) =>
+        Effect.gen(function* () {
+          const invite = yield* people.createInvite(ownerSession, { orgId, displayName });
+          const accepted = yield* people.accept({ secret: invite.secret });
+          const session = yield* sessions.verify(accepted.accessToken);
+          return { personId: accepted.person.personId, session, sessionId: accepted.sessionId };
+        });
+
+      const co = yield* join("Co-owner");
+      yield* people.setAccess(ownerSession, { orgId, personId: co.personId, access: "co_owner" });
+      const goneCo = yield* join("Former Co-owner");
+      yield* people.setAccess(ownerSession, {
+        orgId,
+        personId: goneCo.personId,
+        access: "co_owner",
+      });
+      yield* people.removeAccess(ownerSession, { orgId, personId: goneCo.personId });
+      const ravi = yield* join("Ravi");
+      const meera = yield* join("Meera");
+      const meeraSecondInvite = yield* people.createInvite(ownerSession, {
+        orgId,
+        displayName: "Meera",
+        personId: meera.personId,
+      });
+      const meeraSecond = yield* people.accept({ secret: meeraSecondInvite.secret });
+      const sam = yield* join("Sam");
+
+      const chief = KinAgentId.make("chief");
+      const at = "1970-01-01T00:00:00.000Z";
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${chief}, ${orgId}, 'Chief', 'lead', ${ownerId}, ${at})`;
+      const ownerChat = yield* chats.createDirect(
+        { _tag: "person", orgId, personId: ownerId },
+        { orgId, agentId: chief },
+      );
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, thread_id, models_json, worker_projects_json, owner_chat_id, domain, charter)
+        VALUES (${chief}, ${orgId}, 'Chief', 'L0', 0, ${ThreadId.make("chief-thread")}, '{"instanceId":"codex","model":"gpt-5.1-codex"}', '[]', ${ownerChat.chatId}, 'chief-of-staff', 'Helps')`;
+
+      const issuedOwner = yield* sessions.issue({
+        scopes: AuthStandardClientScopes,
+        subject: "browser",
+        ttl: Duration.hours(1),
+      });
+      yield* pairSession(issuedOwner.sessionId);
+      const realOwnerSession = yield* sessions.verify(issuedOwner.token);
+      const ownerKey = yield* TasksKeys.issue(realOwnerSession, { orgId, label: "Owner key" });
+      const coKey = yield* TasksKeys.issue(co.session, { orgId, label: "Co key" });
+      const meeraKey = yield* TasksKeys.issue(meera.session, { orgId, label: "Meera key" });
+
+      // Before the handover: Ravi is refused everywhere, and `list` gives names only.
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.createInvite"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.reach.set"));
+      assert.strictEqual(
+        reason(
+          yield* people
+            .createInvite(ravi.session, { orgId, displayName: "Zoya" })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reason(
+          yield* people
+            .removeAccess(ravi.session, { orgId, personId: meera.personId })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reason(
+          yield* people
+            .listDevices(ravi.session, { orgId, personId: meera.personId })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reason(
+          yield* TasksKeys.list(ravi.session, { orgId, personId: meera.personId }).pipe(
+            Effect.flip,
+          ),
+        ),
+        "not_found",
+      );
+      assert.strictEqual(
+        (yield* LeadProvision.reachList({
+          editor: { _tag: "session", session: ravi.session },
+          orgId,
+        }).pipe(Effect.flip))._tag,
+        "KinLeadProvisionError",
+      );
+      assert.isUndefined((yield* people.list(ravi.session, orgId)).places);
+
+      // Hand `people` to Ravi.
+      const ownerActor = { orgId, personId: ownerId, via: "rpc" as const };
+      yield* handovers.give(ownerActor, { orgId, personId: ravi.personId, thing: "people" });
+      assert.deepStrictEqual((yield* people.accessMe(ravi.session, { orgId })).handovers, [
+        { thing: "clients" },
+        { thing: "people" },
+      ]);
+      assert.isTrue(yield* admitted(ravi.session, "kin.people.createInvite"));
+      assert.isTrue(yield* admitted(ravi.session, "kin.reach.set"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.setPlaces"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.setAccess"));
+
+      // Ravi sees Team list places for teammates (never owners) and no handovers list.
+      const listed = yield* people.list(ravi.session, orgId);
+      assert.isDefined(listed.places);
+      assert.isDefined(listed.removed);
+      assert.isUndefined("handovers" in listed ? listed.handovers : undefined);
+      assert.isFalse(
+        listed.places!.some((p) => p.personId === ownerId || p.personId === co.personId),
+      );
+      assert.isTrue(listed.places!.some((p) => p.personId === meera.personId));
+      const profiles = yield* people.profiles(ravi.session, orgId);
+      assert.isTrue(profiles.profiles.find((p) => p.personId === meera.personId)?.canEdit);
+      assert.isFalse(profiles.profiles.find((p) => p.personId === ownerId)?.canEdit);
+      assert.isFalse(profiles.profiles.find((p) => p.personId === co.personId)?.canEdit);
+      assert.isUndefined(profiles.profiles[0]?.load);
+
+      // Invite a teammate, list & revoke another invite, remove a teammate, and let them back.
+      const zoyaInvite = yield* people.createInvite(ravi.session, { orgId, displayName: "Zoya" });
+      assert.isTrue(
+        (yield* people.listInvites(ravi.session, orgId)).invites.some(
+          (i) => i.inviteId === zoyaInvite.inviteId,
+        ),
+      );
+      const zoya = yield* people.accept({ secret: zoyaInvite.secret });
+      const cancelled = yield* people.createInvite(ravi.session, { orgId, displayName: "Dev" });
+      assert.isTrue(
+        (yield* people.revokeInvite(ravi.session, { orgId, inviteId: cancelled.inviteId })).revoked,
+      );
+      assert.isTrue(
+        (yield* people.removeAccess(ravi.session, { orgId, personId: zoya.person.personId }))
+          .revoked,
+      );
+      const backInvite = yield* people.createInvite(ravi.session, {
+        orgId,
+        displayName: "Zoya",
+        personId: zoya.person.personId,
+      });
+      assert.strictEqual(
+        (yield* people.accept({ secret: backInvite.secret })).person.personId,
+        zoya.person.personId,
+      );
+
+      // See and revoke a teammate's device.
+      const meeraDevices = yield* people.listDevices(ravi.session, {
+        orgId,
+        personId: meera.personId,
+      });
+      assert.isAtLeast(meeraDevices.devices.length, 2);
+      assert.isTrue(
+        (yield* people.revokeDevice(ravi.session, {
+          orgId,
+          personId: meera.personId,
+          sessionId: meeraSecond.sessionId,
+        })).revoked,
+      );
+
+      // Edit a teammate's profile and GitHub login, and list/revoke a teammate's coding-agent key.
+      const updated = yield* people.updateProfile(ravi.session, {
+        orgId,
+        personId: meera.personId,
+        skills: "Design systems",
+      });
+      assert.strictEqual(updated.skills, "Design systems");
+      // A teammate's GitHub username names who they are on GitHub: still an owner's to set.
+      const otherLogin = refusal(
+        yield* people
+          .setGithubLogin(ravi.session, {
+            orgId,
+            personId: meera.personId,
+            githubLogin: "meera-dev",
+          })
+          .pipe(Effect.flip),
+      );
+      assert.strictEqual(otherLogin.reason, "not_allowed");
+      const meeraKeys = yield* TasksKeys.list(ravi.session, { orgId, personId: meera.personId });
+      assert.strictEqual(meeraKeys.keys.length, 1);
+      assert.isTrue(meeraKeys.keys[0]?.canRevoke);
+      assert.isTrue(
+        (yield* TasksKeys.revoke(ravi.session, { orgId, sessionId: meeraKey.key.sessionId }))
+          .revoked,
+      );
+
+      // Set and lift a reach limit for teammates (agent + person pair).
+      const raviEditor = { _tag: "session" as const, session: ravi.session };
+      yield* LeadProvision.reachSet({
+        editor: raviEditor,
+        orgId,
+        a: { kind: "person", personId: meera.personId },
+        b: { kind: "agent", agentId: chief },
+        restricted: true,
+      });
+      assert.strictEqual(
+        (yield* LeadProvision.reachList({ editor: raviEditor, orgId })).limits.length,
+        1,
+      );
+      yield* LeadProvision.allow({
+        editor: raviEditor,
+        orgId,
+        agentId: chief,
+        personId: meera.personId,
+      });
+      assert.strictEqual(
+        (yield* LeadProvision.reachList({ editor: raviEditor, orgId })).limits.length,
+        0,
+      );
+      yield* LeadProvision.disallow({
+        editor: raviEditor,
+        orgId,
+        agentId: chief,
+        personId: meera.personId,
+      });
+      assert.strictEqual(
+        (yield* LeadProvision.access({ editor: raviEditor, orgId, agentId: chief })).people.some(
+          (p) => p.personId === meera.personId,
+        ),
+        false,
+      );
+
+      // Refused when the target is an owner, co-owner, or removed co-owner.
+      for (const ownerTarget of [ownerId, co.personId, goneCo.personId]) {
+        assert.strictEqual(
+          reason(
+            yield* people
+              .createInvite(ravi.session, { orgId, displayName: "Owner", personId: ownerTarget })
+              .pipe(Effect.flip),
+          ),
+          "not_allowed",
+        );
+        assert.strictEqual(
+          reason(
+            yield* people
+              .removeAccess(ravi.session, { orgId, personId: ownerTarget })
+              .pipe(Effect.flip),
+          ),
+          "not_allowed",
+        );
+        assert.strictEqual(
+          reason(
+            yield* people
+              .listDevices(ravi.session, { orgId, personId: ownerTarget })
+              .pipe(Effect.flip),
+          ),
+          "not_allowed",
+        );
+        assert.strictEqual(
+          reason(
+            yield* people
+              .updateProfile(ravi.session, { orgId, personId: ownerTarget, skills: "Nope" })
+              .pipe(Effect.flip),
+          ),
+          "not_allowed",
+        );
+        assert.strictEqual(
+          reason(
+            yield* people
+              .setGithubLogin(ravi.session, { orgId, personId: ownerTarget, githubLogin: "nope" })
+              .pipe(Effect.flip),
+          ),
+          "not_allowed",
+        );
+      }
+      for (const targetKey of [
+        { personId: ownerId, sessionId: ownerKey.key.sessionId },
+        { personId: co.personId, sessionId: coKey.key.sessionId },
+      ]) {
+        assert.strictEqual(
+          reason(
+            yield* TasksKeys.list(ravi.session, { orgId, personId: targetKey.personId }).pipe(
+              Effect.flip,
+            ),
+          ),
+          "not_found",
+        );
+        assert.strictEqual(
+          reason(
+            yield* TasksKeys.revoke(ravi.session, { orgId, sessionId: targetKey.sessionId }).pipe(
+              Effect.flip,
+            ),
+          ),
+          "not_found",
+        );
+      }
+      const restrictCo = yield* Reach.setLimit({
+        orgId,
+        by: ravi.personId,
+        a: Reach.person(co.personId),
+        b: Reach.agent(chief),
+        restricted: true,
+      });
+      assert.strictEqual(restrictCo._tag, "refused");
+
+      // Refused when changing someone's level, giving a handover, switching places, or choosing invite `sees`.
+      const levelRefused = refusal(
+        yield* people
+          .setAccess(ravi.session, { orgId, personId: meera.personId, access: "co_owner" })
+          .pipe(Effect.flip),
+      );
+      assert.strictEqual(levelRefused.reason, "not_allowed");
+      assert.include(levelRefused.message, "Ask an owner");
+
+      const placesRefused = refusal(
+        yield* people
+          .setPlaces(ravi.session, { orgId, personId: meera.personId, money: true })
+          .pipe(Effect.flip),
+      );
+      assert.strictEqual(placesRefused.reason, "not_allowed");
+      assert.include(placesRefused.message, "Ask an owner");
+
+      const handoverRefused = yield* handovers
+        .give(
+          { orgId, personId: ravi.personId, via: "rpc" },
+          {
+            orgId,
+            personId: sam.personId,
+            thing: "people",
+          },
+        )
+        .pipe(Effect.flip);
+      assert.strictEqual(handoverRefused._tag, "EnvironmentAuthorizationError");
+
+      const seesRefused = refusal(
+        yield* people
+          .createInvite(ravi.session, {
+            orgId,
+            displayName: "Nikhil",
+            sees: { clients: true, docs: true, money: true },
+          })
+          .pipe(Effect.flip),
+      );
+      assert.strictEqual(seesRefused.reason, "not_allowed");
+      assert.include(seesRefused.message, "Ask an owner");
+
+      // Refused when acting on themself in a way that widens access.
+      const ownGithub = yield* people.setGithubLogin(ravi.session, {
+        orgId,
+        personId: ravi.personId,
+        githubLogin: "ravi-self",
+      });
+      assert.isNull(ownGithub.githubLogin);
+      const confirmOwn = refusal(
+        yield* people
+          .setGithubLogin(ravi.session, {
+            orgId,
+            personId: ravi.personId,
+            githubLogin: "ravi-self",
+            confirm: true,
+          })
+          .pipe(Effect.flip),
+      );
+      assert.strictEqual(confirmOwn.reason, "not_allowed");
+
+      yield* Reach.setLimit({
+        orgId,
+        by: ownerId,
+        a: Reach.person(ravi.personId),
+        b: Reach.agent(chief),
+        restricted: true,
+      });
+      const liftOwn = yield* Reach.setLimit({
+        orgId,
+        by: ravi.personId,
+        a: Reach.person(ravi.personId),
+        b: Reach.agent(chief),
+        restricted: false,
+      });
+      assert.strictEqual(liftOwn._tag, "refused");
+      if (liftOwn._tag === "refused") assert.include(liftOwn.message, "Ask an owner");
+      // Through kin.lead.access.grant too: no letting themselves back to an agent.
+      const grantOwn = yield* LeadProvision.allow({
+        editor: raviEditor,
+        orgId,
+        agentId: chief,
+        personId: ravi.personId,
+      }).pipe(Effect.flip);
+      assert.include(grantOwn.message, "Ask an owner");
+      // Their own access is an owner's to remove, as it was before they held People.
+      assert.strictEqual(
+        refusal(
+          yield* people
+            .removeAccess(ravi.session, { orgId, personId: ravi.personId })
+            .pipe(Effect.flip),
+        ).reason,
+        "not_allowed",
+      );
+
+      // A teammate without `people` (Sam) is still refused as today.
+      assert.strictEqual(
+        reason(
+          yield* people
+            .createInvite(sam.session, { orgId, displayName: "Kiran" })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reason(
+          yield* people
+            .removeAccess(sam.session, { orgId, personId: meera.personId })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+
+      // Taking `people` back stops everything at once, including an unopened invite Ravi made.
+      const pendingInvite = yield* people.createInvite(ravi.session, {
+        orgId,
+        displayName: "Pending",
+      });
+      yield* handovers.takeBack(ownerActor, { orgId, personId: ravi.personId, thing: "people" });
+      assert.isFalse(yield* admitted(ravi.session, "kin.people.createInvite"));
+      assert.isFalse(yield* admitted(ravi.session, "kin.reach.set"));
+      assert.strictEqual(
+        reason(yield* people.accept({ secret: pendingInvite.secret }).pipe(Effect.flip)),
+        "not_found",
+      );
+      assert.strictEqual(
+        reason(
+          yield* people
+            .createInvite(ravi.session, { orgId, displayName: "After" })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reason(
+          yield* people
+            .removeAccess(ravi.session, { orgId, personId: meera.personId })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reason(
+          yield* people
+            .listDevices(ravi.session, { orgId, personId: meera.personId })
+            .pipe(Effect.flip),
+        ),
+        "not_allowed",
+      );
+      assert.strictEqual(
+        reason(
+          yield* TasksKeys.list(ravi.session, { orgId, personId: meera.personId }).pipe(
+            Effect.flip,
+          ),
+        ),
+        "not_found",
+      );
+      assert.strictEqual(
+        (yield* Reach.setLimit({
+          orgId,
+          by: ravi.personId,
+          a: Reach.person(meera.personId),
+          b: Reach.person(sam.personId),
+          restricted: true,
+        }))._tag,
+        "refused",
+      );
+      assert.isUndefined((yield* people.list(ravi.session, orgId)).places);
+    }).pipe(Effect.provide(Service.layer.pipe(Layer.provideMerge(layer)))),
 );

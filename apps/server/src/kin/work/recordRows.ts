@@ -892,7 +892,8 @@ export const wordsOf = Effect.fn("KinRecords.wordsOf")(function* (
   return { writers, madeBy };
 });
 
-export type ProjectHistory = "withoutNotes" | "team";
+/** A project's history as a teammate without Money reads it: no price or terms. */
+export type ProjectHistory = "team";
 
 const changesOf = Effect.fn("KinRecords.changesOf")(function* (
   orgId: KinOrgId,
@@ -908,9 +909,7 @@ const changesOf = Effect.fn("KinRecords.changesOf")(function* (
     ORDER BY seq DESC LIMIT ${limit}`;
   return rows.flatMap((row): ReadonlyArray<StoredChange> => {
     const fields = parseChanges(row.fieldsJson).filter(({ field }) =>
-      projectHistory === "team"
-        ? teamSeesField(field, false)
-        : field.trim() !== "" && (projectHistory === undefined || field !== "notes"),
+      projectHistory === "team" ? teamSeesField(field, false) : field.trim() !== "",
     );
     if (projectHistory !== undefined && row.kind === "updated" && fields.length === 0) return [];
     return [

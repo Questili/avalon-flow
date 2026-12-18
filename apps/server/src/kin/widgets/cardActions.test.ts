@@ -1,3 +1,6 @@
+import { archiveCards } from "./cardPlans.ts";
+import { answerCard } from "../tasksKey/chat.ts";
+import { holderOf } from "../tasksKey/TasksKeys.ts";
 import { legacyAskCall } from "../questions/legacyAsk.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -9,7 +12,7 @@ import {
   EnvironmentId,
   KinAgentId,
   KinChatError,
-  type KinChatId,
+  KinChatId,
   KIN_CHOICE_CARD_ACTION,
   type KinMessage,
   type KinChoiceOutcome,
@@ -1998,6 +2001,95 @@ it.effect("a tap on a team list proposal opens it at Confirm, for an owner or co
   ),
 );
 
+it.effect(
+  "a teammate's list_define card is tappable by the asker in direct and group chats, not another teammate",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(MON),
+      Effect.gen(function* () {
+        const kin = yield* ambermill;
+        const { orgId, sql } = kin;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Nair', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('zoya-session', ${orgId}, 'zoya', 0)`;
+        yield* sql`UPDATE kin_leads SET level = 'L1' WHERE org_id = ${orgId} AND agent_id = 'chief'`;
+        const zoya = kin.person("zoya");
+        const dev = kin.person("dev");
+        const directChat = (yield* kin.chats.createDirect(zoya, {
+          orgId,
+          agentId: KinAgentId.make("chief"),
+        })).chatId;
+        const groupChat = KinChatId.make("ops-group");
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES (${groupChat}, ${orgId}, 'team_group', 'Ops', 0, ${at})`;
+        for (const [id, principal] of [
+          ["zoya-ops", { _tag: "person" as const, personId: zoya.personId }],
+          ["dev-ops", { _tag: "person" as const, personId: dev.personId }],
+          ["chief-ops", { _tag: "agent" as const, agentId: KinAgentId.make("chief") }],
+        ] as const)
+          yield* kin.repo.addMember({
+            orgId,
+            chatId: groupChat,
+            memberId: KinMemberId.make(id),
+            principal,
+            role: "member",
+            joinedAt: at,
+            leftAt: null,
+            mutedUntil: null,
+          });
+        const lists = (id: string) =>
+          sql<{ name: string; team: number | null }>`SELECT name,
+            json_extract(definition_json, '$.team') AS team FROM kin_registers
+            WHERE org_id = ${orgId} AND register_id = ${id}`;
+        const widgetFor = (proposalId: string) =>
+          sql<{ widgetId: string | null }>`SELECT widget_id AS "widgetId" FROM kin_list_proposals
+            WHERE org_id = ${orgId} AND proposal_id = ${proposalId}`;
+
+        // 1. Direct chat: teammate asks and taps "Create it".
+        const directTurn = yield* kin.turn("chief", directChat, "Track tools for me", zoya);
+        const directProp = yield* callAs("chief", "list_define", {
+          sourceEventId: `event:${directTurn}`,
+          name: "Tools",
+          noun: "tool",
+          prefix: "TLS",
+          fields: [{ label: "Serial", type: "text" }],
+        });
+        assert.strictEqual(directProp.value.status, "proposed", JSON.stringify(directProp.value));
+        const directWidget = (yield* widgetFor(String(directProp.value.proposal)))[0]!.widgetId;
+        assert.strictEqual(card(yield* kin.widget(directWidget)).options[0]?.label, "Create it");
+        yield* kin.tap(zoya, directWidget, "option-1", "zoya-direct-tap");
+        assert.deepStrictEqual(yield* lists(String(directProp.value.list)), [
+          { name: "Tools", team: 1 },
+        ]);
+        assert.strictEqual(card(yield* kin.widget(directWidget)).outcome?.title, "List created");
+
+        // 2. Group chat: teammate asks; another teammate is refused; the asker creates it.
+        const groupTurn = yield* kin.turn("chief", groupChat, "Track spare parts", zoya);
+        const groupProp = yield* callAs("chief", "list_define", {
+          sourceEventId: `event:${groupTurn}`,
+          name: "Spare parts",
+          noun: "part",
+          prefix: "SPR",
+          fields: [{ label: "Bin", type: "text" }],
+        });
+        assert.strictEqual(groupProp.value.status, "proposed", JSON.stringify(groupProp.value));
+        const groupWidget = (yield* widgetFor(String(groupProp.value.proposal)))[0]!.widgetId;
+        const bystander = yield* kin
+          .tap(dev, groupWidget, "option-1", "dev-group-tap")
+          .pipe(Effect.flip);
+        assert.include(bystander, { reason: "not_allowed" });
+        assert.lengthOf(yield* lists(String(groupProp.value.list)), 0);
+
+        yield* kin.tap(zoya, groupWidget, "option-1", "zoya-group-tap");
+        assert.deepStrictEqual(yield* lists(String(groupProp.value.list)), [
+          { name: "Spare parts", team: 1 },
+        ]);
+        assert.strictEqual(card(yield* kin.widget(groupWidget)).outcome?.title, "List created");
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
 /** The turn a tap on a card wakes, as Kin queues it for `agent` (`ChatWake` isn't running here). */
 const tapWoken = (agent: string, tapped: KinMessage) =>
   startAgentWakeup({
@@ -3546,6 +3638,27 @@ it.effect("a payment card records only an owner-level tap, once, on the figures 
       // The card drawn before that money came in records nothing: its figures moved.
       yield* kin.tap(owner, second, "option-1", "stale-tap").pipe(Effect.exit);
       assert.strictEqual(yield* paid(), 500_00);
+
+      // A fresh receipt confirmed through an opted-in key bears that key in both histories.
+      const sessionId = AuthSessionId.make("invented-receipts");
+      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
+        VALUES (${sessionId}, 'kin-coding-agent-cards', '["kin:tasks"]', 'bearer-access-token', ${at}, '2099-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at, made_by_session_id)
+        VALUES (${sessionId}, ${orgId}, ${owner.personId}, 'Work laptop', 0, ${MON + 60_000}, 'owner')`;
+      const holder = Option.getOrThrow(yield* holderOf(sessionId));
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'dev-in-finance'`;
+      const card = yield* kin.widget(yield* cardFor(3, "200"));
+      yield* answerCard(holder, { card: card.widgetId, revision: card.revision, option: 1 });
+      assert.strictEqual(yield* paid(), 700_00);
+      assert.deepStrictEqual(
+        yield* sql`SELECT actor_id, via FROM kin_operations
+        WHERE target = ${card.widgetId} AND operation = 'money.confirm'`,
+        [{ actor_id: owner.personId, via: `key:${sessionId}` }],
+      );
+      assert.isNotEmpty(
+        yield* sql`SELECT 1 FROM kin_record_changes
+        WHERE org_id = ${orgId} AND coding_agent_key = ${sessionId}`,
+      );
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -3837,7 +3950,10 @@ it.effect("a foreign credit question refuses a teammate's tap", () =>
       WHERE org_id = ${kin.orgId} AND person_id = 'zoya'`;
       assert.include(
         yield* kin.tap(kin.person("zoya"), widget.widgetId, "option-1", "record").pipe(Effect.flip),
-        { reason: "not_allowed", message: "Only the owner or a co-owner confirms money received." },
+        {
+          reason: "not_allowed",
+          message: "Only an owner, or a teammate who keeps the books, confirms money received.",
+        },
       );
       assert.deepStrictEqual(yield* kin.payments(), []);
     }),
@@ -4958,7 +5074,7 @@ it.effect("a tap records a bank credit as the invoice's payment the matcher rank
         ).pipe(Effect.flip),
         {
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can apply a client's credit.",
+          message: "Only an owner can apply a client's credit.",
         },
       );
       const unappliedInvoice = (yield* records.get(orgId, next.key))!;
@@ -5840,6 +5956,12 @@ it.effect.each(["team", "mine"] as const)(
       yield* add("Print slips", prefix === "team" ? "meera" : owner.personId);
       yield* kin.tap(owner, first, "option-1", "stale");
       yield* check(1, "active");
+      const [refreshed] = yield* archiveCards(orgId, chat, space);
+      assert.notStrictEqual(refreshed?.id, first);
+      assert.include(
+        ((yield* kin.widget(refreshed!.id)).state as CardState).detail ?? "",
+        "Print slips",
+      );
       yield* kin.turn("chief", chat, "Ask again with all the workflows");
       const older = (yield* ask()).value.widgetId;
       assert.strictEqual((yield* ask()).value.widgetId, older);
@@ -5855,6 +5977,11 @@ it.effect.each(["team", "mine"] as const)(
       const state = (yield* kin.widget(fresh)).state as CardState;
       assert.include(state.detail ?? "", "Count orders");
       assert.include(state.detail ?? "", "Print slips");
+      yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1
+        WHERE org_id=${orgId} AND process_id='Print slips'`;
+      if (prefix === "mine")
+        yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1
+          WHERE org_id=${orgId} AND process_id='Print slips'`;
       yield* kin.tap(owner, fresh, "option-1", "yes");
       assert.include(
         ((yield* kin.widget(fresh)).state as CardState).outcome?.text ?? "",
@@ -5870,6 +5997,21 @@ it.effect.each(["team", "mine"] as const)(
       const restored = yield* ask(space, false);
       assert.include(String(restored.value.receipt), "stay paused");
       yield* check(3, "paused");
+
+      yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
+        VALUES (${orgId},'Print slips',1,'waiting','waiting',0,0)`;
+      yield* kin.turn("chief", chat, "Archive the board again");
+      const held = (yield* ask()).value.widgetId;
+      const detail = ((yield* kin.widget(held)).state as CardState).detail ?? "";
+      assert.include(detail, "Print slips");
+      assert.notInclude(detail, "Count orders");
+      yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1
+        WHERE org_id=${orgId} AND process_id='Count orders'`;
+      yield* kin.tap(owner, held, "option-1", "changed-again");
+      const [replacement] = yield* archiveCards(orgId, chat, space);
+      assert.notStrictEqual(replacement?.id, held);
+      yield* kin.tap(owner, replacement!.id, "option-1", "updated");
+      yield* check(4, "paused");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -5931,9 +6073,23 @@ it.effect(
       });
       yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
       VALUES (${orgId},${space},'dev',1,'{"version":1,"name":"Packing","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:dev','rpc',1)`;
+      const name = 'Send "Thanks"';
+      const body = JSON.stringify({
+        name,
+        start: { when: "button" },
+        steps: [{ action: "createTask", with: { title: "Check packing" } }],
+      });
+      yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
+        VALUES (${orgId},'personal',${space},'dev','chief',2,1,'active','button',1)`;
+      yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
+        VALUES (${orgId},'personal',1,${body},1)`;
       yield* kin.turn("chief", chatId, "Archive my Packing board", dev);
       const asked = yield* callAs("chief", "space_shape", { space, archive: true });
       assert.isString(asked.value.widgetId);
+      assert.include(
+        ((yield* kin.widget(asked.value.widgetId)).state as CardState).detail ?? "",
+        name,
+      );
       yield* kin.tap(dev, asked.value.widgetId, "option-1", "confirmed");
       assert.notInclude(
         ((yield* kin.widget(asked.value.widgetId)).state as CardState).outcome?.text ?? "",

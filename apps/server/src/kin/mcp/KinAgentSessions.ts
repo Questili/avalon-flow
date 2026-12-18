@@ -9,5 +9,7 @@ export class KinAgentSessions extends Context.Service<
     readonly resolveAgent: McpSessionRegistry.McpSessionRegistryShape["resolve"];
     readonly recordToolList: (threadId: ThreadId, sessionId: string, sha: string) => void;
     readonly lastToolList: (threadId: ThreadId) => string | null;
+    /** The research helper's own thread a provider session belongs to, if it is one. */
+    readonly helperOf?: (providerSessionId: string) => ThreadId | undefined;
   }
 >()("t3/kin/mcp/KinAgentSessions") {}

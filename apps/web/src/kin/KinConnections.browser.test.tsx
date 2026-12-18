@@ -9,6 +9,9 @@ const host = vi.hoisted(() => ({
   adds: [] as Array<Record<string, unknown>>,
   refuse: null as string | null,
   rules: [] as Array<{ readonly connectionId: string }>,
+  // A server address inside the owner's own network: asked about until Add sends its Allow.
+  inside: null as string | null,
+  services: null as Array<unknown> | null,
 }));
 
 vi.mock(import("./KinNewLeadButton"), async (importOriginal) => ({
@@ -59,7 +62,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     AsyncResult.success({
       orgId: "org-1",
       connections: host.connections,
-      services,
+      services: host.services ?? services,
       signInAddress: "",
     }),
   );
@@ -81,11 +84,22 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         run: commandRun(
           async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
             host.adds.push(input);
+            if (host.inside !== null && input.allowInside !== host.inside)
+              return AsyncResult.failure(
+                Cause.fail(
+                  new Refused({ reason: "invalid_state", message: "", insideHost: host.inside }),
+                ),
+              );
             if (host.refuse !== null)
               return AsyncResult.failure(
                 Cause.fail(new Refused({ reason: "unavailable", message: host.refuse })),
               );
-            const connection = made(String(input.label ?? "Sentry"));
+            const connection = {
+              ...made(String(input.label ?? "Sentry")),
+              ...(host.inside === null
+                ? {}
+                : { url: input.url, urlHost: host.inside, reachesInside: true }),
+            };
             host.connections = [connection];
             return AsyncResult.success({ connection, tools: [] });
           },
@@ -153,6 +167,8 @@ function setup(
   host.adds = [];
   host.refuse = refuse;
   host.rules = seed.rules ?? [];
+  host.inside = null;
+  host.services = null;
 }
 
 const screen = () => (
@@ -166,7 +182,7 @@ async function addWithKey() {
   const dialog = page.getByRole("dialog");
   // One service not yet connected opens on it; a named service needs no name of its own.
   expect(dialog.getByRole("textbox", { name: "Name" }).query()).toBeNull();
-  await userEvent.type(dialog.getByLabelText("Key"), KEY);
+  await userEvent.fill(dialog.getByLabelText("Key"), KEY);
   return dialog;
 }
 
@@ -225,6 +241,49 @@ describe("adding a connection with a key", () => {
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Discard" }));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(host.adds).toHaveLength(0);
+  });
+});
+
+const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
+const shoot = async (name: string, element: Element) => {
+  if (SHOTS === undefined) return;
+  for (const dark of [false, true]) {
+    document.documentElement.classList.toggle("dark", dark);
+    await page.screenshot({ path: `${SHOTS}/${name}-${dark ? "dark" : "light"}.png`, element });
+  }
+  document.documentElement.classList.remove("dark");
+};
+
+describe("a server inside the owner's own network", () => {
+  it("asks once, and Allow sends that host for this connection alone", async () => {
+    setup(null);
+    host.services = [
+      {
+        service: "custom",
+        label: "Other",
+        available: true,
+        setup: null,
+        connect: "key",
+        fields: [],
+        needsSetup: false,
+      },
+    ];
+    host.inside = "10.0.0.7";
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Add service" }));
+    const dialog = page.getByRole("dialog");
+    await userEvent.type(dialog.getByLabelText("Server address"), "https://10.0.0.7/mcp");
+    await userEvent.type(dialog.getByLabelText("Name"), "Office files");
+    await userEvent.click(dialog.getByRole("button", { name: "Connect" }));
+    const ask = "10.0.0.7 is inside your own network. Allow this connection to reach it?";
+    await expect.element(dialog.getByText(ask)).toBeVisible();
+    await shoot("inside-ask", dialog.element());
+
+    await userEvent.click(dialog.getByRole("button", { name: "Allow" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(host.adds.map((add) => add.allowInside)).toEqual([undefined, "10.0.0.7"]);
+    await expect.element(page.getByText("10.0.0.7, an address inside your network")).toBeVisible();
+    await shoot("inside-page", document.body);
   });
 });
 

@@ -9,7 +9,7 @@ import {
   type KinAgentId,
   type KinChatId,
   type KinEvent,
-  type KinMailRuleHoldReason,
+  type KinMailRuleStoredHold,
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
@@ -30,8 +30,9 @@ import {
 import { mailLine, wakeMatches } from "../pulse/outside.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
-import { companyRuleMailbox, directRuleLead, ruleSetter } from "./ruleAccess.ts";
+import { companyRuleMailbox, directRuleLead, ruleMaker } from "./ruleAccess.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
+import { askAboutFailedSenders, askAboutLimit } from "./ruleHeldCard.ts";
 import { holdRuleMail, pendingRuleMail } from "./ruleLifecycle.ts";
 import { monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
 import { mailRulePhrase, matchMailRule } from "./ruleMatch.ts";
@@ -112,7 +113,7 @@ export const matchingRules = Effect.fn("KinMailRules.forMailbox")(function* (
   });
 });
 
-const held = (reason: KinMailRuleHoldReason) => ({ held: reason });
+const held = (reason: KinMailRuleStoredHold) => ({ held: reason });
 
 /** Told once a month in the setter's chat; the rule is named as the Settings list names it. */
 export const mailRuleLimitNotice = (input: {
@@ -137,27 +138,25 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
         return held("paused");
     }
   }
-  const setter = yield* ruleSetter(rule.orgId, rule.saidBy);
+  // A rule runs as its maker (`ruleMakers`): only while they, and its editor, read its mailbox.
+  const setter = yield* ruleMaker(rule.orgId, rule.saidBy, rule.connectionId);
   if (setter === undefined) return held("setter_left");
-  if (!setter.owner) return held("setter_demoted");
+  if (!setter.reads) return held("setter_demoted");
   const author =
     rule.editedBy === null || rule.editedBy === rule.saidBy
       ? setter
-      : yield* ruleSetter(rule.orgId, rule.editedBy);
+      : yield* ruleMaker(rule.orgId, rule.editedBy, rule.connectionId);
   if (author === undefined) return held("setter_left");
-  if (!author.owner) return held("setter_demoted");
+  if (!author.reads) return held("setter_demoted");
   const mailbox = yield* companyRuleMailbox(rule.orgId, rule.connectionId);
   if (mailbox === undefined) return held("mailbox_unavailable");
   if ((yield* directRuleLead(rule.orgId, rule.saidBy, rule.agentId, rule.chatId)) === undefined)
     return held("destination_unavailable");
   const match = Option.getOrUndefined(decodeMatch(rule.matchJson));
-  if (
-    mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash ||
-    match === undefined ||
-    kinMailRuleHasRetiredClass(match)
-  )
+  if (mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash || match === undefined)
     return held("wording_changed");
-  return { mailbox, setterName: author.name, match };
+  if (kinMailRuleHasRetiredClass(match)) return held("condition_retired");
+  return { mailbox, setterName: author.name, match, ownerMade: setter.owner };
 });
 
 export const alreadyClaimedRuleMail = Effect.fn("KinMailRules.alreadyClaimedMail")(function* (
@@ -286,6 +285,9 @@ export const recordManualRuleMail = Effect.fn("KinMailRules.recordManualMail")(f
 
 const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: number) {
   const sql = yield* SqlClient.SqlClient;
+  const ruleMatch = Option.getOrUndefined(decodeMatch(rule.matchJson));
+  if (rule.state === "on" && ruleMatch !== undefined)
+    yield* askAboutFailedSenders(rule, kinMailRuleMatchLine(ruleMatch), at);
   const pending = pendingRuleMail(sql, rule.orgId, [rule.ruleId]);
   const [first, ...rest] = yield* sql<WakeMail & { total: number }>`
     SELECT ${sql.literal(mailColumns)}, COUNT(*) OVER () AS total
@@ -327,17 +329,18 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
         zone,
         locale: yield* textLocale(rule.orgId),
       });
-      yield* notice(
-        rule,
-        `limit:${limit.month}`,
-        mailRuleLimitNotice({
-          match: destination.match,
-          mailbox: destination.mailbox.label,
-          monthlyCap: rule.monthlyCap,
-          until,
-        }),
-        at,
-      );
+      const words = mailRuleLimitNotice({
+        match: destination.match,
+        mailbox: destination.mailbox.label,
+        monthlyCap: rule.monthlyCap,
+        until,
+      });
+      const label = kinMailRuleMatchLine(destination.match);
+      // Only an owner raises a limit: a teammate's rule is told, with no card they can't answer.
+      const asked =
+        destination.ownerMade &&
+        (yield* askAboutLimit(rule, { label, month: limit.month, notice: words }, at));
+      if (!asked) yield* notice(rule, `limit:${limit.month}`, words, at);
     }
     return;
   }
@@ -439,7 +442,7 @@ export const checkRuleWake = Effect.fn("KinMailRules.checkQueuedWake")(function*
               filter,
               { ...row, hasFile: row.hasFile === null ? null : row.hasFile === 1 },
               { subject: "defer" },
-            ) === "match",
+            ) !== "no_match",
         );
         if (!stillMatches) return { dropped: true as const };
       }
@@ -454,7 +457,8 @@ export const reportRuleWordingChanged = Effect.fn("KinMailRules.reportChanged")(
 ) {
   if (pulse.rule === undefined || pulse.chatId === undefined) return;
   const checked = yield* checkRuleWake(pulse);
-  if (!("held" in checked) || checked.held !== "wording_changed") return;
+  if (!("held" in checked)) return;
+  if (checked.held !== "wording_changed" && checked.held !== "condition_retired") return;
   const sql = yield* SqlClient.SqlClient;
   const [mailbox] = yield* sql<{ label: string }>`SELECT c.label FROM kin_mail_rules r
     JOIN kin_connections c ON c.org_id = r.org_id AND c.connection_id = r.connection_id
@@ -463,7 +467,9 @@ export const reportRuleWordingChanged = Effect.fn("KinMailRules.reportChanged")(
   yield* notice(
     { orgId: pulse.orgId, ruleId: pulse.rule.ruleId, chatId: pulse.chatId },
     `changed:${pulse.eventId}`,
-    `The mail rule on ${mailbox.label} was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.`,
+    checked.held === "condition_retired"
+      ? `The mail rule on ${mailbox.label} uses a condition that isn't supported anymore, so it won't run. Edit it in Settings → Connections to choose another filter, or remove it.`
+      : `The mail rule on ${mailbox.label} was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.`,
     at,
   );
 });

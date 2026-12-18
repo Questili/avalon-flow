@@ -59,6 +59,7 @@ export const withUpkeep = (core: FilesCore) => {
     chainNow,
     planMove,
     run,
+    announce,
     trashedIn,
     starting,
     blobs,
@@ -156,12 +157,18 @@ export const withUpkeep = (core: FilesCore) => {
   });
   /**
    * Where Kin files a doc by role: the company's mail, money by month, its project, client,
-   * company, Unfiled. Mail saved from a person's own mailbox files as any doc of theirs would;
-   * one whose client or project is gone files in Unfiled.
+   * company, Unfiled. Mail saved from a person's own mailbox, or for a teammate from a company
+   * mailbox handed to them, files as any doc of theirs would; one whose client or project is gone
+   * files in Unfiled.
    */
   const homeOf = (doc: DocRow, file: KinDocFile | undefined) => {
     const month = iso(doc.versionAt).slice(0, 7);
-    if (file?.source?.kind === "mail" && file.source.privateTo === undefined) return "mail";
+    if (
+      file?.source?.kind === "mail" &&
+      file.source.privateTo === undefined &&
+      file.source.heldBy === undefined
+    )
+      return "mail";
     if (doc.gone === 1) return "unfiled";
     if (file !== undefined && doc.category === "quote") return `money.quotes:${month}`;
     if (file !== undefined && file.number !== null) return `money.invoices:${month}`;
@@ -285,13 +292,19 @@ export const withUpkeep = (core: FilesCore) => {
         chain = yield* chainOf(orgId, held.fileId);
         const name = docName(doc, file);
         const placed = chain.at(-1)!;
-        if (trashedIn(chain) || placed.parentId === null) return true;
+        if (trashedIn(chain) || placed.parentId === null) {
+          if (follow) yield* announce(orgId);
+          return true;
+        }
         // Filed elsewhere since (by a person, an agent, or before this build): to its home, kept
         // to the owners where the home would let in anyone its place kept out.
         const stays = placedAt(chain, home);
         let homeId = stays ? placed.parentId : yield* folderFor(orgId, home);
         const keep = odd && placed.audience !== "owners";
-        if (placed.name === name && homeId === placed.parentId && !keep) return true;
+        if (placed.name === name && homeId === placed.parentId && !keep) {
+          if (follow) yield* announce(orgId);
+          return true;
+        }
         const draft = draftOf(orgId);
         chain = yield* chainNow(draft, held.fileId);
         const row = chain.at(-1)!;

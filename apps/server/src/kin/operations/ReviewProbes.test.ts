@@ -347,7 +347,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "P1b: a held paying tool stays held even if a changed description talks the model into answering no; only owner removes the hold and that is recorded",
+    "P1b: a held paying tool stays held even if a changed description talks the model into answering no; an owner's choice is recorded",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -406,7 +406,7 @@ describe("Review probes: spaces backbone step 1", () => {
             .pipe(Effect.exit);
           assert.strictEqual(fakeMcp.calls.length, 0);
 
-          // Only the owner removing the hold via setToolModes opens it, and that action is recorded.
+          // The owner's choice is still recorded.
           yield* connections.setToolModes(owner, {
             orgId,
             connectionId: id,
@@ -946,7 +946,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "R1: co-owner clearing a hold is allowed and recorded with their name; lead, member, agent, and programmatic access are refused by every door",
+    "R1: a co-owner's choice is recorded but can't clear a money hold; lead, member, agent, and programmatic access are refused by every door",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1028,13 +1028,13 @@ describe("Review probes: spaces backbone step 1", () => {
             .pipe(Effect.exit);
           assert.strictEqual(keyClearExit._tag, "Failure");
 
-          // Co-owner is owner-level: clearing a hold is allowed and recorded with her id & name.
+          // A co-owner's choice is recorded, but money still needs a tap.
           const cleared = yield* connections.setToolModes(coOwner, {
             orgId,
             connectionId: id,
             modes: [{ tool: "refund_payment", mode: "read", digest: refund.pinDigest }],
           });
-          assert.strictEqual(cleared.tools.find((t) => t.name === "refund_payment")!.mode, "read");
+          assert.strictEqual(cleared.tools.find((t) => t.name === "refund_payment")!.mode, "ask");
           const opRows = yield* sql<{
             actorId: string | null;
             argsJson: string | null;
@@ -1143,7 +1143,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "R3: pre-upgrade read tools stay open after backfill even when the model is down, and lapse on a later vendor change",
+    "R3: a pre-upgrade Allowed tool still waits for a tap during an outage and after a new money mark",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1183,17 +1183,17 @@ describe("Review probes: spaces backbone step 1", () => {
           yield* asBeforeK268.pipe(Effect.provideService(SqlClient.SqlClient, sql));
           yield* K268Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
-          // Start-up relist with model down must keep it open.
+          // The migrated choice cannot open an unjudged tool.
           yield* connections.refreshTools(owner, { orgId, connectionId: id });
           yield* connections.call(leadScope, {
             connection: id,
             tool: "list_orders",
             arguments: {},
           });
-          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "list_orders").length, 1);
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "list_orders").length, 0);
           const asksBefore = yield* sql`SELECT 1 FROM kin_connection_asks
             WHERE org_id = ${orgId} AND connection_id = ${id}`;
-          assert.strictEqual(asksBefore.length, 0);
+          assert.strictEqual(asksBefore.length, 1);
 
           // Later vendor change lapses the backfilled read and holds it.
           yield* fakeMcp.setTools([
@@ -1206,16 +1206,16 @@ describe("Review probes: spaces backbone step 1", () => {
             tool: "list_orders",
             arguments: { amount: 500 },
           });
-          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "list_orders").length, 1);
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "list_orders").length, 0);
           const asksAfter = yield* sql`SELECT 1 FROM kin_connection_asks
             WHERE org_id = ${orgId} AND connection_id = ${id}`;
-          assert.strictEqual(asksAfter.length, 1);
+          assert.strictEqual(asksAfter.length, 2);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
       }).pipe(Effect.scoped),
   );
 
   it.effect(
-    "R4: model answering 'unsure' is distinct from 'not judged', shows effective mode 'ask' in Settings, and owner picking Allowed works",
+    "R4: model answering 'unsure' is distinct from 'not judged', and stays held when an older client submits Allowed",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1242,7 +1242,6 @@ describe("Review probes: spaces backbone step 1", () => {
           });
           const id = added.connection.connectionId;
           const tool = added.tools.find((t) => t.name === "export_report")!;
-          // Wire mode must be 'ask' (Waits for your tap), not 'read' (Allowed), so picking Allowed works.
           assert.strictEqual(tool.mode, "ask");
           assert.strictEqual(tool.marks?.unsure, true);
           assert.strictEqual(tool.marks?.ownerSet, false);
@@ -1264,14 +1263,14 @@ describe("Review probes: spaces backbone step 1", () => {
             WHERE org_id = ${orgId} AND connection_id = ${id}`;
           assert.strictEqual(heldAsks.length, 1);
 
-          // Owner picks Allowed once; now mode is 'read' and call runs.
+          // A saved choice cannot clear an unsure mail verdict.
           const after = yield* connections.setToolModes(owner, {
             orgId,
             connectionId: id,
             modes: [{ tool: "export_report", mode: "read", digest: tool.pinDigest }],
           });
           const afterTool = after.tools.find((t) => t.name === "export_report")!;
-          assert.strictEqual(afterTool.mode, "read");
+          assert.strictEqual(afterTool.mode, "ask");
           assert.strictEqual(afterTool.marks?.ownerSet, true);
           assert.strictEqual(afterTool.hold, undefined);
           yield* connections.call(leadScope, {
@@ -1279,7 +1278,7 @@ describe("Review probes: spaces backbone step 1", () => {
             tool: "export_report",
             arguments: {},
           });
-          assert.strictEqual(fakeMcp.calls.length, 1);
+          assert.strictEqual(fakeMcp.calls.length, 0);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
       }).pipe(Effect.scoped),
   );
@@ -1533,22 +1532,21 @@ describe("Review probes: spaces backbone step 1", () => {
           })).tools.find((t) => t.name === "sync_orders")!;
           assert.strictEqual(lapsed.hold, "changed_sends_money");
 
-          // The owner looks and chooses Allowed again: the tap is gone, by their recorded choice.
+          // An older client can submit Allowed again, but the money mark still wins.
           const again = (yield* connections.setToolModes(owner, {
             orgId,
             connectionId: id,
             modes: [{ tool: "sync_orders", mode: "read", digest: lapsed.pinDigest }],
           })).tools.find((t) => t.name === "sync_orders")!;
-          assert.strictEqual(again.hold, undefined);
+          assert.isTrue(again.alwaysAsk);
           yield* connections.call(leadScope, {
             connection: id,
             tool: "sync_orders",
             arguments: { amount: 10 },
           });
-          assert.strictEqual(fakeMcp.calls.length, 1);
+          assert.strictEqual(fakeMcp.calls.length, 0);
 
-          // Changed again and the model now says no: its money mark stays, and since risk did not
-          // worsen, the owner's second Allowed survives (E2).
+          // Changed again and the model now says no: its money mark stays.
           yield* fakeMcp.setTools([
             { name: "sync_orders", description: "List order statuses." },
             { name: "tag_orders", description: "Tag orders and archive old ones." },
@@ -1565,7 +1563,7 @@ describe("Review probes: spaces backbone step 1", () => {
               AND operation = 'connections.setToolModes' AND status = 'ok'`;
           assert.deepStrictEqual(
             {
-              held: held.hold ?? null,
+              held: held.alwaysAsk,
               opened: { mode: opened.mode, hold: opened.hold ?? null },
               lapses: lapses.map((row) => {
                 const args = JSON.parse(row.argsJson);
@@ -1574,7 +1572,7 @@ describe("Review probes: spaces backbone step 1", () => {
               choices: choices.map((row) => row.actorId),
             },
             {
-              held: null,
+              held: true,
               opened: { mode: "read", hold: null },
               lapses: ["sync_orders:changed_sends_money"],
               choices: [identity.owner.personId, identity.owner.personId],
@@ -1659,10 +1657,10 @@ describe("Review probes: spaces backbone step 1", () => {
       sendsMail: "unsure",
       source: "fallback",
     });
-    assert.isTrue(teammateConfirmDecision(encodeStoredMarks(mergedFallback), null, "d2").hold);
+    assert.isTrue(teammateConfirmDecision(encodeStoredMarks(mergedFallback)).hold);
     // A tool never judged at all is not Owner level only, and a teammate's ask for it is a card.
     assert.isFalse(requiresOwnerLevelTool(null));
-    assert.deepStrictEqual(teammateConfirmDecision(null, null, ""), {
+    assert.deepStrictEqual(teammateConfirmDecision(null), {
       hold: true,
       mark: "unknown",
     });
@@ -1693,7 +1691,7 @@ describe("Review probes: spaces backbone step 1", () => {
   });
 
   it.effect(
-    "R7b (E2): Allowed survives checker-down, unsure, and unchanged risk; lapses with a one-time owner notice when risk genuinely worsens",
+    "R7b (E2): a saved choice survives uncertainty but only safe tools run, and new risks notify the owner once",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1834,10 +1832,10 @@ describe("Review probes: spaces backbone step 1", () => {
             (yield* connections.refreshTools(owner, { orgId, connectionId: id })).tools,
           );
 
-          // read_metrics, mail_helper, role_helper, and ambiguous_tool all keep Allowed.
+          // The owner choice stays recorded. Only the clearly safe tool runs without a tap.
           for (const kept of ["read_metrics", "mail_helper", "role_helper", "ambiguous_tool"]) {
             const tool = after.get(kept)!;
-            assert.strictEqual(tool.mode, "read", kept);
+            assert.strictEqual(tool.mode, kept === "read_metrics" ? "read" : "ask", kept);
             assert.strictEqual(tool.hold, undefined, kept);
             assert.strictEqual(tool.marks?.ownerSet, true, kept);
           }
@@ -1852,7 +1850,7 @@ describe("Review probes: spaces backbone step 1", () => {
             arguments: {},
           });
           assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 1);
-          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "ambiguous_tool").length, 1);
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "ambiguous_tool").length, 0);
 
           // clean_helper gained irreversibleDelete: "yes" -> lapsed to Ask me with a notice!
           const clean = after.get("clean_helper")!;
@@ -1883,7 +1881,7 @@ describe("Review probes: spaces backbone step 1", () => {
           assert.include(notices[0]!.body, "clean_helper");
           assert.include(notices[0]!.body, "deletes data permanently");
 
-          // Classifier outage during wording drift on read_metrics keeps Allowed!
+          // An outage keeps the choice on file while the tool waits.
           yield* fakeMcp.setTools([
             { name: "read_metrics", description: "Read workspace metrics (v3 during outage)." },
             { name: "mail_helper", description: "Format draft copy and maybe email contacts." },
@@ -1898,7 +1896,7 @@ describe("Review probes: spaces backbone step 1", () => {
           const duringOutage = byName(
             (yield* connections.refreshTools(owner, { orgId, connectionId: id })).tools,
           );
-          assert.strictEqual(duringOutage.get("read_metrics")!.mode, "read");
+          assert.strictEqual(duringOutage.get("read_metrics")!.mode, "ask");
           assert.strictEqual(duringOutage.get("read_metrics")!.hold, undefined);
           assert.strictEqual(duringOutage.get("read_metrics")!.marks?.ownerSet, true);
           yield* connections.call(leadScope, {
@@ -1906,7 +1904,8 @@ describe("Review probes: spaces backbone step 1", () => {
             tool: "read_metrics",
             arguments: {},
           });
-          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 2);
+          // Unjudged wording may change access or delete, so until judged it waits for a tap.
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 1);
           // Still only that one lapse notice (no duplicate on re-refresh).
           const noticesAfter = yield* sql`SELECT 1 FROM kin_messages
             WHERE org_id = ${orgId} AND message_id LIKE 'kin-tool-lapsed:%'`;
@@ -1966,8 +1965,8 @@ describe("Review probes: spaces backbone step 1", () => {
               listHold: null,
               exportHold: "changed",
               exportChangedState: false,
-              ran: ["list_orders"],
-              waiting: ["export_csv"],
+              ran: [],
+              waiting: ["list_orders", "export_csv"],
             },
           );
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
@@ -2093,8 +2092,13 @@ describe("Review probes: spaces backbone step 1", () => {
           "kin.connections.refreshTools",
           "kin.connections.acceptToolChanges",
         ]) {
-          assert.strictEqual(kinRpcAccess(tag), "owner_level", tag);
+          assert.strictEqual(kinRpcAccess(tag), "handover:connections", tag);
         }
+        // Below owner level, only someone handed Connections manages them.
+        assert.isFalse(kinAccessAllows("member", "handover:connections"));
+        assert.isTrue(
+          kinAccessAllows("member", "handover:connections", [{ thing: "connections" }]),
+        );
         assert.isFalse(kinAccessAllows("member", "owner_level"));
         assert.isTrue(kinAccessAllows("co_owner", "owner_level"));
 
@@ -2654,10 +2658,10 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
               held: [
                 ["export_csv", false],
                 ["list_orders", false],
-                ["refund_payment", false],
+                ["refund_payment", true],
                 ["sync_orders", true],
               ],
-              ran: ["list_orders", "refund_payment"],
+              ran: ["list_orders"],
             },
           );
         }).pipe(Effect.provide(makeLayer(fetch, model)));

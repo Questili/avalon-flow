@@ -27,6 +27,17 @@ export const registerFields = Effect.fn("KinSpaces.registerFields")(function* (
   return yield* workFields(orgId, viewer, list);
 });
 
+/** A copied home keeps the access of its original starter, not today's edited layout. */
+export function spaceHomeKind(space: string, starter: KinSpaceBody | undefined) {
+  if (!space.startsWith("team-")) return space;
+  if (!starter) return undefined;
+  const details = starter.pages
+    .find((page) => page.id === "entry")
+    ?.blocks.find((block) => block.id === "details");
+  if (details?.type === "record") return details.list === "invoices" ? "money" : details.list;
+  return !starter.composed && kinSpaceListsRead(starter).includes("clients") ? "clients" : space;
+}
+
 /** Single openability rule shared by `KinSpaces.homeOpenTo`, `checkProcessSpace`, and workflow task origins. */
 export const spaceHomeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   orgId: KinOrgId,
@@ -34,25 +45,18 @@ export const spaceHomeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
   space: string,
   starter: KinSpaceBody | undefined,
 ) {
-  let kind = space;
-  if (space.startsWith("team-")) {
-    if (!starter) return false;
-    const details = starter.pages
-      .find((page) => page.id === "entry")
-      ?.blocks.find((block) => block.id === "details");
-    if (details?.type === "record" && isSpaceRegister(details.list))
-      return (yield* registerFields(orgId, viewer, details.list)) !== null;
-    if (details?.type === "record") kind = details.list === "invoices" ? "money" : details.list;
-    else if (!starter.composed && kinSpaceListsRead(starter).includes("clients")) kind = "clients";
-  }
+  const kind = spaceHomeKind(space, starter);
+  if (kind === undefined) return false;
+  if (space.startsWith("team-") && isSpaceRegister(kind))
+    return (yield* registerFields(orgId, viewer, kind)) !== null;
   if (kind === "projects") return (yield* workFields(orgId, viewer, "projects")) !== null;
   if (kind !== "clients" && kind !== "money") return true;
   if (!(yield* sectionOnFor(orgId, kind))) return false;
   if (viewer._tag === "ownerLevel") return true;
   if (!viewer.people.length) return false;
   for (const reader of viewer.people) {
-    // As Money's and Clients' own gates: a project they lead opens the home, its rows stay scoped.
-    if (!(yield* placesOf(orgId, reader)).reaches[kind]) return false;
+    // As Money's and Clients' own gates: their own switch, nothing else.
+    if (!(yield* placesOf(orgId, reader))[kind]) return false;
   }
   return true;
 });

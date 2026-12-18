@@ -104,6 +104,7 @@ export const SECTIONS = {
     dates_query: null,
     company_profile: null,
     company_sections: null,
+    handover: null,
     // A space is the person's own page; a part over a section that is off shows nothing.
     space_read: null,
     space_shape: null,
@@ -137,6 +138,7 @@ export const SECTIONS = {
     pipeline_read: "deals",
     web_page: null,
     orchestrator_capabilities: null,
+    kin_helpers: null,
     delegate_task: null,
     task_status: null,
     task_cancel: null,

@@ -1,12 +1,16 @@
 import { assert, describe } from "@effect/vitest";
 import { KinRecordKey, KinRpcs, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
+import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { servedWsRpcGroup } from "../rpcHandlers.ts";
 import * as Docs from "../work/docs.ts";
 import * as OwnerDocs from "../work/ownerDocs.ts";
-import { viewerOfPeople } from "../work/teamView.ts";
+import { teamGuard, viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { agentOn, flowTest, seedFlow } from "./docFlows.testkit.ts";
 import * as DocItems from "./docItems.ts";
@@ -123,11 +127,11 @@ describe("The one-time move", () => {
       const { files } = yield* seedFlow;
       yield* files.syncDocs(orgId);
       const ref = (k: string) => ({ key: k });
-      yield* Docs.fileByHand(orgId, rhea, { personId: rhea }, ref("D-2"), { _tag: "company" });
+      yield* Docs.fileByHand(orgId, rhea, ref("D-2"), { _tag: "company" });
       assert.strictEqual(yield* folderOf("D-2"), "Company");
       assert.isNull((yield* itemOf("D-2")).audience, "as its folder");
       // From its project to the company would let in everyone with Files: kept to the owners.
-      yield* Docs.fileByHand(orgId, rhea, { personId: rhea }, ref("D-4"), { _tag: "company" });
+      yield* Docs.fileByHand(orgId, rhea, ref("D-4"), { _tag: "company" });
       assert.strictEqual(yield* folderOf("D-4"), "Company");
       assert.strictEqual((yield* itemOf("D-4")).audience, "owners");
       assert.strictEqual(
@@ -171,13 +175,7 @@ describe("A doc's write files it before it returns", () => {
             "not_found",
           );
         // Filed by hand from its project into Company: kept to the owners there, at once.
-        yield* Docs.fileByHand(
-          orgId,
-          rhea,
-          { personId: rhea },
-          { key: "D-4" },
-          { _tag: "company" },
-        );
+        yield* Docs.fileByHand(orgId, rhea, { key: "D-4" }, { _tag: "company" });
         assert.strictEqual((yield* itemOf("D-4")).audience, "owners");
         assert.strictEqual(
           (yield* failure(OwnerDocs.get(asPerson(people.lead), { orgId, key: key("D-4") }))).reason,
@@ -185,7 +183,7 @@ describe("A doc's write files it before it returns", () => {
         );
         // Deleted by hand: in Trash before anyone looks, for a teammate's turn too.
         const notes = (yield* itemOf("D-2")).fileId;
-        yield* Docs.deleteByHand(orgId, rhea, { personId: rhea }, { key: "D-2" }, true);
+        yield* Docs.deleteByHand(orgId, rhea, { key: "D-2" }, true);
         assert.isNotNull((yield* itemOf("D-2")).trashedAt);
         assert.isDefined((yield* files.get(orgId, agentOn("member"), { id: notes })).item.trashed);
         // Labelled private to the owners: no teammate reads it, in Docs or Files.
@@ -205,6 +203,43 @@ describe("A doc's write files it before it returns", () => {
         WHERE f.org_id = ${orgId} AND (f.trashed_at IS NOT NULL) <> (r.state = 'dropped')`;
         assert.strictEqual(behind!.n, 0);
         assert.strictEqual(yield* files.syncDocs(orgId), 0);
+      }),
+  );
+
+  flowTest(
+    "marking a doc private advances Files' live stream for owners and affected teammates without leaking private-only edits",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const ownerEvents = yield* Stream.toQueue(files.changes(orgId, owner), {
+          capacity: "unbounded",
+        });
+        const memberEvents = yield* Stream.toQueue(files.changes(orgId, tap(people.member)), {
+          capacity: "unbounded",
+        });
+        assert.deepStrictEqual(yield* Queue.take(ownerEvents), { _tag: "changed", rev: 0 });
+        assert.deepStrictEqual(yield* Queue.take(memberEvents), { _tag: "changed", rev: 0 });
+
+        // Marking a team-visible doc private updates both owners and teammates who lost sight of it.
+        yield* OwnerDocs.label(asPerson(rhea), { orgId, key: key("D-1"), sensitive: true });
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("250 millis");
+        assert.deepStrictEqual(yield* Queue.take(ownerEvents), { _tag: "changed", rev: 1 });
+        assert.deepStrictEqual(yield* Queue.take(memberEvents), { _tag: "changed", rev: 1 });
+
+        // Changing a doc that was already private notifies owners only, never teammates.
+        yield* Docs.move(
+          orgId,
+          { actor: { _tag: "person", personId: rhea }, via: "owner", askedBy: rhea },
+          { key: "D-13" },
+          { kind: "notes" },
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("250 millis");
+        assert.deepStrictEqual(yield* Queue.take(ownerEvents), { _tag: "changed", rev: 2 });
+        yield* Effect.yieldNow;
+        assert.strictEqual(yield* Queue.size(memberEvents), 0);
       }),
   );
 
@@ -368,10 +403,32 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual((yield* itemOf("D-1")).name, "Company handbook.md");
 
       const d4 = (yield* itemOf("D-4")).fileId;
-      const refused = yield* failure(DocItems.trash(orgId, tap(people.member), [d4]));
+      // Off the project, a teammate deletes none of its docs; anyone on it does, lead or not.
+      const refused = yield* failure(DocItems.trash(orgId, tap(people.teammate), [d4]));
       assert.strictEqual(refused.reason, "not_allowed");
       assert.strictEqual((yield* titleOf("D-4")).state, "open");
       assert.isNull((yield* itemOf("D-4")).trashedAt);
+      // A quote filed there is the owner level's, even to someone on the project who sees Money.
+      const [kind] = yield* sql<{ category: string | null }>`SELECT category FROM kin_records
+        WHERE org_id = ${orgId} AND key = 'D-4'`;
+      const quote = (category: string | null, money: number) =>
+        sql`UPDATE kin_records SET category = ${category} WHERE org_id = ${orgId} AND key = 'D-4'`.pipe(
+          Effect.andThen(
+            sql`UPDATE kin_people SET sees_money = ${money} WHERE person_id = ${people.member}`,
+          ),
+          Effect.andThen(scopesNamed(orgId)),
+        );
+      yield* quote("quote", 1);
+      assert.strictEqual(
+        (yield* failure(DocItems.trash(orgId, tap(people.member), [d4]))).reason,
+        "not_allowed",
+      );
+      yield* quote(kind?.category ?? null, 0);
+      const byMember = yield* DocItems.trash(orgId, tap(people.member), [d4]);
+      assert.strictEqual((yield* titleOf("D-4")).state, "dropped");
+      if (byMember._tag !== "changed") return assert.fail("trashed by a member");
+      yield* DocItems.undo(orgId, tap(people.member), byMember.batchId);
+      assert.strictEqual((yield* titleOf("D-4")).state, "open");
       const trashed = yield* DocItems.trash(orgId, tap(people.lead), [d4]);
       assert.strictEqual((yield* titleOf("D-4")).state, "dropped");
       assert.isNotNull((yield* itemOf("D-4")).trashedAt);
@@ -421,13 +478,275 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         ]),
       );
       assert.include(both.message, "on its own");
-      // A lead files their project's docs, and nothing past it.
+      // Its people file their project's docs, and nothing past it.
       const lead = yield* failure(
         DocItems.move(orgId, tap(people.lead), [(yield* itemOf("D-4")).fileId], company!.id),
       );
       assert.strictEqual(lead.reason, "not_allowed");
       assert.strictEqual(yield* folderOf("D-4"), "Clients › Harbourline › Harbour refit");
     }),
+  );
+
+  flowTest("renames a generated file doc in Files and Undo puts back its old name", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* files.syncDocs(orgId);
+      const before = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-8") });
+      const beforeFile = before.version.file!;
+      const fileId = (yield* itemOf("D-8")).fileId;
+
+      // A teammate who can see the invoice PDF (Files + Money on) still cannot rename it.
+      const teammateRefused = yield* failure(
+        DocItems.rename(orgId, tap(people.teammate), fileId, "Denied.pdf"),
+      );
+      assert.strictEqual(teammateRefused.reason, "not_allowed");
+
+      const renamed = yield* DocItems.rename(orgId, owner, fileId, "April-invoice.pdf");
+      if (renamed._tag !== "changed") return assert.fail("renamed");
+      assert.strictEqual((yield* itemOf("D-8")).name, "April-invoice.pdf");
+      assert.strictEqual((yield* itemOf("D-8")).docVersion, 2);
+      const after = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-8") });
+      assert.strictEqual(after.title, "April-invoice.pdf");
+      assert.strictEqual(after.version.file?.name, "April-invoice.pdf");
+      assert.strictEqual(after.version.file?.sha256, beforeFile.sha256);
+      assert.strictEqual(after.version.file?.attachmentId, beforeFile.attachmentId);
+
+      yield* DocItems.undo(orgId, owner, renamed.batchId);
+      assert.strictEqual((yield* itemOf("D-8")).name, beforeFile.name);
+      const undone = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-8") });
+      assert.strictEqual(undone.version.file?.name, beforeFile.name);
+    }),
+  );
+
+  flowTest(
+    "tells teammates which doc actions are allowed and lets an owner undo a doc's own owners-only file label",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const sql = yield* SqlClient.SqlClient;
+
+        // Item 1: teammate on Company/Unfiled docs gets can={rename:false,move:false,trash:false};
+        // project lead on their own project doc has all three allowed (can omitted).
+        const d1 = (yield* itemOf("D-1")).fileId;
+        const d2 = (yield* itemOf("D-2")).fileId;
+        const d4 = (yield* itemOf("D-4")).fileId;
+        const memberD1 = yield* files.get(orgId, tap(people.member), { id: d1 });
+        assert.deepStrictEqual(memberD1.item.doc?.can, {
+          rename: false,
+          move: false,
+          trash: false,
+        });
+        const memberD2 = yield* files.get(orgId, tap(people.member), { id: d2 });
+        assert.deepStrictEqual(memberD2.item.doc?.can, {
+          rename: false,
+          move: false,
+          trash: false,
+        });
+        const leadD4 = yield* files.get(orgId, tap(people.lead), { id: d4 });
+        assert.isUndefined(leadD4.item.doc?.can);
+        const ownerD1 = yield* files.get(orgId, owner, { id: d1 });
+        assert.isUndefined(ownerD1.item.doc?.can);
+
+        // Item 3: moving D-4 into Company keeps it to owners via kin_files.audience = 'owners'.
+        yield* Docs.fileByHand(orgId, rhea, { key: "D-4" }, { _tag: "company" });
+        assert.strictEqual((yield* itemOf("D-4")).audience, "owners");
+        assert.strictEqual(
+          (yield* failure(OwnerDocs.get(asPerson(people.member), { orgId, key: key("D-4") })))
+            .reason,
+          "not_found",
+        );
+
+        // Owner sees it as private (NOT sensitiveInherited) so "Mark as not private" is offered.
+        const keptDoc = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-4") });
+        assert.isTrue(keptDoc.sensitive);
+        assert.isUndefined(keptDoc.sensitiveInherited);
+        const keptFile = yield* files.get(orgId, owner, { id: d4 });
+        assert.strictEqual(keptFile.item.audience, "owners");
+        assert.isTrue(keptFile.item.narrower);
+
+        // Owner tapping "Mark as not private" clears kin_files.audience so teammates can read it.
+        const unlabelled = yield* OwnerDocs.label(asPerson(rhea), {
+          orgId,
+          key: key("D-4"),
+          sensitive: false,
+        });
+        assert.isFalse(unlabelled.sensitive);
+        assert.isUndefined(unlabelled.sensitiveInherited);
+        assert.isNull((yield* itemOf("D-4")).audience);
+        assert.strictEqual(
+          (yield* OwnerDocs.get(asPerson(people.member), { orgId, key: key("D-4") })).key,
+          "D-4",
+        );
+
+        // A doc under a sensitive client still stays sensitiveInherited (not undoable from the doc).
+        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
+          WHERE org_id = ${orgId} AND record_id = 'c1'`;
+        const inheritedDoc = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-3") });
+        assert.isTrue(inheritedDoc.sensitiveInherited);
+      }),
+  );
+
+  flowTest(
+    "Files handover lets a holder organise visible company docs, set audiences, empty visible trash and label, without opening owners-only or money docs",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const sql = yield* SqlClient.SqlClient;
+        const member = tap(people.member);
+        const d1 = (yield* itemOf("D-1")).fileId;
+        const d8 = (yield* itemOf("D-8")).fileId;
+        const top = yield* files.list(orgId, owner, {});
+        const companyId = top.items.find((one) => one.role === "company")!.id;
+        const unfiledId = top.items.find((one) => one.role === "unfiled")!.id;
+        const moneyId = top.items.find((one) => one.role === "money")!.id;
+
+        // Plain teammate without Files handover is refused.
+        assert.strictEqual(
+          (yield* failure(DocItems.rename(orgId, member, d1, "Team handbook.md"))).reason,
+          "not_allowed",
+        );
+        assert.strictEqual((yield* failure(files.check(orgId, member))).reason, "not_allowed");
+        assert.strictEqual(
+          (yield* failure(
+            OwnerDocs.label(asPerson(people.member), { orgId, key: key("D-1"), sensitive: true }),
+          )).reason,
+          "not_allowed",
+        );
+        // F3: a task held by the teammate that the owner marked "Only me" — plain teammate cannot unmark it.
+        yield* sql`INSERT OR IGNORE INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+          VALUES ('sess:meera', ${orgId}, ${people.member}, 1)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, created_by_kind, created_by_id, fields_json,
+            sensitive, marked_by_person_id, origin_key, created_at, updated_at)
+          VALUES (${orgId}, 't-f3', 'work', 'T-99', 'Review lease', 'open',
+            'person', ${people.member}, 'person', ${rhea}, '{}', 1, ${rhea}, 'seed:t-f3', 1, 1),
+            (${orgId}, 't-f3-hidden', 'work', 'T-100', 'Board note', 'open',
+            'person', ${rhea}, 'person', ${rhea}, '{}', 1, ${rhea}, 'seed:t-f3-hidden', 1, 1)`;
+        const f3Row = { recordId: "t-f3", key: "T-99" };
+        const hiddenTask = { recordId: "t-f3-hidden", key: "T-100" };
+        assert.strictEqual(
+          (yield* failure(
+            teamGuard(orgId, people.member, {
+              row: f3Row,
+              changes: true,
+              input: { sensitive: false },
+            }),
+          )).reason,
+          "not_allowed",
+        );
+
+        // Give the teammate the Files handover.
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, ${people.member}, 'files', ${rhea}, 0)`;
+
+        // doc.can comes back for visible docs; holder can rename, move, trash and restore D-1.
+        const holderD1 = yield* files.get(orgId, member, { id: d1 });
+        assert.isUndefined(holderD1.item.doc?.can);
+        const renamed = yield* DocItems.rename(orgId, member, d1, "Team handbook.md");
+        assert.strictEqual(renamed._tag, "changed");
+        assert.strictEqual((yield* itemOf("D-1")).name, "Team handbook.md");
+        const moved = yield* DocItems.move(orgId, member, [d1], unfiledId);
+        assert.strictEqual(moved._tag, "changed");
+        assert.strictEqual(yield* folderOf("D-1"), "Unfiled");
+        const trashed = yield* DocItems.trash(orgId, member, [d1]);
+        assert.strictEqual(trashed._tag, "changed");
+        assert.isNotNull((yield* itemOf("D-1")).trashedAt);
+        const restored = yield* DocItems.restore(orgId, member, [d1]);
+        assert.strictEqual(restored._tag, "changed");
+        assert.isNull((yield* itemOf("D-1")).trashedAt);
+
+        // Holder can set folder audience, run check, and empty visible Trash without purging hidden owners-only items.
+        const sub = yield* files.makeFolder(orgId, member, companyId, "Guides");
+        if (sub._tag !== "changed") return assert.fail("sub");
+        const folderId = sub.items[0]!.id;
+        const narrowed = yield* files.setAudience(orgId, member, folderId, "owners");
+        assert.strictEqual(narrowed._tag, "changed");
+        // Now that the folder is owners-only, the holder cannot read it anymore (sight unchanged).
+        assert.strictEqual(
+          (yield* failure(files.get(orgId, member, { id: folderId }))).reason,
+          "not_found",
+        );
+        // Owners-only Money folder, Money doc D-8 and owner-private D-13 remain unreadable.
+        assert.strictEqual(
+          (yield* failure(files.list(orgId, member, { folderId: moneyId }))).reason,
+          "not_found",
+        );
+        assert.strictEqual(
+          (yield* failure(files.get(orgId, member, { id: d8 }))).reason,
+          "not_found",
+        );
+        assert.strictEqual(
+          (yield* failure(
+            OwnerDocs.label(asPerson(people.member), { orgId, key: key("D-8"), sensitive: false }),
+          )).reason,
+          "not_found",
+        );
+        assert.strictEqual(
+          (yield* failure(
+            OwnerDocs.label(asPerson(people.member), { orgId, key: key("D-13"), sensitive: false }),
+          )).reason,
+          "not_found",
+        );
+
+        // F3: Files holder can lower someone else's "Only me" label on a visible task, never on an unseen one.
+        yield* teamGuard(orgId, people.member, {
+          row: f3Row,
+          changes: true,
+          input: { sensitive: false },
+        });
+        assert.strictEqual(
+          (yield* failure(
+            teamGuard(orgId, people.member, {
+              row: hiddenTask,
+              changes: true,
+              input: { sensitive: false },
+            }),
+          )).reason,
+          "not_found",
+        );
+
+        // Holder can label a visible doc private and unmark it again; owner still can too.
+        const priv = yield* OwnerDocs.label(asPerson(people.member), {
+          orgId,
+          key: key("D-1"),
+          sensitive: true,
+        });
+        assert.isTrue(priv.sensitive);
+        const pub = yield* OwnerDocs.label(asPerson(people.member), {
+          orgId,
+          key: key("D-1"),
+          sensitive: false,
+        });
+        assert.isFalse(pub.sensitive);
+
+        // Document templates and starting What we sell stay owner-level, even for a Files holder.
+        assert.strictEqual(
+          (yield* failure(OwnerDocs.startWhatWeSell(asPerson(people.member), { orgId }))).reason,
+          "not_allowed",
+        );
+
+        // Check runs for the holder and only reports visible files.
+        const checked = yield* files.check(orgId, member);
+        assert.isString(checked.checkedAt);
+
+        // Empty trash removes a visible trashed folder while keeping a hidden owners-only file inside it.
+        const box = yield* files.makeFolder(orgId, owner, companyId, "Archive box");
+        if (box._tag !== "changed") return assert.fail("box");
+        const boxId = box.items[0]!.id;
+        const secret = yield* files.makeFolder(orgId, owner, boxId, "Owners secret");
+        if (secret._tag !== "changed") return assert.fail("secret");
+        const secretId = secret.items[0]!.id;
+        yield* files.setAudience(orgId, owner, secretId, "owners");
+        yield* files.trash(orgId, owner, [boxId]);
+        const holderTrash = yield* files.list(orgId, member, { view: "trash" });
+        assert.isDefined(holderTrash.trashRevision);
+        yield* files.emptyTrash(orgId, member, holderTrash.items.length, holderTrash.trashRevision);
+        // Owner still has the owners-only folder in Trash!
+        const ownerTrash = yield* files.list(orgId, owner, { view: "trash" });
+        assert.isTrue(ownerTrash.items.some((one) => one.id === secretId));
+      }),
   );
 });
 

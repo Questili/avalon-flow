@@ -26,8 +26,7 @@ import { KinToolText } from "./leadSchemas.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { KinIdentity } from "../chat/KinIdentity.ts";
-import { mayActAsOwner } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import {
   type Redraft,
   OUTSIDE_REDRAFT_NOTE,
@@ -38,7 +37,7 @@ import {
   redoRefused,
   redraftWaits,
 } from "../questions/askPerson.ts";
-import { effectiveAudience, turnChat, turnPeople } from "../lead/Audience.ts";
+import { effectiveAudience, turnAsker, turnChat, turnPeople } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -1064,13 +1063,13 @@ const putBackOrShow = Effect.fnUntraced(function* (
 
 /** A change to a character `Docs` held: the owner's card, and the line the agent passes on. */
 const heldForOwner = Effect.fnUntraced(function* (lead: Lead, written: Docs.HeldWrite) {
-  const { owner } = yield* holdCharacterCard(lead, written);
+  const { owner } = yield* holdCharacterCard(lead, written, (yield* turnAsker(lead)) ?? undefined);
   const sql = yield* SqlClient.SqlClient;
   const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${lead.orgId} AND person_id = ${owner}`;
   return {
     ...writeResult(written, false),
-    note: `Not changed yet: this turn read outside text, so ${person?.name ?? "the owner"} has a card showing the new words, and it changes only on their tap. Say in one line it waits for them; don't say it's done.`,
+    note: `Not changed yet: ${person?.name ?? "the owner"} has a card showing the new words, and a character changes only on their tap. Say in one line it waits for them; don't say it's done.`,
   };
 });
 
@@ -1114,8 +1113,7 @@ const mayDelete = Effect.fn("KinDocTools.mayDelete")(
     if (writers.length === 0) return;
     const asker = answered?.author._tag === "person" ? answered.author.personId : undefined;
     if (asker !== undefined && writers.some((one) => one.personId === asker)) return;
-    const { owner } = yield* KinIdentity;
-    if (asker !== undefined && (yield* mayActAsOwner(lead.orgId, asker, owner))) return;
+    if (asker !== undefined && (yield* ownerLevel(lead.orgId, asker))) return;
     return yield* new KinChatError({
       reason: "not_allowed",
       message: `A person wrote part of ${key}, so it is deleted only when they or the owner ask for it in this turn. Nothing was deleted.`,

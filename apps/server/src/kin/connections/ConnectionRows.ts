@@ -1,4 +1,5 @@
 import type {
+  KinAgentId,
   KinConnection,
   KinConnectionId,
   KinConnectionPreset,
@@ -9,15 +10,34 @@ import type {
   KinConnectionToolMode,
   KinMailAddress,
   KinOrgId,
+  KinPersonId,
+  KinWidgetId,
+  ThreadId,
 } from "@t3tools/contracts";
-import { KIN_CHOICE_CARD_TTL_MS } from "@t3tools/contracts";
+import { KIN_CHOICE_CARD_TTL_MS, KinChatError } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { activeOwnerAudience, requiresOwnerLevelTool, toolHold, toolMarksView } from "./marking.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { turnAsker } from "../lead/Audience.ts";
+import { renderSource } from "../lead/OutsideContent.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
+import { holders, holds } from "../people/handoverRows.ts";
+import { shortHash } from "../shortHash.ts";
+import { cutText } from "../text.ts";
+import type { ActionTap } from "../widgets/cardActions.ts";
+import { sealPlans, type ConnectionNotePlan } from "../widgets/cardPlans.ts";
+import {
+  activeOwnerAudience,
+  requiresOwnerLevelTool,
+  teammateConfirmDecision,
+  toolHold,
+  toolMarksView,
+} from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
 
 export type ConnectionRow = {
@@ -52,6 +72,10 @@ export type ConnectionRow = {
   readonly teammatesAllowed?: number | null;
   /** Whose own mailbox this is; null is the company's. */
   readonly personId?: string | null;
+  /** A company mailbox a turn reaches for its calendar alone (`turnMailboxes`), never stored. */
+  readonly calendarOnly?: true;
+  /** The one host inside the owner's own network an owner allowed it to reach. */
+  readonly insideHost?: string | null;
 };
 
 export type ToolRow = {
@@ -93,6 +117,27 @@ export const connectionAllowsTeammates = (
   row: Pick<ConnectionRow, "kind" | "personId" | "teammatesAllowed">,
 ) => row.kind === "remote" && row.personId == null && row.teammatesAllowed !== 0;
 
+/** Only an ordinary shared tool set to Ask can go to Connections holders. Read it again on each tap and dispatch. */
+export const connectionAskForHolders = Effect.fn("KinConnectionRows.connectionAskForHolders")(
+  function* (orgId: KinOrgId, target: { readonly askId: string } | { readonly widgetId: string }) {
+    const sql = yield* SqlClient.SqlClient;
+    const [tool] = yield* sql<Pick<ToolRow, "marksJson" | "ownerMarksJson" | "pinDigest">>`
+    SELECT t.marks_json AS "marksJson", t.owner_marks_json AS "ownerMarksJson", t.pin_digest AS "pinDigest"
+    FROM kin_connection_asks a
+    JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
+    JOIN kin_connection_tools t ON t.org_id = a.org_id AND t.connection_id = a.connection_id
+      AND t.tool_name = a.tool_name AND t.pin_digest = a.pin_digest
+    WHERE a.org_id = ${orgId} AND ${"askId" in target ? sql`a.ask_id = ${target.askId}` : sql`a.widget_id = ${target.widgetId}`}
+      AND c.kind = 'remote' AND c.person_id IS NULL AND c.teammates_allowed = 1
+      AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'`;
+    return (
+      tool !== undefined &&
+      !teammateConfirmDecision(tool.marksJson).hold &&
+      !requiresOwnerLevelTool(tool.marksJson, false, tool.ownerMarksJson, tool.pinDigest)
+    );
+  },
+);
+
 /** A person's own service connection, with a key or none; their other own rows are mailboxes. */
 export const isOwnService = (row: ConnectionRow) => row.personId != null && row.kind === "remote";
 /** Callable: on and not removed (changed tools stay callable and are re-marked). */
@@ -110,7 +155,7 @@ const connectionColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "co
   instructions_accepted_digest AS "instructionsAcceptedDigest", created_at AS "createdAt",
   updated_at AS "updatedAt", listed_at AS "listedAt", last_ok_at AS "lastOkAt",
   last_error AS "lastError", paused_at AS "pausedAt", removed_at AS "removedAt",
-  teammates_allowed AS "teammatesAllowed", person_id AS "personId"`;
+  teammates_allowed AS "teammatesAllowed", person_id AS "personId", inside_host AS "insideHost"`;
 
 const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connectionId",
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",
@@ -249,6 +294,8 @@ export const toolView = (
 ): KinConnectionTool => {
   const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
   const hold = toolHold({ ...row, alwaysAsk });
+  const mustAsk =
+    alwaysAsk || (marks?.source !== "code" && teammateConfirmDecision(row.marksJson).hold);
   const audienceOverride = activeOwnerAudience(row.ownerMarksJson, row.pinDigest);
   const audience = hideAudience
     ? undefined
@@ -261,13 +308,13 @@ export const toolView = (
     definition: definition(row.definitionJson)!,
     accepted: definition(row.acceptedJson),
     pinDigest: row.pinDigest,
-    mode: row.mode,
-    suggestedMode: row.suggestedMode,
+    mode: mustAsk && row.mode === "read" ? "ask" : row.mode,
+    suggestedMode: mustAsk ? "ask" : row.suggestedMode,
     ...(marks === undefined ? {} : { marks }),
     ...(hold === undefined ? {} : { hold }),
     ...(audience === undefined ? {} : { audience }),
     ...(Option.isSome(audienceOverride) && !hideAudience ? { audienceOwnerSet: true } : {}),
-    ...(alwaysAsk ? { alwaysAsk: true } : {}),
+    ...(mustAsk ? { alwaysAsk: true } : {}),
     openWorld: row.openWorld === 1,
     changed: changed(row),
     firstSeenAt: row.firstSeenAt,
@@ -292,6 +339,7 @@ export const connectionView = (
   ...(row.kind === "remote" && row.personId == null
     ? { teammatesAllowed: row.teammatesAllowed !== 0 }
     : {}),
+  ...(row.insideHost == null ? {} : { reachesInside: true as const }),
   state: row.state,
   paused: row.pausedAt !== null,
   accountLabel: row.accountLabel,
@@ -499,3 +547,149 @@ export const ownUntil = Effect.fn("KinConnectionRows.ownUntil")(function* (
 });
 /** A mail address as Kin keys it: one live connection per address in a company. */
 export const canonicalAddress = (address: string) => address.trim().toLowerCase();
+
+export const connectionNoteShown = (plan: ConnectionNotePlan) =>
+  plan.kind === "connection_note_apply"
+    ? {
+        label: "Apply",
+        line:
+          plan.note === null
+            ? `Clear the note on ${plan.label}`
+            : `Save this note on ${plan.label}`,
+      }
+    : { label: "Keep as it is", line: `${plan.label}'s note stays as it is` };
+
+const openNoteCards = (orgId: KinOrgId, connectionId: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ widgetId: KinWidgetId }>`SELECT w.widget_id AS "widgetId" FROM kin_widgets w
+      JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+        AND p.chat_id = w.chat_id AND p.option_id = 'option-1'
+      WHERE w.org_id = ${orgId} AND w.closed_at IS NULL
+        AND json_extract(p.plan_json, '$.kind') = 'connection_note_apply'
+        AND json_extract(p.plan_json, '$.connectionId') = ${connectionId} ORDER BY w.widget_id`,
+  );
+
+/** Posts one Apply card for a connection note change after outside text to an owner or Connections holder. */
+export const holdConnectionNoteCard = Effect.fn("KinConnectionRows.holdNoteCard")(function* (
+  lead: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly ownerPersonId: KinPersonId;
+    readonly threadId: ThreadId;
+    readonly wakeupId: string;
+  },
+  input: Omit<ConnectionNotePlan, "kind"> & { readonly after: string | null },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const chat = yield* KinChatService;
+  const { orgId, agentId } = lead;
+  const asker = yield* turnAsker(lead);
+  const allowed = yield* holders(orgId, "connections");
+  const recipients = asker !== null && allowed.has(asker) ? [asker] : [...allowed];
+  const { after, ...base } = input;
+  const plans = (["connection_note_apply", "connection_note_keep"] as const).map(
+    (kind): ConnectionNotePlan => ({ kind, ...base }),
+  );
+  const actions = plans.map(connectionNoteShown);
+  const draft = cutText(input.note ?? "(clear note)", 2000);
+  const lines = `${input.note === null ? "New note: clear it" : `New note: "${input.note}"`}\nNow: ${input.before === null ? "none" : `"${input.before}"`}`;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      for (const { widgetId } of yield* openNoteCards(orgId, input.connectionId))
+        yield* chat.closeReplaced({
+          orgId,
+          widgetId,
+          outcome: {
+            title: "Replaced",
+            text: `A newer note change for ${input.label} came after it.`,
+          },
+        });
+      for (const personId of recipients) {
+        const read =
+          after === null
+            ? "someone's private mail"
+            : renderSource(after, yield* ownerLevel(orgId, personId), personId);
+        const { chatId } = yield* chat.createDirect(
+          { _tag: "person", orgId, personId },
+          { orgId, agentId },
+        );
+        const card = yield* chat.ask(
+          {
+            _tag: "agent",
+            hostPosted: true,
+            orgId,
+            agentId,
+            ownerPersonId: lead.ownerPersonId,
+            threadId: lead.threadId,
+          },
+          {
+            chatId,
+            clientMessageId: `kin-connection-note:${input.connectionId}:${input.baseUpdatedAt}:${shortHash(input.note ?? "", 16)}`,
+            question:
+              input.note === null
+                ? `Clear the note on ${input.label}?`
+                : `Save this note on ${input.label}?`,
+            detail: `Requested after reading ${read}. Check the exact note before applying.\n\n${lines}`,
+            whileOpen: `Until you choose, ${input.label}'s note stays as it is.`,
+            draft,
+            options: actions.map(({ label }) => ({ label })),
+            actions,
+            untilAnswered: true,
+            forChat: true,
+          },
+        );
+        yield* sealPlans({
+          orgId,
+          chatId,
+          widgetId: card.widgetId,
+          plans: plans.map((plan, i) => ({ optionId: `option-${i + 1}`, plan })),
+          now: yield* Clock.currentTimeMillis,
+        });
+      }
+    }),
+  );
+});
+
+/** Only an owner or Connections holder may tap Apply; stale changes leave the note untouched. */
+export const runConnectionNoteCard = Effect.fn("KinConnectionRows.runNoteCard")(function* (
+  tap: ActionTap,
+  plan: ConnectionNotePlan,
+) {
+  if (!(yield* holds(tap.orgId, tap.personId, "connections")))
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "Only an owner or Connections holder can change a connection's note.",
+    });
+  const chat = yield* Effect.serviceOption(KinChatService);
+  if (Option.isSome(chat))
+    for (const { widgetId } of yield* openNoteCards(tap.orgId, plan.connectionId))
+      if (widgetId !== tap.widget.widgetId)
+        yield* chat.value.closeReplaced({
+          orgId: tap.orgId,
+          widgetId,
+          outcome: { title: "Answered", text: "Someone else answered this card." },
+        });
+  if (plan.kind === "connection_note_keep")
+    return { title: "Kept as it is", text: `${plan.label}'s note stays as it was.` };
+  const sql = yield* SqlClient.SqlClient;
+  const [current] = yield* sql<{ note: string | null; updatedAt: number }>`SELECT
+      note, updated_at AS "updatedAt" FROM kin_connections
+    WHERE org_id = ${tap.orgId} AND connection_id = ${plan.connectionId} AND removed_at IS NULL`;
+  if (current === undefined)
+    return { title: "Nothing changed", text: `${plan.label} is no longer connected.` };
+  if (current.updatedAt !== plan.baseUpdatedAt && (current.note ?? null) !== plan.note)
+    return {
+      title: "Nothing changed",
+      text: `${plan.label}'s note changed after this was asked, so this wasn't applied.`,
+    };
+  yield* sql`UPDATE kin_connections SET note = ${plan.note}, updated_at = ${yield* Clock.currentTimeMillis}
+    WHERE org_id = ${tap.orgId} AND connection_id = ${plan.connectionId} AND removed_at IS NULL`;
+  return {
+    title: "Applied",
+    text:
+      plan.note === null
+        ? `Cleared the note on ${plan.label}.`
+        : `Saved: ${plan.label} is "${plan.note}".`,
+  };
+});

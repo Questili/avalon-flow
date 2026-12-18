@@ -337,7 +337,7 @@ function kinSettingsGroup(
 }
 
 /**
- * What Settings holds for this person. Everyone has You; the owner and co-owners add Company; This
+ * What Settings holds for this person. Everyone has You and their permitted Company pages. This
  * computer (the app's own settings) shows only where the session can open them. `notifications`
  * says whether this surface has Kin notifications to set; `recommendations` whether they may see
  * what Kin suggested; `rules` whether they may change the standing rules.
@@ -347,10 +347,13 @@ export function kinSettingsGroups(input: {
   readonly computer: boolean;
   readonly notifications: boolean;
   readonly recommendations: boolean;
+  readonly company?: boolean;
   /** The company's deal stages: the owner level changes them, a teammate with Clients on reads. */
   readonly deals?: boolean;
-  /** The owner and co-owners: `memorySaveRules.permissionAtom`. */
+  readonly agents?: boolean;
   readonly rules?: boolean;
+  /** The owner level, or a teammate handed `people`: `inviteCreate.permissionAtom`. */
+  readonly team?: boolean;
 }): ReadonlyArray<KinSettingsGroup> {
   const you = kinSettingsGroup("you", [
     "profile",
@@ -363,6 +366,11 @@ export function kinSettingsGroups(input: {
     return [
       you,
       kinSettingsGroup("company", [
+        ...(input.team === true ? (["team"] as const) : []),
+        ...(input.company === true ? (["company", "host"] as const) : []),
+        ...(input.recommendations ? (["recommendations"] as const) : []),
+        ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
+        ...(input.rules === true ? (["rules"] as const) : []),
         ...(input.deals === true ? (["deals"] as const) : []),
         "watches",
         "connections",
@@ -417,16 +425,21 @@ export type KinPhoneSettingsRow =
   | "stop";
 
 /**
- * The phone's Settings rows above its briefs (You) and below them (Company): the same for an owner
- * and a co-owner, standing rules included when `rules` allows, and Memory, where the docked list
- * shows no way in until something waits; a teammate has You and What Kin checked. Set-up pages
- * live on the computer.
+ * The phone's Settings rows above its briefs (You) and below them (Company). A teammate has You,
+ * What Kin checked, their own mail rules (shown only to a mailbox holder) and the pages of what an
+ * owner handed them, gated as `kinSettingsGroups` gates them on web. Set-up pages live on the computer.
  */
 export function kinPhoneSettingsRows(input: {
   readonly ownerLevel: boolean;
   readonly rules?: boolean;
   /** Whether this session may sign the host's AI accounts in or out (`providers:manage`). */
   readonly aiAccounts?: boolean;
+  /** A teammate handed `people`: `inviteCreate.permissionAtom`. */
+  readonly team?: boolean;
+  /** A teammate handed `agents`: `leadCreate.permissionAtom`. */
+  readonly agents?: boolean;
+  /** A teammate handed `company`: `companyRead.permissionAtom`. */
+  readonly company?: boolean;
 }): {
   readonly you: ReadonlyArray<KinPhoneSettingsRow>;
   readonly company: ReadonlyArray<KinPhoneSettingsRow>;
@@ -448,7 +461,15 @@ export function kinPhoneSettingsRows(input: {
           "host",
           "stop",
         ]
-      : ["watches"],
+      : [
+          ...(input.team === true ? (["team"] as const) : []),
+          ...(input.agents === true ? (["agents"] as const) : []),
+          ...(input.rules === true ? (["rules"] as const) : []),
+          ...(input.company === true ? (["company"] as const) : []),
+          "watches",
+          "mailRules",
+          ...(input.company === true ? (["host", "stop"] as const) : []),
+        ],
   };
 }
 

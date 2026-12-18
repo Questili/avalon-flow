@@ -9,6 +9,7 @@ import { instructionPlacement } from "../../apps/server/src/kin/lead/turn/provid
 import type { KinPlacement } from "./kin-session-wire.ts";
 import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { calendarTimeMillis, isCalendarDay } from "@t3tools/contracts";
 import type * as Contracts from "@t3tools/contracts";
 import {
   isProviderNativeImageAttachment,
@@ -24,6 +25,8 @@ import {
 } from "../../apps/server/src/mcp/McpToolExposure.ts";
 import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { REVIEW_REFUSAL } from "../../apps/server/src/kin/lead/outsideReview.ts";
+import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import { Base64 } from "effect/encoding";
@@ -62,11 +65,14 @@ import {
   noticeConsequence,
 } from "../../apps/server/src/kin/pulse/senses/money.ts";
 import {
+  CreateInput,
   dueShows,
   madeIn,
   repeatedPromise,
   suggestedBillResult,
 } from "../../apps/server/src/kin/work/leadWork.ts";
+import { LISTS } from "../../apps/server/src/kin/work/lists.ts";
+import { dayIn } from "../../apps/server/src/kin/work/money.ts";
 import { PEOPLE_LABEL } from "../../apps/server/src/kin/lead/peopleRead.ts";
 import {
   endOfDay,
@@ -94,6 +100,10 @@ import {
   SEVERAL_ACCOUNTS,
 } from "../../apps/server/src/kin/connections/ConnectionsService.ts";
 import { readCallArguments } from "../../apps/server/src/kin/connections/callArguments.ts";
+import {
+  OTHERS_OWN_MAILBOXES,
+  SOMEONE_ELSES_MAILBOX,
+} from "../../apps/server/src/kin/connections/turnMailbox.ts";
 import { microsoftMail } from "../../apps/server/src/kin/connections/Microsoft.ts";
 import { readLine } from "../../apps/server/src/kin/connections/ConnectionRows.ts";
 import { resultText } from "../../apps/server/src/kin/connections/ResultText.ts";
@@ -181,6 +191,7 @@ import { KinConnectionsToolkit } from "../../apps/server/src/kin/connections/mcp
 import { diffGoesOn, postedResult } from "../../apps/server/src/kin/github/GitHubWatch.ts";
 import { DIFF_REFUSAL } from "../../apps/server/src/kin/github/reviewAsk.ts";
 import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/kin/github/repoRead.ts";
+import { RELAY_WAITING } from "../../apps/server/src/kin/lead/relayCard.ts";
 import {
   OUTSIDE_REFUSAL,
   OUTSIDE_VOID_REFUSAL,
@@ -189,6 +200,7 @@ import {
 import { socialRules as kinSocialRules } from "../../apps/server/src/kin/social/instructions.ts";
 import { KinSocialToolkit } from "../../apps/server/src/kin/social/mcp.ts";
 import { KinSalesToolkit } from "../../apps/server/src/kin/sales/mcp.ts";
+import { KinHelpersToolkit } from "../../apps/server/src/kin/lead/helpersMcp.ts";
 import { salesRulesFor } from "../../apps/server/src/kin/sales/seat.ts";
 import { KinPulseToolkit } from "../../apps/server/src/kin/pulse/mcp.ts";
 import { TASKS_KEY_INSTRUCTIONS, TasksKeyToolkit } from "../../apps/server/src/kin/tasksKey/mcp.ts";
@@ -231,6 +243,8 @@ import {
   CHECK_IN_PULSE_RULE,
   LEFT_RULE,
   OUTSIDE_NOT_LISTED_LINE,
+  MAIL_DIGEST_LINE,
+  MAIL_DIGEST_OWN_LINE,
   OUTSIDE_THREAD_LINE,
   PULSE_RULE,
 } from "../../apps/server/src/kin/pulse/prompt.ts";
@@ -348,6 +362,7 @@ export const KIN_TOOLKITS = [
   KinPulseToolkit,
   KinSocialToolkit,
   KinSalesToolkit,
+  KinHelpersToolkit,
 ] as const;
 
 /** The world flags that shape a Kin turn's tool list and system text. */
@@ -386,6 +401,7 @@ const LEAD = names(
   KinPulseToolkit,
   KinConnectionsToolkit,
   KinSalesToolkit,
+  KinHelpersToolkit,
 );
 const SOCIAL = names(KinSocialToolkit);
 const FILES = names(KinFilesReadToolkit, KinFilesSaveToolkit);
@@ -403,6 +419,7 @@ const ANY_KIN = names(
   KinConnectionsToolkit,
   KinSocialToolkit,
   KinSalesToolkit,
+  KinHelpersToolkit,
 );
 
 /** Whether a T3 tool, by bare name, is listed to this turn as far as Kin decides (AgentSession). */
@@ -710,6 +727,31 @@ const safeJson = (value: string): unknown => {
 };
 
 const OWNER_DAY = /Owner time: (\d{4}-\d{2}-\d{2})/;
+const OWNER_ZONE = /Owner time: [^\n]+\("([^"]+)"\)/;
+export const ownerZoneFromText = (text: string): string | undefined => OWNER_ZONE.exec(text)?.[1];
+const dueDayOf = (value: unknown, zone: string | undefined): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  if (isCalendarDay(value)) return value;
+  const ms = calendarTimeMillis(value);
+  if (!Number.isFinite(ms)) return undefined;
+  return dayIn(ms, zone ?? "UTC");
+};
+/** Derive the owner's calendar day (`dueDay`) for date-bearing tool inputs, using production date parsing. */
+export const withOwnerDueDay = (tool: string, input: unknown, zone: string | undefined) => {
+  if (!isRecord(input)) return input;
+  if (tool === "record_create" && Array.isArray(input.records)) {
+    return {
+      ...input,
+      records: input.records.map((row) => {
+        if (!isRecord(row)) return row;
+        const raw = row.due !== undefined ? row.due : row.at;
+        return { ...row, dueDay: dueDayOf(raw, zone) };
+      }),
+    };
+  }
+  if (tool === "kin_defer") return { ...input, dueDay: dueDayOf(input.due, zone) };
+  return input;
+};
 // The server passes no month unless the card corrects a recorded payment; none of these do.
 const NOT_A_CORRECTION = "";
 /** The owner's day of a Kin case: its turn's Owner time line, else the latest earlier one. */
@@ -1330,6 +1372,8 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     .replaceAll("{{CHECK_IN_PULSE_RULE}}", CHECK_IN_PULSE_RULE)
     .replaceAll("{{LEFT_RULE}}", LEFT_RULE)
     .replaceAll("{{OUTSIDE_THREAD_LINE}}", OUTSIDE_THREAD_LINE)
+    .replaceAll("{{MAIL_DIGEST_LINE}}", MAIL_DIGEST_LINE)
+    .replaceAll("{{MAIL_DIGEST_OWN_LINE}}", MAIL_DIGEST_OWN_LINE)
     .replaceAll("{{OUTSIDE_NOT_LISTED_LINE}}", OUTSIDE_NOT_LISTED_LINE)
     .replaceAll("{{HEAD_START_WAKE}}", HEAD_START_WAKE)
     // A quiet bills turn's section for files named as the bill ids Kin gives them (`billTurn.ts`);
@@ -1403,8 +1447,19 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
       if (!(reason in UPDATE_REFUSALS)) throw new Error(`unknown update refusal: ${reason}`);
       return UPDATE_REFUSALS[reason];
     })
+    .replace(/\{\{SEND_REFUSAL:([a-z -]+)\}\}/g, (_, reason: keyof typeof SEND_REFUSALS) => {
+      if (!(reason in SEND_REFUSALS)) throw new Error(`unknown send refusal: ${reason}`);
+      return SEND_REFUSALS[reason];
+    })
     .replaceAll("{{CONNECTION_ASKED}}", ASKED)
     .replaceAll("{{SEVERAL_ACCOUNTS}}", SEVERAL_ACCOUNTS)
+    // A teammate's own mailbox as an owner-only turn hears of it (`{{OTHERS_OWN_MAILBOXES:Zoya}}`).
+    .replace(/\{\{OTHERS_OWN_MAILBOXES:([^}]+)\}\}/g, (_, owner: string) =>
+      JSON.stringify(OTHERS_OWN_MAILBOXES([owner])).slice(1, -1),
+    )
+    .replace(/\{\{SOMEONE_ELSES_MAILBOX:([^}]+)\}\}/g, (_, owner: string) =>
+      JSON.stringify(SOMEONE_ELSES_MAILBOX(owner)).slice(1, -1),
+    )
     .replaceAll("{{UNREAD_RULE}}", UNREAD_RULE)
     .replaceAll("{{REMINDER_DUE}}", REMINDER_DUE)
     .replaceAll("{{TRIGGER_HEADER}}", () => triggerHeader(fillCardTaps(prompt), world))
@@ -1857,6 +1912,13 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     asOwner?: boolean;
   }) =>
     postedResult({ _tag: "posted", url: input.url, asOwner: input.asOwner ?? false }, input.review),
+  // kin_relay's answer when its words wait on a card after outside text (`relayCard.ts`).
+  relayWaiting: (input: { to: string; source: string }) => ({
+    to: input.to,
+    sent: false,
+    note: RELAY_WAITING(input.to, false),
+    source: input.source,
+  }),
   // bills_add's and bill_read's answers, as Kin words them (`leadBills.ts`, `bills.ts`).
   billsAdd: (input: { added: number; alreadyAdded: number; notBills: number }) => addAnswer(input),
   billRead: (input: { bill: string; outcome: "read" | "duplicate" | "unreadable" }) =>
@@ -2861,6 +2923,158 @@ export const kinTurnBlocks = (files: KinTurnFiles | undefined, prompt: string, c
         text(`${prompt}${files.text}`),
       ];
 
+const decodeRecordCreate = Schema.decodeUnknownExit(CreateInput);
+const CREATE_ROW_KEYS = Object.keys(
+  (
+    advertisedJsonSchema(KinWorkToolkit.tools.record_create, { kin: true }).properties as {
+      readonly records?: { readonly items?: { readonly properties?: Record<string, unknown> } };
+    }
+  ).records?.items?.properties ?? {},
+).filter((key) => key !== "taxNumber" && key !== "taxPlace");
+const DEAL_CREATE_KEYS = new Set([
+  "list",
+  "title",
+  "client",
+  "owner",
+  "due",
+  "notes",
+  "amount",
+  "currency",
+  "sensitive",
+  "fields",
+  "next",
+  "besides",
+]);
+const DEAL_FIELDS: ReadonlyArray<string> = ["stage", "source", "lostReason", "concerns"];
+const CREDIT_NOTE_CREATE_KEYS = new Set(["list", "title", "amount", "currency", "fields"]);
+const ROUTED_CREATE_FIELDS = new Map<string, ReadonlyArray<string>>([
+  ["kind", ["clients"]],
+  ["cameFrom", ["clients"]],
+  ["heardFrom", ["clients"]],
+  ["deal", ["work"]],
+  ["from", ["work"]],
+  ["tell", ["work"]],
+  ["leftover", ["work"]],
+  ["next", ["deals"]],
+  ["billingContact", ["contacts"]],
+]);
+const STORED_FIELD_LISTS = new Map<string, Array<string>>();
+for (const [list, def] of Object.entries(LISTS)) {
+  if (list === "deals" || list === "docs") continue;
+  for (const key of def.fields) {
+    if (!STORED_FIELD_LISTS.has(key)) STORED_FIELD_LISTS.set(key, []);
+    STORED_FIELD_LISTS.get(key)!.push(list);
+  }
+}
+const BUILT_IN_CREATE_LISTS = new Map<string, keyof typeof LISTS>();
+for (const [id, def] of Object.entries(LISTS)) {
+  if (id === "docs") continue;
+  BUILT_IN_CREATE_LISTS.set(id, id as keyof typeof LISTS);
+  BUILT_IN_CREATE_LISTS.set(def.name.toLowerCase(), id as keyof typeof LISTS);
+}
+
+/**
+ * Stateless `record_create` argument validation matching `leadWork.ts` (`CreateInput` decode +
+ * built-in list field rules) so the eval fake response and grader reject writes the real service
+ * would refuse without storing a row.
+ */
+export const recordCreateRefusal = (input: unknown): string | undefined => {
+  if (!isRecord(input)) return "Invalid record_create input.";
+  const candidate =
+    input.sourceEventId === undefined ? { ...input, sourceEventId: "event-1" } : input;
+  const exit = decodeRecordCreate(candidate);
+  if (Exit.isFailure(exit)) {
+    const error: unknown = Cause.squash(exit.cause);
+    return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
+  }
+  for (const row of exit.value.records) {
+    const defaulted = row.list === undefined;
+    const builtIn =
+      row.list === undefined ? "work" : BUILT_IN_CREATE_LISTS.get(row.list.toLowerCase());
+    const list = builtIn ?? row.list ?? "work";
+    const name =
+      builtIn !== undefined ? LISTS[builtIn].name : list === "credit_notes" ? "Credit notes" : list;
+    const takes = (key: string) => {
+      if (list === "deals") return DEAL_CREATE_KEYS.has(key);
+      if (list === "credit_notes") return CREDIT_NOTE_CREATE_KEYS.has(key);
+      if (key === "fields") return builtIn === undefined;
+      const routed = ROUTED_CREATE_FIELDS.get(key);
+      if (routed !== undefined) return routed.includes(list);
+      if (builtIn === undefined) return true;
+      const stored = STORED_FIELD_LISTS.get(key);
+      return stored === undefined || stored.includes(list);
+    };
+    const unexpected = Object.entries(row).find(
+      ([key, value]) =>
+        value !== undefined &&
+        (!CREATE_ROW_KEYS.includes(key) ||
+          (((key !== "fields" && key !== "next") || list === "credit_notes") && !takes(key))),
+    );
+    if (unexpected !== undefined) {
+      const [key] = unexpected;
+      const quoted = JSON.stringify(key.slice(0, 64));
+      const belongs = CREATE_ROW_KEYS.includes(key)
+        ? (ROUTED_CREATE_FIELDS.get(key) ?? STORED_FIELD_LISTS.get(key))?.filter(
+            (other) => other !== list,
+          )
+        : undefined;
+      const valid = CREATE_ROW_KEYS.filter(takes).join(", ");
+      if (list === "deals" && key === "state")
+        return `${name} takes no ${quoted} on create: a new deal starts open (optional fields.stage from deal_stages); mark a deal won (state "done") or lost (state "dropped", fields.lostReason), or a quote accepted (state "done"), with record_update. Pass one of: ${valid}.`;
+      const defaultedNote = defaulted
+        ? belongs !== undefined && belongs.length > 0
+          ? ` (No list was given, so list defaulted to "work"; pass list: ${JSON.stringify(belongs[0])}.)`
+          : ' (No list was given, so list defaulted to "work"; pass list to write to another list.)'
+        : "";
+      return belongs !== undefined && belongs.length > 0
+        ? `${name} takes no ${quoted}, which goes on ${belongs.join(" or ")}; pass one of: ${valid}.${defaultedNote}`
+        : `${name} takes no ${quoted}; pass one of: ${valid}.${defaultedNote}`;
+    }
+    if (
+      typeof row.due === "string" &&
+      !isCalendarDay(row.due) &&
+      !Number.isFinite(calendarTimeMillis(row.due))
+    )
+      return `due ${row.due.slice(0, 40)} is not a day or a time.`;
+    if (
+      typeof row.at === "string" &&
+      !isCalendarDay(row.at) &&
+      !Number.isFinite(calendarTimeMillis(row.at))
+    )
+      return `due ${row.at.slice(0, 40)} is not a day or a time.`;
+    if (list === "credit_notes") {
+      if (
+        typeof row.fields?.invoice !== "string" ||
+        typeof row.fields?.reason !== "string" ||
+        typeof row.amount !== "string"
+      )
+        return "A credit note needs fields.invoice, amount and fields.reason.";
+    }
+    if (list === "deals") {
+      if (row.client === undefined) return "A deal needs its client or prospect: give client.";
+      const given = isRecord(row.fields) ? row.fields : {};
+      const extra = Object.keys(given).filter((key) => !DEAL_FIELDS.includes(key));
+      if (extra.length > 0) return `A deal has no ${extra.join(", ")}.`;
+      if (given.lostReason !== undefined && given.lostReason !== null)
+        return "A new deal is open; record why it was lost with record_update.";
+      continue;
+    }
+    if (
+      list === "work" &&
+      row.deal !== undefined &&
+      (row.category ?? "obligation") !== "obligation"
+    )
+      return "A row on a deal is a promise: category obligation.";
+    if (row.next !== undefined)
+      return defaulted
+        ? 'next is a deal\'s next step (no list was given, so list defaulted to "work"; pass list: "deals" for a deal); give a task its own due.'
+        : "next is a deal's next step; give a task its own due.";
+    if (list === "goals" && (row.measure === undefined || row.target === undefined))
+      return "A goal needs its measure and target, and due as its date.";
+  }
+  return undefined;
+};
+
 /** Kin's tools, by bare name. */
 const KIN_TOOLS = names(...KIN_TOOLKITS, TasksKeyToolkit);
 export const isKinTool = (tool: string) => KIN_TOOLS.has(tool);
@@ -2903,6 +3117,14 @@ export const replyMock = (
       ? Object.fromEntries(Object.entries(filled).filter(([key]) => key !== "pictures"))
       : filled;
   const error = isRecord(mock) ? mock.$error : undefined;
+  if (name === "record_create" && error === undefined) {
+    const refusal = recordCreateRefusal(input);
+    if (refusal !== undefined)
+      return {
+        mock: undefined,
+        error: { _tag: "KinChatError", reason: "invalid_state", message: refusal },
+      };
+  }
   if (error === undefined && mock !== undefined && mock !== "default")
     sample.mockHistory.set(name, [
       ...(sample.mockHistory.get(name) ?? []),
@@ -3099,6 +3321,23 @@ export const checkDelivery = (expected: boolean | undefined, run: SampleRun, che
       ? reached
       : deliveredText !== undefined && !reached && !run.nudged && run.stopReason === "end_turn",
   });
+};
+
+/**
+ * `expect.replyShape`: how the chat lays out the visible reply. "bubble" is a reply the chat's
+ * own `kinReplyBubbles` splits into several, or a short one `kinPageShape` reads as a bubble.
+ */
+export const ReplyShape = Schema.Literals(["bubble", "page"]);
+
+export const checkReplyShape = (
+  expected: typeof ReplyShape.Type | undefined,
+  visible: string,
+  checks: Check[],
+) => {
+  if (expected === undefined) return;
+  const text = visible.trim();
+  const shape = kinReplyBubbles(text).length > 1 ? "bubble" : kinPageShape(text);
+  checks.push({ check: `replyShape ${expected}: ${shape}`, pass: shape === expected });
 };
 
 export const kinVisibleText = (visible: string, calls: ReadonlyArray<Call>) => {

@@ -163,7 +163,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
           widget={view.widget}
           environmentId={props.environmentId}
           viewerPersonId={props.viewerPersonId}
-          ownerLevel={ownerLevel}
           readOnly={props.readOnly === true}
         />
       );

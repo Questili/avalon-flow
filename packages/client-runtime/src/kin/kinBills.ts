@@ -151,7 +151,7 @@ export const KIN_BILLS = {
   },
   onlyOwner: {
     title: "Bills are for the owners",
-    detail: "Only the owner or a co-owner adds and keeps bills.",
+    detail: "Only an owner adds and keeps bills.",
   },
   more: "Show more",
   /** The card in Finance's chat; its sentence, totals and needs are the host's own. */

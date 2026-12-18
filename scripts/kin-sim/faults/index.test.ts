@@ -111,7 +111,7 @@ it("cites shared adapters and the web and mobile code that consumes them", () =>
   for (const [method, web, mobile, shared] of [
     ["kin.messages.send", "KinChatFeed", "KinComposer", "kinOutboxDelivery.ts"],
     ["kin.chat.subscribe", "Conversation", "KinLiveChat", "kinStreams.ts"],
-    ["kin.mailRules.history", "KinMailRulePage", "RulePage", "kinMailRules.ts"],
+    ["kin.mailRules.history", "KinMailRulePage", "RulePage", "kinMailRulesRpc.ts"],
   ] as const) {
     const entry = inventory.get(method);
     expect(entry?.surfaces, method).toEqual(expect.arrayContaining(["web", "mobile", "shared"]));
@@ -192,7 +192,7 @@ it("preserves both sources of client-record failure evidence", () => {
   const method = "kin.work.party";
   for (const [reason, message] of [
     ["unavailable", "Work is unavailable right now. Try again."],
-    ["not_allowed", "Only the owner or a co-owner can open Clients for you."],
+    ["not_allowed", "Only an owner can open Clients for you."],
   ]) {
     const action = {
       kind: "fail" as const,
@@ -251,7 +251,7 @@ it("checks device-scope and role refusals against their distinct server gates", 
   }
   const roleRefusal = {
     _tag: "EnvironmentAuthorizationError",
-    message: "Only the owner or a co-owner can do that.",
+    message: "Only an owner can do that.",
     ...authScopeRequiredResponse(AuthKinChatScope),
   };
   const ownerMethod = "kin.host.statusList";

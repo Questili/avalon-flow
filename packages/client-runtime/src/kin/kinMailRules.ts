@@ -10,12 +10,10 @@ import {
   kinMailRuleMatchLine,
   kinMailRuleSenderWords,
   kinWhenParts,
-  type EnvironmentId,
   type KinMailRule,
   type KinMailRuleHistory,
   type KinMailRuleHoldReason,
   type KinMailRulePreview,
-  type KinMailRuleRef,
   type KinMailRuleRunNow,
   type KinMailRuleSetLimitInput,
   type KinMailRulesList,
@@ -25,23 +23,21 @@ import {
   type KinWidgetsActInput,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mFallback, msg, type M } from "gt-i18n";
 
-import type * as EnvironmentRegistry from "../connection/registry.ts";
-import { createKinQueryAtomFamily, createKinRpcCommand, type KinPermission } from "./kinAccess.ts";
+import type { KinPermission } from "./kinAccess.ts";
 import { KIN_CHECK_CONNECTION, kinFailureText } from "./kinAnswers.ts";
 import { kinListSend } from "./kinLists.ts";
 import type { AtomCommandResult } from "../state/runtime.ts";
-import type { kinGuardedRead } from "./kinClient.ts";
 import { createKinCardActions, type KinCardStatus } from "./kinDeferralPresentation.ts";
 import { kinHostLacksCall } from "./kinHost.ts";
 import { kinLimitsOn } from "./kinLimitsOff.ts";
-import { createKinRefreshTriggers } from "./kinRefresh.ts";
 import { kinSentences } from "./kinScreenState.ts";
+
+export { KIN_MAIL_RULE_METHODS } from "./kinMailRulesRpc.ts";
 
 /**
  * Mail rules under a company mailbox in Settings → Connections, said once for web and phone.
@@ -64,20 +60,6 @@ export interface KinMailRuleLead {
   /** Present, or true, for a retired one. */
   readonly retired?: unknown;
 }
-
-/** What Settings calls. */
-export const KIN_MAIL_RULE_METHODS = {
-  list: "kin.mailRules.list",
-  create: "kin.mailRules.create",
-  pause: "kin.mailRules.pause",
-  resume: "kin.mailRules.resume",
-  remove: "kin.mailRules.remove",
-  history: "kin.mailRules.history",
-  preview: "kin.mailRules.preview",
-  runNow: "kin.mailRules.runNow",
-  setLimit: "kin.mailRules.setLimit",
-  update: "kin.mailRules.update",
-} as const;
 
 export const KIN_MAIL_RULES = {
   title: "Rules",
@@ -144,9 +126,12 @@ export const KIN_MAIL_RULES = {
   },
   heldUntil: (day: string) => `Held until ${day}: its monthly limit.`,
   setterDemoted: (setter: string) =>
-    `Held: ${setter === "" ? "the person who set it up" : setter} turned this on and is no longer an owner or co-owner. An owner or co-owner can turn it on again.`,
+    setter === ""
+      ? "Held: the person who set it up can no longer read this mailbox."
+      : `Held: ${setter} set it up and can no longer read this mailbox.`,
+  editorDemoted: "Held: the person who last changed it can no longer read this mailbox.",
   pausedWhy: {
-    person: "Paused by the owner or a co-owner.",
+    person: "Paused by someone on the team.",
     left: (setter: string) =>
       setter === ""
         ? "Paused because the person who set it up left the team."
@@ -183,13 +168,14 @@ export const KIN_MAIL_RULES = {
     paused: "Held: the rule was paused",
     removed: "Held: the rule was removed",
     setter_left: "Held: the person who set it up left the team",
-    setter_demoted: "Held: the person who set it up is no longer an owner or co-owner",
+    setter_demoted: "Held: the person who set it up couldn't read this mailbox",
     mailbox_unavailable: "Held: the mailbox was no longer connected",
     destination_unavailable: "Held: its lead or chat was no longer available",
     wording_changed: "Held: the rule was changed outside Avalon Flow",
     monthly_limit: "Held: limit reached",
     sender_unverified: "Held: sender not verified",
   } satisfies Record<KinMailRuleHoldReason, string>,
+  heldRetired: "Held: its condition isn't supported anymore",
   /** What a run did, from what Kin saw it post. */
   ranAnd: {
     posted_message: "Ran: the lead answered in the rule's chat",
@@ -289,8 +275,31 @@ const firstOfNextMonth = (month: string, words: KinMailRuleWords) => {
   });
 };
 
-const leadOf = (leads: ReadonlyArray<KinMailRuleLead>, agentId: string) =>
-  leads.find((lead) => lead.agentId === agentId) ?? null;
+/** A rule's mailbox, as the reader's connections name it, else as the host does on its rules. */
+export function kinMailRuleMailboxName(
+  connectionId: string,
+  connections: ReadonlyArray<{
+    readonly connectionId: string;
+    readonly accountLabel: string | null;
+    readonly label: string;
+  }>,
+  rules: ReadonlyArray<Pick<KinMailRule, "connectionId" | "mailboxLabel">>,
+): string {
+  const found = connections.find((one) => one.connectionId === connectionId);
+  if (found !== undefined) return found.accountLabel ?? found.label;
+  return (
+    rules.find((rule) => rule.connectionId === connectionId)?.mailboxLabel ??
+    KIN_MAIL_RULES.goneMailbox
+  );
+}
+
+/** The rule's lead from the reader's leads, else as the host names it: a teammate reads no leads. */
+const leadOf = (
+  leads: ReadonlyArray<KinMailRuleLead>,
+  rule: Pick<KinMailRule, "agentId" | "lead">,
+): KinMailRuleLead | null =>
+  leads.find((lead) => lead.agentId === rule.agentId) ??
+  (rule.lead === undefined ? null : { agentId: rule.agentId, ...rule.lead });
 const isRetired = (lead: KinMailRuleLead) => lead.retired !== undefined && lead.retired !== false;
 
 export interface KinMailRuleStateView {
@@ -335,6 +344,13 @@ export function kinMailRuleState(
         detail: copy.setterDemoted(rule.setterName.trim()),
         needsLead: false,
       };
+    if (rule.editorDemoted === true)
+      return {
+        label: copy.states.held,
+        tone: "attention",
+        detail: copy.editorDemoted,
+        needsLead: false,
+      };
     if (!rule.atLimit) return { label: copy.states.on, tone: "ok", detail: null, needsLead: false };
     return {
       label: copy.states.atLimit,
@@ -343,7 +359,7 @@ export function kinMailRuleState(
       needsLead: false,
     };
   }
-  const lead = leadOf(options.leads, rule.agentId);
+  const lead = leadOf(options.leads, rule);
   const needsLead = rule.pausedWhy === "agent" || lead === null || isRetired(lead);
   const why = copy.pausedWhy;
   const detail =
@@ -359,8 +375,10 @@ export function kinMailRuleState(
   return { label: copy.states.paused, tone: "quiet", detail, needsLead };
 }
 
-const leadName = (leads: ReadonlyArray<KinMailRuleLead>, agentId: string) =>
-  leadOf(leads, agentId)?.name ?? KIN_MAIL_RULES.goneLead;
+const leadName = (
+  leads: ReadonlyArray<KinMailRuleLead>,
+  rule: Pick<KinMailRule, "agentId" | "lead">,
+) => leadOf(leads, rule)?.name ?? KIN_MAIL_RULES.goneLead;
 
 export interface KinMailRuleRowView {
   readonly ruleId: string;
@@ -369,6 +387,8 @@ export interface KinMailRuleRowView {
   /** Which lead, and what it is asked to do, shortened at a word edge. */
   readonly does: string;
   readonly counts: string;
+  /** Whose rule it is, when that isn't the viewer: an owner reads everyone's. */
+  readonly by: string | null;
   readonly state: KinMailRuleStateView;
 }
 
@@ -382,6 +402,8 @@ export function kinMailRuleRowView(
     /** False while the host switches limits off: the count stands alone. */
     readonly limitsOn?: boolean | undefined;
     readonly resolve?: M | undefined;
+    /** The reader: a rule someone else set says whose it is. */
+    readonly viewer?: KinPersonId | null | undefined;
   },
 ): KinMailRuleRowView {
   const words = options.words ?? {};
@@ -393,12 +415,16 @@ export function kinMailRuleRowView(
   return {
     ruleId: rule.ruleId,
     title: kinMailRuleMatchLine(rule.match),
-    does: `${leadName(options.leads, rule.agentId)}: ${kinMailRuleWhatShort(rule.what)}`,
+    does: `${leadName(options.leads, rule)}: ${kinMailRuleWhatShort(rule.what)}`,
     counts: removed
       ? copy.removedOn(day(rule.updatedAt, options.now, words))
       : `${options.limitsOn === false ? copy.firedThisMonth(rule.fired) : copy.counts(rule.fired, rule.monthlyCap)} · ${
           ranAt === null ? copy.neverRan : copy.lastRan(when(ranAt, words))
         }`,
+    by:
+      options.viewer == null || rule.saidBy === options.viewer
+        ? null
+        : `${copy.facts.setBy}: ${rule.setterName.trim() || copy.goneSetter}`,
     // Under the Removed group the date says it; a second "Removed" beside it says nothing.
     state: removed ? { ...state, tone: "ok" } : state,
   };
@@ -442,7 +468,7 @@ export function kinMailRuleList(
     const text = [
       kinMailRuleMatchLine(rule.match),
       rule.what,
-      leadName(options.leads, rule.agentId),
+      leadName(options.leads, rule),
       options.mailboxName(rule.connectionId),
     ]
       .join(" ")
@@ -487,7 +513,7 @@ export function kinMailRulePageView(
   const copy = KIN_MAIL_RULES;
   const words = options.words ?? {};
   const match = rule.wordingChanged ? null : rule.match;
-  const lead = leadOf(options.leads, rule.agentId);
+  const lead = leadOf(options.leads, rule);
   const facts = [
     { label: copy.facts.mailbox, value: options.mailbox },
     ...(match === null
@@ -612,7 +638,9 @@ export function kinMailRuleActions(
   const sound = !rule.wordingChanged && rule.match !== null;
   const retired = kinMailRuleHasRetiredClass(rule.match);
   const canRun = sound && !retired;
-  const runnable = (rule.state === "on" && rule.setterDemoted !== true) || rule.state === "paused";
+  const runnable =
+    (rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true) ||
+    rule.state === "paused";
   const removed = rule.state === "removed";
   return {
     open: can.ready,
@@ -664,6 +692,13 @@ export function kinMailRulesRead(
   return { _tag: "failed", text: kinFailureText(result.cause, KIN_MAIL_RULES.loadFailed) };
 }
 
+/** Shown with rules to list, or to a mailbox holder who could make one: never just an empty list. */
+export const kinMailRulesShown = (
+  block: KinMailRulesBlock,
+  can: KinMailRulePermissions,
+): block is Exclude<KinMailRulesBlock, { readonly _tag: "absent" }> =>
+  block._tag !== "absent" && (block._tag !== "empty" || can.resume);
+
 export interface KinMailRuleLineView {
   readonly key: string;
   readonly title: string;
@@ -686,6 +721,7 @@ const recordKey = (refs: unknown): string | null => {
 
 function happened(entry: Extract<KinMailRuleEntry, { kind: "mail" }>): string {
   const copy = KIN_MAIL_RULES.happened;
+  if (entry.conditionRetired === true) return KIN_MAIL_RULES.heldRetired;
   if (entry.holdReason !== undefined && entry.holdReason !== null)
     return KIN_MAIL_RULES.heldBecause[entry.holdReason];
   if (entry.state !== "woke") return copy[entry.state];
@@ -949,9 +985,7 @@ export function kinMailRuleCardView(
   widget: KinWidget,
   options: {
     readonly nowMs: number;
-    /** False below the owner level; unknown offers the buttons, and the host decides. */
-    readonly ownerLevel?: boolean | undefined;
-    /** The viewer may only read this chat. */
+    /** The viewer may only read this chat. The card is in its asker's own chat: the host decides. */
     readonly readOnly?: boolean | undefined;
     /** The reader, so a card they turned on reads "by you". */
     readonly viewerPersonId?: KinPersonId | null | undefined;
@@ -1019,7 +1053,7 @@ export function kinMailRuleCardView(
       : [{ label: labels.limit, value: KIN_MAIL_RULES.capLine(card.monthlyCap) }]),
   ];
   const what = visible(card.what);
-  const answers = open && options.ownerLevel !== false && options.readOnly !== true;
+  const answers = open && options.readOnly !== true;
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,
@@ -1105,97 +1139,3 @@ export const KIN_MAIL_RULES_IDLE: Atom.Atom<
 export const KIN_MAIL_RULE_HISTORY_IDLE: Atom.Atom<
   AsyncResult.AsyncResult<KinMailRuleHistory, unknown>
 > = Atom.make(AsyncResult.initial());
-
-const byRule = ({ input }: { readonly input: KinMailRuleRef }) => `${input.orgId}:${input.ruleId}`;
-
-/** The guarded mail rule reads and commands for one app runtime. */
-export function makeKinMailRules<R, ER>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  guardedRead: typeof kinGuardedRead,
-) {
-  const refreshOn = createKinRefreshTriggers(runtime);
-  const mailRulesList = createKinRpcCommand(runtime, {
-    label: "kin:mail-rules:list",
-    tag: KIN_MAIL_RULE_METHODS.list,
-  });
-  const mailRuleHistoryRead = createKinRpcCommand(runtime, {
-    label: "kin:mail-rules:history",
-    tag: KIN_MAIL_RULE_METHODS.history,
-  });
-  const readList = guardedRead(mailRulesList);
-  const readHistory = guardedRead(mailRuleHistoryRead);
-  return {
-    mailRulesList,
-    /** A company's rules, or one mailbox's. A disconnected mailbox pauses its rules. */
-    mailRules: createKinQueryAtomFamily(runtime, {
-      label: "kin:mail-rules",
-      execute: Effect.fn("KinClient.mailRules")(function* (input: KinMailRulesListInput) {
-        return yield* readList(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: (target: {
-        readonly environmentId: EnvironmentId;
-        readonly input: KinMailRulesListInput;
-      }) => refreshOn("connections")(target),
-    }),
-    mailRuleHistoryRead,
-    /** One rule's runs in the last 30 days, with the mailbox's blind stretches. */
-    mailRuleHistory: createKinQueryAtomFamily(runtime, {
-      label: "kin:mail-rule-history",
-      execute: Effect.fn("KinClient.mailRuleHistory")(function* (input: KinMailRuleRef) {
-        return yield* readHistory(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: (target: {
-        readonly environmentId: EnvironmentId;
-        readonly input: KinMailRuleRef;
-      }) => refreshOn("connections")(target),
-    }),
-    /** Settings' New rule; keyed by its form's tap id, so a double tap makes one rule. */
-    mailRuleCreate: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:create",
-      tag: KIN_MAIL_RULE_METHODS.create,
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.tapId}` },
-    }),
-    mailRulePause: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:pause",
-      tag: KIN_MAIL_RULE_METHODS.pause,
-      concurrency: { mode: "singleFlight", key: byRule },
-    }),
-    mailRuleResume: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:resume",
-      tag: KIN_MAIL_RULE_METHODS.resume,
-      concurrency: { mode: "singleFlight", key: byRule },
-    }),
-    mailRuleRemove: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:remove",
-      tag: KIN_MAIL_RULE_METHODS.remove,
-      concurrency: { mode: "singleFlight", key: byRule },
-    }),
-    /** Reads up to 200 headers on the host and calls no model; run on a tap, never on open. */
-    mailRulePreview: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:preview",
-      tag: KIN_MAIL_RULE_METHODS.preview,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ input }) => ("ruleId" in input ? `${input.orgId}:${input.ruleId}` : input.orgId),
-      },
-    }),
-    mailRuleRunNow: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:run-now",
-      tag: KIN_MAIL_RULE_METHODS.runNow,
-      concurrency: { mode: "singleFlight", key: byRule },
-    }),
-    mailRuleSetLimit: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:set-limit",
-      tag: KIN_MAIL_RULE_METHODS.setLimit,
-      concurrency: { mode: "singleFlight", key: byRule },
-    }),
-    /** Settings' Edit: the same rule with new filters and instruction. */
-    mailRuleUpdate: createKinRpcCommand(runtime, {
-      label: "kin:mail-rule:update",
-      tag: KIN_MAIL_RULE_METHODS.update,
-      concurrency: { mode: "singleFlight", key: byRule },
-    }),
-  };
-}

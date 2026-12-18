@@ -8,6 +8,7 @@ import {
   KinAskBlocks,
   decodeKinAskBlocks,
   type KinAskId,
+  type KinAskButton,
   KinChatError,
   KinChatId,
   KinChoiceCardState,
@@ -18,6 +19,7 @@ import {
   type KinAskSubmit,
   type KinChoiceOutcome,
   type KinOrgId,
+  type KinHandoverThing,
   type KinSendTry,
   type KinWakeupId,
   type KinWidget,
@@ -29,6 +31,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { tapper } from "../work/keyCall.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -42,12 +45,15 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
+  ownExpenseWidget,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
+import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import { confinedAsker, markPrivate, privateTo } from "../connections/privateTurn.ts";
+import * as Operations from "../operations/Operations.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -65,15 +71,20 @@ import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
+import { holders, holds } from "../people/handoverRows.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {
   ASK_ACTIONS,
+  cardHandover,
+  plansOf,
   isCompanyAskPlan,
   isFactCard,
   isMailAskPlan,
+  isMailPlan,
   isMoneyAskPlan,
   isStalePlan,
+  ownExpenseCard,
   staleRetell,
   planFor,
   sealPlans,
@@ -84,7 +95,10 @@ import { viewVisible } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
-type Recipient = KinPersonId | { readonly level: "owner" };
+export type Recipient =
+  | KinPersonId
+  | { readonly level: "owner" }
+  | { readonly holders: KinHandoverThing };
 type Ending = "answered" | "withdrawn" | "replaced" | "expired" | "moot";
 /**
  * How an ask ended, as its readers are told: a stored ending, or `stale`, a tap whose record
@@ -194,6 +208,7 @@ type AskRow = {
   askerChatId: KinChatId;
   personId: KinPersonId;
   recipient: "person" | "owner_level";
+  handover: KinHandoverThing | null;
   chatId: KinChatId;
   widgetId: KinWidgetId;
   aboutJson: string;
@@ -211,7 +226,7 @@ type AskRow = {
   clientActionId: string | null;
 };
 const columns = `org_id AS "orgId", json_extract(request_key, '$[0]') AS source, ask_id AS "askId", agent_id AS "agentId",
-  asker_chat_id AS "askerChatId", person_id AS "personId", recipient, chat_id AS "chatId",
+  asker_chat_id AS "askerChatId", person_id AS "personId", recipient, json_extract(request_key, '$[4]') AS handover, chat_id AS "chatId",
   widget_id AS "widgetId", about_json AS "aboutJson", question, due_at AS "dueAt", expires_at AS "expiresAt",
   asked_at AS "askedAt", agent_name AS "agentName", person_name AS "personName",
   chat_name AS "chatName", buttons_json AS buttons, protected, ending, answer_json AS answer,
@@ -258,6 +273,7 @@ const encodeStrings = Schema.encodeEffect(StringList);
 const StoredAnswer = Schema.Struct({
   personId: KinPersonId,
   name: Schema.String,
+  codingAgent: Schema.optionalKey(Schema.Literal(true)),
   button: Schema.String,
   dismissed: Schema.optionalKey(Schema.Literal(true)),
   words: Schema.optionalKey(Schema.String),
@@ -378,9 +394,20 @@ const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
 ) {
   if (ask.recipient === "person" && ask.personId !== personId) return false;
   if ((yield* personName(ask.orgId, personId)) === undefined) return false;
-  if (ask.protected !== 0 || ask.recipient !== "person")
-    return yield* ownerLevel(ask.orgId, personId);
-  return true;
+  if (ask.protected === 0 && ask.recipient === "person") return true;
+  if (yield* ownerLevel(ask.orgId, personId)) return true;
+  if (ask.handover != null) {
+    if (!(yield* holders(ask.orgId, ask.handover)).has(personId)) return false;
+    return (
+      ask.handover !== "connections" ||
+      (yield* connectionAskForHolders(ask.orgId, { widgetId: ask.widgetId }))
+    );
+  }
+  if (ask.recipient !== "person") return false;
+  // Below the owner level, a card for a cost its own person paid (`owedExpense.ts`).
+  if (yield* ownExpenseWidget(ask.orgId, personId, ask.widgetId)) return true;
+  const thing = cardHandover([...(yield* plansOf(ask.orgId, ask.widgetId)).values()]);
+  return thing !== undefined && (yield* holds(ask.orgId, personId, thing));
 });
 
 const mayAnswer = Effect.fn("KinAsks.mayAnswer")(function* (ask: AskRow, personId: KinPersonId) {
@@ -435,7 +462,11 @@ const make = Effect.gen(function* () {
     about: ReadonlyArray<string> = [],
   ) {
     const recipient =
-      typeof input.to === "string" ? ["person", input.to] : ["level", input.to?.level];
+      typeof input.to === "string"
+        ? ["person", input.to]
+        : "holders" in input.to
+          ? ["holders", input.to.holders]
+          : ["level", input.to.level];
     // Tool retries use decoded arguments; card callers, the whole sealed plan, not its draw-time labels.
     const content =
       input.source === "agent" && "toolInput" in input
@@ -457,7 +488,15 @@ const make = Effect.gen(function* () {
           ];
     const hash = sha256Hex(stableStringify([input.askerChatId ?? null, recipient, content]));
     const lane = input.source === "agent" ? input.wakeupId : (input.askerChatId ?? "");
-    const key = yield* encodeStrings([makerOf(input), lane, input.clientId, hash]);
+    // Keep one ask, one winner and one waiting row. Its recipient travels with its maker in
+    // the request key so both waiting lists and taps can check current holders after a retry.
+    const key = yield* encodeStrings([
+      makerOf(input),
+      lane,
+      input.clientId,
+      hash,
+      ...(typeof input.to !== "string" && "holders" in input.to ? [input.to.holders] : []),
+    ]);
     const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND request_key = ${key}`;
     return { key, row };
@@ -485,11 +524,20 @@ const make = Effect.gen(function* () {
     if (outside !== undefined || privatePerson !== null) {
       const direct = yield* personOfChat(orgId, askerChatId);
       const asker = yield* confinedAsker({ orgId, agentId, wakeupId }, direct);
+      // After outside text alone: the asker, or with no asker the books holders (owners for an
+      // issue); `open` posts only a money card for them outside the asking chat.
+      const outsideOnly =
+        privatePerson === null &&
+        (typeof input.to === "string"
+          ? asker === input.to
+          : asker === null &&
+            ("holders" in input.to ? input.to.holders === "books" : input.to.level === "owner"));
       if (
-        typeof input.to !== "string" ||
-        asker !== input.to ||
-        (privatePerson !== null && privatePerson !== asker) ||
-        direct !== asker
+        !outsideOnly &&
+        (typeof input.to !== "string" ||
+          asker !== input.to ||
+          (privatePerson !== null && privatePerson !== asker) ||
+          direct !== asker)
       )
         return yield* invalid(OUTSIDE_ASK);
     }
@@ -790,6 +838,7 @@ const make = Effect.gen(function* () {
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),
+                  ...(answer.saved.codingAgent ? { codingAgent: true as const } : {}),
                 },
                 ...(answer.via !== "tap"
                   ? {}
@@ -820,6 +869,28 @@ const make = Effect.gen(function* () {
         yield* sql.afterCommit(
           hub.publish({ type: "waiting.updated", orgId: row.orgId, item: resolved }),
         );
+    }
+    // A private read wakes only the asking chat. Allow once is reported by the settled call.
+    if (elsewhere && row.source === "host" && row.recipient === "person") {
+      const held = yield* heldCallOutcome(row.orgId, row.widgetId);
+      if (held?.mailboxPerson != null) {
+        if (held.state === "sending") return;
+        const closed = yield* sql<{ id: string }>`UPDATE kin_connection_asks SET state = 'declined',
+          decided_at = ${now}, decided_by = ${answer?.saved.personId ?? null}
+          WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId} AND state = 'open'
+          RETURNING ask_id AS id`;
+        yield* Operations.syncAskOperations(
+          sql,
+          row.orgId,
+          closed.map((one) => one.id),
+          "refused",
+          "Mailbox read not allowed.",
+          now,
+          answer?.saved.personId,
+        );
+        if (!extra?.retiring) yield* outbox(row, ending, now, "settled-asker");
+        return;
+      }
     }
     if (!extra?.retiring && !extra?.awaitSend && !answer?.saved.dismissed)
       yield* outbox(row, ending, now, extra?.passive ? "passive" : "normal", answer?.saved.button);
@@ -852,6 +923,8 @@ const make = Effect.gen(function* () {
       actions: plans,
       untilAnswered: true,
     });
+    // A named holder can tap in both clients. The ask itself stays protected against words.
+    const namedHolder = !where.owner && handoverOf(card) !== undefined;
     const blocks = yield* decodeBlocks({
       v: KIN_ASK_BLOCKS_VERSION,
       ...(card.blocks?.wordsOnly === true ? { wordsOnly: true as const } : {}),
@@ -869,17 +942,18 @@ const make = Effect.gen(function* () {
         const sealed = plans[i];
         if (sealed === undefined) return button;
         const action = Object.entries(ASK_ACTIONS).find(([, kind]) => kind === sealed.plan.kind);
+        const { protected: _, ...plain }: KinAskButton = button;
         return {
-          ...button,
+          ...(namedHolder ? plain : button),
           ...(card.blocks === undefined && action !== undefined
             ? { does: { action: action[0] } }
             : {}),
           label: sealed.label,
           line: capText(sealed.line, 200),
-          ...(where.protectedAsk ? { protected: true } : {}),
+          ...(where.protectedAsk && !namedHolder ? { protected: true } : {}),
         };
       }),
-      ...(where.owner ? { status: { text: "Owner or co-owner" } } : {}),
+      ...(where.owner ? { status: { text: "Owners" } } : {}),
     });
     if (
       (card.blocks !== undefined &&
@@ -923,6 +997,15 @@ const make = Effect.gen(function* () {
     return { state, blocks };
   });
 
+  const handoverOf = (card: CardContent) => {
+    if (card.extras?.draft !== undefined || card.extras?.draftDoc !== undefined) return undefined;
+    const plans = (card.plans ?? []).flatMap((one) => (one === undefined ? [] : [one.plan]));
+    if (card.extras?.send !== undefined)
+      return plans.length > 0 && plans.every((plan) => isMailPlan(plan) && plan.connectionCall)
+        ? ("connections" as const)
+        : undefined;
+    return cardHandover(plans);
+  };
   const isMoneyAsk = (card: CardContent) =>
     (card.plans ?? []).some((one) => one !== undefined && isMoneyAskPlan(one.plan));
   const isMailAsk = (card: CardContent) =>
@@ -930,10 +1013,7 @@ const make = Effect.gen(function* () {
     (card.plans ?? []).some((one) => one !== undefined && isMailAskPlan(one.plan));
   const isPrivateOnlyAsk = (card: CardContent) => isMoneyAsk(card) || isMailAsk(card);
 
-  /**
-   * The owners' decisions and a draft review are tapped by an owner or co-owner, never in words: as
-   * is any action the catalogue marks protected or keeps to the owner level.
-   */
+  /** A protected ask can only be answered by a person's tap, never by the agent's words. */
   const protects = (card: CardContent, owner: boolean, entryFor: EntryFor) =>
     owner ||
     isPrivateOnlyAsk(card) ||
@@ -944,9 +1024,8 @@ const make = Effect.gen(function* () {
       const entry = entryFor(one.plan);
       return (
         isCompanyAskPlan(one.plan) ||
-        one.plan.kind === "create_list" ||
         entry?.protected === true ||
-        entry?.tapper === "owner_level"
+        (entry !== undefined && entry.tapper !== "turn_people")
       );
     });
   /** A connection's Confirm card: only its host-sealed send plan carries what it sends. */
@@ -1019,8 +1098,12 @@ const make = Effect.gen(function* () {
     if (agent === undefined) return yield* notFound;
     const notAPerson =
       "That's a question for the group: write it in the chat. A card asks one person.";
-    if (typeof input.to !== "string" && input.to?.level !== "owner")
+    const handover =
+      typeof input.to !== "string" && "holders" in input.to ? input.to.holders : undefined;
+    if (typeof input.to !== "string" && !("holders" in input.to) && input.to.level !== "owner")
       return yield* invalid(notAPerson);
+    const thing = handoverOf(card);
+    if (handover !== undefined && handover !== thing) return yield* notAllowed;
     const owner = typeof input.to !== "string";
     const personId = owner ? agent.ownerPersonId : input.to;
     const name = yield* personName(orgId, personId);
@@ -1033,12 +1116,29 @@ const make = Effect.gen(function* () {
       // Only the host asks the owners without a company plan (a draft review, Kin's own card).
       (owner &&
         input.source === "agent" &&
-        !plans.some((one) => one !== undefined && isCompanyAskPlan(one.plan))) ||
+        handover === undefined &&
+        !plans.some(
+          (one) =>
+            one !== undefined && (isCompanyAskPlan(one.plan) || one.plan.kind === "issue_invoice"),
+        )) ||
       (card.extras?.send !== undefined && !(input.source === "host" && sendsMail(card)))
     )
       return yield* invalid("This action can't run from an ask.");
-    if (protectedAsk && !(yield* ownerLevel(orgId, personId))) return yield* notAllowed;
-    if (!owner && !(yield* ownerLevel(orgId, personId))) {
+    const isOwner = yield* ownerLevel(orgId, personId);
+    if (
+      protectedAsk &&
+      !isOwner &&
+      !(
+        !owner &&
+        ownExpenseCard(
+          plans.map((one) => one?.plan),
+          personId,
+        )
+      ) &&
+      (thing === undefined || !(yield* holds(orgId, personId, thing)))
+    )
+      return yield* notAllowed;
+    if (!owner && !isOwner) {
       const preview = yield* buildCard(card, { owner: false, protectedAsk });
       const readable = yield* canPersonReadCard({
         orgId,
@@ -1062,9 +1162,14 @@ const make = Effect.gen(function* () {
     const recipient = owner ? "owner_level" : "person";
     const personNameForCard = owner ? "the owners" : name;
     const now = yield* Clock.currentTimeMillis;
-    // A confined turn learns nothing of asks in chats it can't read: it sees only its own chat's.
+    // A confined turn learns nothing of asks in chats it can't read: it sees its own chat's, and
+    // what confined turns sent elsewhere from it, so a repeat revises its routed card.
     const confined = outside !== undefined || privatePerson !== null;
-    const seen = confined ? sql`AND chat_id = ${asked}` : sql``;
+    const seen = confined
+      ? sql`AND (chat_id = ${asked} OR (asker_chat_id = ${asked} AND EXISTS (SELECT 1
+          FROM kin_event_outside o WHERE o.org_id = kin_asks.org_id
+            AND o.event_id IN ('ask-source:' || kin_asks.ask_id, 'ask-private:' || kin_asks.ask_id))))`
+      : sql``;
     // Kin's own cards never count against an agent's five, nor a connection's Confirm card.
     const counted = sql`AND ${sql.literal(agentsOwn)} AND NOT EXISTS (SELECT 1 FROM kin_card_plans p
       WHERE p.org_id = kin_asks.org_id AND p.widget_id = kin_asks.widget_id
@@ -1122,6 +1227,7 @@ const make = Effect.gen(function* () {
     // Cards stay in the asking group when the decider is there; each reader's view is decided at
     // read time (`cardsForViewer`). Only payment and outbound mail confirmations use a direct chat.
     const groupEligible =
+      handover === undefined &&
       asked !== undefined &&
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
@@ -1166,7 +1272,11 @@ const make = Effect.gen(function* () {
       askerChatId = asked ?? home.chatId;
       waitingPerson = person;
       if (input.source === "agent") {
-        if ((outside !== undefined || privatePerson !== null) && home.chatId !== askerChatId)
+        // After outside text only a money card leaves the asking chat (`agentSource`).
+        if (
+          home.chatId !== askerChatId &&
+          (privatePerson !== null || (outside !== undefined && !isMoneyAsk(card)))
+        )
           return yield* notAllowed;
       } else if (
         outside !== undefined &&
@@ -1362,7 +1472,10 @@ const make = Effect.gen(function* () {
       (card.extras?.send !== undefined && !sendsMail(card))
     )
       return yield* invalid("This action can't run from an ask.");
-    if ((protects(card, owner, entryFor) ? 1 : 0) !== row.protected)
+    if (
+      (row.handover !== null && row.handover !== handoverOf(card)) ||
+      (protects(card, owner, entryFor) ? 1 : 0) !== row.protected
+    )
       return yield* invalid("A revised card keeps who may answer it.");
     const { state, blocks } = yield* draw(card, {
       orgId: row.orgId,
@@ -1494,6 +1607,25 @@ const make = Effect.gen(function* () {
           continue;
       }
       const widget = yield* required(yield* repo.getWidget(row));
+      // The clients know a named tapper and the owner level. Present just this holder's own
+      // tap, leaving the protected ask and its single shared decision intact on the server.
+      if (
+        row.ending === null &&
+        row.handover !== null &&
+        !(yield* ownerLevel(row.orgId, person.personId))
+      ) {
+        const card = yield* decodeCard(widget.state);
+        const { status: _, ...blocks } = yield* decodeBlocks(card.blocks);
+        const state = {
+          ...card,
+          addressedTo: { kind: "person", personId: person.personId },
+          blocks: {
+            ...blocks,
+            buttons: blocks.buttons.map(({ protected: _, ...button }) => button),
+          },
+        } satisfies KinChoiceCardState;
+        return { askId, chatId: row.chatId, widget: { ...widget, state } };
+      }
       if (
         row.ending === null ||
         Option.isSome(yield* repo.activeMember({ ...row, principal: person }))
@@ -1572,7 +1704,14 @@ const make = Effect.gen(function* () {
           : ((index < 0 ? undefined : card.options[index]) ??
             card.options.find((candidate) => candidate.optionId === input.button));
     if (option === undefined) return yield* invalid("Unknown option.");
-    const sealed = yield* planFor({ ...row, optionId: option.optionId });
+    // Dismissing the whole bank card settles the alert just like its Dismiss button.
+    const dismissOption =
+      dismissed && row.handover === "books"
+        ? [...(yield* plansOf(row.orgId, row.widgetId))].find(
+            ([, plan]) => plan.kind === "bank_alert_dismiss",
+          )?.[0]
+        : undefined;
+    const sealed = yield* planFor({ ...row, optionId: dismissOption ?? option.optionId });
     if (input.via === "words") {
       if (
         row.protected === 1 ||
@@ -1703,7 +1842,7 @@ const make = Effect.gen(function* () {
     const name = (yield* personName(row.orgId, input.personId)) ?? row.personName;
     const saved = {
       personId: input.personId,
-      name,
+      ...(yield* tapper(name)),
       button: option.label,
       ...(dismissed ? { dismissed: true as const } : {}),
       ...(input.words === undefined ? {} : { words: input.words }),
@@ -2006,6 +2145,8 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
   // A held call, in the one chat that hears it in full: how it ended, and what it returned.
   if (input.ending !== "due") {
     const held = yield* heldCallIn(row.orgId, row.askId, input.chatId);
+    if (held?.mailboxPerson != null && targetPerson === undefined)
+      return { text: `${row.askId}: the private mailbox result cannot be shared here.` };
     const told = held === undefined ? undefined : heldCallText(held);
     if (told !== undefined) return { text: `${row.askId}: ${told}` };
   }

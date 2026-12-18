@@ -38,6 +38,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinDocFiling } from "../files/docFiling.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { makeDocument } from "../gendocs/make.ts";
 import { defaultRecipes, setDefaultRecipe as setDefault } from "../gendocs/recipeDefaults.ts";
@@ -70,6 +71,7 @@ import {
 } from "./ownerWork.ts";
 import {
   chatLinksFor,
+  inheritedSensitive,
   iso,
   principalId,
   recordSeq,
@@ -79,7 +81,8 @@ import {
   workFailure,
 } from "./recordRows.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
-import { ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { EVERY_RECORD_KIND, search as runSearch } from "./search.ts";
 import { docKindWords, keysOfSearch, searchIndexed } from "./searchIndex.ts";
 import {
@@ -100,13 +103,13 @@ import {
 
 /**
  * What people's clients read and do in Docs: read, compare, restore and search. The owner and
- * co-owners read every doc; anyone else with the Docs place, or leading a project, reads only the
- * docs `personSees` gives them. A project's lead restores the versions they may read.
+ * co-owners read every doc; anyone else reads only the docs `personSees` gives them. Someone on a
+ * project restores the versions they may read of its docs.
  */
 
 const noDocs = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Files for you.",
+  message: "Only an owner can open Files for you.",
 });
 /** The caller, and who they are if not owner-level. */
 const readerOf = Effect.fn("KinDocs.reader")(function* (
@@ -305,6 +308,21 @@ const readersOf = (
   };
 };
 
+/** Whether a doc's inherited sensitivity comes from its client, project, deal, or a gone home. */
+const ownerLevelRecordInherited = Effect.fn("KinDocs.ownerLevelRecordInherited")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql<{ inherited: number }>`SELECT (${inheritedSensitive(sql)} OR
+      (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+        WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id)) OR
+      (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+        WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id))) AS inherited
+    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
+  return found?.inherited !== 0;
+});
+
 const detailOf = Effect.fn("KinDocs.detail")(function* (
   orgId: KinOrgId,
   ref: { readonly key: string } | { readonly recordId: string },
@@ -347,13 +365,20 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
     detailed: viewer._tag === "ownerLevel",
     reader: readerId,
   };
+  const fileOwnersOnly =
+    viewer._tag === "ownerLevel" &&
+    row.inheritedSensitive === 1 &&
+    (yield* (yield* KinDocFiling).ownOwnersLabel(orgId, row.recordId)) &&
+    !(yield* ownerLevelRecordInherited(orgId, row.recordId));
+  const baseRow = docRowOf(row, latest, now, {
+    hidden: yield* unseenClients(orgId, viewer, [row]),
+    filing: yield* filingOf(orgId, viewer),
+    marks: yield* marksOf(orgId, viewer, [row]),
+    sourceViewer,
+  });
+  const { sensitiveInherited: _dropInherited, ...clearInherited } = baseRow;
   return {
-    ...docRowOf(row, latest, now, {
-      hidden: yield* unseenClients(orgId, viewer, [row]),
-      filing: yield* filingOf(orgId, viewer),
-      marks: yield* marksOf(orgId, viewer, [row]),
-      sourceViewer,
-    }),
+    ...(fileOwnersOnly ? { ...clearInherited, sensitive: true } : baseRow),
     version: Docs.toVersionFor(shown, sourceViewer),
     ...(mark === undefined ? {} : { lookedAt: mark === null ? null : iso(mark) }),
     ...(sinceLooked === undefined ? {} : { sinceLooked }),
@@ -375,7 +400,7 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
       ? { editable: true as const }
       : {}),
     ...(yield* kindLabelOf(orgId, row, readerId)),
-    ...readersOf(row, readerId, viewer._tag === "ownerLevel"),
+    ...(fileOwnersOnly ? {} : readersOf(row, readerId, viewer._tag === "ownerLevel")),
     ...(viewer._tag === "ownerLevel" ? yield* draftOfFor(orgId, row) : {}),
   } satisfies KinDocDetail;
 });
@@ -662,7 +687,6 @@ export const editSection = Effect.fn("KinDocs.editSection")(
     // A company the caller isn't in has no doc of that name for them.
     if (!people.some((one) => one.orgId === input.orgId)) return yield* Docs.docNotFound(input.key);
     const { personId } = yield* readerOf(people, input.orgId);
-    const { owner } = yield* KinIdentity;
     const asked = stableStringify({
       key: input.key,
       section: input.section,
@@ -673,7 +697,6 @@ export const editSection = Effect.fn("KinDocs.editSection")(
     const written = yield* Docs.editSectionByHand(
       input.orgId,
       personId,
-      owner,
       { key: input.key },
       {
         section: input.section,
@@ -699,6 +722,31 @@ export const editSection = Effect.fn("KinDocs.editSection")(
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );
+
+/** The caller when owner-level or holding the Files handover, else refused. */
+const filesHolder = Effect.fn("KinDocs.filesHolder")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const viewer = yield* viewerOf(people, orgId);
+  if (!viewer.teammate) return viewer;
+  if (!(yield* holds(orgId, viewer.person.personId, "files").pipe(workFailure)))
+    return yield* ownerOnly;
+  return viewer;
+});
+
+/** Re-checked inside a write's transaction: still owner-level or holding the Files handover. */
+const filesAtSave = Effect.fn("KinDocs.filesAtSave")(function* (
+  person: PersonIdentity,
+  owner: PersonIdentity,
+) {
+  if (person.orgId !== owner.orgId) return yield* ownerOnly;
+  if (
+    !(yield* ownerLevel(person.orgId, person.personId).pipe(workFailure)) &&
+    !(yield* holds(person.orgId, person.personId, "files").pipe(workFailure))
+  )
+    return yield* ownerOnly;
+});
 
 /** The owner level starts What we sell from its empty state, then talks it through with an agent. */
 export const startWhatWeSell = Effect.fn("KinDocs.startWhatWeSell")(
@@ -978,12 +1026,26 @@ export const setReaders = Effect.fn("KinDocs.setReaders")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The owner's label on a doc: raising or lowering it, which only a person may do. */
+/** Raising or lowering a doc's label: owner level, or a Files holder on a doc they can see. */
 export const label = Effect.fn("KinDocs.label")(
   function* (people: ReadonlyArray<PersonIdentity>, { orgId, key, sensitive }: KinDocLabelInput) {
-    const person = yield* theOwner(people, orgId);
-    yield* asViewer(person, Docs.move(orgId, ownerWriter(person), { key }, { sensitive }));
-    return yield* detailOf(orgId, { key }, KIN_OWNER_LEVEL, person.personId);
+    const viewer = yield* filesHolder(people, orgId);
+    const { person } = viewer;
+    const { owner } = yield* KinIdentity;
+    const view = viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
+    const sql = yield* SqlClient.SqlClient;
+    const updated = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* filesAtSave(person, owner);
+          if (viewer.teammate) yield* Docs.docRow(orgId, { key }, view);
+          return yield* Docs.move(orgId, ownerWriter(person), { key }, { sensitive });
+        }),
+      )
+      .pipe(workFailure);
+    if (!sensitive && !viewer.teammate)
+      yield* (yield* KinDocFiling).clearOwnersLabel(orgId, person.personId, updated.row.recordId);
+    return yield* detailOf(orgId, { key }, view, person.personId);
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
+import { mFallback, msg, type M } from "gt-i18n";
 import { kinNow } from "./kinNow.ts";
 import {
   KIN_TASKS_KEY_PATH,
@@ -75,7 +76,7 @@ export const KIN_TASKS_KEYS_COPY = {
   done: "Done",
   madeTitle: (label: string) => `Key made: ${label}`,
   once: "Copy it now. Avalon Flow won't show this key again. If you lose it, remove it and make another.",
-  can: "Your coding agent can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners and co-owners, team memory.",
+  can: "Your coding agent can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners, team memory.",
   tasksCan:
     "Your coding agent can work on tasks as you do in Work, including your tasks on private projects. A task shows its project's key even if you can't open that project. This key can't open projects or reach your clients, money, docs, memory, people's details or agents.",
   cannot:
@@ -124,11 +125,13 @@ function expiresText(expiresAt: Date, now: Date): string {
 export function kinTasksKeyRows(
   keys: readonly KinTasksKey[],
   now: Date = kinNow(),
+  resolve: M = mFallback,
 ): readonly KinTasksKeyRow[] {
   return keys.map((key) => ({
     sessionId: key.sessionId,
     label: key.label,
     line: [
+      ...(key.answerCards ? [resolve(msg("can answer cards"))] : []),
       `Made ${formatKinTime(new Date(key.createdAt), now)}`,
       expiresText(new Date(key.expiresAt), now),
       key.lastUsedAt === null

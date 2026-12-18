@@ -200,7 +200,7 @@ vi.mock("../components/KinWorkPieces", () => ({
 import { KinMailRuleScreen } from "./KinMailRules";
 
 const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "To turn them on, ask whoever set up Avalon Flow's computer.";
+const WHERE = "To turn them on, set KIN_AGENT_WORK_LIMITS=true where Avalon Flow is installed.";
 const RUN_NOW_ON = "Runs it once on the newest mail it matches, even past its monthly limit.";
 const RUN_NOW_OFF = "Runs it once on the newest mail it matches.";
 
@@ -263,10 +263,10 @@ describe("a mail rule's page on the phone", () => {
     expect(buttons(container)).not.toContain("Change limit");
   });
 
-  it("tells a co-owner limits are off, but not where they are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     const container = await render(false, "co_owner");
     expect(seen(limitFact(container)?.querySelector("[data-value]"))).toBe(
-      ["12 this month", OFF].join("\n"),
+      ["12 this month", OFF, WHERE].join("\n"),
     );
   });
 

@@ -8,6 +8,7 @@ import {
   kinBilledName,
   kinUseClientInstead,
 } from "@t3tools/client-runtime/kin/kinBillTo";
+import { kinOwnerLevel } from "@t3tools/contracts";
 import { useKinListViewer } from "./state/kinChatOnly";
 import { kinListEntryControls } from "@t3tools/client-runtime/kin/kinListEntryControls";
 import { kinListVoidText } from "@t3tools/client-runtime/kin/kinListColumnCopy";
@@ -29,6 +30,7 @@ import {
   KIN_FIELD_FILES_MAX,
   kinCategoryLabel,
   kinListCanOpenToTeam,
+  kinListOffersArchiveOrRestore,
   kinListCanTogglePayments,
   kinListEntryView,
   kinListStateLabel,
@@ -294,6 +296,7 @@ export function KinListEntryBody(
   const finish =
     invoice !== null || !states.some((choice) => choice.state === "done") ? null : entry.finish;
   const recordsPayment = invoice !== null && draftNote === null && entry.finish?.pays != null;
+  const paysLeft = invoice === null && entry.finish?.pays != null;
   const invoiceHead =
     invoice === null
       ? null
@@ -899,9 +902,10 @@ export function KinListEntryBody(
           busy={busy}
           onMakePdf={props.onMake}
         />
-      ) : !canChange ? null : (
+      ) : !canChange && !((recordsPayment || paysLeft) && canPay) ? null : (
+        // Recording a payment is its own gate: a teammate keeping the books has it without `canChange`.
         <View className="gap-2">
-          {finish === null ? null : (
+          {finish === null || !canChange ? null : (
             <Button
               tone="primary"
               fullWidth
@@ -927,7 +931,7 @@ export function KinListEntryBody(
               }
             />
           )}
-          {finish?.pays == null || !canPay ? null : (
+          {!paysLeft || !canPay ? null : (
             <Button
               tone="secondary"
               fullWidth
@@ -1391,7 +1395,8 @@ function KinListSettingsGate(props: KinWorkTarget & { readonly list: KinListId }
 
 function KinListSettingsForm(props: KinWorkTarget & { readonly def: KinListDefinition }) {
   const navigation = useNavigation();
-  const { def, orgId } = props;
+  const { def, environmentId, orgId } = props;
+  const ownerLevel = kinOwnerLevel(useKinListViewer(environmentId, orgId)?.access);
   const changes = useKinListChanges(props);
   const [draft, setDraft] = useState(() => kinListEditDraftOf(def));
   const close = () => navigation.goBack();
@@ -1463,7 +1468,7 @@ function KinListSettingsForm(props: KinWorkTarget & { readonly def: KinListDefin
           ))}
         </ListSection>
       )}
-      {!kinListCanTogglePayments(def) ? null : (
+      {!(ownerLevel && kinListCanTogglePayments(def)) ? null : (
         <ListSection footer={KIN_LISTS.edit.paymentsDetail}>
           <KinWorkToggleRow
             label={KIN_LISTS.edit.payments}
@@ -1473,7 +1478,7 @@ function KinListSettingsForm(props: KinWorkTarget & { readonly def: KinListDefin
           />
         </ListSection>
       )}
-      {!kinListCanOpenToTeam(def) ? null : (
+      {!(ownerLevel && kinListCanOpenToTeam(def)) ? null : (
         <ListSection footer={KIN_LISTS.edit.teamDetail}>
           <KinWorkToggleRow
             label={KIN_LISTS.edit.team}
@@ -1485,36 +1490,46 @@ function KinListSettingsForm(props: KinWorkTarget & { readonly def: KinListDefin
       )}
       {def.fields.length === 0 ? null : (
         <ListSection title={KIN_LISTS.edit.fields}>
-          {def.fields.map((field) => (
-            <View key={field.key}>
-              <ListRowLayout
-                label={field.label}
-                {...(field.retired ? { description: KIN_LISTS.edit.retired } : {})}
-              />
-              <ListActionRow
-                label={`${field.retired ? KIN_LISTS.edit.restore : KIN_LISTS.edit.retire}: ${field.label}`}
-                disabled={changes.busy}
-                onPress={() =>
-                  void change(
-                    field.retired ? { restoreFields: [field.key] } : { retireFields: [field.key] },
-                  )
-                }
-              />
-            </View>
-          ))}
+          {def.fields.map((field) => {
+            const canChangeField =
+              ownerLevel || (field.type !== "money" && !(field.sensitive && field.type !== "file"));
+            return (
+              <View key={field.key}>
+                <ListRowLayout
+                  label={field.label}
+                  {...(field.retired ? { description: KIN_LISTS.edit.retired } : {})}
+                />
+                {canChangeField ? (
+                  <ListActionRow
+                    label={`${field.retired ? KIN_LISTS.edit.restore : KIN_LISTS.edit.retire}: ${field.label}`}
+                    disabled={changes.busy}
+                    onPress={() =>
+                      void change(
+                        field.retired
+                          ? { restoreFields: [field.key] }
+                          : { retireFields: [field.key] },
+                      )
+                    }
+                  />
+                ) : null}
+              </View>
+            );
+          })}
         </ListSection>
       )}
-      <ListSection {...(def.archivedAt === null ? { footer: KIN_LISTS.edit.archiveDetail } : {})}>
-        <ListActionRow
-          label={def.archivedAt === null ? KIN_LISTS.edit.archive : KIN_LISTS.edit.restoreList}
-          disabled={changes.busy}
-          onPress={() =>
-            void change({ archived: def.archivedAt === null }).then((ok) => {
-              if (ok) close();
-            })
-          }
-        />
-      </ListSection>
+      {!kinListOffersArchiveOrRestore(def, ownerLevel) ? null : (
+        <ListSection {...(def.archivedAt === null ? { footer: KIN_LISTS.edit.archiveDetail } : {})}>
+          <ListActionRow
+            label={def.archivedAt === null ? KIN_LISTS.edit.archive : KIN_LISTS.edit.restoreList}
+            disabled={changes.busy}
+            onPress={() =>
+              void change({ archived: def.archivedAt === null }).then((ok) => {
+                if (ok) close();
+              })
+            }
+          />
+        </ListSection>
+      )}
     </KinWorkFrame>
   );
 }

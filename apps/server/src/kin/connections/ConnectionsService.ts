@@ -2,7 +2,7 @@ import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
-import { requiresTap, type OperationMark } from "../operations/registry.ts";
+import { toolRequiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
   activeOwnerAudience,
@@ -94,6 +94,7 @@ import {
   KinWidgetId,
   ThreadId,
 } from "@t3tools/contracts";
+import { normalizeHostname } from "@t3tools/shared/hostClassification";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
@@ -135,21 +136,28 @@ import { type AgentIdentity, KinIdentity, type PersonIdentity } from "../chat/Ki
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KIN_MAIL_FILE_OWNER } from "../chat/KinAttachmentStore.ts";
 import { chatShared } from "../chat/sharing.ts";
-import { peopleBehind, turnAskerIsOwnerLevel, turnChat, turnHeldAskers } from "../lead/Audience.ts";
+import {
+  peopleBehind,
+  turnAsker,
+  turnAskerIsOwnerLevel,
+  turnChat,
+  turnHolds,
+  turnHeldAskers,
+} from "../lead/Audience.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { personOfChat } from "../questions/openQuestions.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import {
   isOnlyToolListingOf,
   markOutside,
-  outsideRead,
   type OutsideReadItem,
   outsideSource,
   outsideStamp,
-  OUTSIDE_REFUSAL,
   rememberTextLinks,
+  renderSource,
   stampKey,
 } from "../lead/OutsideContent.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
@@ -158,10 +166,12 @@ import {
   callable,
   changed,
   connectionAllowsTeammates,
+  connectionAskForHolders,
   connectionById,
   connectionEverById,
   connectionView,
   liveConnections,
+  holdConnectionNoteCard,
   pausedRefusal as paused,
   isOwnService,
   peopleMailboxes,
@@ -180,14 +190,22 @@ import {
   addressHost,
   addressKey,
 } from "./ConnectionRows.ts";
+import { HELPER_REFUSAL, KinResearchHelper } from "../lead/helperTurn.ts";
 import {
   KinConnectionSecrets,
   type ConnectionKey,
   type SignInSecret,
 } from "./ConnectionSecrets.ts";
-import { urlRefusal } from "./EgressGuard.ts";
+import { INSIDE_REFUSAL, insideOnly, urlRefusal } from "./EgressGuard.ts";
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
-import { closedToTeammates, ownDirectChat, turnMailboxes } from "./turnMailbox.ts";
+import {
+  closedToTeammates,
+  NOT_FOUND_HERE,
+  ownDirectChat,
+  ownMailboxesOutOfTurn,
+  ownMailboxOutOfTurn,
+  turnMailboxes,
+} from "./turnMailbox.ts";
 import { callPrivacy, markPrivate } from "./privateTurn.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { KinGatewayError, KinMcpGateway, type GatewayTarget } from "./McpGateway.ts";
@@ -207,14 +225,15 @@ import {
   ALWAYS_ASK_MAIL_TOOLS,
   DRAFT_NOTICES,
   MAYBE_DRAFT,
+  CALENDAR_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
+  addressesIn,
   SOLO_ALLOWED_CALENDAR_TOOLS,
   type MailAgendaEvent,
   type MailArrival,
   type MailActivity,
   type Mailbox,
-  type MailChange,
   type MailAttachment,
   type MailMessage,
   type MailProvider,
@@ -222,6 +241,8 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
+import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -231,6 +252,12 @@ import {
 import type { Memory } from "../memory/Memory.ts";
 import { mailKey } from "./mailKey.ts";
 import { MAIL_PRESETS, mailProviderOf } from "./mailProviders.ts";
+import {
+  makeMailFeed,
+  type KinMailArrivalRead,
+  type KinMailChanges,
+  type MailCursor,
+} from "./mailFeed.ts";
 import { mailSenderVoices } from "./mailSenderVoice.ts";
 import * as OAuth from "./OAuth.ts";
 import { makeGenerationGate } from "./OAuthVault.ts";
@@ -250,9 +277,10 @@ import {
   SERVICES,
   SIGN_IN_PRESETS,
 } from "./presets.ts";
-import { resultShownTexts, resultSource, resultText } from "./ResultText.ts";
-import { accessOf, accessSql, ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
-import { viewVisible } from "../work/teamView.ts";
+import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
+import { holds, holdsSql } from "../people/handoverRows.ts";
+import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { unreadableBy, viewVisible } from "../work/teamView.ts";
 import {
   attachmentOf,
   namedEntry,
@@ -391,9 +419,6 @@ export const MAILBOX_MOVED = {
 const MOVE_MAIL_ONLY = "Only a Google or Microsoft mailbox can move. Nothing changed.";
 export const MOVE_ADDRESS_TWICE = (address: string) =>
   `${address} is connected twice in Avalon Flow. Disconnect the other one first. Nothing changed.`;
-/** Kin keeps no record of who signed a company mailbox in, so only the owner takes one. */
-export const MOVE_OWNER_ONLY =
-  "Only the owner makes a company mailbox their own. If this is your personal account, remove it here and connect it again under Your mailboxes. Nothing changed.";
 export const MOVE_PAUSED =
   "This mailbox is paused. Resume it first, then make it your own. Nothing changed.";
 export const MONEY_CONFIRM =
@@ -674,6 +699,7 @@ export type KinKeyAsk = (ask: {
   readonly label: string;
   readonly connectionId: string;
   readonly reason: string;
+  readonly afterReading?: string;
 }) => Effect.Effect<
   | { readonly _tag: "value"; readonly key: Redacted.Redacted<string> }
   | {
@@ -760,40 +786,13 @@ export type KinConnectionActivity =
       }>;
     }
   | { readonly _tag: "unsupported"; readonly connectionId: KinConnectionId };
-/** Where a mailbox's change feed stands: the vendor's position, and when it was last read. */
-const MailCursor = Schema.Struct({ position: Schema.String, at: Schema.Number });
-export type MailCursor = typeof MailCursor.Type;
-const MailCursorJson = Schema.fromJsonString(MailCursor);
-const readMailCursor = Schema.decodeOption(MailCursorJson);
-const mailCursorText = Schema.encodeSync(MailCursorJson);
-/**
- * Neither vendor bounds a position's life (Gmail: "at least a week, but … only a few hours";
- * Graph: "the upper limit isn't fixed"), so Kin does: older than this is a gap. Mail received
- * more than a day before the last read is existing mail, never an arrival (EEVEE's window).
- */
-export const MAIL_FEED_WINDOW = { positionMaxAgeMs: WEEK_MS, marginMs: DAY_MS } as const;
-/** The Inbox's changes since a mailbox's feed was last kept, as ids; server use only. */
-export type KinMailChanges =
-  | { readonly _tag: "off" }
-  | {
-      readonly _tag: "read";
-      /** Every address the account receives and sends as. */
-      readonly addresses: ReadonlyArray<string>;
-      /** A message the vendor received before this is existing mail. */
-      readonly floor: number;
-      /** A message received at or before this came while it was someone's own (`ownUntil`). */
-      readonly ownUntil: number | null;
-      readonly changes: ReadonlyArray<MailChange>;
-      /** What `changesSeen` keeps once these are handled. */
-      readonly cursor: MailCursor;
-      readonly more: boolean;
-      /** A stretch the feed couldn't see: its position was too old or the vendor forgot it. */
-      readonly gap: { readonly from: number; readonly to: number } | null;
-    };
-export type KinMailArrivalRead =
-  | { readonly _tag: "read"; readonly messageId: string; readonly arrival: MailArrival }
-  | { readonly _tag: "gone"; readonly messageId: string }
-  | { readonly _tag: "unreadable"; readonly messageId: string };
+export {
+  MAIL_FEED_WINDOW,
+  type KinMailArrivalRead,
+  type KinMailChanges,
+  type MailCursor,
+  type MailOwed,
+} from "./mailFeed.ts";
 type AskRow = {
   readonly askId: string;
   readonly connectionId: string;
@@ -836,7 +835,7 @@ const teammateGone = Effect.fnUntraced(function* (
   connection: ConnectionRow,
   tool: ToolRow,
 ) {
-  if (!connectionAllowsTeammates(connection))
+  if (connection.kind === "remote" && !connectionAllowsTeammates(connection))
     return `Teammates can't use ${connection.label} now ("Teammates can use this connection" is off), so nothing was sent.`;
   if (
     requiresOwnerLevelTool(
@@ -865,9 +864,9 @@ const teammateGone = Effect.fnUntraced(function* (
   return `${asker.name} is no longer in the chat they asked from, so nothing was sent.`;
 });
 /**
- * Why a confirmed ask may not go now, or null: checked at the tap and again at dispatch. A card
- * drawn after outside text, or held for an owner whatever the tool's mode (a teammate asked, or
- * others read the chat), may go with its tool marked Read; any other needs Ask me still.
+ * Why a confirmed ask may not go now, or null: checked at the tap and at dispatch. A card held
+ * whatever the tool's mode (outside text, a teammate, a shared chat, an always-tap tool, a
+ * calendar change that reaches others) may go with it Allowed; any other needs Ask me still.
  */
 const askBlocked = Effect.fnUntraced(function* (
   orgId: KinOrgId,
@@ -880,6 +879,17 @@ const askBlocked = Effect.fnUntraced(function* (
     return "Avalon Flow can no longer read what this card was for, so nothing was sent.";
   if (connection === undefined || connection.pausedAt !== null)
     return "The connection is removed or paused, so nothing was sent.";
+  if (
+    prepared._tag === "call" &&
+    prepared.mailboxPerson !== undefined &&
+    (connection.personId !== prepared.mailboxPerson ||
+      confirm.by !== prepared.mailboxPerson ||
+      (yield* personOfChat(orgId, row.chatId)) !== heldAskersOf(row.askedBy)[0] ||
+      mailProviderOf(connection) === undefined ||
+      connection.state !== "active" ||
+      (row.toolName !== MAIL_TOOL.search && row.toolName !== MAIL_TOOL.read))
+  )
+    return "The mailbox read was not allowed.";
   if (!signedInAsShown(row, connection)) return accountMoved(connection, prepared._tag === "email");
   const [tool] = (yield* toolsOf(orgId, row.connectionId)).filter(
     (candidate) => candidate.name === row.toolName,
@@ -889,7 +899,18 @@ const askBlocked = Effect.fnUntraced(function* (
     !callable(tool) ||
     !(
       tool.mode === "ask" ||
-      ((row.outsideFrom !== null || row.teammateHeld === 1 || row.sharedHeld === 1) &&
+      ((row.outsideFrom !== null ||
+        row.teammateHeld === 1 ||
+        row.sharedHeld === 1 ||
+        toolRequiresTap(
+          operationMarkFromTool(
+            tool.marksJson,
+            tool.ownerMarksJson,
+            alwaysAsk(connection, tool.name),
+            tool.pinDigest,
+          ),
+        ) ||
+        (connection.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name))) &&
         tool.mode === "read")
     ) ||
     tool.pinDigest !== row.pinDigest
@@ -902,9 +923,10 @@ const askBlocked = Effect.fnUntraced(function* (
   // An owner's ask held only because others read the chat she asked in still runs on an owner's
   // tap once the connection is closed to teammates: the tap is owner level, and what it returns
   // goes only to the confirmer's own chat (`heldCallIn`), never to the chat it was asked in.
-  // From a person's own mailbox, a file they can't read now never goes, nor comes back to them.
-  if (connection.personId != null && !(yield* filesReadable(orgId, connection.personId, prepared)))
-    return UNREADABLE_FILE;
+
+  // A file the mailbox's own person, or else whoever confirms, can't read now never goes.
+  const reader = connection.personId ?? confirm.by;
+  if (reader !== null && !(yield* filesReadable(orgId, reader, prepared))) return UNREADABLE_FILE;
   return (
     (yield* subjectClosed(orgId, prepared)) ??
     (yield* mailFilesBlocked(confirm.files, orgId, confirm.by, prepared, ATTACHMENT_CHANGED)) ??
@@ -1031,23 +1053,36 @@ export const UNREADABLE_FILE =
 /**
  * Why `personId` may not Confirm a send on `connection`, or null when they may. A person's own
  * mailbox: that person alone, while they are on the team, and owner level as well for a quote or
- * invoice. The company's: the owner level, as always.
+ * invoice. The company's: the owner level, whoever holds that mailbox for mail without money,
+ * and a Connections holder for an ordinary shared company tool.
  */
 export const confirmRefusal = Effect.fn("KinConnections.confirmRefusal")(function* (
   orgId: KinOrgId,
-  connection: Pick<ConnectionRow, "personId"> | undefined,
+  connection: (Pick<ConnectionRow, "personId"> & { readonly connectionId?: string }) | undefined,
   personId: string,
   prepared: Prepared | undefined,
+  askId?: string,
 ) {
   const level = yield* ownerLevel(orgId, KinPersonId.make(personId));
   const own = connection?.personId ?? null;
-  if (own === null)
-    return level ? null : "Only the owner or a co-owner confirms what Avalon Flow sends.";
-  if (own !== personId) return OWN_CONFIRM_ONLY;
   const sql = yield* SqlClient.SqlClient;
   const present = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
     AND person_id = ${personId} AND removed_at IS NULL LIMIT 1`;
-  if (present.length === 0) return OWN_CONFIRM_ONLY;
+  if (own === null)
+    return present.length > 0 &&
+      (level ||
+        prepared?._tag === "event" ||
+        prepared?._tag === "eventDelete" ||
+        (connection?.connectionId !== undefined &&
+          (yield* holds(orgId, KinPersonId.make(personId), "mailbox", connection.connectionId)) &&
+          !(yield* carriesMoney(orgId, prepared))) ||
+        (prepared?._tag === "call" &&
+          askId !== undefined &&
+          (yield* holds(orgId, KinPersonId.make(personId), "connections")) &&
+          (yield* connectionAskForHolders(orgId, { askId }))))
+      ? null
+      : "Only an owner confirms what Avalon Flow sends.";
+  if (own !== personId || present.length === 0) return OWN_CONFIRM_ONLY;
   if (!level && (yield* carriesMoney(orgId, prepared))) return MONEY_CONFIRM;
   return null;
 });
@@ -1233,10 +1268,14 @@ export class KinConnections extends Context.Service<
     /**
      * Server use only (the arrival feed, never an agent tool): the Inbox's change record after
      * the stored position, ids only. `off` when the owner hasn't marked its mail reads Read.
+     * These reads reach a company mailbox, or the own mailbox of the person `own` names.
+     * `from`: a cursor not yet stored, to read the next page from.
      */
     readonly changes: (
       orgId: KinOrgId,
       connectionId: string,
+      own?: string,
+      from?: MailCursor,
     ) => Effect.Effect<KinMailChanges, KinChatError>;
     /** Each message's headers, read once by id; a message that fails to read is `unreadable`. */
     readonly arrivals: (
@@ -1244,12 +1283,14 @@ export class KinConnections extends Context.Service<
       connectionId: string,
       messageIds: ReadonlyArray<string>,
       partHints?: (arrival: MailArrival) => boolean,
+      own?: string,
     ) => Effect.Effect<ReadonlyArray<KinMailArrivalRead>, KinChatError>;
     /** Keeps a `changes` cursor once what it named is handled; null starts afresh next read. */
     readonly changesSeen: (
       orgId: KinOrgId,
       connectionId: string,
       cursor: MailCursor | null,
+      own?: string,
     ) => Effect.Effect<void, KinChatError>;
     /**
      * Server use only (a pulse, never an agent tool): one mail thread's messages with their text,
@@ -1260,6 +1301,7 @@ export class KinConnections extends Context.Service<
       orgId: KinOrgId,
       connectionId: string,
       threadId: string,
+      own?: string,
     ) => Effect.Effect<ReadonlyArray<MailMessage>, KinChatError>;
     /** Company mailboxes Kin may search for bills. Server use only, never an agent tool. */
     readonly billMailboxes: (
@@ -1497,6 +1539,8 @@ const make = Effect.gen(function* () {
   const chatService = yield* KinChatService;
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path | ServerConfig>();
   const readAttachment = yield* makeMailAttachmentReader.pipe(Effect.provide(files));
+  const serverPort = (yield* ServerConfig.pipe(Effect.provide(files))).port;
+  const isOwnPort = (url: string) => Number(new URL(url).port || 443) === serverPort;
   const http = yield* HttpClient.HttpClient;
   const signInAddress = yield* Config.String("KIN_SIGN_IN_ADDRESS").pipe(
     Config.withDefault(DEFAULT_SIGN_IN_ADDRESS),
@@ -1509,12 +1553,18 @@ const make = Effect.gen(function* () {
     ? githubLogin.value.account()
     : Effect.succeed(null);
 
-  const owner = Effect.fn("KinConnections.owner")(function* (people: People, orgId: KinOrgId) {
-    if (!people.some((person) => person.orgId === orgId)) return yield* notFound;
-    const caller = people.find((person) => person.orgId === identity.owner.orgId);
-    const isOwner =
-      caller !== undefined && (yield* ownerLevel(caller.orgId, caller.personId).pipe(provideSql));
-    if (identity.owner.orgId !== orgId || !isOwner) return yield* notOwner;
+  const manage = Effect.fn("KinConnections.manage")(function* (
+    people: People,
+    orgId: KinOrgId,
+    ownerOnly = false,
+  ) {
+    const caller = people.find((person) => person.orgId === orgId);
+    if (caller === undefined) return yield* notFound;
+    if (identity.owner.orgId !== orgId) return yield* notOwner;
+    const allowed = ownerOnly
+      ? ownerLevel(orgId, caller.personId)
+      : holds(orgId, caller.personId, "connections");
+    if (!(yield* allowed.pipe(provideSql))) return yield* notOwner;
   });
   const touched = (orgId: KinOrgId) => refresh.touch(orgId, "connections");
 
@@ -1526,6 +1576,17 @@ const make = Effect.gen(function* () {
         () => notFound,
       ),
     );
+  /** `live`, or the live own mailbox of `own`: only a caller naming its person reads one. */
+  const liveOrOwn = (orgId: KinOrgId, connectionId: string, own: string | undefined) =>
+    own === undefined
+      ? live(orgId, connectionId)
+      : connectionById(orgId, connectionId).pipe(
+          provideSql,
+          Effect.filterOrFail(
+            (row): row is ConnectionRow => row !== undefined && row.personId === own,
+            () => notFound,
+          ),
+        );
   const detail = Effect.fn("KinConnections.detail")(function* (
     orgId: KinOrgId,
     connectionId: string,
@@ -1574,7 +1635,7 @@ const make = Effect.gen(function* () {
     Effect.map(sendSignInNeeded(row), (needed) =>
       needed ? { needsSignInToSend: true as const } : {},
     );
-  const view = Effect.fn("KinConnections.view")(function* (orgId: KinOrgId) {
+  const view = Effect.fn("KinConnections.view")(function* (orgId: KinOrgId, people: People) {
     const rows = yield* liveConnections(orgId).pipe(provideSql);
     const connections = yield* Effect.forEach(rows, (row) =>
       toolsOf(orgId, row.connectionId).pipe(
@@ -1582,7 +1643,10 @@ const make = Effect.gen(function* () {
         Effect.flatMap((tools) => withSendState(row, connectionView(row, tools))),
       ),
     );
-    const own = yield* peopleMailboxes(orgId).pipe(provideSql);
+    const caller = people.find((person) => person.orgId === orgId)!;
+    const own = (yield* ownerLevel(orgId, caller.personId).pipe(provideSql))
+      ? yield* peopleMailboxes(orgId).pipe(provideSql)
+      : [];
     const mailboxes = yield* Effect.forEach(
       own.filter((row) => !isOwnService(row)),
       (row) =>
@@ -1789,6 +1853,7 @@ const make = Effect.gen(function* () {
       } satisfies GatewayTarget;
     }
     if (row.url === null) return yield* fail("unavailable", "This connection has no address.");
+    const inside = row.insideHost == null || isOwnPort(row.url) ? {} : { inside: row.insideHost };
     if (row.auth !== "key")
       return {
         connectionId: row.connectionId,
@@ -1796,6 +1861,7 @@ const make = Effect.gen(function* () {
         protocolVersion: row.protocolVersion,
         headers: undefined,
         credentials: Redacted.make([]),
+        ...inside,
       } satisfies GatewayTarget;
     const stored = yield* secrets.get(row.connectionId);
     if (Option.isNone(stored))
@@ -1811,6 +1877,7 @@ const make = Effect.gen(function* () {
       protocolVersion: row.protocolVersion,
       headers: Redacted.make({ [header]: value }),
       credentials: Redacted.make(credentialForms([key, value])),
+      ...inside,
     } satisfies GatewayTarget;
   });
 
@@ -1953,6 +2020,15 @@ const make = Effect.gen(function* () {
     account: row.accountLabel,
     addresses: sendAsOf(row).map((one) => one.address),
   });
+  /** While Money is off, mail from known bank senders is left out of an agent's mailbox reads. */
+  const quietBanks = (orgId: KinOrgId) =>
+    sectionOnFor(orgId, "money").pipe(
+      Effect.flatMap((on) => quietBankSenderAddresses(orgId, on)),
+      provideSql,
+      Effect.orElseSucceed(() => new Set<string>()),
+    );
+  const quietFrom = (quiet: ReadonlySet<string>, from: string | null) =>
+    quiet.has(normalizeAddress(addressesIn(from)[0]) ?? "");
   // Pictures drawn from attachments, per turn: a turn's reads share one chat upload's allowance.
   const attachmentPages = new Map<string, ReturnType<typeof attachmentPageBudget>>();
   const turnPages = (wakeupId: string) => {
@@ -2000,7 +2076,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (file.threadId !== threadId)
+    if (file.threadId !== threadId || quietFrom(yield* quietBanks(orgId), file.from))
       return yield* new KinGatewayError({
         reason: "protocol",
         message: `No message ${messageId} in that thread.`,
@@ -2055,14 +2131,16 @@ const make = Effect.gen(function* () {
     const attachmentId = args["attachmentId"];
     if (provider !== undefined && tool.name === MAIL_TOOL.read && attachmentId !== undefined)
       return yield* attachmentRead(turn, row, provider, args);
-    if (provider !== undefined)
+    if (provider !== undefined) {
+      const quiet = yield* quietBanks(orgId);
       return yield* withSignIn(orgId, row, (force) =>
         Effect.all([tokenOf(orgId, row, force), Clock.currentTimeMillis]).pipe(
           Effect.flatMap(([token, now]) =>
-            provider.call(http, token, mailboxOf(row), tool.name, args, now),
+            provider.call(http, token, mailboxOf(row), tool.name, args, now, quiet),
           ),
         ),
       );
+    }
     return yield* withSignIn(orgId, row, (force) =>
       target(orgId, row, force).pipe(
         Effect.flatMap((to) => gateway.callTool(to, tool, args, { read })),
@@ -2140,7 +2218,7 @@ const make = Effect.gen(function* () {
             url_host, auth, auth_header, reach, state, account_label, send_as_json, issuer,
             resource, protocol_version, instructions_text, instructions_digest,
             instructions_accepted_text, instructions_accepted_digest, created_at, updated_at,
-            listed_at, last_ok_at, person_id, account_key)
+            listed_at, last_ok_at, person_id, account_key, inside_host)
           SELECT ${orgId}, ${row.connectionId}, ${row.preset}, ${row.label}, ${row.kind},
             ${row.url}, ${row.urlHost}, ${row.auth}, ${row.authHeader}, ${row.reach}, 'active',
             ${row.accountLabel}, ${row.sendAsJson}, ${signIn?.issuer ?? null},
@@ -2148,7 +2226,7 @@ const make = Effect.gen(function* () {
             ${listed.protocolVersion}, ${listed.instructions ?? null},
             ${instructionsDigest(listed.instructions)}, ${listed.instructions ?? null},
             ${instructionsDigest(listed.instructions)}, ${now}, ${now}, ${now}, ${now},
-            ${row.personId ?? null}, ${key}
+            ${row.personId ?? null}, ${key}, ${row.insideHost ?? null}
           -- In this statement: a person's own mailbox needs them on the team, and a mail address
           -- is one live connection in the company, whoever's and wherever.
           WHERE (${row.personId ?? null} IS NULL OR EXISTS (SELECT 1 FROM kin_people
@@ -2883,19 +2961,53 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const ownerOp = <I extends { readonly orgId: KinOrgId }, A, E>(
+  const companyOp = <I extends { readonly orgId: KinOrgId }, A, E>(
     name: string,
     run: (input: I, people: People) => Effect.Effect<A, E>,
+    ownerOnly = false,
   ): Owner<I, A> =>
     Effect.fn(`KinConnections.${name}`)(function* (people: People, input: I) {
-      yield* owner(people, input.orgId);
+      yield* manage(people, input.orgId, ownerOnly);
       return yield* run(input, people);
     }, settle);
+
+  /**
+   * An address inside the owner's own network, by name or by what the name resolves to: reached
+   * only on an owner's Allow for that host (`asked`), never on a person's own connection
+   * (`owner` undefined) or Avalon Flow's own port. Without the Allow, the host to ask about.
+   */
+  const insideGate = Effect.fnUntraced(function* (
+    host: string,
+    url: string,
+    owner: boolean | undefined,
+    asked: boolean,
+  ) {
+    if (owner === undefined) return yield* fail("invalid_state", INSIDE_REFUSAL);
+    if (!owner)
+      return yield* fail(
+        "not_allowed",
+        "Only an owner can add a connection to an address inside your own network.",
+      );
+    if (isOwnPort(url))
+      return yield* fail(
+        "invalid_state",
+        "That is Avalon Flow's own address, so it can't connect.",
+      );
+    if (asked) return host;
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: `${host} is inside your own network. Allow this connection to reach it?`,
+      insideHost: host,
+    });
+  });
+  const insideRefused = (error: unknown) =>
+    isGatewayError(error) && error.reason === "refused_address" && error.message === INSIDE_REFUSAL;
 
   /** Adds a key connection: the company's (`personId` null) or that person's own. */
   const addRow = Effect.fnUntraced(function* (
     input: KinConnectionAddInput,
     personId: string | null,
+    owner?: boolean,
   ) {
     if (input.service !== "custom" && KEY_PRESETS[input.service] === undefined)
       return yield* fail(
@@ -2906,8 +3018,12 @@ const make = Effect.gen(function* () {
     const url = preset?.url ?? input.url;
     if (url === undefined || !URL.canParse(url))
       return yield* fail("invalid_state", "Enter the server's address, starting with https://.");
+    const host = normalizeHostname(new URL(url).hostname);
+    const asked = input.allowInside !== undefined && normalizeHostname(input.allowInside) === host;
+    const inside = insideOnly(new URL(url));
     const refused = urlRefusal(new URL(url));
-    if (refused !== undefined) return yield* fail("invalid_state", refused);
+    if (refused !== undefined && inside === undefined) return yield* fail("invalid_state", refused);
+    const insideHost = inside === undefined ? null : yield* insideGate(inside, url, owner, asked);
     const auth =
       preset !== undefined ? "key" : (input.auth ?? (input.key === undefined ? "none" : "key"));
     const header = preset !== undefined ? DEFAULT_KEY_HEADER : (input.header ?? DEFAULT_KEY_HEADER);
@@ -2943,7 +3059,10 @@ const make = Effect.gen(function* () {
       pausedAt: null,
       removedAt: null,
       personId,
+      insideHost,
     };
+    const listing = (reach: ConnectionRow) =>
+      listFor(input.orgId, reach).pipe(Effect.map((listed) => ({ listed, reach })));
     // Reached before anything is saved: an address or key that doesn't work leaves nothing,
     // and nor does a failure or an interruption anywhere before the row commits.
     const saved = Effect.gen(function* () {
@@ -2952,15 +3071,31 @@ const make = Effect.gen(function* () {
           connectionId,
           Redacted.make<ConnectionKey>({ header, key: Redacted.value(input.key!) }),
         );
-      const listed = yield* listFor(input.orgId, row);
-      yield* insertConnection(input.orgId, row, listed, undefined);
+      // A public name the lookup found inside the network asks as an inside address does.
+      const { listed, reach } = yield* listing(row).pipe(
+        Effect.catchIf(
+          (error) => insideHost === null && insideRefused(error),
+          () =>
+            insideGate(host, url, owner, asked).pipe(
+              Effect.flatMap((allowed) => listing({ ...row, insideHost: allowed })),
+            ),
+        ),
+      );
+      yield* insertConnection(input.orgId, reach, listed, undefined);
     });
     yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return row;
   });
-  const add = ownerOp("add", (input: KinConnectionAddInput) =>
-    addRow(input, null).pipe(Effect.flatMap((row) => detail(input.orgId, row.connectionId))),
-  );
+  const add = Effect.fn("KinConnections.add")(function* (
+    people: People,
+    input: KinConnectionAddInput,
+  ) {
+    yield* manage(people, input.orgId, input.key !== undefined);
+    const caller = people.find((person) => person.orgId === input.orgId)!;
+    const owner = yield* ownerLevel(input.orgId, caller.personId).pipe(provideSql);
+    const row = yield* addRow(input, null, owner);
+    return yield* detail(input.orgId, row.connectionId);
+  }, settle);
 
   /**
    * A new key's generation, for a connection not removed: an Allowed chosen for the old key's
@@ -3071,14 +3206,17 @@ const make = Effect.gen(function* () {
     yield* gateway.invalidate(row.connectionId);
     yield* relist(input.orgId, row).pipe(Effect.ignore);
   });
-  const setKey = ownerOp("setKey", (input: KinConnectionSetKeyInput, people) =>
-    Effect.gen(function* () {
-      yield* replaceKey(input, people, "rpc", yield* live(input.orgId, input.connectionId));
-      return yield* detail(input.orgId, input.connectionId);
-    }),
+  const setKey = companyOp(
+    "setKey",
+    (input: KinConnectionSetKeyInput, people) =>
+      Effect.gen(function* () {
+        yield* replaceKey(input, people, "rpc", yield* live(input.orgId, input.connectionId));
+        return yield* detail(input.orgId, input.connectionId);
+      }),
+    true,
   );
 
-  const refreshTools = ownerOp("refreshTools", (input: KinConnectionRef) =>
+  const refreshTools = companyOp("refreshTools", (input: KinConnectionRef) =>
     Effect.gen(function* () {
       yield* relist(input.orgId, yield* live(input.orgId, input.connectionId));
       return yield* detail(input.orgId, input.connectionId);
@@ -3088,7 +3226,7 @@ const make = Effect.gen(function* () {
   const setToolModes: Owner<KinConnectionSetToolModesInput, KinConnectionDetail> = Effect.fn(
     "KinConnections.setToolModes",
   )(function* (people: People, input: KinConnectionSetToolModesInput) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId);
     const callerPerson = people.find((person) => person.orgId === input.orgId)!;
     const refused = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -3184,7 +3322,7 @@ const make = Effect.gen(function* () {
   const setToolAudience: Owner<KinConnectionSetToolAudienceInput, KinConnectionDetail> = Effect.fn(
     "KinConnections.setToolAudience",
   )(function* (people: People, input: KinConnectionSetToolAudienceInput) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId);
     const callerPerson = people.find((person) => person.orgId === input.orgId)!;
     const refused = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -3268,7 +3406,7 @@ const make = Effect.gen(function* () {
       people: People,
       input: KinConnectionSetTeammatesAllowedInput,
     ) {
-      yield* owner(people, input.orgId);
+      yield* manage(people, input.orgId);
       const callerPerson = people.find((person) => person.orgId === input.orgId)!;
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -3320,7 +3458,7 @@ const make = Effect.gen(function* () {
       return yield* detail(input.orgId, input.connectionId);
     }, settle);
 
-  const acceptToolChanges = ownerOp("acceptToolChanges", (input: KinConnectionAcceptInput) =>
+  const acceptToolChanges = companyOp("acceptToolChanges", (input: KinConnectionAcceptInput) =>
     Effect.gen(function* () {
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -3364,7 +3502,7 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const update = ownerOp("update", (input: KinConnectionUpdateInput) =>
+  const update = companyOp("update", (input: KinConnectionUpdateInput) =>
     Effect.gen(function* () {
       yield* live(input.orgId, input.connectionId);
       const now = yield* Clock.currentTimeMillis;
@@ -3379,7 +3517,7 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const setReach = ownerOp("setReach", (input: KinConnectionSetReachInput) =>
+  const setReach = companyOp("setReach", (input: KinConnectionSetReachInput) =>
     Effect.gen(function* () {
       yield* live(input.orgId, input.connectionId);
       const now = yield* Clock.currentTimeMillis;
@@ -3472,11 +3610,12 @@ const make = Effect.gen(function* () {
     input: KinConnectionRef,
     close: CloseCards = () => Effect.void,
   ) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId);
     const row = yield* connectionById(input.orgId, input.connectionId).pipe(provideSql);
     if (row === undefined) return yield* notFound;
     // A person's own mailbox or connection the owner level removes: its waiting cards close.
-    if (row.personId != null)
+    if (row.personId != null) {
+      yield* manage(people, input.orgId, true);
       yield* removeOwn(
         input.orgId,
         row,
@@ -3484,7 +3623,7 @@ const make = Effect.gen(function* () {
         people.find((person) => person.orgId === input.orgId)!.personId,
         "remove",
       );
-    else {
+    } else {
       const now = yield* Clock.currentTimeMillis;
       // Agents stop at once; the key goes after, and a failure there leaves nothing callable.
       // Under the fence a key replacement takes, so none stores a key after this lands.
@@ -3492,7 +3631,8 @@ const make = Effect.gen(function* () {
         [input.connectionId],
         sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`UPDATE kin_connections SET removed_at = ${now}, updated_at = ${now}
+            yield* sql`UPDATE kin_connections SET removed_at = ${now}, updated_at = ${now},
+                inside_host = NULL
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND removed_at IS NULL`;
             yield* pauseMailRulesFor(
@@ -3513,7 +3653,7 @@ const make = Effect.gen(function* () {
       yield* gateway.invalidate(input.connectionId);
       yield* secrets.remove(input.connectionId);
     }
-    return yield* view(input.orgId);
+    return yield* view(input.orgId, people);
   }, settle);
 
   /** The caller's person in `orgId`, for their own mailbox: anyone on the team. */
@@ -3565,9 +3705,8 @@ const make = Effect.gen(function* () {
         AND person_id = ${personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* notFound;
       const own = yield* personConnections(orgId, personId).pipe(provideSql);
-      const company = (yield* ownerLevel(orgId, personId).pipe(provideSql))
-        ? yield* liveConnections(orgId).pipe(provideSql)
-        : [];
+      // Every teammate's chat reads the company calendars (`turnMailboxes`), so Dates shows them too.
+      const company = yield* liveConnections(orgId).pipe(provideSql);
       return [...own, ...company].flatMap((row) => {
         const provider = mailProviderOf(row);
         return provider !== undefined && row.pausedAt === null ? [{ row, provider }] : [];
@@ -3835,8 +3974,7 @@ const make = Effect.gen(function* () {
   ) {
     const personId = yield* self(people, input.orgId);
     const orgId = input.orgId;
-    if (!(yield* ownerLevel(orgId, KinPersonId.make(personId)).pipe(provideSql)))
-      return yield* notOwner;
+    yield* manage(people, orgId, input.to === "mine");
     const to = input.to === "mine" ? personId : null;
     const row = yield* connectionEverById(orgId, input.connectionId).pipe(provideSql);
     // Someone else's own mailbox looks unknown, as everywhere.
@@ -3853,11 +3991,6 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     }
     if ((row.personId ?? null) === to) return yield* myMailbox(orgId, personId);
-    if (
-      to !== null &&
-      (yield* accessOf(orgId, KinPersonId.make(personId)).pipe(provideSql)) !== "owner"
-    )
-      return yield* fail("not_allowed", MOVE_OWNER_ONLY);
     if (mailProviderOf(row) === undefined || row.auth !== "oauth" || row.accountLabel === null)
       return yield* fail("invalid_state", MOVE_MAIL_ONLY);
     if (to !== null && row.pausedAt !== null) return yield* fail("invalid_state", MOVE_PAUSED);
@@ -3870,13 +4003,10 @@ const make = Effect.gen(function* () {
         if (Option.isSome(stored)) yield* secrets.setSignIn(connectionId, stored.value);
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            // The mover is still on the team and may move it this way (the owner takes a company
-            // one; owner level gives their own), and the row still of the kind read.
             const mover = yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${orgId}
               AND p.person_id = ${personId} AND p.removed_at IS NULL
-              AND ${sql.literal(to === null ? ownerLevelSql("p.org_id", "p.person_id") : `${accessSql("p")} = 'owner'`)}`;
-            if (mover.length === 0)
-              return yield* to === null ? notOwner : fail("not_allowed", MOVE_OWNER_ONLY);
+              AND ${sql.literal(to === null ? holdsSql("p.org_id", "p.person_id", "connections") : ownerLevelSql("p.org_id", "p.person_id"))}`;
+            if (mover.length === 0) return yield* notOwner;
             const ended = yield* sql`UPDATE kin_connections
               SET removed_at = ${now}, updated_at = ${now}
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
@@ -3964,7 +4094,7 @@ const make = Effect.gen(function* () {
     people: People,
     input: KinConnectionCallsInput,
   ) {
-    yield* owner(people, input.orgId);
+    yield* manage(people, input.orgId, true);
     const caller = people.find((person) => person.orgId === input.orgId)?.personId;
     const limit = input.limit ?? 50;
     const [beforeAt, beforeId] = (input.before ?? "").split(":");
@@ -4153,7 +4283,7 @@ const make = Effect.gen(function* () {
       expiresAt,
     } satisfies KinConnectionSignInStart;
   });
-  const signInStart = ownerOp("signInStart", (input: KinConnectionSignInStartInput) =>
+  const signInStart = companyOp("signInStart", (input: KinConnectionSignInStartInput) =>
     startSignIn(input, null, undefined),
   );
 
@@ -4380,36 +4510,39 @@ const make = Effect.gen(function* () {
     yield* saved.pipe(Effect.onError(() => forget(input.orgId, connectionId)));
     return connectionId;
   });
-  const signInFinish = ownerOp("signInFinish", (input: KinConnectionSignInFinishInput) =>
+  const signInFinish = companyOp("signInFinish", (input: KinConnectionSignInFinishInput) =>
     finishSignIn(input, null).pipe(
       Effect.flatMap((connectionId) => detail(input.orgId, connectionId)),
     ),
   );
 
-  const setSignInClient = ownerOp("setSignInClient", (input: KinConnectionSetSignInClientInput) =>
-    Effect.gen(function* () {
-      const client = input.client;
-      const provider = mailProviderOf({ kind: "builtin", preset: input.service });
-      if (
-        client !== null &&
-        provider !== undefined &&
-        !provider.signIn.clientId.test(client.clientId)
-      )
-        return yield* fail("invalid_state", provider.signIn.notClient);
-      yield* secrets.setClient(
-        input.service,
-        client === null
-          ? Option.none()
-          : Option.some(
-              Redacted.make({
-                clientId: client.clientId,
-                clientSecret: secretOf(client.clientSecret),
-              }),
-            ),
-      );
-      yield* touched(input.orgId);
-      return yield* view(input.orgId);
-    }),
+  const setSignInClient = companyOp(
+    "setSignInClient",
+    (input: KinConnectionSetSignInClientInput, people) =>
+      Effect.gen(function* () {
+        const client = input.client;
+        const provider = mailProviderOf({ kind: "builtin", preset: input.service });
+        if (
+          client !== null &&
+          provider !== undefined &&
+          !provider.signIn.clientId.test(client.clientId)
+        )
+          return yield* fail("invalid_state", provider.signIn.notClient);
+        yield* secrets.setClient(
+          input.service,
+          client === null
+            ? Option.none()
+            : Option.some(
+                Redacted.make({
+                  clientId: client.clientId,
+                  clientSecret: secretOf(client.clientSecret),
+                }),
+              ),
+        );
+        yield* touched(input.orgId);
+        return yield* view(input.orgId, people);
+      }),
+    true,
   );
 
   const readableTools = Effect.fn("KinConnections.readableTools")(function* (
@@ -4508,108 +4641,30 @@ const make = Effect.gen(function* () {
             THEN COALESCE(excluded.calendar_cursor, calendar_cursor) ELSE calendar_cursor END`;
   }, settle);
 
-  const changes = Effect.fn("KinConnections.changes")(function* (
-    orgId: KinOrgId,
-    connectionId: string,
-  ) {
-    const row = yield* live(orgId, connectionId);
-    const provider = mailProviderOf(row);
-    if (row.pausedAt !== null || row.state !== "active") return { _tag: "off" } as const;
-    if (provider === undefined || !mailReadOn(yield* readableTools(orgId, row.connectionId))) {
-      // Turned back on later, the feed starts from then: what came while off isn't news.
-      yield* sql`UPDATE kin_connection_cursors SET mail_cursor = NULL
-        WHERE org_id = ${orgId} AND connection_id = ${connectionId} AND mail_cursor IS NOT NULL`;
-      return { _tag: "off" } as const;
-    }
-    const [stored] = yield* sql<{ mailCursor: string | null }>`SELECT mail_cursor AS "mailCursor"
-        FROM kin_connection_cursors WHERE org_id = ${orgId} AND connection_id = ${connectionId}
-        ORDER BY connection_id`;
-    const cursor =
-      stored?.mailCursor == null
-        ? undefined
-        : Option.getOrUndefined(readMailCursor(stored.mailCursor));
-    const now = yield* Clock.currentTimeMillis;
-    const mailbox = mailboxOf(row);
-    const read = {
-      _tag: "read",
-      addresses: [...(row.accountLabel === null ? [] : [row.accountLabel]), ...mailbox.addresses],
-      ownUntil: yield* ownUntil(orgId, row.accountLabel).pipe(provideSql),
-    } as const;
-    const afresh = (gap: { readonly from: number; readonly to: number } | null) =>
-      withSignIn(orgId, row, (force) =>
-        tokenOf(orgId, row, force).pipe(
-          Effect.flatMap((token) => provider.mailStart(http, token, now)),
-        ),
-      ).pipe(
-        Effect.map((position) => ({
-          ...read,
-          floor: now - MAIL_FEED_WINDOW.marginMs,
-          changes: [],
-          cursor: { position, at: now },
-          more: false,
-          gap,
-        })),
-      );
-    if (cursor === undefined) return yield* afresh(null);
-    const gap = { from: cursor.at, to: now };
-    if (now - cursor.at > MAIL_FEED_WINDOW.positionMaxAgeMs) return yield* afresh(gap);
-    const page = yield* withSignIn(orgId, row, (force) =>
-      tokenOf(orgId, row, force).pipe(
-        Effect.flatMap((token) => provider.changes(http, token, cursor.position)),
-      ),
-    );
-    if (page._tag === "expired") return yield* afresh(gap);
-    return {
-      ...read,
-      floor: cursor.at - MAIL_FEED_WINDOW.marginMs,
-      changes: page.changes,
-      cursor: { position: page.position, at: now },
-      more: page.more,
-      gap: null,
-    };
-  }, settle);
-
-  const arrivals = Effect.fn("KinConnections.arrivals")(function* (
-    orgId: KinOrgId,
-    connectionId: string,
-    messageIds: ReadonlyArray<string>,
-    partHints: (arrival: MailArrival) => boolean = () => true,
-  ) {
-    const row = yield* live(orgId, connectionId);
-    const provider = mailProviderOf(row);
-    if (
-      provider === undefined ||
-      row.pausedAt !== null ||
-      row.state !== "active" ||
-      !mailReadOn(yield* readableTools(orgId, row.connectionId))
-    )
-      return yield* notFound;
-    return yield* Effect.forEach(messageIds, (messageId) =>
-      withSignIn(orgId, row, (force) =>
-        tokenOf(orgId, row, force).pipe(
-          Effect.flatMap((token) => provider.arrival(http, token, messageId, partHints)),
-        ),
-      ).pipe(
-        Effect.map((arrival): KinMailArrivalRead =>
-          arrival === null ? { _tag: "gone", messageId } : { _tag: "read", messageId, arrival },
-        ),
-        // A refused sign-in stops the read; anything else is this message's, parked and retried.
-        Effect.catchIf(
-          (error) => isGatewayError(error) && error.reason !== "key_refused",
-          () => Effect.succeed<KinMailArrivalRead>({ _tag: "unreadable", messageId }),
-        ),
-      ),
-    );
-  }, settle);
+  const { changes, arrivals, changesSeen } = makeMailFeed({
+    sql,
+    http,
+    liveOrOwn,
+    readableTools,
+    mailReadOn,
+    withSignIn,
+    tokenOf,
+    mailboxOf,
+    settle,
+    notFound,
+    isGatewayError,
+  });
 
   const readThread = Effect.fn("KinConnections.readThread")(function* (
     orgId: KinOrgId,
     connectionId: string,
     threadId: string,
+    own?: string,
   ) {
-    const row = yield* live(orgId, connectionId);
+    const row = yield* liveOrOwn(orgId, connectionId, own);
     const provider = mailProviderOf(row);
     if (provider === undefined || row.pausedAt !== null) return [];
+    if (own !== undefined && row.state !== "active") return [];
     // The server reads no more than an agent may: the owner's own Read setting for the tool.
     const readable = (yield* toolsOf(orgId, row.connectionId).pipe(provideSql)).some(
       (tool) => tool.name === MAIL_TOOL.read && tool.mode === "read" && tool.removedAt === null,
@@ -4777,27 +4832,6 @@ const make = Effect.gen(function* () {
     );
   }, settle);
 
-  const changesSeen = Effect.fn("KinConnections.changesSeen")(function* (
-    orgId: KinOrgId,
-    connectionId: string,
-    cursor: MailCursor | null,
-  ) {
-    const row = yield* live(orgId, connectionId);
-    if (
-      row.pausedAt !== null ||
-      row.state !== "active" ||
-      !mailReadOn(yield* readableTools(orgId, row.connectionId))
-    )
-      return yield* notFound;
-    const now = yield* Clock.currentTimeMillis;
-    const text = cursor === null ? null : mailCursorText(cursor);
-    yield* sql`INSERT INTO kin_connection_cursors (org_id, connection_id, checked_until, updated_at,
-          mail_cursor)
-        VALUES (${orgId}, ${connectionId}, ${row.createdAt}, ${now}, ${text})
-        ON CONFLICT (org_id, connection_id) DO UPDATE SET mail_cursor = excluded.mail_cursor,
-          updated_at = excluded.updated_at`;
-  }, settle);
-
   type Turn = Effect.Success<ReturnType<typeof resolveLead>>;
   const operationFor = (
     connectionId: string | null,
@@ -4892,6 +4926,26 @@ const make = Effect.gen(function* () {
   /** A turn with no connection it may use: shared, or one person's without their own mailbox. */
   const unreached = (reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
     fail("not_allowed", reach.alone !== null ? NO_OWN_MAILBOX : SHARED_CONNECTIONS);
+  /** A named own mailbox this turn can't read, refused with whose it is and the way forward. */
+  const ownOutOfTurn = (
+    turn: Turn,
+    reach: Effect.Success<ReturnType<typeof turnMailboxes>>,
+    name: string,
+  ) =>
+    ownMailboxOutOfTurn(turn, name, reach.rows).pipe(
+      provideSql,
+      Effect.map((why) => (why === undefined ? undefined : fail("not_allowed", why))),
+    );
+  /** `unreached`, saying too when an asker's own mailboxes are connected but not read here. */
+  const unreachedHere = (turn: Turn, reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
+    ownMailboxesOutOfTurn(turn, reach.rows).pipe(
+      provideSql,
+      Effect.map((elsewhere) =>
+        elsewhere === undefined || reach.alone !== null
+          ? unreached(reach)
+          : fail("not_allowed", `${SHARED_CONNECTIONS} ${elsewhere}`),
+      ),
+    );
 
   /**
    * The own mailboxes of the owner-level person a turn is alone for (`turnMailboxes` `alone`):
@@ -4925,6 +4979,7 @@ const make = Effect.gen(function* () {
     ownerAsker: boolean,
     ownerOnly: boolean,
   ) => {
+    if (row.calendarOnly) return CALENDAR_TOOLS.has(tool.name);
     if (row.personId != null || (ownerAsker && ownerOnly)) return true;
     if (row.kind === "remote" && !connectionAllowsTeammates(row)) return false;
     if (ownerAsker) return true;
@@ -4948,7 +5003,7 @@ const make = Effect.gen(function* () {
     ownerOnly: boolean,
   ): { readonly hold: boolean; readonly mark: OperationMark | null } => {
     if (row.personId != null) return { hold: false, mark: null };
-    const asTeammate = teammateConfirmDecision(tool.marksJson, tool.ownerMarksJson, tool.pinDigest);
+    const asTeammate = teammateConfirmDecision(tool.marksJson);
     if (!ownerAsker) return asTeammate;
     if (ownerOnly || row.kind !== "remote") return { hold: false, mark: null };
     if (asTeammate.hold) return asTeammate;
@@ -5010,8 +5065,15 @@ const make = Effect.gen(function* () {
     };
     const closed = input.connection === undefined ? yield* closedHere(turn) : undefined;
     if (closed !== undefined) return yield* refuse(turn, entry, fail("not_allowed", closed));
-    if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, entry, unreached(reach));
+    const notHere =
+      input.connection === undefined
+        ? undefined
+        : yield* ownOutOfTurn(turn, reach, input.connection);
+    if (notHere !== undefined) return yield* refuse(turn, entry, notHere);
+    if (!ownerOnly && reach.rows.length === 0)
+      return yield* refuse(turn, entry, yield* unreachedHere(turn, reach));
     if (input.connection === undefined) {
+      const elsewhere = yield* ownMailboxesOutOfTurn(turn, reach.rows).pipe(provideSql);
       const rows = reach.rows;
       const voice = yield* voices(rows);
       const connections = yield* Effect.forEach(rows, (row) =>
@@ -5020,8 +5082,11 @@ const make = Effect.gen(function* () {
           confirmable(turn.orgId, row, ownerAsker, ownerOnly),
         ]).pipe(
           Effect.map(([read, withConfirm]) => {
-            const sendsAs = sendAsOf(row).map((one) => one.address);
-            const note = toolNote(row.note, voice.get(row.connectionId));
+            // A mailbox reached for its calendar alone names no sender, voice or mailbox note.
+            const sendsAs = row.calendarOnly ? [] : sendAsOf(row).map((one) => one.address);
+            const note = row.calendarOnly
+              ? undefined
+              : toolNote(row.note, voice.get(row.connectionId));
             return {
               connection: row.connectionId,
               label: row.label,
@@ -5037,7 +5102,13 @@ const make = Effect.gen(function* () {
         ),
       );
       // A teammate's own turn hears of their mailbox alone: no company sends, offers or notes.
-      if (!ownerOnly) return { connections, note: "Call with connection to see its tools." };
+      if (!ownerOnly)
+        return {
+          connections,
+          note: ["Call with connection to see its tools.", ...(elsewhere ? [elsewhere] : [])].join(
+            " ",
+          ),
+        };
       const connected = new Set([
         ...rows.filter((row) => row.personId == null).map((row) => row.preset),
         ...(yield* ownersMailboxes(turn.orgId, reach.alone)).map((row) => row.preset),
@@ -5059,6 +5130,7 @@ const make = Effect.gen(function* () {
         note: [
           "Call with connection to see its tools; kin_connection_offer asks the owner to connect a service.",
           ...several,
+          ...(elsewhere === undefined ? [] : [elsewhere]),
         ].join(" "),
       };
     }
@@ -5068,7 +5140,9 @@ const make = Effect.gen(function* () {
         "not_found",
         found._tag === "ambiguous"
           ? "Several connections answer to that name. Use the connection id from kin_connection_tools."
-          : "No connection answers to that name. kin_connection_tools with no arguments lists them.",
+          : ownerOnly
+            ? "No connection answers to that name. kin_connection_tools with no arguments lists them."
+            : NOT_FOUND_HERE,
       );
     let row = found.row;
     if (row.pausedAt !== null) return { note: paused(row.label) };
@@ -5082,7 +5156,9 @@ const make = Effect.gen(function* () {
           Effect.logWarning("Kin couldn't relist a connection", error.message),
         ),
       );
-      row = (yield* connectionById(turn.orgId, row.connectionId).pipe(provideSql)) ?? row;
+      const fresh = yield* connectionById(turn.orgId, row.connectionId).pipe(provideSql);
+      // The reach's calendar-only mark is never stored: it stays on the fresh row.
+      if (fresh !== undefined) row = row.calendarOnly ? { ...fresh, calendarOnly: true } : fresh;
     } else {
       yield* judgeUnjudged(turn.orgId, row).pipe(
         Effect.catchCause((cause) =>
@@ -5119,9 +5195,9 @@ const make = Effect.gen(function* () {
           ? definition.description
           : undefined;
         const asks =
-          row.personId == null
+          row.personId == null && builtIn === undefined
             ? " [asks the owner to confirm each call]"
-            : " [asks them to confirm each call]";
+            : " [requires Confirm on the card]";
         const held =
           tool.mode === "ask" ||
           toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined ||
@@ -5187,9 +5263,9 @@ const make = Effect.gen(function* () {
         ...(tool.mode === "ask"
           ? {
               asks:
-                row.personId == null
+                row.personId == null && builtIn === undefined
                   ? "Each call waits for the owner's Confirm."
-                  : "Each call waits for their own Confirm.",
+                  : "Each call waits for Confirm by the person named on the card.",
             }
           : {}),
       }),
@@ -5280,11 +5356,23 @@ const make = Effect.gen(function* () {
       return { person, company: reach.company };
     }).pipe(provideSql);
     const asker = yield* admit;
-    const origin =
+    const keyOf = (saver: ReadonlyArray<string>) =>
       "mail-attachment:" +
       sha256Hex(
-        toJson([row.connectionId, row.accountLabel, row.personId ?? null, messageId, attachmentId]),
+        toJson([
+          row.connectionId,
+          row.accountLabel,
+          row.personId ?? null,
+          messageId,
+          attachmentId,
+          ...saver,
+        ]),
       );
+    const origin = keyOf([]);
+    // A company mailbox handed to this person below the owner level: the company's copy files
+    // under From mail as any other, and their own, keyed to them, opens for them while they hold it.
+    const held = row.personId == null && !asker.company;
+    const mine = held ? keyOf([asker.person]) : origin;
     const docServices = <A, E>(effect: Effect.Effect<A, E, KinRecords | SqlClient.SqlClient>) =>
       effect.pipe(provideSql, Effect.provideService(KinRecords, records));
     const answer = (doc: Docs.Written) =>
@@ -5297,8 +5385,8 @@ const make = Effect.gen(function* () {
         ],
       });
     const mark = shown(turn, row.connectionId, { k: "service", label: row.label });
-    const retry = docServices(Docs.savedFile(orgId, origin));
-    const existing = yield* retry;
+    const saved = (key: string) => docServices(Docs.savedFile(orgId, key));
+    const existing = yield* saved(mine);
     if (existing !== undefined) return answer(existing);
 
     const file = yield* withSignIn(orgId, row, (force) =>
@@ -5308,6 +5396,8 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    if (quietFrom(yield* quietBanks(orgId), file.from))
+      return yield* fail("not_found", "Avalon Flow couldn't find that mail attachment.");
     if (file.mail !== undefined)
       return yield* fail(
         "invalid_state",
@@ -5318,13 +5408,16 @@ const make = Effect.gen(function* () {
     const config = yield* ServerConfig.pipe(Effect.provide(files));
     const extension = attachmentFileExtension(file.name);
     const sha256 = sha256Hex(file.bytes);
-    const base = createDeterministicAttachmentId(
-      KIN_MAIL_FILE_OWNER,
-      toJson([orgId, origin, sha256]),
-    );
-    if (base === null) return yield* unavailable;
-    const storedId = `${base}-${extension.slice(1)}`;
-    const target = path.join(config.attachmentsDir, `${storedId}${extension}`);
+    const stored = (key: string) => {
+      const base = createDeterministicAttachmentId(
+        KIN_MAIL_FILE_OWNER,
+        toJson([orgId, key, sha256]),
+      );
+      return base === null ? undefined : { base, storedId: `${base}-${extension.slice(1)}` };
+    };
+    const company = stored(origin);
+    const own = stored(mine);
+    if (company === undefined || own === undefined) return yield* unavailable;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const current = yield* admit;
@@ -5333,58 +5426,72 @@ const make = Effect.gen(function* () {
             "not_allowed",
             "Avalon Flow can no longer read this mailbox. Nothing was saved.",
           );
-        const again = yield* retry;
+        const again = yield* saved(mine);
         if (again !== undefined) return answer(again);
         yield* mark;
         const chat = yield* turnChat(turn).pipe(provideSql);
         // Owner level: labelled private. A member: her own draft (`draftDoc`), as doc_create files it.
         const team = asker.company ? undefined : { people: [asker.person], askers: [asker.person] };
-        const written = yield* docServices(
-          Docs.fileVersion(
-            orgId,
-            {
-              actor: { _tag: "agent", agentId: turn.agentId },
-              via: "lead",
-              wakeupId: turn.wakeupId,
-              askedBy: asker.person,
-              ...(chat === undefined ? {} : { chatId: KinChatId.make(chat.chatId) }),
-              ...(team === undefined ? {} : { view: team }),
-            },
-            { audience: asker.company ? "owner_only" : "shared" },
-            {
-              docOrigin: origin,
-              originKey: origin,
-              title: file.name,
-              summary: "Saved from a mail attachment.",
-              owner: { _tag: "person", personId: asker.person },
-              sensitive: asker.company,
-              file: {
-                attachmentId: storedId,
-                name: file.name,
-                mimeType: file.mimeType,
-                bytes: file.bytes.byteLength,
-                sha256,
-                pages: null,
-                recipe: null,
-                inputsHash: sha256,
-                workerId: KinWorkerId.make(base),
-                number: null,
-                draft: false,
-                source: {
-                  kind: "mail",
-                  from: file.from,
-                  date: file.date,
-                  untrusted: true,
-                  ...(row.personId == null ? {} : { privateTo: asker.person }),
+        const copy = Effect.fn("KinConnections.saveAttachmentCopy")(function* (
+          key: string,
+          { base, storedId }: { readonly base: string; readonly storedId: string },
+          heldBy: boolean,
+        ) {
+          const written = yield* docServices(
+            Docs.fileVersion(
+              orgId,
+              {
+                actor: { _tag: "agent", agentId: turn.agentId },
+                via: "lead",
+                wakeupId: turn.wakeupId,
+                askedBy: asker.person,
+                ...(chat === undefined ? {} : { chatId: KinChatId.make(chat.chatId) }),
+                ...(team === undefined ? {} : { view: team }),
+              },
+              { audience: asker.company ? "owner_only" : "shared" },
+              {
+                docOrigin: key,
+                originKey: key,
+                title: file.name,
+                summary: "Saved from a mail attachment.",
+                owner: { _tag: "person", personId: asker.person },
+                sensitive: asker.company,
+                file: {
+                  attachmentId: storedId,
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  bytes: file.bytes.byteLength,
+                  sha256,
+                  pages: null,
+                  recipe: null,
+                  inputsHash: sha256,
+                  workerId: KinWorkerId.make(base),
+                  number: null,
+                  draft: false,
+                  source: {
+                    kind: "mail",
+                    from: file.from,
+                    date: file.date,
+                    untrusted: true,
+                    ...(row.personId == null ? {} : { privateTo: asker.person }),
+                    ...(heldBy
+                      ? { heldBy: { personId: asker.person, connectionId: row.connectionId } }
+                      : {}),
+                  },
                 },
               },
-            },
-          ),
-        );
-        // There is no upload to claim or extract; the file becomes readable only at the SQL commit.
-        yield* fileSystem.makeDirectory(config.attachmentsDir, { recursive: true });
-        yield* fileSystem.writeFile(target, file.bytes);
-        return answer(written);
+            ),
+          );
+          // There is no upload to claim or extract; the file becomes readable only at the SQL commit.
+          yield* fileSystem.makeDirectory(config.attachmentsDir, { recursive: true });
+          yield* fileSystem.writeFile(
+            path.join(config.attachmentsDir, `${storedId}${extension}`),
+            file.bytes,
+          );
+          return written;
+        });
+        if (held && (yield* saved(origin)) === undefined) yield* copy(origin, company, false);
+        return answer(yield* copy(mine, own, held));
       }),
     );
   });
@@ -5397,6 +5504,7 @@ const make = Effect.gen(function* () {
     base: Omit<Parameters<typeof record>[1], "status">,
     ownerAsker: boolean,
     ownerOnly: boolean,
+    held: ReadonlySet<string>,
   ) {
     const args = input.arguments ?? {};
     if (row.pausedAt !== null)
@@ -5429,11 +5537,21 @@ const make = Effect.gen(function* () {
         entry,
         fail("not_allowed", `${tool.name} is off. Only the owner can turn it on.`),
       );
+    // A helper runs only what is recorded as a read: never a send's card, a calendar change, a
+    // saved attachment, nor a tool the owner hasn't accepted as it is now.
+    if (
+      Option.isSome(yield* Effect.serviceOption(KinResearchHelper)) &&
+      (tool.mode !== "read" ||
+        MAIL_SEND_TOOL_NAMES.has(tool.name) ||
+        tool.name === MAIL_TOOL.saveAttachment ||
+        alwaysAsk(row, tool.name) ||
+        changed(tool) ||
+        (row.kind !== "builtin" && tool.acceptedDigest === null))
+    )
+      return yield* refuse(turn, entry, fail("not_allowed", HELPER_REFUSAL));
     const provider = input.tool === MAIL_TOOL.saveAttachment ? mailProviderOf(row) : undefined;
     if (provider !== undefined && tool.mode !== "read")
       return yield* refuse(turn, entry, saveReadRequired);
-    // After outside text, what may reach the open world is only drafted, whatever its mode.
-    const outside = yield* outsideStamp(turn).pipe(provideSql);
     const isBuiltinMailSend = row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name);
     const isSoloCalendarTool = row.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name);
     const baseMark: OperationMark = operationMarkFromTool(
@@ -5450,12 +5568,21 @@ const make = Effect.gen(function* () {
       );
     }
     const teammateConfirm = heldForOwner(row, tool, ownerAsker, ownerOnly);
+    const acceptedReadOnly = tool.acceptedJson !== null && sentReadOnly(stored(tool.acceptedJson));
+    // The tool's own marks and mode decide, the same before and after the turn read outside text.
     const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
-      requiresTap(baseMark) ||
+      toolRequiresTap(baseMark) ||
       teammateConfirm.hold ||
-      (outside !== undefined && (row.reach === "open" || tool.openWorld === 1));
+      // The company calendar's events change on one tap, guests or none.
+      (row.calendarOnly === true && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name));
+    // A helper runs only a plain read, never one that would raise a Confirm card.
+    if (
+      (baseMustHold || baseMark !== "read") &&
+      Option.isSome(yield* Effect.serviceOption(KinResearchHelper))
+    )
+      return yield* refuse(turn, { ...entry, mark: baseMark }, fail("not_allowed", HELPER_REFUSAL));
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
       | undefined;
@@ -5500,7 +5627,7 @@ const make = Effect.gen(function* () {
           : "sendsMail"
         : isSoloCalendarTool && mustHold
           ? "sendsMail"
-          : teammateConfirm.hold && teammateConfirm.mark !== null && !requiresTap(baseMark)
+          : teammateConfirm.hold && teammateConfirm.mark !== null && !toolRequiresTap(baseMark)
             ? teammateConfirm.mark
             : baseMark;
     const opName = mustHold && isBuiltinMailSend ? "mail.send" : "connection.call";
@@ -5516,8 +5643,12 @@ const make = Effect.gen(function* () {
     };
     const loggedArgs = isBuiltinMailSend ? mailCallArgsSummary(args) : args;
     // Company remote tools are authorized per tool by asker level in `toolVisibleToTurn`.
+    // A company mailbox everyone behind the turn holds is theirs to use (`turnMailboxes`).
     const allowCall =
-      row.personId != null || (opName === "connection.call" && row.kind === "remote");
+      row.personId != null ||
+      held.has(row.connectionId) ||
+      row.calendarOnly === true ||
+      (opName === "connection.call" && row.kind === "remote");
     if (mustHold) {
       const outcome = yield* ops
         .run(opName, caller, {
@@ -5564,11 +5695,7 @@ const make = Effect.gen(function* () {
     // the owner accepted says it only reads. The tap's class alone can't say: a plain write
     // needs no tap either, and a live claim a server just made isn't accepted yet.
     const readOnly =
-      mark === "read" &&
-      row.reach !== "open" &&
-      tool.openWorld !== 1 &&
-      tool.acceptedJson !== null &&
-      sentReadOnly(stored(tool.acceptedJson));
+      mark === "read" && row.reach !== "open" && tool.openWorld !== 1 && acceptedReadOnly;
     const writeSoloCalendarOnce = Effect.fnUntraced(function* (prepared: Prepared) {
       const mailProvider = mailProviderOf(row)!;
       if (prepared._tag === "event") {
@@ -5771,13 +5898,180 @@ const make = Effect.gen(function* () {
     return undefined;
   });
 
+  // The requested mailbox never joins the turn's reachable connections, even after a tap.
+  const askForRead = Effect.fn("KinConnections.askForRead")(
+    function* (turn: Turn, input: CallInput, person: KinPersonId | null) {
+      const { orgId, agentId, wakeupId } = turn;
+      const { mailboxPerson, query, threadId, max, ...other } = input.arguments ?? {};
+      const search = input.tool === MAIL_TOOL.search;
+      const value = search ? query : threadId;
+      if (
+        typeof mailboxPerson !== "string" ||
+        !mailboxPerson.trim() ||
+        (!search && input.tool !== MAIL_TOOL.read) ||
+        typeof value !== "string" ||
+        !value.trim() ||
+        value.length > 500 ||
+        clean(value) !== value ||
+        /[\r\n\t]/.test(value) ||
+        (search ? threadId !== undefined : query !== undefined || max !== undefined) ||
+        (max !== undefined &&
+          !(typeof max === "number" && Number.isInteger(max) && max >= 1 && max <= 25)) ||
+        Object.keys(other).length > 0
+      )
+        return yield* fail(
+          "invalid_state",
+          "Ask for one mail_search with query or mail_read_thread with threadId only.",
+        );
+      const chat = yield* turnChat(turn);
+      if (
+        person === null ||
+        chat === undefined ||
+        Option.isSome(yield* Effect.serviceOption(KinResearchHelper))
+      )
+        return yield* fail("not_allowed", "Ask for a mailbox read in your own direct chat.");
+      const askerChatId = KinChatId.make(chat.chatId);
+      const { askRecipient } = yield* Effect.promise(() => import("../questions/askTool.ts"));
+      const { target, asker, direct } = yield* askRecipient(
+        { ...turn, wakeupId: KinWakeupId.make(wakeupId) },
+        askerChatId,
+        mailboxPerson,
+        false,
+      );
+      if (typeof target !== "string" || target === person || asker !== person || direct !== person)
+        return yield* fail(
+          "not_allowed",
+          "One person must ask for another person's mailbox in their own chat.",
+        );
+      // The subject comes from their own mail, but the search words come from someone else.
+      if (
+        search &&
+        !(yield* ownerLevel(orgId, target)) &&
+        (yield* unreadableBy(orgId, target, value.trim())) !== undefined
+      )
+        return yield* fail("not_allowed", REFUSAL_WORDS.askUnreadable);
+      const rows = (yield* personConnections(orgId, target)).filter(
+        (row) => mailProviderOf(row) !== undefined,
+      );
+      const row =
+        input.connection === "mail"
+          ? rows.length === 1
+            ? rows[0]
+            : undefined
+          : rows.find(
+              (one) => one.accountLabel?.toLowerCase() === input.connection.trim().toLowerCase(),
+            );
+      if (row === undefined || row.pausedAt !== null || row.state !== "active")
+        return yield* fail(
+          "not_allowed",
+          "Can't request one read here. Use mail for a single mailbox or name its address.",
+        );
+      const tool = (yield* toolsOf(orgId, row.connectionId)).find((one) => one.name === input.tool);
+      if (tool === undefined || !callable(tool) || tool.mode !== "read" || changed(tool))
+        return yield* fail("not_allowed", "That mailbox read isn't available.");
+      const [named] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+      WHERE org_id = ${orgId} AND person_id = ${person} AND removed_at IS NULL`;
+      if (named === undefined) return yield* unavailable;
+      const args = search
+        ? { query: value.trim(), ...(max === undefined ? {} : { max }) }
+        : { threadId: value.trim() };
+      const mailbox = row.accountLabel ?? row.label;
+      let detail = `Search ${mailbox} for “${value.trim()}” (up to ${max ?? 10} results).`;
+      if (!search) {
+        // Only a subject this mailbox returned to this asker can describe the thread before a tap.
+        const [thread] = yield* sql<{
+          subject: string;
+        }>`SELECT json_extract(t.value, '$.subject') AS subject
+        FROM kin_connection_asks k, json_each(k.result_json, '$.threads') t
+        WHERE k.org_id = ${orgId} AND k.connection_id = ${row.connectionId}
+          AND k.sign_in_gen = ${row.signInGen} AND k.tool_name = ${MAIL_TOOL.search} AND k.state = 'sent'
+          AND k.chat_id = ${askerChatId} AND k.decided_by = ${target}
+          AND json_extract(k.payload_json, '$.mailboxPerson') = ${target}
+          AND json_extract(t.value, '$.threadId') = ${value.trim()} ORDER BY k.rowid DESC LIMIT 1`;
+        if (thread === undefined)
+          return yield* fail(
+            "not_allowed",
+            "First ask for a mail_search to identify the thread by subject.",
+          );
+        detail = `Read the thread “${thread.subject.trim() || "(no subject)"}” in ${mailbox}.`;
+      }
+      const askId = `ask_${NodeCrypto.randomUUID()}`;
+      const payload = encodePrepared({ _tag: "call", mailboxPerson: target, args });
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name,
+      pin_digest, payload_json, agent_id, wakeup_id, chat_id, proposed_at, account,
+      sign_in_gen, teammate_held, asked_by)
+      VALUES (${orgId}, ${askId}, ${row.connectionId}, ${tool.name}, ${tool.pinDigest},
+        ${payload}, ${agentId}, ${wakeupId}, ${askerChatId}, ${now}, ${row.accountLabel},
+        ${row.signInGen}, 1, ${toJson([person])})`;
+      const catalogue = yield* Effect.promise(() => import("../widgets/actionCatalogue.ts"));
+      const allow = yield* catalogue.prepare(
+        "mail.read",
+        { connectionAskId: askId },
+        { by: "host", orgId },
+      );
+      const options = [
+        { label: allow.button, kind: "yes" },
+        { label: "Not now", kind: "no" },
+      ] as const;
+      const opened = yield* asks
+        .open({
+          source: "host",
+          orgId,
+          agentId,
+          askerChatId,
+          to: target,
+          about: [],
+          clientId: `kin-connection-ask:${askId}`,
+          render: () => ({
+            question: `${named.name} asks for one read of your mailbox. Share the result with them?`,
+            detail,
+            options,
+            blocks: {
+              v: 1,
+              show: [{ type: "text", text: detail, fallback: capText(detail, 600) }],
+              ask: [],
+              buttons: options.map(({ label }, i) => ({
+                id: `option-${i + 1}`,
+                label,
+                does: "answer" as const,
+              })),
+            },
+            plans: [{ plan: allow.plan, label: allow.button, line: allow.line }],
+          }),
+        })
+        .pipe(Effect.provideService(KinChatService, chatService));
+      yield* sql`UPDATE kin_connection_asks SET widget_id = (SELECT widget_id FROM kin_asks
+      WHERE org_id = ${orgId} AND ask_id = ${opened.askId}) WHERE org_id = ${orgId} AND ask_id = ${askId}`;
+      yield* record(turn, {
+        opId: askId,
+        connectionId: row.connectionId,
+        toolName: tool.name,
+        mode: tool.mode,
+        args,
+        reason: undefined,
+        status: "awaiting_approval",
+        privateTo: target,
+      });
+      return {
+        note: `Asked ${opened.where.personName} to allow one mailbox read. Nothing read yet. Their answer will reach you here.`,
+      };
+    },
+    provideSql,
+    sql.withTransaction,
+  );
+
   const call = leadOp("call", (scope, given: typeof KinConnectionCallInput.Type) =>
     Effect.gen(function* () {
       const read = readCallArguments(given.arguments, given.reason);
       if (read === undefined) return yield* fail("invalid_state", CALL_ARGUMENTS_REFUSAL);
       const input: CallInput = { connection: given.connection, tool: given.tool, ...read };
       const here = yield* ownerTurn(scope);
-      const { turn, ownerOnly, ownerAsker, reach } = here;
+      const { turn, ownerOnly, ownerAsker } = here;
+      // A mailbox reached for its calendar alone is not there for any other tool.
+      const reach = CALENDAR_TOOLS.has(input.tool)
+        ? here.reach
+        : { ...here.reach, rows: here.reach.rows.filter((row) => !row.calendarOnly) };
       const args = input.arguments ?? {};
       const base: Omit<Parameters<typeof record>[1], "status"> = {
         connectionId: null,
@@ -5786,7 +6080,11 @@ const make = Effect.gen(function* () {
         args: input.tool === MAIL_TOOL.saveAttachment ? undefined : args,
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
-      if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, base, unreached(reach));
+      if (Object.hasOwn(args, "mailboxPerson")) return yield* askForRead(turn, input, reach.alone);
+      const notHere = yield* ownOutOfTurn(turn, reach, input.connection);
+      if (notHere !== undefined) return yield* refuse(turn, base, notHere);
+      if (!ownerOnly && reach.rows.length === 0)
+        return yield* refuse(turn, base, yield* unreachedHere(turn, reach));
       const found = resolveAmong(reach.rows, input.connection);
       const wanted = input.connection.trim().toLowerCase();
       if (input.tool === MAIL_TOOL.reply) {
@@ -5797,10 +6095,10 @@ const make = Effect.gen(function* () {
           reach.rows,
         );
         if (home !== undefined)
-          return yield* callOn(turn, home, input, base, ownerAsker, ownerOnly);
+          return yield* callOn(turn, home, input, base, ownerAsker, ownerOnly, reach.held);
       }
       if (found._tag === "found")
-        return yield* callOn(turn, found.row, input, base, ownerAsker, ownerOnly);
+        return yield* callOn(turn, found.row, input, base, ownerAsker, ownerOnly, reach.held);
       const several = found.live.filter(
         (row) =>
           row.preset === wanted ||
@@ -5817,7 +6115,7 @@ const make = Effect.gen(function* () {
         // One minute for the whole read, as for one account: a later account gets what is left.
         const deadline = (yield* Clock.currentTimeMillis) + CALL_MS;
         const parts = yield* Effect.forEach(several, (row) =>
-          callOn(turn, row, input, base, ownerAsker, ownerOnly).pipe(
+          callOn(turn, row, input, base, ownerAsker, ownerOnly, reach.held).pipe(
             Effect.map((result) => ({
               row,
               text: "quoted" in result ? result.quoted : result.note,
@@ -5858,7 +6156,9 @@ const make = Effect.gen(function* () {
                     `${row.connectionId} (${row.accountLabel ?? row.label}${row.note === null ? "" : `, owner's note: ${row.note}`})`,
                 )
                 .join("; ")}. Name one by its id or address.`
-            : "No connection answers to that name. kin_connection_tools lists them.",
+            : ownerOnly
+              ? "No connection answers to that name. kin_connection_tools lists them."
+              : NOT_FOUND_HERE,
         ),
       );
     }),
@@ -5936,17 +6236,20 @@ const make = Effect.gen(function* () {
     );
   };
   /**
-   * Narrows to asks that could be `mayBeSameMail` (so `sameMail` too: same entry, thread, or
-   * subject key), so no page limit can hide the one that is; only
-   * on mailboxes of the same authority (`mailbox`: a person's own, or null for the company's), so
-   * a card never replaces, or warns from, another person's.
+   * Asks that could be `mayBeSameMail`, only on mailboxes of the same authority (`mailbox`: a
+   * person's own, or null for the company's), so a card never replaces, or warns from, another
+   * person's. `heldOn`: a holder's card meets only teammate-held cards on that mailbox.
    */
-  const maybeSameMail = (side: MailSide, mailbox: string | null) =>
+  const maybeSameMail = (side: MailSide, mailbox: string | null, heldOn?: string) =>
     sql`((entry_record_id = ${side.entry}
       OR json_extract(payload_json, '$.threadId') = ${side.mail.threadId}
       OR mail_key = ${subjectKeyOf(side)})
-      AND connection_id IN (SELECT m.connection_id FROM kin_connections m
-        WHERE m.org_id = ${identity.owner.orgId} AND m.person_id IS ${mailbox}))`;
+      AND ${
+        heldOn === undefined
+          ? sql`connection_id IN (SELECT m.connection_id FROM kin_connections m
+        WHERE m.org_id = ${identity.owner.orgId} AND m.person_id IS ${mailbox})`
+          : sql`connection_id = ${heldOn} AND teammate_held = 1`
+      })`;
   /** Whose mailbox an ask is on: a person's id, or null for the company's. */
   const mailboxOfAsk = Effect.fnUntraced(function* (orgId: KinOrgId, askId: string) {
     const [row] = yield* sql<{ personId: string | null }>`SELECT c.person_id AS "personId"
@@ -6033,6 +6336,7 @@ const make = Effect.gen(function* () {
       readonly entry: string | null;
       readonly after: string | null;
       readonly mail?: Pick<Email, "to" | "cc" | "subject">;
+      readonly heldOn?: string;
     },
   ) {
     const draft = Option.getOrUndefined(decodePrepared(ask.payload));
@@ -6048,7 +6352,7 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND ask_id <> ${ask.askId}
         AND ((state IN ('sent', 'failed') AND done_at IS NOT NULL)
           OR (state = 'sending' AND decided_at IS NOT NULL))
-        AND (ask_id = ${ask.after} OR ${maybeSameMail(card, mailbox)})
+        AND (ask_id = ${ask.after} OR ${maybeSameMail(card, mailbox, ask.heldOn)})
       ORDER BY state = 'sending' DESC, coalesce(done_at, decided_at) DESC, rowid DESC`;
     // A try still leaving is the newest there is, whatever its clock says.
     const tied = tries.filter((one) => {
@@ -6175,7 +6479,9 @@ const make = Effect.gen(function* () {
         orgId: input.orgId,
         agentId: input.agentId,
         askerChatId: input.askerChatId,
-        to: { level: "owner" },
+        to: plans.every(({ plan }) => "connectionCall" in plan && plan.connectionCall)
+          ? { holders: "connections" }
+          : { level: "owner" },
         about: [input.connectionAskId, ...input.about],
         ...(input.outside === undefined ? {} : { outside: input.outside }),
         clientId: `kin-connection-ask:${input.connectionAskId}`,
@@ -6316,6 +6622,25 @@ const make = Effect.gen(function* () {
         : (yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
             WHERE org_id = ${turn.orgId} AND person_id IN ${sql.in(askers)}
             ORDER BY display_name`).map((one) => one.name);
+    // In a group only the sole asker confirms, and only if everyone holds the mailbox.
+    // Calendar-only access without a handover still needs the asker's own chat.
+    const holder =
+      teammateHeld &&
+      askers.length === 1 &&
+      row.kind === "builtin" &&
+      ((yield* ownDirectChat(turn.orgId, chat.chatId, askers[0]!, turn.agentId).pipe(provideSql)) ||
+        (row.calendarOnly !== true &&
+          (yield* turnAsker(turn).pipe(provideSql)) === askers[0] &&
+          (yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${turn.orgId} AND chat_id = ${chat.chatId}
+            AND kind IN ('team_group', 'project_group') AND archived_at IS NULL`).length > 0)) &&
+      !(yield* carriesMoney(turn.orgId, prepared).pipe(provideSql)) &&
+      (yield* filesReadable(turn.orgId, askers[0]!, prepared).pipe(provideSql)) &&
+      (row.calendarOnly === true ||
+        (yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", row.connectionId).pipe(
+          provideSql,
+        )))
+        ? askers[0]!
+        : null;
     // The connection's own tool listing (names, descriptions, schemas) is how the agent found the
     // tool, so that listing alone doesn't refuse a card held for an owner in a chat others read;
     // any other read does. The card still says it was drafted after reading it (`drafted`).
@@ -6569,7 +6894,11 @@ const make = Effect.gen(function* () {
           tool: tool.name,
           toolDescription: toolDescriptionOf(tool),
           prepared,
-          choices: (yield* choicesFor(turn.orgId, row, prepared)).map((one) => one.choice),
+          // A holder's card offers no other mailbox's address to send from.
+          choices:
+            holder !== null
+              ? []
+              : (yield* choicesFor(turn.orgId, row, prepared)).map((one) => one.choice),
           ...(drafted === undefined
             ? {}
             : { outside: yield* outsideLabel(turn.orgId, drafted).pipe(provideSql) }),
@@ -6595,7 +6924,7 @@ const make = Effect.gen(function* () {
           LEFT JOIN kin_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
           WHERE k.org_id = ${turn.orgId} AND k.ask_id <> ${askId} AND k.state = 'open'
             AND k.widget_id IS NOT NULL AND w.closed_at IS NULL
-            AND ${maybeSameMail(mail, row.personId ?? null)}
+            AND ${maybeSameMail(mail, row.personId ?? null, holder === null ? undefined : row.connectionId)}
           ORDER BY k.proposed_at`).filter((one) => {
             // An older card is judged on the words it shows, a person's saved edit included.
             const theirs = wordsOf(one.payload);
@@ -6629,12 +6958,18 @@ const make = Effect.gen(function* () {
         });
         const gone =
           prepared._tag === "email"
-            ? yield* earlierGone(turn.orgId, { askId, payload, entry: entryRecordId, after: null })
+            ? yield* earlierGone(turn.orgId, {
+                askId,
+                payload,
+                entry: entryRecordId,
+                after: null,
+                ...(holder === null ? {} : { heldOn: row.connectionId }),
+              })
             : undefined;
         const send = {
           ...card.send,
           ...goneOn(gone),
-          ...(askerNames.length === 0
+          ...(askerNames.length === 0 || holder !== null
             ? {}
             : {
                 askedBy: {
@@ -6667,8 +7002,9 @@ const make = Effect.gen(function* () {
               );
               return "kept" as const;
             }
-            if (row.personId != null) {
-              // A person's own mailbox: theirs alone to confirm, on today's card in their own chat.
+            const confirmer = row.personId ?? holder;
+            if (confirmer != null) {
+              // The card awaits only this person, even in a group.
               yield* levelGate.ask(
                 { ...turn, wakeupId: KinWakeupId.make(turn.wakeupId) },
                 {
@@ -6678,7 +7014,7 @@ const make = Effect.gen(function* () {
                   detail: card.detail,
                   options: sendOptions,
                   send,
-                  addressedTo: { kind: "person", personId: KinPersonId.make(row.personId) },
+                  addressedTo: { kind: "person", personId: KinPersonId.make(confirmer) },
                 },
                 (widget) =>
                   sql`UPDATE kin_connection_asks SET widget_id = ${widget.widgetId}
@@ -6724,13 +7060,15 @@ const make = Effect.gen(function* () {
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
             : prepared._tag === "eventDecline"
               ? "Nothing was declined yet: the event is declined only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not decline it."
-              : row.personId != null
-                ? ASKED_OWN
-                : outside !== undefined
-                  ? DRAFTED
-                  : ownerAsker
-                    ? ASKED
-                    : ASKED_FOR_OWNER_CONFIRM;
+              : holder !== null
+                ? "Nothing went out. The card is for the person who asked. Only their tap on Confirm sends it; Cancel drops it. Tell them to check the card. A typed yes doesn't send it."
+                : row.personId != null
+                  ? ASKED_OWN
+                  : outside !== undefined
+                    ? DRAFTED
+                    : ownerAsker
+                      ? ASKED
+                      : ASKED_FOR_OWNER_CONFIRM;
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
         const note0 = `${asked} ${buttonsOn(sendOptions, card.send)}${where}`;
@@ -6814,7 +7152,7 @@ const make = Effect.gen(function* () {
     // A person's own card: theirs to switch, among their own addresses (`choicesFor`). An ask's
     // card is not there for someone who may not answer it, as for a tap.
     if (mailboxOwner?.personId == null)
-      yield* owner(people, input.orgId).pipe(
+      yield* manage(people, input.orgId, true).pipe(
         Effect.catchIf(
           (error) => isChatError(error) && error.reason === "not_allowed",
           (error) =>
@@ -6955,6 +7293,7 @@ const make = Effect.gen(function* () {
         mailbox,
         input.personId,
         Option.getOrUndefined(decodePrepared(row.payload)),
+        row.askId,
       );
       if (refused !== null) return yield* fail("not_allowed", refused);
       if (input.via === "reaction")
@@ -6987,7 +7326,11 @@ const make = Effect.gen(function* () {
       const drafted = Option.getOrUndefined(decodePrepared(row.payload));
       const connection = yield* connectionById(input.orgId, row.connectionId);
       // Refused before the tap counts, so the card stays open for after the sign-in.
-      if (connection !== undefined && (yield* signInLapsed(connection)))
+      if (
+        connection !== undefined &&
+        !(drafted?._tag === "call" && drafted.mailboxPerson !== undefined) &&
+        (yield* signInLapsed(connection))
+      )
         return yield* fail(
           "unavailable",
           `${connection.accountLabel ?? connection.label} needs signing in again in ${signInWhere(connection)}. Nothing was sent; send it again once it's back.`,
@@ -7037,6 +7380,12 @@ const make = Effect.gen(function* () {
           entry: row.entryRecordId,
           after: afterOf(row.result),
           mail: shown,
+          // A holder's tap (only an owner's tap is owner level) weighs only teammate-held tries.
+          ...(row.teammateHeld === 1 &&
+          connection?.personId == null &&
+          !(yield* ownerLevel(input.orgId, KinPersonId.make(input.personId)))
+            ? { heldOn: row.connectionId }
+            : {}),
         });
         if (gone !== undefined && !acknowledges(input.checkedSent, gone))
           return yield* new KinChatError({
@@ -7416,7 +7765,7 @@ const make = Effect.gen(function* () {
                 "not_allowed",
                 mailbox?.personId != null
                   ? "Only the person whose mailbox this is changes what Avalon Flow sends from it."
-                  : "Only the owner or a co-owner changes what Avalon Flow sends.",
+                  : "Only an owner changes what Avalon Flow sends.",
               )
             : fail("not_found", "Avalon Flow couldn't find that card.");
         if (prepared?._tag !== "email")
@@ -8001,8 +8350,10 @@ const make = Effect.gen(function* () {
           connection ?? (yield* connectionEverById(orgId, row.connectionId).pipe(provideSql));
         const refused =
           row.decidedBy === null
-            ? "Only the owner or a co-owner confirms what Avalon Flow sends."
-            : yield* confirmRefusal(orgId, mailbox, row.decidedBy, prepared).pipe(provideSql);
+            ? "Only an owner confirms what Avalon Flow sends."
+            : yield* confirmRefusal(orgId, mailbox, row.decidedBy, prepared, row.askId).pipe(
+                provideSql,
+              );
         if (refused !== null)
           return yield* stop(
             mailbox?.personId != null ? OWN_CONFIRM_ONLY : REFUSAL_WORDS.confirmSend,
@@ -8014,7 +8365,11 @@ const make = Effect.gen(function* () {
         )
           return yield* stop(UNREADABLE_FILE, false);
         // A sign-in without what sending needs is told as a lapsed one, before anything leaves.
-        if (connection !== undefined && (yield* signInLapsed(connection))) {
+        if (
+          connection !== undefined &&
+          !(drafted?._tag === "call" && drafted.mailboxPerson !== undefined) &&
+          (yield* signInLapsed(connection))
+        ) {
           const email = prepared?._tag === "email";
           return yield* stop(
             `${connection.accountLabel ?? connection.label} needs signing in again in ${signInWhere(connection)}, so nothing was sent.${email ? " The same mail is below to Confirm once it's back." : ""}`,
@@ -8121,6 +8476,45 @@ const make = Effect.gen(function* () {
     const sending = yield* Effect.gen(function* () {
       if (prepared._tag === "call") {
         if (definition === undefined) return yield* unavailable;
+        if (prepared.mailboxPerson !== undefined) {
+          const provider = mailProviderOf(connection);
+          if (provider === undefined || definition.name !== row.toolName) return yield* unavailable;
+          const quiet = yield* quietBanks(orgId);
+          const result = yield* withSignIn(orgId, connection, (force) =>
+            readAsShown(tokenOf(orgId, connection, force)).pipe(
+              Effect.flatMap((token) =>
+                fenced(
+                  [row.connectionId],
+                  Effect.gen(function* () {
+                    yield* asShown;
+                    const live = yield* sql`SELECT 1 FROM kin_connections c JOIN kin_people p
+                  ON p.org_id = c.org_id AND p.person_id = c.person_id AND p.removed_at IS NULL
+                  JOIN kin_connection_asks k ON k.org_id = c.org_id AND k.connection_id = c.connection_id
+                  WHERE c.org_id = ${orgId} AND k.ask_id = ${askId} AND k.state = 'sending'
+                    AND c.person_id = k.decided_by AND c.removed_at IS NULL AND c.paused_at IS NULL
+                    AND c.state = 'active'`;
+                    if (!live.length)
+                      return yield* fail("not_allowed", "The mailbox read was not allowed.");
+                    yield* leaving;
+                    return yield* provider.call(
+                      http,
+                      token,
+                      mailboxOf(connection),
+                      row.toolName,
+                      prepared.args,
+                      yield* Clock.currentTimeMillis,
+                      quiet,
+                    );
+                  }),
+                ),
+              ),
+            ),
+          );
+          return {
+            quoted: resultText({ label: connection.label, tool: definition, result }).quoted,
+            ...(row.toolName === MAIL_TOOL.search ? { threads: threadSubjects(result) } : {}),
+          };
+        }
         const result = yield* withSignIn(orgId, connection, (force) =>
           attempt(
             readAsShown(target(orgId, connection, force)).pipe(
@@ -8213,6 +8607,8 @@ const make = Effect.gen(function* () {
         ? yield* Fiber.join(sending)
         : Result.fail(fail("unavailable", STOPPED_BEFORE_SENDING));
     if (sent._tag === "Failure") {
+      if (prepared._tag === "call" && prepared.mailboxPerson !== undefined)
+        return yield* finish(true, "failed", "The mailbox read was not allowed.", null);
       const failure = answer === undefined ? sent.failure : answer.error;
       const ended = sendEnded(started || answer !== undefined, failure);
       // Never sent again on its own: the card says so, and a mail comes back only to Confirm anew.
@@ -8334,6 +8730,13 @@ const make = Effect.gen(function* () {
         ? []
         : yield* sql<{ key: string }>`SELECT key FROM kin_records
             WHERE org_id = ${orgId} AND record_id = ${row.entryRecordId}`.pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Kin couldn't read the task key for sent mail", {
+                orgId,
+                askId,
+                reason: error.reason._tag,
+              }),
+            ),
             Effect.orElseSucceed(() => []),
           );
     if (prepared._tag === "email")
@@ -8635,6 +9038,7 @@ const make = Effect.gen(function* () {
           ),
         );
         if (moved === undefined || row.widgetId === null) continue;
+        if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",
@@ -8718,7 +9122,8 @@ const make = Effect.gen(function* () {
 
   const offer = leadOp("offer", (scope, input: typeof KinConnectionOfferInput.Type) =>
     Effect.gen(function* () {
-      const { turn, ownerOnly, reach } = yield* ownerTurn(scope);
+      const { turn, reach } = yield* ownerTurn(scope);
+      const canManage = yield* turnHolds(turn, "connections").pipe(provideSql);
       const wanted = input.service.trim().toLowerCase();
       if (wanted === "github") {
         const entry = {
@@ -8728,7 +9133,7 @@ const make = Effect.gen(function* () {
           args: input,
           reason: undefined,
         };
-        if (!ownerOnly) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
+        if (!canManage) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
         const account = yield* githubAccount;
         if (account !== null && account.problem === null)
           return { note: `GitHub is already connected as ${account.login}.` };
@@ -8745,7 +9150,7 @@ const make = Effect.gen(function* () {
         args: input,
         reason: undefined,
       };
-      if (!ownerOnly) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
+      if (!canManage) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
       if (service === undefined)
         return yield* refuse(
           turn,
@@ -8776,7 +9181,8 @@ const make = Effect.gen(function* () {
 
   const note = leadOp("note", (scope, input: typeof KinConnectionNoteInput.Type) =>
     Effect.gen(function* () {
-      const { turn, ownerOnly } = yield* ownerTurn(scope);
+      const { turn } = yield* ownerTurn(scope);
+      const canManage = yield* turnHolds(turn, "connections").pipe(provideSql);
       const entry = {
         connectionId: null,
         toolName: "kin_connection_note",
@@ -8784,10 +9190,7 @@ const make = Effect.gen(function* () {
         args: input,
         reason: undefined,
       };
-      if (!ownerOnly) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
-      // Mail could ask to relabel an account; only a turn that read none of it may.
-      if (yield* outsideRead(turn).pipe(provideSql))
-        return yield* refuse(turn, entry, fail("not_allowed", OUTSIDE_REFUSAL));
+      if (!canManage) return yield* refuse(turn, entry, fail("not_allowed", SHARED_CONNECTIONS));
       const found = yield* resolveConnection(turn.orgId, input.connection).pipe(provideSql);
       if (found._tag !== "found")
         return yield* refuse(
@@ -8799,16 +9202,44 @@ const make = Effect.gen(function* () {
           ),
         );
       const text = input.note.replace(/\s+/g, " ").trim();
+      const nextNote = text === "" ? null : text;
+      const label = found.row.accountLabel ?? found.row.label;
+      const stamp = yield* outsideStamp(turn).pipe(provideSql);
+      const mail = stamp === undefined ? yield* callPrivacy(turn).pipe(provideSql) : null;
+      if (stamp !== undefined || mail !== null) {
+        if ((found.row.note ?? null) === nextNote) {
+          yield* record(turn, { ...entry, connectionId: found.row.connectionId, status: "ok" });
+          return {
+            note:
+              nextNote === null
+                ? `${label} already has no note.`
+                : `${label} already says "${nextNote}".`,
+          };
+        }
+        yield* holdConnectionNoteCard(turn, {
+          connectionId: found.row.connectionId,
+          label,
+          before: found.row.note ?? null,
+          note: nextNote,
+          baseUpdatedAt: found.row.updatedAt,
+          after: stamp ?? null,
+        }).pipe(Effect.provideService(KinChatService, chatService), provideSql);
+        yield* record(turn, { ...entry, connectionId: found.row.connectionId, status: "ok" });
+        return {
+          note:
+            nextNote === null
+              ? `Not saved yet: this turn read outside text, so clearing the note on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`
+              : `Not saved yet: this turn read outside text, so saving "${nextNote}" on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`,
+        };
+      }
       const now = yield* Clock.currentTimeMillis;
-      yield* sql`UPDATE kin_connections SET note = ${text === "" ? null : text}, updated_at = ${now}
+      yield* sql`UPDATE kin_connections SET note = ${nextNote}, updated_at = ${now}
         WHERE org_id = ${turn.orgId} AND connection_id = ${found.row.connectionId}
           AND removed_at IS NULL`;
       yield* record(turn, { ...entry, connectionId: found.row.connectionId, status: "ok" });
       return {
         note:
-          text === ""
-            ? `Cleared the note on ${found.row.accountLabel ?? found.row.label}.`
-            : `Saved: ${found.row.accountLabel ?? found.row.label} is "${text}".`,
+          nextNote === null ? `Cleared the note on ${label}.` : `Saved: ${label} is "${nextNote}".`,
       };
     }),
   );
@@ -8833,9 +9264,7 @@ const make = Effect.gen(function* () {
     // The company's connections where only the owner level reads, else the person's own.
     if (keyRows.length === 0)
       return yield* refuse(turn, entry, fail("not_allowed", KEY_FROM_TEAMMATE));
-    if (yield* outsideRead(turn).pipe(provideSql))
-      return yield* refuse(turn, entry, fail("not_allowed", OUTSIDE_REFUSAL));
-    const asker = yield* secretAsker(turn).pipe(provideSql);
+    const asker = yield* secretAsker(turn, { allowAfterOutside: true }).pipe(provideSql);
     if (asker === undefined)
       return yield* refuse(turn, entry, fail("not_allowed", SECRET_REQUEST_REFUSAL));
     const found = resolveAmong(keyRows, input.connection);
@@ -8851,7 +9280,7 @@ const make = Effect.gen(function* () {
     const row = found.row;
     const person =
       row.personId == null
-        ? yield* secretAddressee(turn).pipe(provideSql)
+        ? yield* secretAddressee(turn, { allowAfterOutside: true }).pipe(provideSql)
         : row.personId === asker.personId && reach.alone === asker.personId
           ? asker.personId
           : undefined;
@@ -8864,12 +9293,18 @@ const make = Effect.gen(function* () {
         fail("invalid_state", "This connection signs in instead of using a key."),
       );
     const label = row.accountLabel ?? row.label;
+    const stamp = yield* outsideStamp(turn).pipe(provideSql);
+    const afterReading =
+      stamp === undefined
+        ? undefined
+        : renderSource(stamp, yield* ownerLevel(turn.orgId, person).pipe(provideSql), person);
     const answer = yield* ask({
       turn,
       person,
       label,
       connectionId: row.connectionId,
       reason: input.reason,
+      ...(afterReading === undefined ? {} : { afterReading }),
     });
     if (answer._tag === "unsaved") {
       yield* record(turn, { ...entry, connectionId: null, status: "ok" });
@@ -8883,7 +9318,9 @@ const make = Effect.gen(function* () {
     // Who may replace it is asked again now: the card may have waited minutes.
     const current =
       row.personId == null
-        ? yield* owner(people, turn.orgId).pipe(Effect.andThen(live(turn.orgId, row.connectionId)))
+        ? yield* manage(people, turn.orgId, true).pipe(
+            Effect.andThen(live(turn.orgId, row.connectionId)),
+          )
         : (yield* personConnections(turn.orgId, person).pipe(provideSql)).find(
             (one) => one.connectionId === row.connectionId && isOwnService(one),
           );
@@ -8999,8 +9436,8 @@ const make = Effect.gen(function* () {
   });
 
   return KinConnections.of({
-    list: ownerOp("list", (input: KinConnectionsInput) => view(input.orgId)),
-    get: ownerOp("get", (input: KinConnectionRef) => detail(input.orgId, input.connectionId)),
+    list: companyOp("list", (input: KinConnectionsInput, people) => view(input.orgId, people)),
+    get: companyOp("get", (input: KinConnectionRef) => detail(input.orgId, input.connectionId)),
     add,
     setKey,
     refreshTools,

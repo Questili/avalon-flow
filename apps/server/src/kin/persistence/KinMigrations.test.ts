@@ -388,6 +388,11 @@ describe("Kin migrations", () => {
           yield* sql`SELECT name FROM pragma_index_info('kin_client_builds_seen')`,
           [{ name: "last_seen_at" }],
         );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'trigger'
+            AND tbl_name = 'scheduled_tasks' AND name = 'kin_check_in_native_edit'`,
+          1,
+        );
         // Host sessions and the host's public reference rates carry no org. The FTS5 tables are
         // reached through kin_search_rows.
         for (const { name } of before.filter(
@@ -474,6 +479,8 @@ describe("Kin migrations", () => {
           { name: "idx_kin_gate_hits_org_at" },
           { name: "idx_kin_gate_hits_org_chat_at" },
           { name: "idx_kin_gate_hits_org_wakeup_at" },
+          { name: "idx_kin_helper_batches_open" },
+          { name: "idx_kin_helpers_child" },
           { name: "idx_kin_kept_files_org" },
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
@@ -4053,6 +4060,10 @@ describe("Kin migrations", () => {
       const history = yield* kinHistory;
 
       assert.strictEqual(history.at(-1)?.migration_id, kinMigrations.at(-1)![0]);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA query_only = ON`;
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+      yield* sql`PRAGMA query_only = OFF`;
       assert.deepStrictEqual(yield* runKinMigrations(), []);
       assert.deepStrictEqual(yield* kinHistory, history);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),

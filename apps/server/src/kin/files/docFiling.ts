@@ -1,8 +1,12 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import type { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-const unfiled = { written: (_orgId: KinOrgId, _recordId: string) => Effect.void };
+const unfiled = {
+  written: (_orgId: KinOrgId, _recordId: string) => Effect.void,
+  ownOwnersLabel: (_orgId: KinOrgId, _recordId: string) => Effect.succeed(false),
+  clearOwnersLabel: (_orgId: KinOrgId, _personId: KinPersonId, _recordId: string) => Effect.void,
+};
 
 /**
  * Told by Docs when a doc's version or home commits, so its row in Files follows before the write
@@ -12,6 +16,12 @@ const unfiled = { written: (_orgId: KinOrgId, _recordId: string) => Effect.void 
  */
 export class KinDocFiling extends Context.Reference<{
   readonly written: (orgId: KinOrgId, recordId: string) => Effect.Effect<void>;
+  readonly ownOwnersLabel: (orgId: KinOrgId, recordId: string) => Effect.Effect<boolean>;
+  readonly clearOwnersLabel: (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+    recordId: string,
+  ) => Effect.Effect<void>;
 }>("t3/kin/files/KinDocFiling", { defaultValue: () => unfiled }) {}
 
 /** A doc change whose file the caller files itself, as its person's change in their batch. */

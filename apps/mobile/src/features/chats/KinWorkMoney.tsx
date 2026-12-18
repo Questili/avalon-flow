@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
-  kinNothingShown,
+  kinMoneyNothingShown,
   kinScopeNote,
   kinViewerScope,
   type KinViewerScope,
@@ -50,7 +50,7 @@ import {
   type KinShell,
   type KinSpaceSlot,
 } from "@t3tools/contracts";
-import { useGT, useLocale, useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { KinWorkSearch } from "./KinWorkSearch";
@@ -704,8 +704,9 @@ function MoneyReadyBody(
   const agent = useKinAskAgent(target);
   const canAddLead =
     useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId)) && ownerLevel;
-  const locale = useLocale();
-  const scopeNote = kinScopeNote("money", scope, m, locale);
+  // A teammate keeping the books reads the whole ledger, so "only shared figures" isn't true for them.
+  const keepsBooks = useAtomValue(kinClient.workPaymentRecord.permissionAtom(target.environmentId));
+  const scopeNote = keepsBooks ? null : kinScopeNote("money", scope, m);
   // Before anything is tracked, one sentence says what Money will show; the bank leads the way in.
   const first =
     props.inline || !view.empty || !scope.all ? null : agent !== null ? null : canAddLead ? (
@@ -733,7 +734,7 @@ function MoneyReadyBody(
       {view.empty && (props.inline?.showEmpty ?? true) ? (
         <EmptyState
           variant="plain"
-          {...(kinNothingShown("money", scope, m, locale) ?? KIN_MONEY.none)}
+          {...(kinMoneyNothingShown(scope, keepsBooks, m) ?? KIN_MONEY.none)}
           {...(first === null ? {} : { action: first })}
         />
       ) : null}

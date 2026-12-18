@@ -85,11 +85,11 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     index: "idx_kin_records_register",
   },
   {
-    name: "A teammate's Tasks: the projects they lead",
+    name: "A teammate's Tasks: the projects of the clients they see",
     run: Work.list(as(memberId), { orgId, open: true }),
     match: /lp\.register_id = 'projects'/,
     alias: "lp",
-    index: "idx_kin_records_owner_list",
+    index: "idx_kin_records_party",
   },
   {
     name: "The client senses' owed obligations",

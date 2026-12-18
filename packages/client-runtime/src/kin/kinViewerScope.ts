@@ -1,8 +1,6 @@
 import { kinOwnerLevel, type KinAccessMeResult } from "@t3tools/contracts";
 import { mFallback, msg, type M } from "gt-i18n";
 
-import { formatConjunctionList } from "../listFormat.ts";
-
 /**
  * What part of the company a viewer is looking at. The owner and co-owners see everything, so an
  * empty place means nothing is there. Anyone else sees what is shared with them, so an empty place
@@ -10,24 +8,18 @@ import { formatConjunctionList } from "../listFormat.ts";
  */
 export interface KinViewerScope {
   readonly all: boolean;
-  /** Titles of the projects they lead, where they see more than the team does. */
-  readonly leads: ReadonlyArray<string>;
-  /** Can see Money: the figures shared with the team. A lead without it sees only their projects'. */
+  /** Can see Money: the figures shared with the team. Leading a project opens no money. */
   readonly money: boolean;
 }
 
-export const KIN_SCOPE_ALL: KinViewerScope = { all: true, leads: [], money: true };
+export const KIN_SCOPE_ALL: KinViewerScope = { all: true, money: true };
 
 /** Until the host says who the viewer is, words stay as for a teammate: never overclaim. */
 export function kinViewerScope(
-  me: Pick<KinAccessMeResult, "access" | "leads" | "places"> | null | undefined,
+  me: Pick<KinAccessMeResult, "access" | "places"> | null | undefined,
 ): KinViewerScope {
   if (me != null && kinOwnerLevel(me.access)) return KIN_SCOPE_ALL;
-  return {
-    all: false,
-    leads: (me?.leads ?? []).map((lead) => lead.title),
-    money: me?.places?.money === true,
-  };
+  return { all: false, money: me?.places?.money === true };
 }
 
 export type KinScopedPlace = "money" | "clients" | "projects" | "docs" | "tasks" | "search";
@@ -37,19 +29,14 @@ export function kinScopeNote(
   place: KinScopedPlace,
   scope: KinViewerScope,
   resolve: M = mFallback,
-  locale = "en-US",
 ): string | null {
   if (scope.all) return null;
-  const led = scope.leads.length === 0 ? null : formatConjunctionList(scope.leads, locale, resolve);
   switch (place) {
     case "money":
-      return led === null
-        ? resolve(msg("Only figures shared with the team."))
-        : scope.money
-          ? resolve(
-              msg`Only figures shared with the team, and money filed under ${{ projects: led }}.`,
-            )
-          : resolve(msg`Only money filed under ${{ projects: led }}.`);
+      // Can see Money also shows their projects' money; leading a project alone opens none.
+      return scope.money
+        ? resolve(msg("Figures shared with you and from your projects."))
+        : resolve(msg("Only figures shared with the team."));
     case "clients":
     case "projects":
       return "Only what you can see. Private clients don't show here.";
@@ -70,26 +57,19 @@ export function kinNothingShown(
   place: KinScopedPlace,
   scope: KinViewerScope,
   resolve: M = mFallback,
-  locale = "en-US",
 ): { readonly title: string; readonly detail: string } | null {
   if (scope.all) return null;
-  const led = scope.leads.length === 0 ? null : formatConjunctionList(scope.leads, locale, resolve);
   switch (place) {
     case "money":
       return {
-        title: resolve(msg("Nothing shared with you")),
-        detail:
-          led === null
-            ? resolve(
-                msg(
-                  "The owner or a co-owner shares invoices, payments and expenses with the team. None are shared yet.",
-                ),
-              )
-            : scope.money
-              ? resolve(
-                  msg`The owner or a co-owner shares figures with the team, and money filed under ${{ projects: led }} shows here. There is none yet.`,
-                )
-              : resolve(msg`Money filed under ${{ projects: led }} shows here. There is none yet.`),
+        title: resolve(msg("Nothing here")),
+        detail: scope.money
+          ? resolve(msg("Figures shared with you or from your projects show here."))
+          : resolve(
+              msg(
+                "An owner shares invoices, payments and expenses with the team. None are shared yet.",
+              ),
+            ),
       };
     case "clients":
       return {
@@ -120,9 +100,25 @@ export function kinNothingShown(
   }
 }
 
+/**
+ * Money's empty page below the owner level. Someone keeping the books reads the whole ledger but
+ * its labelled entries and bank rows, so an empty page there is not "nothing tracked".
+ */
+export function kinMoneyNothingShown(
+  scope: KinViewerScope,
+  keepsBooks: boolean,
+  resolve: M = mFallback,
+): { readonly title: string; readonly detail: string } | null {
+  if (scope.all || !keepsBooks) return kinNothingShown("money", scope, resolve);
+  return {
+    title: resolve(msg("Nothing to show yet")),
+    detail: resolve(msg("Labelled entries and bank rows stay with the owners.")),
+  };
+}
+
 /** "Nobody owes you anything right now" is a fact only for the owner level. */
 export function kinNothingOwed(scope: KinViewerScope): string {
   return scope.all
     ? "Nobody owes you anything right now."
-    : "Nothing owed is shared with you. The owner or a co-owner decides what the team sees.";
+    : "Nothing owed is shared with you. An owner decides what the team sees.";
 }

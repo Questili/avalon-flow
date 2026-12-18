@@ -497,7 +497,7 @@ export const developers = {
     "not-allowed",
     "The Developer read is refused",
     "not-allowed",
-    fail(turns, "owner-level", "Only the owner or a co-owner can do that."),
+    fail(turns, "owner-level", "Only an owner can do that."),
   ),
   gone: phoneFailure(
     "gone",

@@ -952,16 +952,17 @@ it.effect(
       assert.deepStrictEqual(yield* noteOn(rhea, hero.key), set.note);
       assert.deepStrictEqual(yield* noteOn(rhea, footer.key), set.note);
       assert.deepStrictEqual(yield* noteOn(arjun, hero.key), set.note);
-      // Zoya holds the footer but isn't on the project: her sheet has no note from it.
-      assert.isUndefined(yield* noteOn(zoya, footer.key));
-      // The project page carries it; only the owner level may change it.
+      // Zoya holds the footer, which makes her one of the project's people: she reads it too.
+      assert.deepStrictEqual(yield* noteOn(zoya, footer.key), set.note);
+      // The project page carries it; the owner level and its people change it, lead or not.
       const page = yield* OwnerClients.project([rhea], { orgId, key: site.key });
       assert.deepStrictEqual(page.note, set.note ?? undefined);
       assert.isTrue(page.can?.note);
-      assert.isFalse((yield* OwnerClients.project([arjun], { orgId, key: site.key })).can?.note);
+      assert.isTrue((yield* OwnerClients.project([arjun], { orgId, key: site.key })).can?.note);
+      // A project they aren't on is not theirs to note.
       assert.include(
         yield* Effect.flip(
-          Comments.projectNote([arjun], { orgId, key: site.key, clientRequestId: "a", body: "x" }),
+          Comments.projectNote([arjun], { orgId, key: shop.key, clientRequestId: "a", body: "x" }),
         ),
         { reason: "not_allowed" },
       );
@@ -1003,18 +1004,16 @@ it.effect(
       assert.isNull((yield* Comments.leadProjectNote(scope, { key: site.key, note: null })).note);
       assert.notProperty(yield* LeadWork.get(scope, { key: footer.key }), "projectNote");
       yield* note(site.key, launch);
-      // Acting for Zoya, who isn't on the project, it reads her task without it and can't change it.
+      // Acting for Zoya too, who holds a task in it and so is one of its people, it reads her task
+      // with the note and may clear it.
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('zoya-session', ${orgId}, ${zoyaId}, 0)`;
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('chief-chat-zoya', ${orgId}, 'chief-chat', 'person', ${zoyaId}, 'member', ${at})`;
       yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
-      assert.notProperty(yield* LeadWork.get(scope, { key: footer.key }), "projectNote");
-      assert.include(
-        yield* Effect.flip(Comments.leadProjectNote(scope, { key: site.key, note: null })),
-        { reason: "not_allowed" },
-      );
+      assert.property(yield* LeadWork.get(scope, { key: footer.key }), "projectNote");
+      assert.isNull((yield* Comments.leadProjectNote(scope, { key: site.key, note: null })).note);
       // A project Zoya leads: in her turn the agent sets its note for her.
       const hers = yield* OwnerClients.createProject([rhea], {
         orgId,

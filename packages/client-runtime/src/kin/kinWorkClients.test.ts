@@ -54,7 +54,6 @@ import {
   kinProjectsGroupCount,
   kinProjectTasks,
   kinProjectsByClient,
-  kinTaskProjectsAllowed,
   kinTouchAt,
   kinTouchNext,
   kinWorkTimeline,
@@ -155,6 +154,19 @@ describe("kinClientRow", () => {
     );
     // A teammate's row comes without counts, so its zeros aren't "Nothing open".
     expect(kinClientRow(row, names, now).line).toBe("");
+  });
+
+  it("keeps a client's final period distinct with and without counts", () => {
+    for (const details of [row, { ...row, lastContactAt: null }]) {
+      const named = (name: string) => kinClientRow({ ...details, name }, names, now);
+      const dotted = named("Example Inc.");
+      const plain = named("Example Inc");
+      expect(dotted.name).toBe("Example Inc.");
+      expect(plain.name).toBe("Example Inc");
+      expect(dotted.accessibilityLabel).not.toBe(plain.accessibilityLabel);
+      expect(dotted.accessibilityLabel).toContain("Example Inc. · C-1");
+      expect(dotted.accessibilityLabel).not.toContain("..");
+    }
   });
 
   it("says which contact the search found it through", () => {
@@ -1169,10 +1181,6 @@ describe("kinNewTaskChoices", () => {
     expect(
       kinNewTaskChoices(choices, { access: "member", leads, places: { clients: true } as never }),
     ).toEqual({ clients: ["C-1"], projects: [p1, p2] });
-    // A task's page moves it only into a project its picker may offer, found by search too.
-    expect(kinTaskProjectsAllowed({ access: "member", leads })).toEqual(new Set(["P-1"]));
-    expect(kinTaskProjectsAllowed({ access: "co_owner", leads })).toBeNull();
-    expect(kinTaskProjectsAllowed(null)).toBeNull();
   });
 });
 
@@ -1462,14 +1470,14 @@ describe("kinClientPrivateNote", () => {
       true,
       false,
       undefined,
-      "Private. Only the owner and co-owners see this client, its projects and what's owed.",
+      "Private. Only owners see this client, its projects and what's owed.",
     ],
     [
       "keeps the plain line once private",
       true,
       true,
       ["Arjun"],
-      "Private. Only the owner and co-owners see this client, its projects and what's owed.",
+      "Private. Only owners see this client, its projects and what's owed.",
     ],
     [
       "says the team sees it when it isn't",

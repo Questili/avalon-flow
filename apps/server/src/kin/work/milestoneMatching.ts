@@ -75,7 +75,7 @@ export const milestoneChoices = Effect.fn("KinWork.milestoneChoices")(function* 
     .sort((a, b) => Number(b.suggested) - Number(a.suggested));
 });
 
-/** A project lead reads task history in full, but milestones can be made private independently. */
+/** Someone on a project reads its task history in full, but milestones can be made private independently. */
 export const visibleMilestoneHistory = Effect.fn("KinWork.visibleMilestoneHistory")(function* (
   detail: KinRecordDetail,
   viewer: KinViewer,

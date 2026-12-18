@@ -74,7 +74,7 @@ export const KIN_PROJECT_LEAD = {
   change: "Change",
   choose: "Choose the project lead",
   detail:
-    "The lead and their agent run this project without asking: its tasks, milestones, docs, the client's contacts, and draft quotes and invoices. Issuing, payments and anything sent out stay with the owner and co-owners.",
+    "The lead and their agent run this project without asking: its tasks, milestones, docs, the client's contacts, and draft quotes and invoices. Issuing, payments and anything sent out stay with owners.",
   save: "Make lead",
   /** Under whoever leads it now, in the lead picker. */
   leads: "Leads it",
@@ -152,6 +152,7 @@ export const KIN_TEAMMATE_PROJECTS = {
   on: "On it",
   add: "Add to a project",
   leadHint: "A project's lead is set on its page.",
+  loadFailed: "Couldn't load their projects.",
   remove: (project: string) => `Take them off ${project}`,
 } as const;
 
@@ -250,7 +251,7 @@ export const KIN_CLIENTS = {
   privateLabel: "Keep private",
   /** The switch is on while the team sees it: off is what Keep private was. */
   visibleLabel: "Visible to the team",
-  privateOn: "Private. Only the owner and co-owners see this client, its projects and what's owed.",
+  privateOn: "Private. Only owners see this client, its projects and what's owed.",
   privateOff: "Your team will be able to see this client. Terms and contact details stay private.",
   kindProspect: "Prospect",
   kindClient: "Client",
@@ -322,7 +323,7 @@ export const KIN_CLIENT_GONE = {
 /** The host keeps this client from the viewer: a refusal, never a connection problem. */
 export const KIN_CLIENT_REFUSED = {
   title: "This client isn't yours to see",
-  detail: "The owner or a co-owner decides who sees Clients.",
+  detail: "An owner decides who sees Clients.",
 };
 
 export const KIN_CLIENT_FAILED = {
@@ -392,7 +393,7 @@ export const KIN_PROJECT_GONE = {
 };
 export const KIN_PROJECT_REFUSED = {
   title: "This project isn't yours to see",
-  detail: "Projects show for the people on them, and for the owner and co-owners.",
+  detail: "Projects show for the people on them, and for owners.",
 };
 
 export const KIN_PROJECT_FAILED = {
@@ -534,28 +535,12 @@ export interface KinClientsFilter {
   readonly tag?: string | null;
 }
 
-export const KIN_CLIENTS_DEFAULT_FILTER: KinClientsFilter = {
-  show: "open",
-  lookedAfter: "anyone",
-  text: "",
-};
-
-/** Who sees every client's row: the owner level, and a teammate with the Clients switch on. */
-export const kinSeesClients = (
-  me: Pick<KinAccessMeResult, "access" | "places"> | null | undefined,
-): boolean => me != null && (kinOwnerLevel(me.access) || me.places?.clients === true);
-
-/** A teammate with Clients on starts on their own; the owner level starts on everyone's. */
-export function kinClientsStartFilter(
-  me: Pick<KinAccessMeResult, "access" | "places" | "personId"> | null | undefined,
-): KinClientsFilter {
-  if (me == null || kinOwnerLevel(me.access) || me.places?.clients !== true)
-    return KIN_CLIENTS_DEFAULT_FILTER;
-  return {
-    ...KIN_CLIENTS_DEFAULT_FILTER,
-    lookedAfter: { _tag: "person", personId: me.personId },
-  };
-}
+import { KIN_CLIENTS_DEFAULT_FILTER } from "./kinSeesClients.ts";
+export {
+  KIN_CLIENTS_DEFAULT_FILTER,
+  kinClientsStartFilter,
+  kinSeesClients,
+} from "./kinSeesClients.ts";
 
 /**
  * The clients a person last chose to show (which, whose, came from, tag), kept on this device
@@ -869,6 +854,8 @@ export function kinClientRow(
   const late = row.late > 0 || row.overdue > 0;
   const mark = prospect ? KIN_CLIENTS.kindProspect : null;
   const name = clientLabel(row);
+  // Readers may not pronounce a final period, even though it distinguishes two client names.
+  const spoken = name.endsWith(".") && !row.namesake ? `${name} · ${row.key}` : name;
   return {
     key: row.key,
     name,
@@ -881,7 +868,7 @@ export function kinClientRow(
     nextLate: row.next?.late === true,
     private: row.sensitive,
     closed: !row.active,
-    accessibilityLabel: [name, mark, line, next, row.sensitive ? "Private" : null]
+    accessibilityLabel: [spoken, mark, line, next, row.sensitive ? "Private" : null]
       .filter((part): part is string => part !== null && part !== "")
       .map((part) => part.replace(/\.$/, ""))
       .join(". "),
@@ -2291,17 +2278,6 @@ export function kinNewTaskChoices<C, P>(
     clients: me.places?.clients === true ? choices.clients : [],
     projects: choices.projects,
   };
-}
-
-/**
- * The projects this viewer may put a task in, by key: a teammate's are the ones they lead. Null
- * where there is no such limit, or the host hasn't said (`kinNewTaskChoices`).
- */
-export function kinTaskProjectsAllowed(
-  me: Pick<KinAccessMeResult, "access" | "leads"> | null,
-): ReadonlySet<string> | null {
-  if (me === null || kinOwnerLevel(me.access) || me.leads === undefined) return null;
-  return new Set(me.leads.map((project) => project.key));
 }
 
 /** A client or project as a filter, a form or a picker holds it. */

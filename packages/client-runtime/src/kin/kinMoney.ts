@@ -10,6 +10,7 @@ import type {
 
 import { mFallback, msg, type M, type Msg } from "gt-i18n";
 import { kinBilledName } from "./kinBillTo.ts";
+import { KIN_CREATE_CHIEF_LABEL } from "./kinNavCopy.ts";
 import {
   KIN_LIST_DEFAULT_FILTER,
   KIN_MONEY_NOTHING,
@@ -81,13 +82,13 @@ export const KIN_MONEY = {
   },
   ask: "Ask an agent to start tracking expenses",
   /** Before the first agent exists, the way in is making one. */
-  createChief: "Create Chief of staff",
+  createChief: KIN_CREATE_CHIEF_LABEL,
   askMessage: "Start tracking our expenses and invoices.",
   /** Every way Money is refused a teammate says this, whichever read is refused first. */
   onlyOwner: {
     title: "Money isn't on for you",
     detail:
-      "The owner and co-owners keep Money and decide who sees it. Ask one of them if you need something from it.",
+      "Owners keep Money and decide who sees it. Ask one of them if you need something from it.",
   },
   /** A company made new records no money until its country is chosen (`countryNeeded`). */
   countryFirst: {

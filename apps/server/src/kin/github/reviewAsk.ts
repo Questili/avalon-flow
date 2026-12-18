@@ -21,7 +21,7 @@ import * as LeadAccess from "../lead/LeadAccess.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { isOwnerHimself, KIN_OWN_REFUSAL, kinOwnTurn, mayActAsOwner } from "../people/KinAccess.ts";
+import { isOwnerHimself, KIN_OWN_REFUSAL, kinOwnTurn, ownerLevel } from "../people/KinAccess.ts";
 import { cutText } from "../text.ts";
 import { reviewAccessRefused } from "./askedFor.ts";
 import { blocksKey, boundReview, headKey, POSTING, receiptOf } from "./boundReview.ts";
@@ -43,6 +43,7 @@ import {
   reclaimable,
   writesTo,
 } from "./GitHubWatch.ts";
+import { reviewText } from "./reviewDiff.ts";
 import type { Trigger } from "./githubTriggers.ts";
 import {
   CHECKS_OFFER,
@@ -313,7 +314,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     return yield* refuse(ASK_REFUSAL.restricted(asker.name, agentName));
   const now = yield* Clock.currentTimeMillis;
   // Each review is a turn of theirs, counted as ChatWake counts their messages, owner-level never.
-  const exempt = yield* mayActAsOwner(orgId, asker.personId, owner);
+  const exempt = yield* ownerLevel(orgId, asker.personId);
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const overLimit = exempt
     ? Effect.succeed(false)
@@ -617,6 +618,9 @@ const decodeRange = Schema.decodeUnknownOption(
     baseSha: Schema.NullOr(Schema.String),
     from: Schema.NullOr(Schema.String),
     whole: Schema.NullOr(Schema.Number),
+    plan: Schema.NullOr(
+      Schema.fromJsonString(Schema.Struct({ selection: Schema.optional(Schema.Unknown) })),
+    ),
   }),
 );
 
@@ -637,11 +641,13 @@ export const readReviewDiff = Effect.fn("KinGitHubReviewAsk.diff")(function* (
     baseSha: string | null;
     from: string | null;
     whole: number | null;
+    plan: string | null;
   }>`SELECT json_extract(json, '$.askedBy') AS "askedBy",
       json_extract(json, '$.trigger.pull.baseRef') AS "baseRef",
       json_extract(json, '$.trigger.pull.baseSha') AS "baseSha",
       json_extract(json, '$.trigger.pull.reReview.from') AS "from",
-      json_extract(json, '$.trigger.pull.reReview.whole') AS whole
+      json_extract(json, '$.trigger.pull.reReview.whole') AS whole,
+      json_extract(json, '$._reviewDiff') AS plan
     FROM kin_events WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}`;
   const range = decodeRange(row);
   if (Option.isNone(range)) return yield* refuse(DIFF_REFUSAL.unread);
@@ -663,7 +669,11 @@ export const readReviewDiff = Effect.fn("KinGitHubReviewAsk.diff")(function* (
     },
   );
   if (read === undefined) return yield* refuse(DIFF_REFUSAL.unread);
-  const { text, partial } = read;
+  // A review queued before compact diffs reads the original text; one queued with a selection
+  // of a merge's range, before re-reviews of merges read the whole PR, can't be read on.
+  const { plan } = range.value;
+  if (plan?.selection !== undefined) return yield* refuse(DIFF_REFUSAL.unread);
+  const text = plan === null ? read.text : reviewText(read.text);
   const from = Math.min(input.from ?? 0, text.length);
   const to = pieceEnd(text, Math.min(text.length, from + DIFF_CAP));
   return {
@@ -674,7 +684,7 @@ export const readReviewDiff = Effect.fn("KinGitHubReviewAsk.diff")(function* (
     next:
       to < text.length
         ? `More follows: call again with from ${to}.`
-        : partial
+        : read.partial
           ? DIFF_NEXT.partial
           : DIFF_NEXT.end,
   };

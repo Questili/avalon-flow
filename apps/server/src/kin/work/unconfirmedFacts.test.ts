@@ -40,6 +40,7 @@ import { clientContacts } from "./billingContact.ts";
 import * as KinRecords from "./KinRecords.ts";
 import * as LeadWork from "./leadWork.ts";
 import { fieldText, parseFields } from "./lists.ts";
+import { presetList } from "./registers.ts";
 import { answerUnconfirmed, declinedAsked, heldBack } from "./unconfirmedFacts.ts";
 
 // Invented company, people, clients and numbers only.
@@ -1095,5 +1096,150 @@ it.effect(
         email: "accounts@harbourline.example",
       });
       assert.strictEqual((yield* stored(ravi.key)).field("email"), "accounts@harbourline.example");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "after outside text, changing an expense's vendor or funder waits on one card for an owner or books holder",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const records = yield* KinRecords.KinRecords;
+      const rhea = { actor: { _tag: "person" as const, personId: ownerId }, via: "owner" as const };
+      yield* presetList(orgId, "expenses", NOW);
+      // Create an expense with an initial vendor and company funding.
+      const { row: exp } = yield* records.create(orgId, rhea, {
+        list: "expenses",
+        title: "Cloud hosting, Nov 2026",
+        owner: { _tag: "person", personId: ownerId },
+        amount: { minor: 50000, currency: "USD" },
+        fields: { vendor: "Old Host" },
+        originKey: "seed:exp-1",
+      });
+      // Give Meera the books handover (with sees_money) so she can confirm expense cards too.
+      const booksMate = KinPersonId.make("books-mate");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+          sees_money)
+        VALUES (${booksMate}, ${orgId}, 'dev', 'Dev', ${at}, 'member', 1)`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${booksMate}, 'books', '', ${ownerId}, 0)`;
+      // After outside text, changing vendor and fundedBy waits on one confirm card.
+      const updated = yield* LeadWork.update(scope, {
+        key: exp.key,
+        sourceEventId: yield* turn("Update vendor and funder from receipt mail", "owner", {
+          outside: true,
+        }),
+        fields: { vendor: "New Host", fundedBy: "Meera" },
+      });
+      assert.isDefined(updated.unconfirmed);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "Old Host");
+      assert.isNull((yield* stored(exp.key)).field("fundedBy"));
+      const [card] = yield* cards;
+      assert.isDefined(card);
+      assert.include(card!.detail, "New Host");
+      assert.include(card!.detail, "Meera");
+      // Regular teammate without books handover is refused.
+      const refused = yield* Effect.flip(answer(card!.widgetId, mateId, true));
+      assert.strictEqual(refused.reason, "not_allowed");
+      // Books holder (or owner) tapping Use it applies both vendor and fundedBy.
+      yield* answer(card!.widgetId, booksMate, true);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "New Host");
+      assert.strictEqual((yield* stored(exp.key)).field("fundedBy"), `person:${mateId}`);
+
+      const vendor = (value: string, sourceEventId: string) =>
+        LeadWork.update(scope, { key: exp.key, sourceEventId, fields: { vendor: value } });
+      const ask = (value: string) =>
+        Effect.flatMap(turn(`Use ${value} from the mail`, "mate", { outside: true }), (id) =>
+          vendor(value, id),
+        );
+      // Meera, without the books, asking in the team chat: refused, as before.
+      const noBooks = yield* Effect.flip(ask("Mate Host"));
+      assert.isTrue(isChatError(noBooks) && noBooks.reason === "not_allowed");
+      assert.lengthOf(yield* cards, 0);
+
+      // Meera is a co-owner from here, so holds the books; Ivo, a teammate, holds nothing.
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+          expires_at)
+        VALUES ('mate-session', ${mateId}, '[]', 'bearer-access-token', ${at},
+          '9999-12-31T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mate-session', ${orgId}, ${mateId}, 0)`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('mate-chat', ${orgId}, 'direct', 'mate:lead', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, agent_id, role, joined_at)
+        VALUES ('mate-chat-mate', ${orgId}, 'mate-chat', 'person', ${mateId}, NULL, 'owner', ${at}),
+          ('mate-chat-lead', ${orgId}, 'mate-chat', 'agent', NULL, ${lead}, 'member', ${at})`;
+      const outsider = KinPersonId.make("ivo");
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${outsider}, ${orgId}, 'ivo', 'Ivo', ${at}, 'member')`;
+
+      // Nobody typed the ask (the agent's own words woke it, in Meera's chat): Rhea's card, in
+      // her own chat, where the bank alerts go.
+      const unasked = yield* vendor(
+        "Agent Host",
+        yield* turn("Vendor from the forwarded mail", "mate alone", {
+          author: "agent",
+          outside: true,
+        }),
+      );
+      assert.notInclude(unasked.unconfirmed ?? "", "Not kept");
+      const [forBooks] = yield* cards;
+      assert.deepInclude(forBooks, { chatId: "lead-chat", awaiting: JSON.stringify([ownerId]) });
+      assert.include(forBooks!.detail, "Asked after reading: a web page");
+      assert.strictEqual(
+        (yield* Effect.flip(answer(forBooks!.widgetId, outsider, true))).reason,
+        "not_allowed",
+      );
+      yield* answer(forBooks!.widgetId, ownerId, true);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "Agent Host");
+      assert.isDefined(yield* Effect.flip(answer(forBooks!.widgetId, ownerId, true)));
+
+      // Meera asking in a chat only owners read: her card waits in her own chat with the lead.
+      const inGroup = yield* turn("Use Books Host from the mail", "mate", { outside: true });
+      yield* sql`UPDATE kin_wakeups SET audience = 'owner_only' WHERE wakeup_id =
+        (SELECT wakeup_id FROM kin_events WHERE event_id = ${inGroup})`;
+      assert.notInclude((yield* vendor("Books Host", inGroup)).unconfirmed ?? "", "Not kept");
+      const [hers] = yield* cards;
+      assert.deepInclude(hers, { chatId: "mate-chat", awaiting: JSON.stringify([mateId]) });
+      assert.strictEqual(
+        (yield* Effect.flip(answer(hers!.widgetId, outsider, true))).reason,
+        "not_allowed",
+      );
+      yield* answer(hers!.widgetId, mateId, true);
+      assert.strictEqual((yield* stored(exp.key)).field("vendor"), "Books Host");
+      assert.lengthOf(yield* cards, 0);
+
+      // Dev holds the books but never opened his chat with the lead: it opens for his card.
+      const { row: devs } = yield* records.create(orgId, rhea, {
+        list: "expenses",
+        title: "Courier, Nov 2026",
+        owner: { _tag: "person", personId: booksMate },
+        amount: { minor: 9000, currency: "USD" },
+        fields: { vendor: "Old Courier" },
+        originKey: "seed:exp-2",
+      });
+      yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at,
+          expires_at)
+        VALUES ('dev-session', ${booksMate}, '[]', 'bearer-access-token', ${at},
+          '9999-12-31T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('dev-session', ${orgId}, ${booksMate}, 0)`;
+      const courier = yield* LeadWork.update(scope, {
+        key: devs.key,
+        sourceEventId: yield* turn("Courier from the forwarded mail", "mate alone", {
+          author: "agent",
+          outside: true,
+        }),
+        fields: { vendor: "New Courier" },
+      });
+      assert.notInclude(courier.unconfirmed ?? "", "Not kept");
+      const [opened] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
+        WHERE direct_key = ${`${booksMate}:${lead}`}`;
+      const [his] = yield* cards;
+      assert.deepInclude(his, { chatId: opened!.chatId, awaiting: JSON.stringify([booksMate]) });
     }).pipe(Effect.provide(layer)),
 );

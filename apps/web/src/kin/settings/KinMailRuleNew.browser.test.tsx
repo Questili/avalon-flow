@@ -37,6 +37,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
   const Cause = await import("effect/Cause");
   const { KinChatError } = await import("@t3tools/contracts");
   const granted = A.make("granted" as const);
+  const holdsMailbox = A.make(true);
   const { appAtomRegistry: registry } = await import("../../rpc/atomRegistry");
   const agents = A.make(() => R.success({ leads: [...host.leads] })).pipe(A.keepAlive);
   host.reread = () => registry.refresh(agents);
@@ -50,6 +51,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
       ...real.kinClient,
       agents: (() => agents) as unknown as typeof real.kinClient.agents,
       mailRulesList: fake(real.kinClient.mailRulesList, { permissionStateAtom: () => granted }),
+      mailRuleResume: fake(real.kinClient.mailRuleResume, { permissionAtom: () => holdsMailbox }),
       mailRules: (() => listed) as unknown as typeof real.kinClient.mailRules,
       mailRuleCreate: fake(real.kinClient.mailRuleCreate, {
         permissionAtom: () => allowed,
@@ -440,12 +442,30 @@ describe("KinMailRuleEdit: a rule's Edit", () => {
     await expect
       .element(page.getByText("Mail from a sender whose bill was filed before"))
       .not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(/condition, mail from a sender whose bill was filed before, isn't/))
+      .toBeVisible();
     await page.getByRole("button", { name: "Save" }).click();
+    await expect
+      .element(
+        page.getByText("Choose a filter to replace the condition that isn't supported anymore."),
+      )
+      .toBeVisible();
+    expect(host.updated).toEqual([]);
+
+    await userEvent.fill(page.getByLabelText("From"), "junipercold.example");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(host.updated).toEqual([
       {
         orgId: "org_1",
         ruleId: "rule_retired",
-        match: { from: [], subjectHas: [], withFile: null, classes: null },
+        match: {
+          from: [{ domain: "junipercold.example" }],
+          subjectHas: [],
+          withFile: null,
+          classes: null,
+        },
         what: "File the bill.",
       },
     ]);

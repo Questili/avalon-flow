@@ -1,17 +1,12 @@
 // oxlint-disable effecttsgo/global-console, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 // Prints the steps before each violation in a role's trace: node explain.ts <out>/<role> [steps]
-import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-const dir = NodePath.resolve(process.argv[2] ?? ".");
-const steps = Number(process.argv[3] ?? 8);
-const lines = NodeFS.readFileSync(NodePath.join(dir, "trace", "trace.jsonl"), "utf8")
-  .trim()
-  .split("\n")
-  .map((l) => JSON.parse(l));
+import { readTraceLines, type TraceLine } from "./summarize.ts";
+
 const where = (url: string) => url.replace(/^https?:\/\/[^/]+\/kin\/[^/]+\/[^/]+/, "") || "/";
-const snap = (line: { snapshots: { name: string; value: unknown }[] }, name: string) =>
-  line.snapshots.find((s) => s.name === name)?.value as Record<string, unknown> | undefined;
+const snap = (line: TraceLine, name: string) =>
+  line.snapshots?.find((s) => s.name === name)?.value as Record<string, unknown> | undefined;
 export const describe = (action: unknown): string => {
   if (action === null) return "start";
   if (typeof action === "string") return action;
@@ -25,18 +20,25 @@ export const describe = (action: unknown): string => {
   }
   return Object.keys(a)[0] ?? "?";
 };
-const seen = new Set<string>();
-lines.forEach((line, i) => {
-  for (const v of line.violations ?? []) {
-    if (seen.has(v.name)) continue;
-    seen.add(v.name);
-    console.log(`\n=== ${v.name} at step ${i}`);
-    for (let j = Math.max(1, i - steps); j <= i; j++)
-      console.log(`  ${j}. ${describe(lines[j].action)} → ${where(lines[j].state.url)}`);
-    const s = snap(line, "screen");
-    if (s)
-      console.log(
-        `  dialogs: ${JSON.stringify(s.dialogTitles)}\n  text: ${String(s.text).replace(/\s+/g, " ").slice(0, 600)}`,
-      );
-  }
-});
+
+if (import.meta.main) {
+  const dir = NodePath.resolve(process.argv[2] ?? ".");
+  const steps = Number(process.argv[3] ?? 8);
+  const lines = readTraceLines(dir);
+  const seen = new Set<string>();
+  lines.forEach((line, i) => {
+    for (const v of line.violations ?? []) {
+      const name = v.name ?? v.property ?? JSON.stringify(v).slice(0, 80);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      console.log(`\n=== ${name} at step ${i}`);
+      for (let j = Math.max(1, i - steps); j <= i; j++)
+        console.log(`  ${j}. ${describe(lines[j]!.action)} → ${where(lines[j]!.state.url)}`);
+      const s = snap(line, "screen");
+      if (s)
+        console.log(
+          `  dialogs: ${JSON.stringify(s.dialogTitles)}\n  text: ${String(s.text).replace(/\s+/g, " ").slice(0, 600)}`,
+        );
+    }
+  });
+}

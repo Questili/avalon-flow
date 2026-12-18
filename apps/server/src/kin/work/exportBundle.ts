@@ -1,6 +1,7 @@
 import { capText } from "../text.ts";
 import {
   formatKinMoney,
+  KIN_AGENT_INSTRUCTIONS_MAX,
   KIN_EXPORT_HOLDS,
   KIN_EXPORT_LEAVES,
   KIN_EXPORT_ROUTE,
@@ -41,9 +42,12 @@ import * as SecretScan from "../memory/secretScan.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
+import { handoverRows } from "../people/handoverRows.ts";
 import type {
+  ImportAgentInstruction,
   ImportClient,
   ImportEntry,
+  ImportHandover,
   ImportHeader,
   ImportList,
   ImportProject,
@@ -92,6 +96,7 @@ export const EXPORT_READS = [
   "kin_record_comments",
   "kin_client_touches",
   "kin_people",
+  "kin_handovers",
   "kin_agents",
   "kin_chats",
   "kin_chat_members",
@@ -122,6 +127,7 @@ export const EXPORT_READS = [
   "kin_budget_limits",
   "kin_picture_settings",
   "kin_agent_defaults",
+  "kin_agent_instructions",
   "kin_team_agents",
   "kin_visual_hosts",
   "kin_visual_seal",
@@ -163,7 +169,7 @@ const isChatError = Schema.is(KinChatError);
 
 const ownerOnly = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can download everything.",
+  message: "Only an owner can download everything.",
 });
 
 const activeOwner = Effect.fn("KinExport.activeOwner")(function* (
@@ -368,10 +374,14 @@ const make = Effect.fn("KinExport.make")(function* (
   const day = (ms: number | null, allDay: number) =>
     ms === null ? undefined : allDay === 1 ? dayIn(ms, zone) : iso(ms);
 
-  /** A field as `kin import` takes it; what it can't take (files, other people, lists of names) stays out. */
+  /** Built-in list array fields that hold old-company person/agent ids and cannot be ported raw. */
+  const UNPORTABLE_ARRAYS = new Set(["members", "attendees", "alsoOn"]);
+
+  /** A field as `kin import` takes it; scalar values stay in `fields`, built-in lists go in sibling `fieldLists`. */
   const fieldsOf = (row: RecordRow, def: ListDef | undefined) => {
     const values: FieldValues = parseFields(row.fieldsJson);
-    const out: Record<string, string | { amount: string; currency: string }> = {};
+    const fields: Record<string, string | { amount: string; currency: string }> = {};
+    const fieldLists: Record<string, ReadonlyArray<string>> = {};
     const builtIn = LISTS[row.registerId as keyof typeof LISTS];
     for (const [key, value] of Object.entries(values)) {
       const spec = def?.fields.find((one) => one.key === key);
@@ -391,18 +401,27 @@ const make = Effect.fn("KinExport.make")(function* (
         spec === undefined || preset?.fields.some((one) => one.key === key) || def?.builtIn !== null
           ? key
           : (keyFor(spec.label) ?? key);
-      if (typeof value === "object" && !Array.isArray(value) && "currency" in value) {
-        out[outKey] = { amount: decimal(value.minor, value.currency), currency: value.currency };
+      if (Array.isArray(value)) {
+        if (def?.builtIn !== null && !UNPORTABLE_ARRAYS.has(key)) {
+          const items = value
+            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map((item) => item.trim())
+            .filter((item) => item.length <= 500)
+            .slice(0, 20);
+          if (items.length > 0) fieldLists[outKey] = items;
+        }
+      } else if (typeof value === "object" && "currency" in value) {
+        fields[outKey] = { amount: decimal(value.minor, value.currency), currency: value.currency };
       } else if (typeof value === "string") {
         if (spec?.type === "person") {
-          if (value === `person:${owner}`) out[outKey] = "owner";
+          if (value === `person:${owner}`) fields[outKey] = "owner";
         } else if (spec !== undefined && legacyFieldType(spec) === "link") {
           const linked = parties.get(value);
-          if (linked !== undefined) out[outKey] = linked;
-        } else if (value.trim() !== "" && value.length <= 500) out[outKey] = value;
+          if (linked !== undefined) fields[outKey] = linked;
+        } else if (value.trim() !== "" && value.length <= 500) fields[outKey] = value;
       }
     }
-    return out;
+    return { fields, fieldLists };
   };
 
   const selectRecords = sql`SELECT record_id AS "recordId", register_id AS "registerId", key,
@@ -443,10 +462,22 @@ const make = Effect.fn("KinExport.make")(function* (
         const value = fields[key];
         return typeof value === "string" && value.trim() !== "" ? value : undefined;
       };
+      const tags = Array.isArray(fields.tags)
+        ? fields.tags
+            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map((item) => item.trim())
+            .filter((item) => item.length <= 60)
+            .slice(0, 20)
+        : [];
       const client: ImportClient = {
         source: row.key,
         name: row.title,
-        ...(row.category === "vendor" || row.category === "client" ? { kind: row.category } : {}),
+        ...(row.category === "vendor" || row.category === "client" || row.category === "prospect"
+          ? { kind: row.category }
+          : {}),
+        ...some("cameFrom", text("source")),
+        ...(tags.length === 0 ? {} : { tags }),
+        ...some("nickname", text("nickname")),
         ...(row.state === "dropped" ? { state: "dropped" as const } : {}),
         ...some("gstin", text("gstin")),
         ...(fields.accountsForTax === "true" || fields.accountsForTax === "false"
@@ -508,7 +539,7 @@ const make = Effect.fn("KinExport.make")(function* (
         const def = lists.get(row.registerId);
         const number = numbers.find((one) => one.recordId === row.recordId)?.number;
         const paid = payments.filter((one) => one.recordId === row.recordId);
-        const fields = fieldsOf(row, def);
+        const { fields, fieldLists } = fieldsOf(row, def);
         const steps = stepsOf(row);
         const entry: ImportEntry = {
           source: row.key,
@@ -527,6 +558,7 @@ const make = Effect.fn("KinExport.make")(function* (
           ...(steps.length > 0 ? { steps } : {}),
           ...(row.registerId === "work" ? { urgent: row.urgent === 1 } : {}),
           ...(Object.keys(fields).length === 0 ? {} : { fields }),
+          ...(Object.keys(fieldLists).length === 0 ? {} : { fieldLists }),
           ...(row.sensitive === 1 ? { sensitive: true } : {}),
           ...(row.confirmed === 0 ? { suggested: true } : {}),
           ...(number !== undefined && NUMBER.test(number) ? { number } : {}),
@@ -728,52 +760,83 @@ const make = Effect.fn("KinExport.make")(function* (
   ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
   const people = Stream.paginate("", (after: string) =>
-    sql<{
-      personId: string;
-      handle: string;
-      displayName: string;
-      createdAt: string;
-      access: string;
-      roleTags: string;
-      skills: string;
-      timeZone: string | null;
-      seesClients: number;
-      seesDocs: number;
-      seesMoney: number;
-      removedAt: number | null;
-      avatar: string | null;
-    }>`SELECT p.person_id AS "personId", p.handle, p.display_name AS "displayName",
-        p.created_at AS "createdAt", ${sql.literal(accessSql("p"))} AS access,
-        p.role_tags_json AS "roleTags", p.skills, p.time_zone AS "timeZone",
-        p.sees_clients AS "seesClients", p.sees_docs AS "seesDocs", p.sees_money AS "seesMoney",
-        p.removed_at AS "removedAt", p.avatar_attachment_id AS avatar
-      FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id > ${after}
-      ORDER BY p.person_id LIMIT ${PAGE}`.pipe(
-      Effect.map(
-        (rows) =>
-          [
-            rows.map((row) => {
-              if (row.avatar !== null) keepFile("people", row.avatar);
-              return line({
-                personId: row.personId,
-                handle: row.handle,
-                displayName: row.displayName,
-                createdAt: row.createdAt,
-                access: row.access,
-                roleTags: Option.getOrElse(decodeRoles(row.roleTags), () => []),
-                ...some("skills", row.skills),
-                ...some("timeZone", row.timeZone),
-                ...some("avatar", row.avatar),
-                seesClients: row.seesClients === 1,
-                seesDocs: row.seesDocs === 1,
-                seesMoney: row.seesMoney === 1,
-                ...some("removedAt", row.removedAt === null ? null : iso(row.removedAt)),
-              });
-            }),
-            rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.personId),
-          ] as const,
-      ),
-    ),
+    Effect.gen(function* () {
+      const rows = yield* sql<{
+        personId: string;
+        handle: string;
+        displayName: string;
+        createdAt: string;
+        access: string;
+        roleTags: string;
+        skills: string;
+        timeZone: string | null;
+        seesClients: number;
+        seesDocs: number;
+        seesMoney: number;
+        removedAt: number | null;
+        avatar: string | null;
+      }>`SELECT p.person_id AS "personId", p.handle, p.display_name AS "displayName",
+          p.created_at AS "createdAt", ${sql.literal(accessSql("p"))} AS access,
+          p.role_tags_json AS "roleTags", p.skills, p.time_zone AS "timeZone",
+          p.sees_clients AS "seesClients", p.sees_docs AS "seesDocs", p.sees_money AS "seesMoney",
+          p.removed_at AS "removedAt", p.avatar_attachment_id AS avatar
+        FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id > ${after}
+        ORDER BY p.person_id LIMIT ${PAGE}`;
+      const ids = rows.map((row) => row.personId);
+      const handovers =
+        ids.length === 0
+          ? []
+          : yield* sql<{
+              personId: string;
+              thing: string;
+              mailbox: string | null;
+              givenBy: string;
+              givenAt: number;
+            }>`SELECT h.person_id AS "personId", h.thing,
+                CASE WHEN h.thing = 'mailbox' THEN COALESCE(c.account_label, c.label) END AS mailbox,
+                COALESCE(g.display_name, h.given_by) AS "givenBy", h.given_at AS "givenAt"
+              FROM kin_handovers h
+              JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
+              LEFT JOIN kin_people g ON g.org_id = h.org_id AND g.person_id = h.given_by
+              LEFT JOIN kin_connections c ON h.thing = 'mailbox' AND c.org_id = h.org_id
+                AND c.connection_id = h.scope AND c.kind = 'builtin'
+                AND c.person_id IS NULL AND c.removed_at IS NULL
+              WHERE h.org_id = ${orgId} AND h.person_id IN ${sql.in(ids)}
+                AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+                AND (h.thing <> 'mailbox' OR c.connection_id IS NOT NULL)
+              ORDER BY h.person_id, h.thing, h.scope`;
+      const lines = rows.map((row) => {
+        if (row.avatar !== null) keepFile("people", row.avatar);
+        const held = handovers
+          .filter((one) => one.personId === row.personId)
+          .map((one) => ({
+            thing: one.thing,
+            ...some("mailbox", one.mailbox),
+            givenBy: one.givenBy,
+            givenAt: iso(one.givenAt),
+          }));
+        return line({
+          personId: row.personId,
+          handle: row.handle,
+          displayName: row.displayName,
+          createdAt: row.createdAt,
+          access: row.access,
+          roleTags: Option.getOrElse(decodeRoles(row.roleTags), () => []),
+          ...some("skills", row.skills),
+          ...some("timeZone", row.timeZone),
+          ...some("avatar", row.avatar),
+          seesClients: row.seesClients === 1,
+          seesDocs: row.seesDocs === 1,
+          seesMoney: row.seesMoney === 1,
+          ...(held.length === 0 ? {} : { handovers: held }),
+          ...some("removedAt", row.removedAt === null ? null : iso(row.removedAt)),
+        });
+      });
+      return [
+        lines,
+        rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.personId),
+      ] as const;
+    }),
   ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
   const attachmentName = (folder: string, id: string, path: string) =>
@@ -1131,12 +1194,12 @@ const make = Effect.fn("KinExport.make")(function* (
     "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
     "Entry history holds earlier values of notes and fields; values that look like passwords or keys are left out.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, picture settings, agent defaults, allowed visual hosts, doc recipe defaults and reach limits.",
+    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, picture settings, agent defaults, your own agent instructions, allowed visual hosts, doc recipe defaults and reach limits.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, social profiles and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing and bank alert senders (with four-digit account endings).",
     "promises.txt and promises.jsonl  Your own chat promises from chats you can read. Company obligation entries are in avalon-flow.jsonl.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
-    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from company profile (security; four-digit bank alert endings appear in mail-rules.*); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins and personal workflow summaries (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
+    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from company profile (security; four-digit bank alert endings appear in mail-rules.*); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins, personal agent instructions and personal workflow summaries (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1145,16 +1208,93 @@ const make = Effect.fn("KinExport.make")(function* (
     "Company Files/  The current files and folders you can open, except those in the Trash.",
     "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
     "comments.jsonl  Each entry's comments, oldest first.",
-    "people.jsonl  Teammates, their @handles, roles and access switches. Profile pictures are in people/.",
+    "people.jsonl  Teammates, their @handles, roles, access switches and handovers. Profile pictures are in people/.",
     "contacts.jsonl  The contact logged with each client: calls, meetings, emails and messages.",
     `${MISSING_FILE}     Only when a file couldn't be included: which ones, and why.`,
     "",
   ].join("\n");
 
+  // Unified active non-owner handovers (including Money and Clients switches, excluding removed/personal
+  // mailboxes) and the exporting owner's own secret-screened agent instructions.
+  const handoverExportRows = Stream.unwrap(
+    Effect.gen(function* () {
+      const held = yield* handoverRows(orgId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orDie,
+      );
+      if (held.length === 0) return Stream.empty;
+      const peopleById = new Map(
+        (yield* sql<{ personId: string; handle: string; displayName: string }>`
+          SELECT person_id AS "personId", handle, display_name AS "displayName"
+          FROM kin_people WHERE org_id = ${orgId} AND removed_at IS NULL`).map((row) => [
+          row.personId,
+          row,
+        ]),
+      );
+      const boxesById = new Map(
+        (yield* sql<{ connectionId: string; mailbox: string }>`
+          SELECT connection_id AS "connectionId", COALESCE(account_label, label) AS mailbox
+          FROM kin_connections
+          WHERE org_id = ${orgId} AND kind = 'builtin' AND person_id IS NULL AND removed_at IS NULL`).map(
+          (row) => [row.connectionId, row.mailbox],
+        ),
+      );
+      const out: Array<string> = [];
+      for (const one of held) {
+        const who = peopleById.get(one.personId);
+        if (who === undefined) continue;
+        const mailbox = one.thing === "mailbox" ? boxesById.get(one.scope ?? "") : undefined;
+        if (one.thing === "mailbox" && mailbox === undefined) continue;
+        const handover: ImportHandover = {
+          handle: who.handle,
+          person: who.displayName,
+          thing: one.thing,
+          ...some("mailbox", mailbox),
+        };
+        out.push(line({ handover }));
+      }
+      return Stream.fromIterable(out);
+    }),
+  );
+  const agentInstructionRows = Stream.unwrap(
+    Effect.gen(function* () {
+      const [exporter] = yield* sql<{ handle: string }>`SELECT handle FROM kin_people
+        WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
+      if (exporter === undefined) return Stream.empty;
+      const rows = yield* sql<{
+        agent: string;
+        domain: string | null;
+        body: string;
+      }>`SELECT a.display_name AS agent, l.domain, i.body
+        FROM kin_agent_instructions i
+        JOIN kin_agents a ON a.org_id = i.org_id AND a.agent_id = i.agent_id
+        LEFT JOIN kin_leads l ON l.org_id = i.org_id AND l.agent_id = i.agent_id
+        WHERE i.org_id = ${orgId} AND i.person_id = ${personId}
+          AND a.role = 'lead' AND a.retired_at IS NULL AND trim(i.body) <> ''
+        ORDER BY i.agent_id`;
+      const kept: Array<string> = [];
+      for (const row of rows) {
+        const trimmed = row.body.trim();
+        if (trimmed === "" || trimmed.length > KIN_AGENT_INSTRUCTIONS_MAX) continue;
+        if (!(yield* safeToWrite("agent-instructions", trimmed, false))) continue;
+        const agentInstruction: ImportAgentInstruction = {
+          exporterHandle: exporter.handle,
+          agent: row.agent,
+          ...some("domain", row.domain),
+          body: trimmed,
+        };
+        kept.push(line({ agentInstruction }));
+      }
+      return Stream.fromIterable(kept);
+    }),
+  );
+
   const lines = Stream.make(line(header)).pipe(
     Stream.concat(clientRows),
     Stream.concat(projectRows),
     Stream.concat(entryRows),
+    Stream.concat(handoverExportRows),
+    Stream.concat(agentInstructionRows),
   );
   const paths = new Set<string>();
   return zipStream(

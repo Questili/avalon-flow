@@ -33,6 +33,7 @@ import * as SessionContext from "../sessionContext.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 import { shellOutsideRead } from "../shellOutsideRead.ts";
+import { HELPER_SESSION_REFUSAL } from "../../helperTurn.ts";
 import { isKinUnfencedLaunch, KinUnfencedLaunch, launchInFence } from "../../../fence/scope.ts";
 import type { KinProvider } from "./provider.ts";
 
@@ -339,6 +340,9 @@ const apply = (
       // Its folder is named after the host's account: a lead never sees it (G07).
       autoMemoryEnabled: false,
       autoDreamEnabled: false,
+      // Leads run in their memory checkout: each memory commit would rewrite the git status
+      // snapshot that sits ahead of the cached instructions. A delegated task keeps it.
+      ...(plan.seat === "delegated" ? {} : { includeGitInstructions: false }),
       ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
       env: fenced
         ? { ...kinSearch }
@@ -428,7 +432,7 @@ const webLinksHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
  * The plan's decision as a PreToolUse hook. It runs in this process before Claude Code's
  * permission modes, so its deny holds under bypassPermissions too; `block` refuses the call if the
  * hook throws or times out. Kin's own tools answer to Kin's gates, except in a delegated task, whose
- * MCP tools are T3's.
+ * MCP tools are T3's (a research helper's are Kin's again).
  */
 const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
   onFailure: "block",
@@ -451,7 +455,8 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         const reason = await Effect.runPromise(plan.webSearch);
         return reason === undefined ? {} : deny(reason);
       }
-      if (kinTool && plan.seat !== "delegated") return {};
+      // A helper's Kin calls answer to the endpoint, which admits only its reads, by the turn's gates.
+      if (kinTool && (plan.seat !== "delegated" || plan.helper === true)) return {};
       const toolInput = input.tool_input as { command?: unknown; url?: unknown } | undefined;
       if (input.tool_name === "WebSearch") {
         const marked = await Effect.runPromise(plan.providerWebSearch);
@@ -474,6 +479,8 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         return {};
       }
       const reason = await Effect.runPromise(plan.refusal);
+      // A research helper's session holds only Kin's endpoint, which admits just its reads.
+      if (kinTool && reason === HELPER_SESSION_REFUSAL) return {};
       if (reason !== undefined) return deny(reason);
       if (input.tool_name === "Read" && plan.fileRead !== undefined) {
         const file = (input.tool_input as { file_path?: unknown } | undefined)?.file_path;

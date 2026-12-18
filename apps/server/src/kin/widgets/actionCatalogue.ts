@@ -7,6 +7,7 @@ import {
   type KinAskBlock,
   KinDay,
   type KinMoney,
+  type KinHandoverThing,
   KinRecordKey,
   KinChatError,
   type KinChoiceOutcome,
@@ -35,20 +36,32 @@ import {
   dayText,
   proposeReceipt,
 } from "../gendocs/receiptProposals.ts";
-import { SHARED_REFUSAL, aborted, peopleBehind, turnChat } from "../lead/Audience.ts";
+import { SHARED_REFUSAL, aborted, peopleBehind, turnChat, turnHolds } from "../lead/Audience.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
+import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
+import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { retell } from "../pulse/KinPulse.ts";
+import { alertWaits, bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
 import { billPaidFactKey } from "../work/statements/debitBill.ts";
 import * as Bills from "../work/bills.ts";
 import * as BillSenders from "../work/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
+import {
+  HANDOVER_OWNERS_ONLY,
+  handoverGone,
+  handoverShown,
+  runHandover,
+} from "../people/handoverCard.ts";
+import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
-import { onlyOwner, storedRows } from "../recommend/ledger.ts";
+import { storedRows } from "../recommend/ledger.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
+import { KinFiles } from "../files/KinFiles.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { TapHandover } from "../work/tapHandover.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { paymentChange } from "../work/leadMoney.ts";
 import { type Lead, viewOf } from "../work/leadWork.ts";
@@ -67,9 +80,10 @@ import {
   isBankRegister,
   listDef,
   listPlace,
+  proposalNeedsOwner,
   proposalToCreate,
   proposedList,
-  isInvoiceDraft,
+  proposedNeedsOwner,
   settledState,
 } from "../work/registers.ts";
 import { teamGuard, viewVisible } from "../work/teamView.ts";
@@ -88,10 +102,12 @@ import {
 } from "../work/statements/creditPayment.ts";
 import {
   billNotRecorded,
+  billPaidBlocks,
   billPaidLabel,
   billPaidLine,
   drawBill,
   drawBillPaid,
+  hasBankDebit,
   markBillPaid,
   recordBill,
   recordBillLabel,
@@ -132,8 +148,10 @@ import * as Operations from "../operations/Operations.ts";
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
 import {
   ASK_ACTIONS,
+  CARD_HANDOVERS,
   type ActionName,
   type ApplyPlan,
+  type BankAlertPlan,
   type BillPaidPlan,
   type BillPlan,
   type BillSenderPlan,
@@ -143,7 +161,10 @@ import {
   type CorrectPlan,
   type DuePlan,
   type FactCardPlan,
+  type FilingPlan,
+  type HandoverPlan,
   type LeaverPlan,
+  type RelayPlan,
   type RecommendPlan,
   type InvoiceAmountPlan,
   type IssuePlan,
@@ -157,6 +178,7 @@ import {
   markStalePlan,
   sealPlans,
 } from "./cardPlans.ts";
+import { amountCard, amountReceipt, amountShown, taxText } from "./invoiceAmountCard.ts";
 
 /*
  * The one catalogue of what a card's button can do, by name (`ASK_ACTIONS`). `prepare` seals a
@@ -249,14 +271,14 @@ type Seal = PrepareCtx["by"];
 type SealOf<S extends Seal> = Extract<PrepareCtx, { readonly by: S }>;
 
 /**
- * One action. `tapper` is who may tap it: the owner level only, or whoever the turn acted for as
+ * One action. `tapper` is who may tap it: a handover, the owner level, or whoever the turn acted for as
  * their own screens would let them. `protected` marks money, mail out, people and connections.
  */
 export interface CatalogueEntry<Input, Plan extends CardPlan, EP, RP, EC, RC, ER, RR> {
   readonly name: ActionName;
   readonly kind: Plan["kind"];
   readonly protected: boolean;
-  readonly tapper: "owner_level" | "turn_people";
+  readonly tapper: "owner_level" | "turn_people" | KinHandoverThing;
   /** Who seals its plan; `prepare` refuses any other. */
   readonly sealedBy: Seal;
   readonly input: Schema.Codec<Input, unknown>;
@@ -359,6 +381,7 @@ export const teamMay = Effect.fn("KinActionCatalogue.teamMay")(function* (
 export const drawHolds = Effect.fn("KinActionCatalogue.drawHolds")(function* (
   orgId: KinOrgId,
   d: CardDraw,
+  thing?: KinHandoverThing,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [lead] = yield* sql<{ name: string }>`SELECT COALESCE(l.name, a.display_name) AS name
@@ -366,9 +389,14 @@ export const drawHolds = Effect.fn("KinActionCatalogue.drawHolds")(function* (
     WHERE a.org_id = ${orgId} AND a.agent_id = ${d.agentId} AND a.retired_at IS NULL`;
   if (lead === undefined) return "the agent that offered it is retired";
   if (d.ceiling === "owner")
-    for (const person of d.people)
-      if (!(yield* ownerLevel(orgId, KinPersonId.make(person))))
-        return "someone it was offered for is no longer an owner";
+    for (const person of d.people) {
+      const personId = KinPersonId.make(person);
+      const allowed =
+        thing === undefined
+          ? yield* ownerLevel(orgId, personId)
+          : yield* Handovers.holds(orgId, personId, thing);
+      if (!allowed) return "someone it was offered for is no longer an owner";
+    }
   return undefined;
 });
 
@@ -376,9 +404,10 @@ export const drawHolds = Effect.fn("KinActionCatalogue.drawHolds")(function* (
 export const drawsHold = Effect.fn("KinActionCatalogue.drawsHold")(function* (
   orgId: KinOrgId,
   draws: ReadonlyArray<CardDraw>,
+  thing?: KinHandoverThing,
 ) {
   for (const one of draws) {
-    const why = yield* drawHolds(orgId, one);
+    const why = yield* drawHolds(orgId, one, thing);
     if (why !== undefined) return why;
   }
   return undefined;
@@ -397,7 +426,10 @@ const refuseSectionOff = Effect.fnUntraced(function* (orgId: KinOrgId, section: 
     );
 });
 
-/** Refused unless the drawing turn may act at owner level here, as the tool it stands for. */
+const canTap = (ctx: TapCtx, plan: { readonly kind: keyof typeof CARD_HANDOVERS }) =>
+  Handovers.holds(ctx.tap.orgId, ctx.tap.personId, CARD_HANDOVERS[plan.kind]);
+
+/** Owner-only drawing for the cards that name no handover yet. */
 const ownerTier = Effect.fn("KinActionCatalogue.ownerTier")(function* (
   ctx: AgentCtx,
   tool: string,
@@ -409,6 +441,29 @@ const ownerTier = Effect.fn("KinActionCatalogue.ownerTier")(function* (
     !(yield* toolAdmitted(ctx.lead, tool, input))
   )
     return yield* notAllowed(SHARED_REFUSAL);
+});
+
+/** The tool gate covers the turn. A redrawn card may have a different chat's readers. */
+const mayDraw = Effect.fn("KinActionCatalogue.mayDraw")(function* (
+  ctx: AgentCtx,
+  tool: string,
+  input: { readonly kind: keyof typeof CARD_HANDOVERS; readonly target: string },
+) {
+  const thing = CARD_HANDOVERS[input.kind];
+  if (
+    !(yield* toolAdmitted(ctx.lead, tool, input)) ||
+    (tool === "record_update" && !(yield* turnHolds(ctx.lead, thing)))
+  )
+    return yield* notAllowed(SHARED_REFUSAL);
+  if (ctx.turn.teammates.length > 0 || ctx.turn.drawn.ceiling === "team") {
+    const allowed = yield* Handovers.holders(ctx.lead.orgId, thing);
+    if (
+      ![...ctx.turn.teammates, ...ctx.turn.drawn.people].every((person) =>
+        allowed.has(KinPersonId.make(person)),
+      )
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
+  }
 });
 
 /**
@@ -424,7 +479,7 @@ const holds = Effect.fn("KinActionCatalogue.holds")(function* (
   changed: string,
   fact?: string,
 ) {
-  const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+  const why = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
   if (why !== undefined) return yield* stale(why);
   for (const one of revs) {
     if (one.rev === undefined) continue;
@@ -579,12 +634,15 @@ const listCreate = define({
   name: "list.create",
   kind: "create_list",
   protected: false,
-  tapper: "owner_level",
+  tapper: "turn_people",
   sealedBy: "agent",
   input: Target,
   shown: listShown,
   prepare: Effect.fn("KinActionCatalogue.prepareList")(function* (input: Target, ctx: AgentCtx) {
-    yield* ownerTier(ctx, "list_define", { kind: "create_list", target: input.target });
+    if (
+      !(yield* toolAdmitted(ctx.lead, "list_define", { kind: "create_list", target: input.target }))
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT
         definition_json AS json, defined_at AS "definedAt" FROM kin_list_proposals
@@ -595,6 +653,8 @@ const listCreate = define({
     const proposal = yield* proposalToCreate(ctx.lead.orgId, row.json);
     if (typeof proposal === "string")
       return yield* refuse(`Not offered: ${proposal}. A card only creates a new list.`);
+    if (ctx.turn.drawn.ceiling !== "owner" && proposalNeedsOwner(proposal))
+      return yield* notAllowed(SHARED_REFUSAL);
     const plan = {
       kind: "create_list" as const,
       proposalId: input.target,
@@ -608,7 +668,11 @@ const listCreate = define({
     plan: PlanOf<"create_list">,
     ctx: TapCtx,
   ) {
-    if (!ctx.owner) return yield* notAllowed("Only an owner can create a list.");
+    if (proposedNeedsOwner(plan.definition)) {
+      if (!ctx.owner) return yield* notAllowed("Only an owner can create a list.");
+    } else if (!ctx.owner && !ctx.draws.some((draw) => draw.askers.includes(ctx.tap.personId))) {
+      return yield* notAllowed("Only the person who asked or an owner can create this list.");
+    }
     const made = proposedList(plan.definition);
     if (made !== undefined) yield* refuseOff(ctx.tap.orgId, made);
     const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
@@ -653,17 +717,17 @@ const recordPaymentEntry = define({
   name: "money.record_payment",
   kind: "record_payment",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.record_payment,
   sealedBy: "agent",
   input: Target,
   shown: paymentShown,
   prepare: Effect.fn("KinActionCatalogue.preparePayment")(function* (input: Target, ctx: AgentCtx) {
-    yield* ownerTier(ctx, "payment_record", { kind: "record_payment", target: input.target });
+    yield* mayDraw(ctx, "payment_record", { kind: "record_payment", target: input.target });
     const plan = yield* drawPayment(ctx.lead.orgId, input.target, ctx.turn.drawn);
     return { plan, ...paymentShown(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkPayment")(function* (plan: PaymentPlan, ctx: TapCtx) {
-    if (!ctx.owner) return yield* notAllowed(REFUSAL_WORDS.confirmPayment);
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(REFUSAL_WORDS.confirmPayment);
     yield* refuseOff(ctx.tap.orgId, "invoices");
     yield* refuseOff(ctx.tap.orgId, "bank_transactions");
     yield* holds(
@@ -703,18 +767,18 @@ const applyCreditEntry = define({
   name: "money.apply_credit",
   kind: "apply_credit",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.apply_credit,
   sealedBy: "agent",
   input: Target,
   shown: applyShown,
   prepare: Effect.fn("KinActionCatalogue.prepareApply")(function* (input: Target, ctx: AgentCtx) {
-    yield* ownerTier(ctx, "payment_record", { kind: "apply_credit", target: input.target });
+    yield* mayDraw(ctx, "payment_record", { kind: "apply_credit", target: input.target });
     const plan = yield* drawApply(ctx.lead.orgId, input.target, ctx.turn.drawn);
     return { plan, ...applyShown(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkApply")(function* (plan: ApplyPlan, ctx: TapCtx) {
-    if (!ctx.owner)
-      return yield* notAllowed("Only the owner or a co-owner can apply a client's credit.");
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner can apply a client's credit.");
     yield* refuseOff(ctx.tap.orgId, "invoices");
     yield* holds(
       ctx,
@@ -739,17 +803,17 @@ const markRepaidEntry = define({
   name: "money.mark_repaid",
   kind: "mark_repaid",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.mark_repaid,
   sealedBy: "agent",
   input: Target,
   shown: repaidShown,
   prepare: Effect.fn("KinActionCatalogue.prepareRepaid")(function* (input: Target, ctx: AgentCtx) {
-    yield* ownerTier(ctx, "record_update", { kind: "mark_repaid", target: input.target });
+    yield* mayDraw(ctx, "record_update", { kind: "mark_repaid", target: input.target });
     const plan = yield* drawRepaid(ctx.lead.orgId, input.target, ctx.turn.drawn);
     return { plan, ...repaidShown(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkRepaid")(function* (plan: RepaidPlan, ctx: TapCtx) {
-    if (!ctx.owner)
+    if (!(yield* canTap(ctx, plan)))
       return yield* notAllowed(
         "Only the owner or a co-owner marks what a partner is owed as repaid.",
       );
@@ -795,7 +859,7 @@ const undoRepaidEntry = define({
   name: "money.undo_repaid",
   kind: "undo_repaid",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.undo_repaid,
   sealedBy: "host",
   input: UndoInput,
   shown: undoShown,
@@ -817,8 +881,8 @@ const undoRepaidEntry = define({
   check: Effect.fn("KinActionCatalogue.checkUndo")(function* (plan: RepaidUndoPlan, ctx: TapCtx) {
     const { orgId, personId } = ctx.tap;
     // The tapper's live access, as for the repayment itself: whoever marked it may since be demoted.
-    if (!(yield* ownerLevel(orgId, personId)))
-      return yield* notAllowed("Only the owner or a co-owner can undo a repayment.");
+    if (!(yield* Handovers.holds(orgId, personId, CARD_HANDOVERS.undo_repaid)))
+      return yield* notAllowed("Only an owner can undo a repayment.");
     yield* refuseOff(orgId, "expenses");
     if (plan.bank !== undefined) yield* refuseOff(orgId, "bank_transactions");
     // An Undo that can't apply is refused, and its card stays as it is.
@@ -838,7 +902,7 @@ const undoRepaidEntry = define({
   }),
 });
 
-const BILL_REFUSAL = "Only the owner or a co-owner can record a bill or mark it paid.";
+const BILL_REFUSAL = "Only an owner can record a bill or mark it paid.";
 
 const billShown = (plan: BillPlan) => ({ button: recordBillLabel, line: recordBillLine(plan) });
 
@@ -846,25 +910,27 @@ const recordBillEntry = define({
   name: "money.record_bill",
   kind: "record_bill",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.record_bill,
   sealedBy: "agent",
   input: Target,
   shown: billShown,
   prepare: Effect.fn("KinActionCatalogue.prepareBill")(function* (input: Target, ctx: AgentCtx) {
-    yield* ownerTier(ctx, "record_update", { kind: "record_bill", target: input.target });
+    yield* mayDraw(ctx, "record_update", { kind: "record_bill", target: input.target });
     const plan = yield* drawBill(ctx.lead.orgId, input.target, ctx.turn.drawn);
     return { plan, ...billShown(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkBill")(function* (plan: BillPlan, ctx: TapCtx) {
-    if (!ctx.owner) return yield* notAllowed(BILL_REFUSAL);
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BILL_REFUSAL);
     yield* refuseOff(ctx.tap.orgId, "expenses");
-    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
     if (held !== undefined) return yield* stale(held);
     const outcome = yield* billNotRecorded(ctx.tap.orgId, plan, ctx.records);
     if (outcome !== undefined) return yield* new CardStale({ why: outcome.text, outcome });
   }),
   run: Effect.fn("KinActionCatalogue.runBill")(function* (plan: BillPlan, ctx: TapCtx) {
-    return yield* recordBill(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // `check` held the tap to the Books handover; keeping this bill is what the tap was let do.
+    const writer = { ...tapWriter(ctx), keepsOnTap: true as const };
+    return yield* recordBill(ctx.tap.orgId, plan, writer, ctx.records);
   }),
 });
 
@@ -873,39 +939,60 @@ const billPaidShown = (plan: BillPaidPlan) => ({
   line: billPaidLine(plan),
 });
 
+const BillPaidInput = Schema.Struct({
+  target: KinTrimmedText.check(Schema.isMaxLength(200)),
+  day: Schema.optionalKey(KinDay),
+});
+
 const markBillPaidEntry = define({
   name: "money.mark_bill_paid",
   kind: "mark_bill_paid",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.mark_bill_paid,
   sealedBy: "agent",
-  input: Target,
+  input: BillPaidInput,
   shown: billPaidShown,
   prepare: Effect.fn("KinActionCatalogue.prepareBillPaid")(function* (
-    input: Target,
+    input: typeof BillPaidInput.Type,
     ctx: AgentCtx,
   ) {
-    yield* ownerTier(ctx, "record_update", { kind: "mark_bill_paid", target: input.target });
-    const plan = yield* drawBillPaid(ctx.lead.orgId, input.target, ctx.turn.drawn);
-    return { plan, ...billPaidShown(plan) };
+    yield* mayDraw(ctx, "record_update", { kind: "mark_bill_paid", target: input.target });
+    const plan = yield* drawBillPaid(ctx.lead.orgId, input, ctx.turn.drawn);
+    const show = billPaidBlocks(plan);
+    return { plan, ...billPaidShown(plan), ...(show === undefined ? {} : { show }) };
   }),
   check: Effect.fn("KinActionCatalogue.checkBillPaid")(function* (plan: BillPaidPlan, ctx: TapCtx) {
-    if (!ctx.owner) return yield* notAllowed(BILL_REFUSAL);
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BILL_REFUSAL);
     yield* refuseOff(ctx.tap.orgId, "expenses");
-    yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+    if (hasBankDebit(plan)) {
+      yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+      yield* holds(
+        ctx,
+        [
+          { at: { recordId: plan.recordId }, rev: plan.rev },
+          { at: { recordId: plan.bill.recordId }, rev: plan.bill.rev },
+        ],
+        `${plan.key} or ${plan.bill.key} changed since this was offered`,
+        billPaidFactKey(plan.key),
+      );
+      return;
+    }
     yield* holds(
       ctx,
-      [
-        { at: { recordId: plan.recordId }, rev: plan.rev },
-        { at: { recordId: plan.bill.recordId }, rev: plan.bill.rev },
-      ],
-      `${plan.key} or ${plan.bill.key} changed since this was offered`,
-      billPaidFactKey(plan.key),
+      [{ at: { recordId: plan.bill.recordId }, rev: plan.bill.rev }],
+      `${plan.bill.key} changed since this was offered`,
     );
   }),
   run: Effect.fn("KinActionCatalogue.runBillPaid")(function* (plan: BillPaidPlan, ctx: TapCtx) {
     const done = yield* markBillPaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
-    return done ?? nothingDone(`${plan.key} or ${plan.bill.key} changed since this was offered`);
+    return (
+      done ??
+      nothingDone(
+        hasBankDebit(plan)
+          ? `${plan.key} or ${plan.bill.key} changed since this was offered`
+          : `${plan.bill.key} changed since this was offered`,
+      )
+    );
   }),
 });
 
@@ -930,11 +1017,49 @@ const billSenderWaits = Effect.fn("KinActionCatalogue.billSenderWaits")(function
   return row?.state === "candidate" ? row : undefined;
 });
 
+const alertShown = (plan: BankAlertPlan) => {
+  const { label, line } = bankAlertShown(plan);
+  return { button: label, line };
+};
+const bankAlertEntry = (
+  name: "money.bank_alert_record" | "money.bank_alert_dismiss",
+  kind: BankAlertPlan["kind"],
+) =>
+  define({
+    name,
+    kind,
+    protected: true,
+    tapper: CARD_HANDOVERS[kind],
+    sealedBy: "host",
+    input: HostPlan,
+    shown: alertShown,
+    prepare: Effect.fn("KinActionCatalogue.prepareBankAlert")(function* (
+      input: typeof HostPlan.Type,
+      ctx: HostCtx,
+    ) {
+      const { plan } = input;
+      if (plan.kind !== kind) return yield* notTheKind();
+      if (!(yield* alertWaits(ctx.orgId, plan)))
+        return yield* refuse("This alert is no longer waiting.");
+      return { plan, ...alertShown(plan) };
+    }),
+    check: Effect.fn("KinActionCatalogue.checkBankAlert")(function* (
+      plan: BankAlertPlan,
+      ctx: TapCtx,
+    ) {
+      if (!(yield* canTap(ctx, plan)))
+        return yield* notAllowed("Only an owner or whoever keeps the books can answer this.");
+      if (!(yield* alertWaits(ctx.tap.orgId, plan)))
+        return yield* stale("this alert was already recorded or dismissed");
+    }),
+    run: (plan: BankAlertPlan, ctx: TapCtx) => runBankAlertCard(ctx.tap, plan, ctx.records),
+  });
+
 const duplicateBillEntry = define({
   name: "bills.duplicate",
   kind: "bill_duplicate",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.bill_duplicate,
   sealedBy: "host",
   input: HostPlan,
   shown: (plan: DuplicateBillPlan) => Bills.duplicateDecision(plan),
@@ -952,8 +1077,8 @@ const duplicateBillEntry = define({
     plan: DuplicateBillPlan,
     ctx: TapCtx,
   ) {
-    if (!ctx.owner)
-      return yield* notAllowed("Only an owner or co-owner can choose which bills to keep.");
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner can choose which bills to keep.");
     if (!(yield* Bills.duplicateStillWaits(ctx.tap.orgId, plan)))
       return yield* stale("the bills changed since this card was drawn");
   }),
@@ -961,8 +1086,10 @@ const duplicateBillEntry = define({
     plan: DuplicateBillPlan,
     ctx: TapCtx,
   ) {
+    // `check` held the tap to the Books handover; inside this answer, holding it is enough.
     return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
       Effect.provideService(KinRecords, ctx.records),
+      Effect.provideService(TapHandover, CARD_HANDOVERS.bill_duplicate),
     );
   }),
 });
@@ -971,7 +1098,7 @@ const billSenderEntry = define({
   name: "bills.sender",
   kind: "bill_sender",
   protected: false,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.bill_sender,
   sealedBy: "host",
   input: HostPlan,
   shown: (plan: BillSenderPlan) => billSenderShown(plan),
@@ -989,7 +1116,7 @@ const billSenderEntry = define({
     plan: BillSenderPlan,
     ctx: TapCtx,
   ) {
-    if (!ctx.owner) return yield* notAllowed(BillSenders.BILL_SENDERS_OWNER_ONLY);
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BillSenders.BILL_SENDERS_OWNER_ONLY);
     const row = yield* billSenderWaits(ctx.tap.orgId, plan.address);
     if (row?.widgetId !== ctx.tap.widget.widgetId)
       return yield* stale(`${plan.address} was decided since this card was made`);
@@ -1025,7 +1152,7 @@ const leaverEntry = define({
   name: "people.leaver",
   kind: "leaver",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.leaver,
   sealedBy: "host",
   input: HostPlan,
   shown: (plan: LeaverPlan) => leaverPlanShown(plan),
@@ -1040,12 +1167,53 @@ const leaverEntry = define({
     return { plan, ...leaverPlanShown(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkLeaver")(function* (plan: LeaverPlan, ctx: TapCtx) {
-    if (!ctx.owner) return yield* LEAVER_OWNERS_ONLY;
+    if (!(yield* canTap(ctx, plan))) return yield* LEAVER_OWNERS_ONLY;
     if (!(yield* stillGone(ctx.tap.orgId, plan)))
       return yield* stale(`${plan.personName} is back on the team`);
   }),
   run: Effect.fn("KinActionCatalogue.runLeaver")(function* (plan: LeaverPlan, ctx: TapCtx) {
     return yield* runLeaver(ctx.tap, plan, ctx.chat);
+  }),
+});
+
+const relayEntry = define({
+  name: "relay.send",
+  kind: "relay_send",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: RelayPlan) => relayShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareRelay")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "relay_send") return yield* notTheKind();
+    if (!(yield* relayWaits(ctx.orgId, plan)))
+      return yield* refuse("This message was already answered.");
+    return { plan, ...relayShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (plan.asker === null ? !ctx.owner : ctx.tap.personId !== plan.asker)
+      return yield* notAllowed("Only the person this message was written for can send it.");
+    if (!(yield* relayWaits(ctx.tap.orgId, plan)))
+      return yield* stale("this message was already answered");
+    if (!plan.send) return;
+    const why = yield* relayBlocked(ctx.tap.orgId, plan);
+    if (why !== undefined) return yield* stale(why);
+  }),
+  run: Effect.fn("KinActionCatalogue.runRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (!(yield* claimRelay(ctx.tap.orgId, plan)))
+      return nothingDone("this message was already answered");
+    return plan.send
+      ? plan.checkIn !== undefined
+        ? {
+            title: "Left for check-in",
+            text: `Avalon Flow is leaving it for ${plan.to.name}'s next check-in.`,
+          }
+        : { title: "Sending it", text: `Avalon Flow is sending it to ${plan.to.name}.` }
+      : { title: "Not sent", text: `Nothing was sent to ${plan.to.name}.` };
   }),
 });
 
@@ -1170,7 +1338,7 @@ const suggestionEntry = define({
   name: "recommend.suggestion",
   kind: "recommend",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.recommend,
   sealedBy: "host",
   input: HostPlan,
   shown: (plan: RecommendPlan) => suggestionShown(plan),
@@ -1188,7 +1356,8 @@ const suggestionEntry = define({
     plan: RecommendPlan,
     ctx: TapCtx,
   ) {
-    yield* onlyOwner(ctx.tap.orgId, ctx.tap.personId);
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only the owner or a co-owner can answer this.");
     if (!(yield* suggestionWaits(ctx.tap.orgId, plan)))
       return yield* stale("this was already answered");
   }),
@@ -1197,10 +1366,101 @@ const suggestionEntry = define({
   }),
 });
 
+const handoverPlanShown = (plan: HandoverPlan) => {
+  const shown = handoverShown(plan);
+  return { button: shown.label, line: shown.line };
+};
+const handoverEntry = define({
+  name: "people.handover",
+  kind: "handover",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: HandoverPlan) => handoverPlanShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareHandover")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "handover") return yield* notTheKind();
+    const gone = yield* handoverGone(ctx.orgId, plan);
+    if (gone !== undefined) return yield* refuse(`${gone}.`);
+    return { plan, ...handoverPlanShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkHandover")(function* (plan: HandoverPlan, ctx: TapCtx) {
+    if (!ctx.owner) return yield* HANDOVER_OWNERS_ONLY;
+    const gone = yield* handoverGone(ctx.tap.orgId, plan);
+    if (gone !== undefined) return yield* stale(gone);
+  }),
+  run: Effect.fn("KinActionCatalogue.runHandover")(function* (plan: HandoverPlan, ctx: TapCtx) {
+    return yield* runHandover(ctx.tap, plan);
+  }),
+});
+
+const filingShown = (plan: FilingPlan) =>
+  plan.apply
+    ? { button: "Apply", line: "Make the changes shown in Files" }
+    : { button: "Leave as is", line: "Keep the files where they are" };
+const filingEntry = define({
+  name: "files.filing",
+  kind: "filing",
+  protected: true,
+  tapper: CARD_HANDOVERS.filing,
+  sealedBy: "host",
+  input: HostPlan,
+  shown: filingShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareFiling")(function* (input: typeof HostPlan.Type) {
+    if (input.plan.kind !== "filing") return yield* notTheKind();
+    return { plan: input.plan, ...filingShown(input.plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkFiling")(function* (plan: FilingPlan, ctx: TapCtx) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner or whoever holds Files can apply this.");
+    if (!plan.apply) return;
+    const files = yield* Effect.serviceOption(KinFiles);
+    const actor = {
+      _tag: "agent",
+      agentId: plan.agentId,
+      wakeupId: plan.wakeupId,
+      people: plan.people,
+    } as const;
+    const cur = Option.isSome(files)
+      ? yield* files.value
+          .filing(ctx.tap.orgId, actor, ctx.tap.personId, plan.changes)
+          .pipe(Effect.option)
+      : Option.none();
+    if (Option.isNone(cur) || cur.value.seal !== plan.seal)
+      return yield* stale("Files changed since this card was made");
+  }),
+  run: Effect.fn("KinActionCatalogue.runFiling")(function* (plan: FilingPlan, ctx: TapCtx) {
+    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+    const files = yield* Effect.serviceOption(KinFiles);
+    if (Option.isNone(files))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Open Files to make this change.",
+      });
+    yield* files.value.filing(
+      ctx.tap.orgId,
+      { _tag: "agent", agentId: plan.agentId, wakeupId: plan.wakeupId, people: plan.people },
+      ctx.tap.personId,
+      plan.changes,
+      plan.seal,
+    );
+    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+  }),
+});
+
 const KIN_CARD_ENTRIES = [
+  bankAlertEntry("money.bank_alert_record", "bank_alert_record"),
+  bankAlertEntry("money.bank_alert_dismiss", "bank_alert_dismiss"),
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,
+  filingEntry,
+  handoverEntry,
+  relayEntry,
   waitedEntry,
   dueEntry("facts.move_due", "move_due"),
   dueEntry("facts.keep_due", "keep_due"),
@@ -1242,7 +1502,7 @@ const correctPaymentEntry = define({
   name: "money.correct_payment",
   kind: "correct_payment",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.correct_payment,
   sealedBy: "agent",
   input: CorrectInput,
   shown: correctShown,
@@ -1251,7 +1511,7 @@ const correctPaymentEntry = define({
     ctx: AgentCtx,
   ) {
     const live = yield* liveCall(ctx);
-    yield* ownerTier(ctx, "payment_record", { kind: "correct_payment", target: input.target });
+    yield* mayDraw(ctx, "payment_record", { kind: "correct_payment", target: input.target });
     const [invoice, paymentId, ...extra] = input.target.split(/\s+/);
     if (!invoice || !paymentId || extra.length > 0)
       return yield* refuse(
@@ -1314,10 +1574,10 @@ const correctPaymentEntry = define({
     };
   }),
   check: Effect.fn("KinActionCatalogue.checkCorrect")(function* (plan: CorrectPlan, ctx: TapCtx) {
-    if (!ctx.owner) return yield* notAllowed(REFUSAL_WORDS.confirmPayment);
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(REFUSAL_WORDS.confirmPayment);
     yield* refuseSectionOff(ctx.tap.orgId, "money");
     yield* refuseOff(ctx.tap.orgId, "invoices");
-    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
     if (held !== undefined) return yield* stale(held);
     // Never tapped on figures it didn't state: drawn afresh, it states them.
     if (plan.was === undefined || plan.now === undefined)
@@ -1342,87 +1602,17 @@ const AmountInput = Schema.Struct({
   target: KinTrimmedText.check(Schema.isMaxLength(200)),
   amount: KinTrimmedText.check(Schema.isMaxLength(40)),
 });
-const owedOn = (to: { readonly minor: number; readonly currency: string }, paidMinor: number) =>
-  formatMoney({ minor: to.minor - paidMinor, currency: to.currency });
-const wasAmount = (plan: Pick<InvoiceAmountPlan, "from">) =>
-  plan.from === null ? "no amount yet" : formatMoney(plan.from);
-const capitalised = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 /** An invoice's tax as Kin's records hold it: null for none. */
 const taxOf = (fieldsJson: string) => {
   const tax = parseFields(fieldsJson).tax;
   return tax != null && isMoney(tax) ? { minor: tax.minor, currency: tax.currency } : null;
 };
-/**
- * What else the tap changes, from the state Kin's record holds and the state the write leaves it
- * in (`settledState`, the write's own rule): Paid, owed again, staying Paid, or neither.
- */
-const amountStatus = (
-  plan: Pick<InvoiceAmountPlan, "to" | "paidMinor" | "receivedMinor" | "state" | "after">,
-) => {
-  const was = statusOf(plan.state);
-  const now = statusOf(plan.after);
-  const owed = owedOn(plan.to, plan.paidMinor);
-  // A credit note or TDS settles it without money coming in: "paid in full" is money received.
-  const paid =
-    (plan.receivedMinor ?? 0) >= plan.to.minor
-      ? "it is paid in full and marked Paid"
-      : "its balance is settled and it is marked Paid";
-  if (was !== now)
-    return {
-      text:
-        now === "Paid"
-          ? paid
-          : now === "Owed"
-            ? `it is owed again: ${owed}`
-            : `it becomes a ${now}`,
-      row: { value: now, was },
-    };
-  return now === "Paid"
-    ? { text: "it stays Paid", row: { value: "Paid, unchanged" } }
-    : now === "Draft"
-      ? { text: "it stays a Draft, owing nothing", row: { value: "Draft, unchanged" } }
-      : { text: `${owed} stays owed on it`, row: undefined };
-};
-/**
- * An invoice's status as Kin's record holds it, by the rule `owesIn` applies: Paid owes nothing,
- * a Draft (`isInvoiceDraft`) owes nothing, any other live state owes its balance.
- */
-const statusOf = (state: InvoiceAmountPlan["state"]) =>
-  state === "done"
-    ? ("Paid" as const)
-    : state !== undefined && isInvoiceDraft("invoices", state)
-      ? ("Draft" as const)
-      : ("Owed" as const);
-const taxable = (amount: { readonly minor: number; readonly currency: string }, tax: KinMoney) =>
-  formatMoney({ minor: amount.minor - tax.minor, currency: amount.currency });
-/** The tax the change leaves, and the taxable figure exports print (amount less tax), before and after. */
-const taxText = (plan: Pick<InvoiceAmountPlan, "from" | "to" | "tax">) => {
-  const tax = plan.tax ?? null;
-  if (tax === null) return undefined;
-  if (tax.currency !== plan.to.currency) return `tax stays ${formatMoney(tax)}`;
-  const was = plan.from === null ? undefined : taxable(plan.from, tax);
-  return `tax stays ${formatMoney(tax)} (taxable ${was === undefined ? "" : `${was} → `}${taxable(plan.to, tax)})`;
-};
-const amountShown = (plan: InvoiceAmountPlan) => {
-  const button = `Change ${plan.number} to ${formatMoney(plan.to)}`;
-  const tax = taxText(plan);
-  return {
-    button: button.length <= 80 ? button : `Change ${plan.key} to ${formatMoney(plan.to)}`,
-    line: capText(
-      `${plan.number}: ${wasAmount(plan)} becomes ${formatMoney(plan.to)}; ${amountStatus(plan).text}${
-        tax === undefined ? "" : `; ${tax}`
-      }`,
-      200,
-    ),
-  };
-};
-
 /** An issued invoice's amount, changed only by this tap; its number and history stay. */
 const invoiceAmountEntry = define({
   name: "money.invoice_amount",
   kind: "invoice_amount",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.invoice_amount,
   sealedBy: "agent",
   input: AmountInput,
   shown: amountShown,
@@ -1431,7 +1621,7 @@ const invoiceAmountEntry = define({
     ctx: AgentCtx,
   ) {
     yield* liveCall(ctx);
-    yield* ownerTier(ctx, "record_update", { kind: "invoice_amount", target: input.target });
+    yield* mayDraw(ctx, "record_update", { kind: "invoice_amount", target: input.target });
     const orgId = ctx.lead.orgId;
     const row = yield* byKey(orgId, input.target.toUpperCase());
     if (row === undefined || row.registerId !== "invoices")
@@ -1492,65 +1682,16 @@ const invoiceAmountEntry = define({
       after: settledState(def, row, to.minor) ?? row.state,
       draw: ctx.turn.drawn,
     };
-    const owedBefore = statusOf(plan.state) === "Owed";
-    const owedAfter = statusOf(plan.after) === "Owed";
-    const shown = amountShown(plan);
-    const status = amountStatus(plan).row;
-    return {
-      plan,
-      ...shown,
-      show: [
-        {
-          type: "table" as const,
-          rows: [
-            {
-              label: "Amount",
-              value: formatMoney(to),
-              was: from === null ? "No amount" : formatMoney(from),
-            },
-            // A Paid invoice or a Draft owes nothing by Kin's record, whatever its payments add up to.
-            ...(!owedBefore && !owedAfter
-              ? []
-              : [
-                  {
-                    label: "Still owed",
-                    value: owedAfter ? owedOn(to, row.paid) : "Nothing",
-                    was: owedBefore
-                      ? from === null
-                        ? "Nothing"
-                        : owedOn(from, row.paid)
-                      : `Nothing, it is ${statusOf(plan.state) === "Paid" ? "Paid" : "a Draft"}`,
-                  },
-                ]),
-            ...(status === undefined ? [] : [{ label: "Status", ...status }]),
-            ...(tax === null
-              ? []
-              : [
-                  { label: "Tax", value: `${formatMoney(tax)}, unchanged` },
-                  ...(tax.currency === to.currency
-                    ? [
-                        {
-                          label: "Taxable",
-                          value: taxable(to, tax),
-                          ...(from === null ? {} : { was: taxable(from, tax) }),
-                        },
-                      ]
-                    : []),
-                ]),
-          ],
-          fallback: shown.line,
-        },
-      ],
-    };
+    return { plan, ...amountCard(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkAmount")(function* (
     plan: InvoiceAmountPlan,
     ctx: TapCtx,
   ) {
-    if (!ctx.owner)
-      return yield* notAllowed("Only the owner or a co-owner changes an issued invoice's amount.");
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner changes an issued invoice's amount.");
     yield* refuseOff(ctx.tap.orgId, "invoices");
-    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
     if (held !== undefined) return yield* stale(held);
     const row = yield* ctx.records.get(ctx.tap.orgId, plan.key);
     if (row === undefined || row.recordId !== plan.recordId)
@@ -1591,10 +1732,7 @@ const invoiceAmountEntry = define({
       { amount: plan.to },
       plan.rev,
     );
-    return {
-      title: "Amount changed",
-      text: `${plan.number} is ${formatMoney(plan.to)} now; it was ${wasAmount(plan)}. ${capitalised(amountStatus(plan).text)}.${tax === undefined ? "" : ` Its ${tax}.`}`,
-    };
+    return amountReceipt(plan, tax);
   }),
 });
 
@@ -1678,7 +1816,8 @@ const issueEntry = define({
         ? "No amount yet"
         : formatMoney({ minor: row.amountMinor, currency: row.currency });
     const zone = yield* ownerZone(orgId);
-    const day = dayText(dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone));
+    const shownDay = dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone);
+    const day = dayText(shownDay);
     const printed = yield* printedInputs(orgId, row.recordId);
     const client = row.partyTitle ?? billToNameOf(parseFields(row.fieldsJson)) ?? "No client";
     const stamp = yield* outsideStamp(lead);
@@ -1688,6 +1827,8 @@ const issueEntry = define({
       key: row.key,
       rev: row.rev,
       number,
+      // An undated draft is issued on the day its card shows, even when tapped after midnight.
+      ...(row.dateAt === null ? { day: shownDay } : {}),
       draw: ctx.turn.drawn,
     };
     const cell = (text: string) => capText(text, 200);
@@ -1755,12 +1896,12 @@ const issueEntry = define({
     const writer = tapWriter(ctx);
     const issued = yield* (
       made === undefined
-        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number)
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number, plan.day)
         : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
           ? Effect.fail(
               new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
             )
-          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number).pipe(
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number, plan.day).pipe(
               Effect.provideService(KinWorkspace, workspace.value),
               Effect.provideService(FileSystem.FileSystem, files.value),
               Effect.provideService(ServerConfig, config.value),
@@ -1768,7 +1909,7 @@ const issueEntry = define({
     ).pipe(Effect.provideService(KinRecords, ctx.records));
     return {
       title: "Issued",
-      text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}.${made === undefined ? "" : " Its documents are being made again with the number."}`,
     };
   }),
 });
@@ -1792,9 +1933,11 @@ const connectionsNow = Effect.promise(() => import("../connections/ConnectionsSe
   ),
 );
 const mailShown = (plan: MailPlan) =>
-  plan.kind === "mail_send"
-    ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
-    : { button: "Cancel", line: "Drops it, and nothing is sent." };
+  plan.kind === "mail_read"
+    ? { button: "Allow once", line: "Share the result of this one read." }
+    : plan.kind === "mail_send"
+      ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
+      : { button: "Cancel", line: "Drops it, and nothing is sent." };
 const OwedInput = Schema.Struct({
   target: KinTrimmedText.check(Schema.isMaxLength(200)),
   amount: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(40))),
@@ -1806,12 +1949,15 @@ const owedShown = (plan: OwedExpensePlan) => ({
   line: owedExpenseLine(plan),
 });
 
-/** A cost its payer paid personally: only their own tap records it, owed back to them. */
+/**
+ * A cost its payer paid personally, owner or teammate: only their own tap records it, owed back
+ * to them. Repaying or dropping it stays the owner level's.
+ */
 const owedExpenseEntry = define({
   name: "money.owed_expense",
   kind: "owed_expense",
   protected: true,
-  tapper: "owner_level",
+  tapper: "turn_people",
   sealedBy: "agent",
   input: OwedInput,
   shown: owedShown,
@@ -1821,12 +1967,18 @@ const owedExpenseEntry = define({
   ) {
     yield* liveCall(ctx);
     // A card in the payer's own chat, as money_propose admits it there, mailbox read or not.
-    yield* ownerTier(ctx, "money_propose", { kind: "owed_expense", target: input.target });
+    if (
+      !(yield* toolAdmitted(ctx.lead, "money_propose", {
+        kind: "owed_expense",
+        target: input.target,
+      }))
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
     const plan = yield* drawOwedExpense(ctx.lead, input, ctx.turn.drawn);
     return { plan, ...owedShown(plan), show: owedBlocks(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
-    if (!ctx.owner || ctx.tap.personId !== plan.personId)
+    if (ctx.tap.personId !== plan.personId)
       return yield* notAllowed(`Only ${plan.name} confirms what they paid themselves.`);
     yield* refuseOff(ctx.tap.orgId, "expenses");
     yield* holds(ctx, [], "the card's agent can't offer it any more");
@@ -1843,17 +1995,17 @@ const repayShown = (plan: RepayPartnerPlan) => ({
   line: repayLine(plan),
 });
 
-/** Everything the company owes one partner, marked repaid today on one owner-level tap. */
+/** Everything the company owes one partner, marked repaid today on one tap by whoever keeps the books. */
 const repayPartnerEntry = define({
   name: "money.repay_partner",
   kind: "repay_partner",
   protected: true,
-  tapper: "owner_level",
+  tapper: CARD_HANDOVERS.repay_partner,
   sealedBy: "agent",
   input: Target,
   shown: repayShown,
   prepare: Effect.fn("KinActionCatalogue.prepareRepay")(function* (input: Target, ctx: AgentCtx) {
-    yield* ownerTier(ctx, "record_update", { kind: "repay_partner", target: input.target });
+    yield* mayDraw(ctx, "record_update", { kind: "repay_partner", target: input.target });
     const plan = yield* drawRepayPartner(ctx.lead.orgId, input.target, ctx.turn.drawn);
     return { plan, ...repayShown(plan), show: repayBlocks(plan) };
   }),
@@ -1861,10 +2013,8 @@ const repayPartnerEntry = define({
     plan: RepayPartnerPlan,
     ctx: TapCtx,
   ) {
-    if (!ctx.owner)
-      return yield* notAllowed(
-        "Only the owner or a co-owner marks what a partner is owed as repaid.",
-      );
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner or whoever keeps the books marks someone repaid.");
     yield* refuseOff(ctx.tap.orgId, "expenses");
     yield* holds(
       ctx,
@@ -1886,12 +2036,15 @@ const repayPartnerEntry = define({
   }),
 });
 
-const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel", kind: K) =>
+const mailEntry = <K extends MailPlan["kind"]>(
+  name: "mail.send" | "mail.cancel" | "mail.read",
+  kind: K,
+) =>
   define({
     name,
     kind,
-    protected: true,
-    tapper: "owner_level",
+    protected: kind !== "mail_read",
+    tapper: kind === "mail_read" ? "turn_people" : "owner_level",
     sealedBy: "host",
     input: MailInput,
     ...(kind === "mail_send" ? { tapInput: MailTap } : {}),
@@ -1903,20 +2056,38 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
     ) {
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{ state: string }>`SELECT state FROM kin_connection_asks
-        WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}`;
+        WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}
+          AND (json_extract(payload_json, '$.mailboxPerson') IS NOT NULL) = ${kind === "mail_read" ? 1 : 0}`;
       if (row?.state !== "open") return yield* refuse("That proposal isn't waiting any more.");
-      const plan: MailPlan = { kind, connectionAskId: input.connectionAskId };
+      const shared = yield* connectionAskForHolders(ctx.orgId, { askId: input.connectionAskId });
+      const plan: MailPlan = {
+        kind,
+        connectionAskId: input.connectionAskId,
+        ...(shared ? { connectionCall: true as const } : {}),
+      };
       return { plan, ...mailShown(plan) };
     }),
     check: Effect.fn("KinActionCatalogue.checkMail")(function* (plan: MailPlan, ctx: TapCtx) {
-      if (!ctx.owner) return yield* notAllowed(REFUSAL_WORDS.confirmSend);
+      if (
+        plan.kind !== "mail_read" &&
+        !ctx.owner &&
+        !(
+          plan.connectionCall &&
+          (yield* Handovers.holds(ctx.tap.orgId, ctx.tap.personId, "connections")) &&
+          (yield* connectionAskForHolders(ctx.tap.orgId, { askId: plan.connectionAskId }))
+        )
+      )
+        return yield* notAllowed(REFUSAL_WORDS.confirmSend);
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
         FROM kin_connection_asks
         WHERE org_id = ${ctx.tap.orgId} AND ask_id = ${plan.connectionAskId}
-          AND widget_id = ${ctx.tap.widget.widgetId}`;
+          AND widget_id = ${ctx.tap.widget.widgetId}
+          AND (${plan.kind !== "mail_read" ? 1 : 0} = 1 OR
+            json_extract(payload_json, '$.mailboxPerson') = ${ctx.tap.personId})`;
       // A proposal that went stale under its card (a mailbox gone, a file void) sends nothing.
       if (row?.state !== "open") {
+        if (plan.kind === "mail_read") return yield* stale("the mailbox read is no longer waiting");
         const why = row?.reason ?? "It isn't waiting to be sent any more.";
         return yield* new CardStale({
           why,
@@ -1928,11 +2099,25 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
       }
     }),
     run: Effect.fn("KinActionCatalogue.runMail")(function* (plan: MailPlan, ctx: TapCtx) {
+      if (plan.kind === "mail_read") {
+        const answered = yield* (yield* connectionsNow).answerAsk({
+          orgId: ctx.tap.orgId,
+          widgetId: ctx.tap.widget.widgetId,
+          askId: plan.connectionAskId,
+          personId: ctx.tap.personId,
+          confirmed: true,
+          via: "tap",
+          now: ctx.tap.now,
+        });
+        return answered?._tag === "send"
+          ? { title: "Allowed once", text: "Only this read was allowed." }
+          : nothingDone("the mailbox is no longer available");
+      }
       const checked = isMailTap(ctx.values) ? ctx.values.checkedSent : undefined;
       const ops = yield* Operations.resolve();
       const outcome = yield* ops
         .run(
-          name,
+          plan.kind === "mail_send" ? "mail.send" : "mail.cancel",
           {
             orgId: ctx.tap.orgId,
             actor: { kind: "person", personId: ctx.tap.personId },
@@ -1944,6 +2129,7 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
           {
             target: plan.connectionAskId,
             args: { connectionAskId: plan.connectionAskId, kind: plan.kind },
+            allowPersonalMailbox: plan.connectionCall,
             writeRow: false,
             execute: () =>
               connectionsNow.pipe(
@@ -1992,6 +2178,7 @@ const ENTRIES = [
   owedExpenseEntry,
   repayPartnerEntry,
   issueEntry,
+  mailEntry("mail.read", "mail_read"),
   mailSendEntry,
   mailCancelEntry,
 ] as const;

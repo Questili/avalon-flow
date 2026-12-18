@@ -1,4 +1,5 @@
 {
+  "0452cc0f42c44c50": "pode responder a cartões",
   "bc82a4cb6c395b4b": "Tentativas demais. Aguarde um momento e tente novamente.",
   "e1b5caaaf3d1c308": "Use o endereço https:// do seu Avalon Flow.",
   "d7a7db2f0bf9715f": "Este acesso fica aberto por 10 minutos. Toque em Continuar para usá-lo.",
@@ -7672,7 +7673,6 @@
   "198044d135be304f": "Tentar novamente",
   "5f3f041b5aa73893": "Isso está demorando mais do que o normal.",
   "4919bd896676bb77": "Você não tem acesso a isso.",
-  "e46b7e0220d226eb": "O proprietário ou um coproprietário pode alterar o que você vê.",
   "7ddd91ea76a03738": "Este dispositivo não tem permissão para ver isso.",
   "affd2eb00ece338d": "Isso não está mais aqui.",
   "5e94729e75c7aba9": [["agent"], " pediu aos proprietários que confirmassem um pagamento."],
@@ -7906,11 +7906,6 @@
     ]
   ],
   "f3e88408e842ab40": ["A resposta está no chat de ", ["name"], " com ", ["agent"], "."],
-  "4cd852c2326c20d6": [
-    "A resposta não foi entregue a ",
-    ["name"],
-    ": não é mais proprietário nem coproprietário."
-  ],
   "030e1e1fd50ca173": [
     "A resposta não foi entregue a ",
     ["name"],
@@ -7952,12 +7947,6 @@
     ": o Avalon Flow não conseguiu entregá-la."
   ],
   "206ff8e10efce204": [["name"], " pediu isto."],
-  "f5738fd6d5921355": "Pode enviar dinheiro, então espera um proprietário ou coproprietário.",
-  "c6db0419a460e4c7": "Pode enviar e-mail, então espera um proprietário ou coproprietário.",
-  "9369a9a6d22f1545": "Pode excluir algo para sempre, então espera um proprietário ou coproprietário.",
-  "6b0f7105a66a78c8": "Pode mudar quem tem acesso, então espera um proprietário ou coproprietário.",
-  "5dd72d84091b1eb2": "O Avalon Flow ainda não verificou o que esta ferramenta faz, então ela espera um proprietário ou coproprietário.",
-  "b0b4685daf357c60": "Espera um proprietário ou coproprietário.",
   "2dbe34dbdb71b624": [["service"], " diz:"],
   "b7c1692327ee3683": [
     [
@@ -7983,7 +7972,6 @@
   "39fc977dd8f827cd": "Nada conectado ainda",
   "3d00b96530f7b818": "Conecte um serviço e seus agentes poderão consultar informações nele para você.",
   "d9b351c426655183": "Não foi possível carregar suas conexões",
-  "d59da69f3bbd0191": "Somente o proprietário gerencia as conexões.",
   "503277326e7c995c": "Adicionar uma conexão",
   "cb36fd455e309749": "Serviço",
   "e0308a104e4739d2": "Escolha um serviço",
@@ -8039,7 +8027,6 @@
   "e6f963b11645a0eb": "Apenas nível de proprietário por padrão: altera acessos.",
   "20cd852eead416eb": "Apenas nível de proprietário por padrão: exclui permanentemente.",
   "817925558e958631": "Colegas de equipe podem usar esta conexão",
-  "9040b2799b9bff68": "Ligado: colegas de equipe podem usar esta conexão pelos agentes da empresa, exceto ferramentas definidas como \"Apenas nível de proprietário\". Tudo o que envia dinheiro ou e-mail, ou pode excluir algo ou mudar quem tem acesso, espera a confirmação de um proprietário ou coproprietário. Desligado: só o proprietário e os coproprietários podem usá-la.",
   "5ad9f5add8506f4d": "\"Off\": os agentes não podem usar. \"Allowed\": os agentes usam quando precisam. Espera seu toque: nada acontece até você tocar em \"Confirm\" em um cartão que mostra exatamente o que vai fazer.",
   "993fd13378a432a6": "Envia da sua conta: sempre pergunta a você",
   "e414a44451c54eea": "Ainda não analisado.",
@@ -8301,22 +8288,20 @@
   "aa58450cbe795d6e": "Conta da empresa",
   "8cccdd816828c82c": "Sua",
   "0242e39cacd83e6d": "Tornar esta minha própria caixa de entrada",
-  "5db2d0548b512417": "Somente o proprietário pode tornar uma caixa de entrada da empresa sua própria. Se esta for sua conta pessoal, remova-a aqui e conecte novamente em Suas caixas de entrada.",
   "9cab3f7090ca746b": "O Avalon Flow para de monitorá-la para a empresa. Seu login continua ativo.",
   "e6d419ad4672bd94": ["Tornar ", ["address"], " sua própria caixa de entrada?"],
-  "1935e6b1eeb6ecc6": "O Avalon Flow vai parar de monitorar esta caixa de entrada para a empresa, e nenhum alerta bancário será lido dela. A partir de agora, seus agentes só a leem quando trabalham apenas para você: nos seus chats individuais com eles e quando o Avalon Flow prepara algo para você. Nunca na vez de outra pessoa nem em chats compartilhados ou em grupo. Só você confirma o que sai dela. Cartões aguardando envio por ela serão fechados sem envio. Notas, tarefas e rascunhos que o Avalon Flow já criou com os e-mails dela continuam sendo da empresa.",
+  "10e101ed2aa4cdba": "O Avalon Flow vai parar de monitorar esta caixa de entrada para a empresa, e nenhum alerta bancário será lido dela. A partir de agora, seus agentes a leem quando trabalham apenas para você: nos seus chats individuais com eles e quando o Avalon Flow prepara algo para você. O Avalon Flow a verifica a cada hora para um resumo privado. Para o pedido de outra pessoa, toque em “Allow once” para compartilhar uma busca ou conversa. Só você confirma o que sai dela. Cartões aguardando envio por ela serão fechados sem envio. Notas, tarefas e rascunhos que o Avalon Flow já criou com os e-mails dela continuam sendo da empresa.",
   "415c9675cae25366": "Tornar minha",
   "fd1ade6736b95823": "Tornar esta a caixa de entrada da empresa",
   "0f48c8f8a26146d2": ["Tornar ", ["address"], " a caixa de entrada da empresa?"],
-  "6b3873f958ab3811": "O Avalon Flow passa a monitorá-la para a empresa agora. E-mails que chegaram enquanto ela era sua não serão sinalizados, mas os agentes da empresa ainda podem ler esses e-mails e tudo o mais nela quando solicitados. O que sair dela precisa da confirmação de um proprietário ou coproprietário. Cartões aguardando envio por ela serão fechados sem envio. O que você enviou por ela continua sendo seu.",
   "2a6f6534ae148d78": "Tornar da empresa",
-  "3478cdab6a59ef06": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Seus agentes só a leem quando trabalham apenas para você: nos seus chats individuais com eles e quando o Avalon Flow prepara algo para você. Nunca na vez de outra pessoa nem em um chat compartilhado ou em grupo, e o Avalon Flow nunca a monitora para a empresa.",
-        "other": "Seus agentes só as leem quando trabalham apenas para você: nos seus chats individuais com eles e quando o Avalon Flow prepara algo para você. Nunca na vez de outra pessoa nem em um chat compartilhado ou em grupo, e o Avalon Flow nunca as monitora para a empresa."
+        "=1": "Seus agentes a leem quando trabalham apenas para você: nos seus chats individuais com eles e quando o Avalon Flow prepara algo para você. O Avalon Flow a verifica a cada hora para um resumo privado, nunca para a empresa. Para o pedido de outra pessoa, toque em “Allow once” para compartilhar uma busca ou conversa.",
+        "other": "Seus agentes as leem quando trabalham apenas para você: nos seus chats individuais com eles e quando o Avalon Flow prepara algo para você. O Avalon Flow as verifica a cada hora para um resumo privado, nunca para a empresa. Para o pedido de outra pessoa, toque em “Allow once” para compartilhar uma busca ou conversa."
       }
     ]
   ],
@@ -8372,7 +8357,6 @@
   "0052568cab6b6f56": "Informe a moeda junto com o valor ou deixe o campo em branco.",
   "aadab1f6c517e860": "Iniciar novamente",
   "3590667b393218ce": "Iniciar este acompanhamento novamente",
-  "bc3922648940a472": "Só quem criou ou parou, ou o dono ou um codono nesse chat, pode iniciar de novo.",
   "f34b6aa4b1e1d2fc": "A pessoa que criou isto saiu, então ninguém pode iniciar de novo.",
   "021282afe0cd0363": "Você não pode iniciar isto de novo: ele roda com um agente com quem você não trabalha.",
   "bba3969e8f075977": "O Avalon Flow não aceitou essa resposta. Avise seu agente no chat.",
@@ -8464,7 +8448,6 @@
   "3faca3e42e26a2dc": "Este link expirou. Crie um novo para o dispositivo.",
   "6762a8f0a8394ec0": "Desconectado de propósito. Ele só pode entrar de novo depois que você permitir a volta dele.",
   "036093e877d1ec68": "Se ele ainda estiver conectado à sua conta do T3 Connect, permitir a volta deixa que ele entre de novo sem um novo link.",
-  "98bec5786ed903a4": "Desconectado de propósito. Só o dono pode permitir a volta dele.",
   "aa3fd36bf3663173": "Permitir volta",
   "9f1a3dbf02522a3e": "Ele já pode entrar de novo: pareie como sempre.",
   "ebe693ffebc71f82": "Ele não está bloqueado, então já pode parear como sempre.",
@@ -8610,7 +8593,16 @@
   "4b67394f3211c938": [["count"], " itens copiados para ", ["folder"]],
   "7533ad3bccabda9f": [["name"], " movido para a lixeira"],
   "83a3c98711e702bc": [["count"], " itens movidos para a lixeira"],
-  "b442b47cd14814b9": [["count"], " itens restaurados"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item restaurado"],
+        "other": [["count"], " itens restaurados"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     ["name"],
     " restaurado em ",
@@ -8698,7 +8690,6 @@
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Verificando como cada parte está…",
   "3a83a882d87ed9bb": "Não foi possível ler o status do computador do Avalon Flow.",
-  "cbe1bdcf08f98ee8": "Apenas o proprietário ou um coproprietário pode ver este status.",
   "37117dad6b1970ad": "O Avalon Flow ainda não informou nenhum status.",
   "2c7233b7b0d7c44a": "Reconectando. Estes dados são de antes de a conexão cair.",
   "5e1d358b28b9d770": "Marcar como resolvido",
@@ -8733,7 +8724,7 @@
   "c78f941fb7ddf58d": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou desconectou este telefone. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
   "a99a18b3c434a921": "A pessoa que administra o Avalon Flow da sua equipe removeu seu acesso ou encerrou a sessão neste navegador. Peça a ela um novo link de convite. Ao abrir o link, você terá acesso às suas conversas e tarefas novamente.",
   "7b7b7987fa461b91": "Os limites estão desligados no computador do Avalon Flow.",
-  "b679486bad73767b": "Para ligá-los, peça a quem configurou o computador do Avalon Flow.",
+  "cecb7f260b6d2f03": "Para ligá-los, defina KIN_AGENT_WORK_LIMITS=true onde o Avalon Flow está instalado.",
   "67d60b5a28d6623a": "Nova lista",
   "bd00c756e373fda6": "Acompanhe qualquer coisa que tenha um nome e alguns detalhes. Ela aparece aqui em Listas, e os agentes podem adicionar itens.",
   "bb3fb21e1082762a": "Criar lista",
@@ -8773,7 +8764,6 @@
   "80674677d369e8d0": "Até 30 categorias.",
   "969142aad3170675": "Carregando listas",
   "e86c2e6a159a3f21": "As listas não estão disponíveis para você",
-  "93b92cb221e5fb7a": "O proprietário ou um coproprietário decide quem vê as listas da empresa.",
   "20fd5199e9e8a769": "Pesquisar listas",
   "1f86eb66534159bf": "Nenhuma lista tem esse nome.",
   "03ed2b35c6f2a73f": "Nova regra",
@@ -8863,7 +8853,6 @@
   "2e35fff2f6b1b1e6": "Não foi possível carregar.",
   "15ede662e5570f7f": "Suas próprias conexões",
   "eb39d46ff8c3cedc": "Conecte um serviço seu, como sua própria análise ou um portal de transportadora. Só os seus agentes usam, e só na sua própria conversa com eles.",
-  "6859517f2eba4c49": "Só os seus agentes usam estas, e só na sua própria conversa com eles: nunca em um grupo nem na conversa de outra pessoa. O proprietário e os coproprietários veem cada uma e podem removê-la, nunca a chave.",
   "e0498140ff39d528": "Adicionar uma conexão sua",
   "a80e22391714d239": "A chave é apagada e seus agentes param de usá-la. O que estiver esperando o seu “Confirmar” nela é fechado sem envio.",
   "7010347c455c99b7": "Conexões da equipe",
@@ -9109,6 +9098,12 @@
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
   "f4cf6fbfb67edd31": "Escaneie este código com o celular da pessoa ou envie o link abaixo.",
   "475fb6dfd8082433": "Aguardando entrada…",
+  "a4620bf76d66be52": "Permitir",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " está dentro da sua própria rede. Permitir que esta conexão o acesse?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", um endereço dentro da sua rede"],
   "d8570b8fbd48f80f": ["Código de acesso para ", ["name"]],
   "d4e8c45bad5c2150": [["name"], " entrou"],
   "41d33ebdf68c9282": [
@@ -12999,7 +12994,6 @@
   "4c81c5f1db1b3798": "Você também pode enviar uma foto ou arquivo para um agente.",
   "3ed513c928cf3138": "Este link não abre nada",
   "7fa7756e642611fb": "Abra Listas pelo menu Mais ações em Tarefas ou Configurações.",
-  "65cbb73365aa54c2": "Abre um chat com um agente para enviar fotos ou PDFs. O proprietário e os coproprietários podem ver as faturas digitalizadas.",
   "8775023fdaf95558": "Ajustes",
   "245ada045b1bd15b": "Você",
   "516d6fb6a01eb8a8": "Empresa",
@@ -15177,7 +15171,6 @@
   "b8621dc367f22530": "O T3 Code lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
   "16d1331d666983ae": "Você pode mudar isso para cada agente em Configurações → Provedores, na web ou no desktop.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Permitir",
   "25c7d7571a5d3ccf": "Não permitir",
   "ab1e5c251a7e98be": [
     "Segmento ",
@@ -15980,17 +15973,6 @@
   "d7aceddee439de39": "Endereço e dados bancários são opcionais na fatura inicial. Outros modelos podem pedir campos diferentes.",
   "b24de0b5b6bea9a7": "Adicione os dados ausentes em Configurações › Dados da empresa no computador.",
   "cdc20326b1470d0e": "Opcional na fatura inicial",
-  "ea5c45e7a9d289a9": "Conecte sua caixa pessoal do Google ou Microsoft para que o Avalon Flow possa rascunhar acompanhamentos. Só você pode confirmar um envio. Proprietários e coproprietários veem o endereço e o status da conexão, não seus e-mails.",
-  "5bf6de88f8cd2930": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Os agentes só leem isso nos seus chats diretos com eles, nunca para monitoramento da empresa. Proprietários e coproprietários veem o endereço e o status da conexão, não seus e-mails. Só você pode confirmar um envio.",
-        "other": "Os agentes só leem isso nos seus chats diretos com eles, nunca para monitoramento da empresa. Proprietários e coproprietários veem os endereços e o status da conexão, não seus e-mails. Só você pode confirmar um envio."
-      }
-    ]
-  ],
   "75b9a3ddd64c9b31": ["Marcar como ganho e tornar ", ["party"], " um ", ["client"], "."],
   "4b5005ce84e5f5c0": "Reabrir o negócio não desfará esta alteração.",
   "26c6497e54ec1911": "Quem pode ler novas mensagens",
@@ -16015,7 +15997,6 @@
   "7dfd91433f666618": "O agente lê isso antes de cada resposta. Colegas não veem.",
   "29c9d886008f6108": "Obrigatório",
   "97fbaa7f55824de2": "Rascunhar regra de e-mail",
-  "579aecd56b597dd2": "O agente recebe o nome da caixa de e-mail e seu pedido no chat direto. Seu rascunho atual permanece. Uma proposta não envia e-mails e fica desativada até um proprietário ou coproprietário confirmar.",
   "e0e815ef2fa0ee43": "Seu pedido",
   "d7b66c38c4987d05": "Peça uma regra, por exemplo: Proponha uma regra para sinalizar faturas de fornecedores.",
   "62d781862361dd71": "Enviar pedido",
@@ -16038,7 +16019,6 @@
   "15be995b64ca94ce": ["Meta: ", ["count"], " ", ["unit"]],
   "25c684337ac01677": "Anexar comprovante",
   "fe023048cb02029d": "Remover comprovante",
-  "f8cdbeb143f0dc0c": "Anexe um arquivo sem publicá-lo em um chat. Apenas o proprietário e coproprietários podem abri-lo.",
   "bfdac56b9eafb188": "Quem puder ler a mensagem original do chat ainda poderá ver o arquivo.",
   "17ec9090a5da5ea5": "Mostrar todos os clientes",
   "a905746ae9d9765b": ["Nenhuma fatura corresponde a “", ["search"], "”"],
@@ -16092,7 +16072,6 @@
   "0b1d0f7ce370c7fc": ["Abrir um chat direto com ", ["first"]],
   "3887dee1d9012702": "Registrado por engano",
   "82e51b23022c7c0d": "Proprietário",
-  "31f38d6dd3f5ee20": "Coproprietário",
   "631e425feb87e760": "Concluídos e descartados",
   "15a77cf7f2e0dd2b": "Descartado",
   "5eb143fcfce2f9c5": "Marco",
@@ -16202,7 +16181,12 @@
   "7e1e50a25986d222": "Restaurar espaço",
   "512c0fd8ae5f4b68": "Arquivado",
   "f26cb365b98987ae": "Confirmar arquivamento",
+  "3e2fd7b827575b4d": ["Espaço da equipe arquivado. Em pausa: ", ["names"]],
+  "815508929accc408": ["Espaço arquivado. Em pausa: ", ["names"]],
+  "637be67c3449cdaf": "Espaço da equipe arquivado.",
+  "09b0a6f3971b2075": "Espaço arquivado.",
   "b06682d8d3448947": "Estes fluxos de trabalho serão pausados:",
+  "8f8812eb9fc04866": "As execuções aguardando nestes fluxos de trabalho pausados serão interrompidas:",
   "d15e010dd8feafd9": "Nada é executado neste espaço.",
   "07fd637d6dce88a9": "Seus registros e o layout serão mantidos. Você pode restaurar este espaço em Arquivados.",
   "199d15a5a85d717b": "Os fluxos continuam pausados até você retomá-los individualmente.",
@@ -16282,7 +16266,7 @@
   "c4ae3553bcda1aaa": "O fluxo de trabalho continua a partir daqui.",
   "bc3cfdcfa09a5ab4": "O fluxo de trabalho para desta vez e nada mais é feito.",
   "09534de63bd5c762": "Parar execuções pendentes?",
-  "8706eab7ee5f3d8d": "As execuções aguardando neste fluxo param e nada mais é feito por elas. Ele continua pausado.",
+  "c2b211875827cdf6": "As execuções em espera e as etapas que falharam param e nada mais é feito com elas. O fluxo continua pausado.",
   "b54c06b9defb5da8": "Remover este fluxo de trabalho?",
   "11ab479d1f5f88f5": "Ele sai deste espaço e quaisquer execuções em espera param. O histórico é mantido e seu Chief pode trazê-lo de volta.",
   "d9e1765307098ba6": "Iniciado",
@@ -16346,24 +16330,7 @@
   "fa4ed4ba3e58b479": "Não é um backup completo: a importação recupera clientes, contatos, projetos e lançamentos. Chaves, logins e dados bancários ficam de fora, assim como conversas arquivadas, memória privada e Trash.",
   "631ee75d005b9f39": [["names"], " conectado"],
   "9ae4000ba3327b70": "Só os números compartilhados com a equipe.",
-  "4e915f07f7dc803c": [
-    "Só os números compartilhados com a equipe e o dinheiro registrado em ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Só o dinheiro registrado em ", ["projects"], "."],
-  "0eea9719fe9b2c5f": "Nada compartilhado com você",
-  "2a148ee9e40bf4c6": "O dono ou um coproprietário compartilha faturas, pagamentos e despesas com a equipe. Nada foi compartilhado ainda.",
-  "8df3ec986228741b": [
-    "O dono ou um coproprietário compartilha números com a equipe, e o dinheiro registrado em ",
-    ["projects"],
-    " aparece aqui. Ainda não há nenhum."
-  ],
-  "fbe236c89d9bafd3": [
-    "O dinheiro registrado em ",
-    ["projects"],
-    " aparece aqui. Ainda não há nenhum."
-  ],
+  "23177baa054a5a39": "Números compartilhados com você e dos seus projetos.",
   "0ad9235df250bfc5": "Criado por um fluxo de trabalho",
   "01668d2f3d2961e4": ["Criado pelo fluxo de trabalho ", ["name"]],
   "fd11d2b11236decf": "Obter ajuda",
@@ -16533,5 +16500,60 @@
   "53397f46cf3e1882": "Pagas",
   "6eb3f2da699aca99": "Aceitos",
   "6ceb2b1912551889": "Encerrados",
-  "924fa2414ba4bdcf": "A pagar"
+  "924fa2414ba4bdcf": "A pagar",
+  "a6f05d48ae4067b5": "Um proprietário pode alterar o que você vê.",
+  "10b63d85c5360e19": ["A resposta não foi entregue a ", ["name"], ": não é mais proprietário."],
+  "d47c106743c97646": "Pode enviar dinheiro, então espera um proprietário.",
+  "cc5648bd47d3488e": "Pode enviar e-mail, então espera um proprietário.",
+  "7ee4011891be3f96": "Pode excluir algo para sempre, então espera um proprietário.",
+  "63b9a9a24bd45346": "Pode mudar quem tem acesso, então espera um proprietário.",
+  "94f3fd28a36b9af8": "O Avalon Flow ainda não verificou o que esta ferramenta faz, então ela espera um proprietário.",
+  "64176993cf5b1ce4": "Espera um proprietário.",
+  "26efb2256a0b42b0": "Somente o proprietário gerencia as conexões.",
+  "4d2c27e28b023bb2": "A equipe usa as ferramentas compartilhadas por meio dos agentes da empresa. Um proprietário deve confirmar cada pagamento, envio de e-mail, alteração de acesso, exclusão permanente ou ação de efeito incerto.",
+  "00c8e27bbc4fef48": "Conecte sua caixa pessoal do Google ou Microsoft para que o Avalon Flow possa rascunhar acompanhamentos. Só você pode confirmar um envio. Proprietários veem o endereço e o status da conexão, não seus e-mails.",
+  "3db3a5118c85b020": "O Avalon Flow passa a monitorá-la para a empresa agora. E-mails que chegaram enquanto ela era sua não serão sinalizados, mas os agentes da empresa ainda podem ler esses e-mails e tudo o mais nela quando solicitados. O que sair dela precisa da confirmação de um proprietário. Cartões aguardando envio por ela serão fechados sem envio. O que você enviou por ela continua sendo seu.",
+  "78fc933b027bb3cd": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Os agentes a leem nos seus chats diretos com eles, nunca para monitoramento da empresa. O Avalon Flow a verifica a cada hora para um resumo privado. Para o pedido de outra pessoa, toque em “Allow once” para compartilhar uma busca ou conversa. Os proprietários veem o endereço e o status da conexão, não seus e-mails. Só você pode confirmar um envio.",
+        "other": "Os agentes as leem nos seus chats diretos com eles, nunca para monitoramento da empresa. O Avalon Flow as verifica a cada hora para um resumo privado. Para o pedido de outra pessoa, toque em “Allow once” para compartilhar uma busca ou conversa. Os proprietários veem os endereços e o status da conexão, não seus e-mails. Só você pode confirmar um envio."
+      }
+    ]
+  ],
+  "4dbb4a2ad9862f10": "Só quem criou ou parou, ou o dono nesse chat, pode iniciar de novo.",
+  "a670bda665d094f5": "Desconexão intencional. Use um dispositivo que gerencie o acesso para permitir a entrada novamente.",
+  "ef5be8e84bf3ff29": "Apenas um proprietário pode ver este status.",
+  "8d04274f12f9090f": "Um proprietário decide quem vê as listas da empresa.",
+  "96ac443eb127200f": "O agente recebe o nome da caixa de e-mail e seu pedido no chat direto. Seu rascunho atual permanece. Uma proposta não envia e-mails e fica desativada até um proprietário confirmar.",
+  "b47c4ee915c5ce89": "Anexe um arquivo sem publicá-lo em um chat. Apenas os proprietários podem abri-lo.",
+  "aa087858aa40a47a": "Só os seus agentes usam estas, e só na sua própria conversa com eles: nunca em um grupo nem na conversa de outra pessoa. O proprietário veem cada uma e podem removê-la, nunca a chave.",
+  "1dbe55ee6d9f14e0": "Membro da equipe",
+  "732cef65b246c22e": "Só você tem a função de proprietário. Escolha alguém da equipe para também ter essa função.",
+  "f362ffb35a2dc106": "Um proprietário compartilha faturas, pagamentos e despesas com a equipe. Nada foi compartilhado ainda.",
+  "e47f5745aee4827b": "Os números compartilhados com você ou dos seus projetos aparecem aqui.",
+  "fd8c7c8efccc6d9f": "Nada para mostrar ainda",
+  "87d98af6f0324d72": "Lançamentos marcados e linhas bancárias ficam com os proprietários.",
+  "b83ea1da7a69fd8d": "Abre um chat com um agente para enviar fotos ou PDFs. O proprietário podem ver as faturas digitalizadas.",
+  "885fe4af92ce56e9": "Cuida das contas",
+  "b025c0d93ed74c81": "Vê Dinheiro e registra pagamentos, contas e reembolsos. Só os donos emitem faturas ou enviam dinheiro.",
+  "8b3046fe1d4e447c": "Gerencia pessoas",
+  "1e75bae74887749a": "Convida e remove colegas e seus dispositivos. Nunca torna alguém proprietário.",
+  "0d9976ddf0c85d68": "Gerencia agentes",
+  "774f8bf4f04335fd": "Cria agentes e define suas instruções, check-ins e regras de equipe.",
+  "d63118bed0283f8d": "Gerencia conexões",
+  "7102e38e9ea3ece6": "Conecta serviços e aprova suas ferramentas.",
+  "55e610d2f80c25a5": "Gerencia arquivos",
+  "f20df530196a0269": "Organiza os arquivos da empresa, quem os lê e a lixeira.",
+  "614325e35c3ac5a2": "Gerencia as configurações da empresa",
+  "3b2f87c177cd8a27": "Define os dados da empresa, o fuso horário, os limites de IA, as metas e os números a acompanhar. Pode pausar e retomar as atividades da empresa.",
+  "87bbc9c3606103d9": "O que pode ver e fazer",
+  "c1130c03d2e967e4": "Sempre vê as tarefas compartilhadas com a equipe. Cada item fica até você desativá-lo.",
+  "b64f8b362fc11a3b": ["Envia de ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Lidera ", ["projects"]],
+  "bba7e095c8d9db46": "Lê e envia desta caixa compartilhada.",
+  "1a2a74a70186c67c": "A condição desta regra, e-mail de um remetente cuja conta já foi arquivada, não é mais compatível. Escolha um remetente, uma frase do assunto, um arquivo ou um tipo de e-mail para substituí-la.",
+  "b1104ba59db21fa5": "Escolha um filtro para substituir a condição que não é mais compatível."
 }

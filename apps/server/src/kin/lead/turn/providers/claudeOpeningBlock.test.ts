@@ -11,6 +11,7 @@ import * as Queue from "effect/Queue";
 import * as ClaudeAdapterV2 from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { makeFakeClaudeCli } from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
 import * as PortScanner from "../../../../preview/PortScanner.ts";
+import { TURN_DIVIDER } from "../../context/constants.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 
 const openingBlock = {
@@ -139,4 +140,47 @@ it.effect("a T3 thread's first message and a /goal are unchanged", () =>
     assert.deepEqual(yield* offer(ordinary), [openingBlock, { type: "text", text }]);
     assert.deepEqual(yield* offer(ordinary), ordinary.message.content);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "splits standing text before TURN_DIVIDER into a second cached block on fresh opens",
+  () =>
+    Effect.gen(function* () {
+      const standing = "# Standing rules\n\nKeep replies crisp.";
+      const turn = `${TURN_DIVIDER}\n\nOwner time: 2026-11-27T06:30:00+00:00`;
+      const full = `${standing}\n\n${turn}`;
+      const original = ClaudeAdapterV2.makeClaudeUserMessage({ text: full });
+      for (const resume of [false, true]) {
+        const offer = yield* captureOffers({ resume, leading: openingBlock });
+        assert.deepEqual(
+          yield* offer(original),
+          resume
+            ? original.message.content
+            : [
+                openingBlock,
+                { type: "text", text: standing, cache_control: openingBlock.cache_control },
+                { type: "text", text: turn },
+              ],
+        );
+        assert.deepEqual(yield* offer(original), original.message.content);
+      }
+
+      const withMedia = yield* captureOffers({ leading: openingBlock });
+      const image = {
+        type: "image" as const,
+        source: { type: "base64" as const, media_type: "image/png" as const, data: "Zml4dHVyZQ==" },
+      };
+      assert.deepEqual(
+        yield* withMedia({
+          ...original,
+          message: { ...original.message, content: [image, { type: "text", text: full }] },
+        }),
+        [
+          openingBlock,
+          { type: "text", text: standing, cache_control: openingBlock.cache_control },
+          image,
+          { type: "text", text: turn },
+        ],
+      );
+    }).pipe(Effect.scoped),
 );

@@ -115,7 +115,7 @@ export interface FakeItem {
   /** When GitHub last changed it: opened, commented on, labelled, pushed to. */
   updated_at?: number;
   /** Each push to the PR: the head it moved from and to, and what it changed. */
-  pushes?: { from: string; to: string; diff: string; force?: boolean }[];
+  pushes?: { from: string; to: string; diff: string; force?: boolean; merge?: boolean }[];
   /** Its timeline's label events, oldest first, as `issues/{n}/events` lists them. */
   labelEvents?: { label: string; actor: string }[];
 }
@@ -454,7 +454,15 @@ export class FakeGitHub {
     item.baseMoved = input.diff;
   }
   /** New commits on a PR's branch: GitHub sends no notification, but the PR's `updated_at` moves. */
-  push(input: { repo: string; number: number; diff?: string; force?: boolean }) {
+  push(input: {
+    repo: string;
+    number: number;
+    diff?: string;
+    prDiff?: string;
+    force?: boolean;
+    /** A merge commit, as merging the base branch in makes. */
+    merge?: boolean;
+  }) {
     const item = this.item(input.repo, input.number);
     const from = item.head_sha;
     item.head_sha = `sha${this.next()}`;
@@ -465,8 +473,9 @@ export class FakeGitHub {
       to: item.head_sha,
       diff,
       ...(input.force === true ? { force: true } : {}),
+      ...(input.merge === true ? { merge: true } : {}),
     });
-    item.diff += diff;
+    item.diff = input.prDiff ?? item.diff + diff;
     return item.head_sha;
   }
 
@@ -1450,6 +1459,15 @@ export class FakeGitHub {
             status,
             ahead_by: Math.max(0, pushes.length - since),
             behind_by: forced ? 1 : 0,
+            // Each push one commit, a merge with two parents: only between heads it knows.
+            ...(since >= 0
+              ? {
+                  total_commits: pushes.length - since,
+                  commits: pushes
+                    .slice(since)
+                    .map((push) => ({ parents: push.merge === true ? [{}, {}] : [{}] })),
+                }
+              : {}),
           });
         if (!known) return ok(base === "main" ? (item.baseMoved ?? item.diff) : item.diff);
         if (forced) return ok(pushes.findLast((push) => push.force === true)!.diff);

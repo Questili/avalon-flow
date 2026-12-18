@@ -10,6 +10,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { cutLine } from "../text.ts";
 import { characterForTurn, characters, colleagueLine } from "./characters.ts";
+import { instructionsForTurn, instructionsOf } from "./agentInstructions.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { validZone } from "../triggers/quietHold.ts";
 import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
@@ -104,6 +106,8 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   readonly agentId: KinAgentId;
   readonly ownerOnly: boolean;
   readonly now: number;
+  /** The turn, whose one person's own instructions it carries when it is theirs alone. */
+  readonly wakeupId?: string;
   /** The memory the turn may read, owner-only turns alone. */
   readonly memory: ReadonlyArray<MemoryItemHead> | undefined;
 }) {
@@ -112,7 +116,21 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   const load = ownerOnly ? yield* loads(orgId, now) : undefined;
   const all = yield* characters(orgId);
   const own = all.find((one) => one.agentId === agentId);
-  const character = own === undefined ? undefined : characterForTurn(own, ownerOnly);
+  const base = own === undefined ? undefined : characterForTurn(own, ownerOnly);
+  const alone =
+    input.wakeupId === undefined
+      ? null
+      : yield* mailboxPerson({ orgId, agentId, wakeupId: input.wakeupId });
+  const mine = alone === null ? undefined : yield* instructionsOf(orgId, agentId, alone);
+  const [them] =
+    mine === undefined
+      ? []
+      : yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${alone}`;
+  const personal =
+    mine === undefined ? undefined : instructionsForTurn(them?.name ?? "This person", mine.body);
+  const character =
+    base === undefined || personal === undefined ? (base ?? personal) : `${base}\n\n${personal}`;
   const colleagues = all
     .filter((one) => one.agentId !== agentId)
     .map((one) => {
@@ -142,7 +160,7 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
     FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
       AND EXISTS (SELECT 1 FROM kin_session_bindings b WHERE b.org_id = p.org_id
         AND b.person_id = p.person_id AND b.revoked_at IS NULL)
-    ORDER BY CASE access WHEN 'owner' THEN 0 WHEN 'co_owner' THEN 1 ELSE 2 END, display_name
+    ORDER BY CASE access WHEN 'owner' THEN 0 WHEN 'co_owner' THEN 1 ELSE 2 END, display_name, person_id
     LIMIT ${PEOPLE_CAP + 1}`;
   const unlisted =
     found.length > PEOPLE_CAP
@@ -167,13 +185,21 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
           AND state NOT IN ('done', 'dropped') ORDER BY lower(title)`
     : [];
   const company = people.some((person) => person.away !== null) ? yield* ownerZone(orgId) : "UTC";
-  const team = people.map((person) => {
+  const displayNames = people.map((person) => cutLine(person.name, 80));
+  const nameTotals = new Map<string, number>();
+  for (const label of displayNames) nameTotals.set(label, (nameTotals.get(label) ?? 0) + 1);
+  const nameSeen = new Map<string, number>();
+  const team = people.map((person, index) => {
     const away = stillAway(person.away, validZone(person.timeZone) ?? company, now);
     const tags = decodeTags(person.roleTags);
     const hours = storedWorkHours(person.workHours);
     const held = load?.("person", person.id);
     const leads = led.filter((row) => row.id === person.id).map((row) => row.title);
-    const name = `- ${JSON.stringify(cutLine(person.name, 80))}: `;
+    const base = displayNames[index] ?? cutLine(person.name, 80);
+    const ordinal = (nameSeen.get(base) ?? 0) + 1;
+    nameSeen.set(base, ordinal);
+    const label = (nameTotals.get(base) ?? 0) > 1 ? `${base} (#${ordinal})` : base;
+    const name = `- ${JSON.stringify(label)}: `;
     const access = [
       ACCESS_WORDS[person.access ?? "member"] ?? "member",
       ...(tags._tag === "Some" ? tags.value : []),

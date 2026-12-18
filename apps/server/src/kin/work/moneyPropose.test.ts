@@ -1,8 +1,17 @@
 import { assert, it } from "@effect/vitest";
-import { decodeKinAskBlocks, KinChoiceCardState, type KinWidget } from "@t3tools/contracts";
+import {
+  decodeKinAskBlocks,
+  KinChatId,
+  KinChoiceCardState,
+  KinMemberId,
+  type KinWakeupId,
+  type KinWidget,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { DAY_MS } from "../durations.ts";
 import * as CreditNotes from "../gendocs/creditNotes.ts";
@@ -11,7 +20,10 @@ import { markOutside, outsideSource } from "../lead/OutsideContent.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import { openAskLines } from "../questions/KinAsks.ts";
 import {
+  agentId,
+  arjun,
   askTurn,
+  at,
   layer,
   meera,
   orgId,
@@ -20,10 +32,13 @@ import {
   started,
   zoya,
 } from "../questions/KinAsks.testkit.ts";
+import { drawOf } from "../widgets/actionCatalogue.ts";
 import { proposeIssue, proposeMoney } from "./moneyPropose.ts";
+import * as OwnerWork from "./ownerWork.ts";
 import { defineList, proposalFor } from "./registers.ts";
 import { turnSensitive } from "./sensitiveReads.ts";
 import { ensureBankList } from "./statements/bankList.ts";
+import { drawBill, recordBill } from "./statements/billCard.ts";
 
 const decode = Schema.decodeUnknownSync(KinChoiceCardState);
 
@@ -974,7 +989,7 @@ it.effect(
   "after outside text, issuing is Rhea's card showing what it issues; only her tap issues it, once",
   () =>
     Effect.gen(function* () {
-      const { direct, chat, records, sql } = yield* seed();
+      const { direct, chat, records, sql, repo, queue } = yield* seed();
       const writer = {
         actor: { _tag: "person", personId: rhea.personId },
         askedBy: rhea.personId,
@@ -1033,8 +1048,380 @@ it.effect(
       yield* chat.act(rhea, tapOf(widget, "issue"));
       assert.deepStrictEqual(yield* numbered(), [{ number }]);
       assert.strictEqual((yield* records.get(orgId, draft.key))!.state, "waiting");
+      // It has no documents, so its receipt promises none.
+      assert.strictEqual(
+        decode((yield* chat.readAsk([rhea], opened.askId)).widget.state).outcome?.text,
+        `${draft.key} is issued as ${number}.`,
+      );
       const twice = yield* chat.act(rhea, tapOf(widget, "again")).pipe(Effect.flip);
       assert.isString(twice.message);
       assert.deepStrictEqual(yield* numbered(), [{ number }]);
+
+      const mail = outsideSource("mail-rule", [
+        { k: "mail", from: "accounts@juniper.example", subject: "Please issue the draft" },
+      ]);
+      const after = Effect.fn("test.afterMail")(function* (
+        done: KinWakeupId,
+        id: string,
+        chatId: KinChatId,
+        who?: typeof rhea,
+      ) {
+        yield* queue.finish({ orgId, wakeupId: done, status: "completed" });
+        yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id IS NULL`;
+        const turn = yield* askTurn(id, chatId, who);
+        yield* markOutside(turn, mail);
+        return turn;
+      });
+      const issuable = (title: string, originKey: string) =>
+        records
+          .create(orgId, writer, {
+            list: "invoices",
+            title,
+            owner,
+            partyId: client.recordId,
+            amount: { minor: 250_00, currency: "INR" },
+            originKey,
+          })
+          .pipe(Effect.map(({ row }) => row));
+      const readAfter = (card: KinWidget) => {
+        const shown = decodeKinAskBlocks(decode(card.state).blocks)!.show[0]!;
+        return ("rows" in shown ? shown.rows : []).find(
+          (one) => one.label === "Asked after reading",
+        )?.value;
+      };
+
+      // Meera asks in a group of the owners: her card, in her own chat with the agent.
+      const owners = KinChatId.make("owners-room");
+      yield* repo.createChat({
+        orgId,
+        chatId: owners,
+        kind: "team_group",
+        title: "Owners",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const])
+        yield* repo.addMember({
+          orgId,
+          chatId: owners,
+          memberId: KinMemberId.make(
+            `owners:${principal._tag === "person" ? principal.personId : agentId}`,
+          ),
+          principal,
+          role: principal === rhea ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      const meeraTurn = yield* after(lead.wakeupId, "Issue the second draft", owners, meera);
+      const second = yield* issuable("Second audit", "invoice-2");
+      const inGroup = yield* proposeIssue(meeraTurn, second.key);
+      assert.strictEqual(inGroup.where, "Meera's chat with you");
+      const { widget: hers } = yield* chat.readAsk([meera], inGroup.askId);
+      assert.strictEqual(hers.chatId, (yield* chat.createDirect(meera, { orgId, agentId })).chatId);
+      assert.strictEqual(
+        readAfter(hers),
+        "mail from accounts@juniper.example: Please issue the draft",
+      );
+      for (const other of [rhea, zoya])
+        yield* chat.act(other, tapOf(hers, `not-${other.personId}`)).pipe(Effect.flip);
+      assert.lengthOf(yield* numbered(), 1);
+      yield* chat.act(meera, tapOf(hers, "meera-issue"));
+      yield* chat.act(meera, tapOf(hers, "meera-again")).pipe(Effect.flip);
+      assert.lengthOf(yield* numbered(), 2);
+
+      // The same proposal from three wake-ups: one open card in her chat, the latest.
+      const fourth = yield* issuable("Fourth audit", "invoice-4");
+      let repeat = meeraTurn;
+      for (const id of ["Issue the fourth draft", "Issue it again", "And once more"]) {
+        repeat = yield* after(repeat.wakeupId, id, owners, meera);
+        yield* proposeIssue(repeat, fourth.key);
+      }
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_asks WHERE org_id = ${orgId} AND chat_id = ${hers.chatId}
+          AND ending IS NULL`,
+        1,
+      );
+
+      // A schedule's turn with nobody asking: the owners' card, in Rhea's chat; any owner taps it.
+      const routine = yield* after(repeat.wakeupId, "issue-routine", direct.chatId);
+      const third = yield* issuable("Third audit", "invoice-3");
+      const unasked = yield* proposeIssue(routine, third.key);
+      assert.strictEqual(unasked.where, "Waiting on you");
+      const { widget: theirs } = yield* chat.readAsk([meera], unasked.askId);
+      assert.strictEqual(theirs.chatId, direct.chatId);
+      assert.deepStrictEqual(decode(theirs.state).addressedTo, { kind: "owner_level" });
+      assert.isDefined(readAfter(theirs));
+      yield* chat.act(zoya, tapOf(theirs, "member-issue")).pipe(Effect.flip);
+      assert.lengthOf(yield* numbered(), 2);
+      yield* chat.act(meera, tapOf(theirs, "co-owner-issue"));
+      yield* chat.act(rhea, tapOf(theirs, "owner-again")).pipe(Effect.flip);
+      assert.lengthOf(yield* numbered(), 3);
+
+      // A bill paid, nobody asking: it waits for the books, so Arjun, who holds them, taps it.
+      yield* defineList(orgId, yield* proposalFor(orgId, { template: "expenses" }), started);
+      const { row: rent } = yield* records.create(orgId, writer, {
+        list: "expenses",
+        title: "Office rent",
+        state: "open",
+        owner,
+        amount: { minor: 450_00, currency: "INR" },
+        fields: { vendor: "Harbour Properties" },
+        originKey: "rent-bill",
+      });
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${arjun.personId}, 'books', '', ${rhea.personId}, ${started})`;
+      const billTurn = yield* after(routine.wakeupId, "bill-routine", direct.chatId);
+      const pay = { kind: "mark_bill_paid", target: rent.key, day: "2026-11-20" };
+      const bill = yield* proposeMoney(billTurn, pay);
+      const { widget: books } = yield* chat.readAsk([arjun], bill.askId);
+      yield* chat.act(zoya, tapOf(books, "member-pay")).pipe(Effect.flip);
+      assert.strictEqual((yield* records.get(orgId, rent.key))!.state, "open");
+      yield* chat.act(arjun, tapOf(books, "books-pay"));
+      yield* chat.act(arjun, tapOf(books, "books-again")).pipe(Effect.flip);
+      assert.strictEqual((yield* records.get(orgId, rent.key))!.state, "done");
+
+      // Zoya, without the books, asking in her own chat after the mail is refused as before.
+      const zoyaChat = yield* chat.createDirect(zoya, { orgId, agentId });
+      const zoyaTurn = yield* after(billTurn.wakeupId, "Pay the rent", zoyaChat.chatId, zoya);
+      const zoyaRefused = yield* proposeMoney(zoyaTurn, pay).pipe(Effect.flip);
+      assert.strictEqual(zoyaRefused.reason, "not_allowed");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "mark_bill_paid without a bank debit posts one card; owner or books holder taps once to pay it",
+  () =>
+    Effect.gen(function* () {
+      const { direct, chat, queue, records, sql } = yield* seed();
+      const writer = {
+        actor: { _tag: "person", personId: rhea.personId },
+        askedBy: rhea.personId,
+        via: "owner",
+      } as const;
+      const owner = { _tag: "person", personId: rhea.personId } as const;
+      yield* defineList(orgId, yield* proposalFor(orgId, { template: "expenses" }), started);
+      const due = started + 3 * DAY_MS;
+      const { row: rent } = yield* records.create(orgId, writer, {
+        list: "expenses",
+        title: "November office rent",
+        state: "open",
+        owner,
+        amount: { minor: 450_00, currency: "INR" },
+        dueAt: due,
+        fields: { vendor: "Harbour Properties" },
+        originKey: "rent-bill",
+      });
+
+      const lead = yield* askTurn("Mark EXP-1 paid on 2026-11-20", direct.chatId, rhea);
+      const opened = yield* proposeMoney(lead, {
+        kind: "mark_bill_paid",
+        target: rent.key,
+        day: "2026-11-20",
+      });
+      // Nothing recorded before the tap, and a retry in the same turn returns the same card.
+      assert.strictEqual((yield* records.get(orgId, rent.key))!.state, "open");
+      assert.strictEqual(
+        (yield* proposeMoney(lead, {
+          kind: "mark_bill_paid",
+          target: rent.key,
+          day: "2026-11-20",
+        })).askId,
+        opened.askId,
+      );
+
+      const { widget } = yield* chat.readAsk([rhea], opened.askId);
+      const state = decode(widget.state);
+      const blocks = decodeKinAskBlocks(state.blocks)!;
+      assert.deepInclude(blocks.buttons[0], {
+        label: `Mark ${rent.key} paid`,
+        main: true,
+        does: { action: "money.mark_bill_paid" },
+      });
+      assert.include(blocks.buttons[0]!.line!, rent.key);
+      assert.include(blocks.buttons[0]!.line!, "₹450.00");
+      assert.include(blocks.buttons[0]!.line!, "20 Nov");
+      assert.deepStrictEqual(
+        yield* sql`SELECT protected FROM kin_asks WHERE org_id = ${orgId} AND ask_id = ${opened.askId}`,
+        [{ protected: 1 }],
+      );
+
+      // A teammate without books cannot tap it.
+      const memberRefused = yield* chat.act(zoya, tapOf(widget, "member")).pipe(Effect.flip);
+      assert.include(memberRefused, { reason: "not_found" });
+      assert.strictEqual((yield* records.get(orgId, rent.key))!.state, "open");
+
+      // Owner tap marks it paid once; second tap and re-proposal are refused.
+      yield* chat.act(rhea, tapOf(widget, "owner-pay"));
+      const paid = (yield* records.get(orgId, rent.key))!;
+      assert.strictEqual(paid.state, "done");
+      assert.strictEqual(paid.dueAt, due);
+      // The company has no zone set, so the day is the host's.
+      assert.strictEqual(new Intl.DateTimeFormat("en-CA").format(paid.dateAt!), "2026-11-20");
+      const secondTap = yield* chat.act(rhea, tapOf(widget, "second-tap")).pipe(Effect.flip);
+      assert.isString(secondTap.message);
+      const alreadyPaid = yield* proposeMoney(lead, {
+        kind: "mark_bill_paid",
+        target: rent.key,
+        day: "2026-11-21",
+      }).pipe(Effect.flip);
+      assert.include(alreadyPaid.message, "already paid");
+
+      // Hand Zoya "books": her tap marks a second open bill paid on its own card.
+      yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id IS NULL`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, ${started})`;
+      const { row: power } = yield* records.create(orgId, writer, {
+        list: "expenses",
+        title: "Power bill",
+        state: "open",
+        owner,
+        amount: { minor: 120_00, currency: "INR" },
+        fields: { vendor: "Grid Utility" },
+        originKey: "power-bill",
+      });
+      const zoyaChat = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+      const zoyaTurn = yield* askTurn("Paid EXP-2 today", zoyaChat.chatId, zoya);
+      const zoyaCard = yield* proposeMoney(zoyaTurn, {
+        kind: "mark_bill_paid",
+        target: power.key,
+      });
+      assert.strictEqual((yield* records.get(orgId, power.key))!.state, "open");
+      const { widget: zoyaWidget } = yield* chat.readAsk([zoya], zoyaCard.askId);
+      yield* chat.act(zoya, tapOf(zoyaWidget, "books-holder-pay"));
+      assert.strictEqual((yield* records.get(orgId, power.key))!.state, "done");
+      const zoyaSecond = yield* chat.act(zoya, tapOf(zoyaWidget, "books-second")).pipe(Effect.flip);
+      assert.isString(zoyaSecond.message);
+    }).pipe(Effect.provide(layer)),
+);
+
+// The card's tap was checked for the Books handover: that check, not edit rights, keeps the bill.
+it.effect("a Books holder's Record keeps a suggested bill, and only that card keeps it", () =>
+  Effect.gen(function* () {
+    const { chat, records, sql } = yield* seed();
+    const owner = { _tag: "person", personId: rhea.personId } as const;
+    const writer = { actor: owner, askedBy: rhea.personId, via: "owner" } as const;
+    yield* defineList(orgId, yield* proposalFor(orgId, { template: "expenses" }), started);
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+      VALUES (${orgId}, ${zoya.personId}, 'books', '', ${rhea.personId}, ${started})`;
+    const suggest = (title: string) =>
+      records.create(orgId, writer, {
+        list: "expenses",
+        title,
+        state: "open",
+        owner,
+        amount: { minor: 120_00, currency: "INR" },
+        fields: { vendor: title },
+        dueAt: started + 2 * DAY_MS,
+        originKey: title,
+        confirmed: false,
+      });
+    const { row: power } = yield* suggest("Grid Utility");
+    const { row: water } = yield* suggest("City Water");
+    const zoyaChat = yield* chat.createDirect(zoya, { orgId, agentId });
+    const lead = yield* askTurn("Please record the power bill", zoyaChat.chatId, zoya);
+    const opened = yield* proposeMoney(lead, { kind: "record_bill", target: power.key });
+    const { widget } = yield* chat.readAsk([zoya], opened.askId);
+
+    const outsider = yield* chat.act(arjun, tapOf(widget, "no-books")).pipe(Effect.flip);
+    assert.include(outsider, { reason: "not_found" });
+    yield* chat.act(zoya, tapOf(widget, "books-record"));
+    const outcome = decode((yield* chat.readAsk([zoya], opened.askId)).widget.state).outcome;
+    assert.strictEqual(outcome?.title, "Recorded");
+    assert.include(yield* records.get(orgId, power.key), { confirmed: 1, rev: power.rev + 1 });
+    const paid = yield* proposeMoney(lead, { kind: "mark_bill_paid", target: power.key });
+    assert.isString(paid.askId);
+
+    // Outside that card she keeps nothing: not by Keep in Work, not by a write without the card.
+    const keep = yield* OwnerWork.confirm([zoya], { orgId, key: water.key, rev: water.rev }).pipe(
+      Effect.flip,
+    );
+    assert.include(keep, { reason: "not_allowed" });
+    const plan = yield* drawBill(orgId, water.key, yield* drawOf(lead));
+    const bare = { actor: { _tag: "person", personId: zoya.personId }, via: "owner" } as const;
+    const unkept = yield* recordBill(orgId, plan, bare, records).pipe(Effect.flip);
+    assert.strictEqual(
+      unkept.message,
+      `${water.key} wasn't recorded, so nothing changed. It is still in Money's suggestions; the owner or a co-owner can keep it there.`,
+    );
+    assert.include(yield* records.get(orgId, water.key), { confirmed: 0, rev: water.rev });
+  }).pipe(Effect.provide(layer)),
+);
+
+// The Issue card shows an undated draft's date; a tap after midnight issues it on that date.
+it.effect(
+  "an undated invoice tapped after midnight keeps the date and number its card showed",
+  () =>
+    Effect.gen(function* () {
+      const { direct, chat, records, sql } = yield* seed();
+      const owner = { _tag: "person", personId: rhea.personId } as const;
+      const writer = { actor: owner, askedBy: rhea.personId, via: "owner" } as const;
+      yield* defineList(orgId, yield* proposalFor(orgId, { template: "invoices" }), started);
+      const { row: client } = yield* records.create(orgId, writer, {
+        list: "clients",
+        title: "Juniper Cold Chain",
+        owner,
+        originKey: "client",
+      });
+      const draft = (title: string) =>
+        records
+          .create(orgId, writer, {
+            list: "invoices",
+            title,
+            owner,
+            partyId: client.recordId,
+            amount: { minor: 400_00, currency: "INR" },
+            originKey: title,
+          })
+          .pipe(Effect.map(({ row }) => row));
+      const audit = yield* draft("Shipment audit");
+      const survey = yield* draft("Cold room survey");
+      const lead = yield* askTurn("Issue the drafts the mail asks for", direct.chatId, rhea);
+      yield* markOutside(
+        lead,
+        outsideSource("mail-rule", [
+          { k: "mail", from: "accounts@juniper.example", subject: "Please issue the drafts" },
+        ]),
+      );
+      yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'UTC', '08:00', '18:00', '02:00',
+      0, 1, '09:00', '{}') ON CONFLICT (org_id) DO UPDATE SET time_zone = 'UTC'`;
+      const midnight = Date.parse("2026-11-28T00:00:00.000Z");
+      yield* TestClock.setTime(midnight - 60_000);
+      const card = Effect.fn("test.issueCard")(function* (key: string) {
+        const { askId } = yield* proposeIssue(lead, key);
+        const { widget } = yield* chat.readAsk([rhea], askId);
+        const table = decodeKinAskBlocks(decode(widget.state).blocks)!.show[0]!;
+        const rows = "rows" in table ? table.rows : [];
+        const row = (label: string) => rows.find((one) => one.label === label)?.value;
+        return { askId, widget, date: row("Date"), number: row("Number") };
+      });
+      const first = yield* card(audit.key);
+      const second = yield* card(survey.key);
+      assert.deepStrictEqual([first.date, second.date], ["Fri, 27 Nov 2026", "Fri, 27 Nov 2026"]);
+      assert.strictEqual(second.number, first.number);
+
+      yield* TestClock.setTime(midnight + 30_000);
+      yield* chat.act(rhea, tapOf(first.widget, "issue"));
+      const issued = (yield* records.get(orgId, audit.key))!;
+      const iso = (ms: number | null) =>
+        ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms));
+      assert.deepInclude(
+        { state: issued.state, dateAt: iso(issued.dateAt), dueAt: iso(issued.dueAt) },
+        { state: "waiting", dateAt: "2026-11-27T23:59:59.999Z", dueAt: "2026-12-12T23:59:59.999Z" },
+      );
+      // The other card's number went to the first invoice: it says so and issues nothing, as before.
+      yield* chat.act(rhea, tapOf(second.widget, "issue")).pipe(Effect.exit);
+      const closed = (yield* chat.readAsk([rhea], second.askId)).widget;
+      assert.strictEqual(decode(closed.state).outcome?.refused, true);
+      assert.deepStrictEqual(
+        yield* sql<{
+          number: string;
+        }>`SELECT number FROM kin_issued_numbers WHERE org_id = ${orgId}`,
+        [{ number: first.number! }],
+      );
     }).pipe(Effect.provide(layer)),
 );

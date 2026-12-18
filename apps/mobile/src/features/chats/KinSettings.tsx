@@ -149,24 +149,28 @@ export function KinSettings(props: {
     host._tag === "host" && orgId !== null && ownerLevel
       ? { environmentId: host.environmentId, orgId }
       : null;
-  // The owner and co-owners, as the host gates `kin.memory.saveRules`.
-  const rules = useAtomValue(
-    kinClient.memorySaveRules.permissionAtom(host._tag === "host" ? host.environmentId : null),
-  );
-  const scheduled = useAtomValue(
-    kinScheduled.listRead.permissionAtom(host._tag === "host" ? host.environmentId : null),
-  );
-  const attention = useKinComputerAttention(kinClient, company);
+  const environmentId = host._tag === "host" ? host.environmentId : null;
+  // The owner level, or a teammate an owner handed that thing, as web's Settings gates its pages.
+  const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
+  const team = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
+  const agents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
+  const companyPages = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
+  const checkIns = useAtomValue(kinClient.checkInSave.permissionAtom(environmentId));
+  const scheduled = useAtomValue(kinScheduled.listRead.permissionAtom(environmentId));
+  // What Kin checked is everyone's: a teammate's holds the watches on their own things.
+  const here =
+    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+  const attention = useKinComputerAttention(kinClient, here);
   const rows = kinPhoneSettingsRows({
     ownerLevel: company !== null,
     rules,
+    team,
+    agents,
+    company: companyPages,
     // The coding app's own Settings already lists Providers.
     aiAccounts:
       !inCodingApp && session !== null && sessionGrantsScope(session, AuthProvidersManageScope),
   });
-  // What Kin checked is everyone's: a teammate's holds the watches on their own things.
-  const here =
-    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
   const { environments } = useEnvironments();
   const hostComputer =
     host._tag === "host"
@@ -346,7 +350,7 @@ export function KinSettings(props: {
             <KinBriefsSection
               environmentId={host.environmentId}
               orgId={orgId}
-              checkIns={!scheduled && company !== null}
+              checkIns={!scheduled && checkIns}
               personalOnly={scheduled}
             />
           )}
@@ -365,7 +369,7 @@ export function KinSettings(props: {
             "mailRules",
           ])}
           {companySection(gt`Activity`, ["watches", "host"])}
-          {company !== null && rows.company.includes("stop") ? <KinStopRows {...company} /> : null}
+          {here !== null && rows.company.includes("stop") ? <KinStopRows {...here} /> : null}
           {host._tag === "host" ? (
             <KinGetHelp environmentId={host.environmentId} orgId={orgId} />
           ) : null}

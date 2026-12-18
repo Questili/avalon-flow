@@ -1,6 +1,7 @@
 import {
   KIN_RECORD_CHANGES_CAP,
   KinChatError,
+  type KinHandoverThing,
   type KinOrgId,
   type KinRecord,
   type KinRecordCan,
@@ -34,7 +35,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
-import { mayActAsOwner, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
+import { TapHandover } from "./tapHandover.ts";
+import { ownerLevel, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { readableFrom } from "../chat/sharing.ts";
@@ -101,10 +104,9 @@ import {
 import {
   KIN_OWNER_LEVEL,
   TEAM_REFUSED,
-  allSeeMoney,
   viewerOfPeople,
   inProject,
-  ledProjects,
+  projectsOn,
   teamCan,
   taskClients,
   teamClients,
@@ -132,18 +134,15 @@ import { dealValueSeen, dealValuesSeen } from "./dealValues.ts";
 
 export { ownerOnly } from "./recordRows.ts";
 
-const notTheirProject = new KinChatError({
-  reason: "not_allowed",
-  message: "Only the owner, a co-owner or that project's lead can put a task in it.",
-});
-
 export const theOwner = Effect.fn("KinWork.owner")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
+  handover?: KinHandoverThing,
 ) {
-  const viewer = yield* viewerOf(people, orgId);
-  if (viewer.teammate) return yield* ownerOnly;
-  return viewer.person;
+  const person = people.find((candidate) => candidate.orgId === orgId);
+  if (person === undefined) return yield* ownerOnly;
+  yield* ownerAtSave(person, (yield* KinIdentity).owner, handover);
+  return person;
 });
 
 /** The caller in this org, and whether they are a teammate rather than owner-level. */
@@ -154,11 +153,15 @@ export const viewerOf = Effect.fn("KinWork.viewer")(function* (
   const { owner } = yield* KinIdentity;
   const person = people.find((candidate) => candidate.orgId === orgId);
   if (person === undefined) return yield* ownerOnly;
+  const tapped = yield* TapHandover;
   return {
     person,
     teammate:
       person.orgId !== owner.orgId ||
-      !(yield* mayActAsOwner(orgId, person.personId, owner).pipe(Effect.mapError(() => ownerOnly))),
+      !(
+        (yield* ownerLevel(orgId, person.personId).pipe(Effect.mapError(() => ownerOnly))) ||
+        (tapped !== undefined && (yield* holds(orgId, person.personId, tapped).pipe(workFailure)))
+      ),
   };
 });
 export type Viewer = Effect.Success<ReturnType<typeof viewerOf>>;
@@ -174,30 +177,64 @@ export const placeRefusals = Effect.fn("KinWork.placeRefusals")(function* (
   const viewer = yield* viewerOf(people, orgId);
   // Files, and every doc in it, is everyone's: `docs` stays on the wire, never refused.
   if (!viewer.teammate) return { viewer, refused: { money: false, docs: false } };
-  const { reaches } = yield* placesOf(orgId, viewer.person.personId).pipe(workFailure);
-  return { viewer, refused: { money: !reaches.money, docs: false } };
+  const { money } = yield* placesOf(orgId, viewer.person.personId).pipe(workFailure);
+  return { viewer, refused: { money: !money, docs: false } };
 });
 export const writerOf = (viewer: Viewer): Writer =>
   viewer.teammate ? { ...ownerWriter(viewer.person), teammate: true } : ownerWriter(viewer.person);
 export const ownerAtSave = Effect.fn("KinWork.ownerAtSave")(function* (
   person: PersonIdentity,
   owner: PersonIdentity,
+  handover?: KinHandoverThing,
 ) {
   if (person.orgId !== owner.orgId) return yield* ownerOnly;
-  yield* requireOwnerLevel(person.orgId, person.personId, owner, ownerOnly).pipe(workFailure);
+  const granted = handover ?? (yield* TapHandover);
+  if (granted === undefined)
+    return yield* requireOwnerLevel(person.orgId, person.personId, ownerOnly).pipe(workFailure);
+  if (!(yield* holds(person.orgId, person.personId, granted).pipe(workFailure)))
+    return yield* ownerOnly;
+});
+
+/** The caller in this org when they keep the books (`books`); an owner holds every handover. */
+export const booksHolder = Effect.fn("KinWork.booksHolder")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const viewer = yield* viewerOf(people, orgId);
+  if (viewer.teammate && !(yield* holds(orgId, viewer.person.personId, "books").pipe(workFailure)))
+    return yield* ownerOnly;
+  return viewer.person;
+});
+
+/** As `asViewer`, with the books asked again inside the write: one taken back refuses it. */
+export const asBooks = Effect.fn("KinWork.asBooks")(function* <A, R>(
+  person: PersonIdentity,
+  write: Effect.Effect<A, { readonly _tag: string }, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const guard = Effect.gen(function* () {
+    const { owner } = yield* KinIdentity;
+    if (
+      person.orgId !== owner.orgId ||
+      !(yield* holds(person.orgId, person.personId, "books").pipe(workFailure))
+    )
+      return yield* ownerOnly;
+  });
+  return yield* guard.pipe(Effect.andThen(write), sql.withTransaction, workFailure);
 });
 
 /** The write and its answer run in one transaction; an owner-level caller is asked again inside it. */
 export const asViewer = Effect.fn("KinWork.asViewer")(function* <A, R>(
   viewer: Viewer | PersonIdentity,
   write: Effect.Effect<A, { readonly _tag: string }, R>,
+  handover?: KinHandoverThing,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const person = "person" in viewer ? viewer.person : viewer;
   const guard =
     "teammate" in viewer && viewer.teammate
       ? Effect.void
-      : Effect.flatMap(KinIdentity, ({ owner }) => ownerAtSave(person, owner));
+      : Effect.flatMap(KinIdentity, ({ owner }) => ownerAtSave(person, owner, handover));
   return yield* guard.pipe(Effect.andThen(write), sql.withTransaction, workFailure);
 });
 
@@ -374,16 +411,15 @@ const cansOf = Effect.fn("KinWork.cansOf")(function* (
 });
 
 /**
- * A client or project named in Work. To a teammate there is none, save a project they lead (to
- * file under), a client their Clients switch reaches (`teamClients`; the write's `teamGuard`
- * decides again), or, to `read`, one they are on: any other key is answered as one never there.
+ * A client or project named in Work. To a teammate there is none, save a project they are on (to
+ * file under or read), or a client their Clients switch reaches (`teamClients`; the write's
+ * `teamGuard` decides again): any other key is answered as one never there.
  */
 const refId = Effect.fn("KinWork.refId")(function* (
   viewer: Viewer,
   orgId: KinOrgId,
   key: string | null | undefined,
   list: "clients" | "projects",
-  newTask = false,
 ) {
   if (key === undefined) return undefined;
   if (viewer.teammate) {
@@ -399,11 +435,8 @@ const refId = Effect.fn("KinWork.refId")(function* (
     }
     if (row === undefined || row.registerId !== "projects")
       return yield* missingWorkReference(key, list);
-    if ((yield* ledIds(viewer)).has(row.recordId)) return row.recordId;
-    // One they are on is no secret to them: say who files tasks there, not that it is gone.
     const on = yield* inProject(orgId, viewer.person.personId, row.recordId).pipe(workFailure);
-    if (!on) return yield* missingWorkReference(key, list);
-    return newTask ? row.recordId : yield* notTheirProject;
+    return on ? row.recordId : yield* missingWorkReference(key, list);
   }
   if (key === null) return null;
   return (yield* inList(orgId, key, list)).recordId;
@@ -434,19 +467,19 @@ const filterRef = Effect.fn("KinWork.filterRef")(function* (
     : { id: undefined, none: true };
 });
 
-/** The projects a teammate leads, read per request. */
-const ledIds = Effect.fn("KinWork.ledIds")(function* (viewer: Viewer) {
+/** The projects a teammate is on, read per request. */
+const onIds = Effect.fn("KinWork.onIds")(function* (viewer: Viewer) {
   if (!viewer.teammate) return new Set<string>();
-  const led = yield* ledProjects(viewer.person.orgId, viewer.person.personId).pipe(workFailure);
-  return new Set<string>(led.map((project) => project.recordId));
+  const on = yield* projectsOn(viewer.person.orgId, viewer.person.personId).pipe(workFailure);
+  return new Set<string>(on.map((project) => project.recordId));
 });
 
 /**
- * A row a teammate may see, as they read it: a task outside the projects they lead keeps only
+ * A row a teammate may see, as they read it: a task outside the projects they are on keeps only
  * what the task says (`teamRecord`); a client loses its terms; anything else reads whole.
  */
-const plainTask = (row: Pick<RecordRow, "registerId" | "projectId">, led: Set<string>) =>
-  row.registerId === "work" && (row.projectId === null || !led.has(row.projectId));
+const plainTask = (row: Pick<RecordRow, "registerId" | "projectId">, on: Set<string>) =>
+  row.registerId === "work" && (row.projectId === null || !on.has(row.projectId));
 
 /**
  * An agent a teammate gives a task to: one whose owner lets them message it, and their direct
@@ -551,7 +584,7 @@ const listAs = Effect.fn("KinWork.listAs")(function* (
   const project = yield* filterRef(viewer, input.orgId, input.project, "projects");
   const partyId = party.id;
   const projectId = project.id;
-  // A client's money reaches a teammate only with the Money switch, whichever project they lead.
+  // A client's money reaches a teammate only with the Money switch, whatever project they are on.
   const companyList = input.list !== undefined && !TEAM_LIST_RESERVED.includes(input.list);
   const moneyOff =
     viewer.teammate &&
@@ -874,7 +907,7 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
   rows: ReadonlyArray<RecordRow>,
   at: number,
 ) {
-  const led = yield* ledIds(viewer);
+  const onProjects = yield* onIds(viewer);
   const shown = rows.map((row) => ({ row, record: toRecord(row, at) }));
   const can = yield* cansOf(
     viewer,
@@ -926,10 +959,12 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
     };
     if (clientsOff && row.registerId === "work") {
       const { party: _party, project: _project, ...task } = record;
-      if (viewer.teammate && plainTask(row, led)) return teamRecordIn(task, projects, clients);
+      if (viewer.teammate && plainTask(row, onProjects))
+        return teamRecordIn(task, projects, clients);
       return task;
     }
-    if (viewer.teammate && plainTask(row, led)) return teamRecordIn(record, projects, clients);
+    if (viewer.teammate && plainTask(row, onProjects))
+      return teamRecordIn(record, projects, clients);
     if (viewer.teammate && row.registerId === "work") return withClient(record, named);
     const fields = isBuiltIn(row.registerId) ? {} : parseFields(row.fieldsJson);
     return listEntryFor(
@@ -1080,10 +1115,8 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
   const projectHistory =
     row.registerId === "projects" &&
     viewer.teammate &&
-    !seesProjectTerms(viewerOfPeople(people), row)
-      ? (yield* allSeeMoney(input.orgId, people).pipe(workFailure))
-        ? "withoutNotes"
-        : "team"
+    !(yield* seesProjectTerms(input.orgId, viewerOfPeople(people)).pipe(workFailure))
+      ? "team"
       : undefined;
   // A task's sheet reads its whole history as this viewer may see it, then sends one page and how
   // many came before it: a count off the raw rows would differ from what a teammate is shown.
@@ -1115,7 +1148,7 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
   const now = yield* Clock.currentTimeMillis;
   // A teammate reads a task's milestone where they read its project, and only tasks they see.
   const team = viewer.teammate && linked.length > 0;
-  const led = team || (links && viewer.teammate) ? yield* ledIds(viewer) : new Set<string>();
+  const onProjects = team || (links && viewer.teammate) ? yield* onIds(viewer) : new Set<string>();
   const seen = team
     ? yield* teamVisible(input.orgId, viewer.person.personId, linked).pipe(workFailure)
     : undefined;
@@ -1130,7 +1163,7 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
   const fields = parseFields(row.fieldsJson);
   const canLink =
     links &&
-    (!viewer.teammate || (row.projectId !== null && led.has(row.projectId))) &&
+    (!viewer.teammate || (row.projectId !== null && onProjects.has(row.projectId))) &&
     (!task ||
       fieldText(fields, "milestone") === null ||
       (milestone !== undefined && sees(milestone.recordId)));
@@ -1162,7 +1195,7 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
     ...(mark === undefined ? {} : { lookedAt: mark === null ? null : iso(mark) }),
     ...(milestone === undefined ||
     !sees(milestone.recordId) ||
-    (viewer.teammate && plainTask(row, led))
+    (viewer.teammate && plainTask(row, onProjects))
       ? {}
       : {
           milestone,
@@ -1179,7 +1212,7 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
             total: progress?.total ?? linkedTasks.filter((task) => task.state !== "dropped").length,
           },
           tasks: linkedTasks.map((task) =>
-            viewer.teammate && plainTask(task, led)
+            viewer.teammate && plainTask(task, onProjects)
               ? teamRecord(toRecord(task, now))
               : toRecord(task, now),
           ),
@@ -1285,7 +1318,7 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
   }
   const { personId } = viewer.person;
   const number = seq ?? (yield* teamSeq(detail.orgId, personId).pipe(workFailure));
-  const whole = !plainTask(row, yield* ledIds(viewer));
+  const whole = !plainTask(row, yield* onIds(viewer));
   const party = whole && (row.registerId === "clients" || row.registerId === "contacts");
   const clientsOn = party && (yield* allSeeClients(detail.orgId, [personId]).pipe(workFailure));
   // Without Clients, a client or contact is its name, as their Clients page shows it
@@ -1449,20 +1482,15 @@ export const create = Effect.fn("KinWork.create")(function* (
     input.from === undefined
       ? undefined
       : yield* checkedFrom(input.orgId, partyId, input.from, person).pipe(workFailure);
-  const projectId = yield* refId(
-    viewer,
-    input.orgId,
-    input.project,
-    "projects",
-    input.list === undefined && connection === undefined,
-  );
+  const projectId = yield* refId(viewer, input.orgId, input.project, "projects");
   const custom = input.list === "milestones" ? undefined : input.list;
   if (custom === undefined && input.fields !== undefined) return yield* TEAM_REFUSED;
   const milestone = input.list === "milestones";
   if (milestone && (projectId === undefined || projectId === null))
     return yield* new KinChatError({
       reason: "invalid_state",
-      message: "A milestone belongs to a project, and only the owner or its lead adds one.",
+      message:
+        "A milestone belongs to a project, and only the owner level or someone on it adds one.",
     });
   // Before anything about the task is read, so its outcome turns on the agent alone.
   if (viewer.teammate) yield* teamAgent(person, owner);
@@ -1627,7 +1655,7 @@ export const handOver = Effect.fn("KinWork.handOver")(function* (
   if (viewer.teammate && !(input.from._tag === "person" && fromId === person.personId))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner gives someone else's tasks away.",
+      message: "Only an owner gives someone else's tasks away.",
     });
   const sql = yield* SqlClient.SqlClient;
   // oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- the holder's own tasks, or an owner-level caller's
@@ -1739,7 +1767,7 @@ export const update = Effect.fn("KinWork.update")(function* (
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
   const { person } = viewer;
-  // The rest of a teammate's patch is `teamGuard`'s: a project's lead may set more inside it.
+  // The rest of a teammate's patch is `teamGuard`'s: someone on a project may set more inside it.
   if (viewer.teammate && input.listCategory !== undefined) return yield* TEAM_REFUSED;
   // A teammate's task is read only inside the write, so an earlier read decides nothing.
   const row = viewer.teammate ? undefined : yield* inList(input.orgId, input.key, "work");
@@ -2059,7 +2087,7 @@ const change = Effect.fn("KinWork.change")(function* (
         if (
           before?.registerId !== "work" ||
           before.projectId === null ||
-          (viewer.teammate && !(yield* ledIds(viewer)).has(before.projectId))
+          (viewer.teammate && !(yield* onIds(viewer)).has(before.projectId))
         )
           return yield* TEAM_REFUSED;
         const ids = [before.recordId];
@@ -2141,7 +2169,7 @@ export const share = Effect.fn("KinWork.share")(function* (
               if (yield* isBankRegister(input.orgId, row.registerId))
                 return yield* new KinChatError({
                   reason: "invalid_state",
-                  message: `${key.slice(0, 40)} is a bank line: those stay with the owner and co-owners.`,
+                  message: `${key.slice(0, 40)} is a bank line: only owners can see those.`,
                 });
               if (UNSHARED.has(row.registerId))
                 return yield* new KinChatError({

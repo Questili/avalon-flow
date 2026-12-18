@@ -10,8 +10,6 @@ import {
   type KinAskButton,
   type KinAskRefAsked,
   type KinAskSubmit,
-  type KinAsksGetRpc,
-  type KinChatError,
   type KinChoiceCardState,
   type KinMessage,
   type KinPersonAccess,
@@ -22,7 +20,10 @@ import {
 import * as Effect from "effect/Effect";
 import { mFallback, msg, type M } from "gt-i18n";
 
+import { readKinAskInPlace, type KinAskInPlaceCard, type KinAsksGetResult } from "./kinAskRead.ts";
 import { kinChoiceActInput, kinChoiceCardState } from "./kinChoicePresentation.ts";
+
+export type { KinAskInPlaceCard, KinAsksGetResult } from "./kinAskRead.ts";
 
 // Only a card that carries blocks is decoded again as an ask; every other card draws as before.
 export const kinHasAskBlocks = (widget: KinWidget | undefined): widget is KinWidget =>
@@ -248,7 +249,7 @@ export function kinAskRefAskedLine(asked: KinAskRefAsked, resolve: M = mFallback
 
 /** Whom an ask card asks, at its top, in the same words on web and phone. */
 export const KIN_ASK_FOR_COPY = {
-  forOwners: "For owner or co-owner",
+  forOwners: "For owners",
   forPerson: (name: string) => `For ${name}`,
   forYou: "For you",
 } as const;
@@ -511,22 +512,6 @@ export function kinAskInPlace(
   return { kind: "card", askId: ref.askId };
 }
 
-export type KinAsksGetResult = typeof KinAsksGetRpc.successSchema.Type;
-export type KinAskInPlaceCard =
-  | { readonly kind: "line" }
-  | { readonly kind: "card"; readonly ask: KinAsksGetResult };
-
-/** One in-place read: the card, or a line for an ask the host won't give this reader. */
-export const readKinAskInPlace = <E, R>(read: Effect.Effect<KinAsksGetResult, E, R>) =>
-  read.pipe(
-    Effect.map((ask): KinAskInPlaceCard => ({ kind: "card", ask })),
-    Effect.catchIf(
-      (cause) =>
-        isKinChatError(cause) && (cause.reason === "not_found" || cause.reason === "not_allowed"),
-      () => Effect.succeed<KinAskInPlaceCard>({ kind: "line" }),
-    ),
-  );
-
 /**
  * The in-place cards read so far, by ask id: each read when its line is drawn, then kept. A newer
  * revision or a close of its card drops it (`seen`), so the next draw reads it again.
@@ -557,9 +542,6 @@ export function makeKinAskCards<E, R>(
     },
   };
 }
-
-const isKinChatError = (cause: unknown): cause is KinChatError =>
-  typeof cause === "object" && cause !== null && Reflect.get(cause, "_tag") === "KinChatError";
 
 const answerLengthFormat = new Intl.NumberFormat();
 /** Why typed words can't go as they are: longer than any message may be. Null when they can. */

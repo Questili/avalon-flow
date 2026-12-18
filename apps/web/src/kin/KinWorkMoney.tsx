@@ -16,7 +16,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWork";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import {
-  kinNothingShown,
+  kinMoneyNothingShown,
   kinScopeNote,
   kinViewerScope,
   type KinViewerScope,
@@ -41,7 +41,7 @@ import { KIN_RECEIPTS } from "@t3tools/client-runtime/kin/kinInvoices";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { useRouter } from "@tanstack/react-router";
-import { useLocale, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import { MessageSquareIcon, PlusIcon, BotIcon, SettingsIcon } from "lucide-react";
 import { KIN_CHIEF_OF_STAFF } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { useRef, useState, type ReactNode } from "react";
@@ -52,7 +52,7 @@ import { toastManager } from "../components/ui/toast";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinBillReader } from "./useKinBills";
-import { useKinOpenBillsChat } from "./useKinOpenChat";
+import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
 import { KinCountryFirst } from "./KinCountryFirst";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { KinRatesDialog } from "./KinMoneyEstimate";
@@ -397,8 +397,9 @@ function MoneyHome(
   const lead = props.shared?.lead ?? true;
   const pageParts = props.shared?.parts ?? props.parts;
   const title = props.block?.title;
-  const locale = useLocale();
-  const scopeNote = lead ? kinScopeNote("money", scope, m, locale) : null;
+  // A teammate keeping the books reads the whole ledger, so "only shared figures" isn't true for them.
+  const keepsBooks = useAtomValue(kinClient.workPaymentRecord.permissionAtom(props.environmentId));
+  const scopeNote = lead && !keepsBooks ? kinScopeNote("money", scope, m) : null;
   const scroller = useRef<HTMLDivElement | null>(null);
   // A Space's other blocks stay whatever Money shows below them.
   const others = !hasExtraBlocks(props.children) ? null : (
@@ -566,7 +567,7 @@ function MoneyHome(
         (!inline ||
           pageParts.some((part) => part === "owed" || part === "look" || part === "ledgers")) ? (
           <KinWorkNotice
-            {...(kinNothingShown("money", scope, m, locale) ?? KIN_MONEY.none)}
+            {...(kinMoneyNothingShown(scope, keepsBooks, m) ?? KIN_MONEY.none)}
             {...(first === null ? {} : { action: first })}
           />
         ) : null}

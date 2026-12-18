@@ -55,7 +55,7 @@ import { KinCheckInsPage } from "./KinCheckIns";
 import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
 import { kinDeveloperOnAtom } from "./kinDeveloperState";
-import { KinSettingsNotifications } from "./KinNotifications";
+import { KinSettingsNotifications } from "./settings/KinNotificationsPage";
 import { kinSettingsShown } from "./kinNoCode";
 import { KinRecommendationsSettings } from "./KinRecommendations";
 import {
@@ -130,19 +130,24 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   const seesClients = useKinSeesClients(environmentId);
   const dealsOn = useKinSectionOn(environmentId, "deals");
   const deals = seesClients && dealsOn;
-  // The owner and co-owners, as the host gates `kin.recommendations.*`.
+  const company = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
   const recommendations = useAtomValue(
     kinClient.recommendationAskAgain.permissionAtom(environmentId),
   );
-  // The owner and co-owners, as the host gates `kin.memory.saveRules`.
+  const agents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
+  // The owner level, or a teammate handed `people`, as the host gates `kin.people.createInvite`.
+  const team = useAtomValue(kinClient.inviteCreate.permissionAtom(environmentId));
   return kinSettingsGroups({
     ownerLevel,
+    company,
     computer: !isChatOnlySession(),
     notifications: true,
     recommendations,
     deals,
+    agents,
     rules,
+    team,
   });
 }
 

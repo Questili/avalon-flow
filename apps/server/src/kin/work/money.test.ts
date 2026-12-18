@@ -57,6 +57,7 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import { booksReceiptCard } from "../chat/privateCards.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
@@ -99,7 +100,7 @@ import { aboutTotal, addUp, dayIn, financialYearOf, formatMinor, parseAmount } f
 import { aboutInHome, type RecordedRate } from "./recordedRate.ts";
 import { budgetFlags, budgetsAnswer, budgetsView } from "./budgets.ts";
 import { cashAnswer, cashPosition, outlook, outlookAnswer } from "./moneyAnswers.ts";
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markFileRead, markOutside } from "../lead/OutsideContent.ts";
 import { MATCH_MOVED, partnersOwed } from "./partnersOwed.ts";
 import {
   dates as datesView,
@@ -107,7 +108,7 @@ import {
   moneySummary,
   ownerLevelStillToInvoice,
 } from "./moneyViews.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
+import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "./teamView.ts";
 import * as Clients from "./ownerClients.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
@@ -346,6 +347,16 @@ const pulseTurn = (n: number, factKey: string) =>
         0, 0, 'claimed', ${`wake-${n}`})`;
     return `event-${n}`;
   });
+
+/** The owner's hello to the lead at seq 1, before any `turn` from 2 on: not their set-up turn. */
+const saidHello = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+      author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+      created_at, attachments_json)
+    VALUES ('msg-hello', ${orgId}, 'lead-chat', 1, 'human', ${ownerId}, 'lead-chat-owner',
+      'owner', 'text', 'Hi', '[]', 'posted', ${at}, '[]')`;
+});
 
 /** The owner, one lead with its direct chat in India's time zone, and a second org. */
 const seed = Effect.gen(function* () {
@@ -996,6 +1007,38 @@ describe("lists through the tools", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a reminder names a date the way the list saved its field", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const cases = [
+        { label: "Due.", remindOn: "Due.", fields: ["room"], stored: undefined },
+        { label: "Due date", remindOn: "Due date", fields: ["dueDate", "room"], stored: "dueDate" },
+        { label: "Due date", remindOn: "Due", fields: ["dueDate", "room"], stored: undefined },
+      ] as const;
+      for (const [index, one] of cases.entries()) {
+        const name = ["Kit loans", "Van hire", "Tool hire"][index]!;
+        const asked = yield* turn(index * 2 + 1, "Track the kit and remind the holder when due");
+        const proposed = yield* LeadMoney.define(scope, {
+          sourceEventId: asked,
+          name,
+          fields: [
+            { label: one.label, type: "date" },
+            { label: "Room", type: "text" },
+          ],
+          remindOn: one.remindOn,
+        });
+        const yes = yield* turn(index * 2 + 2, "Yes");
+        yield* LeadMoney.define(scope, { sourceEventId: yes, proposal: proposed.proposal! });
+        const def = yield* listDef(orgId, name.toLowerCase().replace(" ", "_"));
+        assert.deepStrictEqual(
+          [def?.fields.map((field) => field.key), def?.remindOn],
+          [one.fields, one.stored],
+          name,
+        );
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("remind on a list's own date: late and due today reach the holder; null stops it", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1117,7 +1160,7 @@ describe("lists through the tools", () => {
         ),
         {
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can do that in Work.",
+          message: "Only an owner can do that in Work.",
         },
       );
       assert.include(
@@ -1818,7 +1861,7 @@ describe("lists through the tools", () => {
         if (first === "invoice")
           assert.strictEqual(
             one.records[1]!.bill,
-            `${entry.key} keeps the receipt and stays To pay: only the owner or a co-owner marks it paid. Say so, or offer mark_bill_paid if a bank debit paid it.`,
+            `${entry.key} keeps the receipt and stays To pay: only an owner or whoever keeps the books marks it paid, by a tap. Say so, or offer mark_bill_paid if they say it was paid or a bank debit paid it.`,
           );
         assert.include(entry.fieldsJson, '"card"');
         assert.sameMembers((yield* files(entry.key))!, names);
@@ -2786,7 +2829,7 @@ describe("invoices", () => {
           const refused = yield* Effect.flip(tried);
           assert.deepStrictEqual(
             [refused.reason, refused.message],
-            ["not_allowed", "Only the owner or a co-owner can do that in Work."],
+            ["not_allowed", "Only an owner can do that in Work."],
           );
         }
         assert.deepStrictEqual((yield* owed).suggested, ["INV-2", "INV-3", "INV-4"]);
@@ -4585,10 +4628,27 @@ describe("the owner's taps", () => {
       const audited = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_audit
         WHERE org_id = ${orgId} AND event = 'execution_finished'`;
       const auditedBefore = (yield* audited)[0]!.n;
-      assert.include(yield* Effect.flip(tap("zoya")), {
+      const refusal = {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner confirms money received.",
-      });
+        message: "Only an owner, or a teammate who keeps the books, confirms money received.",
+      };
+      assert.include(yield* Effect.flip(tap("zoya")), refusal);
+      // Keeping the books opens it to a reader of its chat while every teammate reading it does.
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, 'zoya', 'books', ${ownerId}, 0)`;
+      assert.include(yield* Effect.flip(tap("zoya")), refusal);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('arjun', ${orgId}, 'arjun', 'Arjun', ${at})`;
+      for (const person of ["zoya", "arjun"])
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at) VALUES (${`lead-chat-${person}`}, ${orgId}, 'lead-chat',
+            'person', ${person}, 'member', ${at})`;
+      const card = KinWidgetId.make(proposal!.widgetId);
+      assert.isFalse(yield* booksReceiptCard(orgId, KinPersonId.make("zoya"), card));
+      assert.include(yield* Effect.flip(tap("zoya")), refusal);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'lead-chat-arjun'`;
+      assert.isTrue(yield* booksReceiptCard(orgId, KinPersonId.make("zoya"), card));
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE member_id = 'lead-chat-zoya'`;
       assert.deepStrictEqual(yield* read(), before);
       assert.deepStrictEqual(yield* governed, []);
       const tapped = yield* tap(ownerId);
@@ -6619,6 +6679,120 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a teammate records and voids a payment only while keeping the books", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* defined(1, { template: "invoices" });
+    const sql = yield* SqlClient.SqlClient;
+    const mate = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("mate") }];
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+        sees_money) VALUES ('mate', ${orgId}, 'mate', 'Mate', ${at}, 'member', 1)`;
+    yield* scopesNamed(orgId);
+    const records = yield* KinRecords.KinRecords;
+    const { row } = yield* records.create(orgId, system, {
+      originKey: "books-invoice",
+      list: "invoices",
+      title: "Invented Invoice",
+      owner: { _tag: "person", personId: ownerId },
+      amount: { minor: 10_000, currency: "INR" },
+    });
+    yield* OwnerMoney.issue(people, { orgId, key: row.key });
+    const pay = {
+      orgId,
+      key: row.key,
+      amount: { minor: 1_000, currency: "INR" },
+      paidOn: "2026-11-05",
+      clientRequestId: "books-payment",
+    };
+    const refused = <A, E, R>(write: Effect.Effect<A, E, R>) =>
+      Effect.flip(write).pipe(Effect.map((error) => error === OwnerWork.ownerOnly));
+    // Seeing Money alone records nothing.
+    assert.isTrue(yield* refused(OwnerMoney.recordPayment(mate, pay)));
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, 'mate', 'books', ${ownerId}, 0)`;
+    yield* OwnerMoney.recordPayment(mate, pay);
+    const [payment] = yield* sql<{ id: string }>`SELECT payment_id AS id FROM kin_record_payments
+      WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+    // Voiding the invoice itself stays with owners.
+    assert.isTrue(yield* refused(OwnerMoney.voidEntry(mate, { orgId, key: row.key })));
+    yield* OwnerMoney.voidPayment(mate, { orgId, key: row.key, paymentId: payment!.id });
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = 'mate'`;
+    assert.isTrue(
+      yield* refused(OwnerMoney.recordPayment(mate, { ...pay, clientRequestId: "books-after" })),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a teammate keeping the books reads every invoice, but no bank row or private one", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* defined(1, { template: "invoices" });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+        sees_money) VALUES ('mate', ${orgId}, 'mate', 'Mate', ${at}, 'member', 1),
+        ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member', 1)`;
+    const records = yield* KinRecords.KinRecords;
+    const owner = { _tag: "person" as const, personId: ownerId };
+    const entry = (list: string, key: string) =>
+      records
+        .create(orgId, system, {
+          originKey: `books-read-${key}`,
+          list,
+          title: `Invented ${key}`,
+          owner,
+          ...(list === "projects" ? {} : { amount: { minor: 10_000, currency: "INR" } }),
+        })
+        .pipe(Effect.map(({ row }) => row));
+    yield* ensureBankList(orgId, 0);
+    const unfiled = yield* entry("invoices", "unfiled");
+    const elsewhere = yield* entry("invoices", "elsewhere");
+    const onlyMe = yield* entry("invoices", "only me");
+    const bank = yield* entry("bank_transactions", "bank");
+    const project = yield* entry("projects", "site");
+    yield* sql`UPDATE kin_records SET project_id = ${project.recordId}
+      WHERE org_id = ${orgId} AND record_id = ${elsewhere.recordId}`;
+    yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${ownerId}
+      WHERE org_id = ${orgId} AND record_id = ${onlyMe.recordId}`;
+    yield* scopesNamed(orgId);
+    const read = (personId: string) =>
+      Effect.gen(function* () {
+        const who = [{ _tag: "person" as const, orgId, personId: KinPersonId.make(personId) }];
+        const invoices = yield* OwnerWork.list(who, { orgId, list: "invoices" });
+        const rows = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
+          WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([bank.recordId, onlyMe.recordId])}
+            AND ${seenBy(sql, viewerOfPeople([KinPersonId.make(personId)]))}`;
+        return [
+          ...invoices.records.map((one) => one.key),
+          ...rows.map((one) => one.key),
+        ].toSorted();
+      });
+    const before = yield* read("mate");
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, 'mate', 'books', ${ownerId}, 0)`;
+    assert.deepStrictEqual(
+      [before, yield* read("mate"), yield* read("dev")],
+      [[], [unfiled.key, elsewhere.key].toSorted(), []],
+    );
+    // A turn behind the keeper and a teammate without the books reads what both see.
+    const both = viewerOfPeople([KinPersonId.make("mate"), KinPersonId.make("dev")]);
+    const shared = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
+      WHERE r.org_id = ${orgId} AND r.record_id = ${unfiled.recordId} AND ${seenBy(sql, both)}`;
+    assert.deepStrictEqual(shared, []);
+    // Reading one isn't changing it, even an invoice they hold: its state stays an owner's.
+    yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = 'mate'
+      WHERE org_id = ${orgId} AND record_id = ${unfiled.recordId}`;
+    const mate = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("mate") }];
+    const change = yield* OwnerWork.update(mate, {
+      orgId,
+      key: unfiled.key,
+      state: "dropped",
+    }).pipe(Effect.flip);
+    assert.strictEqual(change.reason, "not_allowed");
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = 'mate'`;
+    assert.deepStrictEqual(yield* read("mate"), []);
+  }).pipe(Effect.provide(layer)),
+);
+
 describe("an expense typed by hand", () => {
   it.effect(
     "is the owner level's, makes the Expenses list the first time, and keeps its receipt",
@@ -8120,7 +8294,7 @@ describe("the company profile", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("is set by the owner, and by a lead only through a card the owner confirms", () =>
+  it.effect("is set by the owner, and by a lead in a turn nobody typed only through a card", () =>
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
@@ -8138,7 +8312,7 @@ describe("the company profile", () => {
         tradeName: "Invented",
       }).pipe(Effect.flip);
       assert.include(stale, { reason: "conflict" });
-      const asked = yield* turn(1, "What is the weather?");
+      const asked = yield* pulseTurn(1, "invented-fact");
       const read = yield* LeadMoney.profile(scope, {});
       // A company made before countries reads as it always did, key for key.
       assert.strictEqual(
@@ -8202,7 +8376,7 @@ describe("the company profile", () => {
       assert.include(yield* Effect.flip(answer(ownerId, true)), { reason: "widget_changed" });
 
       // A newer card replaces the older one: closed as replaced, and never confirmable.
-      const next = yield* turn(2, "Our trade name is Invented");
+      const next = yield* pulseTurn(2, "invented-fact");
       yield* LeadMoney.profile(scope, { sourceEventId: next, set: { tradeName: "Invented" } });
       yield* LeadMoney.profile(scope, { sourceEventId: next, set: { address: "1 Invented Road" } });
       const [replaced, outdated] = (yield* sql<{ widgetId: string }>`SELECT widget_id AS
@@ -8272,7 +8446,7 @@ describe("the company profile", () => {
         tradeName: "T".repeat(500),
         address: "A".repeat(500),
       });
-      const long = yield* turn(3, "Update our details");
+      const long = yield* pulseTurn(3, "invented-fact");
       const changes = sql<{
         change_id: string;
       }>`SELECT change_id FROM kin_profile_changes ORDER BY change_id`;
@@ -8303,7 +8477,169 @@ describe("the company profile", () => {
   );
 
   it.effect(
-    "takes a logo the owner sent in this chat, only through the card, as Kin's own copy",
+    "an owner's own typed ask applies at once as Confirm would, except bank details and tax ids; after outside text it is a card",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const rows = sql<{ widgetId: string | null; applied: number; declined: number }>`
+          SELECT widget_id AS "widgetId", applied_at IS NOT NULL AS applied,
+            declined_at IS NOT NULL AS declined FROM kin_profile_changes ORDER BY rowid`;
+        yield* saidHello;
+        // A card a turn nobody typed made, still unanswered.
+        const pulse = yield* pulseTurn(1, "invented-fact");
+        yield* LeadMoney.profile(scope, {
+          sourceEventId: pulse,
+          set: { address: "1 Invented Rd" },
+        });
+        const [older] = yield* rows;
+
+        const typed = yield* turn(2, "We moved: 2 Invented Road");
+        const moved = { address: "2 Invented Road" };
+        const done = yield* LeadMoney.profile(scope, { sourceEventId: typed, set: moved });
+        assert.deepStrictEqual(
+          [done.changed, done.proposed, done.rev],
+          [["Address: none → 2 Invented Road"], undefined, 1],
+        );
+        // The profile it answers with is the one as it now stands.
+        assert.propertyVal(done.profile, "address", "2 Invented Road");
+        assert.include(done.next, "Say in one line what changed");
+        // Stored and applied as Confirm applies it, as theirs; the older card can't undo it.
+        assert.deepStrictEqual(yield* rows, [
+          { widgetId: older!.widgetId, applied: 0, declined: 1 },
+          { widgetId: null, applied: 1, declined: 0 },
+        ]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT updated_by_kind AS kind, updated_by_id AS id
+            FROM kin_company_profile WHERE org_id = ${orgId}`,
+          [{ kind: "person", id: ownerId }],
+        );
+        const tap = (widgetId: string) =>
+          answerChange({
+            orgId,
+            widgetId,
+            personId: ownerId,
+            confirmed: true,
+            via: "tap",
+            now: NOW,
+          });
+        assert.include(
+          (yield* Effect.flip(tap(older!.widgetId!))).message,
+          "replaced by a newer one",
+        );
+        // Asked again, nothing is different: nothing changes and nothing is asked.
+        const again = yield* LeadMoney.profile(scope, { sourceEventId: typed, set: moved });
+        assert.deepStrictEqual(
+          [again.changed, again.proposed, again.rev],
+          [undefined, undefined, 1],
+        );
+
+        // Bank details and tax ids the owner typed still wait on the card: they go on invoices.
+        const bank = yield* turn(3, "Our PAN is ABCDE1234F, account 1234567890");
+        const paid = yield* LeadMoney.profile(scope, {
+          sourceEventId: bank,
+          set: { pan: "ABCDE1234F", bank: { accountNumber: "1234567890" } },
+        });
+        assert.deepStrictEqual(
+          [paid.proposed, paid.changed],
+          [["Bank account number: none → 1234567890", "PAN: none → ABCDE1234F"], undefined],
+        );
+        const unchanged = yield* OwnerMoney.companyProfile(people, { orgId });
+        assert.deepStrictEqual(
+          [unchanged.pan, unchanged.bank.accountNumber, unchanged.rev],
+          [null, null, 1],
+        );
+        // Both kinds in one ask: nothing applies at once, one card shows all of it.
+        const both = yield* turn(4, "We're Invented Studio now, IFSC ABCD0123456");
+        const mixed = yield* LeadMoney.profile(scope, {
+          sourceEventId: both,
+          set: { tradeName: "Invented Studio", bank: { ifsc: "ABCD0123456" } },
+        });
+        assert.deepStrictEqual(
+          [mixed.proposed, mixed.changed],
+          [["Bank IFSC: none → ABCD0123456", "Trade name: none → Invented Studio"], undefined],
+        );
+        const [, , replaced, card] = yield* rows;
+        assert.deepStrictEqual(
+          [replaced!.declined, card!.applied, card!.declined],
+          [1, 0, 0],
+          "the newer card replaces the bank card",
+        );
+        assert.isNull((yield* OwnerMoney.companyProfile(people, { orgId })).tradeName);
+        yield* tap(card!.widgetId!);
+        const confirmed = yield* OwnerMoney.companyProfile(people, { orgId });
+        assert.deepStrictEqual(
+          [confirmed.tradeName, confirmed.bank.ifsc, confirmed.rev],
+          ["Invented Studio", "ABCD0123456", 2],
+        );
+
+        // The documents' footer prints on every invoice: a card too.
+        const footer = yield* turn(5, "Footer: Invented Studio, registered in Pune");
+        const printed = yield* LeadMoney.profile(scope, {
+          sourceEventId: footer,
+          set: { brand: { footer: "Invented Studio, registered in Pune" } },
+        });
+        assert.deepStrictEqual(
+          [printed.proposed, printed.changed],
+          [["Document footer: none → Invented Studio, registered in Pune"], undefined],
+        );
+
+        // Their own words in a turn that read a mail go on a card, and change nothing yet.
+        const mailed = yield* turn(6, "Our trade name is Invented");
+        yield* markOutside({ orgId, wakeupId: "wake-6" }, "mail:invented");
+        const asked = yield* LeadMoney.profile(scope, {
+          sourceEventId: mailed,
+          set: { tradeName: "Invented" },
+        });
+        assert.deepStrictEqual(
+          [asked.proposed, asked.changed],
+          [["Trade name: Invented Studio → Invented"], undefined],
+        );
+        assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 2);
+        assert.lengthOf(yield* rows, 6);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the owner's set-up turn, and a turn that read an attached file, keep the card", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const asked = (n: number) =>
+        LeadMoney.profile(scope, {
+          sourceEventId: `event-${n}`,
+          set: { address: `${n} Invented Road` },
+        });
+      // The owner's first word to the company's first agent: its changes are suggestions.
+      yield* turn(1, "Hi");
+      assert.deepStrictEqual((yield* asked(1)).proposed, ["Address: none → 1 Invented Road"]);
+      yield* turn(2, "Our address is in the attached file", ["address.pdf"]);
+      yield* markFileRead({ orgId, wakeupId: "wake-2" }, "file");
+      assert.deepStrictEqual((yield* asked(2)).proposed, ["Address: none → 2 Invented Road"]);
+      assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
+      // A photo and a file read in one turn, either way round: the file keeps the card.
+      for (const [n, first, second] of [
+        [4, "photo", "file"],
+        [5, "file", "photo"],
+      ] as const) {
+        yield* turn(n, "Our address is in the attached file", ["shopfront.jpg", "address.pdf"]);
+        yield* markFileRead({ orgId, wakeupId: `wake-${n}` }, first);
+        yield* markFileRead({ orgId, wakeupId: `wake-${n}` }, second);
+        const both = yield* asked(n);
+        assert.deepStrictEqual(
+          [both.proposed, both.changed],
+          [[`Address: none → ${n} Invented Road`], undefined],
+          `${first} then ${second}`,
+        );
+      }
+      assert.strictEqual((yield* OwnerMoney.companyProfile(people, { orgId })).rev, 0);
+      // A photo, such as a logo sent in the chat, still lets their own ask apply at once.
+      yield* turn(6, "Here is our shopfront; we moved to 6 Invented Road", ["shopfront.jpg"]);
+      yield* markFileRead({ orgId, wakeupId: "wake-6" }, "photo");
+      assert.deepStrictEqual((yield* asked(6)).changed, ["Address: none → 6 Invented Road"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "takes a logo the owner sent in this chat, after outside text only through the card, as Kin's own copy",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -8320,6 +8656,7 @@ describe("the company profile", () => {
           "cut.jpg",
           "cut.svg",
         ]);
+        yield* markOutside({ orgId, wakeupId: "wake-1" }, "mail:invented");
         yield* fs.writeFile(`${attachmentsDir}/att-1-0.png`, png);
         // Files cut short in sending: their headers read, their images don't.
         yield* fs.writeFile(`${attachmentsDir}/att-1-3.png`, png.subarray(0, 60));

@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 import { pauseForList } from "../spaces/programs/store.ts";
 import { liveScopes } from "../access/liveScopes.ts";
@@ -52,7 +53,16 @@ import { readProfile, setProfile, waitingOnCountry } from "./companyProfile.ts";
 import { wakeRefused } from "./countryWake.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { dates as datesView, moneySummary } from "./moneyViews.ts";
-import { asViewer, found, ownerAtSave, ownerWriter, placeRefusals, theOwner } from "./ownerWork.ts";
+import {
+  asBooks,
+  asViewer,
+  booksHolder,
+  found,
+  ownerAtSave,
+  ownerWriter,
+  placeRefusals,
+  theOwner,
+} from "./ownerWork.ts";
 import { lookaheadPage } from "./page.ts";
 import { chatLinksFor, iso, workFailure } from "./recordRows.ts";
 import { findBankList } from "./statements/bankList.ts";
@@ -80,7 +90,7 @@ import {
 } from "./registers.ts";
 import { KIN_OWNER_LEVEL, keyedViewer, placesOf, teamLists, viewerOfPeople } from "./teamView.ts";
 
-/** What the owner's clients read and do with lists, money and the company profile. Owner only. */
+/** What clients read and do with lists, money and the company profile. */
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const millis = (value: string, field: string) => {
@@ -95,30 +105,42 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
   const { viewer, refused } = yield* placeRefusals(people, input.orgId);
   const team = viewer.teammate ? viewer.person.personId : undefined;
   const shared = team === undefined ? new Set<string>() : yield* teamLists(input.orgId);
-  if (refused.money && shared.size === 0) return yield* noMoney;
   const all = yield* allLists(input.orgId);
   // Only owner-level readers learn which list statements go to; a teammate never gets that list.
   const bank = team === undefined ? (yield* findBankList(input.orgId))?.id : undefined;
+  const candidates = [...all.values()]
+    // Docs and deals are lists underneath, with their own screens and RPCs.
+    .filter(
+      (def) =>
+        def.id !== "docs" &&
+        def.id !== "deals" &&
+        (input.archived === true || def.archivedAt === null),
+    )
+    .filter(
+      (def) => team === undefined || shared.has(def.id) || (!refused.money && def.builtIn === null),
+    );
   const open = yield* openCounts(
     input.orgId,
     team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]),
+    team === undefined ? undefined : candidates.map((def) => def.id),
   );
+  // Visible open counts cannot establish emptiness. Check the same predicate as the
+  // write in one query, without exposing counts or details of private entries.
+  const empty = new Set<string>();
+  if (shared.size) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ id: string }>`SELECT g.register_id AS id FROM kin_registers g
+      WHERE g.org_id = ${input.orgId} AND g.register_id IN ${sql.in([...shared])}
+        AND NOT EXISTS (${ownerLevelListEntries(sql, input.orgId, sql`g.register_id`)})`;
+    for (const row of rows) empty.add(row.id);
+  }
   return {
-    lists: [...all.values()]
-      // Docs and deals are lists underneath, with their own screens and RPCs.
-      .filter(
-        (def) =>
-          def.id !== "docs" &&
-          def.id !== "deals" &&
-          (input.archived === true || def.archivedAt === null),
-      )
-      .filter(
-        (def) =>
-          team === undefined ||
-          shared.has(def.id) ||
-          (!refused.money && def.builtIn === null && open.has(def.id)),
-      )
-      .map((def) => toDefinition(def, open.get(def.id) ?? 0, input.accept, def.id === bank)),
+    lists: candidates
+      .filter((def) => team === undefined || shared.has(def.id) || open.has(def.id))
+      .map((def) => ({
+        ...toDefinition(def, open.get(def.id) ?? 0, input.accept, def.id === bank),
+        ...(shared.has(def.id) && def.archivedAt === null ? { canArchive: empty.has(def.id) } : {}),
+      })),
     billToByName: true,
   };
 }, workFailure);
@@ -136,6 +158,18 @@ export const announceTeamChange = Effect.fn("KinMoney.announceTeamChange")(funct
   for (const topic of ["workLists", "shell", "pulse"] as const) yield* refresh.touch(orgId, topic);
 });
 
+const ownerLevelListEntries = (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  list: string | Statement.Fragment,
+) => sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND register_id = ${list} LIMIT 1`;
+
+const ownerLevelListHasPayments = (sql: SqlClient.SqlClient, orgId: KinOrgId, list: string) =>
+  sql`SELECT 1 FROM kin_record_payments p
+      JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
+      WHERE p.org_id = ${orgId} AND r.register_id = ${list}
+        AND p.voided_at IS NULL LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+
 export const updateList = Effect.fn("KinMoney.updateList")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinListUpdateInput,
@@ -143,20 +177,49 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      yield* theOwner(people, input.orgId);
+      const { viewer } = yield* placeRefusals(people, input.orgId);
+      const isOwner = !viewer.teammate;
+      const ownerOnly = (message: string) => new KinChatError({ reason: "not_allowed", message });
       if (input.team === true) {
         const reserved = teamListRefusal(input.list, false);
         if (reserved !== undefined) return yield* reserved;
       }
       const def = yield* listDef(input.orgId, input.list);
-      if (def === undefined) return yield* unknownList(input.list);
+      if (def === undefined)
+        return yield* isOwner
+          ? unknownList(input.list)
+          : ownerOnly("Only an owner can do that in Work.");
       if (def.builtIn !== null) return yield* invalid(`${def.name} is built in and can't change.`);
+      if (!isOwner) {
+        if (def.team !== true) return yield* ownerOnly("Only an owner can do that in Work.");
+        if (input.team !== undefined && input.team !== def.team)
+          return yield* ownerOnly("Only an owner can change who sees a list.");
+        if (input.payments !== undefined && input.payments !== (def.payments === true))
+          return yield* ownerOnly("Only an owner can change a list's payment settings.");
+        if (input.numbering !== undefined)
+          return yield* ownerOnly("Only an owner can change a list's numbering.");
+      }
       const retire = new Set(input.retireFields ?? []);
       const restore = new Set(input.restoreFields ?? []);
       const unknown = [...retire, ...restore].filter(
         (key) => !def.fields.some((one) => one.key === key),
       );
       if (unknown.length > 0) return yield* invalid(`${def.name} has no ${unknown.join(", ")}.`);
+      if (!isOwner) {
+        const restricted = [...retire, ...restore].some((key) => {
+          const field = def.fields.find((one) => one.key === key);
+          return (
+            field !== undefined &&
+            (field.type === "money" || (field.sensitive && field.type !== "file"))
+          );
+        });
+        if (restricted)
+          return yield* ownerOnly("Only an owner can change a list's money or private fields.");
+        if (input.archived === true && def.archivedAt === null) {
+          if ((yield* ownerLevelListEntries(sql, input.orgId, def.id)).length > 0)
+            return yield* ownerOnly("Only an owner can archive a list that has entries.");
+        }
+      }
       const problem =
         input.numbering === undefined ? undefined : Numbers.ruleProblem(input.numbering);
       if (problem !== undefined) return yield* invalid(problem);
@@ -206,13 +269,7 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
           return yield* invalid(`${def.name} are always paid over time.`);
         if (payments && !def.amount)
           return yield* invalid(`${def.name} has no amounts, so nothing to pay over time.`);
-        const paid = payments
-          ? []
-          : yield* sql`SELECT 1 FROM kin_record_payments p
-              JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
-              WHERE p.org_id = ${input.orgId} AND r.register_id = ${def.id}
-                AND p.voided_at IS NULL LIMIT 1`;
-        if (paid.length > 0)
+        if (!payments && (yield* ownerLevelListHasPayments(sql, input.orgId, def.id)))
           return yield* invalid(
             `Some ${def.name} entries have payments. Take those back first, then turn this off.`,
           );
@@ -305,17 +362,22 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
       if (stored === undefined) return yield* unknownList(def.id);
       return toDefinition(
         stored,
-        (yield* openCounts(input.orgId, KIN_OWNER_LEVEL)).get(def.id) ?? 0,
+        (yield* openCounts(
+          input.orgId,
+          isOwner ? KIN_OWNER_LEVEL : viewerOfPeople([viewer.person.personId]),
+          [def.id],
+        )).get(def.id) ?? 0,
         input.accept,
-        (yield* findBankList(input.orgId))?.id === def.id,
+        isOwner && (yield* findBankList(input.orgId))?.id === def.id,
       );
     }),
   );
 }, workFailure);
 
 /**
- * A new list from the owner level's New list button, checked as `list_define` checks one. The tap
- * is the agreement, so no proposal card is posted; the refusals are the host's own sentences.
+ * A new list from New list, checked as `list_define` checks one. The tap is the agreement, so no
+ * proposal card is posted; the refusals are the host's own sentences. Money and private lists stay
+ * owner-level.
  */
 export const defineList = Effect.fn("KinMoney.defineList")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -324,7 +386,24 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const person = yield* theOwner(people, input.orgId);
+      const { viewer } = yield* placeRefusals(people, input.orgId);
+      const isOwner = !viewer.teammate;
+      if (!isOwner) {
+        if (
+          input.amount === true ||
+          input.currency !== undefined ||
+          (input.fields ?? []).some((one) => one.type === "money")
+        )
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "Only an owner can make a list with amounts or money fields.",
+          });
+        if (input.team === false)
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "Only an owner can make a private list.",
+          });
+      }
       // A person names the list on a form with no prefix field; `list_define`'s refusals tell an
       // agent which call to make instead, so these say what to change in the form.
       const id = idFor(input.name) ?? null;
@@ -340,10 +419,15 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
         categories: input.categories,
         amount: input.amount,
         currency: input.currency,
-        team: input.team,
+        team: isOwner ? input.team : true,
       });
       yield* sectionOffRefusal(input.orgId, proposal);
-      yield* makeList(input.orgId, proposal, yield* Clock.currentTimeMillis, person.personId);
+      yield* makeList(
+        input.orgId,
+        proposal,
+        yield* Clock.currentTimeMillis,
+        viewer.person.personId,
+      );
       const stored = yield* listDef(input.orgId, proposal.id);
       if (stored === undefined) return yield* unknownList(proposal.id);
       return toDefinition(stored, 0, input.accept, false);
@@ -404,7 +488,7 @@ export const money = Effect.fn("KinMoney.summary")(function* (
   options: { readonly keyed?: boolean } = {},
 ) {
   const team = yield* moneyReader(people, input.orgId);
-  // For a client's page, a teammate without the Money switch reads none, whichever project they lead.
+  // For a client's page, a teammate without the Money switch reads none, whatever project they are on.
   const hidden =
     input.party !== undefined && team !== undefined && !(yield* placesOf(input.orgId, team)).money;
   const base = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(hidden ? [] : [team]);
@@ -439,9 +523,9 @@ export const money = Effect.fn("KinMoney.summary")(function* (
 
 const noMoney = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Money for you.",
+  message: "Only an owner can open Money for you.",
 });
-/** The caller; for anyone besides the owner, only with the Money place or a project they lead. */
+/** The caller; for anyone besides the owner, only with the Money switch. */
 const moneyReader = Effect.fn("KinMoney.reader")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
@@ -549,7 +633,7 @@ export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPaymentInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const records = yield* KinRecords;
   // A draft invoice isn't owed until it is issued, so nothing can be paid on it yet.
   const entry = yield* records.get(input.orgId, input.key);
@@ -570,7 +654,7 @@ export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (
       .pipe(Effect.map(({ row }) => row));
   const { tds } = input;
   // The cash and the TDS are recorded together or not at all.
-  const row = yield* asViewer(
+  const row = yield* asBooks(
     person,
     tds === undefined
       ? pay(input.amount, false)
@@ -589,10 +673,10 @@ export const voidPayment = Effect.fn("KinMoney.voidPayment")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinPaymentVoidInput,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* booksHolder(people, input.orgId);
   const records = yield* KinRecords;
   yield* found(input.orgId, input);
-  const row = yield* asViewer(
+  const row = yield* asBooks(
     person,
     records.voidPayment(input.orgId, ownerWriter(person), input.key, input.paymentId),
   );
@@ -673,7 +757,7 @@ export const companyProfile = Effect.fn("KinMoney.companyProfile")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinCompanyProfileInput,
 ) {
-  yield* theOwner(people, input.orgId);
+  yield* theOwner(people, input.orgId, "company");
   return yield* readProfile(input.orgId);
 }, workFailure);
 
@@ -686,7 +770,7 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
   input: KinCompanyProfileSetInput,
   uploader?: PendingUploadOwner,
 ) {
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* theOwner(people, input.orgId, "company");
   const { orgId, rev, logo: upload, ...fields } = input;
   const store = yield* Effect.serviceOption(KinAttachmentStore);
   const claimed =
@@ -719,6 +803,7 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
         yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
       return saved;
     }),
+    "company",
   ).pipe(
     Effect.tapError(() =>
       claimed === undefined || Option.isNone(store) ? Effect.void : store.value.release(claimed),

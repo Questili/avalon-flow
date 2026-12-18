@@ -294,7 +294,12 @@ describe("an agent's reply opens what it names from its words, never from button
       ),
     );
     const article = page.getByRole("article");
-    await expect.element(article.getByRole("link", { name: "the status page" })).toBeVisible();
+    // The server listed no decision for its site, so the link names where it goes.
+    await expect
+      .element(
+        article.getByRole("link", { name: "the status page · status.ambermill-invented.com" }),
+      )
+      .toBeVisible();
     expect(outsideRequests()).toEqual([]);
     for (const [alt, file] of [
       ["a[b]", "nested.png?d=1"],

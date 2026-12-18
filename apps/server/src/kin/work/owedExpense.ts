@@ -14,9 +14,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { addDays } from "../dayText.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { capText, cutLine } from "../text.ts";
+import { MAIL_TOOL } from "../connections/MailProvider.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { scheduleSetter } from "../lead/Audience.ts";
-import { outsideStamp } from "../lead/OutsideContent.ts";
+import { outsideStamp, ownMailSources } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personNamed } from "../people/personNamed.ts";
 import type {
@@ -43,10 +44,8 @@ import { shortDay } from "./statements/bankKnown.ts";
 import { lastChanges } from "./statements/repaidCard.ts";
 
 /**
- * A company cost a partner paid personally, put to that partner alone on a card in their own
- * chat: their tap records one kept, paid expense funded by them and owed back (`reimbursement.ts`).
- * Only the fields on the card are written; where the agent read them, such as their own mailbox,
- * isn't. `repay_partner` marks every expense owed to one partner repaid on one owner-level tap.
+ * A cost someone paid personally is recorded as owed back to them, never with where it was read.
+ * Anything to check goes on their own card. Repayment still takes a separate tap.
  */
 
 const refuse = (message: string) => new KinChatError({ reason: "invalid_state", message });
@@ -70,8 +69,8 @@ const dayShown = (day: string, today: string) =>
   day.slice(0, 4) === today.slice(0, 4) ? shortDay(day) : `${shortDay(day)} ${day.slice(0, 4)}`;
 
 /**
- * The one owner-level person the turn is for: its one asker, or the setter of the schedule or
- * reminder that alone woke it. A mailbox read never names them: whose it was only narrows it.
+ * The one person the turn is for, and its only reader: its one asker, or the setter of the
+ * schedule or reminder that alone woke it. A mailbox read never names them: it only narrows it.
  */
 const payerOf = Effect.fnUntraced(function* (
   lead: { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string },
@@ -83,14 +82,16 @@ const payerOf = Effect.fnUntraced(function* (
       : draw.askers.length === 0
         ? ((yield* scheduleSetter(lead)) ?? undefined)
         : undefined;
-  if (one === undefined || !(yield* ownerLevel(lead.orgId, KinPersonId.make(one))))
-    return undefined;
+  if (one === undefined || draw.people.some((person) => person !== one)) return undefined;
+  if ((yield* personName(lead.orgId, one)) === undefined) return undefined;
   const mailbox = yield* privateTo(lead);
   return mailbox === null || mailbox === one ? one : undefined;
 });
 
 export const owedExpenseLine = (plan: OwedExpensePlan) =>
   `${plan.vendor}, ${formatMoney({ minor: plan.amountMinor, currency: plan.currency })} on ${plan.dayShown}. Paid by ${plan.name}, the company owes this back.`;
+const MAIL_CHECK =
+  "The vendor, amount and day come from a mail, as the agent read them: check them.";
 export const OWED_EXPENSE_LABEL = "Record as owed to me";
 export const owedBlocks = (plan: OwedExpensePlan): ReadonlyArray<KinAskBlock> =>
   plan.notes.map((text) => ({ type: "text", text, fallback: capText(text, 600) }));
@@ -149,10 +150,14 @@ const farAboveUsual = Effect.fnUntraced(function* (
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'expenses'
       AND r.currency = ${money.currency} AND r.amount_minor >= 0 AND ${countedEntry(sql)}
       AND json_extract(r.fields_json, ${`$.${FUNDED_BY}`}) = ${`person:${personId}`}`;
+  // A teammate's card never measures them against the company's own expenses.
   const largest =
     own?.largest != null
       ? BigInt(own.largest)
-      : yield* largestIn(orgId, "expenses", money.currency);
+      : (yield* ownerLevel(orgId, KinPersonId.make(personId)))
+        ? yield* largestIn(orgId, "expenses", money.currency)
+        : undefined;
+  if (largest === undefined) return false;
   return farAbove("Expenses", money, largest, yield* homeCurrency(orgId)) !== undefined;
 });
 
@@ -170,7 +175,7 @@ export const drawOwedExpense = Effect.fn("KinOwedExpense.draw")(function* (
   const payer = yield* payerOf(lead, draw);
   if (payer === undefined)
     return yield* refuse(
-      `Only the owner or a co-owner who paid it says so, in their own chat with you. ${NOTHING_ASKED}`,
+      `Only the person who paid it says so, in their own chat with you. ${NOTHING_ASKED}`,
     );
   const name = (yield* personName(orgId, payer)) ?? "them";
   const said = input.person?.trim() ?? "me";
@@ -209,9 +214,7 @@ export const drawOwedExpense = Effect.fn("KinOwedExpense.draw")(function* (
   const same = yield* nearDuplicate(orgId, charge);
   const fromMail = (yield* outsideStamp(lead)) !== undefined || (yield* privateTo(lead)) !== null;
   const notes = [
-    ...(fromMail
-      ? ["The vendor, amount and day come from a mail, as the agent read them: check them."]
-      : []),
+    ...(fromMail ? [MAIL_CHECK] : []),
     ...((yield* farAboveUsual(orgId, payer, parsed.money))
       ? [`${money} is far above what ${name} usually pays: check the amount.`]
       : []),
@@ -225,6 +228,32 @@ export const drawOwedExpense = Effect.fn("KinOwedExpense.draw")(function* (
     notes,
     draw,
   } satisfies OwedExpensePlan;
+});
+
+// Privacy and outside stamps can come from history. Require a successful read in this turn too.
+export const owedNeedsNoCheck = Effect.fn("KinOwedExpense.needsNoCheck")(function* (
+  lead: Parameters<typeof drawOwedExpense>[0],
+  plan: OwedExpensePlan,
+) {
+  if (plan.notes.length === 0) return true;
+  if (plan.notes.length !== 1 || plan.notes[0] !== MAIL_CHECK) return false;
+  const payer = plan.personId;
+  if ((yield* privateTo(lead)) !== payer) return false;
+  const stamp = yield* outsideStamp(lead);
+  const ids = stamp === undefined ? [] : ownMailSources(stamp, payer);
+  if (ids.length === 0) return false;
+  const operations = ids.flatMap((id) =>
+    [MAIL_TOOL.search, MAIL_TOOL.list, MAIL_TOOL.read].map((tool) => `mcp:${id}/${tool}`),
+  );
+  const sql = yield* SqlClient.SqlClient;
+  // A thread or its attachment, all from their own mailbox. Missing or truncated arguments keep the card.
+  const [reads] = yield* sql<{ whole: number | null }>`SELECT
+      MIN(CASE WHEN json_valid(args_json) THEN 1 ELSE 0 END) AS whole
+    FROM kin_operations
+    WHERE org_id = ${lead.orgId} AND via = ${`turn:${lead.wakeupId}`}
+      AND actor_kind = 'agent' AND actor_id = ${lead.agentId} AND status = 'ok'
+      AND private_to = ${payer} AND operation IN ${sql.in(operations)}`;
+  return reads?.whole === 1;
 });
 
 export const recordOwedExpense = Effect.fn("KinOwedExpense.record")(function* (

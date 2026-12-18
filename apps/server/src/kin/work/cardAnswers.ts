@@ -1,4 +1,4 @@
-import * as Equal from "effect/Equal";
+import { turnThreadSql } from "../lead/turnThread.ts";
 import * as KinSpaces from "../spaces/KinSpaces.ts";
 import {
   KIN_DISMISSED_FIELD,
@@ -8,6 +8,7 @@ import {
   type KinSendAnswer,
   type KinPersonId,
   KinWidgetId,
+  type ThreadId,
   mentionsKinMoney,
 } from "@t3tools/contracts";
 import { KinFiles } from "../files/KinFiles.ts";
@@ -29,26 +30,66 @@ import {
 } from "../chat/KinChatServiceKey.ts";
 import { isNotChecked, KinConnections, type StaleAsk } from "../connections/ConnectionsService.ts";
 import { messageOutsideStamp, questionOutsideStamp, storedStamp } from "../lead/OutsideContent.ts";
+import { sendHeldRelay } from "../lead/relayCard.ts";
 import { cardDecision } from "../memory/decisions.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
+import { runAgentCreation } from "../lead/agentUpdate.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/KinHandovers.ts";
 import { answerCard } from "../questions/openQuestions.ts";
 import { dismissQuestion, undismissQuestion } from "../questions/dismissed.ts";
 import { answerReceiptCard } from "../gendocs/receiptProposals.ts";
 import { receiptDocument } from "../gendocs/receipts.ts";
-import { remakeForEntry } from "../gendocs/make.ts";
+import { remakeAfterIssueTap } from "../gendocs/make.ts";
 import { answerCurrencyCard } from "./statements/statementReview.ts";
+import { setAlertDismissed } from "./statements/bankAlertCard.ts";
 import * as CardActions from "../widgets/cardActions.ts";
 import {
   archiveCards,
+  sealPlans,
+  type FilingPlan,
   isCharacterPlan,
+  isConnectionNotePlan,
   isFactCard,
+  isPrivateShare,
+  isProfilePlan,
   isQuiet,
+  isRuleHeld,
+  isBankAlertPlan,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
+
+export const runFilingChoice = Effect.fn("KinCardAnswers.filing")(function* (
+  input: Pick<Parameters<ChoiceAnswerHandler>[0], "orgId" | "personId" | "via"> & {
+    readonly plan: FilingPlan;
+  },
+) {
+  const { orgId, personId, plan } = input;
+  if (input.via !== "tap" || !(yield* holds(orgId, personId, "files")))
+    return yield* new KinChatError({
+      reason: "not_allowed",
+      message: "Ask an owner to review the Files card.",
+    });
+  if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+  const { agentId, wakeupId, people } = plan;
+  const files = yield* Effect.serviceOption(KinFiles);
+  if (Option.isNone(files))
+    return yield* new KinChatError({
+      reason: "unavailable",
+      message: "Open Files to make this change.",
+    });
+  yield* files.value.filing(
+    orgId,
+    { _tag: "agent", agentId, wakeupId, people },
+    personId,
+    plan.changes,
+    plan.seal,
+  );
+  return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+});
 
 /**
  * The owner's answer on a choice card Kin asked for itself, run in the tap's transaction. Work
@@ -59,30 +100,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   scope: Scope.Scope,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (input.plan?.kind === "filing") {
-    const { orgId, personId, plan } = input;
-    if (input.via !== "tap" || !(yield* ownerLevel(orgId, personId)))
-      return yield* new KinChatError({
-        reason: "not_allowed",
-        message: "Ask an owner to review the Files card.",
-      });
-    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
-    const { agentId, wakeupId, people } = plan;
-    const files = yield* Effect.serviceOption(KinFiles);
-    if (Option.isNone(files))
-      return yield* new KinChatError({
-        reason: "unavailable",
-        message: "Open Files to make this change.",
-      });
-    yield* files.value.filing(
-      orgId,
-      { _tag: "agent", agentId, wakeupId, people },
-      personId,
-      plan.changes,
-      plan.seal,
-    );
-    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
-  }
+  if (input.plan?.kind === "filing") return yield* runFilingChoice({ ...input, plan: input.plan });
+  if (input.plan?.kind === "agent_create") return yield* runAgentCreation(input, input.plan);
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;
     if (input.via !== "tap" || input.personId !== shown.personId)
@@ -99,7 +118,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     });
     const [latest] = yield* archiveCards(orgId, input.widget.chatId, space);
     if (latest?.id !== input.widget.widgetId) return yield* unavailable;
-    const { snapshot: fresh } = yield* KinSpaces.retirement(person, space).pipe(
+    const { snapshot: fresh, card } = yield* KinSpaces.retirement(person, space).pipe(
       Effect.mapError(() => unavailable),
     );
     const stale = {
@@ -107,7 +126,48 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       text: "Nothing was archived. Ask again to review what will pause.",
       refused: true as const,
     };
-    if (fresh.archived || !Equal.equals(shown, { kind: "space_archive", ...fresh })) return stale;
+    if (fresh.archived || fresh.rev !== rev || fresh.name !== shown.name) return stale;
+    if (
+      KinSpaces.archiveAddsWorkflow(
+        shown.workflows.map((flow) => flow.id),
+        fresh.workflows,
+      )
+    ) {
+      const { chatId, messageId, widgetId } = input.widget;
+      const [author] = yield* sql<{
+        agentId: KinAgentId;
+        ownerPersonId: KinPersonId;
+        threadId: ThreadId | null;
+      }>`SELECT a.agent_id AS "agentId", a.owner_person_id AS "ownerPersonId",
+          ${turnThreadSql(sql, "l", sql`m.chat_id`)} AS "threadId"
+        FROM kin_messages m
+        JOIN kin_agents a ON a.org_id=m.org_id AND a.agent_id=m.author_agent_id
+        JOIN kin_leads l ON l.org_id=a.org_id AND l.agent_id=a.agent_id
+        WHERE m.org_id=${orgId} AND m.chat_id=${chatId} AND m.message_id=${messageId}
+          AND a.retired_at IS NULL AND a.paused_at IS NULL`;
+      if (!author?.threadId) return stale;
+      const next = yield* (yield* KinChatService).ask(
+        { ...author, _tag: "agent", orgId, threadId: author.threadId, hostPosted: true },
+        {
+          chatId,
+          clientMessageId: `archive:refresh:${widgetId}`,
+          question: card.question,
+          detail: card.detail,
+          options: [
+            { label: card.yes, kind: "yes" },
+            { label: card.no, kind: "no" },
+          ],
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: next.widgetId,
+        now: input.now,
+        plans: [{ optionId: "option-1", plan: { kind: "space_archive", ...fresh } }],
+      });
+      return { ...stale, text: "Nothing was archived. Review the updated list on the new card." };
+    }
     const result = yield* KinSpaces.shape(
       {
         people: [person],
@@ -159,11 +219,25 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
       chat: yield* KinChatService,
     });
     // A connection's Confirm moved its proposal to sending, or stale: the send runs once it commits.
+    if (input.plan.kind === "mail_read" && done !== undefined && !isStalePlan(done)) {
+      const connections = yield* KinConnections;
+      yield* sql.afterCommit(
+        afterTap(connections.sendAsk(input.orgId, input.plan.connectionAskId), scope),
+      );
+    }
     if (input.plan.kind === "mail_send")
       yield* sql.afterCommit(afterTap(sendConfirmed(input, input.plan.connectionAskId), scope));
     if (input.plan.kind === "mail_cancel") yield* sql.afterCommit(tasksReread(input.orgId));
+    // In the tap's transaction: if the words can't go, the tap rolls back and tapping again sends.
+    if (input.plan.kind === "relay_send") yield* sendHeldRelay(input.orgId, input.plan);
     return done;
   }
+  if (
+    input.plan !== undefined &&
+    (isProfilePlan(input.plan) || isConnectionNotePlan(input.plan)) &&
+    input.via !== "tap"
+  )
+    return yield* new KinChatError({ reason: "not_allowed", message: "Answer it on the card." });
   // Kin's own route, suggestion, sender, leaver, quiet-run, character and fact cards: no decision
   // to remember.
   if (
@@ -173,7 +247,14 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.plan?.kind === "leaver" ||
     input.plan?.kind === "undo_repaid" ||
     (input.plan !== undefined &&
-      (isQuiet(input.plan) || isCharacterPlan(input.plan) || isFactCard(input.plan)))
+      (isQuiet(input.plan) ||
+        isRuleHeld(input.plan) ||
+        isBankAlertPlan(input.plan) ||
+        isCharacterPlan(input.plan) ||
+        isProfilePlan(input.plan) ||
+        isConnectionNotePlan(input.plan) ||
+        isPrivateShare(input.plan) ||
+        isFactCard(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
       records: yield* KinRecords,
@@ -274,8 +355,9 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   if (input.plan?.kind === "issue_invoice" && ran !== undefined && !isStalePlan(ran))
     yield* sql.afterCommit(
       afterTap(
-        remakeForEntry({
+        remakeAfterIssueTap({
           orgId: input.orgId,
+          chatId: input.widget.chatId,
           entryKey: input.plan.key,
           requester: {
             _tag: "owner",
@@ -405,6 +487,12 @@ export const dismissChoice = Effect.fn("KinCardAnswers.dismiss")(function* (
   input: Parameters<ChoiceDismissHandler>[0],
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // A bank alert's card dismissed is the alert dismissed, as its own Dismiss answer does.
+  const [alert] = yield* sql<{ alertId: string }>`SELECT json_extract(plan_json, '$.alertId')
+      AS "alertId" FROM kin_card_plans WHERE org_id = ${input.orgId}
+      AND widget_id = ${input.widget.widgetId} AND option_id = 'option-2'
+      AND json_extract(plan_json, '$.kind') = 'bank_alert_dismiss'`;
+  if (alert !== undefined) yield* setAlertDismissed(input.orgId, alert.alertId, !input.undo);
   const card = { orgId: input.orgId, widgetId: input.widget.widgetId, personId: input.personId };
   const question = input.undo
     ? yield* undismissQuestion({ ...card, dismissedAt: input.dismissedAt })

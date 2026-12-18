@@ -17,8 +17,10 @@
 # phone steps: `tab:<dock tab>` or a first screen, then KIN_SCREENS names, plus the same inline steps.
 #   Settings paths start at `SettingsKin`: the owner's dock is up to five tabs, and Settings is the gear
 #   on Chats, so it starts its own paths as a tab does (dock tab → list → record → sheet).
-# roles: owner, co_owner, lead (a member who leads a project), member; each `both`, `web`,
-#   `phone` or `none`. A role's reach follows what the host allows, not only what the client shows.
+# roles: owner, co_owner, lead (a member named a project's lead), member; each `both`, `web`,
+#   `phone` or `none`. Leading is a label and grants nothing, so a lead's column is a member's; a
+#   member on a project reaches what its people may do there. A role's reach follows what the host
+#   allows, not only what the client shows.
 
 features:
   # ── Chats ──────────────────────────────────────────────────────────────────────────────────
@@ -135,9 +137,9 @@ features:
     tab: chats
     web: [home, chat]
     phone: [tab:chats, KinChat]
-    roles: { owner: both, co_owner: none, lead: none, member: none }
+    roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      Each agent's character is a private company doc it owns (kept on its page, owner level). The owner changes
+      Each agent's character is a private company doc it owns (kept on its page, owner level). An owner changes
       it by telling the agent in its chat, or from the host with `kin lead character`; its history
       brings back an older one. Other people's turns carry only its voice. "Undo it" in the owner's
       chat shows the agent what it changed lately, so it can put it back.
@@ -316,6 +318,21 @@ features:
       - apps/server/src/kin/lead/DelegatedTasks.test.ts
       - apps/server/src/kin/mcp/KinChatToolkit.test.ts
       - apps/server/src/kin/contract/delegateTask.kin-contract.test.ts
+    walk: [web, phone]
+
+  - id: research-helpers
+    name: An agent starts research helpers and writes one report from what they found
+    tab: chats
+    web: [chat]
+    phone: [tab:chats, KinChat]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    tools: [kin_helpers]
+    note: >-
+      Up to four read-only helpers act as the turn that started them, with its gates and marks, so
+      they read only what everyone behind it may; the chat shows one busy line with Stop while they
+      read, and messages wait for the report.
+    proof:
+      - apps/server/src/kin/lead/turn/researchHelpers.test.ts
     walk: [web, phone]
 
   - id: github
@@ -758,13 +775,13 @@ features:
     web: [tasks, "?task", menu:Who can see this]
     phone: [tab:tasks, KinWorkItem, menu:Who can see this]
     form: true
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     depth_reason: >-
       The owner chose a full page for the task record (K125) so the next step, details, brief and
       activity all fit; its controls are menus and an inline edit on that page, not a form page.
     note: >-
-      A lead may mark a task Private and undo their own mark; one line under it says who still
-      sees it. Sharing with the team is owner-level.
+      Anyone on a task's project, its lead or not, may mark it Private and undo their own mark; one
+      line under it says who still sees it. Sharing with the team is owner-level.
     proof:
       - apps/server/src/kin/work/KinRecords.test.ts
       - .agents/skills/verify-kin/scripts/private-task-hidden.sh
@@ -790,9 +807,9 @@ features:
     phone: [tab:money]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      A lead reaches Money for the projects they lead. A member reaches it read-only once the owner
-      turns on Can see Money on their teammate sheet, and then sees only what is shared with the
-      team; without it, no amount.
+      A member, a project's lead too, reaches it read-only once the owner turns on Can see Money on
+      their teammate sheet, and then sees only what is shared with the team and the quotes and
+      invoices of projects they are on; without it, no amount. Leading a project opens no Money.
     tools: [money_summary, money_query]
     proof:
       - apps/server/src/kin/work/money.test.ts
@@ -822,7 +839,7 @@ features:
     tab: money
     web: [money, "?list"]
     phone: [tab:money, KinList]
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: none, member: none }
     proof:
       - packages/client-runtime/src/kin/kinLists.test.ts
       - packages/client-runtime/src/kin/kinMoneyLists.test.ts
@@ -864,7 +881,7 @@ features:
     web: [money, "?list", "?task"]
     phone: [tab:money, KinList, KinWorkItem, KinEntryEdit]
     form: true
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: none, member: none }
     proof:
       - apps/server/src/kin/work/KinRecords.test.ts
       - apps/web/src/kin/space/RecordBlock.browser.test.tsx
@@ -1048,7 +1065,7 @@ features:
     tab: money
     web: [money, "?dates"]
     phone: [tab:money, KinDates]
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [dates_query]
     proof:
       - apps/server/src/kin/work/money.test.ts
@@ -1184,8 +1201,10 @@ features:
     phone: [tab:clients, KinProject]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      Its people list its tasks as they see them; a task marked Private stays out. The lead can edit
-      their project's details and pin a note. Money and access controls stay with the owner level.
+      Its people list its tasks as they see them; a task marked Private stays out. Anyone on it, its
+      lead or not, can edit its details and pin a note; its notes, price and terms need Can see
+      Money. The lead is a label for who is asked first. Money and access controls stay with the
+      owner level.
     tools: [project_note]
     proof:
       - apps/server/src/kin/work/KinRecords.test.ts
@@ -1375,7 +1394,7 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       A campaign is a project. Its results, lists and exports hold only what the reader sees in
-      Clients; without Clients there are no results or tag lists, and a project's lead exports names.
+      Clients; without Clients there are no results, tag lists or exports, lead or not.
       On the web the owner level exports the clients list from the bar's Add menu ("Export this
       list", beside Import); a teammate keeps Export list under the list.
     proof:
@@ -1390,10 +1409,10 @@ features:
     web: [clients, "?project", "sheet:Add people"]
     phone: [tab:clients, KinProject, KinProjectPeople]
     form: true
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      The owner, a co-owner or the project's lead puts people and agents on it and takes them
-      off; also from a teammate's sheet and when making a project. The person is told once, with
+      The owner, a co-owner or anyone on it puts people and agents on it and takes them off; also
+      from a teammate's sheet and when making a project. The person is told once, with
       a link; taken off, its tasks leave their list at once.
     tools: [record_update]
     proof:
@@ -1420,7 +1439,7 @@ features:
     web: [clients, "?project", section:More, dialog:Add milestone]
     phone: [tab:clients, KinProject, section:More, KinMilestoneForm]
     form: true
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: Members see the milestones; only those who can add one are told to.
     proof: [.agents/skills/verify-kin/scripts/lead-adds-milestone.sh]
     walk: [web, phone]
@@ -1516,7 +1535,7 @@ features:
     phone: [tab:files, KinDoc]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      The owner level, and a project's lead for that project's docs, change a section by hand
+      The owner level, and anyone on a project for that project's docs, change a section by hand
       (kin.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens
       their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads
       it (kin.docs.readers) and owners may widen it.
@@ -1534,7 +1553,7 @@ features:
     tab: files
     web: [files, "?view"]
     phone: [tab:files, KinFiles]
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Whoever may change a doc by hand moves it to Files' Trash and gets an Undo; Trash lists who
       deleted each and when, with Restore. Not for an
@@ -1553,7 +1572,7 @@ features:
     web: [files, "?doc", "?history"]
     phone: [tab:files, KinDoc, KinDocHistory]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    note: The owner level can restore a version; a project lead can restore versions they see on their own project.
+    note: The owner level can restore a version; anyone on a project can restore versions they see on its docs.
     tools: [doc_history, doc_restore]
     proof: [packages/client-runtime/src/kin/kinDocChanges.test.ts]
     walk: [web, phone]
@@ -1573,9 +1592,10 @@ features:
     web: [files, dialog:Move to]
     phone: [tab:files, KinFileMove]
     form: true
-    roles: { owner: both, co_owner: both, lead: both, member: none }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      A project lead can file their own unfiled doc, or move a doc between projects they lead.
+      Anyone on a project can file their own unfiled doc there, or move a doc between projects they
+      are on.
       Company docs and policies stay with the owner or a co-owner.
     tools: [doc_move]
     proof:
@@ -1601,12 +1621,13 @@ features:
     web: [lists, dialog:New list]
     phone: [KinLists, KinListNew]
     form: true
-    roles: { owner: both, co_owner: both, lead: none, member: none }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's
-      list_define does. The tap is the agreement, so no proposal card is posted; the host's
-      refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show
-      as it says them.
+      list_define does. Anyone can start or edit a team list; money columns, private lists, sharing
+      toggles and archiving a list with entries stay owner-level. The tap is the agreement, so no
+      proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own
+      lists, a section turned off) show as it says them.
     proof:
       - apps/server/src/kin/work/listNew.test.ts
       - packages/client-runtime/src/kin/kinListNew.test.ts
@@ -2299,7 +2320,7 @@ features:
     tools: [people_update]
     note: >-
       Removing access changes access only: open tasks stay theirs and show under Needs you, and a
-      new link from the owner brings back their level, places, chats and tasks.
+      new link from any owner brings back their places, chats and tasks at the chosen level.
     proof:
       - apps/server/src/kin/lead/peopleUpdate.test.ts
       - packages/client-runtime/src/kin/kinTeam.test.ts
@@ -2307,6 +2328,23 @@ features:
       - .agents/skills/verify-kin/scripts/remove-and-bring-back.sh
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
     walk: [phone]
+
+  - id: handovers
+    name: Hand a teammate one of the owner's things, and take it back
+    synonyms: [Let someone record money, Who can send from a mailbox, Give a teammate access]
+    tab: settings
+    web: [settings, section:Team, sheet:Teammate]
+    roles: { owner: web, co_owner: web, lead: none, member: none }
+    tools: [handover]
+    note: >-
+      Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared
+      mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to
+      the asker if an owner, else to the owners; the tap applies it once. The phone app shows none yet.
+    proof:
+      - apps/server/src/kin/people/KinHandovers.test.ts
+      - apps/server/src/kin/widgets/actionCatalogue.test.ts
+      - apps/server/src/kin/rpcAccess.test.ts
+      - apps/web/src/kin/KinTeamView.browser.test.tsx
 
   - id: who-can-message
     name: Who can message whom, restricted pairs and lifting them
@@ -2481,8 +2519,7 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
-      The host lets a co-owner edit a teammate's profile, but both clients offer the edit to the
-      owner himself only (kinMayEditProfile).
+      Owners edit other profiles. Everyone edits their own.
     proof:
       - packages/client-runtime/src/kin/kinProfiles.test.ts
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
@@ -2537,7 +2574,7 @@ features:
     web: [settings, section:Team, sheet:Teammate, section:GitHub username]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
-      The owner sets or confirms anyone's username; a co-owner can do this for a member.
+      Any owner can set or confirm a GitHub username.
       A name an owner or co-owner sets for themselves or on Team is confirmed at once.
     proof:
       - apps/web/src/kin/KinProfileSheet.browser.test.tsx
@@ -2577,6 +2614,7 @@ features:
         record_number,
         list_waiting,
         list_needs_you,
+        answer_card,
         list_chats,
         read_chat,
         ask_agent,
@@ -2617,10 +2655,11 @@ features:
       person's Work permissions, including for private tasks. A task row names its project by key
       even if the person can't open the project. The older client, project, doc and money tools
       still leave out private entries and entries under a private client or project. A tool whose
-      section is off or whose switch the person lacks is not listed. Answering cards, money or mail leaving the company,
-      people and access, connections and keys, the host and settings, and deleting or archiving have
-      no tool, and the repository refuses any key-marked write that drops anything or touches a
-      money list but making an invoice draft: the server's MCP instructions say so. The key shows
+      section is off or whose switch the person lacks is not listed. When making an Everything key
+      on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss
+      a card they can answer now, including a payment confirmation. Secret cards, signed approvals,
+      people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes
+      money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows
       once; the address and the setup lines, with the key left to fill, stay on their own section.
       At most three live keys, 30 days each. Settings → Profile on the web shows the same section.
     proof:
@@ -2637,8 +2676,8 @@ features:
     web: [home, sheet:Profile, section:Coding agent keys]
     roles: { owner: web, co_owner: web, lead: none, member: none }
     note: >-
-      Read and Remove only; nobody makes a key for someone else. The host lets a co-owner remove a
-      member's keys but not the owner's or another co-owner's, and removing access ends them all.
+      Read and Remove only; nobody makes a key for someone else. Any owner may remove another
+      person's keys. Removing access ends them all.
     proof:
       - apps/server/src/kin/tasksKey/TasksKeys.test.ts
       - apps/server/src/kin/people/KinPeople.test.ts

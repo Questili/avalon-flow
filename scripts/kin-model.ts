@@ -58,6 +58,7 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/pulse/checkIns.ts",
     "apps/server/src/kin/pulse/checkInSeeds.ts",
     "apps/server/src/kin/pulse/checkInCatchUp.ts",
+    "apps/server/src/kin/persistence/migrations/K314_CheckInNativeEdit.ts",
     "apps/server/src/kin/pulse/KinPulse.ts",
     "apps/server/src/kin/triggers/scheduledTasks.ts",
     "apps/server/src/kin/triggers/KinTriggerSink.ts",
@@ -78,6 +79,7 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   money: [
     "apps/server/src/kin/gendocs/receiptProposals.ts",
     "apps/server/src/kin/gendocs/receipts.ts",
+    "apps/server/src/kin/chat/privateCards.ts",
     "apps/server/src/kin/work/cardAnswers.ts",
     "apps/server/src/kin/work/KinRecords.ts",
     "apps/server/src/kin/work/statements/statementApply.ts",

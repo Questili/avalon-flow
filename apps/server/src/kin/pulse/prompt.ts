@@ -39,7 +39,7 @@ import { LOOKED_AFTER_SENSES } from "./senses/deals.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 export const PULSE_RULE =
-  "What needs attention, as Avalon Flow computed it from its own records just now. Nobody asked for these facts, so each one you raise arrives one tap from done: do what you may do alone and say it in a line; draft what leaves the company (a mail_send to its writeTo by kin_connection_call, its document attached, from an account in mailFrom) so its card waits on the owner; or put one kin_ask with the real answers. When the head start can't be made, ask whoever has what is missing yourself with kin_ask to them, such as the teammate who looks after the client; only when no one does, say once what is missing. Never ask whether to start. Leave a fact that needs nothing or is already in hand. teamHours says, per person, whether they are inside their own working hours now: go by it, never by the team's or your own reckoning.";
+  "What needs attention, as Avalon Flow computed it from its own records just now. Nobody asked for these facts, so each one you raise arrives one tap from done: do what you may do alone and say it in a line; draft what leaves the company (a mail_send to its writeTo by kin_connection_call, its document attached, from an account in mailFrom) so its card waits on the owner; or put one card with the real answers (money_propose for money, else kin_ask). When the head start can't be made, ask whoever has what is missing yourself with kin_ask to them, such as the teammate who looks after the client; only when no one does, say once what is missing. Never ask whether to start. Leave a fact that needs nothing or is already in hand. teamHours says, per person, whether they are inside their own working hours now: go by it, never by the team's or your own reckoning.";
 export const CHECK_IN_PULSE_RULE =
   "Tell the owner each fact below once. When a fact's setAsideEnded says it had been set aside, say so in a few words right after the sentence that names it, with whose word it was (\"you had it set aside until today\"), as that is why it went quiet; then what is open about it. What they were told and hasn't changed is left out: don't recall it.";
 /** After a pulse event's quote whose outside lines hold mail (`outsideText`). */
@@ -48,11 +48,20 @@ export const OUTSIDE_THREAD_LINE =
 /** After a check-in's quote when its cap left lines out (`outsideText`). */
 export const OUTSIDE_NOT_LISTED_LINE =
   "outsideNotListed is how many more new mails and calendar changes came in than outside lists: say so with the number, and list them with kin_connection_call mail_list_threads when one may need someone.";
+/** After a pulse event's quote that carries the hour's mail digest (`arrivals/mailDigest.ts`). */
+export const MAIL_DIGEST_LINE =
+  "mailDigest is the past hour's new mail at this mailbox, one line a mail, as a small model read it; outside lists the same mails. Nobody asked: send the owner one short message with kin_send naming only the mails that need them or that they would want to hear now, and end with kin_skip when none does. Open a mail by its thread before you answer it, draft from it or act on it.";
+/** The same for one person's own mailbox, in their own direct chat (`digestOwnMail`). */
+export const MAIL_DIGEST_OWN_LINE =
+  "mailDigest is the past hour's new mail in this person's own mailbox, one line a mail, as a small model read it; outside lists the same mails. It is theirs alone, and nobody asked: send them one short message with kin_send naming only the mails that need them or that they would want to hear now, and end with kin_skip when none does. Never pass any of it to anyone else. Open a mail by its thread before you answer it, draft from it or act on it.";
 /** What follows a pulse event's quote about its outside lines; empty for any other event. */
 export const outsideText = (event: KinEvent) =>
   event._tag !== "pulse"
     ? ""
     : [
+        ...(event.mailDigest === undefined
+          ? []
+          : [event.origin === undefined ? MAIL_DIGEST_LINE : MAIL_DIGEST_OWN_LINE]),
         ...((event.outside ?? []).some((line) => line.thread !== undefined)
           ? [OUTSIDE_THREAD_LINE]
           : []),
@@ -296,7 +305,7 @@ const asideEnded = Effect.fn("KinLeadPrompt.asideEnded")(function* (
     if (hold === undefined || hold.endedAt === null || agent === undefined) continue;
     const since = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_pulse_told
       WHERE org_id = ${orgId} AND person_id = ${agent.owner} AND fact_key = ${fact.key}
-        AND told_at >= ${hold.endedAt}
+        AND told_at >= ${hold.endedAt} AND sig NOT GLOB 'counted:*'
         ${events.length === 0 ? sql`` : sql`AND event_id NOT IN ${sql.in(events)}`}
       LIMIT 1`;
     if (since.length > 0) continue;

@@ -27,7 +27,6 @@ import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { morningMoneyLines } from "./morningMoney.ts";
 import { markTold, untold } from "./told.ts";
 import { morningBody, morningDue, morningOf } from "./personMorning.ts";
-import { pageMoneyWords, pageSections } from "./briefPage.ts";
 
 // Invented company, people, clients and deals only; nothing here reads a real database.
 const orgId = KinOrgId.make("org");
@@ -901,6 +900,147 @@ describe("a teammate's morning page", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect("counts what doesn't fit as more, and names those first the next morning", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      const names = Array.from({ length: 11 }, (_, i) => `Sample Studio ${i + 10}`);
+      for (const [i, title] of names.entries())
+        yield* insert({ id: `C-${i + 10}`, list: "clients", title, category: "prospect" });
+      const named = Effect.fn("test.named")(function* () {
+        const pages = yield* pagesTo(zoya);
+        return names.filter((name) => pages.at(-1)!.body.includes(name));
+      });
+      // Who the brief marked as told: the prospect's key, from `deal_no_next_step:<key>:<since>`.
+      const told = sql<{ key: string }>`SELECT t.fact_key AS key FROM kin_pulse_told t
+        JOIN kin_messages m ON m.org_id = t.org_id AND m.message_id = t.event_id
+        WHERE t.org_id = ${orgId} AND t.person_id = ${zoya} AND m.form = 'brief'
+          AND t.fact_key LIKE 'deal_no_next_step:%' AND t.sig NOT GLOB 'counted:*'
+        ORDER BY t.fact_key`.pipe(Effect.map((rows) => rows.map((row) => row.key.split(":")[1])));
+      const keysOf = (shown: ReadonlyArray<string>) =>
+        shown.map((name) => `C-${name.slice("Sample Studio ".length)}`);
+
+      yield* tickAt(MONDAY);
+      const first = yield* named();
+      assert.deepStrictEqual(first, names.slice(0, 8));
+      assert.include((yield* pagesTo(zoya))[0]!.body, "- and 3 more");
+      assert.deepStrictEqual(yield* told, keysOf(first));
+
+      yield* tickAt(MONDAY + DAY);
+      assert.lengthOf(yield* pagesTo(zoya), 2);
+      assert.deepStrictEqual(yield* named(), names.slice(8));
+      assert.deepStrictEqual(yield* told, keysOf(names));
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect("standing promises never crowd out what she hasn't been told", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      // Seven promises of hers due later this week: with their count, eight lines every morning.
+      for (let n = 0; n < 7; n++)
+        yield* insert({
+          id: `W-${60 + n}`,
+          list: "work",
+          title: `Promise ${60 + n}`,
+          category: "obligation",
+          partyId: "C-1",
+          dueAt: MONDAY + 4 * DAY + n * HOUR,
+        });
+      const names = Array.from({ length: 11 }, (_, i) => `Sample Studio ${i + 10}`);
+      for (const [i, title] of names.entries())
+        yield* insert({ id: `C-${i + 10}`, list: "clients", title, category: "prospect" });
+
+      for (let day = 0; day < 4; day++) yield* tickAt(MONDAY + day * DAY);
+      const pages = (yield* pagesTo(zoya)).map((page) => page.body);
+      const namedIn = pages.map((body) => names.filter((name) => body.includes(name)));
+      // Every prospect named once, within two mornings; no page names nothing new.
+      assert.deepStrictEqual(namedIn.flat().toSorted(), names.toSorted());
+      assert.lengthOf(pages, 2);
+      for (const some of namedIn) assert.isNotEmpty(some);
+      // The repeated lines take what room is left: none the first morning, five the second.
+      assert.notInclude(pages[0], "Promised this week");
+      assert.include(pages[0], "- and 11 more");
+      assert.include(pages[1], "Promised this week: 7.");
+      assert.include(pages[1], "- and 3 more");
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect("a promise due today is told only on the page that names it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      yield* insert({
+        id: "W-60",
+        list: "work",
+        title: "Promise 60",
+        category: "obligation",
+        partyId: "C-1",
+        dueAt: MONDAY + 4 * HOUR,
+      });
+      for (let i = 0; i < 8; i++)
+        yield* insert({
+          id: `C-${i + 10}`,
+          list: "clients",
+          title: `Sample Studio ${i + 10}`,
+          category: "prospect",
+        });
+      yield* tickAt(MONDAY);
+      const [page] = (yield* pagesTo(zoya)).map((one) => one.body);
+      // What the page itself marks told: never a line it left out.
+      const told = yield* sql<{ key: string }>`SELECT t.fact_key AS key FROM kin_pulse_told t
+        JOIN kin_pulse_told page ON page.org_id = t.org_id AND page.person_id = t.person_id
+          AND page.fact_key GLOB 'person-morning:*' AND page.event_id = t.event_id
+        WHERE t.person_id = ${zoya} AND t.fact_key GLOB 'task_due_soon:W-60:*'
+          AND t.sig NOT GLOB 'counted:*'`;
+      assert.include(page, "- and 2 more");
+      assert.strictEqual(told.length > 0, page!.includes("Promise 60 for"));
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect("what the brief only counts gets no notice that morning, and is named the next", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
+      // A promise due today and eight prospects: nine untold lines for eight places.
+      yield* insert({
+        id: "W-60",
+        list: "work",
+        title: "Promise 60",
+        category: "obligation",
+        partyId: "C-1",
+        dueAt: MONDAY + 4 * HOUR,
+      });
+      for (let i = 0; i < 8; i++)
+        yield* insert({
+          id: `C-${i + 10}`,
+          list: "clients",
+          title: `Sample Studio ${i + 10}`,
+          category: "prospect",
+        });
+      const messages = sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE author_kind = 'system' ORDER BY seq`.pipe(
+        Effect.map((rows) => rows.map((row) => row.body)),
+      );
+      for (const minutes of [0, 15, 30, 45]) yield* tickAt(MONDAY + minutes * MINUTE);
+      const [page] = yield* messages;
+      assert.include(page, "- and 2 more");
+      assert.notInclude(page, "Promise 60");
+      // That morning the page is the one message: no notice names what it counted.
+      assert.lengthOf(yield* messages, 1);
+      // The next day it is said once.
+      yield* tickAt(MONDAY + DAY);
+      assert.lengthOf(
+        (yield* messages).filter((body) => body.includes("Promise 60")),
+        1,
+      );
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("a morning with nothing untold sends no page, so no push and no unread", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1140,32 +1280,6 @@ describe("the morning page's Money lines", () => {
         "Corran Tiles owes NZ$1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.",
         "Corran Tiles hasn't answered quote CQ/7 for NZ$3,540 in 6 days; no follow-up sent through Avalon Flow yet.",
       ]);
-      // A scheduled page that names the client only under Work still gets its invoice line; the
-      // invoice's number anywhere on the page, or the client under Money, is enough to leave it out.
-      const page = (html: string) =>
-        morningMoneyLines({
-          orgId,
-          now: NOW,
-          viewer: KIN_OWNER_LEVEL,
-          ...pageMoneyWords([], pageSections(html)),
-        });
-      const invoice =
-        "Corran Tiles owes NZ$1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.";
-      const quietMoney = "<section><h2>Money</h2><p>Nothing new came in.</p></section>";
-      assert.include(
-        yield* page(
-          `<section><h2>Work</h2><p>Corran Tiles signed off the tiles.</p></section>${quietMoney}`,
-        ),
-        invoice,
-      );
-      assert.notInclude(
-        yield* page(`<section><h2>Work</h2><p>Chasing CT/101 today.</p></section>${quietMoney}`),
-        invoice,
-      );
-      assert.notInclude(
-        yield* page("<section><h2>Money</h2><p>Corran Tiles still owes us.</p></section>"),
-        invoice,
-      );
       const set = (rev: number, id: "money" | "invoices", on: boolean) =>
         KinShell.KinShell.use((shell) => shell.set(orgId, rhea, rev, [{ id, on }])).pipe(
           Effect.provide(KinShell.layer),

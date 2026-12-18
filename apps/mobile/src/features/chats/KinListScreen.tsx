@@ -61,11 +61,7 @@ import {
   type KinListFilter,
   type KinListRowView,
 } from "@t3tools/client-runtime/kin/kinLists";
-import {
-  KIN_MONEY,
-  kinListSettingsOnPhone,
-  kinMoneyListChips,
-} from "@t3tools/client-runtime/kin/kinMoney";
+import { kinListSettingsOnPhone, kinMoneyListChips } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
 import {
   kinListMonth,
@@ -522,7 +518,8 @@ function KinListEntries(
   // Late, due today or off its check, in the host's own words: the pulse read Tasks shares.
   const facts = kinEntryFacts(useKinAttention(props));
   const canEdit =
-    useAtomValue(kinClient.workListUpdate.permissionAtom(environmentId)) && ownerLevel;
+    useAtomValue(kinClient.workListUpdate.permissionAtom(environmentId)) &&
+    (ownerLevel || (!def.builtIn && def.team === true));
   const { shell } = props;
   const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
   const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));
@@ -1398,7 +1395,7 @@ function KinDatesBody(props: KinWorkTarget) {
         : AsyncResult.isSuccess(hidden)
           ? !hidden.value.has(deviceKey)
           : null;
-  const calendar = useKinCalendar(props, state._tag === "refused" ? null : window, calendarOn);
+  const calendar = useKinCalendar(props, window, calendarOn);
   const events = calendar.state._tag === "ready" ? calendar.state.calendar : undefined;
   const eventsDim = calendar.state._tag === "ready" && calendar.state.refreshing;
   const calendarNotice = kinCalendarNotice(calendar.state, { connectionsInSettings: false });
@@ -1474,13 +1471,6 @@ function KinDatesBody(props: KinWorkTarget) {
     return (
       <KinWorkFrame {...frame}>
         <EmptyState variant="plain" {...KIN_LISTS.onlyOwner} />
-      </KinWorkFrame>
-    );
-  }
-  if (state._tag === "refused") {
-    return (
-      <KinWorkFrame title={frame.title} onBack={frame.onBack}>
-        <EmptyState variant="plain" {...KIN_MONEY.onlyOwner} />
       </KinWorkFrame>
     );
   }

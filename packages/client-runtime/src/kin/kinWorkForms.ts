@@ -73,7 +73,7 @@ export const KIN_WORK_FORM_COPY = {
     sourcePlaceholder: "Where you met them, or who sent them",
     tags: "Tags",
     tagsPlaceholder: "Words to find them by, separated by commas",
-    memberHint: "Terms, tax details and who sees it stay with the owner and co-owners.",
+    memberHint: "Terms, tax details and who sees it stay with owners.",
     terms: "Terms",
     termsPlaceholder: "How and when they pay",
     termsHint: "Always private. Only you see the terms.",
@@ -122,7 +122,7 @@ export const KIN_WORK_FORM_COPY = {
     removePhone: "Remove this phone",
     /** Who sees a contact's emails and phone numbers, said once wherever they are typed or shown. */
     detailsHint:
-      "Only the owner, co-owners and teammates with Clients access see emails and phone numbers. Others see names.",
+      "Only owners and teammates with Clients access see emails and phone numbers. Others see names.",
     notes: "Notes",
     notesPlaceholder: "Anything worth remembering about them",
     billing: msg("Gets the invoices"),
@@ -1177,7 +1177,11 @@ export function createKinWorkPageWatch(options: {
 }) {
   /** The highest change number already acted on, so one change never reads twice. */
   let handled = 0;
+  let handledEpoch: number | null = null;
+  let stalePage: object | null = null;
+  let stalePageSeq: number | null = null;
   let asking = false;
+  let askGen = 0;
   return {
     /** Call with the page as read and each revision of the company's sections, which shape it. */
     shell: (rev: number | undefined, page: object | null) => {
@@ -1188,11 +1192,37 @@ export function createKinWorkPageWatch(options: {
     },
     /** Call with each state of Work and the page as held; `page` is null while it is first read. */
     changed: (
-      live: Pick<KinWorkLive, "changed" | "unnamed">,
-      page: { readonly seq: number; readonly held: ReadonlySet<string> } | null,
+      live: Pick<KinWorkLive, "changed" | "unnamed"> & {
+        readonly epoch?: number | undefined;
+        readonly rows?: { readonly epoch: number } | null | undefined;
+      },
+      page: {
+        readonly of?: object;
+        readonly seq: number;
+        readonly held: ReadonlySet<string>;
+      } | null,
     ) => {
+      const epoch = live.epoch ?? live.rows?.epoch ?? null;
+      const epochChanged = epoch !== null && handledEpoch !== null && epoch !== handledEpoch;
+      if (epoch !== null && handledEpoch === null) handledEpoch = epoch;
+      if (epochChanged) {
+        handledEpoch = epoch;
+        handled = Math.max(live.unnamed, ...Object.values(live.changed));
+        askGen += 1;
+        asking = false;
+        stalePage = page?.of ?? null;
+        stalePageSeq = page?.seq ?? null;
+        return;
+      }
       if (page === null) return;
-      const floor = Math.max(page.seq, handled);
+      if (
+        stalePageSeq !== null &&
+        (stalePage !== null ? page.of !== stalePage : page.seq !== stalePageSeq)
+      ) {
+        stalePage = null;
+        stalePageSeq = null;
+      }
+      const floor = stalePageSeq !== null ? handled : Math.max(page.seq, handled);
       const news = Object.entries(live.changed).filter(([, seq]) => seq > floor);
       const top = Math.max(live.unnamed, ...news.map(([, seq]) => seq));
       if (top <= floor) return;
@@ -1211,10 +1241,12 @@ export function createKinWorkPageWatch(options: {
       if (asking) return;
       asking = true;
       handled = top;
+      const mine = askGen;
       void options.newest().then((newest) => {
+        if (mine !== askGen) return;
         asking = false;
         // A teammate can't read the history (it is the owner's), so the page itself is read again.
-        if (newest === null || newest > page.seq) options.reread();
+        if (newest === null || stalePageSeq !== null || newest > page.seq) options.reread();
       });
     },
   };

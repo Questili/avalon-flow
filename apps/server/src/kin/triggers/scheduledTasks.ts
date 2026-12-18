@@ -1,8 +1,9 @@
 import { unlessSealed } from "../replay/sealed.ts";
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
+import { heldAfterOutside } from "../scheduled/controls.ts";
 import { activeCheckIns, rememberSchedule } from "../scheduled/rows.ts";
-import { scheduledMoved } from "../scheduled/wait.ts";
+import { scheduledId, scheduledMoved } from "../scheduled/wait.ts";
 import {
   KinAgentId,
   KinChatId,
@@ -58,6 +59,17 @@ const decodeCard = Schema.decodeUnknownEffect(KinScheduledTaskCard);
 const encodeCard = Schema.encodeEffect(KinScheduledTaskCard);
 const cardJson = Schema.encodeEffect(Schema.fromJsonString(KinScheduledTaskCard));
 
+const isHeldAfterOutside = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  itemId: string,
+) {
+  const [control] = yield* sql<{ pausedAt: number | null; note: string | null }>`
+    SELECT paused_at AS "pausedAt", note FROM kin_scheduled_control
+    WHERE org_id = ${orgId} AND id = ${scheduledId("native", itemId)} LIMIT 1`;
+  return control !== undefined && heldAfterOutside(control);
+});
+
 /** Writes the standing card: in place when it exists, else posted to `chatId`. */
 const writeCard = Effect.fn("KinScheduledTasks.writeCard")(function* (input: {
   readonly orgId: KinOrgId;
@@ -90,10 +102,11 @@ const writeCard = Effect.fn("KinScheduledTasks.writeCard")(function* (input: {
     return yield* cards.update(existing.value, state, input.now, input.closed);
   }
   if (input.chatId === null || input.closed) return undefined;
-  // A check-in is listed in Settings › Check-ins; a card for it in the chat is only noise.
+  // A check-in is listed in Settings › Check-ins; post a card only when held after outside text.
   const [checkIn] = yield* sql`SELECT 1 FROM kin_schedules WHERE org_id = ${input.orgId}
     AND schedule_id = ${input.itemId} AND check_in = 1 LIMIT 1`;
-  if (checkIn !== undefined) return undefined;
+  if (checkIn !== undefined && !(yield* isHeldAfterOutside(sql, input.orgId, input.itemId)))
+    return undefined;
   return yield* cards.post(
     input.orgId,
     input.chatId,
@@ -311,8 +324,13 @@ const make = Effect.gen(function* () {
       }
       const every = KinSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) continue;
-      // A check-in has no card to post (`writeCard`).
-      if (Option.isNone(widget) && row.checkIn === 1) continue;
+      // A check-in gets a card only while held after outside text (`writeCard`).
+      if (
+        Option.isNone(widget) &&
+        row.checkIn === 1 &&
+        !(yield* isHeldAfterOutside(sql, orgId, row.scheduleId))
+      )
+        continue;
       const chatOwn = yield* sharedChatOf(sql, orgId, sourceOf(row));
       const askedBy =
         chatOwn === undefined && lane === "owner"

@@ -71,6 +71,7 @@ import { personSeesRecord } from "../work/recordSight.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as People from "./KinPeople.ts";
+import { runLeaver } from "./leaver.ts";
 
 // Invented: Rhea's Ambermill. Zoya sells and leaves; Arjun sells too; Meera is a co-owner; Dev
 // delivers with Clients off and holds no client.
@@ -922,7 +923,7 @@ it.effect(
         });
         assert.strictEqual(
           yield* refusal(tap(ctx, ctx.owner.personId, owners!, "Give them to Arjun")),
-          "Arjun can't take them: Clients is off for Arjun. Give them to the owner, a co-owner or someone with Clients on.",
+          "Arjun can't take them: Clients is off for Arjun. Give them to an owner or someone with Clients on.",
         );
         // Meera is a member now, still let message the Chief of staff: the owner level's card is no
         // longer hers to find.
@@ -1363,6 +1364,8 @@ it.effect("leaving revokes space editing without handing over private promises o
 // someone decides what removing the person (`KinPeople.removeAccess`) and retiring the agent
 // (`lead/Retirement.ts`) do to it, tests that, and lists it.
 const HOLDS_SOMEONE: Record<string, string> = {
+  // A person's own instructions for an agent: read only in their own turns, kept for a rejoin.
+  kin_agent_instructions: "agent_id person_id",
   kin_agent_threads: "agent_id",
   kin_agents: "agent_id owner_person_id retired_by_person_id",
   kin_arrivals: "agent_id",
@@ -1414,6 +1417,11 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_gate_hits: "agent_id person_id",
   kin_github_handled: "agent_id",
   kin_handoffs: "from_agent_id to_agent_id",
+  // Removing a person or making them an owner drops what they held (`KinHandovers.forget`).
+  kin_handovers: "given_by person_id",
+  // A batch of research helpers lasts its turn: the agent that ran it, and the asker a helper
+  // works for, whose access ends with their removal (`helperAsker`).
+  kin_helper_batches: "agent_id for_person_id",
   kin_held_posts: "agent_id person_id",
   kin_holds: "for_person_id lifted_by_id set_by_id",
   kin_import_runs: "person_id",
@@ -1444,6 +1452,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_ping_items: "person",
   kin_ping_ledger: "person",
   kin_pr_review_posts: "agent_id",
+  // Whose private turn handed this event on: kept, so the turn it wakes stays theirs.
+  kin_private_events: "person_id",
   // Whose own mailbox a turn read: a mark that keeps that turn's writes in their chat.
   kin_private_turns: "person_id",
   kin_profile_changes: "agent_id",
@@ -1533,4 +1543,64 @@ it.effect("lists every column that holds a person or an agent, so leaving covers
       ),
     ),
   ),
+);
+
+it.effect(
+  "leaver: a teammate handed people can hand over a leaver's work and loses it on takeBack",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const { orgId, owner, sql } = ctx;
+        yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
+        const [gone] = yield* sql<{ removedAt: number }>`SELECT removed_at AS "removedAt"
+        FROM kin_people WHERE org_id = ${orgId} AND person_id = ${zoyaId}`;
+        const [card] = yield* cards(ctx);
+        const plan = {
+          kind: "leaver" as const,
+          personId: zoyaId,
+          personName: "Zoya",
+          removedAt: gone!.removedAt,
+          to: { personId: arjunId, name: "Arjun" },
+        };
+        // Without `people`, Arjun is refused on both `handOverLeaver` and `runLeaver`.
+        assert.strictEqual(
+          (yield* Deals.handOverLeaver({ orgId, by: arjunId, from: zoyaId, to: arjunId }).pipe(
+            Effect.flip,
+          )).reason,
+          "not_allowed",
+        );
+        const leaverRefusal = yield* runLeaver(
+          { orgId, widget: { widgetId: card!.widgetId }, personId: arjunId },
+          plan,
+          ctx.chats,
+        ).pipe(Effect.flip);
+        assert.strictEqual(
+          leaverRefusal._tag === "KinChatError" ? leaverRefusal.reason : leaverRefusal._tag,
+          "not_allowed",
+        );
+
+        // Hand `people` to Arjun: `runLeaver` hands Zoya's open work over.
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${arjunId}, 'people', '', ${owner.personId}, 1)`;
+        const outcome = yield* runLeaver(
+          { orgId, widget: { widgetId: card!.widgetId }, personId: arjunId },
+          plan,
+          ctx.chats,
+        );
+        assert.strictEqual(outcome.title, "Given to Arjun");
+        assert.deepStrictEqual(
+          yield* holders(ctx),
+          ctx.keys.map(() => arjunId),
+        );
+
+        // Taking `people` back refuses Arjun again at once.
+        yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = ${arjunId} AND thing = 'people'`;
+        assert.strictEqual(
+          (yield* Deals.handOverLeaver({ orgId, by: arjunId, from: zoyaId, to: arjunId }).pipe(
+            Effect.flip,
+          )).reason,
+          "not_allowed",
+        );
+      }),
+    ),
 );

@@ -77,7 +77,7 @@ vi.mock("./KinAway", () => ({
   KinHandOverButton: () => <button type="button">Give all open tasks to…</button>,
 }));
 vi.mock("./KinDevices", () => ({ KinMyDevices: () => null, KinTeammateDevices: () => null }));
-vi.mock("./KinProfileSheet", () => ({ openKinProfile: () => {} }));
+vi.mock("./kinProfileState", () => ({ openKinProfile: () => {} }));
 vi.mock("./KinGithubLogin", () => ({
   KinGithubLoginRow: () => null,
   KinTeammateStatus: () => null,
@@ -232,7 +232,7 @@ describe("Settings → Team: adding and invites", () => {
     await page.getByRole("button", { name: "Cancel invite" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel invite" }).click();
 
-    await expect.element(page.getByText("Only the owner can cancel this invite.")).toBeVisible();
+    await expect.element(page.getByText("Only an owner can cancel this invite.")).toBeVisible();
     expect(host.cancels).toEqual(["invite-1"]);
   });
 });

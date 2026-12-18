@@ -1,6 +1,6 @@
 import {
   CLIENT_LINK_CHUNK,
-  leadsVisibleProject,
+  onVisibleProject,
   resolveMatchingWorkClients,
   workFocusSql,
   type WorkClientAccess,
@@ -52,7 +52,7 @@ import {
   crmSeenBy,
   seenBy,
   teamCan,
-  leadsEntryProject,
+  onEntryProject,
   type KinViewer,
 } from "../work/teamView.ts";
 
@@ -64,16 +64,9 @@ const workClientAccess = Effect.fnUntraced(function* (orgId: KinOrgId, viewer: K
   if (viewer._tag === "ownerLevel") return { strict: true, led: true } satisfies WorkClientAccess;
   const people = [...new Set(viewer.people)];
   if (!people.length) return null;
-  const multi = people.length > 1;
-  let strict = true;
-  let led = !multi;
-  for (const person of people) {
-    const flags = yield* placesOf(orgId, person);
-    if (multi ? !flags.clients : !flags.reaches.clients) return null;
-    if (!flags.clients) strict = false;
-    if (flags.leads.length === 0) led = false;
-  }
-  return { strict, led } satisfies WorkClientAccess;
+  // Clients follow each reader's own switch; being on a project opens no client name.
+  for (const person of people) if (!(yield* placesOf(orgId, person)).clients) return null;
+  return { strict: true, led: false } satisfies WorkClientAccess;
 });
 
 const workSeesClients = (orgId: KinOrgId, viewer: KinViewer) =>
@@ -159,9 +152,9 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
     if (!viewer.people.length) return null;
     if (list !== "work")
       for (const person of viewer.people) {
-        // Rows stay on `seenBy`, as Money's own screens: a lead reads their projects' invoices.
-        const { reaches } = yield* placesOf(orgId, person);
-        if (!(list === "invoices" ? reaches.money : reaches.clients)) return null;
+        // Money and Clients follow each reader's own switch; rows stay on `seenBy`.
+        const places = yield* placesOf(orgId, person);
+        if (!(list === "invoices" ? places.money : places.clients)) return null;
       }
   }
   if (
@@ -314,14 +307,14 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
     }>`
     SELECT r.record_id AS recordId, r.key,r.rev,r.title,${readJson ? sql`r.fields_json` : sql`NULL`} AS json,r.owner_kind || ':' || r.owner_id AS owner,r.state,
       ${plan?.hasCategory ? sql`r.category` : sql`NULL`} AS category,
-      ${member && list === "invoices" ? sql`r.state = 'open' AND ${leadsEntryProject(sql, viewer)}` : sql`0`} AS draft,
+      ${member && list === "invoices" ? sql`r.state = 'open' AND ${onEntryProject(sql, viewer)}` : sql`0`} AS draft,
       ${due} AS due, ${plan?.hasDate ? sql`r.date_at` : sql`NULL`} AS date, r.updated_at AS updated,(r.sensitive OR ${inheritedSensitive(sql)}) AS private,
       CASE WHEN ${readAmount ? 1 : 0} THEN r.amount_minor END AS minor,
       CASE WHEN ${readAmount ? 1 : 0} THEN r.currency END AS currency,
       ${readParty ? sql`r.party_id` : sql`NULL`} AS partyId,
       ${
         readParty && viewer._tag === "people" && clientAccess.led
-          ? leadsVisibleProject(sql, orgId, viewer)
+          ? onVisibleProject(sql, orgId, viewer)
           : sql`0`
       } AS leadsProject
     FROM kin_records r WHERE ${key === undefined ? filter : sql`${where} AND r.key = ${key}`} AND ${countedEntry(sql)}
@@ -456,7 +449,7 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
     ${selectRecords(
       sql,
       sql`, ${notesSeenBy(sql, viewer)} AS shownNotes, ${
-        list === "work" && viewer._tag === "people" ? leadsEntryProject(sql, viewer) : sql`1`
+        list === "work" && viewer._tag === "people" ? onEntryProject(sql, viewer) : sql`1`
       } AS leadsProject`,
     )}
     WHERE r.org_id=${orgId} AND r.register_id=${registerId} AND r.key=${row.key} AND r.rev=${row.rev}

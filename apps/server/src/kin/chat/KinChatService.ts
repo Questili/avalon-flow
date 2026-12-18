@@ -9,6 +9,7 @@ import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as TaskCard from "../widgets/taskCard.ts";
 import {
+  type KinAskBlocks,
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_CARD_ACTION,
   KIN_MESSAGE_BODY_MAX_LENGTH,
@@ -145,7 +146,13 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { cardsForViewer, sendTapRefused } from "./privateCards.ts";
+import { holds } from "../people/handoverRows.ts";
+import {
+  booksReceiptCard,
+  cardsForViewer,
+  OPEN_CARD_HANDOVERS,
+  sendTapRefused,
+} from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { chips as fileChips } from "../files/visibility.ts";
@@ -192,7 +199,7 @@ import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import {
-  companyOwnerPeople,
+  ownerLevelPeople,
   isOwnerLevelSql,
   ownerLevel,
   ownerLevelSql,
@@ -205,9 +212,10 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
-import { stampEvent } from "../lead/OutsideContent.ts";
+import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
+import { CodingAgentTap, tapper } from "../work/keyCall.ts";
 import { captureChatPromises } from "../work/chatPromises.ts";
-import { canManageGroup, memberReads, teammateWipeBlock } from "./sharing.ts";
+import { canManageGroup, chatShared, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
@@ -640,6 +648,9 @@ export type KinChatServiceShape = {
     { askId: KinAskId; widgetId: KinWidgetId; messageId: KinMessageId; retry: boolean },
     ServiceError
   >;
+  readonly reviseHostAsk: (
+    input: Parameters<Asks.KinAsks["Service"]["revise"]>[0],
+  ) => Effect.Effect<{ readonly askId: KinAskId; readonly revision: number }, ServiceError>;
   readonly sweepAsks: (orgId: KinOrgId, now: number) => Effect.Effect<void, ServiceError>;
   readonly ask: (
     identity: AgentIdentity,
@@ -650,6 +661,8 @@ export type KinChatServiceShape = {
       readonly forChat?: true;
       /** Kin's own unprompted card: it waits in Needs you but never rings. */
       readonly silent?: true;
+      /** Kin's card about a mail rule, written for the chat as its proposal is (`mailRuleAudience`). */
+      readonly mailRule?: true;
     },
   ) => Effect.Effect<KinWidget, ServiceError>;
   /** A card Kin fills from stored rows, such as a doc card; no tap answers it. */
@@ -917,7 +930,7 @@ type HostAsk = {
   readonly source: "host";
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
-  readonly to: KinPersonId | { readonly level: "owner" };
+  readonly to: Asks.Recipient;
   readonly about: ReadonlyArray<string>;
   readonly dueAt?: number;
   /** When it stops taking answers, if not due + 7 days (`KinAsks.open`'s ceiling holds). */
@@ -926,6 +939,8 @@ type HostAsk = {
   /** The chat an agent asked from; without one Kin asks for itself and wakes no agent. */
   readonly askerChatId?: KinChatId;
   readonly render: () => Pick<ChoiceCard.AskInput, "question" | "detail" | "options"> & {
+    /** What the card shows and its buttons, where the default blocks would leave words out. */
+    readonly blocks?: KinAskBlocks;
     readonly plans?: ReadonlyArray<
       | { readonly plan: CardPlans.CardPlan; readonly label: string; readonly line: string }
       | undefined
@@ -982,7 +997,21 @@ export const waitingFor = Effect.fn("KinChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<KinChatId>()),
   );
-  return combined.filter((item) => visible.has(item.chatId));
+  const shown = combined.filter((item) => visible.has(item.chatId));
+  // A payment's receipt card waits only on someone who may answer it (`booksReceiptCard`).
+  return yield* Effect.gen(function* () {
+    if (yield* ownerLevel(identity.orgId, identity.personId)) return shown;
+    return yield* Effect.filter(shown, ({ widgetId }) =>
+      widgetId === null
+        ? Effect.succeed(true)
+        : booksReceiptCard(identity.orgId, identity.personId, widgetId).pipe(
+            Effect.map((answers) => answers !== false),
+          ),
+    );
+  }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
+    Effect.orElseSucceed(() => shown),
+  );
 });
 
 /** Someone else's row leaving a viewer's list: its ids and that it is settled, nothing it says. */
@@ -1288,6 +1317,12 @@ const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
     );
   /** A person's words are the chat's; a lead's are the owner's alone on an owner-only turn. */
+  // A mail rule card stays owner-only in an owner's direct chat; a teammate's own reads as shared.
+  const mailRuleAudience = (orgId: KinOrgId, chatId: KinChatId) =>
+    chatShared(sql, { orgId, chatId }).pipe(
+      Effect.map((shared): WriteAudience => (shared ? "chat" : "owner")),
+      Effect.mapError(toPersistenceSqlError("KinChatService.mailRuleAudience")),
+    );
   const authorAudience = (identity: Identity) =>
     identity._tag === "agent"
       ? sharedTurn(identity).pipe(
@@ -1716,7 +1751,8 @@ const make = Effect.gen(function* () {
       readonly floorRunId?: string | null;
       readonly clientId: { readonly kind: "send" | "act"; readonly id: string } | null;
       readonly forChat?: boolean;
-      readonly serverMailRule?: true;
+      /** A mail rule card's write audience (`mailRuleAudience`). */
+      readonly serverMailRule?: WriteAudience;
       readonly relay?: KinMessageRelay | undefined;
       readonly passedOn?: KinMessageOrigin | undefined;
       readonly keySource?: string | undefined;
@@ -1739,8 +1775,8 @@ const make = Effect.gen(function* () {
     const message = yield* repo.insertMessage({
       orgId: identity.orgId,
       audience:
-        input.serverMailRule === true
-          ? "owner"
+        input.serverMailRule !== undefined
+          ? input.serverMailRule
           : input.forChat === true
             ? "chat"
             : yield* authorAudience(identity),
@@ -1749,7 +1785,10 @@ const make = Effect.gen(function* () {
       placeReplyFigures: input.placeReplyFigures,
       ...(input.pictureRefs === undefined ? {} : { pictureRefs: input.pictureRefs }),
       ...(identity._tag === "agent" && identity.hostPosted === true
-        ? { serverPosted: input.serverMailRule === true ? ("mail_rule" as const) : (true as const) }
+        ? {
+            serverPosted:
+              input.serverMailRule !== undefined ? ("mail_rule" as const) : (true as const),
+          }
         : {}),
       chatId: input.chatId,
       messageId,
@@ -2035,12 +2074,15 @@ const make = Effect.gen(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(cardTapError),
         )));
+    const key = yield* CodingAgentTap;
     const body = yield* encodeAction({
       widgetId: request.widgetId,
       revision: request.revision,
       actionId: request.actionId,
       ...(request.value === undefined ? {} : { value: request.value }),
-      ...(tap === null ? {} : { text: tap.text }),
+      ...(tap === null
+        ? {}
+        : { text: key === undefined ? tap.text : `My coding agent “${key.label}”: ${tap.text}` }),
       // The server finished this tap itself, so it doesn't wake the lead.
       ...((reminder ?? scheduled ?? socialTap ?? packTap)?.wake === false ||
       runs ||
@@ -2265,8 +2307,8 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const updated = yield* repo.updateWidget({
           ...widget,
-          // Social's cards quote drafts that only owner-level readers may see.
-          audience: ownerCard ? "owner" : "chat",
+          // Social checked every reader in this tap's transaction.
+          audience: "chat",
           state: applied.state,
           ...(socialTap?.action !== "confirm" ? {} : { awaiting: [] }),
           expectedRevision: widget.revision,
@@ -2343,6 +2385,7 @@ const make = Effect.gen(function* () {
       widgetId: widget.widgetId,
       clientId: { kind: "act", id: request.clientActionId },
       ...(runs ? { replies: false as const } : {}),
+      keySource: key === undefined ? undefined : codingAgentSource(key.label),
     });
     if (sealed !== undefined && choice !== null)
       yield* CardPlans.markRan({
@@ -2356,7 +2399,7 @@ const make = Effect.gen(function* () {
     if (answer !== null) {
       const decidedBy = {
         personId: identity.personId,
-        name: (yield* requireRecord(repo.getPerson(identity))).displayName,
+        ...(yield* tapper((yield* requireRecord(repo.getPerson(identity))).displayName)),
       };
       const outcome = changed ?? handled;
       // Compare-and-set on the revision the tap saw: the first answer settles the card.
@@ -2497,7 +2540,7 @@ const make = Effect.gen(function* () {
     const at = yield* now;
     const updated = yield* repo.updateWidget({
       ...widget,
-      audience: "owner",
+      audience: yield* mailRuleAudience(identity.orgId, widget.chatId),
       expectedRevision: widget.revision,
       state,
       closedAt: at,
@@ -2595,12 +2638,18 @@ const make = Effect.gen(function* () {
         ? previous.value
         : yield* requireRecord(repo.getMessage(widget));
     }
+    const key = yield* CodingAgentTap;
     const body = yield* encodeAction({
       widgetId: widget.widgetId,
       revision: request.revision,
       actionId: request.actionId,
       // Not `text`: the agent reads that as the person's own words, and the card's result already tells it.
-      ...(settled.said === undefined ? {} : { answer: settled.said }),
+      ...(settled.said === undefined
+        ? {}
+        : {
+            answer:
+              key === undefined ? settled.said : `My coding agent “${key.label}”: ${settled.said}`,
+          }),
       handled: true,
       ask: true,
     }).pipe(Effect.mapError(() => invalidState));
@@ -2614,6 +2663,7 @@ const make = Effect.gen(function* () {
       widgetId: widget.widgetId,
       replies: false,
       publish: false,
+      keySource: key === undefined ? undefined : codingAgentSource(key.label),
       clientId: { kind: "act", id: request.clientActionId },
     });
     const at = (yield* requireRecord(repo.getMessage(widget))).seq;
@@ -2639,6 +2689,14 @@ const make = Effect.gen(function* () {
     const { widget, member } = yield* tapTarget(identity, request.widgetId);
     if (widget.type === KIN_MAIL_RULE_CARD_TYPE)
       return yield* actOnMailRule(identity, member, widget, request);
+    const handover = OPEN_CARD_HANDOVERS.get(widget.type);
+    if (
+      handover !== undefined &&
+      !(yield* holds(identity.orgId, identity.personId, handover).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
+    )
+      return yield* notAllowed;
     if (
       widget.type === "choice" &&
       widget.closedAt === null &&
@@ -2838,7 +2896,7 @@ const make = Effect.gen(function* () {
         audience: "chat",
         state: {
           ...card,
-          dismissed: { personId: identity.personId, name: capText(name, 200), at },
+          dismissed: { personId: identity.personId, ...(yield* tapper(capText(name, 200))), at },
         },
         awaiting: [],
         expectedRevision: widget.revision,
@@ -3420,9 +3478,10 @@ const make = Effect.gen(function* () {
       readonly askPersonId?: KinPersonId;
       readonly forChat?: true;
       readonly silent?: true | undefined;
+      readonly mailRule?: true;
     },
   ) {
-    const mailRule = input.type === KIN_MAIL_RULE_CARD_TYPE;
+    const mailRule = input.type === KIN_MAIL_RULE_CARD_TYPE || input.mailRule === true;
     if (mailRule && identity.hostPosted !== true) return yield* notAllowed;
     // A proposal can name a lead before its first turn has a runtime thread.
     const member = yield* mailRule
@@ -3482,7 +3541,9 @@ const make = Effect.gen(function* () {
       clientId: { kind: "send", id: input.clientMessageId },
       publish: false,
       ...(identity.hostPosted === true ? { serverCard: true } : {}),
-      ...(mailRule ? { serverMailRule: true } : {}),
+      ...(mailRule
+        ? { serverMailRule: yield* mailRuleAudience(identity.orgId, input.chatId) }
+        : {}),
       ...(input.forChat === true ? { forChat: true } : {}),
       silent: input.silent ?? (held ? true : undefined),
     });
@@ -3507,7 +3568,7 @@ const make = Effect.gen(function* () {
     yield* repo.insertWidget({
       ...widget,
       audience: mailRule
-        ? "owner"
+        ? yield* mailRuleAudience(identity.orgId, input.chatId)
         : input.forChat === true
           ? "chat"
           : yield* authorAudience(identity),
@@ -4007,7 +4068,7 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: kinIsPeopleChat(chat)
             ? "A chat between two people can't be cleared."
-            : "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
+            : "Only an owner or the teammate who made this group and still runs it can clear it.",
         });
       // A teammate never clears a group while an owner or co-owner is in it, or while a Confirm
       // in it still waits; once they have left, what they wrote goes with the rest.
@@ -5098,11 +5159,11 @@ const make = Effect.gen(function* () {
         // Whatever page it asks for, a shared turn sees nothing below the chat's history floor.
         fromHistoryFloor: "sharedTurn" in viewer && viewer.sharedTurn,
       });
-      // An agent reads "owner" as the company's owner now: a chat's stored `owner` role only says
+      // An agent reads "owner" as an owner now: a chat's stored `owner` role only says
       // who runs a group, and a teammate can hold it.
       const owners =
         identity._tag === "agent"
-          ? yield* companyOwnerPeople(identity.orgId).pipe(
+          ? yield* ownerLevelPeople(identity.orgId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.mapError(toPersistenceSqlError("KinChatService.read")),
             )
@@ -5951,6 +6012,9 @@ const make = Effect.gen(function* () {
       if (row === undefined) return yield* notFound;
       return { askId: opened.askId, ...row, retry: opened.retry };
     }, Effect.mapError(askError)),
+    reviseHostAsk: Effect.fn("KinChatService.reviseHostAsk")((input) =>
+      asks.revise(input).pipe(Effect.mapError(askError)),
+    ),
     sweepAsks: Effect.fn("KinChatService.sweepAsks")((orgId, at) =>
       asks
         .expire(orgId, at)
@@ -5970,6 +6034,7 @@ const make = Effect.gen(function* () {
               ? { askPersonId: input.addressedTo.personId }
               : {}),
             ...(input.forChat === true ? { forChat: true as const } : {}),
+            ...(input.mailRule === true ? { mailRule: true as const } : {}),
             silent: input.silent,
           }),
         ),
@@ -6185,7 +6250,7 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const closed = yield* repo.updateWidget({
           ...older,
-          audience: "owner",
+          audience: yield* mailRuleAudience(identity.orgId, older.chatId),
           state: { ...state, decision: { status: "replaced" } } satisfies KinMailRuleCardState,
           expectedRevision: older.revision,
           closedAt: at,

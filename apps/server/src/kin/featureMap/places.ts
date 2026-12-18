@@ -177,11 +177,11 @@ export const KIN_PLACES = [
     ],
     "roles": {
       "owner": "both",
-      "co_owner": "none",
+      "co_owner": "both",
       "lead": "none",
       "member": "none"
     },
-    "note": "Each agent's character is a private company doc it owns (kept on its page, owner level). The owner changes it by telling the agent in its chat, or from the host with `kin lead character`; its history brings back an older one. Other people's turns carry only its voice. \"Undo it\" in the owner's chat shows the agent what it changed lately, so it can put it back.",
+    "note": "Each agent's character is a private company doc it owns (kept on its page, owner level). An owner changes it by telling the agent in its chat, or from the host with `kin lead character`; its history brings back an older one. Other people's turns carry only its voice. \"Undo it\" in the owner's chat shows the agent what it changed lately, so it can put it back.",
     "form": false
   },
   {
@@ -370,6 +370,25 @@ export const KIN_PLACES = [
       "member": "none"
     },
     "note": "Through T3's delegate_task in an owner-level chat, under the daily limit for tasks; the agent stops one with task_cancel. A teammate's coding request goes to the owner as a question.",
+    "form": false
+  },
+  {
+    "id": "research-helpers",
+    "name": "An agent starts research helpers and writes one report from what they found",
+    "web": [
+      "chat"
+    ],
+    "phone": [
+      "tab:chats",
+      "KinChat"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Up to four read-only helpers act as the turn that started them, with its gates and marks, so they read only what everyone behind it may; the chat shows one busy line with Stop while they read, and messages wait for the report.",
     "form": false
   },
   {
@@ -902,9 +921,9 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
-    "note": "A lead may mark a task Private and undo their own mark; one line under it says who still sees it. Sharing with the team is owner-level.",
+    "note": "Anyone on a task's project, its lead or not, may mark it Private and undo their own mark; one line under it says who still sees it. Sharing with the team is owner-level.",
     "form": true
   },
   {
@@ -941,7 +960,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A lead reaches Money for the projects they lead. A member reaches it read-only once the owner turns on Can see Money on their teammate sheet, and then sees only what is shared with the team; without it, no amount.",
+    "note": "A member, a project's lead too, reaches it read-only once the owner turns on Can see Money on their teammate sheet, and then sees only what is shared with the team and the quotes and invoices of projects they are on; without it, no amount. Leading a project opens no Money.",
     "form": false
   },
   {
@@ -978,7 +997,7 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
+      "lead": "none",
       "member": "none"
     },
     "note": "",
@@ -1044,7 +1063,7 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
+      "lead": "none",
       "member": "none"
     },
     "note": "",
@@ -1362,7 +1381,7 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
+      "lead": "none",
       "member": "none"
     },
     "note": "",
@@ -1532,7 +1551,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Its people list its tasks as they see them; a task marked Private stays out. The lead can edit their project's details and pin a note. Money and access controls stay with the owner level.",
+    "note": "Its people list its tasks as they see them; a task marked Private stays out. Anyone on it, its lead or not, can edit its details and pin a note; its notes, price and terms need Can see Money. The lead is a label for who is asked first. Money and access controls stay with the owner level.",
     "form": false
   },
   {
@@ -1772,7 +1791,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A campaign is a project. Its results, lists and exports hold only what the reader sees in Clients; without Clients there are no results or tag lists, and a project's lead exports names. On the web the owner level exports the clients list from the bar's Add menu (\"Export this list\", beside Import); a teammate keeps Export list under the list.",
+    "note": "A campaign is a project. Its results, lists and exports hold only what the reader sees in Clients; without Clients there are no results, tag lists or exports, lead or not. On the web the owner level exports the clients list from the bar's Add menu (\"Export this list\", beside Import); a teammate keeps Export list under the list.",
     "form": false
   },
   {
@@ -1792,9 +1811,9 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
-    "note": "The owner, a co-owner or the project's lead puts people and agents on it and takes them off; also from a teammate's sheet and when making a project. The person is told once, with a link; taken off, its tasks leave their list at once.",
+    "note": "The owner, a co-owner or anyone on it puts people and agents on it and takes them off; also from a teammate's sheet and when making a project. The person is told once, with a link; taken off, its tasks leave their list at once.",
     "form": true
   },
   {
@@ -1837,7 +1856,7 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
     "note": "Members see the milestones; only those who can add one are told to.",
     "form": true
@@ -1961,7 +1980,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level, and a project's lead for that project's docs, change a section by hand (kin.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (kin.docs.readers) and owners may widen it.",
+    "note": "The owner level, and anyone on a project for that project's docs, change a section by hand (kin.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (kin.docs.readers) and owners may widen it.",
     "form": false
   },
   {
@@ -1979,7 +1998,7 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
     "note": "Whoever may change a doc by hand moves it to Files' Trash and gets an Undo; Trash lists who deleted each and when, with Restore. Not for an agent's character or What we sell. An open send card for the doc closes as \"Deleted with its draft\". Agents delete with doc_move archived, into the same place.",
     "form": false
@@ -2003,7 +2022,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level can restore a version; a project lead can restore versions they see on their own project.",
+    "note": "The owner level can restore a version; anyone on a project can restore versions they see on its docs.",
     "form": false
   },
   {
@@ -2043,9 +2062,9 @@ export const KIN_PLACES = [
       "owner": "both",
       "co_owner": "both",
       "lead": "both",
-      "member": "none"
+      "member": "both"
     },
-    "note": "A project lead can file their own unfiled doc, or move a doc between projects they lead. Company docs and policies stay with the owner or a co-owner.",
+    "note": "Anyone on a project can file their own unfiled doc there, or move a doc between projects they are on. Company docs and policies stay with the owner or a co-owner.",
     "form": true
   },
   {
@@ -2079,10 +2098,10 @@ export const KIN_PLACES = [
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "none",
-      "member": "none"
+      "lead": "both",
+      "member": "both"
     },
-    "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
+    "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. Anyone can start or edit a team list; money columns, private lists, sharing toggles and archiving a list with entries stay owner-level. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
     "form": true
   },
   {
@@ -2901,7 +2920,30 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Removing access changes access only: open tasks stay theirs and show under Needs you, and a new link from the owner brings back their level, places, chats and tasks.",
+    "note": "Removing access changes access only: open tasks stay theirs and show under Needs you, and a new link from any owner brings back their places, chats and tasks at the chosen level.",
+    "form": false
+  },
+  {
+    "id": "handovers",
+    "name": "Hand a teammate one of the owner's things, and take it back",
+    "synonyms": [
+      "Let someone record money",
+      "Who can send from a mailbox",
+      "Give a teammate access"
+    ],
+    "web": [
+      "settings",
+      "section:Team",
+      "sheet:Teammate"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once. The phone app shows none yet.",
     "form": false
   },
   {
@@ -3179,7 +3221,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The host lets a co-owner edit a teammate's profile, but both clients offer the edit to the owner himself only (kinMayEditProfile).",
+    "note": "Owners edit other profiles. Everyone edits their own.",
     "form": true
   },
   {
@@ -3250,7 +3292,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The owner sets or confirms anyone's username; a co-owner can do this for a member. A name an owner or co-owner sets for themselves or on Team is confirmed at once.",
+    "note": "Any owner can set or confirm a GitHub username. A name an owner or co-owner sets for themselves or on Team is confirmed at once.",
     "form": false
   },
   {
@@ -3272,7 +3314,7 @@ export const KIN_PLACES = [
       "lead": "web",
       "member": "web"
     },
-    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets, restart watches and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. Answering cards, money or mail leaving the company, people and access, connections and keys, the host and settings, and deleting or archiving have no tool, and the repository refuses any key-marked write that drops anything or touches a money list but making an invoice draft: the server's MCP instructions say so. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. At most three live keys, 30 days each. Settings → Profile on the web shows the same section.",
+    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets, restart watches and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. At most three live keys, 30 days each. Settings → Profile on the web shows the same section.",
     "form": false
   },
   {
@@ -3294,7 +3336,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Read and Remove only; nobody makes a key for someone else. The host lets a co-owner remove a member's keys but not the owner's or another co-owner's, and removing access ends them all.",
+    "note": "Read and Remove only; nobody makes a key for someone else. Any owner may remove another person's keys. Removing access ends them all.",
     "form": false
   },
   {

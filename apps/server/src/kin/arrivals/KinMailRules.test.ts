@@ -35,7 +35,15 @@ import * as TestClock from "effect/testing/TestClock";
 import * as EventQueue from "../lead/KinEventQueue.ts";
 import { mailLine } from "../pulse/outside.ts";
 import { wakePlaybookMail } from "./rulePlaybook.ts";
-import { SHARED_THREAD_PREFIX, turnAudience, turnChat } from "../lead/Audience.ts";
+import {
+  effectiveAudience,
+  SHARED_THREAD_PREFIX,
+  turnAskerIsOwnerLevel,
+  turnAudience,
+  turnChat,
+  turnHeldAskers,
+  turnHolds,
+} from "../lead/Audience.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
@@ -52,6 +60,8 @@ import RemovedRuleCards from "../persistence/migrations/K240_RemovedRuleCards.ts
 import RemovedRuleLimits from "../persistence/migrations/K242_RemovedRuleLimits.ts";
 import * as MailRules from "./KinMailRules.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
+import type { ActionTap } from "../widgets/cardActions.ts";
+import { askAboutFailedSenders, runRuleHeld } from "./ruleHeldCard.ts";
 import { mailRuleTap } from "./mailRuleTap.ts";
 import { proposeMailRule } from "./proposeMailRule.ts";
 import { prepareMailRule } from "./ruleDraft.ts";
@@ -67,6 +77,7 @@ import {
   matchingRules,
 } from "./ruleWake.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
+import { matchMailRule } from "./ruleMatch.ts";
 
 const orgId = KinOrgId.make("org");
 const agentId = KinAgentId.make("finance");
@@ -246,7 +257,6 @@ it.effect(
       assert.strictEqual((yield* rules.list(owners, { orgId })).rules.length, 1);
       const forbidden: ReadonlyArray<Effect.Effect<unknown, KinChatError>> = [
         rules.createFromTap(teammates, tap),
-        rules.list(teammates, { orgId }),
         rules.history(teammates, ref),
         rules.preview(teammates, ref),
         rules.runNow(teammates, ref),
@@ -256,6 +266,8 @@ it.effect(
       ];
       for (const refused of forbidden)
         assert.strictEqual((yield* refused.pipe(Effect.asVoid, Effect.flip)).reason, "not_allowed");
+      // A teammate's list is only their own rules: none here.
+      assert.isEmpty((yield* rules.list(teammates, { orgId })).rules);
       assert.strictEqual((yield* rules.pause(owners, ref)).pausedWhy, "person");
       assert.strictEqual((yield* rules.resume(owners, resume)).state, "on");
       yield* rules.pause(owners, ref);
@@ -329,10 +341,7 @@ it.effect("lists only recently removed rules and reads history after mailbox rem
       [recent.ruleId],
     );
     assert.isEmpty((yield* rules.list(owners, { ...removed, connectionId: "own" })).rules);
-    assert.strictEqual(
-      (yield* rules.list(teammates, removed).pipe(Effect.flip)).reason,
-      "not_allowed",
-    );
+    assert.isEmpty((yield* rules.list(teammates, removed)).rules);
     assert.deepStrictEqual(
       (yield* rules.list(owners, { orgId })).rules.map(({ ruleId }) => ruleId),
       [active.ruleId],
@@ -1155,13 +1164,7 @@ it.effect(
 
 it.effect.each([
   ["live failure", "passed", liveFail, true, "no_match"],
-  [
-    "two live results",
-    "passed",
-    { ...livePass, results: [dmarcPass, dmarcPass] },
-    true,
-    "no_match",
-  ],
+  ["two live results", "passed", { ...livePass, results: [dmarcPass, dmarcPass] }, true, "queued"],
   ["live pass", "not checked", livePass, true, "queued"],
   ["unreadable mail", "passed", null, true, "unavailable"],
   ["no sender filter", "not checked", null, false, "queued"],
@@ -1311,6 +1314,200 @@ it.effect(
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = ${rhea}`;
       assert.deepStrictEqual(yield* checkRuleWake(event), { held: "setter_left" });
     }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
+  "a teammate who reads a company mailbox owns their rule: theirs to list and turn off, run as them, held once they can't read it",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      const queue = yield* EventQueue.KinEventQueue;
+      const zoyaChat = KinChatId.make("zoya-finance");
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, direct_key, last_seq, created_at)
+        VALUES ('org', ${zoyaChat}, 'direct', 'zoya:finance', 0, '2026-11-27')`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, person_id, member_id,
+        role, joined_at) VALUES ('org', ${zoyaChat}, 'person', 'zoya', 'zoya-m', 'member', '2026-11-27')`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, agent_id, member_id,
+        role, joined_at) VALUES ('org', ${zoyaChat}, 'agent', 'finance', 'zoya-fin-m', 'member', '2026-11-27')`;
+      yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+        from_address, noticed_at, class, state, sender_check)
+        VALUES ('org', 'juniper-invoice', 'mail', 'juniper-invoice', 'bill@juniper.example',
+          0, 'known_biller', 'settled', 'passed')`;
+      const zoyaTap = { ...tap, chatId: zoyaChat, tapId: "zoya-tap" };
+      const giveMailbox = sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by,
+        given_at) VALUES ('org', 'zoya', 'mailbox', 'mail', 'rhea', 1)`;
+      const takeMailbox = sql`DELETE FROM kin_handovers WHERE person_id = 'zoya'`;
+      // Reading the company calendar is not reading the mailbox.
+      assert.strictEqual(
+        (yield* rules.createFromTap(teammates, zoyaTap).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      yield* giveMailbox;
+      const theirs = yield* rules.createFromTap(teammates, zoyaTap);
+      assert.strictEqual(theirs.saidBy, zoya);
+      const ours = yield* rules.createFromTap(owners, tap);
+      const zoyaRef = { orgId, ruleId: theirs.ruleId };
+      const meeraRef = { orgId, ruleId: ours.ruleId };
+
+      assert.deepStrictEqual(
+        (yield* rules.list(teammates, { orgId })).rules.map(({ ruleId }) => ruleId),
+        [theirs.ruleId],
+      );
+      assert.deepStrictEqual(
+        (yield* rules.list(owners, { orgId })).rules.map(({ ruleId, setterName }) => [
+          ruleId,
+          setterName,
+        ]),
+        [
+          [theirs.ruleId, "Zoya"],
+          [ours.ruleId, "Meera"],
+        ],
+      );
+      const refused: ReadonlyArray<Effect.Effect<unknown, KinChatError>> = [
+        rules.pause(teammates, meeraRef),
+        rules.remove(teammates, meeraRef),
+        rules.history(teammates, meeraRef),
+        rules.resume(teammates, { ...meeraRef, agentId, chatId, tapId: "not-hers" }),
+        // The limit, the words and a run by hand stay the owner level's.
+        rules.setLimit(teammates, { ...zoyaRef, monthlyCap: 99 }),
+        rules.update(teammates, { ...zoyaRef, match, what: "Send it." }),
+        rules.runNow(teammates, zoyaRef),
+        rules.preview(teammates, zoyaRef),
+      ];
+      for (const one of refused)
+        assert.strictEqual((yield* one.pipe(Effect.asVoid, Effect.flip)).reason, "not_allowed");
+      assert.strictEqual((yield* rules.pause(teammates, zoyaRef)).state, "paused");
+      const resumed = yield* rules.resume(teammates, {
+        ...zoyaRef,
+        agentId,
+        chatId: zoyaChat,
+        tapId: "zoya-resume",
+      });
+      assert.deepStrictEqual([resumed.state, resumed.saidBy], ["on", zoya]);
+      assert.isArray((yield* rules.history(teammates, zoyaRef)).entries);
+      // An owner's pause and resume leave it Zoya's: hers to list, in her chat, run as her.
+      yield* rules.pause(owners, zoyaRef);
+      const ownerResumed = yield* rules.resume(owners, {
+        ...zoyaRef,
+        agentId,
+        chatId,
+        tapId: "owner-resume",
+      });
+      assert.deepStrictEqual(
+        [ownerResumed.state, ownerResumed.saidBy, ownerResumed.chatId],
+        ["on", zoya, zoyaChat],
+      );
+      assert.deepStrictEqual(
+        (yield* rules.list(teammates, { orgId })).rules.map(({ ruleId }) => ruleId),
+        [theirs.ruleId],
+      );
+
+      // An owner's run of it still runs as Zoya: what she holds, never an owner's reach.
+      assert.strictEqual((yield* rules.runNow(owners, zoyaRef)).status, "queued");
+      const wakeupId = KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD9");
+      const [ready] = yield* queue.readyLeads(orgId);
+      yield* TestClock.setTime(ready!.readyAt);
+      const [event] = yield* queue.claim({ orgId, agentId, wakeupId, model: "fixture" });
+      if (event?._tag !== "pulse") return assert.fail("Expected a rule pulse.");
+      const turn = { orgId, agentId, wakeupId };
+      assert.deepStrictEqual(yield* checkRuleWake(event), { setterName: "Zoya", what: tap.what });
+      assert.strictEqual(yield* effectiveAudience(turn), "shared");
+      assert.deepStrictEqual(yield* turnHeldAskers(turn), [zoya]);
+      assert.isFalse(yield* turnAskerIsOwnerLevel(turn));
+      assert.isTrue(yield* turnHolds(turn, "mailbox", "mail"));
+      assert.isFalse(yield* turnHolds(turn, "money"));
+      assert.isFalse(yield* turnHolds(turn, "mailbox", "own"));
+
+      // Taken back: the rule holds its mail and its turn reads the mailbox no more.
+      yield* takeMailbox;
+      assert.deepStrictEqual(yield* checkRuleWake(event), { held: "setter_demoted" });
+      assert.isFalse(yield* turnHolds(turn, "mailbox", "mail"));
+      const listed = (yield* rules.list(teammates, { orgId })).rules;
+      assert.deepStrictEqual(
+        listed.map(({ ruleId, setterDemoted }) => [ruleId, setterDemoted]),
+        [[theirs.ruleId, true]],
+      );
+      assert.strictEqual(
+        (yield* rules.history(teammates, zoyaRef).pipe(Effect.flip)).reason,
+        "not_allowed",
+      );
+      assert.strictEqual((yield* rules.remove(teammates, zoyaRef)).state, "removed");
+
+      // A leaver's rules pause, as an owner's do.
+      yield* giveMailbox;
+      const again = yield* rules.createFromTap(teammates, { ...zoyaTap, tapId: "zoya-again" });
+      yield* sql`UPDATE kin_people SET removed_at = 5 WHERE person_id = 'zoya'`;
+      yield* pauseMailRulesFor(orgId, { kind: "left", id: zoya }, 5);
+      const left = (yield* rules.list(owners, { orgId })).rules.find(
+        ({ ruleId }) => ruleId === again.ruleId,
+      );
+      assert.deepStrictEqual([left?.state, left?.pausedWhy], ["paused", "left"]);
+    }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
+  "a held-mail card on a teammate's rule: they release its held senders, only an owner raises its limit",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, direct_key, last_seq, created_at)
+        VALUES ('org', 'zoya-finance', 'direct', 'zoya:finance', 0, '2026-11-27')`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, person_id, member_id,
+        role, joined_at) VALUES ('org', 'zoya-finance', 'person', 'zoya', 'zoya-m', 'member', '2026-11-27')`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, agent_id, member_id,
+        role, joined_at) VALUES ('org', 'zoya-finance', 'agent', 'finance', 'zoya-fin-m', 'member', '2026-11-27')`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES ('org', 'zoya', 'mailbox', 'mail', 'rhea', 1)`;
+      const zoyaChat = KinChatId.make("zoya-finance");
+      const theirs = yield* rules.createFromTap(teammates, {
+        ...tap,
+        chatId: zoyaChat,
+        tapId: "zoya-tap",
+      });
+      const ours = yield* rules.createFromTap(owners, tap);
+      const widget = { widgetId: KinWidgetId.make("held-card") } as unknown as ActionTap["widget"];
+      const tapBy = (personId: KinPersonId): ActionTap => ({
+        orgId,
+        widget,
+        personId,
+        memberId: undefined,
+        now: 1_000,
+      });
+      const plan = (ruleId: string, why: "sender_failed" | "monthly_limit") =>
+        ({
+          kind: "rule_held_keep",
+          ruleId,
+          why,
+          month: why === "monthly_limit" ? "2026-11" : null,
+          label: "Juniper",
+          heldThrough: null,
+        }) as const;
+      assert.strictEqual(
+        (yield* runRuleHeld(tapBy(zoya), plan(theirs.ruleId, "sender_failed"))).title,
+        "Kept holding",
+      );
+      for (const [ruleId, why] of [
+        [theirs.ruleId, "monthly_limit"],
+        [ours.ruleId, "sender_failed"],
+      ] as const)
+        assert.strictEqual(
+          (yield* runRuleHeld(tapBy(zoya), plan(ruleId, why)).pipe(Effect.flip)).reason,
+          "not_allowed",
+        );
+      assert.strictEqual(
+        (yield* runRuleHeld(tapBy(meera), plan(theirs.ruleId, "monthly_limit"))).title,
+        "Left stopped",
+      );
+      // Once she can't read the mailbox, its held mail is an owner's to release.
+      yield* sql`DELETE FROM kin_handovers WHERE person_id = 'zoya'`;
+      assert.strictEqual(
+        (yield* runRuleHeld(tapBy(zoya), plan(theirs.ruleId, "sender_failed")).pipe(Effect.flip))
+          .reason,
+        "not_allowed",
+      );
+    }).pipe(Effect.provide(fixture)),
 );
 
 it.effect("a queued mail rule wake drops quietly when edited filters no longer match it", () =>
@@ -1469,17 +1666,25 @@ it.effect(
       const [demoted] = (yield* rules.list(rheas, { orgId })).rules;
       assert.include(demoted, { state: "on", setterDemoted: true });
       assert.deepStrictEqual(yield* stored, before);
-      assert.strictEqual(
-        (yield* rules.runNow(rheas, ref).pipe(Effect.flip)).reason,
-        "not_allowed",
+      const refused = yield* rules.runNow(rheas, ref).pipe(Effect.flip);
+      assert.deepStrictEqual(
+        [refused.reason, refused.message],
+        [
+          "invalid_state",
+          "The person who set up this rule can no longer read its mailbox, so it won't run.",
+        ],
         "Run now",
       );
       assert.deepStrictEqual(yield* sql`SELECT event_id FROM kin_events`, []);
-      for (const viewer of [teammates, owners])
-        assert.strictEqual(
-          (yield* rules.list(viewer, { orgId }).pipe(Effect.flip)).reason,
-          "not_allowed",
-        );
+      // A teammate lists only their own rules: Meera still sees hers, held, to turn off.
+      assert.isEmpty((yield* rules.list(teammates, { orgId })).rules);
+      assert.deepStrictEqual(
+        (yield* rules.list(owners, { orgId })).rules.map(({ ruleId, setterDemoted }) => [
+          ruleId,
+          setterDemoted,
+        ]),
+        [[rule.ruleId, true]],
+      );
       // A co-owner again: the flag clears.
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${meera}`;
       const [restored] = (yield* rules.list(rheas, { orgId })).rules;
@@ -1722,7 +1927,7 @@ it.effect(
       // The rule is not active until an owner or co-owner taps Confirm on the card.
       assert.isEmpty(yield* sql`SELECT rule_id FROM kin_mail_rules WHERE org_id = ${orgId}`);
 
-      // 2. Teammate's direct chat turn is refused with the owner-only reason.
+      // 2. A teammate's direct chat turn is refused until they read the mailbox.
       const zoyaChat = KinChatId.make("zoya-finance");
       yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, direct_key, last_seq, created_at)
         VALUES (${orgId}, ${zoyaChat}, 'direct', 'zoya:finance', 0, ${at})`;
@@ -1759,7 +1964,110 @@ it.effect(
       assert.strictEqual(zoyaRefused.reason, "not_allowed");
       assert.strictEqual(
         zoyaRefused.message,
-        "Only the owner or a co-owner can manage mail rules.",
+        "The person asking can't read this mailbox, so nothing was proposed. A mail rule goes only on a company mailbox its asker can read.",
+      );
+      // Handed the mailbox, her own words in her own chat draw the same card, and her tap makes it hers.
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, 'zoya', 'mailbox', ${connectionId}, 'rhea', 1)`;
+      const zoyaProposed = yield* proposeMailRule(zoyaTurn, {
+        sourceEventId: "ev-zoya",
+        connectionId,
+        match,
+        what: "File the bill.",
+      });
+      const zoyaCard = Option.getOrThrow(
+        yield* repo.getWidget({ orgId, widgetId: zoyaProposed.widgetId }),
+      );
+      assert.strictEqual(zoyaCard.chatId, zoyaChat);
+      const chat = yield* ChatService.KinChatService;
+      const rules = yield* MailRules.KinMailRules;
+      yield* chat.attachMailRuleTap((input) =>
+        mailRuleTap(input).pipe(
+          Effect.provideService(MailRules.KinMailRules, rules),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
+      );
+      yield* chat.act(teammates, {
+        widgetId: zoyaCard.widgetId,
+        revision: zoyaCard.revision,
+        actionId: "turn_on",
+        clientActionId: "zoya-turn-on",
+      });
+      const zoyaOn = yield* decodeCard(
+        Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: zoyaCard.widgetId })).state,
+      );
+      if (zoyaOn.decision.status !== "on") return assert.fail("Expected the rule on.");
+      assert.deepStrictEqual(
+        yield* sql`SELECT said_by AS "saidBy", chat_id AS "chatId" FROM kin_mail_rules
+          WHERE rule_id = ${zoyaOn.decision.ruleId}`,
+        [{ saidBy: zoya, chatId: zoyaChat }],
+      );
+      // Her rule's held-senders card is in her own chat as she reads it, and her tap runs it,
+      // even while the lead's thread runs an owner-only turn elsewhere.
+      const zoyaRule = zoyaOn.decision.ruleId;
+      yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at)
+        VALUES (${orgId}, 'lead-thread', ${agentId}, ${at})`;
+      const busyMsg = KinMessageId.make("msg-owner-busy");
+      yield* postTyped(chatId, busyMsg, meera, "meera-m");
+      yield* startTurn({
+        wakeupId: KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80J99"),
+        threadId: ThreadId.make("lead-thread"),
+        eventId: "ev-owner-busy",
+        tag: "chat.message",
+        audience: "owner_only",
+        eventJson: {
+          _tag: "chat.message",
+          orgId,
+          eventId: "ev-owner-busy",
+          agentId,
+          chatId,
+          messageId: busyMsg,
+          receivedAt: at,
+          provenance: { _tag: "human", personId: meera },
+        },
+      });
+      yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+          from_address, noticed_at, class, state, sender_check, rule_id, rule_state, rule_held_at)
+        VALUES (${orgId}, 'zoya-held', ${connectionId}, 'zoya-held', 'bill@juniper.example',
+          ${now}, 'known_biller', 'settled', 'failed', ${zoyaRule}, 'held_unverified', ${now})`;
+      yield* askAboutFailedSenders(
+        { orgId, ruleId: zoyaRule, agentId, chatId: zoyaChat },
+        "Juniper",
+        now,
+      ).pipe(Effect.provideService(ChatService.KinChatService, chat));
+      const page = { chatId: zoyaChat, beforeSeq: 10_000, limit: 50 };
+      const heldCard = (yield* chat.history(teammates, page)).widgets.find(
+        (one) => one.type === "choice",
+      );
+      if (heldCard === undefined) return assert.fail("Expected the held-senders card for Zoya.");
+      const arjun = [
+        { _tag: "person", orgId, personId: KinPersonId.make("arjun") },
+      ] satisfies ReadonlyArray<PersonIdentity>;
+      yield* sql`INSERT INTO kin_people (org_id, person_id, handle, display_name, created_at, access)
+        VALUES (${orgId}, 'arjun', 'arjun', 'Arjun', ${at}, 'member')`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, 'arjun', 'mailbox', ${connectionId}, 'rhea', 1)`;
+      const heldTap = {
+        widgetId: heldCard.widgetId,
+        revision: heldCard.revision,
+        actionId: "choose",
+        value: "option-1",
+      };
+      assert.strictEqual((yield* chat.history(arjun, page).pipe(Effect.flip))._tag, "KinChatError");
+      assert.strictEqual(
+        (yield* chat.act(arjun, { ...heldTap, clientActionId: "arjun-run" }).pipe(Effect.flip))
+          ._tag,
+        "KinChatError",
+      );
+      yield* chat.attachChoiceAnswers((input) =>
+        input.plan?.kind === "rule_held_run" || input.plan?.kind === "rule_held_keep"
+          ? runRuleHeld(input, input.plan).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+          : Effect.undefined,
+      );
+      yield* chat.act(teammates, { ...heldTap, clientActionId: "zoya-run" });
+      assert.deepStrictEqual(
+        yield* sql`SELECT rule_state AS state FROM kin_arrivals WHERE arrival_id = 'zoya-held'`,
+        [{ state: "batched" }],
       );
 
       // 3. Owner in a group chat is refused with the direct-chat reason.
@@ -1967,5 +2275,81 @@ it.effect(
       });
       assert.deepStrictEqual(fixed.match?.classes, null);
       assert.isTrue((yield* activeRuleIds(orgId, connectionId)).has("rule_legacy_biller"));
+    }).pipe(Effect.provide(fixture)),
+);
+
+it.effect(
+  "a rule whose only condition is retired stays held when saved with no filter, and runs only its own mail once given one",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      const what = "File bills from known billers.";
+      const legacy = (ruleId: string, stored: object) => {
+        const json = JSON.stringify(stored);
+        return sql`INSERT INTO kin_mail_rules (org_id, rule_id, connection_id, match_json, what,
+          agent_id, chat_id, said_by, source_event, content_sha256, state, monthly_cap, created_at, updated_at)
+          VALUES (${orgId}, ${ruleId}, ${connectionId}, ${json}, ${what}, ${agentId}, ${chatId},
+            ${meera}, ${`tap-${ruleId}`}, ${mailRuleContentHash(json, what)}, 'on', 30, 1, 1)`;
+      };
+      const retiredOnly = {
+        from: [],
+        subjectHas: [],
+        withFile: null,
+        classes: ["known_biller"] as const,
+      };
+      yield* legacy("rule_retired", retiredOnly);
+      yield* legacy("rule_mixed", { ...retiredOnly, from: [{ domain: "juniper.example" }] });
+      const active = () => activeRuleIds(orgId, connectionId);
+      const mail = (fromAddress: string, subject: string) => ({
+        class: "client",
+        connectionId,
+        fromAddress,
+        hasFile: false,
+        senderCheck: "passed" as const,
+        subject,
+      });
+      const lunch = mail("hello@elsewhere.example", "Team lunch");
+      const bill = mail("bill@juniper.example", "Juniper invoice");
+      const runs = (ruleId: string) =>
+        Effect.map(rules.list(owners, { orgId, connectionId }), ({ rules }) => {
+          const rule = rules.find((one) => one.ruleId === ruleId)!;
+          return [lunch, bill].map((one) => matchMailRule({ ...rule.match!, connectionId }, one));
+        });
+      assert.deepStrictEqual([...(yield* active())], []);
+      // Its held run reaches released phones as a reason they decode, with the precise one beside it.
+      yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+        from_address, noticed_at, class, state, sender_check)
+        VALUES (${orgId}, 'held-bill', ${connectionId}, 'held-bill', 'bill@juniper.example', 1,
+          'automated_file', 'settled', 'passed')`;
+      yield* sql`INSERT INTO kin_mail_rule_runs (org_id, event_id, arrival_id, rule_id, state,
+        manual, outcome, hold_reason, settled_at)
+        VALUES (${orgId}, 'held-wake', 'held-bill', 'rule_retired', 'woke', 0, 'held',
+          'condition_retired', 1)`;
+      const [heldRun] = (yield* rules.history(owners, { orgId, ruleId: "rule_retired" })).entries;
+      assert.include(heldRun, { holdReason: "wording_changed", conditionRetired: true });
+
+      // Edit → Save unchanged: the form leaves the retired condition out and names nothing else.
+      const empty = { from: [], subjectHas: [], withFile: null, classes: null };
+      const refused = yield* rules
+        .update(owners, { orgId, ruleId: "rule_retired", match: empty, what })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.reason, "invalid_state");
+      assert.include(refused.message, "isn't supported anymore");
+      assert.deepStrictEqual([...(yield* active())], []);
+      const kept = (yield* rules.list(owners, { orgId, connectionId })).rules;
+      assert.deepStrictEqual(kept.find((one) => one.ruleId === "rule_retired")?.match, retiredOnly);
+
+      const juniper = { ...empty, from: [{ domain: "juniper.example" }] };
+      yield* rules.update(owners, { orgId, ruleId: "rule_retired", match: juniper, what });
+      assert.deepStrictEqual(yield* runs("rule_retired"), ["no_match", "match"]);
+      // With a condition still valid beside the retired one, saving keeps that one as today.
+      yield* rules.update(owners, { orgId, ruleId: "rule_mixed", match: juniper, what });
+      assert.deepStrictEqual(yield* runs("rule_mixed"), ["no_match", "match"]);
+      assert.sameMembers([...(yield* active())], ["rule_retired", "rule_mixed"]);
+
+      // Any mail stays a rule someone can choose: its card reads "Any mail to this mailbox".
+      const anyMail = yield* rules.createFromTap(owners, { ...tap, match: empty });
+      assert.deepStrictEqual(yield* runs(anyMail.ruleId), ["match", "match"]);
     }).pipe(Effect.provide(fixture)),
 );

@@ -12,7 +12,7 @@ import type { EnvironmentId, KinOrgId, KinRecoveryCodeMade } from "@t3tools/cont
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useMessages } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -217,24 +217,9 @@ function KinRecoveryCodeDialog(props: {
   );
 }
 
-/** The pairing page with a way in by recovery code under it. */
-export function KinRecoveryEntry(props: { readonly children: ReactNode }) {
-  const m = useMessages();
-  const [using, setUsing] = useState(false);
-  if (using) return <KinRecoveryRedeem onBack={() => setUsing(false)} />;
-  return (
-    <>
-      {props.children}
-      <div className="fixed inset-x-0 bottom-4 flex justify-center">
-        <Button size="sm" variant="ghost" onClick={() => setUsing(true)}>
-          {m(KIN_RECOVERY_COPY.entry)}
-        </Button>
-      </div>
-    </>
-  );
-}
+export { KinRecoveryEntry } from "./KinRecoveryEntry";
 
-function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
+export function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
   const m = useMessages();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -332,9 +317,7 @@ function KinRecoveryRedeem(props: { readonly onBack: () => void }) {
 const ADDRESS_COPY = {
   detail: msg("Enter your team's address. You'll type the code on the next page."),
   notAnAddress: msg("That isn't an address. Check it for typos."),
-  ownersOnly: msg(
-    "Recovery codes are for the owner and co-owners. Teammates: ask the owner for a new invite link.",
-  ),
+  ownersOnly: msg("Recovery codes are for owners. Teammates: ask an owner for a new invite link."),
 } as const;
 
 /**

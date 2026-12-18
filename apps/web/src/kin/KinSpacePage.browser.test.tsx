@@ -451,6 +451,49 @@ it("lists active team workflows on team Space archive, including peers’, and s
   }
 });
 
+/** Sheets and dialogs on screen, counted as the UI walk's one-sheet rule counts them. */
+const overlaysShown = () =>
+  [...document.querySelectorAll("[data-slot=dialog-popup],[data-slot=sheet-popup]")].filter(
+    (one) =>
+      (one as HTMLElement).offsetParent !== null || getComputedStyle(one).position === "fixed",
+  ).length;
+
+it("opens Add field in place of Team layout, and Cancel brings Team layout back", async () => {
+  await using _route = await renderSpace(
+    {
+      ...composedSpace("team-inventedrota00002", []),
+      body: { name: "Team rota", version: 1, composed: true, pages: [{ id: "home", blocks: [] }] },
+      from: "starter",
+      team: { rev: 1, edit: true, manage: true, shown: true },
+      lists: [
+        {
+          list: "clients",
+          fields: [
+            { name: "title", label: "Name", kind: "text", writes: false },
+            { name: "state", label: "Status", kind: "text", writes: false },
+          ],
+          rows: [],
+          more: 0,
+        },
+      ],
+    },
+    "team-add-field",
+  );
+  await page.getByRole("button", { name: "Team layout" }).click();
+  await page.getByRole("menuitem", { name: "Team layout" }).click();
+  await expect.element(page.getByRole("dialog", { name: "Team layout" })).toBeVisible();
+  await page.getByRole("button", { name: "Add field" }).click();
+  const form = page.getByRole("dialog", { name: "Add field" });
+  await expect.element(form.getByRole("textbox", { name: "Field name" })).toBeVisible();
+  await expect.poll(overlaysShown).toBe(1);
+  // Focus moves with the view: to Field name, then back to the button that opened it.
+  await expect.element(form.getByRole("textbox", { name: "Field name" })).toHaveFocus();
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(page.getByRole("dialog", { name: "Team layout" })).toBeVisible();
+  await expect.poll(overlaysShown).toBe(1);
+  await expect.element(page.getByRole("button", { name: "Add field" })).toHaveFocus();
+});
+
 it("offers only the matching workflow on the opened record", async () => {
   const key = KinRecordKey.make("T-7");
   const view = composedSpace("tasks", []);

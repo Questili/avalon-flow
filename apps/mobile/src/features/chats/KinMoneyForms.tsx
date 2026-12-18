@@ -696,7 +696,7 @@ function ExpenseForm(
             icon="photo"
             tone="accent"
             label={KIN_BILLS.add}
-            description={gt`Opens an agent chat for photos or PDFs. The owner and co-owners can see scanned bills.`}
+            description={gt`Opens an agent chat for photos or PDFs. Owners can see scanned bills.`}
             disabled={saving.busy}
             onPress={() =>
               navigation.dispatch(

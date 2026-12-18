@@ -36,7 +36,7 @@ export function KinPlaceCombobox(given: {
   readonly placeholder?: string;
   readonly value: KinWorkRef | null;
   readonly choices: ReadonlyArray<KinWorkRef>;
-  /** The only keys this viewer may pick (`kinTaskProjectsAllowed`); null or absent for any. */
+  /** The only keys this viewer may pick; null or absent for any. */
   readonly only?: ReadonlySet<string> | null;
   readonly forTask?: boolean;
   /** One more choice that is not a client or project, such as "No client", offered untyped. */

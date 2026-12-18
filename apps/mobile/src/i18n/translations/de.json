@@ -1,4 +1,5 @@
 {
+  "0452cc0f42c44c50": "kann Karten beantworten",
   "bc82a4cb6c395b4b": "Zu viele Versuche. Warte einen Moment und versuche es erneut.",
   "e1b5caaaf3d1c308": "Verwende die https://-Adresse deines Avalon Flow.",
   "d7a7db2f0bf9715f": "Diese Anmeldung bleibt 10 Minuten lang offen. Tippe auf Weiter, um sie zu nutzen.",
@@ -7687,7 +7688,6 @@
   "198044d135be304f": "Erneut versuchen",
   "5f3f041b5aa73893": "Das dauert länger als üblich.",
   "4919bd896676bb77": "Du hast keinen Zugriff darauf.",
-  "e46b7e0220d226eb": "Der Eigentümer oder ein Miteigentümer kann ändern, was du siehst.",
   "7ddd91ea76a03738": "Dieses Gerät hat keine Berechtigung, das anzuzeigen.",
   "affd2eb00ece338d": "Das ist nicht mehr hier.",
   "5e94729e75c7aba9": [["agent"], " hat die Eigentümer gebeten, eine Zahlung zu bestätigen."],
@@ -7925,10 +7925,6 @@
     ]
   ],
   "f3e88408e842ab40": ["Die Antwort steht im eigenen Chat von ", ["name"], " mit ", ["agent"], "."],
-  "4cd852c2326c20d6": [
-    ["name"],
-    " hat die Antwort nicht erhalten: die Person ist nicht mehr Inhaber oder Mitinhaber."
-  ],
   "030e1e1fd50ca173": [
     ["name"],
     " hat die Antwort nicht erhalten: ",
@@ -7964,12 +7960,6 @@
     " hat die Antwort nicht erhalten: Avalon Flow konnte sie nicht übergeben."
   ],
   "206ff8e10efce204": [["name"], " hat darum gebeten."],
-  "f5738fd6d5921355": "Es kann Geld senden, daher wartet es auf einen Eigentümer oder Miteigentümer.",
-  "c6db0419a460e4c7": "Es kann E-Mails senden, daher wartet es auf einen Eigentümer oder Miteigentümer.",
-  "9369a9a6d22f1545": "Es kann etwas endgültig löschen, daher wartet es auf einen Eigentümer oder Miteigentümer.",
-  "6b0f7105a66a78c8": "Es kann ändern, wer Zugriff hat, daher wartet es auf einen Eigentümer oder Miteigentümer.",
-  "5dd72d84091b1eb2": "Avalon Flow hat noch nicht geprüft, was dieses Tool tut, daher wartet es auf einen Eigentümer oder Miteigentümer.",
-  "b0b4685daf357c60": "Es wartet auf einen Eigentümer oder Miteigentümer.",
   "2dbe34dbdb71b624": [["service"], " sagt:"],
   "b7c1692327ee3683": [
     [
@@ -7995,7 +7985,6 @@
   "39fc977dd8f827cd": "Noch nichts verbunden",
   "3d00b96530f7b818": "Verbinde einen Dienst, damit deine Agenten dort für dich nachsehen können.",
   "d9b351c426655183": "Deine Verbindungen konnten nicht geladen werden",
-  "d59da69f3bbd0191": "Nur der Eigentümer verwaltet Verbindungen.",
   "503277326e7c995c": "Verbindung hinzufügen",
   "cb36fd455e309749": "Dienst",
   "e0308a104e4739d2": "Dienst auswählen",
@@ -8051,7 +8040,6 @@
   "e6f963b11645a0eb": "Standardmäßig nur Eigentümer-Ebene: ändert Zugriffsrechte.",
   "20cd852eead416eb": "Standardmäßig nur Eigentümer-Ebene: löscht dauerhaft.",
   "817925558e958631": "Teammitglieder können diese Verbindung verwenden",
-  "9040b2799b9bff68": "Ein: Teammitglieder können diese Verbindung über die Agenten der Firma nutzen, außer Tools mit „Nur Eigentümer-Ebene“. Alles, was Geld oder E-Mails sendet oder etwas löschen oder ändern könnte, wer Zugriff hat, wartet auf die Bestätigung eines Eigentümers oder Miteigentümers. Aus: Nur der Eigentümer und die Miteigentümer können sie nutzen.",
   "5ad9f5add8506f4d": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen. Wartet auf deinen Tipp: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",
   "993fd13378a432a6": "Sendet von deinem Konto: fragt dich immer",
   "e414a44451c54eea": "Noch nicht angesehen.",
@@ -8320,22 +8308,20 @@
   "aa58450cbe795d6e": "Unternehmenskonto",
   "8cccdd816828c82c": "Deine",
   "0242e39cacd83e6d": "Zu meinem eigenen Postfach machen",
-  "5db2d0548b512417": "Nur der Eigentümer kann ein Unternehmenspostfach zu seinem eigenen machen. Wenn dies dein persönliches Konto ist, entferne es hier und verbinde es erneut unter Deine Postfächer.",
   "9cab3f7090ca746b": "Avalon Flow überwacht es nicht mehr für das Unternehmen. Deine Anmeldung bleibt bestehen.",
   "e6d419ad4672bd94": [["address"], " zu deinem eigenen Postfach machen?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow überwacht dieses Postfach nicht mehr für das Unternehmen, und es werden keine Bankbenachrichtigungen mehr daraus gelesen. Ab jetzt lesen deine Agenten es nur noch, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats. Nur du bestätigst, was daraus gesendet wird. Wartende Sendekarten schließen ungesendet. Notizen, Aufgaben und Entwürfe, die Avalon Flow bereits daraus erstellt hat, bleiben beim Unternehmen.",
+  "10e101ed2aa4cdba": "Avalon Flow überwacht dieses Postfach nicht mehr für das Unternehmen, und es werden keine Bankbenachrichtigungen mehr daraus gelesen. Ab jetzt lesen deine Agenten es, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Avalon Flow prüft es stündlich für eine private Zusammenfassung. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen. Nur du bestätigst, was daraus gesendet wird. Wartende Sendekarten schließen ungesendet. Notizen, Aufgaben und Entwürfe, die Avalon Flow bereits daraus erstellt hat, bleiben beim Unternehmen.",
   "415c9675cae25366": "Zu meinem machen",
   "fd1ade6736b95823": "Zum Unternehmenspostfach machen",
   "0f48c8f8a26146d2": [["address"], " zum Unternehmenspostfach machen?"],
-  "6b3873f958ab3811": "Avalon Flow überwacht es ab sofort für das Unternehmen. E-Mails, die eingingen, während es dir gehörte, werden nicht markiert, aber die Agenten des Unternehmens können diese E-Mails und alles andere darin auf Anfrage lesen. Alles, was daraus gesendet wird, erfordert die Bestätigung eines Eigentümers oder Miteigentümers. Wartende Sendekarten schließen ungesendet. Was du daraus gesendet hast, bleibt deins.",
   "2a6f6534ae148d78": "Zum Unternehmenspostfach machen",
-  "3478cdab6a59ef06": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Deine Agenten lesen es nur, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats, und Avalon Flow überwacht es nie für das Unternehmen.",
-        "other": "Deine Agenten lesen sie nur, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Niemals für jemand anderen oder in geteilten bzw. Gruppen-Chats, und Avalon Flow überwacht sie nie für das Unternehmen."
+        "=1": "Deine Agenten lesen es, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Avalon Flow prüft es stündlich für eine private Zusammenfassung, nie für das Unternehmen. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen.",
+        "other": "Deine Agenten lesen sie, wenn sie allein für dich arbeiten: in deinen eigenen Chats mit ihnen und wenn Avalon Flow etwas für dich vorbereitet. Avalon Flow prüft sie stündlich für eine private Zusammenfassung, nie für das Unternehmen. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen."
       }
     ]
   ],
@@ -8391,7 +8377,6 @@
   "0052568cab6b6f56": "Gib den Betrag mit Währung an oder lass das Feld leer.",
   "aadab1f6c517e860": "Erneut starten",
   "3590667b393218ce": "Diese Nachverfolgung erneut starten",
-  "bc3922648940a472": "Nur wer ihn angelegt oder gestoppt hat oder der Besitzer oder ein Mitbesitzer in diesem Chat kann ihn neu starten.",
   "f34b6aa4b1e1d2fc": "Die Person, die das angelegt hat, ist nicht mehr dabei, daher kann es niemand neu starten.",
   "021282afe0cd0363": "Du kannst das nicht neu starten: Es läuft mit einem Agenten, mit dem du nicht arbeitest.",
   "bba3969e8f075977": "Avalon Flow hat diese Antwort nicht angenommen. Schreib stattdessen deinem Agenten im Chat.",
@@ -8486,7 +8471,6 @@
   "3faca3e42e26a2dc": "Dieser Link ist abgelaufen. Erstelle einen neuen für das Gerät.",
   "6762a8f0a8394ec0": "Absichtlich abgemeldet. Es kann sich erst wieder anmelden, wenn du es wieder zulässt.",
   "036093e877d1ec68": "Ist es noch in deinem T3 Connect-Konto angemeldet, kann es sich nach dem Wiederzulassen ohne neuen Link wieder anmelden.",
-  "98bec5786ed903a4": "Absichtlich abgemeldet. Nur der Besitzer kann es wieder zulassen.",
   "aa3fd36bf3663173": "Wieder zulassen",
   "9f1a3dbf02522a3e": "Es kann sich jetzt wieder anmelden: Kopple es wie gewohnt.",
   "ebe693ffebc71f82": "Es ist nicht ausgesperrt und kann sich schon wie gewohnt koppeln.",
@@ -8585,6 +8569,12 @@
   "46e41d41b4371a88": "Zurück",
   "f798e6bd2d9d6740": "Diese Datei ist nicht mehr vorhanden",
   "004caec5cbf3444f": "Sie wurde möglicherweise gelöscht oder ist nicht für dich freigegeben.",
+  "a4620bf76d66be52": "Erlauben",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " liegt in deinem eigenen Netzwerk. Dieser Verbindung den Zugriff darauf erlauben?"
+  ],
+  "1b7a4a7cd9f3f476": [["host"], ", eine Adresse in deinem Netzwerk"],
   "8bec121532fc4933": "Diesen Ordner gibt es hier nicht mehr",
   "683d465eeb9755ec": "Zu den Dateien",
   "317efee891654e75": "Diese Datei ist zu groß für die Anzeige hier.",
@@ -8632,7 +8622,16 @@
   "4b67394f3211c938": [["count"], " Einträge nach ", ["folder"], " kopiert"],
   "7533ad3bccabda9f": [["name"], " in den Papierkorb verschoben"],
   "83a3c98711e702bc": [["count"], " Einträge in den Papierkorb verschoben"],
-  "b442b47cd14814b9": [["count"], " Einträge wiederhergestellt"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Eintrag wiederhergestellt"],
+        "other": [["count"], " Einträge wiederhergestellt"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     ["name"],
     " in ",
@@ -8727,7 +8726,6 @@
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Status der einzelnen Teile wird gelesen…",
   "3a83a882d87ed9bb": "Der Status des Computers von Avalon Flow konnte nicht gelesen werden.",
-  "cbe1bdcf08f98ee8": "Nur der Eigentümer oder ein Miteigentümer kann diesen Status sehen.",
   "37117dad6b1970ad": "Avalon Flow hat noch keinen Status gemeldet.",
   "2c7233b7b0d7c44a": "Verbindung wird wiederhergestellt. Diese Angaben stammen von vor dem Verbindungsabbruch.",
   "5e1d358b28b9d770": "Als erledigt markieren",
@@ -8762,7 +8760,7 @@
   "c78f941fb7ddf58d": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder dieses Telefon abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
   "7b7b7987fa461b91": "Limits sind auf dem Computer von Avalon Flow ausgeschaltet.",
-  "b679486bad73767b": "Um sie einzuschalten, frag die Person, die den Computer von Avalon Flow eingerichtet hat.",
+  "cecb7f260b6d2f03": "Um sie einzuschalten, setze KIN_AGENT_WORK_LIMITS=true dort, wo Avalon Flow installiert ist.",
   "67d60b5a28d6623a": "Neue Liste",
   "bd00c756e373fda6": "Behalte alles im Blick, was einen Namen und ein paar Angaben hat. Die Liste erscheint hier unter Listen, und Agenten können etwas hinzufügen.",
   "bb3fb21e1082762a": "Liste erstellen",
@@ -8802,7 +8800,6 @@
   "80674677d369e8d0": "Bis zu 30 Kategorien.",
   "969142aad3170675": "Listen werden geladen",
   "e86c2e6a159a3f21": "Listen sind für dich nicht freigegeben",
-  "93b92cb221e5fb7a": "Der Eigentümer oder ein Miteigentümer entscheidet, wer die Listen der Firma sieht.",
   "20fd5199e9e8a769": "Listen durchsuchen",
   "1f86eb66534159bf": "Keine Liste heißt so.",
   "03ed2b35c6f2a73f": "Neue Regel",
@@ -8892,7 +8889,6 @@
   "2e35fff2f6b1b1e6": "Konnte es nicht laden.",
   "15ede662e5570f7f": "Deine eigenen Verbindungen",
   "eb39d46ff8c3cedc": "Verbinde einen eigenen Dienst, etwa deine eigene Analyse oder ein Kurierportal. Nur deine Agenten nutzen ihn, und nur in deinem eigenen Chat mit ihnen.",
-  "6859517f2eba4c49": "Nur deine Agenten nutzen diese, und nur in deinem eigenen Chat mit ihnen: nie in einer Gruppe oder im Chat anderer. Der Inhaber und Mitinhaber sehen jede davon und können sie entfernen, nie aber ihren Schlüssel.",
   "e0498140ff39d528": "Eigene Verbindung hinzufügen",
   "a80e22391714d239": "Ihr Schlüssel wird gelöscht und deine Agenten nutzen sie nicht mehr. Was darüber auf dein „Bestätigen“ wartet, wird ungesendet geschlossen.",
   "7010347c455c99b7": "Verbindungen im Team",
@@ -13059,7 +13055,6 @@
   "4c81c5f1db1b3798": "Du kannst einem Agenten auch ein Foto oder eine Datei senden.",
   "3ed513c928cf3138": "Dieser Link öffnet nichts",
   "7fa7756e642611fb": "Öffne Listen über das Menü „Weitere Aktionen“ in Aufgaben oder Einstellungen.",
-  "65cbb73365aa54c2": "Öffnet einen Agentenchat für Fotos oder PDFs. Der Inhaber und die Mitinhaber können gescannte Rechnungen sehen.",
   "8775023fdaf95558": "Einstellungen",
   "245ada045b1bd15b": "Du",
   "516d6fb6a01eb8a8": "Firma",
@@ -15249,7 +15244,6 @@
   "b8621dc367f22530": "T3 Code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "16d1331d666983ae": "Du kannst das für jeden Agenten in den Web- oder Desktop-Einstellungen unter Anbieter ändern.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
-  "a4620bf76d66be52": "Erlauben",
   "25c7d7571a5d3ccf": "Nicht erlauben",
   "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % übrig"],
   "10dd7f02db88e9bd": [
@@ -16059,17 +16053,6 @@
   "d7aceddee439de39": "Adresse und Bankverbindung sind für die Starter-Rechnung optional. Andere Vorlagen können weitere Felder verlangen.",
   "b24de0b5b6bea9a7": "Ergänze fehlende Angaben unter Einstellungen › Firmendaten auf deinem Computer.",
   "cdc20326b1470d0e": "Optional für die Starter-Rechnung",
-  "ea5c45e7a9d289a9": "Verbinde dein persönliches Google- oder Microsoft-Postfach, damit Avalon Flow Nachfass-Entwürfe schreiben kann. Nur du kannst den Versand bestätigen. Eigentümer und Miteigentümer sehen Adresse und Verbindungsstatus, aber nicht deine E-Mails.",
-  "5bf6de88f8cd2930": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agenten lesen es nur in deinen direkten Chats mit ihnen, niemals zur Firmenüberwachung. Eigentümer und Miteigentümer sehen Adresse und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen.",
-        "other": "Agenten lesen diese nur in deinen direkten Chats mit ihnen, niemals zur Firmenüberwachung. Eigentümer und Miteigentümer sehen Adressen und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen."
-      }
-    ]
-  ],
   "75b9a3ddd64c9b31": ["Als gewonnen markieren und ", ["party"], " als ", ["client"], " anlegen."],
   "4b5005ce84e5f5c0": "Das Wiederöffnen des Deals macht diese Änderung nicht rückgängig.",
   "26c6497e54ec1911": "Wer neue Nachrichten lesen kann",
@@ -16094,7 +16077,6 @@
   "7dfd91433f666618": "Der Agent liest dies vor jeder Antwort. Teammitglieder sehen es nicht.",
   "29c9d886008f6108": "Erforderlich",
   "97fbaa7f55824de2": "E-Mail-Regel entwerfen",
-  "579aecd56b597dd2": "Der Agent erhält den Postfachnamen und deine Anfrage in eurem direkten Chat. Dein bestehender Entwurf bleibt erhalten. Ein Vorschlag sendet keine E-Mails und bleibt aus, bis ein Eigentümer oder Miteigentümer ihn bestätigt.",
   "e0e815ef2fa0ee43": "Deine Anfrage",
   "d7b66c38c4987d05": "Beschreibe eine Regel, z. B.: Schlage eine Regel vor, die Lieferantenrechnungen markiert.",
   "62d781862361dd71": "Anfrage senden",
@@ -16121,7 +16103,6 @@
   "15be995b64ca94ce": ["Ziel: ", ["count"], " ", ["unit"]],
   "25c684337ac01677": "Beleg anhängen",
   "fe023048cb02029d": "Beleg entfernen",
-  "f8cdbeb143f0dc0c": "Hänge eine Datei an, ohne sie im Chat zu posten. Nur Eigentümer und Miteigentümer können sie öffnen.",
   "bfdac56b9eafb188": "Alle, die die ursprüngliche Chatnachricht lesen können, sehen die Datei weiterhin.",
   "17ec9090a5da5ea5": "Alle Kunden anzeigen",
   "a905746ae9d9765b": ["Keine Rechnungen für „", ["search"], "“"],
@@ -16175,7 +16156,6 @@
   "0b1d0f7ce370c7fc": ["Direkten Chat mit ", ["first"], " öffnen"],
   "3887dee1d9012702": "Versehentlich erfasst",
   "82e51b23022c7c0d": "Eigentümer",
-  "31f38d6dd3f5ee20": "Miteigentümer",
   "631e425feb87e760": "Erledigt und verworfen",
   "15a77cf7f2e0dd2b": "Verworfen",
   "5eb143fcfce2f9c5": "Meilenstein",
@@ -16285,7 +16265,12 @@
   "7e1e50a25986d222": "Bereich wiederherstellen",
   "512c0fd8ae5f4b68": "Archiviert",
   "f26cb365b98987ae": "Archivieren bestätigen",
+  "3e2fd7b827575b4d": ["Team-Bereich archiviert. Pausiert: ", ["names"]],
+  "815508929accc408": ["Bereich archiviert. Pausiert: ", ["names"]],
+  "637be67c3449cdaf": "Team-Bereich archiviert.",
+  "09b0a6f3971b2075": "Bereich archiviert.",
   "b06682d8d3448947": "Diese Workflows werden pausiert:",
+  "8f8812eb9fc04866": "Wartende Durchläufe dieser pausierten Workflows werden gestoppt:",
   "d15e010dd8feafd9": "In diesem Bereich läuft nichts.",
   "07fd637d6dce88a9": "Deine Daten und das Layout bleiben erhalten. Unter „Archiviert“ kannst du diesen Bereich wiederherstellen.",
   "199d15a5a85d717b": "Workflows bleiben pausiert, bis du sie einzeln fortsetzt.",
@@ -16376,7 +16361,7 @@
   "c4ae3553bcda1aaa": "Der Workflow läuft ab hier weiter.",
   "bc3cfdcfa09a5ab4": "Der Workflow stoppt diesmal und es wird nichts weiter unternommen.",
   "09534de63bd5c762": "Wartende Durchläufe stoppen?",
-  "8706eab7ee5f3d8d": "Wartende Durchläufe dieses Workflows werden gestoppt und es wird nichts weiter dafür getan. Er bleibt pausiert.",
+  "c2b211875827cdf6": "Wartende Durchläufe und fehlgeschlagene Schritte werden gestoppt und nicht weiter bearbeitet. Der Workflow bleibt pausiert.",
   "b54c06b9defb5da8": "Diesen Workflow entfernen?",
   "11ab479d1f5f88f5": "Er verlässt diesen Bereich und alle wartenden Durchläufe stoppen. Der Verlauf bleibt erhalten und dein Chief kann ihn zurückbringen.",
   "d9e1765307098ba6": "Gestartet",
@@ -16440,24 +16425,7 @@
   "fa4ed4ba3e58b479": "Das ist kein vollständiges Backup: Der Import stellt Kunden, Kontakte, Projekte und Einträge wieder her. Schlüssel, Anmeldungen und Bankdaten bleiben draußen, ebenso archivierte Chats, privates Gedächtnis und Trash.",
   "631ee75d005b9f39": [["names"], " angemeldet"],
   "9ae4000ba3327b70": "Nur Zahlen, die mit dem Team geteilt werden.",
-  "4e915f07f7dc803c": [
-    "Nur Zahlen, die mit dem Team geteilt werden, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist."
-  ],
-  "1123b8fd42e6a61f": ["Nur Geld, das unter ", ["projects"], " abgelegt ist."],
-  "0eea9719fe9b2c5f": "Nichts mit dir geteilt",
-  "2a148ee9e40bf4c6": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
-  "8df3ec986228741b": [
-    "Der Inhaber oder ein Mitinhaber teilt Zahlen mit dem Team, und Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
-  "fbe236c89d9bafd3": [
-    "Geld, das unter ",
-    ["projects"],
-    " abgelegt ist, erscheint hier. Bisher gibt es keins."
-  ],
+  "23177baa054a5a39": "Zahlen, die mit dir geteilt wurden, und aus deinen Projekten.",
   "0ad9235df250bfc5": "Erstellt durch einen Workflow",
   "01668d2f3d2961e4": ["Erstellt durch den Workflow ", ["name"]],
   "fd11d2b11236decf": "Hilfe erhalten",
@@ -16627,5 +16595,63 @@
   "53397f46cf3e1882": "Bezahlt",
   "6eb3f2da699aca99": "Angenommen",
   "6ceb2b1912551889": "Geschlossen",
-  "924fa2414ba4bdcf": "Zu zahlen"
+  "924fa2414ba4bdcf": "Zu zahlen",
+  "a6f05d48ae4067b5": "Ein Eigentümer kann ändern, was du siehst.",
+  "10b63d85c5360e19": [
+    ["name"],
+    " hat die Antwort nicht erhalten: die Person ist nicht mehr Inhaber oder Mitinhaber."
+  ],
+  "d47c106743c97646": "Es kann Geld senden, daher wartet es auf einen Eigentümer.",
+  "cc5648bd47d3488e": "Es kann E-Mails senden, daher wartet es auf einen Eigentümer.",
+  "7ee4011891be3f96": "Es kann etwas endgültig löschen, daher wartet es auf einen Eigentümer.",
+  "63b9a9a24bd45346": "Es kann ändern, wer Zugriff hat, daher wartet es auf einen Eigentümer.",
+  "94f3fd28a36b9af8": "Avalon Flow hat noch nicht geprüft, was dieses Tool tut, daher wartet es auf einen Eigentümer.",
+  "64176993cf5b1ce4": "Es wartet auf einen Eigentümer.",
+  "26efb2256a0b42b0": "Nur der Eigentümer verwaltet Verbindungen.",
+  "4d2c27e28b023bb2": "Teammitglieder nutzen freigegebene Werkzeuge über die Agenten des Unternehmens. Zahlungen, ausgehende E-Mails, Zugriffsänderungen, endgültiges Löschen und unklare Aktionen muss immer ein Inhaber bestätigen.",
+  "00c8e27bbc4fef48": "Verbinde dein persönliches Google- oder Microsoft-Postfach, damit Avalon Flow Nachfass-Entwürfe schreiben kann. Nur du kannst den Versand bestätigen. Eigentümer sehen Adresse und Verbindungsstatus, aber nicht deine E-Mails.",
+  "3db3a5118c85b020": "Avalon Flow überwacht es ab sofort für das Unternehmen. E-Mails, die eingingen, während es dir gehörte, werden nicht markiert, aber die Agenten des Unternehmens können diese E-Mails und alles andere darin auf Anfrage lesen. Alles, was daraus gesendet wird, erfordert die Bestätigung eines Eigentümers. Wartende Sendekarten schließen ungesendet. Was du daraus gesendet hast, bleibt deins.",
+  "78fc933b027bb3cd": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Agenten lesen es in deinen direkten Chats mit ihnen, niemals zur Überwachung des Postfachs für das Unternehmen. Avalon Flow prüft es stündlich für eine private Zusammenfassung. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen. Eigentümer sehen Adresse und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen.",
+        "other": "Agenten lesen diese in deinen direkten Chats mit ihnen, niemals zur Überwachung der Postfächer für das Unternehmen. Avalon Flow prüft sie stündlich für eine private Zusammenfassung. Bei der Anfrage einer anderen Person tippst du auf „Allow once“, um eine Suche oder einen Verlauf zu teilen. Eigentümer sehen Adressen und Verbindungsstatus, nicht deine E-Mails. Nur du kannst den Versand bestätigen."
+      }
+    ]
+  ],
+  "4dbb4a2ad9862f10": "Nur wer ihn angelegt oder gestoppt hat oder der Besitzer in diesem Chat kann ihn neu starten.",
+  "a670bda665d094f5": "Absichtlich abgemeldet. Verwende ein Gerät mit Zugriffsverwaltung, um es wieder zuzulassen.",
+  "ef5be8e84bf3ff29": "Nur ein Eigentümer kann diesen Status sehen.",
+  "8d04274f12f9090f": "Ein Eigentümer entscheidet, wer die Listen der Firma sieht.",
+  "96ac443eb127200f": "Der Agent erhält den Postfachnamen und deine Anfrage in eurem direkten Chat. Dein bestehender Entwurf bleibt erhalten. Ein Vorschlag sendet keine E-Mails und bleibt aus, bis ein Eigentümer ihn bestätigt.",
+  "b47c4ee915c5ce89": "Hänge eine Datei an, ohne sie im Chat zu posten. Nur Eigentümer können sie öffnen.",
+  "aa087858aa40a47a": "Nur deine Agenten nutzen diese, und nur in deinem eigenen Chat mit ihnen: nie in einer Gruppe oder im Chat anderer. Der Inhaber und Mitinhaber sehen jede davon und können sie entfernen, nie aber ihren Schlüssel.",
+  "1dbe55ee6d9f14e0": "Teammitglied",
+  "732cef65b246c22e": "Du bist das letzte Teammitglied mit Eigentümerrechten. Wähle ein weiteres Teammitglied aus und gib ihm diese Rechte.",
+  "f362ffb35a2dc106": "Der Inhaber oder ein Mitinhaber teilt Rechnungen, Zahlungen und Ausgaben mit dem Team. Bisher ist nichts geteilt.",
+  "e47f5745aee4827b": "Zahlen, die mit dir geteilt wurden oder aus deinen Projekten stammen, erscheinen hier.",
+  "fd8c7c8efccc6d9f": "Noch nichts anzuzeigen",
+  "87d98af6f0324d72": "Markierte Einträge und Bankzeilen bleiben bei den Eigentümern.",
+  "b83ea1da7a69fd8d": "Öffnet einen Agentenchat für Fotos oder PDFs. Der Inhaber und die Mitinhaber können gescannte Rechnungen sehen.",
+  "885fe4af92ce56e9": "Führt die Bücher",
+  "b025c0d93ed74c81": "Sieht Geld und erfasst Zahlungen, Rechnungen von Lieferanten und Rückzahlungen. Nur Eigentümer stellen Rechnungen aus oder senden Geld.",
+  "8b3046fe1d4e447c": "Verwaltet Personen",
+  "1e75bae74887749a": "Lädt Teammitglieder ein, entfernt sie und ihre Geräte. Macht nie jemanden zum Eigentümer.",
+  "0d9976ddf0c85d68": "Verwaltet Agenten",
+  "774f8bf4f04335fd": "Erstellt Agenten und legt ihre Anweisungen, Check-ins und Teamregeln fest.",
+  "d63118bed0283f8d": "Verwaltet Verbindungen",
+  "7102e38e9ea3ece6": "Verbindet Dienste und genehmigt ihre Werkzeuge.",
+  "55e610d2f80c25a5": "Verwaltet Dateien",
+  "f20df530196a0269": "Ordnet Firmendateien, wer sie liest, und den Papierkorb.",
+  "614325e35c3ac5a2": "Verwaltet Firmeneinstellungen",
+  "3b2f87c177cd8a27": "Legt Firmendaten, Zeitzone, KI-Limits, Ziele und zu beobachtende Kennzahlen fest. Kann den Betrieb des Unternehmens pausieren und fortsetzen.",
+  "87bbc9c3606103d9": "Was sie sehen und tun können",
+  "c1130c03d2e967e4": "Sie sehen immer Aufgaben, die mit dem Team geteilt sind. Jedes bleibt, bis du es ausschaltest.",
+  "b64f8b362fc11a3b": ["Sendet von ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Leitet ", ["projects"]],
+  "bba7e095c8d9db46": "Liest und sendet aus diesem gemeinsamen Postfach.",
+  "1a2a74a70186c67c": "Die Bedingung dieser Regel, Mail von einem Absender, dessen Rechnung schon abgelegt wurde, wird nicht mehr unterstützt. Wähle einen Absender, eine Betreffphrase, eine Datei oder eine Art von Mail als Ersatz.",
+  "b1104ba59db21fa5": "Wähle einen Filter als Ersatz für die Bedingung, die nicht mehr unterstützt wird."
 }

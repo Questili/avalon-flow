@@ -8,7 +8,7 @@ import type { KinScreenTarget } from "../kinScreenReads.ts";
 const empty: ReturnType<KinClient["hostStatusList"]> = Atom.make(AsyncResult.initial());
 
 export function useKinComputerAttention(client: KinClient, target: KinScreenTarget | null) {
-  const allowed = useAtomValue(client.hostFreeSpace.permissionAtom(target?.environmentId ?? null));
+  const allowed = useAtomValue(client.hostStatusRead.permissionAtom(target?.environmentId ?? null));
   const status = useAtomValue(
     !allowed || target === null
       ? empty

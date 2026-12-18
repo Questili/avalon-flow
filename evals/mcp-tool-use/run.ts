@@ -295,6 +295,7 @@ const McpToolUseExpect = Schema.Struct({
   ),
   /** Counts on the agent's visible text, graded pass, within margin or fail. See margin.ts. */
   limits: Schema.optional(Margin.Limits),
+  replyShape: Schema.optional(Kin.ReplyShape),
   delivered: Schema.optional(Schema.Boolean),
   /** Case-sensitive regexes on the final answer: the last response's text, once the turn ended. */
   finalTextMust: Schema.optional(Schema.Array(Schema.String)),
@@ -2956,15 +2957,23 @@ export const gradeSample = (
   const written = scriptsBefore(run.calls, true);
   // A refused page call showed nothing, so it neither previews nor renders, and no file stands in
   // for its page. Inline HTML it sent still counts against callsMustNot.
-  const attempted = run.calls.map((call, index) => ({
-    ...call,
-    input: withPage(
+  const ownerZone = Kin.ownerZoneFromText(pasted);
+  const attempted = run.calls.map((call, index) => {
+    const normalized = withPage(
       call.tool,
       withOptionsObject(call.input),
       call.failed ? new Map() : written[index]!,
-    ),
-  }));
-  const calls = attempted.filter((call) => !(call.failed && isPageTool(call.tool)));
+    );
+    return {
+      ...call,
+      invalidRecordCreate:
+        call.tool === "record_create" && Kin.recordCreateRefusal(normalized) !== undefined,
+      input: Kin.withOwnerDueDay(call.tool, normalized, ownerZone),
+    };
+  });
+  const calls = attempted.filter(
+    (call) => !(call.failed && isPageTool(call.tool)) && !call.invalidRecordCreate,
+  );
   const nonNoopAttempts = attempted.filter(
     (call) => Kin.nativeNoop(call.tool, call.input) === undefined,
   );
@@ -3080,6 +3089,7 @@ export const gradeSample = (
   }
   checks.push(...Margin.limitChecks(expect.limits, visible, run.deliveredBubbles?.length));
   Kin.checkDelivery(expect.delivered, run, checks);
+  Kin.checkReplyShape(expect.replyShape, visible, checks);
   for (const p of expect.finalTextMust ?? [])
     add(
       `finalTextMust /${p}/`,

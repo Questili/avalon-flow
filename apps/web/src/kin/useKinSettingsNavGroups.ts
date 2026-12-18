@@ -4,7 +4,8 @@ import type { settingsNavGroups, SettingsSearchItem } from "../components/settin
 import { kinClient } from "./kinClient";
 import { kinDeveloperOnAtom } from "./kinDeveloperState";
 import { kinListShownAt } from "./kinListSwitch";
-import { KIN_CODING_SETTINGS, kinSettingsSearchHidden } from "./kinNoCode";
+import { KIN_CODING_SETTINGS } from "./kinNoCode";
+import { kinSettingsSearchHidden } from "./kinSettingsSearch";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 import { kinHostKeptTarget, kinHostTarget, useKinHost } from "./useKinHost";
 import { useKinSectionOn } from "./useKinShell";
@@ -38,7 +39,8 @@ export function useKinSettingsSearchHidden() {
   const environmentId = kinHostTarget(kinHost)?.environmentId ?? null;
   const bank = useAtomValue(kinClient.bankSendersList.permissionAtom(environmentId));
   const bills = useAtomValue(kinClient.billSendersList.permissionAtom(environmentId));
-  const rules = useAtomValue(kinClient.mailRulesList.permissionAtom(environmentId));
+  // Anyone lists their own rules; search offers them to whoever holds a mailbox to make one in.
+  const rules = useAtomValue(kinClient.mailRuleResume.permissionAtom(environmentId));
   return (item: SettingsSearchItem) =>
     hidden(item) ||
     (!bank && item.id === "kin-bank-senders") ||

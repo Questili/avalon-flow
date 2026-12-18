@@ -1,5 +1,12 @@
 import * as Schema from "effect/Schema";
-import { KinChatError, KinPeopleRpcs, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
+import {
+  EnvironmentAuthorizationError,
+  KinChatError,
+  KinPeopleRpcs,
+  type KinAgentId,
+  type KinHandoverChangeInput,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
@@ -10,11 +17,13 @@ import * as Recovery from "../auth/recoveryCodes.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { CloudLink } from "../../cloud/CloudLink.ts";
 import { KinPeople } from "./KinPeople.ts";
+import * as Handovers from "./KinHandovers.ts";
 import * as LeadProvision from "../lead/KinLeadProvision.ts";
 import { toLeadError } from "../chat/rpcHandlers.ts";
 
 const group = RpcGroup.make(...KinPeopleRpcs);
 const isKinError = Schema.is(KinChatError);
+const isAuthError = Schema.is(EnvironmentAuthorizationError);
 const unavailable = new KinChatError({
   reason: "unavailable",
   message: "Avalon Flow is unavailable.",
@@ -71,6 +80,16 @@ export const makeKinPeopleHandlers = Effect.fn("makeKinPeopleHandlers")(function
     Effect.tapError((e) => (isKinError(e) ? Effect.void : Effect.logWarning("Kin RPC failed.", e))),
     Effect.mapError((e) => (isKinError(e) ? e : unavailable)),
   );
+  const handover = (on: boolean) => (input: KinHandoverChangeInput) =>
+    Effect.gen(function* () {
+      const services = Option.flatMap(kin, (k) => k.services);
+      if (Option.isNone(services)) return yield* unavailable;
+      return yield* Effect.gen(function* () {
+        const service = yield* Handovers.make;
+        const actor = yield* Handovers.sessionActor(session, input.orgId);
+        return yield* on ? service.give(actor, input) : service.takeBack(actor, input);
+      }).pipe(Effect.provideContext(services.value));
+    }).pipe(Effect.mapError((e) => (isKinError(e) || isAuthError(e) ? e : unavailable)));
   return group.of({
     "kin.people.listInvites": (input) => run((p) => p.listInvites(session, input.orgId)),
     "kin.people.revokeInvite": (input) => run((p) => p.revokeInvite(session, input)),
@@ -93,5 +112,7 @@ export const makeKinPeopleHandlers = Effect.fn("makeKinPeopleHandlers")(function
     "kin.people.profiles": (input) => run((p) => p.profiles(session, input.orgId)),
     "kin.people.updateProfile": (input) => run((p) => p.updateProfile(session, input)),
     "kin.org.setTeamAgent": setTeamAgent,
+    "kin.handovers.give": handover(true),
+    "kin.handovers.takeBack": handover(false),
   });
 });

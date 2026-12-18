@@ -760,7 +760,7 @@ const triedOut = Effect.fnUntraced(function* (
 });
 
 /** Their direct chat with `agentId`, opened by the usual path, while they may message it now. */
-const directChat = Effect.fnUntraced(function* (
+export const directChat = Effect.fn("KinPulse.directChat")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   agentId: KinAgentId,
@@ -1254,8 +1254,7 @@ const meetingPrep = Effect.fnUntraced(function* (
       ? yield* touchesOf(orgId, meeting.partyId, input.at, 3, viewer)
       : [];
   const overdue =
-    viewer._tag === "ownerLevel" &&
-    (yield* KinShell.sectionOnFor(orgId, "invoices").pipe(Effect.orElseSucceed(() => false)))
+    viewer._tag === "ownerLevel" && (yield* KinShell.sectionOnFor(orgId, "invoices"))
       ? (yield* owedInvoices({ orgId, now: input.at, partyId: meeting.partyId })).filter(
           (one) => one.overdue,
         )

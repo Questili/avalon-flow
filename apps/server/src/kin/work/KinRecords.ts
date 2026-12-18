@@ -82,6 +82,7 @@ import {
 import { companyMoney, countryFirst, homeCurrency } from "./companyProfile.ts";
 import { indexRecord, indexRecords, keysOfSearch } from "./searchIndex.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
+import { TapHandover } from "./tapHandover.ts";
 import {
   fieldList,
   checkFor,
@@ -175,7 +176,7 @@ import {
 import { checkInitialState, checkStateMove } from "./listMoves.ts";
 import { contactEmailsOk, contactFields } from "./contactDetails.ts";
 import { BANK_CREDIT_ORIGIN, bankStates, findBankList } from "./statements/bankList.ts";
-import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
+import { CODING_AGENT_NAME, CodingAgentTap, markedKey } from "./keyCall.ts";
 import { keyRefusal, moneyOf } from "./keyGuard.ts";
 import { cleanTags } from "./tags.ts";
 import { notAVendor } from "./vendorName.ts";
@@ -264,6 +265,8 @@ export type Writer = {
   };
   /** The cards a person's tap settles itself: closing the entry leaves them to the tap. */
   readonly answering?: ReadonlyArray<string>;
+  /** A tap on a card whose action was checked for its handover: it keeps the entry it names. */
+  readonly keepsOnTap?: true;
   /** An agent's write with no turn of its own, made from what one read: that turn's stamp. */
   readonly outside?: string;
   /**
@@ -720,7 +723,7 @@ const repaidAhead = (fields: Readonly<Record<string, unknown>>, today: string) =
 /** Who funded an expense and whether it was paid back: a person's word, or one they gave in person. */
 const FUNDING = [FUNDED_BY, REIMBURSEMENT, REPAID_ON] as const;
 export const FUNDING_IS_THE_OWNERS =
-  "Only the owner or a co-owner says who funded an expense or that it was paid back, in their own message or tap before anything outside is read. Nothing changed. Put it to them as a card or a question.";
+  "Only an owner says who funded an expense or that it was paid back, in their own message or tap before anything outside is read. Nothing changed. Put it to them as a card or a question.";
 /**
  * Why a payment isn't taken back on its own: a split bank credit is undone whole, a credit
  * note's reduction goes with the note, and a payment from the client's credit is un-applied.
@@ -1422,7 +1425,7 @@ const make = Effect.gen(function* () {
         .map((pair) => pair.recordId)
         .join(" ");
     // Its own number moves for anyone who saw it before or sees it after, and for anyone whose
-    // view of the rest it moved, as a client's label or a project's lead does.
+    // view of the rest it moved, as a client's label or who is on a project does.
     const moved = [
       ...new Set([
         ...[...before, ...after]
@@ -1913,7 +1916,7 @@ const make = Effect.gen(function* () {
         : (writer.view?.people ?? []);
     const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
     if (callers.length > 0 && entry.wide !== 1 && !callers.includes(row.ownerId))
-      return yield* refuse("Only the owner or a co-owner can give this entry to someone else.");
+      return yield* refuse("Only an owner can give this entry to someone else.");
     const name = entry.name.trim() || "They";
     if (entry.left === 1)
       return yield* refuse(`${name} has left the company. Pick someone on the team.`);
@@ -2139,10 +2142,17 @@ const make = Effect.gen(function* () {
     } satisfies StoredRepeat;
   });
 
-  /** Who keeps a suggestion: an owner-level person now, or an agent one asked in person. */
+  /**
+   * Who keeps a suggestion: an owner-level person now, a person whose checked card tap keeps it,
+   * or an agent one asked in person.
+   */
   const mayKeep = Effect.fn("KinRecords.mayKeep")(function* (orgId: KinOrgId, writer: Writer) {
     if (writer.actor._tag === "person")
-      return yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql);
+      return (
+        writer.keepsOnTap === true ||
+        (yield* TapHandover) !== undefined ||
+        (yield* ownerLevel(orgId, writer.actor.personId).pipe(provideSql))
+      );
     if (writer.actor._tag === "agent" && writer.wakeupId !== undefined)
       return yield* ownerLevelAsked(orgId, writer.actor.agentId, writer.wakeupId).pipe(provideSql);
     return false;
@@ -2369,7 +2379,7 @@ const make = Effect.gen(function* () {
     const kept =
       startsConfirmed &&
       !(writer.actor._tag === "agent" && list === "expenses" && state === "open");
-    if ((yield* markedKey(writer)) !== undefined) {
+    if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined) {
       const refused = keyRefusal({
         list,
         money: moneyOf(def),
@@ -2917,7 +2927,7 @@ const make = Effect.gen(function* () {
                 ...given,
                 fields: yield* cleanTags(orgId, row.registerId, given.fields).pipe(provideSql),
               };
-        if ((yield* markedKey(writer)) !== undefined) {
+        if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined) {
           const stored = parseFields(row.fieldsJson);
           const listed = yield* listDef(orgId, row.registerId).pipe(provideSql);
           const refused = keyRefusal({
@@ -3400,11 +3410,11 @@ const make = Effect.gen(function* () {
         if (agentExpense && row.state !== wanted) {
           if (wanted === "done")
             return yield* invalid(
-              `Only the owner or a co-owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on ${row.key}'s page in Money.`,
+              `Only an owner or whoever keeps the books marks a bill paid, by a tap. Nothing changed. Put it to them with money_propose mark_bill_paid on its bank debit's key or on ${row.key} (with day if given).`,
             );
           if (wanted === "open" && !isSuggestion(row))
             return yield* invalid(
-              `Only the owner or a co-owner puts a bill back to pay, on ${row.key}'s page in Money. Nothing changed.`,
+              `Only an owner puts a bill back to pay, on ${row.key}'s page in Money. Nothing changed.`,
             );
         }
         // A turn no person started settles nothing paid over time, and voids or reopens no
@@ -3651,7 +3661,7 @@ const make = Effect.gen(function* () {
               message: `${row.key} is ${state}. Reopen it before giving it to someone.`,
             });
           yield* ownerExists(orgId, patch.owner);
-          // A project's lead sees more or less from now on; their places follow `leads`.
+          // The lead is one of its people, and Team shows them as its lead: both follow `leads`.
           if (list === "projects") {
             const refresh = yield* Effect.serviceOption(KinRefreshObserver);
             if (Option.isSome(refresh)) yield* sql.afterCommit(refresh.value.touch(orgId, "leads"));
@@ -3817,7 +3827,7 @@ const make = Effect.gen(function* () {
           });
           set("confirmed", patch.confirmed ? 1 : 0);
         }
-        // Anyone may raise a label; only a person lowers one, and only the owner reaches here so.
+        // Anyone may raise a label; only a person lowers one, and only owner level or a Files holder reaches here so.
         // An owner-level label on a doc with no one to name is the owner's: it ends a draft's read.
         const labelBy = Effect.gen(function* () {
           const by = textBy(writer);
@@ -4504,8 +4514,7 @@ const make = Effect.gen(function* () {
         )
           return yield* new KinChatError({
             reason: "not_allowed",
-            message:
-              "Only the owner or a co-owner can undo what a bank credit paid. Nothing changed.",
+            message: "Only an owner can undo what a bank credit paid. Nothing changed.",
           });
         yield* refuseKinOwn(orgId, writer, KIN_OWN_REFUSAL.payment).pipe(provideSql);
         const bank = yield* byKey(orgId, key).pipe(provideSql);

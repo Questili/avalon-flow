@@ -23,7 +23,7 @@ import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } fro
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { type CompanyWork, KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
-import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
+import { isLeadTool, listedOnSharedThread, secretAddressee } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
 import {
@@ -39,7 +39,16 @@ import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
 import { wakeupOfActiveRun, wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
 import { socialSeatThread } from "../social/seat.ts";
+import { typedSql } from "../chat/keySent.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { seatOf } from "./characterDefaults.ts";
+import {
+  HELPER_SESSION_REFUSAL,
+  HELPER_TOOLS,
+  helperAsker,
+  isHelperTurn,
+  KinResearchHelper,
+} from "./helperTurn.ts";
 import { leftToHome, seatHomeOf } from "./seatHome.ts";
 
 const leadT3Tools: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
@@ -209,17 +218,42 @@ const followsOthersAnswer = Effect.fn("KinAgentSession.followsOthersAnswer")(fun
   return rows.length > 0;
 });
 
+/** Whether `person` typed a chat message this turn answers: a schedule or card tap asks no shell. */
+const typedInTurn = Effect.fnUntraced(function* (turn: Turn, person: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND ${sql.literal(typedSql("m"))} AND m.kind IS NOT 'widget_action'
+      AND m.author_person_id = ${person}
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message' LIMIT 1`;
+  return rows.length > 0;
+});
+
 /**
  * Why a thread's built-in tools (shell, edits, web, sub-agents) may not run now, or `undefined`
  * when they may. A delegated task follows its asking turn, including its provenance.
  */
 export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal")(
   function* (threadId: ThreadId) {
-    const { turn, taskRoot } = yield* companyWorkWithTask(threadId);
+    const { work, turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
+    // A helper started for one owner-level asker has the shell their own chat would give them.
+    const helper = work === "task" && (yield* isHelperTurn(turn));
+    const asker = helper ? yield* helperAsker(turn) : undefined;
+    if (
+      helper &&
+      (asker === undefined ||
+        !(yield* ownerLevel(turn.orgId, asker)) ||
+        !(yield* typedInTurn(turn, asker)))
+    )
+      return HELPER_SESSION_REFUSAL;
     if ((yield* approvalOf(turn))._tag !== "none") return SESSION_REFUSAL.approved;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
-    if ((yield* effectiveAudience(turn)) !== "owner_only") return SESSION_REFUSAL.shared;
+    if (asker === undefined && (yield* effectiveAudience(turn)) !== "owner_only")
+      return SESSION_REFUSAL.shared;
     if (yield* followsOthersAnswer(turn)) return ANSWER_REFUSAL;
     if (yield* outsideRead(turn)) return SESSION_REFUSAL.outside;
     if (taskRoot !== undefined && (yield* outsideRead(taskOutsideTurn(turn, taskRoot))))
@@ -240,9 +274,10 @@ export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal"
  */
 export const webSearchRefusal = Effect.fn("KinAgentSession.webSearchRefusal")(
   function* (threadId: ThreadId, host?: string) {
-    const { turn, taskRoot } = yield* companyWorkWithTask(threadId);
+    const { work, turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
+    if (work === "task" && (yield* isHelperTurn(turn))) return HELPER_SESSION_REFUSAL;
     const target = taskRoot === undefined ? turn : taskOutsideTurn(turn, taskRoot);
     yield* markOutside(target, host === undefined ? "web search" : `web:${host.slice(0, 120)}`);
     return undefined;
@@ -350,6 +385,17 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   if (threadId.startsWith(BILLS_THREAD_PREFIX)) return BILLS_TOOLS.has(name);
   if (threadId.startsWith(TRIAGE_THREAD_PREFIX)) return TRIAGE_TOOLS.has(name);
   const shared = threadId.startsWith(SHARED_THREAD_PREFIX);
+  if (shared && name === "request_secret" && !threadId.startsWith(REVIEW_THREAD_PREFIX)) {
+    const services = Option.flatMap(yield* Effect.serviceOption(KinServer), (kin) => kin.services);
+    if (Option.isNone(services)) return false;
+    const sql = Context.get(services.value, SqlClient.SqlClient);
+    return yield* governingTurn(threadId).pipe(
+      Effect.flatMap((turn) => (turn === undefined ? Effect.undefined : secretAddressee(turn))),
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.map((person) => person !== undefined),
+      Effect.orElseSucceed(() => false),
+    );
+  }
   if (
     threadId.startsWith(REVIEW_THREAD_PREFIX)
       ? !REVIEW_TOOLS.has(name) &&
@@ -380,7 +426,8 @@ const visibleForDiscovery = Effect.fnUntraced(function* (name: string, threadId:
     if (
       !(yield* KinShell.sectionOnFor(owner.orgId, section).pipe(
         Effect.provideContext(services.value),
-        Effect.orElseSucceed(() => false),
+        // Discovery only accepts a boolean. Fail the request rather than cache a partial catalog.
+        Effect.orDie,
       ))
     )
       return false;
@@ -401,7 +448,9 @@ export const leadCatalog = Effect.fn("KinAgentSession.toolCatalog")(function* (t
 export const discovery = Effect.fn("KinAgentSession.discovery")(function* (name: string) {
   const scope = yield* Effect.serviceOption(McpInvocationContext);
   const thread = Option.getOrUndefined(scope)?.thread?.threadId;
-  return thread === undefined ? false : yield* visibleForDiscovery(name, thread);
+  if (thread === undefined) return false;
+  if (Option.isSome(yield* Effect.serviceOption(KinResearchHelper))) return HELPER_TOOLS.has(name);
+  return yield* visibleForDiscovery(name, thread);
 });
 
 export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
@@ -410,6 +459,12 @@ export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
     const thread = Option.getOrUndefined(scope)?.thread?.threadId;
     if (thread === undefined) return false;
     if (isDiscoveryTool(name)) return true;
+    // A helper runs as its lead's turn, so the lead's own tools are not its to see or call.
+    if (Option.isSome(yield* Effect.serviceOption(KinResearchHelper))) {
+      if (HELPER_TOOLS.has(name)) return true;
+      if (method !== "tools/list") yield* recordHiddenTool(thread, name);
+      return false;
+    }
     if (method === "tools/list") return yield* visibleForDiscovery(name, thread);
     // Calls on a triage thread get the running turn's refusal from KinToolGate.
     if (thread.startsWith(TRIAGE_THREAD_PREFIX)) return true;

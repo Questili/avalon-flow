@@ -15,6 +15,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { isAutomatedNotice } from "../arrivals/classify.ts";
+import { normalizeAddress } from "./MailSignals.ts";
 import { KinGatewayError, tryAgain } from "./McpGateway.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import {
@@ -334,7 +335,9 @@ export const attachmentBytes = Effect.fn("KinMail.attachmentBytes")(function* (
   const size = Math.floor((encoded.replace(/=+$/, "").length * 3) / 4);
   const problem = checkMailFile({ ...file, bytes: size });
   if (problem !== undefined) return yield* problem;
-  if (file.bytes !== null && size !== file.bytes)
+  // Outlook (base64) lists a file a little over its bytes, counting the whole attachment; Gmail
+  // (base64url) lists the bytes themselves.
+  if (file.bytes !== null && (encoding === "base64" ? size > file.bytes : size !== file.bytes))
     return yield* failure("protocol", "Avalon Flow couldn't read that mail attachment.");
   return Buffer.from(encoded, encoding);
 });
@@ -444,6 +447,11 @@ const readTools = (vendor: MailVendor) => {
     type: "string",
     description: `A calendar id; ${words.mainCalendar} when left out.`,
   };
+  const mailboxPerson = {
+    type: "string",
+    description:
+      "Ask this teammate by name for one search or thread read. Use connection mail or their mailbox address.",
+  };
   const reads = listed(read, [
     {
       name: MAIL_TOOL.list,
@@ -457,7 +465,7 @@ const readTools = (vendor: MailVendor) => {
       description: `Search ${words.account}'s mail with ${words.search}. With several ${vendor.name} accounts, connection ${vendor.preset} searches them all.`,
       inputSchema: {
         type: "object",
-        properties: { query: { type: "string" }, max: max(25), pageToken },
+        properties: { query: { type: "string" }, max: max(25), pageToken, mailboxPerson },
         required: ["query"],
       },
     },
@@ -468,6 +476,7 @@ const readTools = (vendor: MailVendor) => {
       inputSchema: {
         type: "object",
         properties: {
+          mailboxPerson,
           threadId: { type: "string" },
           messageId: { type: "string", description: "Read on in this one message only." },
           attachmentId: {
@@ -514,7 +523,9 @@ const readTools = (vendor: MailVendor) => {
   return [...reads, ...attachmentTools];
 };
 
-/** The tools that send: every call is a card the owner confirms. */
+const sendConfirm =
+  "Nothing is sent until the mailbox's own person, the asker it was handed to or an owner taps Confirm on the full draft. Use this for drafts too: Cancel drops them.";
+
 const sendTools = (vendor: MailVendor) => {
   const words = vendor.words;
   const calendarId = {
@@ -525,7 +536,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.send,
       title: "Send an email",
-      description: `Send a new plain-text email from this ${vendor.mailService} account. Pick the account, and from among its addresses, by what each is for. Nothing is sent until the owner taps Confirm on a card showing it in full. So a draft someone asked not to send yet goes here too: it waits on that card, and Cancel drops it.`,
+      description: `Send a new plain-text email from this ${vendor.mailService} account. Pick the account, and from among its addresses, by what each is for. ${sendConfirm}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -548,7 +559,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.reply,
       title: "Reply in a mail thread",
-      description: `Reply in ${words.aThread} of this account, to whoever wrote last. It goes from the address the mail was sent to, in the same ${words.sameThread}, quoting the last message. Nothing is sent until the owner taps Confirm on a card showing it in full. So a draft someone asked not to send yet goes here too: it waits on that card, and Cancel drops it.`,
+      description: `Reply in ${words.aThread} of this account, to whoever wrote last. It goes from the address the mail was sent to, in the same ${words.sameThread}, quoting the last message. ${sendConfirm}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -597,7 +608,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.declineEvent,
       title: "Decline a calendar invitation",
-      description: `Decline an event on this account's ${words.calendar} that someone else invited this account to (one occurrence, or a whole series using its seriesId). ${words.inviter} emails the organizer your decline, so nothing is declined until the calendar's owner taps Confirm on a card showing it.`,
+      description: `Decline an event on this account's ${words.calendar} that someone else invited this account to (one occurrence, or a whole series using its seriesId). ${words.inviter} emails the organizer your decline, so nothing is declined until the person named on the card taps Confirm.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -723,8 +734,11 @@ const call = Effect.fn("KinMail.call")(function* (
   tool: string,
   args: Readonly<Record<string, unknown>>,
   now: number,
+  hidden: ReadonlySet<string> = new Set(),
 ) {
   const { mailbox } = context;
+  const quiet = (thread: ReadonlyArray<MailMessage>) =>
+    thread.some((message) => hidden.has(normalizeAddress(message.fromAddress) ?? ""));
   const json = (value: unknown) =>
     new McpSchema.CallToolResult({ content: [{ type: "text", text: JSON.stringify(value) }] });
   const need = (name: string) => {
@@ -744,7 +758,9 @@ const call = Effect.fn("KinMail.call")(function* (
       .pipe(
         Effect.map((found) => ({
           account: mailbox.account,
-          threads: found.threads.filter((thread) => thread.length > 0).map(threadSummary(mailbox)),
+          threads: found.threads
+            .filter((thread) => thread.length > 0 && !quiet(thread))
+            .map(threadSummary(mailbox)),
           nextPage: found.nextPage,
         })),
       );
@@ -756,6 +772,11 @@ const call = Effect.fn("KinMail.call")(function* (
     case MAIL_TOOL.read: {
       const threadId = yield* need("threadId");
       const all = yield* threadOf(vendor, context, threadId, true);
+      if (quiet(all))
+        return yield* failure(
+          "protocol",
+          `${mailbox.account ?? "This account"} has no thread ${threadId.slice(0, 40)}.`,
+        );
       const incoming = all.findLast((message) => !sentBy(mailbox, message)) ?? all.at(-1)!;
       const readOn = arg(args, "messageId");
       const offset = Number(args.offset);
@@ -939,8 +960,8 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     sendTools: sendTools(vendor),
     account: vendor.account,
     sendAs: vendor.sendAs,
-    call: (http, token, mailbox, tool, args, now) =>
-      call(vendor, { http, token, mailbox }, tool, args, now),
+    call: (http, token, mailbox, tool, args, now, hidden) =>
+      call(vendor, { http, token, mailbox }, tool, args, now, hidden),
     activity: (http, token, mailbox, since, cursor, now, floor = null) =>
       activity(vendor, { http, token, mailbox }, since, cursor, now, floor),
     message: (http, token, mailbox, messageId) =>

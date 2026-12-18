@@ -97,7 +97,7 @@ import { KinWorkPrivateMark, KinWorkProblem } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
 import { KinPlaceCombobox } from "./KinPlaceCombobox";
 import { kinHostConnected } from "./useKinHost";
-import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { useKinOwnerLevel, useKinPlaceReach } from "./useKinOwnerLevel";
 import {
   kinWorkChoicesAtom,
   useKinWorkForm,
@@ -1037,6 +1037,9 @@ export function KinProjectDialog(
   // their form leaves those out. A new one takes who is on it and a client they see.
   const ownerLevel = useKinOwnerLevel(environmentId);
   const detailsOnly = props.detailsOnly === true || !ownerLevel;
+  // A project's notes carry its terms, which the host keeps for Money; its shared note stays.
+  const reach = useKinPlaceReach(environmentId);
+  const notesShown = ownerLevel || reach?.money === true;
   const named = useKinSectionNamed(environmentId);
   const [members, setMembers] = useState<ReadonlyArray<KinWorkPrincipal>>([]);
   // The form keeps the `send` it was made with, so it reads who is picked at save time.
@@ -1339,16 +1342,18 @@ export function KinProjectDialog(
           onChange={(event) => form.edit({ repos: event.target.value })}
         />
       </Field>
-      <Field id={ids.notes} label={COPY.project.notes} moved={moved.notes}>
-        <Textarea
-          id={ids.notes}
-          rows={3}
-          value={draft.notes}
-          maxLength={KIN_WORK_FORM_LIMITS.notes}
-          placeholder={COPY.project.notesPlaceholder}
-          onChange={(event) => form.edit({ notes: event.target.value })}
-        />
-      </Field>
+      {notesShown ? (
+        <Field id={ids.notes} label={COPY.project.notes} moved={moved.notes}>
+          <Textarea
+            id={ids.notes}
+            rows={3}
+            value={draft.notes}
+            maxLength={KIN_WORK_FORM_LIMITS.notes}
+            placeholder={COPY.project.notesPlaceholder}
+            onChange={(event) => form.edit({ notes: event.target.value })}
+          />
+        </Field>
+      ) : null}
       {detailsOnly ? null : (
         <PrivateSwitch
           label={KIN_PROJECTS.privateLabel}

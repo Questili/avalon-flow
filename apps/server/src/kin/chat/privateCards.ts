@@ -8,6 +8,7 @@ import {
   type KinChatId,
   type KinMessage,
   type KinOrgId,
+  type KinHandoverThing,
   KinPersonId,
   type KinWidget,
   type KinWidgetId,
@@ -19,7 +20,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { iso } from "../dayText.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
-import { CardPlan, isCompanyAskPlan, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
+import { holders, holds } from "../people/handoverRows.ts";
+import {
+  CardPlan,
+  cardHandover,
+  isCompanyAskPlan,
+  isMailAskPlan,
+  isMoneyAskPlan,
+  ownExpenseCard,
+} from "../widgets/cardPlans.ts";
+import { formatMoney } from "../work/money.ts";
 import { ENTRY_KEY, unreadableBy, viewVisible } from "../work/teamView.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
 import { sensitiveDocs } from "./privateDocs.ts";
@@ -146,14 +156,29 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
 }) {
   if (input.isOwner) return true;
   if (
-    input.card.send !== undefined &&
+    (input.card.send !== undefined || input.plans.some((plan) => plan.kind === "mail_read")) &&
     ((input.ask?.recipient === "person" && input.ask.personId === input.personId) ||
       (input.ask === undefined &&
         input.card.addressedTo?.kind === "person" &&
         input.card.addressedTo.personId === input.personId))
   )
     return true;
-  if (isOwnerOnlyCard(input.card, input.ask, input.plans)) return false;
+  const ownExpense =
+    input.card.send === undefined &&
+    input.ask?.recipient === "person" &&
+    input.ask.personId === input.personId &&
+    ownExpenseCard(input.plans, input.personId);
+  if (!ownExpense && isOwnerOnlyCard(input.card, input.ask, input.plans)) {
+    if (
+      input.card.send !== undefined ||
+      input.card.draft !== undefined ||
+      input.card.draftDoc !== undefined
+    )
+      return false;
+    if (input.ask?.recipient === "person" && input.ask.personId !== input.personId) return false;
+    const thing = cardHandover(input.plans);
+    return thing !== undefined && (yield* holds(input.orgId, input.personId, thing));
+  }
   for (const recordId of cardRecordIds(input.card, input.plans)) {
     if (recordId === input.onTask?.recordId) continue;
     if (!(yield* viewVisible(input.orgId, [input.personId], recordId))) return false;
@@ -163,7 +188,19 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
       ? []
       : Option.getOrElse(decodeStringsJson(input.ask.aboutJson), () => []);
   const text = withoutTaskKey(cardVisibleText(input.card, about, input.plans), input.onTask);
-  return (yield* unreadableBy(input.orgId, input.personId, text)) === undefined;
+  // The payer's own amount and day are theirs to read; every other figure is still checked.
+  const own = ownExpense
+    ? input.plans
+        .flatMap((plan) =>
+          plan.kind === "owed_expense"
+            ? [
+                `${formatMoney({ minor: plan.amountMinor, currency: plan.currency })} ${plan.dayShown} ${plan.day}`,
+              ]
+            : [],
+        )
+        .join("\n")
+    : undefined;
+  return (yield* unreadableBy(input.orgId, input.personId, text, undefined, own)) === undefined;
 });
 
 /**
@@ -282,6 +319,18 @@ const loadPlansByWidget = Effect.fn("KinPrivateCards.loadPlans")(function* (
   return map;
 });
 
+/** The card on `widgetId` is only a cost `personId` paid themselves (`ownExpenseCard`). */
+export const ownExpenseWidget = Effect.fn("KinPrivateCards.ownExpenseWidget")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  widgetId: KinWidgetId,
+) {
+  return ownExpenseCard(
+    (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [],
+    personId,
+  );
+});
+
 /**
  * Whose a person's own mailbox's mail card is, from its connection: cards drawn before they
  * carried `addressedTo` have only that. Asks in `kin_asks` always carried it.
@@ -383,6 +432,27 @@ const nonOwnerReaders = Effect.fn("KinPrivateCards.nonOwnerReaders")(function* (
 });
 
 /**
+ * A payment's receipt card (`receiptProposals.ts`) for a teammate who keeps the books: theirs to
+ * read and answer only where every non-owner reader of its chat keeps the books too. Undefined for
+ * any other card.
+ */
+export const booksReceiptCard = Effect.fn("KinPrivateCards.booksReceiptCard")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  widgetId: KinWidgetId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [receipt] = yield* sql<{ chatId: KinChatId }>`SELECT w.chat_id AS "chatId"
+    FROM kin_receipt_proposals p
+    JOIN kin_widgets w ON w.org_id = p.org_id AND w.widget_id = p.widget_id
+    WHERE p.org_id = ${orgId} AND p.widget_id = ${widgetId} LIMIT 1`;
+  if (receipt === undefined) return undefined;
+  const { people } = yield* nonOwnerReaders(orgId, receipt.chatId);
+  const keepers = yield* holders(orgId, "books");
+  return people.includes(personId) && people.every((person) => keepers.has(person));
+});
+
+/**
  * Whether a choice card can be read by every reader of a chat's turn audience (used by `outbox`,
  * `askTurnText`, `openAskLines`, and shared-turn chat reads). Checks current chat sharing and
  * non-owner visibility so an owners-only or priced card never leaks into a shared room turn.
@@ -410,13 +480,15 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
         return yield* ownerLevel(input.orgId, member.personId);
       }
       if (input.ask?.recipient === "person") {
-        return member.personId === input.ask.personId;
+        if (member.personId !== input.ask.personId) return false;
+        const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
+        const thing = cardHandover(plans ?? []);
+        return thing === undefined || (yield* holds(input.orgId, member.personId, thing));
       }
       return true;
     }
     const shared = yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId });
     if (!shared) return true;
-    if (input.ask?.recipient === "owner_level") return false;
     const [widgetRow] = yield* sql<{ stateJson: string; seq: number; floor: number | null }>`
       SELECT w.state_json AS "stateJson", kin_messages.seq,
         ${historyFloor(sql, input.orgId, input.chatId)} AS floor
@@ -431,7 +503,7 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
     const card = parsed.value;
     const plans =
       (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId) ?? [];
-    if (isOwnerOnlyCard(card, input.ask, plans)) return false;
+    if (isOwnerOnlyCard(card, input.ask, plans) && cardHandover(plans) === undefined) return false;
     const { people, onTask } = yield* nonOwnerReaders(input.orgId, input.chatId);
     for (const personId of people) {
       const readable = yield* canPersonReadCard({
@@ -449,6 +521,7 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
   },
 );
 
+// Cards only an owner can answer, whatever is handed over: a holder shown one could not act on it.
 const OWNER_ONLY_OPEN_CARD_TYPES = new Set([
   "approval",
   "owner_check",
@@ -457,11 +530,13 @@ const OWNER_ONLY_OPEN_CARD_TYPES = new Set([
   "statement_password",
   "bill_batch",
   "money_in_check",
-  "social_week",
-  "social_pack",
   "memory_changes",
-  "country",
-  "host_trouble",
+]);
+export const OPEN_CARD_HANDOVERS: ReadonlyMap<string, KinHandoverThing> = new Map([
+  ["social_week", "connections"],
+  ["social_pack", "connections"],
+  ["country", "company"],
+  ["host_trouble", "company"],
 ]);
 
 // Cards whose title any reader of the chat may see, record and title checks aside; any other
@@ -513,8 +588,24 @@ export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAud
     }
     const shared = yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId });
     if (!shared) return "readable" as const;
+    if (input.type === "mail_rule") {
+      // A teammate's own rule card, in their own chat, is theirs to answer (`mailRuleTap`).
+      const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
+      const asker = plans?.find((plan) => plan.kind === "mail_rule")?.personId;
+      const { people } = yield* nonOwnerReaders(input.orgId, input.chatId);
+      if (asker !== undefined && people.every((person) => person === asker))
+        return "readable" as const;
+    }
     if (OWNER_ONLY_OPEN_CARD_TYPES.has(input.type)) {
       return "owner_only" as const;
+    }
+    const thing = OPEN_CARD_HANDOVERS.get(input.type);
+    if (thing !== undefined) {
+      const { people } = yield* nonOwnerReaders(input.orgId, input.chatId);
+      const allowed = yield* holders(input.orgId, thing);
+      return people.length > 0 && people.every((person) => allowed.has(person))
+        ? ("readable" as const)
+        : ("owner_only" as const);
     }
     if (!ORDINARY_OPEN_CARD_TYPES.has(input.type)) return "other" as const;
     const meta = Option.getOrUndefined(decodeOpenCardMeta(input.stateJson));
@@ -573,14 +664,16 @@ export const canPersonReadChoiceWidget = Effect.fn("KinPrivateCards.canPersonRea
     if (Option.isNone(parsed)) return false;
     const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
     const plans = (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [];
-    return yield* canPersonReadCard({
-      orgId,
-      personId,
-      isOwner: false,
-      card: parsed.value,
-      ask,
-      plans,
-    });
+    return (
+      (yield* canPersonReadCard({
+        orgId,
+        personId,
+        isOwner: false,
+        card: parsed.value,
+        ask,
+        plans,
+      })) || (yield* booksReceiptCard(orgId, personId, widgetId)) === true
+    );
   },
 );
 
@@ -662,7 +755,8 @@ export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoice
         ask: asks.get(widgetId),
         plans: plansByWidget.get(widgetId) ?? [],
       });
-      if (readable) allowed.add(widgetId);
+      if (readable || (yield* booksReceiptCard(orgId, personId, widgetId)) === true)
+        allowed.add(widgetId);
     }
     return allowed;
   },
@@ -742,14 +836,14 @@ export const cardsForViewer = Effect.fn("KinPrivateCards.forViewer")(function* (
     const plans = plansByWidget.get(widgetId) ?? [];
     const readable =
       "personId" in viewer
-        ? yield* canPersonReadCard({
+        ? (yield* canPersonReadCard({
             orgId,
             personId: viewer.personId,
             isOwner,
             card,
             ask,
             plans,
-          })
+          })) || (yield* booksReceiptCard(orgId, viewer.personId, widgetId)) === true
         : yield* canChatAudienceReadWidget({
             orgId,
             chatId,

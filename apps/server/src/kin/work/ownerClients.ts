@@ -80,7 +80,8 @@ import {
   crmSeenBy,
   crmVisible,
   inProject,
-  mayLeadWriteProject,
+  mayWriteProject,
+  seesProjectTerms,
   allSeeClients,
   placesOf,
   teamClients,
@@ -92,7 +93,7 @@ import {
 } from "./teamView.ts";
 import { lookaheadPage } from "./page.ts";
 import * as Touches from "./touches.ts";
-import { PEOPLE_APART, PEOPLE_KEPT_APART } from "./projectMembers.ts";
+import { OWNER_STAYS_ON, PEOPLE_APART, PEOPLE_KEPT_APART } from "./projectMembers.ts";
 
 /**
  * The light CRM's pages and edits. The owner level does everything; anyone else reads what
@@ -122,17 +123,17 @@ const asOf = Effect.fn("KinWork.crm.asOf")(function* (orgId: KinOrgId, viewer: K
 
 const noClients = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Clients for you.",
+  message: "Only an owner can open Clients for you.",
 });
 const requireClients = Effect.fn("KinWork.crm.requireClients")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
   const places = yield* read(placesOf(orgId, personId));
-  if (!places.reaches.clients) return yield* noClients;
+  if (!places.clients) return yield* noClients;
 });
 
-/** The caller; for anyone besides the owner, only with a Clients place or a project they lead. */
+/** The caller; for anyone besides the owner, only with the Clients switch. */
 export const reader = Effect.fn("KinWork.crm.reader")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
@@ -142,10 +143,7 @@ export const reader = Effect.fn("KinWork.crm.reader")(function* (
   yield* requireClients(orgId, viewer.person.personId);
   return viewerOfPeople([viewer.person.personId]);
 });
-/**
- * Whether this member reads Clients (`allSeeClients`: the company's section and their switch): a
- * project they lead alone reaches names.
- */
+/** Whether this member reads Clients (`allSeeClients`: the company's section and their switch). */
 export const switchedOn = Effect.fn("KinWork.crm.switchedOn")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -222,8 +220,8 @@ export const parties = Effect.fn("KinWork.parties")(function* (
   const viewer = scoped(yield* reader(people, input.orgId), options);
   const works = yield* switchedOn(input.orgId, viewer);
   const { now, seq } = yield* asOf(input.orgId, viewer);
-  // Kinds, who looks after a client, where it came from and tags are Clients' own; a lead
-  // without it filters by none of them.
+  // Kinds, who looks after a client, where it came from and tags are Clients' own; without it
+  // they filter by none of them.
   const {
     kind: _kind,
     prospect: _prospect,
@@ -327,7 +325,7 @@ export const party = Effect.fn("KinWork.party")(function* (
       closedAt: page.party.closedAt,
       seq: page.party.seq,
     },
-    // Leading a project alone gives its people's names, never how to reach them.
+    // Being on a project alone gives its people's names, never how to reach them.
     contacts: page.contacts.filter((one) => shown.has(one.recordId)).map(contactNamed),
     ...(page.contactsTotal === undefined ? {} : { contactsTotal: page.contactsTotal }),
     projects: page.projects.filter((one) => shown.has(one.recordId)),
@@ -398,10 +396,11 @@ export const projectOpens = Effect.fn("KinWork.crm.projectOpens")(function* (
   input: { readonly key: string } | { readonly recordId: string },
 ) {
   // Anyone in it opens it, Clients place or not, and in it sees only what `personSees` shows them.
+  // One they can't see answers as none at all before Clients is asked for.
   const orgId = person.person.orgId;
   if (person.teammate && !(yield* read(inProject(orgId, person.person.personId, row.recordId)))) {
-    yield* requireClients(orgId, person.person.personId);
     yield* unseen(viewer, row, input);
+    yield* requireClients(orgId, person.person.personId);
   }
 });
 
@@ -426,10 +425,8 @@ export const project = Effect.fn("KinWork.project")(function* (
   const page = yield* read(
     Crm.projectPage(row, now, seq, viewer, mark == null ? undefined : { personId, mark }),
   );
-  // Its people are the owner's, a co-owner's and its lead's to change (`teamGuard`).
-  const leads =
-    row.ownerKind === "person" && row.ownerId === person.person.personId && row.sensitive === 0;
-  const edits = !person.teammate || (yield* read(mayLeadWriteProject(input.orgId, personId, row)));
+  // Its record and who is on it are its people's to change, the lead among them (`teamGuard`).
+  const edits = !person.teammate || (yield* read(mayWriteProject(input.orgId, personId, row)));
   const note = yield* read(
     projectNoteOf(input.orgId, row.recordId, { detailed: !person.teammate, reader: personId }),
   );
@@ -444,7 +441,7 @@ export const project = Effect.fn("KinWork.project")(function* (
     ...(note === undefined ? {} : { note: keyNamedFor(person, note) }),
     ...(results === undefined ? {} : { results }),
     can: {
-      people: !person.teammate || leads,
+      people: edits,
       ...(person.teammate && edits ? { edit: true } : {}),
       note: edits,
     },
@@ -706,12 +703,12 @@ const looksAfter = (row: RecordRow, personId: KinPersonId) =>
 const MEMBER_FIELDS = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.",
+    "Only an owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, or closes it.",
 });
 const notTheirs = (key: string) =>
   new KinChatError({
     reason: "not_allowed",
-    message: `Only whoever looks after ${key}, the owner or a co-owner changes it.`,
+    message: `Only the person who looks after ${key} or an owner can change it.`,
   });
 
 /** Whether they look after an open deal at this client: its people are theirs to keep too. */
@@ -1129,12 +1126,12 @@ const changesHourly = (input: KinProjectCreateInput | KinProjectUpdateInput) =>
 
 const PEOPLE_REFUSED = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner, a co-owner or the project's lead changes who is on it.",
+  message: "Only an owner or someone on the project changes who is on it.",
 });
 
 /**
- * Puts people and agents on a project or takes them off: the owner, a co-owner, or the project's
- * lead (`teamGuard` decides inside the write). Whoever is added is told once in their chat.
+ * Puts people and agents on a project or takes them off: the owner, a co-owner, or someone on the
+ * project (`teamGuard` decides inside the write). Whoever is added is told once in their chat.
  */
 export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -1161,7 +1158,8 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
             viewer.teammate &&
             error.reason === "not_allowed" &&
             error !== PEOPLE_APART &&
-            error !== PEOPLE_KEPT_APART
+            error !== PEOPLE_KEPT_APART &&
+            error !== OWNER_STAYS_ON
               ? PEOPLE_REFUSED
               : error,
           ),
@@ -1193,8 +1191,8 @@ const PROJECT_OWNERS_FIELDS = new KinChatError({
 });
 
 /**
- * Starts a project. The owner level sets any of it; a teammate starts one they lead, which they
- * and the owner level see (`personSees`), on a client they see.
+ * Starts a project. The owner level sets any of it; a teammate starts one they lead, which its
+ * people and the owner level see (`personSees`), on a client they see.
  */
 export const createProject = Effect.fn("KinWork.createProject")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -1285,7 +1283,7 @@ export const updateProject = Effect.fn("KinWork.updateProject")(function* (
       if (viewer.teammate && input.campaign !== undefined)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message: "Only the owner or a co-owner can change whether this is a campaign.",
+          message: "Only an owner can change whether this is a campaign.",
         });
       if (
         viewer.teammate &&
@@ -1304,10 +1302,17 @@ export const updateProject = Effect.fn("KinWork.updateProject")(function* (
       )
         return yield* ownerOnly;
       const before = yield* inList(input.orgId, input.key, "projects");
-      if (viewer.teammate && !(yield* mayLeadWriteProject(input.orgId, person.personId, before))) {
+      if (viewer.teammate && !(yield* mayWriteProject(input.orgId, person.personId, before))) {
         const visible = yield* inProject(input.orgId, person.personId, before.recordId);
         return yield* visible ? ownerOnly : notFound(input.key);
       }
+      // Its notes carry its terms: written, as read, with Money (`projectDetail`).
+      if (
+        viewer.teammate &&
+        input.notes !== undefined &&
+        !(yield* seesProjectTerms(input.orgId, viewerOfPeople([person.personId])))
+      )
+        return yield* ownerOnly;
       if (input.confirmHourly !== undefined) {
         if ((yield* CodingAgentCall) !== undefined) return yield* ownerOnly;
         if (
@@ -1459,7 +1464,7 @@ export const removeTouch = Effect.fn("KinWork.removeTouch")(function* (
           if (logged.byKind !== "person" || logged.byId !== viewer.person.personId)
             return yield* new KinChatError({
               reason: "not_allowed",
-              message: "Only whoever logged it, the owner or a co-owner removes a contact.",
+              message: "Only the person who logged a contact or an owner can remove it.",
             });
           return yield* remove;
         }),

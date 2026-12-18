@@ -66,6 +66,7 @@ import { prefillKinDraft } from "./kinDraft";
 import { openKinSettingsInstead } from "./kinSettingsAddress";
 import { kinClient, refreshKinAgents } from "./kinClient";
 import { KinAgentSection } from "./KinLeadAccess";
+import { KinAgentInstructions } from "./KinAgentInstructions";
 import { KinAgentReach } from "./KinReach";
 import { kinLeadFormAtom } from "./kinLeadForm";
 import { KIN_PLACE_PATH } from "./kinPlaces";
@@ -74,7 +75,6 @@ import { KinLoadFailed } from "./KinWorkParts";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { useKinHost, useKinWorkingAgents } from "./useKinHost";
 import { useKinWorkDirectory } from "./useKinWork";
-import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { Skeleton } from "../components/ui/skeleton";
 
@@ -85,17 +85,16 @@ type KinAgentOpenSettings = (
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useKinAgentPageCan(environmentId: EnvironmentId) {
-  const ownerLevel = useKinOwnerLevel(environmentId);
+  const manages = useAtomValue(kinClient.leadUpdate.permissionAtom(environmentId));
   const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
   return kinAgentPageCan({
-    access: ownerLevel
+    access: manages
       ? me?.access === "co_owner"
         ? "co_owner"
         : "owner"
       : me === null
         ? undefined
         : (me.access ?? null),
-    leadsAProject: (me?.leads?.length ?? 0) > 0,
   });
 }
 
@@ -195,6 +194,14 @@ function KinAgentSheet(props: { readonly target: KinAgentPageTarget }) {
               </Button>
             </KinAgentSection>
           )}
+          {can.card !== "full" && contact !== undefined ? (
+            <KinAgentInstructions
+              environmentId={environmentId}
+              orgId={orgId}
+              agentId={agentId}
+              name={contact.name}
+            />
+          ) : null}
         </div>
       </SheetPopup>
     </Sheet>
@@ -253,7 +260,6 @@ function AgentPageBody(props: {
   const m = useMessages();
   const gt = useGT();
   const { environmentId, orgId, page } = props;
-  // The owner level alone, as Settings lists Memory.
   const canOpenMemory = useAtomValue(kinClient.memorySetVisibility.permissionAtom(environmentId));
   const lead = page.profile;
   const nowMs = useNowMinuteMs();
@@ -355,6 +361,13 @@ function AgentPageBody(props: {
       ) : null}
       <AgentModels {...props} retired={retired} />
       <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
+      <KinAgentInstructions
+        environmentId={environmentId}
+        orgId={orgId}
+        agentId={lead.agentId}
+        name={lead.name}
+        retired={retired}
+      />
       <AgentCheckIns
         environmentId={environmentId}
         orgId={orgId}

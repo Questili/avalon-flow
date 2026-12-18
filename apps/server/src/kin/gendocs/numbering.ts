@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { billedParty, billingClientId, hasBillTo } from "../work/billTo.ts";
 import type { Documented } from "./amounts.ts";
 import { followsCodingAgent } from "../lead/OutsideContent.ts";
-import { markedKey } from "../work/keyCall.ts";
+import { CodingAgentTap, markedKey } from "../work/keyCall.ts";
 import { companyMoney } from "../work/companyProfile.ts";
 import { CREDIT_NOTE_TAP, CREDIT_NOTE_VOID, KinRecords, type Writer } from "../work/KinRecords.ts";
 import { KIN_OWN_REFUSAL, refuseKinOwn } from "../people/KinAccess.ts";
@@ -293,7 +293,8 @@ export const numberPreview = Effect.fn("KinNumbers.preview")(function* (
 /**
  * Issues the entry `key`: the next number in its list's series for today in the owner's zone,
  * written to its `number` field, its state moved from draft to issued and its date set if it
- * had none. Asking again returns the number it has and changes nothing.
+ * had none: to `cardDay`, the day an Issue card showed, else today. Asking again returns the
+ * number it has and changes nothing.
  */
 export const issue = Effect.fn("KinNumbers.issue")(function* (
   orgId: KinOrgId,
@@ -302,6 +303,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
   /** What the entry's documents come to (`amounts.ts`): the amount and tax it is issued with. */
   documented?: Documented,
   confirmedNumber?: string,
+  cardDay?: string,
 ) {
   yield* byAPerson(orgId, writer);
   const sql = yield* SqlClient.SqlClient;
@@ -383,7 +385,9 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
       if (def.fields.some((field) => field.key === "number"))
         yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', ${number})
             WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
-      const dated = row.dateAt === null && def.builtIn === null ? endOfDay(day, zone) : row.dateAt;
+      const issueDay = cardDay ?? day;
+      const dated =
+        row.dateAt === null && def.builtIn === null ? endOfDay(issueDay, zone) : row.dateAt;
       // Allowed, as the owner may need it, but never silent: its number follows later-dated ones.
       const [later] =
         dated === null
@@ -401,7 +405,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
           : `${number} is dated ${shownDay(dayIn(dated, zone))}, before ${later.number} (${shownDay(dayIn(later.dateAt, zone))}), which was issued first: its number comes after entries dated later.`;
       const dueDays =
         def.id === "invoices" && row.dueAt === null ? yield* paymentDays(orgId, row) : undefined;
-      const issuedDay = dated === null ? day : dayIn(dated, zone);
+      const issuedDay = dated === null ? issueDay : dayIn(dated, zone);
       const updated = yield* records.update(
         orgId,
         writer,
@@ -412,7 +416,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
             : { dueAt: endOfDay(addDays(issuedDay, dueDays), zone), dueAllDay: true }),
           ...(row.state === "open" && issuedOwes(def) ? { state: "waiting" as const } : {}),
           ...(row.dateAt === null && def.builtIn === null
-            ? { dateAt: endOfDay(day, zone), dateAllDay: true }
+            ? { dateAt: endOfDay(issueDay, zone), dateAllDay: true }
             : {}),
           ...priced,
         },
@@ -630,11 +634,12 @@ const BY_THE_PERSON = new KinChatError({
     "Words from a person's coding agent can't issue or void an entry: the person issues or voids it in Avalon Flow.",
 });
 /**
- * Issuing and voiding need a person: never a write through a coding agent's key, nor a turn that
+ * Issuing and voiding need a person: never a direct write through a coding agent's key, nor a turn that
  * follows words it sent or wrote, directly or passed on.
  */
 const byAPerson = Effect.fn("KinNumbers.byAPerson")(function* (orgId: KinOrgId, writer: Writer) {
-  if ((yield* markedKey(writer)) !== undefined) return yield* BY_THE_PERSON;
+  if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined)
+    return yield* BY_THE_PERSON;
   if (
     writer.actor._tag === "agent" &&
     writer.wakeupId !== undefined &&

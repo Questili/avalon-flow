@@ -1,4 +1,6 @@
 {
+  "0452cc0f42c44c50": "kan svara på kort",
+  "2e9084ac857a5364": "Låt den här agenten bekräfta eller avvisa kort åt mig",
   "bc82a4cb6c395b4b": "För många försök. Vänta en stund och försök igen.",
   "e1b5caaaf3d1c308": "Använd https://-adressen till ditt Avalon Flow.",
   "d7a7db2f0bf9715f": "Den här inloggningen är öppen i 10 minuter. Tryck på Fortsätt för att använda den.",
@@ -3080,7 +3082,6 @@
   "da538f16f19de0d3": "Läser in…",
   "5f3f041b5aa73893": "Det här tar längre tid än vanligt.",
   "4919bd896676bb77": "Du har inte åtkomst till det här.",
-  "e46b7e0220d226eb": "Ägaren eller en delägare kan ändra vad du ser.",
   "7ddd91ea76a03738": "Den här enheten har inte behörighet att visa det här.",
   "affd2eb00ece338d": "Det här finns inte kvar längre.",
   "5e94729e75c7aba9": [["agent"], " bad ägarna att bekräfta en betalning."],
@@ -3318,11 +3319,6 @@
     ["agent"],
     "."
   ],
-  "4cd852c2326c20d6": [
-    "Svaret gavs inte till ",
-    ["name"],
-    ": personen är inte längre ägare eller delägare."
-  ],
   "030e1e1fd50ca173": ["Svaret gavs inte till ", ["name"], ": ", ["agent"], " är avvecklad."],
   "e5ec062181bbba1d": [
     "Svaret gavs inte till ",
@@ -3352,12 +3348,6 @@
     ": Avalon Flow kunde inte lämna över det."
   ],
   "206ff8e10efce204": [["name"], " bad om det här."],
-  "f5738fd6d5921355": "Det kan skicka pengar, så det väntar på en ägare eller delägare.",
-  "c6db0419a460e4c7": "Det kan skicka mejl, så det väntar på en ägare eller delägare.",
-  "9369a9a6d22f1545": "Det kan ta bort något för gott, så det väntar på en ägare eller delägare.",
-  "6b0f7105a66a78c8": "Det kan ändra vem som har åtkomst, så det väntar på en ägare eller delägare.",
-  "5dd72d84091b1eb2": "Avalon Flow har inte kontrollerat vad verktyget gör än, så det väntar på en ägare eller delägare.",
-  "b0b4685daf357c60": "Det väntar på en ägare eller delägare.",
   "2dbe34dbdb71b624": [["service"], " säger:"],
   "b7c1692327ee3683": [
     [
@@ -3384,7 +3374,6 @@
   "39fc977dd8f827cd": "Inget anslutet ännu",
   "3d00b96530f7b818": "Anslut en tjänst så kan dina agenter slå upp saker i den åt dig.",
   "d9b351c426655183": "Det gick inte att läsa in dina anslutningar",
-  "d59da69f3bbd0191": "Endast ägaren hanterar anslutningar.",
   "503277326e7c995c": "Lägg till en anslutning",
   "cb36fd455e309749": "Tjänst",
   "e0308a104e4739d2": "Välj en tjänst",
@@ -3451,7 +3440,6 @@
   "e6f963b11645a0eb": "Endast ägarnivå som standard: ändrar åtkomst.",
   "20cd852eead416eb": "Endast ägarnivå som standard: raderar permanent.",
   "817925558e958631": "Lagkamrater kan använda den här anslutningen",
-  "9040b2799b9bff68": "På: lagkamrater kan använda den här anslutningen via företagets agenter, utom verktyg som är satta till ”Endast ägarnivå”. Allt som skickar pengar eller mejl, eller kan ta bort något eller ändra vem som har åtkomst, väntar på att en ägare eller delägare bekräftar. Av: bara ägaren och delägarna kan använda den.",
   "5ad9f5add8506f4d": "”Off”: agenter kan inte använda det. ”Allowed”: agenter använder det när de behöver. Väntar på ditt tryck: inget händer förrän du trycker på ”Confirm” på ett kort som visar exakt vad det kommer att göra.",
   "993fd13378a432a6": "Skickar från ditt konto: frågar alltid dig",
   "e414a44451c54eea": "Inte granskat än.",
@@ -3557,6 +3545,12 @@
   ],
   "a2f7c2d86bd1757b": "Konfigurera Google en gång",
   "abafa2d55c89ac55": "Google kräver en inloggningsklient från företagets Google Cloud. Det tar ungefär tio minuter på en dator och görs bara en gång. Om företaget redan har en Google-inloggningsklient för en e-postapp kan du använda den i stället: lägg till adressen nedan i dess Authorized redirect URIs och klistra in klient-ID och hemlighet.",
+  "02698e07f4c5dd40": [
+    ["host"],
+    " finns i ditt eget nätverk. Tillåta att den här anslutningen når den?"
+  ],
+  "a4620bf76d66be52": "Tillåt",
+  "1b7a4a7cd9f3f476": [["host"], ", en adress i ditt nätverk"],
   "8df4fff1fefc0d17": "I Google Cloud-konsolen (console.cloud.google.com), inloggad på företagskontot, skapar du ett projekt med namnet Avalon Flow.",
   "606529d49e1c5d08": "Under APIs & Services → Library aktiverar du Gmail API och Google Calendar API.",
   "dbcb19a94c57486f": "Under Google Auth Platform → Branding fyller du i appnamnet och väljer Internal under Audience.",
@@ -3723,22 +3717,20 @@
   "aa58450cbe795d6e": "Företagskonto",
   "8cccdd816828c82c": "Din",
   "0242e39cacd83e6d": "Gör den här till min egen inkorg",
-  "5db2d0548b512417": "Endast ägaren kan göra en företagsinkorg till sin egen. Om detta är ditt personliga konto tar du bort det här och ansluter det igen under Dina inkorgar.",
   "9cab3f7090ca746b": "Avalon Flow slutar bevaka den åt företaget. Din inloggning finns kvar.",
   "e6d419ad4672bd94": ["Göra ", ["address"], " till din egen inkorg?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow slutar bevaka den här inkorgen åt företaget, och inga bankaviseringar läses från den. Framöver läser dina agenter den bara när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Aldrig i någon annans tur eller i en delad chatt eller gruppchatt. Bara du bekräftar vad som skickas från den. Kort som väntar på att skickas från den stängs utan att skickas. Anteckningar, uppgifter och utkast som Avalon Flow redan har skapat från dess mejl tillhör fortsatt företaget.",
+  "10e101ed2aa4cdba": "Avalon Flow slutar bevaka den här inkorgen åt företaget, och inga bankaviseringar läses från den. Framöver läser dina agenter den när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Avalon Flow kollar den varje timme för en privat sammanfattning. Vid någon annans förfrågan trycker du på ”Allow once” för att dela en sökning eller tråd. Bara du bekräftar vad som skickas från den. Kort som väntar på att skickas från den stängs utan att skickas. Anteckningar, uppgifter och utkast som Avalon Flow redan har skapat från dess mejl tillhör fortsatt företaget.",
   "415c9675cae25366": "Gör den till min",
   "fd1ade6736b95823": "Gör den här till företagets inkorg",
   "0f48c8f8a26146d2": ["Göra ", ["address"], " till företagets inkorg?"],
-  "6b3873f958ab3811": "Avalon Flow börjar nu bevaka den åt företaget. Mejl som kom medan den var din flaggas inte, men företagets agenter kan ändå läsa de mejlen och allt annat i den på begäran. Det som skickas från den kräver bekräftelse från en ägare eller medägare. Kort som väntar på att skickas från den stängs utan att skickas. Det du har skickat från den förblir ditt.",
   "2a6f6534ae148d78": "Gör den till företagets",
-  "3478cdab6a59ef06": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Dina agenter läser den bara när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Aldrig i någon annans tur eller i en delad chatt eller gruppchatt, och Avalon Flow bevakar den aldrig åt företaget.",
-        "other": "Dina agenter läser dessa bara när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Aldrig i någon annans tur eller i en delad chatt eller gruppchatt, och Avalon Flow bevakar dem aldrig åt företaget."
+        "=1": "Dina agenter läser den när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Avalon Flow kollar den varje timme för en privat sammanfattning, aldrig åt företaget. Vid någon annans förfrågan trycker du på ”Allow once” för att dela en sökning eller tråd.",
+        "other": "Dina agenter läser dessa när de arbetar enbart för dig: i dina egna chattar med dem och när Avalon Flow förbereder något åt dig. Avalon Flow kollar dem varje timme för en privat sammanfattning, aldrig åt företaget. Vid någon annans förfrågan trycker du på ”Allow once” för att dela en sökning eller tråd."
       }
     ]
   ],
@@ -3795,7 +3787,6 @@
   "0052568cab6b6f56": "Ange valutan tillsammans med beloppet eller lämna fältet tomt.",
   "aadab1f6c517e860": "Starta igen",
   "3590667b393218ce": "Starta denna uppföljning igen",
-  "bc3922648940a472": "Bara den som lade upp eller stoppade det, eller ägaren eller en delägare i chatten, kan starta det igen.",
   "f34b6aa4b1e1d2fc": "Den som lade upp det har slutat, så ingen kan starta det igen.",
   "021282afe0cd0363": "Du kan inte starta det igen: det körs med en agent du inte arbetar med.",
   "bba3969e8f075977": "Avalon Flow tog inte emot svaret. Skriv till din agent i chatten istället.",
@@ -3892,7 +3883,6 @@
   "3faca3e42e26a2dc": "Den här länken har gått ut. Skapa en ny för enheten.",
   "6762a8f0a8394ec0": "Utloggad med avsikt. Den kan inte logga in igen förrän du släpper in den igen.",
   "036093e877d1ec68": "Om den fortfarande är inloggad på ditt T3 Connect-konto kan den logga in igen utan ny länk när du släppt in den.",
-  "98bec5786ed903a4": "Utloggad med avsikt. Bara ägaren kan släppa in den igen.",
   "aa3fd36bf3663173": "Släpp in igen",
   "9f1a3dbf02522a3e": "Den kan logga in igen nu: parkoppla den som vanligt.",
   "ebe693ffebc71f82": "Den är inte utestängd, så den kan redan parkoppla som vanligt.",
@@ -4045,7 +4035,16 @@
   "4b67394f3211c938": ["Kopierade ", ["count"], " objekt till ", ["folder"]],
   "7533ad3bccabda9f": ["Flyttade ", ["name"], " till papperskorgen"],
   "83a3c98711e702bc": ["Flyttade ", ["count"], " objekt till papperskorgen"],
-  "b442b47cd14814b9": ["Återställde ", ["count"], " objekt"],
+  "9f97e24d9c47cf5e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Återställde ", ["count"], " objekt"],
+        "other": ["Återställde ", ["count"], " objekt"]
+      }
+    ]
+  ],
   "3998b1cd08043040": [
     "Återställde ",
     ["name"],
@@ -4135,7 +4134,6 @@
   "91d4bb5c268624f3": "Uppdatera",
   "c06d60cb0ed4f2ff": "Läser av hur varje del mår…",
   "3a83a882d87ed9bb": "Det gick inte att läsa status för Avalon Flows dator.",
-  "cbe1bdcf08f98ee8": "Endast ägaren eller en delägare kan se den här statusen.",
   "37117dad6b1970ad": "Avalon Flow har inte rapporterat någon status än.",
   "2c7233b7b0d7c44a": "Återansluter. Det här är uppgifter från innan anslutningen bröts.",
   "5e1d358b28b9d770": "Markera som hanterad",
@@ -4171,7 +4169,7 @@
   "c78f941fb7ddf58d": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här telefonen. Be personen om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
   "a99a18b3c434a921": "Den som ansvarar för teamets Avalon Flow har tagit bort din åtkomst eller loggat ut den här webbläsaren. Be personen om en ny inbjudningslänk. När du öppnar länken får du tillgång till dina chattar och uppgifter igen.",
   "7b7b7987fa461b91": "Gränserna är avstängda på Avalon Flows dator.",
-  "b679486bad73767b": "Be den som satte upp Avalon Flows dator att slå på dem.",
+  "cecb7f260b6d2f03": "Slå på dem genom att ange KIN_AGENT_WORK_LIMITS=true där Avalon Flow är installerat.",
   "67d60b5a28d6623a": "Ny lista",
   "bd00c756e373fda6": "Håll koll på allt som har ett namn och några uppgifter. Listan visas här under Listor, och agenter kan lägga till i den.",
   "bb3fb21e1082762a": "Skapa lista",
@@ -4211,7 +4209,6 @@
   "80674677d369e8d0": "Upp till 30 kategorier.",
   "969142aad3170675": "Laddar listor",
   "e86c2e6a159a3f21": "Listor är inte öppna för dig",
-  "93b92cb221e5fb7a": "Ägaren eller en delägare bestämmer vem som ser företagets listor.",
   "20fd5199e9e8a769": "Sök listor",
   "1f86eb66534159bf": "Ingen lista heter så.",
   "03ed2b35c6f2a73f": "Ny regel",
@@ -4304,7 +4301,6 @@
   "2e35fff2f6b1b1e6": "Kunde inte läsa in det.",
   "15ede662e5570f7f": "Dina egna anslutningar",
   "eb39d46ff8c3cedc": "Anslut en egen tjänst, till exempel din egen analys eller en kurirportal. Bara dina agenter använder den, och bara i din egen chatt med dem.",
-  "6859517f2eba4c49": "Bara dina agenter använder dessa, och bara i din egen chatt med dem: aldrig i en grupp eller i någon annans chatt. Ägaren och delägarna kan se varje anslutning och ta bort den, men aldrig se nyckeln.",
   "e0498140ff39d528": "Lägg till en egen anslutning",
   "a80e22391714d239": "Nyckeln raderas och dina agenter slutar använda den. Det som väntar på ditt ”Bekräfta” från den stängs utan att skickas.",
   "7010347c455c99b7": "Teamkamraters anslutningar",
@@ -24845,7 +24841,6 @@
   "3e5e45243ecb88be": "Det gick inte att ladda sparade lösenord.",
   "cf6efdba6cbdf5d6": "Lösenord för låsta kontoutdrag som Avalon Flow sparar för att kunna läsa nästa. Själva lösenordet visas aldrig.",
   "7a9d1fb87d592286": "Det gick inte att glömma det lösenordet.",
-  "59ccf8854dc26844": "Endast ägaren eller en delägare kan glömma ett sparat lösenord för kontoutdrag.",
   "d1b63eb9ffc1115b": "Inga lösenord för kontoutdrag är sparade. När ett låst utdrag kommer in kan du välja att spara lösenordet.",
   "b971c04708050a31": ["Sparat ", ["when"]],
   "cfbd38542ffbb698": ["Glöm lösenordet för ", ["account"]],
@@ -25029,17 +25024,6 @@
   "d7aceddee439de39": "Adress och bankuppgifter är valfria för startfakturan. Andra mallar kan be om andra fält.",
   "b24de0b5b6bea9a7": "Lägg till saknade uppgifter under Inställningar › Företagsuppgifter på din dator.",
   "cdc20326b1470d0e": "Valfritt för startfakturan",
-  "ea5c45e7a9d289a9": "Anslut din personliga Google- eller Microsoft-brevlåda så att Avalon Flow kan skriva utkast till uppföljningar. Bara du kan bekräfta ett utskick. Ägare och delägare ser adress och anslutningsstatus, inte dina mejl.",
-  "5bf6de88f8cd2930": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agenter läser den bara i dina direktchattar med dem, aldrig för företagsövervakning. Ägare och delägare ser adress och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick.",
-        "other": "Agenter läser dem bara i dina direktchattar med dem, aldrig för företagsövervakning. Ägare och delägare ser adresser och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick."
-      }
-    ]
-  ],
   "75b9a3ddd64c9b31": ["Markera som vunnen och gör ", ["party"], " till ", ["client"], "."],
   "4b5005ce84e5f5c0": "Att öppna affären igen ångrar inte den här ändringen.",
   "26c6497e54ec1911": "Vem som kan läsa nya meddelanden",
@@ -25064,7 +25048,6 @@
   "7dfd91433f666618": "Agenten läser detta före varje svar. Teammedlemmar ser det inte.",
   "29c9d886008f6108": "Obligatoriskt",
   "97fbaa7f55824de2": "Skriv utkast till mejlregel",
-  "579aecd56b597dd2": "Agenten får brevlådans namn och din förfrågan i er direktchatt. Ditt nuvarande utkast ligger kvar. Ett förslag skickar inga mejl och förblir avstängt tills en ägare eller delägare bekräftar det.",
   "e0e815ef2fa0ee43": "Din förfrågan",
   "d7b66c38c4987d05": "Be om en regel, till exempel: Föreslå en regel som flaggar leverantörsfakturor.",
   "62d781862361dd71": "Skicka förfrågan",
@@ -25086,7 +25069,6 @@
   "15be995b64ca94ce": ["Mål: ", ["count"], " ", ["unit"]],
   "25c684337ac01677": "Bifoga kvitto",
   "fe023048cb02029d": "Ta bort kvitto",
-  "f8cdbeb143f0dc0c": "Bifoga en fil utan att skicka den i en chatt. Bara ägaren och delägare kan öppna den.",
   "bfdac56b9eafb188": "Alla som kan läsa det ursprungliga chattmeddelandet kan fortfarande se dess fil.",
   "17ec9090a5da5ea5": "Visa alla kunder",
   "a905746ae9d9765b": ["Inga fakturor matchar ”", ["search"], "”"],
@@ -25141,7 +25123,6 @@
   "0b1d0f7ce370c7fc": ["Öppna en direktchatt med ", ["first"]],
   "3887dee1d9012702": "Registrerat av misstag",
   "82e51b23022c7c0d": "Ägare",
-  "31f38d6dd3f5ee20": "Delägare",
   "631e425feb87e760": "Klara och släppta",
   "15a77cf7f2e0dd2b": "Släppt",
   "5eb143fcfce2f9c5": "Milstolpe",
@@ -25248,7 +25229,12 @@
   "7e1e50a25986d222": "Återställ utrymme",
   "512c0fd8ae5f4b68": "Arkiverat",
   "f26cb365b98987ae": "Bekräfta arkivering",
+  "3e2fd7b827575b4d": ["Teamutrymmet har arkiverats. Pausade arbetsflöden: ", ["names"]],
+  "815508929accc408": ["Utrymmet har arkiverats. Pausade arbetsflöden: ", ["names"]],
+  "637be67c3449cdaf": "Teamutrymmet har arkiverats.",
+  "09b0a6f3971b2075": "Utrymmet har arkiverats.",
   "b06682d8d3448947": "Dessa arbetsflöden pausas:",
+  "8f8812eb9fc04866": "Väntande körningar i dessa pausade arbetsflöden stoppas:",
   "d15e010dd8feafd9": "Inget körs från den här ytan.",
   "07fd637d6dce88a9": "Dina poster och layouten finns kvar. Du kan återställa ytan från Arkiverat.",
   "199d15a5a85d717b": "Arbetsflödena är pausade tills du återupptar dem ett i taget.",
@@ -25333,7 +25319,7 @@
   "c4ae3553bcda1aaa": "Arbetsflödet fortsätter härifrån.",
   "bc3cfdcfa09a5ab4": "Arbetsflödet stannar den här gången och inget mer görs.",
   "09534de63bd5c762": "Stoppa väntande körningar?",
-  "8706eab7ee5f3d8d": "Körningar som väntar i det här arbetsflödet stoppas och inget mer görs för dem. Det förblir pausat.",
+  "c2b211875827cdf6": "Väntande körningar och misslyckade steg stoppas och behandlas inte vidare. Arbetsflödet förblir pausat.",
   "b54c06b9defb5da8": "Ta bort det här arbetsflödet?",
   "11ab479d1f5f88f5": "Det lämnar det här utrymmet och väntande körningar stoppas. Historiken sparas och din Chief kan ta tillbaka det.",
   "d9e1765307098ba6": "Startad",
@@ -25403,20 +25389,7 @@
     " än. Be den som sköter den att konfigurera det."
   ],
   "9ae4000ba3327b70": "Bara siffror som delas med teamet.",
-  "4e915f07f7dc803c": [
-    "Bara siffror som delas med teamet, och pengar som hör till ",
-    ["projects"],
-    "."
-  ],
-  "1123b8fd42e6a61f": ["Bara pengar som hör till ", ["projects"], "."],
-  "0eea9719fe9b2c5f": "Inget delat med dig",
-  "2a148ee9e40bf4c6": "Ägaren eller en delägare delar fakturor, betalningar och utgifter med teamet. Inget är delat än.",
-  "8df3ec986228741b": [
-    "Ägaren eller en delägare delar siffror med teamet, och pengar som hör till ",
-    ["projects"],
-    " visas här. Det finns inga än."
-  ],
-  "fbe236c89d9bafd3": ["Pengar som hör till ", ["projects"], " visas här. Det finns inga än."],
+  "23177baa054a5a39": "Siffror som delats med dig och från dina projekt.",
   "0ad9235df250bfc5": "Skapad av ett arbetsflöde",
   "01668d2f3d2961e4": ["Skapad av arbetsflödet ", ["name"]],
   "fd11d2b11236decf": "Få hjälp",
@@ -25586,6 +25559,61 @@
   "2824efb5d344ebb9": "Vy",
   "338b2d08f8cf87d1": ["Nytt svar från ", ["name"]],
   "2536ef25a1531f9a": [["name"], " vald"],
-  "7dc2b1e0aa9ec694": "Återställningskoder är för ägaren och delägare. Teammedlemmar: be ägaren om en ny inbjudningslänk.",
-  "fe30900a1ff861e2": ["Den här webbläsaren loggades ut från ", ["name"]]
+  "fe30900a1ff861e2": ["Den här webbläsaren loggades ut från ", ["name"]],
+  "a6f05d48ae4067b5": "En ägare kan ändra vad du ser.",
+  "10b63d85c5360e19": ["Svaret gavs inte till ", ["name"], ": personen är inte längre ägare."],
+  "d47c106743c97646": "Det kan skicka pengar, så det väntar på en ägare.",
+  "cc5648bd47d3488e": "Det kan skicka mejl, så det väntar på en ägare.",
+  "7ee4011891be3f96": "Det kan ta bort något för gott, så det väntar på en ägare.",
+  "63b9a9a24bd45346": "Det kan ändra vem som har åtkomst, så det väntar på en ägare.",
+  "94f3fd28a36b9af8": "Avalon Flow har inte kontrollerat vad verktyget gör än, så det väntar på en ägare.",
+  "64176993cf5b1ce4": "Det väntar på en ägare.",
+  "26efb2256a0b42b0": "Endast ägaren hanterar anslutningar.",
+  "4d2c27e28b023bb2": "Teammedlemmar använder delade verktyg via företagets agenter. En ägare måste bekräfta varje betalning, mejlutskick, åtkomständring, permanent radering och åtgärd med oklar effekt.",
+  "00c8e27bbc4fef48": "Anslut din personliga Google- eller Microsoft-brevlåda så att Avalon Flow kan skriva utkast till uppföljningar. Bara du kan bekräfta ett utskick. Ägare ser adress och anslutningsstatus, inte dina mejl.",
+  "3db3a5118c85b020": "Avalon Flow börjar nu bevaka den åt företaget. Mejl som kom medan den var din flaggas inte, men företagets agenter kan ändå läsa de mejlen och allt annat i den på begäran. Det som skickas från den kräver bekräftelse från en ägare eller medägare. Kort som väntar på att skickas från den stängs utan att skickas. Det du har skickat från den förblir ditt.",
+  "78fc933b027bb3cd": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Agenter läser den i dina direktchattar med dem, aldrig för företagsövervakning. Avalon Flow kollar den varje timme för en privat sammanfattning. Vid någon annans förfrågan trycker du på ”Allow once” för att dela en sökning eller tråd. Ägare ser adress och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick.",
+        "other": "Agenter läser dem i dina direktchattar med dem, aldrig för företagsövervakning. Avalon Flow kollar dem varje timme för en privat sammanfattning. Vid någon annans förfrågan trycker du på ”Allow once” för att dela en sökning eller tråd. Ägare ser adresser och anslutningsstatus, inte dina mejl. Bara du kan bekräfta ett utskick."
+      }
+    ]
+  ],
+  "4dbb4a2ad9862f10": "Bara den som lade upp eller stoppade det, eller en ägare i chatten, kan starta det igen.",
+  "a670bda665d094f5": "Utloggad med avsikt. Använd en enhet som kan hantera åtkomst för att tillåta den igen.",
+  "ef5be8e84bf3ff29": "Endast en ägare kan se den här statusen.",
+  "8d04274f12f9090f": "En ägare bestämmer vem som ser företagets listor.",
+  "96ac443eb127200f": "Agenten får brevlådans namn och din förfrågan i er direktchatt. Ditt nuvarande utkast ligger kvar. Ett förslag skickar inga mejl och förblir avstängt tills en ägare bekräftar det.",
+  "b47c4ee915c5ce89": "Bifoga en fil utan att skicka den i en chatt. Bara ägarna kan öppna den.",
+  "aa087858aa40a47a": "Bara dina agenter använder dessa, och bara i din egen chatt med dem: aldrig i en grupp eller i någon annans chatt. Ägarna kan se varje anslutning och ta bort den, men aldrig se nyckeln.",
+  "1dbe55ee6d9f14e0": "Teammedlem",
+  "732cef65b246c22e": "Du är den enda ägaren. Välj en teammedlem och gör även den personen till ägare.",
+  "f362ffb35a2dc106": "En ägare delar fakturor, betalningar och utgifter med teamet. Inget är delat än.",
+  "e47f5745aee4827b": "Siffror som delats med dig eller kommer från dina projekt visas här.",
+  "fd8c7c8efccc6d9f": "Inget att visa än",
+  "87d98af6f0324d72": "Märkta poster och bankrader stannar hos ägarna.",
+  "964a5721055b7373": "Återställningskoder är för ägarna. Teammedlemmar: be ägaren om en ny inbjudningslänk.",
+  "aa7db366f1090d94": "Endast en ägare kan glömma ett sparat lösenord för kontoutdrag.",
+  "885fe4af92ce56e9": "Sköter bokföringen",
+  "b025c0d93ed74c81": "Ser Pengar och registrerar betalningar, leverantörsfakturor och återbetalningar. Bara ägare utfärdar fakturor eller skickar pengar.",
+  "8b3046fe1d4e447c": "Hanterar personer",
+  "1e75bae74887749a": "Bjuder in och tar bort teammedlemmar och deras enheter. Gör aldrig någon till ägare.",
+  "0d9976ddf0c85d68": "Hanterar agenter",
+  "774f8bf4f04335fd": "Skapar agenter och anger deras instruktioner, check-ins och teamregler.",
+  "d63118bed0283f8d": "Hanterar anslutningar",
+  "7102e38e9ea3ece6": "Ansluter tjänster och godkänner deras verktyg.",
+  "55e610d2f80c25a5": "Hanterar filer",
+  "f20df530196a0269": "Ordnar företagets filer, vem som läser dem och papperskorgen.",
+  "614325e35c3ac5a2": "Hanterar företagsinställningar",
+  "3b2f87c177cd8a27": "Anger företagsuppgifter, tidszon, AI-gränser, mål och nyckeltal att följa. Kan pausa och återuppta företagets verksamhet.",
+  "87bbc9c3606103d9": "Vad de kan se och göra",
+  "c1130c03d2e967e4": "De ser alltid uppgifter som delas med teamet. Varje del gäller tills du stänger av den.",
+  "b64f8b362fc11a3b": ["Skickar från ", ["name"]],
+  "e4dca5b9ccb53ffb": ["Leder ", ["projects"]],
+  "bba7e095c8d9db46": "Läser och skickar från den här delade brevlådan.",
+  "1a2a74a70186c67c": "Regelns villkor, e-post från en avsändare vars faktura redan har arkiverats, stöds inte längre. Välj en avsändare, en ämnesfras, en fil eller en typ av e-post som ersättning.",
+  "b1104ba59db21fa5": "Välj ett filter som ersätter villkoret som inte längre stöds."
 }

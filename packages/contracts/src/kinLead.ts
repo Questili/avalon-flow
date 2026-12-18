@@ -360,6 +360,21 @@ export const KinAgentCharacterSetInput = Schema.Struct({
   body: TrimmedString.check(Schema.isMaxLength(20_000)),
 });
 export type KinAgentCharacterSetInput = typeof KinAgentCharacterSetInput.Type;
+/** The longest a person's own instructions for one agent may be; the host says so in words. */
+export const KIN_AGENT_INSTRUCTIONS_MAX = 2000;
+/**
+ * One person's own instructions for one agent, on top of its character, read only in turns that
+ * are theirs alone; "" when they have none. Only that person reads or writes them.
+ */
+export const KinAgentInstructions = Schema.Struct({ agentId: KinAgentId, body: Schema.String });
+export type KinAgentInstructions = typeof KinAgentInstructions.Type;
+/** "" clears them. */
+export const KinAgentInstructionsSetInput = Schema.Struct({
+  orgId: KinOrgId,
+  agentId: KinAgentId,
+  body: TrimmedString.check(Schema.isMaxLength(20_000)),
+});
+export type KinAgentInstructionsSetInput = typeof KinAgentInstructionsSetInput.Type;
 export const KinAgentDefaultsInput = Schema.Struct({ orgId: KinOrgId });
 export type KinAgentDefaultsInput = typeof KinAgentDefaultsInput.Type;
 /**
@@ -400,7 +415,7 @@ export const KinLeadAccessResult = Schema.Struct({
       personId: KinPersonId,
       displayName: TrimmedNonEmptyString,
       since: Schema.toEncoded(CanonicalUtcTimestamp),
-      /** Owner or co-owner: they message every agent, row or not. An older server leaves it out. */
+      /** Owners: they message every agent, row or not. An older server leaves it out. */
       ownerLevel: Schema.optional(Schema.Boolean),
     }),
   ),
@@ -526,6 +541,9 @@ export const MemoryItemFrontMatter = Schema.Struct({
   shared_from: Schema.optional(MemoryItemSharedFrom),
   // A reminder set for the chat it was asked in (not someone's own): it fires there. Server-written.
   for_chat: Schema.optional(Schema.Literal(true)),
+  // Saved in a turn that read this person's own mailbox: only a turn that is theirs alone sees
+  // it, never the owner's memory, index or the team. Server-written.
+  private_to: Schema.optional(KinPersonId),
 });
 export type MemoryItemFrontMatter = typeof MemoryItemFrontMatter.Type;
 
@@ -551,10 +569,10 @@ export const KIN_AGENT_PAUSED_REFUSAL_END = " is paused. Resume it, then start t
 export const kinAgentPausedRefusal = (agent: string) => `${agent}${KIN_AGENT_PAUSED_REFUSAL_END}`;
 /** What a tap on a shared chat's reminder or routine by anyone else is refused with. */
 export const KIN_ASKER_ONLY_REFUSAL =
-  "Only the person who asked for it, the owner or a co-owner can change this.";
+  "Only the person who asked for it or an owner can change this.";
 /** The host's refusal of Start again to anyone but its setter, its stopper, or the owner level in its chat. */
 export const KIN_START_AGAIN_REFUSAL =
-  "Only the person who set it or stopped it, or the owner or a co-owner in its chat, can start it again.";
+  "Only the person who set it or stopped it, or an owner in its chat, can start it again.";
 /** Start again refused because its setter has left the company: it can't run for them. */
 export const KIN_SETTER_LEFT_REFUSAL =
   "The person who set this has left, so no one can start it again.";
@@ -1026,6 +1044,9 @@ export const KinEvent = Schema.Union([
     outsideNotListed: Schema.optional(PositiveInt),
     // The one mail that woke it, as `kin_arrivals` keeps it (`arrivals/ArrivalStore.ts`).
     arrivalId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+    // The hour's ordinary mail as a small model summed it up (`arrivals/mailDigest.ts`), one line
+    // a mail, alongside its `outside` lines: outside text too.
+    mailDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(200_000))),
     rule: Schema.optional(
       Schema.Struct({
         ruleId: Schema.String.check(Schema.isMaxLength(128)),

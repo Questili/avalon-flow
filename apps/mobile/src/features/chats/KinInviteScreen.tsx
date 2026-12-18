@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_NEW_TEAMMATE_SEES,
@@ -30,6 +31,7 @@ import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinInviteLink } from "./components/KinInviteLink";
+import { kinClient } from "./state/kinClient";
 import { useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
 import { useKinSectionNamed } from "./state/useKinShell";
 import {
@@ -84,6 +86,9 @@ function KinInviteForm(target: KinTeamTarget) {
   // Held here and nowhere else; closing the sheet drops it.
   const [made, setMade] = useState<KinMadeInvite | null>(null);
   const [sees, setSees] = useState<KinPersonPlaceSwitches>(KIN_NEW_TEAMMATE_SEES);
+  const mayChooseSees = useAtomValue(
+    kinClient.personSetPlaces.permissionAtom(target.environmentId),
+  );
   const checked = kinTeammateNameCheck(name);
   const match = kinTeammateNameMatch(list, name);
   // Once the link is made there is nothing left to lose.
@@ -98,8 +103,8 @@ function KinInviteForm(target: KinTeamTarget) {
       displayName: person?.displayName ?? checked.name,
       personId: person?.personId ?? null,
       ...(newPerson === true ? { newPerson } : {}),
-      // Someone coming back gets back what they had; only someone new starts with these.
-      ...(person === null ? { sees } : {}),
+      // Someone coming back gets back what they had; only owners choose what someone new sees.
+      ...(person === null && mayChooseSees ? { sees } : {}),
       replaces:
         person === null
           ? null
@@ -138,6 +143,7 @@ function KinInviteForm(target: KinTeamTarget) {
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
@@ -181,28 +187,30 @@ function KinInviteForm(target: KinTeamTarget) {
                 </KinWorkFieldBox>
               </ListSection>
               {match === null ? null : <Notice message={match} />}
-              <KinFoldSection
-                title={KIN_TEAM_COPY.canSee}
-                summary={named(GROUPS.seesDefault(sees))}
-              >
-                {KIN_PLACE_SWITCHES.map((entry, index) => (
-                  <View
-                    key={entry.place}
-                    className={index === 0 ? undefined : "border-t border-border-subtle"}
-                  >
-                    <KinWorkToggleRow
-                      label={named(entry.label)}
-                      description={named(entry.detail)}
-                      value={sees[entry.place]}
-                      disabled={saving}
-                      onValueChange={(on) => setSees((held) => ({ ...held, [entry.place]: on }))}
-                    />
-                  </View>
-                ))}
-                <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
-                  {KIN_TEAM_ADD_COPY.seesFooter}
-                </Text>
-              </KinFoldSection>
+              {mayChooseSees ? (
+                <KinFoldSection
+                  title={KIN_TEAM_COPY.canSee}
+                  summary={named(GROUPS.seesDefault(sees))}
+                >
+                  {KIN_PLACE_SWITCHES.map((entry, index) => (
+                    <View
+                      key={entry.place}
+                      className={index === 0 ? undefined : "border-t border-border-subtle"}
+                    >
+                      <KinWorkToggleRow
+                        label={named(entry.label)}
+                        description={named(entry.detail)}
+                        value={sees[entry.place]}
+                        disabled={saving}
+                        onValueChange={(on) => setSees((held) => ({ ...held, [entry.place]: on }))}
+                      />
+                    </View>
+                  ))}
+                  <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
+                    {KIN_TEAM_ADD_COPY.seesFooter}
+                  </Text>
+                </KinFoldSection>
+              ) : null}
               <Text textRole="footnote" className="px-4 text-foreground-muted">
                 {KIN_TEAM_ADD_COPY.detail(KIN_ONLY)}
               </Text>

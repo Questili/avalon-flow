@@ -13,10 +13,11 @@ import {
   KinWakeupId,
   TrimmedNonEmptyString,
   formatKinWhen,
-  type KinAttachment,
+  KinAttachment,
   type KinWidgetId,
   type KinOrgId,
 } from "@t3tools/contracts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import { typedName } from "../work/nameMatch.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -34,8 +35,9 @@ import { ownerZone, recordName } from "../work/recordRows.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { KinChatRepository, storedClientId } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { carryPrivacy } from "../connections/privateCarry.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { takenPrivateClientId, typedBy } from "../chat/keySent.ts";
 import {
@@ -54,6 +56,8 @@ import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
 import { outsideStamp, renderSource, stampEvent } from "./OutsideContent.ts";
+import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import { isHeld, type KinLevelGate } from "./LevelGate.ts";
@@ -180,7 +184,8 @@ export const RelayInput = Schema.Struct({
 });
 export const RelayResult = Schema.Struct({
   to: Schema.String,
-  sent: Schema.Literal(true),
+  // false: it waits on a card for the person this turn acts for (after outside text).
+  sent: Schema.Boolean,
   note: Schema.String,
   // The names of the files that went with it.
   files: Schema.optional(Schema.Array(Schema.String)),
@@ -253,6 +258,24 @@ type Colleague = typeof Colleague.Type;
 const decodeColleagues = Schema.decodeUnknownEffect(Schema.Array(Colleague));
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(KinEvent));
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(Schema.fromJsonString(KinEvent)));
+const decodeStoredAttachments = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(KinAttachment)),
+);
+const decodeStoredFileIds = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+const alreadyRelayed = (name: string, files: ReadonlyArray<string>) =>
+  refuse(
+    `You already sent ${name} a message this turn${files.length > 0 ? ` with ${files.join(", ")}` : ""}. That earlier message was delivered; send a different message or file in a later turn.`,
+  );
+const relayFileSetMatches = (
+  requested: ReadonlySet<string>,
+  sentFileIds: ReadonlySet<string> | undefined,
+): boolean => {
+  if (requested.size === 0) return true;
+  if (sentFileIds === undefined) return false;
+  return [...requested].every((id) => sentFileIds.has(id));
+};
 /**
  * Whether only the owner could have put this in front of the lead: their own words in its own
  * chat with them, a routine, or a reminder they asked for there. Anything a teammate, another
@@ -319,7 +342,7 @@ export class KinHandoff extends Context.Service<
     ) => Effect.Effect<typeof TakePrivateResult.Type, KinChatError>;
     /**
      * A message between a person and the owner side, through this lead. In a teammate's turn,
-     * their request goes to the owner, a co-owner or a project's lead as Kin's row quoting them,
+     * their request goes to the owner or a co-owner as Kin's row quoting them,
      * in that person's chat with the lead, waiting on them. In an owner-level turn, the lead's
      * own words go to a teammate in their chat with it (`postTo`). Once per person per turn.
      */
@@ -990,6 +1013,24 @@ const make = Effect.gen(function* () {
     const messageId = KinMessageId.make(
       next === undefined ? `${relayPrefix(ctx.wakeupId)}${hash}` : leftKind(ctx.wakeupId, hash),
     );
+    const requestedIds = new Set(fileIds);
+    const receiptHash = stableStringify([...requestedIds].toSorted());
+    const storedRelayFileIds = () =>
+      sql<{ hash: string }>`SELECT request_hash AS hash FROM kin_lead_tool_calls
+        WHERE org_id = ${ctx.orgId} AND wakeup_id = ${ctx.wakeupId} AND call_key = ${messageId}
+        LIMIT 1`.pipe(
+        Effect.map(([row]) =>
+          row === undefined
+            ? undefined
+            : Option.getOrUndefined(
+                Option.map(decodeStoredFileIds(row.hash), (ids) => new Set(ids)),
+              ),
+        ),
+      );
+    const recordRelayFiles = () =>
+      sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${messageId}, ${receiptHash})
+        ON CONFLICT DO NOTHING`.pipe(Effect.asVoid);
     const toOwnerSide =
       (yield* ownerLevel(ctx.orgId, to.personId).pipe(access)) || to.personId === self.owner;
     const sender = yield* turnAsker(ctx).pipe(access);
@@ -1051,6 +1092,10 @@ const make = Effect.gen(function* () {
     // Words sent after the turn read outside text say so wherever they are drawn as someone's.
     // Each reader is named what they may see of it (`renderSource`): the recipient, and this turn.
     const read = yield* outsideStamp(ctx).pipe(access);
+    // After someone's own mailbox the words wait on that person's card, as after outside text,
+    // and never on a check-in that would deliver them later with no tap.
+    const privateFor = yield* privateTo(ctx).pipe(access);
+    const held = read !== undefined || (privateFor !== null && privateFor !== to.personId);
     const ownerTurn = (yield* effectiveAudience(ctx).pipe(access)) === "owner_only";
     const afterReading =
       read === undefined ? {} : { afterReading: renderSource(read, toOwnerSide) };
@@ -1071,7 +1116,35 @@ const make = Effect.gen(function* () {
                 ...afterReading,
               },
             };
-      if (next !== undefined) {
+      const checkInPlan =
+        next === undefined || privateFor !== null
+          ? {}
+          : { checkIn: { at: next.fallbackAt, when: `${next.title}, ${next.when}` } };
+      // After outside text the words wait on a card for the person the turn acts for,
+      // whether sent immediately or left for the owner's next check-in.
+      if (held) {
+        yield* holdRelay(ctx, {
+          asker: privateFor ?? sender,
+          to: { personId: to.personId, name: to.name },
+          chatId: direct.chatId,
+          messageId,
+          body: input.text,
+          relay: {
+            ...(sender === null ? {} : { personId: sender }),
+            ...(senderRow === undefined ? {} : { personName: senderRow.name }),
+            ...afterReading,
+          },
+          ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
+          ...checkInPlan,
+        }).pipe(Effect.provideService(KinChatService, chat));
+        return {
+          to: to.name,
+          sent: false,
+          note: RELAY_WAITING(to.name, fileIds.length > 0),
+          ...named,
+        };
+      }
+      if (next !== undefined && privateFor === null) {
         yield* holdLine({
           orgId: ctx.orgId,
           chatId: direct.chatId,
@@ -1092,20 +1165,76 @@ const make = Effect.gen(function* () {
           ...named,
         };
       }
-      const { posted, names } = yield* attach(
-        (attachments) =>
-          postTo({ ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) }, to.personId, {
-            chatId: direct.chatId,
-            clientMessageId: messageId,
-            body: input.text,
-            intent: "answer",
-            urgent: input.urgent,
-            heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
-            ...sentBy,
-            ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
-          }),
-        (posted) => (isHeld(posted) ? [] : (posted.attachments ?? [])),
+      const replayOwnerRelay = Effect.fn("KinHandoff.relay.replayOwner")(function* () {
+        const [existing] = yield* sql<{
+          body: string;
+          attachments: string | null;
+        }>`SELECT body, attachments_json AS attachments FROM kin_messages
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${direct.chatId}
+            AND client_message_id = ${storedClientId("send", messageId)}
+          ORDER BY seq LIMIT 1`;
+        if (existing === undefined) return undefined;
+        const existingAttachments = Option.getOrElse(
+          decodeStoredAttachments(existing.attachments),
+          () => [],
+        );
+        const existingNames = existingAttachments.map((one) => one.name);
+        const sentFileIds = requestedIds.size === 0 ? undefined : yield* storedRelayFileIds();
+        if (existing.body !== input.text || !relayFileSetMatches(requestedIds, sentFileIds))
+          return yield* alreadyRelayed(to.name, existingNames);
+        return {
+          to: to.name,
+          sent: true as const,
+          note: `${
+            unseen ?? `Sent in ${to.name}'s chat with you; their answer arrives there.`
+          }${sentAs}`,
+          ...named,
+          ...sentFiles(existingNames),
+        };
+      });
+      if (fileIds.length > 0) {
+        const existingOwner = yield* replayOwnerRelay();
+        if (existingOwner !== undefined) return existingOwner;
+      }
+      const sent = yield* Effect.gen(function* () {
+        const result = yield* attach(
+          (attachments) =>
+            postTo(
+              { ...ctx, wakeupId: KinWakeupId.make(ctx.wakeupId) },
+              to.personId,
+              {
+                chatId: direct.chatId,
+                clientMessageId: messageId,
+                body: input.text,
+                intent: "answer",
+                urgent: input.urgent,
+                heldWords: unseen === undefined ? "relay_delivery" : "recipient_not_signed_in",
+                ...sentBy,
+                ...(attachments.length === 0 ? {} : { preStoredAttachments: attachments }),
+              },
+              fileIds.length > 0 ? () => recordRelayFiles() : undefined,
+            ),
+          (posted) => (isHeld(posted) ? [] : (posted.attachments ?? [])),
+        );
+        return { _tag: "posted" as const, posted: result.posted };
+      }).pipe(
+        Effect.catchIf(
+          (error) =>
+            isChatError(error) &&
+            error.reason === "not_allowed" &&
+            error.message === "Avalon Flow message retry conflict.",
+          () =>
+            replayOwnerRelay().pipe(
+              Effect.flatMap((replayed) =>
+                replayed === undefined
+                  ? Effect.fail(alreadyRelayed(to.name, []))
+                  : Effect.succeed({ _tag: "replayed" as const, result: replayed }),
+              ),
+            ),
+        ),
       );
+      if (sent._tag === "replayed") return sent.result;
+      const { posted } = sent;
       if (isHeld(posted))
         yield* sql.withTransaction(
           Effect.gen(function* () {
@@ -1115,6 +1244,7 @@ const make = Effect.gen(function* () {
               yield* arrivesNote(chat, ctx, to.name, posted, messageId, "owner").pipe(access);
           }),
         );
+      const postedNames = isHeld(posted) ? [] : (posted.attachments ?? []).map((one) => one.name);
       return {
         to: to.name,
         sent: true as const,
@@ -1125,13 +1255,20 @@ const make = Effect.gen(function* () {
             : `Sent in ${to.name}'s chat with you; their answer arrives there.`)
         }${isHeld(posted) ? "" : replacedLine(to.name, posted.replaced)}${sentAs}`,
         ...named,
-        ...sentFiles(names),
+        ...sentFiles(postedNames),
       };
     }
     // A teammate's turn: their request or their words, to anyone in the company.
     const behind = yield* turnPeople(ctx).pipe(access);
     const askers = behind?.askers ?? [];
-    const asker = askers.length === 1 ? askers[0] : undefined;
+    // `askers` leaves out the owner level: an owner who alone asked here, after outside text,
+    // gets the same Send card a teammate does.
+    const asker =
+      askers.length === 1
+        ? askers[0]
+        : askers.length === 0 && held && sender !== null
+          ? KinPersonId.make(sender)
+          : undefined;
     if (asker === undefined)
       return yield* refuse("Only one person's own request can be passed on from here.");
     if (asker !== sender)
@@ -1195,6 +1332,78 @@ const make = Effect.gen(function* () {
       ...(who === undefined ? {} : { personName: who.name }),
       ...afterReading,
     };
+    // After outside text the words wait on her card (including check-in relays); a routed request is claimed for it now.
+    if (held) {
+      if (original !== undefined) {
+        const claimed = yield* sql`UPDATE kin_handoffs SET asked_message_id = ${messageId}
+          WHERE org_id = ${ctx.orgId} AND message_id = ${original.messageId}
+            AND route_state = 'passed'
+            AND (asked_message_id IS NULL OR asked_message_id = ${messageId})
+          RETURNING message_id`;
+        if (claimed.length === 0) return yield* refuse(askedAlready);
+      }
+      yield* holdRelay(ctx, {
+        asker: privateFor ?? asker,
+        to: { personId: to.personId, name: to.name },
+        chatId,
+        messageId,
+        body,
+        relay: {
+          personId: asker,
+          ...(who === undefined ? {} : { personName: who.name }),
+          ...afterReading,
+        },
+        ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
+        waits: true,
+        ...(next === undefined || privateFor !== null
+          ? {}
+          : { checkIn: { at: next.fallbackAt, when: `${next.title}, ${next.when}` } }),
+      }).pipe(Effect.provideService(KinChatService, chat));
+      return {
+        to: to.name,
+        sent: false,
+        note: RELAY_WAITING(to.name, fileIds.length > 0),
+        ...named,
+      };
+    }
+    const replayNoticeRelay = Effect.fn("KinHandoff.relay.replayNotice")(function* () {
+      const [existing] = yield* sql<{
+        chatId: string;
+        authorKind: string;
+        body: string;
+        attachments: string | null;
+      }>`SELECT chat_id AS "chatId", author_kind AS "authorKind", body,
+          attachments_json AS attachments FROM kin_messages
+        WHERE org_id = ${ctx.orgId} AND message_id = ${messageId} LIMIT 1`;
+      if (existing === undefined) return undefined;
+      const [waiting] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
+        FROM kin_waiting WHERE org_id = ${ctx.orgId} AND message_id = ${messageId}
+        ORDER BY waiting_id LIMIT 1`;
+      const existingAttachments = Option.getOrElse(
+        decodeStoredAttachments(existing.attachments),
+        () => [],
+      );
+      const existingNames = existingAttachments.map((one) => one.name);
+      const sentFileIds = requestedIds.size === 0 ? undefined : yield* storedRelayFileIds();
+      if (
+        existing.authorKind === "human" ||
+        existing.chatId !== chatId ||
+        existing.body !== body ||
+        waiting?.personId !== to.personId ||
+        !relayFileSetMatches(requestedIds, sentFileIds)
+      )
+        return yield* alreadyRelayed(to.name, existingNames);
+      return {
+        to: to.name,
+        sent: true as const,
+        note: `${
+          unseen ??
+          `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
+        }${sentAs}`,
+        ...named,
+        ...sentFiles(existingNames),
+      };
+    });
     // One step: the one ask about a routed request, and the message that carries it.
     const sent = sql.withTransaction(
       Effect.gen(function* () {
@@ -1206,7 +1415,7 @@ const make = Effect.gen(function* () {
             RETURNING message_id`;
           if (claimed.length === 0) return yield* refuse(askedAlready);
         }
-        if (next !== undefined) {
+        if (next !== undefined && privateFor === null) {
           yield* holdLine({
             ...where,
             key: messageId,
@@ -1225,6 +1434,10 @@ const make = Effect.gen(function* () {
             note: `${leftNote(to.name, next, who?.name ?? "the asker")}${sentAs}`,
             ...named,
           };
+        }
+        if (fileIds.length > 0) {
+          const existingNotice = yield* replayNoticeRelay();
+          if (existingNotice !== undefined) return existingNotice;
         }
         const replaced =
           input.urgent === undefined
@@ -1277,22 +1490,43 @@ const make = Effect.gen(function* () {
             asker,
             messageId,
           }).pipe(access));
-        const { names } = yield* attach(
-          (attachments) =>
-            chat.notice({
-              orgId: ctx.orgId,
-              chatId,
-              audience: "chat",
-              messageId,
-              waitingFor: to.personId,
-              body,
-              from: ctx.agentId,
-              relay,
-              composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
-              ...(attachments.length === 0 ? {} : { attachments }),
-            }),
-          (posted) => posted.message.attachments ?? [],
+        const outcome = yield* Effect.gen(function* () {
+          const result = yield* attach(
+            (attachments) =>
+              chat.notice({
+                orgId: ctx.orgId,
+                chatId,
+                audience: "chat",
+                messageId,
+                waitingFor: to.personId,
+                body,
+                from: ctx.agentId,
+                relay,
+                composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
+                ...(attachments.length === 0 ? {} : { attachments }),
+              }),
+            (posted) => posted.message.attachments ?? [],
+          );
+          return { _tag: "posted" as const, posted: result.posted };
+        }).pipe(
+          Effect.catchIf(
+            (error) =>
+              isChatError(error) &&
+              error.reason === "not_allowed" &&
+              error.message === "Chat operation not allowed.",
+            () =>
+              replayNoticeRelay().pipe(
+                Effect.flatMap((replayed) =>
+                  replayed === undefined
+                    ? Effect.fail(alreadyRelayed(to.name, []))
+                    : Effect.succeed({ _tag: "replayed" as const, result: replayed }),
+                ),
+              ),
+          ),
         );
+        if (outcome._tag === "replayed") return outcome.result;
+        const { posted } = outcome;
+        if (fileIds.length > 0) yield* recordRelayFiles();
         if (!quietBurst)
           yield* queuePersonPush(
             {
@@ -1312,7 +1546,7 @@ const make = Effect.gen(function* () {
             `It waits on ${to.name} in their chat with you, quoted as ${who?.name ?? "the asker"}'s words. Tell them it is with ${to.name}; the answer comes back through you.`
           }${replacedLine(to.name, replaced)}${sentAs}`,
           ...named,
-          ...sentFiles(names),
+          ...sentFiles((posted.message.attachments ?? []).map((one) => one.name)),
         };
       }),
     );
@@ -1550,6 +1784,7 @@ const make = Effect.gen(function* () {
     });
     // A check-in that showed outside text passes it on marked, like any hand-off.
     yield* stampEvent(ctx.orgId, `handoff-${id}`, read).pipe(
+      Effect.andThen(carryPrivacy(ctx, `handoff-${id}`)),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     return {
@@ -1702,6 +1937,7 @@ const make = Effect.gen(function* () {
         });
         // Passed on after an outside read: the other lead's turn starts outside-read too.
         yield* stampEvent(ctx.orgId, `handoff-${id}`, read).pipe(
+          Effect.andThen(carryPrivacy(ctx, `handoff-${id}`)),
           Effect.provideService(SqlClient.SqlClient, sql),
         );
         return {
@@ -1845,6 +2081,7 @@ const make = Effect.gen(function* () {
               .pipe(
                 Effect.tap(() =>
                   stampEvent(input.orgId, `handoff-back-${id}`, read).pipe(
+                    Effect.andThen(carryPrivacy(input, `handoff-back-${id}`)),
                     Effect.provideService(SqlClient.SqlClient, sql),
                   ),
                 ),

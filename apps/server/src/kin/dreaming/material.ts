@@ -154,10 +154,13 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         ORDER BY wakeup_id`).map((row) => row.wakeupId),
     );
     // Journal entries only record the wake-up's start HH:MM (no per-entry timestamp), so any
-    // wake-up that read outside text has all of its journal parts skipped.
+    // wake-up that read outside text, or was private to one person, is skipped whole.
     const outsideWakeups = new Set(
       (yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-        FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}`).map((row) => row.wakeupId),
+        FROM kin_wakeup_outside_reads WHERE org_id = ${orgId}
+        UNION SELECT wakeup_id FROM kin_private_turns WHERE org_id = ${orgId}`).map(
+        (row) => row.wakeupId,
+      ),
     );
     const firstDay = from === 0 ? "" : ownerDate(from, input.timeZone);
     const lastDay = ownerDate(until, input.timeZone);
@@ -222,7 +225,11 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
                   AND EXISTS (SELECT 1 FROM kin_wakeups w
                     WHERE w.org_id = r.org_id AND w.wakeup_id = r.wakeup_id
                       AND w.thread_id = m.author_thread_id
-                      AND ${createdMs} BETWEEN w.started_at AND COALESCE(w.ended_at, ${until})))))))
+                      AND ${createdMs} BETWEEN w.started_at AND COALESCE(w.ended_at, ${until})))))
+          -- Posted by a turn private to one person: theirs, never the dream's.
+          AND NOT EXISTS (SELECT 1 FROM kin_private_turns pt
+            WHERE pt.org_id = m.org_id
+              AND pt.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id))))
       ORDER BY m.created_at, m.chat_id, m.seq`;
     for (const message of messages) {
       const human = message.authorKind === "human";
@@ -323,7 +330,12 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       if (!itemFolders.some((folder) => path.startsWith(`${folder}/`))) continue;
       const parsed = yield* parseFrontMatter(orgId, path, text).pipe(Effect.option);
       if (parsed._tag === "None") continue;
-      if (outsideItems.has(parsed.value.frontMatter.id)) continue;
+      // One private to a person reaches only their own turns: never a dream's company output.
+      if (
+        outsideItems.has(parsed.value.frontMatter.id) ||
+        parsed.value.frontMatter.private_to !== undefined
+      )
+        continue;
       const unlabelled =
         parsed.value.frontMatter.sensitive === undefined &&
         input.classified?.has(parsed.value.frontMatter.id) !== true;

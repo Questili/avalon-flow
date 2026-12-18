@@ -1,3 +1,4 @@
+import { sealPlans } from "../widgets/cardPlans.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -14,6 +15,7 @@ import {
   KinMessageId,
   KinRecordKey,
   KinWidgetId,
+  ThreadId,
   KinWaitingId,
   KIN_RECORDS_PAGE_CAP,
   MemoryItemHead,
@@ -302,13 +304,14 @@ it.effect("a key row written by the old issuer still lists and calls wide tools"
     const listed = decodeTools(yield* request("tools/list", {}));
     assert.sameMembers(
       listed.result.tools.map((tool) => tool.name),
-      KinTasksKeyMcp.TASKS_KEY_TOOLS,
+      KinTasksKeyMcp.TASKS_KEY_TOOLS.filter((name) => name !== "answer_card"),
     );
     const result = yield* request("tools/call", { name: "list_people", arguments: {} });
     assert.include(result, '"name":"Zoya"');
     assert.deepInclude((yield* TasksKeys.list(rhea.app, { orgId })).keys[0], {
       sessionId: issued.sessionId,
       reach: "everything",
+      answerCards: false,
     });
   }).pipe(Effect.provide(layer)),
 );
@@ -450,8 +453,8 @@ it.effect(
         write_doc: write,
       };
       assert.deepStrictEqual(yield* toolsOf(issued.secret), { ...everyone, ...places });
-      // Leading a project with Clients off reaches its client by name: no client writes or deals,
-      // which those tools would refuse.
+      // Leading a project with Clients and Money off opens neither: no client, promise or money
+      // tool, which those would refuse.
       yield* records.create(
         orgId,
         {
@@ -468,16 +471,7 @@ it.effect(
       );
       const sqlNow = yield* SqlClient.SqlClient;
       yield* sqlNow`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${zoya.personId}`;
-      // Leading a project also reaches its money, as the lead's screens do.
-      assert.deepStrictEqual(yield* toolsOf(issued.secret), {
-        ...everyone,
-        add_promise: write,
-        close_promise: write,
-        write_doc: write,
-        money_summary: read,
-        list_invoices: read,
-        open_invoice: read,
-      });
+      assert.deepStrictEqual(yield* toolsOf(issued.secret), { ...everyone, write_doc: write });
       // Called anyway, one of them answers as a tool that isn't there, and makes nothing.
       const leadSession = (yield* call({
         token: issued.secret,
@@ -503,10 +497,15 @@ it.effect(
       );
       yield* sqlNow`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${zoya.personId}`;
       yield* sqlNow`UPDATE kin_records SET owner_id = ${rhea.personId} WHERE origin_key = 'led'`;
-      const owners = yield* TasksKeys.issue(rhea.app, { orgId, reach: "everything" });
+      const owners = yield* TasksKeys.issue(rhea.app, {
+        orgId,
+        reach: "everything",
+        answerCards: true,
+      });
       assert.deepStrictEqual(yield* toolsOf(owners.secret), {
         ...everyone,
         ...places,
+        answer_card: { ...write, destructive: true, openWorld: true },
         set_project_note: write,
         restore_doc_version: write,
         save_goal: write,
@@ -871,6 +870,12 @@ const chatLayer = Groups.layer.pipe(
   Layer.provideMerge(chatEnvironment),
 );
 
+const decodeCards = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    cards: Schema.Array(Schema.Struct({ card: KinWidgetId, revision: Schema.Int })),
+  }),
+);
+
 const decodeChatPage = Schema.decodeUnknownSync(
   Schema.Struct({
     chats: Schema.Array(Schema.Struct({ chat: KinChatId, unread: Schema.Int })),
@@ -883,7 +888,7 @@ const decodeAskReceipt = Schema.decodeUnknownSync(
   Schema.Struct({ chat: KinChatId, turnId: KinMessageId }),
 );
 
-it.effect("chat tools follow the app for every role and never answer a card", () =>
+it.effect("chat tools follow the app for every role without card access by default", () =>
   Effect.gen(function* () {
     const {
       orgId,
@@ -1425,6 +1430,164 @@ it.effect(
         refusedLike(yield* stranger.use("read_chat", { chat: start.chat }), denied.message);
       }
     }).pipe(Effect.provide(chatLayer)),
+);
+
+it.effect("only an opted-in key answers once as its person's coding agent, with live access", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, zoya } = yield* team;
+    const sql = yield* SqlClient.SqlClient;
+    const chat = yield* ChatService.KinChatService;
+    const agentId = yield* chatLead({ _tag: "person", orgId, personId: rhea.personId });
+    yield* (yield* Repository.KinChatRepository).registerAgentThread({
+      orgId,
+      agentId,
+      threadId: ThreadId.make("guide-thread"),
+      startedAt: "2026-01-01T00:00:00.000Z",
+      endedAt: null,
+    });
+    yield* sql`UPDATE kin_leads SET thread_id = 'guide-thread' WHERE agent_id = ${agentId}`;
+    yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${zoya.personId}`;
+    const connect = yield* reachEndpoint;
+    const input = { orgId, reach: "everything" as const, label: "Studio" };
+    const ordinary = yield* connect((yield* TasksKeys.issue(zoya.app, input)).secret);
+    const opted = yield* TasksKeys.issue(zoya.app, { ...input, answerCards: true });
+    const agent = yield* connect(opted.secret);
+    const ask = (clientId: string, to: KinPersonId | { level: "owner" }) =>
+      chat.openHostAsk({
+        source: "host",
+        orgId,
+        agentId,
+        clientId,
+        to,
+        about: [],
+        render: () => ({
+          question: `Use the invented ${clientId} schedule?`,
+          options: [{ label: "Confirm" }, { label: "Cancel" }],
+        }),
+      });
+    const first = yield* ask("morning", zoya.personId);
+    const call = (card: KinWidgetId, option: number | "dismiss" = 1) => ({
+      name: "answer_card",
+      arguments: { card, revision: 1, option },
+    });
+    const refused = yield* ordinary("tools/call", call(first.widgetId));
+    assert.strictEqual(
+      refused.replaceAll("answer_card", "no_such_tool"),
+      yield* ordinary("tools/call", { name: "no_such_tool", arguments: {} }),
+    );
+    const listed = toolResult(
+      yield* agent("tools/call", { name: "list_needs_you", arguments: {} }),
+    );
+    const page = yield* decodeCards(listed.structuredContent);
+    assert.deepStrictEqual(page.cards, [{ card: first.widgetId, revision: 1 }]);
+    hasResult(toolResult(yield* agent("tools/call", call(first.widgetId))), { answered: true });
+    const via = `key:${opted.key.sessionId}`;
+    assert.deepStrictEqual(
+      yield* sql`SELECT actor_id, via FROM kin_operations WHERE target = ${first.widgetId} AND operation = 'answer_card'`,
+      [{ actor_id: zoya.personId, via }],
+    );
+    const [answer] = yield* sql<{ name: string; body: string; client: string }>`
+      SELECT json_extract(a.answer_json, '$.name') AS name, m.body, m.client_message_id AS client
+      FROM kin_asks a JOIN kin_messages m ON a.widget_id = m.widget_id AND m.kind = 'widget_action'
+      WHERE a.ask_id = ${first.askId}`;
+    assert.include(answer!.name, "Zoya");
+    assert.include(answer!.name, "coding agent");
+    assert.include(answer!.body, "coding agent");
+    assert.include(answer!.client, via);
+    assert.isTrue(toolResult(yield* agent("tools/call", call(first.widgetId, 2))).isError);
+    const restricted = yield* ask("restricted", zoya.personId);
+    const { widget } = yield* chat.readAsk(
+      [{ _tag: "person", orgId, personId: zoya.personId }],
+      restricted.askId,
+    );
+    yield* sealPlans({
+      ...widget,
+      now: 0,
+      plans: [
+        {
+          optionId: "option-1",
+          plan: {
+            kind: "handover",
+            give: true,
+            personId: zoya.personId,
+            personName: "Zoya",
+            thing: "books",
+            thingName: "Books",
+          },
+        },
+      ],
+    });
+    const appOnly = "This key can't answer that card. Open Needs You in Avalon Flow.";
+    refusedLike(toolResult(yield* agent("tools/call", call(widget.widgetId))), appOnly);
+    const mailbox = yield* ask("mailbox", zoya.personId);
+    yield* sealPlans({
+      orgId,
+      chatId: widget.chatId,
+      widgetId: mailbox.widgetId,
+      now: 0,
+      plans: [{ optionId: "option-1", plan: { kind: "mail_read", connectionAskId: "read-once" } }],
+    });
+    refusedLike(toolResult(yield* agent("tools/call", call(mailbox.widgetId))), appOnly);
+    const route = yield* ask("route", zoya.personId);
+    yield* sealPlans({
+      orgId,
+      chatId: widget.chatId,
+      widgetId: route.widgetId,
+      now: 0,
+      plans: [
+        {
+          optionId: "option-1",
+          plan: {
+            kind: "let_talk",
+            answer: "let",
+            personId: zoya.personId,
+            personName: "Zoya",
+            agentId,
+            agentName: "Guide",
+            fromName: "Finance",
+            messageId: route.messageId,
+            chatId: widget.chatId,
+            draw: {
+              agentId,
+              wakeupId: "route",
+              ceiling: "owner",
+              people: [zoya.personId],
+              askers: [zoya.personId],
+            },
+          },
+        },
+      ],
+    });
+    refusedLike(toolResult(yield* agent("tools/call", call(route.widgetId))), appOnly);
+    const profile = yield* ask("company", zoya.personId);
+    yield* sql`INSERT INTO kin_profile_changes
+      (org_id, change_id, agent_id, wakeup_id, patch_json, base_rev, widget_id, proposed_at)
+      VALUES (${orgId}, 'company', ${agentId}, 'company', '{}', 0, ${profile.widgetId}, 0)`;
+    refusedLike(
+      toolResult(yield* agent("tools/call", call(profile.widgetId))),
+      "Changing company details is a tap in Avalon Flow, under Settings → Company details.",
+    );
+    const secret = yield* ask("private", zoya.personId);
+    yield* sql`UPDATE kin_widgets SET type = 'secret_request', state_json = ${JSON.stringify({
+      type: "secret_request",
+      threadId: "guide-thread",
+      id: "request",
+      label: "Connection key",
+      reason: "Connect",
+      secretStatus: "pending",
+    })} WHERE widget_id = ${secret.widgetId}`;
+    refusedLike(toolResult(yield* agent("tools/call", call(secret.widgetId, "dismiss"))), appOnly);
+    const owners = yield* ask("evening", { level: "owner" });
+    yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${zoya.personId}`;
+    assert.isTrue(toolResult(yield* agent("tools/call", call(owners.widgetId))).isError);
+    assert.deepStrictEqual(yield* sql`SELECT ending FROM kin_asks WHERE ask_id = ${owners.askId}`, [
+      { ending: null },
+    ]);
+    const later = yield* ask("late", zoya.personId);
+    hasResult(toolResult(yield* agent("tools/call", call(later.widgetId, "dismiss"))), {
+      answered: true,
+    });
+  }).pipe(Effect.provide(chatLayer)),
 );
 
 it.effect("Needs You pages complete choice cards the app addresses to the same person", () =>
@@ -2561,32 +2724,26 @@ it.effect(
       const projectDoc = yield* document("Invented project draft", project.recordId);
       const appProjectDoc = yield* document("Invented app project draft", project.recordId);
       const projectRestore = { ...restore, key: projectDoc.key };
-      // On the project with Files on, Arjun reads its draft, and may not restore it.
+      // On the project with Files on, Arjun reads its draft and restores it, as its lead does.
       yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
           json_array('person:' || ${arjun.app[0]!.personId})) WHERE record_id = ${project.recordId}`;
       yield* sql`UPDATE kin_people SET sees_docs = 1
         WHERE person_id IN (${arjun.app[0]!.personId}, ${dev.app[0]!.personId})`;
       hasResult(yield* arjun.use("read_doc", { key: projectDoc.key }), { version: 2 });
-      const memberDenied = yield* OwnerDocs.restore(arjun.app, {
-        orgId,
-        ...projectRestore,
-      }).pipe(Effect.flip);
-      assert.strictEqual(memberDenied.reason, "not_allowed");
-      refusedLike(yield* arjun.use("restore_doc_version", projectRestore), memberDenied.message);
-      const leadRestored = yield* OwnerDocs.restore(dev.app, {
+      const memberRestored = yield* OwnerDocs.restore(arjun.app, {
         orgId,
         ...projectRestore,
         key: appProjectDoc.key,
       });
       for (let i = 0; i < 2; i++)
-        hasResult(yield* dev.use("restore_doc_version", projectRestore), {
-          version: leadRestored.version.version,
+        hasResult(yield* arjun.use("restore_doc_version", projectRestore), {
+          version: memberRestored.version.version,
         });
       assert.strictEqual(
-        (yield* OwnerDocs.get(dev.app, { orgId, key: projectDoc.key })).body,
-        leadRestored.body,
+        (yield* OwnerDocs.get(arjun.app, { orgId, key: projectDoc.key })).body,
+        memberRestored.body,
       );
-      yield* authored(projectDoc, dev.sessionId);
+      yield* authored(projectDoc, arjun.sessionId);
 
       const goal = {
         title: "Ship prototypes",

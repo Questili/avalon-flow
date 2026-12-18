@@ -22,8 +22,13 @@ import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { routeShown, runRoute } from "../lead/routeCard.ts";
 import { recommendShown, runRecommend } from "../recommend/card.ts";
 import { quietShown, runQuiet } from "../lead/quietRunCard.ts";
+import { ruleHeldShown, runRuleHeld } from "../arrivals/ruleHeldCard.ts";
 import { characterShown, runCharacterCard } from "../lead/characterCard.ts";
+import { profileShown, runProfileCard } from "../lead/peopleUpdate.ts";
+import { connectionNoteShown, runConnectionNoteCard } from "../connections/ConnectionRows.ts";
+import { privateShareShown, runPrivateShare } from "../lead/privateShare.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
+import { handoverShown, runHandover } from "../people/handoverCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -72,9 +77,15 @@ import {
   type CardDraw,
   type CardPlan,
   type RunPlan,
+  cardHandover,
   isAnswered,
   isCharacterPlan,
+  isConnectionNotePlan,
+  isProfilePlan,
   isQuiet,
+  isRuleHeld,
+  isBankAlertPlan,
+  isPrivateShare,
   isFactCard,
   isMoneyAskPlan,
   isStalePlan,
@@ -116,7 +127,8 @@ const catalogueShown = (plan: CardPlan) => {
 const LABEL_MAX = 80;
 type PresentedPlan = Exclude<
   CardPlan,
-  { kind: "undo_repaid" } | { readonly kind: "mail_rule" | "space_archive" | "filing" }
+  | { kind: "undo_repaid" }
+  | { readonly kind: "mail_rule" | "space_archive" | "filing" | "agent_create" }
 >;
 /** The option's button for a plan: the verb and its key, written by the server, never the agent. */
 const labelOf = (plan: PresentedPlan): string => {
@@ -134,9 +146,13 @@ const labelOf = (plan: PresentedPlan): string => {
     case "owed_expense":
     case "repay_partner":
     case "issue_invoice":
+    case "bank_alert_record":
+    case "bank_alert_dismiss":
     case "bill_duplicate":
+    case "mail_read":
     case "mail_send":
     case "mail_cancel":
+    case "relay_send":
       return catalogueShown(plan).button;
     case "start":
       return "Start it now";
@@ -152,12 +168,26 @@ const labelOf = (plan: PresentedPlan): string => {
       return BillSenders.decisionLabel(plan.state);
     case "leaver":
       return leaverShown(plan).label;
+    case "handover":
+      return handoverShown(plan).label;
     case "quiet_keep":
     case "quiet_stop":
       return quietShown(plan).label;
+    case "rule_held_run":
+    case "rule_held_keep":
+      return ruleHeldShown(plan).label;
     case "character_apply":
     case "character_keep":
       return characterShown(plan).label;
+    case "profile_apply":
+    case "profile_keep":
+      return profileShown(plan).label;
+    case "connection_note_apply":
+    case "connection_note_keep":
+      return connectionNoteShown(plan).label;
+    case "private_send":
+    case "private_keep":
+      return privateShareShown(plan).label;
     case "waited_answer":
     case "stall_answer":
     case "move_due":
@@ -191,9 +221,13 @@ const lineOf = (plan: PresentedPlan): string => {
     case "owed_expense":
     case "repay_partner":
     case "issue_invoice":
+    case "bank_alert_record":
+    case "bank_alert_dismiss":
     case "bill_duplicate":
+    case "mail_read":
     case "mail_send":
     case "mail_cancel":
+    case "relay_send":
       return catalogueShown(plan).line;
     case "start":
       return `Start ${quoteLine(plan.title)} now`;
@@ -209,12 +243,26 @@ const lineOf = (plan: PresentedPlan): string => {
       return `${BillSenders.decisionLabel(plan.state)} · ${plan.address}`;
     case "leaver":
       return leaverShown(plan).line;
+    case "handover":
+      return handoverShown(plan).line;
     case "quiet_keep":
     case "quiet_stop":
       return quietShown(plan).line;
+    case "rule_held_run":
+    case "rule_held_keep":
+      return ruleHeldShown(plan).line;
     case "character_apply":
     case "character_keep":
       return characterShown(plan).line;
+    case "profile_apply":
+    case "profile_keep":
+      return profileShown(plan).line;
+    case "connection_note_apply":
+    case "connection_note_keep":
+      return connectionNoteShown(plan).line;
+    case "private_send":
+    case "private_keep":
+      return privateShareShown(plan).line;
     case "waited_answer":
     case "stall_answer":
     case "move_due":
@@ -323,11 +371,14 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "let_talk" ||
     sealed?.kind === "recommend" ||
     sealed?.kind === "filing" ||
+    sealed?.kind === "agent_create" ||
     sealed?.kind === "space_archive" ||
     sealed?.kind === "mail_rule" ||
     sealed?.kind === "bill_sender" ||
     sealed?.kind === "bill_duplicate" ||
     sealed?.kind === "leaver" ||
+    sealed?.kind === "handover" ||
+    sealed?.kind === "relay_send" ||
     sealed?.kind === "undo_repaid" ||
     sealed?.kind === "correct_payment" ||
     sealed?.kind === "invoice_amount" ||
@@ -335,7 +386,15 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "repay_partner" ||
     sealed?.kind === "issue_invoice" ||
     (sealed !== undefined &&
-      (isFactCard(sealed) || isQuiet(sealed) || isCharacterPlan(sealed) || isMailPlan(sealed)))
+      (isFactCard(sealed) ||
+        isQuiet(sealed) ||
+        isRuleHeld(sealed) ||
+        isBankAlertPlan(sealed) ||
+        isCharacterPlan(sealed) ||
+        isProfilePlan(sealed) ||
+        isConnectionNotePlan(sealed) ||
+        isPrivateShare(sealed) ||
+        isMailPlan(sealed)))
   )
     return yield* refuse("That question has no default to take.");
   if (sealed?.kind === "take_default")
@@ -401,7 +460,9 @@ const actionOf = (plan: RunPlan): RunInput => ({
           ? [plan.bankKey, ...(plan.splits?.map((part) => part.key) ?? [plan.key])].join(" ")
           : plan.kind === "apply_credit"
             ? `${plan.receipt} ${plan.key}`
-            : plan.key,
+            : plan.kind === "mark_bill_paid"
+              ? (plan.key ?? plan.bill.key)
+              : plan.key,
 });
 /** The same action on the same thing at the same revision, whoever drew it and whatever it's labelled. */
 const sameAction = (a: CardPlan, b: CardPlan) =>
@@ -469,11 +530,14 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "let_talk" ||
     sealed.kind === "recommend" ||
     sealed.kind === "filing" ||
+    sealed.kind === "agent_create" ||
     sealed.kind === "space_archive" ||
     sealed.kind === "mail_rule" ||
     sealed.kind === "bill_sender" ||
     sealed.kind === "bill_duplicate" ||
     sealed.kind === "leaver" ||
+    sealed.kind === "handover" ||
+    sealed.kind === "relay_send" ||
     sealed.kind === "undo_repaid" ||
     sealed.kind === "correct_payment" ||
     sealed.kind === "invoice_amount" ||
@@ -485,7 +549,12 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     isTaken(sealed) ||
     isAnswered(sealed) ||
     isQuiet(sealed) ||
-    isCharacterPlan(sealed)
+    isRuleHeld(sealed) ||
+    isBankAlertPlan(sealed) ||
+    isCharacterPlan(sealed) ||
+    isProfilePlan(sealed) ||
+    isConnectionNotePlan(sealed) ||
+    isPrivateShare(sealed)
   )
     return undefined;
   const lead = {
@@ -581,7 +650,11 @@ const recordMoney = Effect.fnUntraced(function* (
   // Its access check refuses an agent or a demoted tapper, which fails the tap and rolls back both.
   yield* ops
     .run(
-      "money.confirm",
+      plan.kind === "owed_expense"
+        ? "money.own_expense"
+        : cardHandover([plan]) === "books"
+          ? "money.books"
+          : "money.confirm",
       {
         orgId: tap.orgId,
         actor: { kind: "person", personId: tap.personId },
@@ -613,6 +686,7 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (plan.kind === "let_talk") return yield* runRoute(tap, plan);
   if (plan.kind === "recommend") return yield* runRecommend(tap, plan);
   if (plan.kind === "filing") return yield* notAllowed("Answer on the Files card.");
+  if (plan.kind === "agent_create") return yield* notAllowed("Answer on the new agent card.");
   if (plan.kind === "space_archive") return yield* notAllowed("Answer on the archive card.");
   if (plan.kind === "mail_rule") return yield* notAllowed("Answer the mail rule on its own card.");
   if (plan.kind === "bill_sender") {
@@ -626,10 +700,15 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
     return BillSenders.decisionOutcome(plan.state, plan.address);
   }
   if (plan.kind === "leaver") return yield* runLeaver(tap, plan, deps.chat);
+  if (plan.kind === "handover") return yield* runHandover(tap, plan);
   if (plan.kind === "undo_repaid") return yield* runOne(tap, plan, deps, []);
   if (isFactCard(plan)) return yield* runFactCard(tap, plan, deps.records);
   if (isQuiet(plan)) return yield* runQuiet(tap, plan);
+  if (isRuleHeld(plan)) return yield* runRuleHeld(tap, plan);
   if (isCharacterPlan(plan)) return yield* runCharacterCard(tap, plan);
+  if (isProfilePlan(plan)) return yield* runProfileCard(tap, plan);
+  if (isConnectionNotePlan(plan)) return yield* runConnectionNoteCard(tap, plan);
+  if (isPrivateShare(plan)) return yield* runPrivateShare(tap, plan);
   if (isAnswered(plan)) return yield* runAnswered(tap, plan, deps.chat);
   if (isTaken(plan))
     return yield* runTaken(

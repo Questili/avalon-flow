@@ -224,7 +224,9 @@ it.effect("a coding agent key's list and revoke are scoped to the company", () =
 const readIssue = Schema.decodeUnknownSync(KinTasksKeysIssueInput);
 const readLegacyKeyList = Schema.decodeUnknownSync(
   Schema.Struct({
-    keys: Schema.Array(KinTasksKey.mapFields(({ reach: _reach, ...fields }) => fields)),
+    keys: Schema.Array(
+      KinTasksKey.mapFields(({ reach: _reach, answerCards: _answerCards, ...fields }) => fields),
+    ),
   }),
 );
 
@@ -233,7 +235,12 @@ it.effect("the signed-in person chooses each new key's reach once", () =>
     const { orgId, zoya } = yield* team;
     const legacyInput = readIssue({ orgId });
     const tasks = yield* TasksKeys.issue(zoya.app, legacyInput);
-    const requested = { orgId, reach: "everything" as const, sessionId: tasks.key.sessionId };
+    const requested = {
+      orgId,
+      reach: "everything" as const,
+      answerCards: true,
+      sessionId: tasks.key.sessionId,
+    };
     const wide = yield* TasksKeys.issue(zoya.app, requested);
     const keySession = yield* (yield* SessionStore)
       .verify(tasks.secret)
@@ -243,12 +250,13 @@ it.effect("the signed-in person chooses each new key's reach once", () =>
     assert.strictEqual(yield* reason(TasksKeys.list(keySession, { orgId })), "not_allowed");
     assert.strictEqual(yield* reason(TasksKeys.revoke(keySession, requested)), "not_allowed");
     assert.notStrictEqual(wide.key.sessionId, tasks.key.sessionId);
-    assert.deepInclude(tasks.key, { reach: "tasks" });
-    assert.deepInclude(wide.key, { reach: "everything" });
+    assert.deepInclude(tasks.key, { reach: "tasks", answerCards: false });
+    assert.deepInclude(wide.key, { reach: "everything", answerCards: true });
     const keys = (yield* TasksKeys.list(zoya.app, { orgId })).keys;
     assert.sameDeepMembers(keys, [tasks.key, wide.key]);
 
     assert.notProperty(readLegacyKeyList({ keys }).keys[0], "reach");
+    assert.notProperty(readLegacyKeyList({ keys }).keys[0], "answerCards");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -395,15 +403,25 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
       (yield* setStateMine(zoyaKey, { key: hers.key, state: "open" })).state,
       "open",
     );
-    // Once it is Arjun's, her key still reads it, as her app does on a project she is on, and
-    // its state is Arjun's to change.
+    // Once it is Arjun's, her key still reads and changes it, as her app does on a project she
+    // is on.
     yield* records.update(orgId, writer(rhea.personId), hers.key, {
       owner: { _tag: "person", personId: arjun.personId },
     });
     assert.strictEqual((yield* getMine(zoyaKey, hers.key)).holder, "Arjun");
     assert.strictEqual(
+      (yield* setStateMine(zoyaKey, { key: hers.key, state: "done" })).state,
+      "done",
+    );
+    assert.strictEqual(
+      (yield* setStateMine(zoyaKey, { key: hers.key, state: "open" })).state,
+      "open",
+    );
+    // Off the project, its state is Arjun's to change.
+    yield* records.update(orgId, writer(rhea.personId), project.key, { fields: { members: [] } });
+    assert.strictEqual(
       yield* reason(setStateMine(zoyaKey, { key: hers.key, state: "done" })),
-      "not_allowed",
+      "not_found",
     );
     // Put on it beside Arjun, her key lists it, naming who holds it, reads it and posts to its
     // discussion chat; its state stays Arjun's to change, refused in the words her own screen gets.
@@ -1311,8 +1329,8 @@ it.effect("Remove is offered exactly where revoke would take it", () =>
     const rows = [
       ["her own key", zoya, zoya, true],
       ["the owner, a co-owner's", rhea, zoya, true],
-      ["a co-owner, the owner's", zoya, rhea, false],
-      ["a co-owner, another co-owner's", zoya, meera, false],
+      ["a co-owner, the owner's", zoya, rhea, true],
+      ["a co-owner, another co-owner's", zoya, meera, true],
       ["a co-owner, a member's", zoya, arjun, true],
       ["a member, a co-owner's", arjun, zoya, false],
     ] as const;

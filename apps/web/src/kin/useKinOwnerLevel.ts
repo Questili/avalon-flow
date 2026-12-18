@@ -5,8 +5,8 @@ import {
   KIN_CLIENTS_DEFAULT_FILTER,
   kinClientsStartFilter,
   kinSeesClients,
-  type KinClientsFilter,
-} from "@t3tools/client-runtime/kin/kinWorkClients";
+} from "@t3tools/client-runtime/kin/kinSeesClients";
+import type { KinClientsFilter } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   KIN_SCOPE_ALL,
   kinViewerScope,

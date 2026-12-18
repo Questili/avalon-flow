@@ -1,6 +1,8 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
+import { decodeJsonReply } from "@t3tools/provider-core/server/textGenerationOperations";
+import { type AlertProposal, replySchema } from "./BankAlertReader.ts";
 import * as Effect from "effect/Effect";
 
 import type { AlertMail, AlertRejection } from "./bankAlerts.ts";
@@ -45,6 +47,7 @@ Harbor Bank`;
 
 const transaction = {
   kind: "transaction" as const,
+  status: "completed" as AlertProposal["status"],
   direction: "debit" as "credit" | "debit",
   amount: "1,250.00",
   currency: "Rs." as string | null,
@@ -105,6 +108,7 @@ Reference: HRBW2611260042
 Harbor Bank`;
 const wireRead = {
   kind: "transaction" as const,
+  status: "completed" as AlertProposal["status"],
   direction: "credit" as "credit" | "debit",
   amount: "18,250.00",
   currency: "USD" as string | null,
@@ -128,6 +132,12 @@ describe("an authenticated bank alert mail", () => {
         balanceMinor: 41_025_050,
         counterparty: "LAKEVIEW CAFE",
       },
+    ],
+    [
+      "bank debit made by debit card",
+      mail(UPI_DEBIT.replace("debited from account", "debited from Debit Card")),
+      transaction,
+      { amountMinor: 125_000, currency: "INR" },
     ],
     [
       "repeated UPI debit",
@@ -194,6 +204,27 @@ ${UPI_DEBIT}`),
         counterparty: "Juniper Cold Chain",
         balanceMinor: 7_599_900,
       },
+    ],
+    [
+      "labelled debit above a card help line",
+      mail(
+        `Your account XX1234 was debited.\n${labelledDebit.replace("Amount debited", "Amount")}\nFor transactions debited from your credit card, contact Cards.`,
+      ),
+      imps,
+      {
+        amountMinor: 6_600_000,
+        currency: "INR",
+        counterparty: "Juniper Cold Chain",
+        balanceMinor: 7_599_900,
+      },
+    ],
+    [
+      "an explicit debit line beside a neutral amount and a numbered card help line",
+      mail(
+        "Your account XX1234 was debited.\nAmount: INR 66,000.00\nINR 66,000.00 debited from account XX1234.\nDate: 18-Nov-2026\nReference number: IMPS987654\nFor transactions debited from your credit card XX5678, contact Cards.",
+      ),
+      { ...imps, counterparty: null, balance: null },
+      { amountMinor: 6_600_000, currency: "INR", counterparty: null, balanceMinor: null },
     ],
     [
       "card spend on an account",
@@ -310,8 +341,7 @@ ${UPI_DEBIT}`),
       [
         ["-500.00", -50_000],
         ["\u2212500.00", -50_000],
-        // Read without its sign, the balance stays what main records.
-        ["500.00", 50_000],
+        ["500.00", -50_000],
       ] as const
     ).map(
       ([balance, balanceMinor]) =>
@@ -498,6 +528,11 @@ ${UPI_DEBIT}`),
       { ...imps, amount: "500.00", balance: null, counterparty: null },
     ],
     [
+      "a debit from the credit card itself",
+      UPI_DEBIT.replace("debited from account", "debited from Credit Card"),
+      transaction,
+    ],
+    [
       "a credit card spend read as money in",
       "Your Credit Card XX1234 was used for INR 500.00 at CAFE on 18-Nov-2026. Reference number: IMPS987654",
       { ...imps, direction: "credit", amount: "500.00", balance: null, counterparty: null },
@@ -506,6 +541,41 @@ ${UPI_DEBIT}`),
       "a credit card spend read as money out of the bank",
       "Your Credit Card XX1234 was used for INR 500.00 at CAFE on 18-Nov-2026. Reference number: IMPS987654",
       { ...imps, amount: "500.00", balance: null, counterparty: null },
+    ],
+    [
+      "a labelled credit card spend",
+      `Your Credit Card XX1234 was used for a purchase.\n${labelledDebit.replace("Amount debited", "Amount")}`,
+      imps,
+    ],
+    [
+      "a credit card debit wrapped over two lines",
+      "Amount debited from your\nCredit Card XX1234\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card purchase named on its own line",
+      "Credit Card XX1234\nTransaction type: Purchase\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card spend beside an account label that names a way",
+      "Your Credit Card XX1234 was used for a purchase.\nAccount debit: Yes\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card spend whose card ending wraps to the next line",
+      "Your Credit Card ending in\n1234 was used for a purchase at CAFE.\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card debit with its card in brackets above the account's amount",
+      "INR 66,000.00 debited from your Credit Card (XX5678) at CAFE.\nAccount XX1234 | Amount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
+    ],
+    [
+      "a credit card debit stated without any number",
+      "Amount debited from your credit card\nCard: XX1234\nAmount: INR 66,000.00\nDate: 18-Nov-2026\nReference number: IMPS987654",
+      { ...imps, counterparty: null, balance: null },
     ],
     [
       "an account only another line names",
@@ -655,31 +725,86 @@ ${UPI_DEBIT}`),
       "unverified",
     ],
   ] satisfies ReadonlyArray<readonly [string, AlertMail, AlertRejection]>)(
-    "never calls the reader for %s",
+    "never records %s by itself",
     ([, input, reason]) =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(
-          yield* read(input, transaction, "INR", () => assert.fail("reader called")),
-          { _tag: "rejected", reason },
+        if (reason !== "unverified")
+          return assert.deepStrictEqual(
+            yield* read(input, transaction, "INR", () => assert.fail("reader called")),
+            { _tag: "rejected", reason },
+          );
+        // An unconfirmed sender's figures are read for its card, and it stays unverified.
+        const reading = yield* read(input, transaction);
+        assert.strictEqual(reading._tag, "rejected");
+        assert.strictEqual(reading._tag === "rejected" && reading.reason, "unverified");
+        assert.strictEqual(
+          reading._tag === "rejected" && "alert" in reading && reading.alert?.account,
+          "4821",
         );
       }),
   );
 });
 
+it.effect("only trailing prose is ignored; the bank status must be one the reader knows", () =>
+  Effect.gen(function* () {
+    const decode = (text: string) =>
+      decodeJsonReply(
+        { operation: "generateStructuredText", outputSchema: replySchema },
+        "Fixture",
+        text,
+      );
+    const json = JSON.stringify({ ...transaction, counterparty: "Lake } View" });
+    assert.deepStrictEqual(yield* decode(`${json}\nThat is the only movement.`), {
+      ...transaction,
+      counterparty: "Lake } View",
+    });
+    for (const invalid of [
+      `Answer: ${json}`,
+      `${json} ${json}`,
+      json.replace("completed", "probably"),
+    ])
+      assert.strictEqual((yield* decode(invalid).pipe(Effect.result))._tag, "Failure");
+  }),
+);
+
 describe("bank status context", () => {
   const debit = "INR 1,250.00 debited from account **4821 on 18-11-2026. Reference REF887766.";
   const credit = "INR 1,250.00 credited to account **4821 on 18-11-2026. Reference REF887766.";
   const fee = "Cancellation fee of " + debit;
-  const check = (text: string, direction: "credit" | "debit" = "debit") =>
+  const check = (
+    text: string,
+    direction: "credit" | "debit" = "debit",
+    status: AlertProposal["status"] = "completed",
+  ) =>
     read(mail(text, { subject: "Transaction Alert" }), {
       ...transaction,
       direction,
+      status,
       currency: "INR",
       date_printed: "18-11-2026",
       reference: "REF887766",
       counterparty: null,
       balance: null,
     });
+
+  it.effect(
+    "an undone debit is not a movement; an explicit credit back can be in another language",
+    () =>
+      Effect.gen(function* () {
+        for (const status of ["reversed", "refunded", "pending", "credited_back"] as const)
+          assert.strictEqual(
+            (yield* check(`${debit}\nEstado: anulado.`, "debit", status))._tag,
+            "rejected",
+          );
+        const returned =
+          "Se abonaron INR 1,250.00 a su cuenta **4821 el 18-11-2026. Referencia REF887766.";
+        const result = yield* check(returned, "credit", "credited_back");
+        assert.strictEqual(result._tag, "alert");
+        if (result._tag === "alert")
+          assert.include(result.alert, { direction: "credit", amountMinor: 125000 });
+        assert.strictEqual((yield* check(debit, "credit", "credited_back"))._tag, "rejected");
+      }),
+  );
 
   it.effect.each([
     ["status legend", debit, "Possible statuses: Successful; Failed; Pending."],
@@ -860,8 +985,8 @@ describe("bank status context", () => {
   ])("refuses a debit with a failed status field: %s", (status) =>
     Effect.gen(function* () {
       const refused = { _tag: "rejected", reason: "unparsed" } as const;
-      assert.deepStrictEqual(yield* check(`${debit}\n${status}`), refused);
-      assert.deepStrictEqual(yield* check(`${status}\n${debit}`), refused);
+      assert.deepStrictEqual(yield* check(`${debit}\n${status}`, "debit", "failed"), refused);
+      assert.deepStrictEqual(yield* check(`${status}\n${debit}`, "debit", "failed"), refused);
       assert.strictEqual((yield* check(`${credit}\n${status}`, "credit"))._tag, "alert");
     }),
   );

@@ -86,7 +86,7 @@ function setup(limitsOn?: boolean, viewer: "owner" | "co_owner" = "owner") {
 }
 
 const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "To turn them on, ask whoever set up Avalon Flow's computer.";
+const WHERE = "To turn them on, set KIN_AGENT_WORK_LIMITS=true where Avalon Flow is installed.";
 
 const setting = () => (
   <AppAtomRegistryProvider>
@@ -111,11 +111,11 @@ describe("Settings → Daily limit", () => {
     expect(page.getByRole("combobox", { name: "Daily limit" }).elements()).toHaveLength(0);
   });
 
-  it("tells only the owner where limits are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     setup(false, "co_owner");
     await using _screen = await render(setting());
     await expect.element(page.getByText(OFF)).toBeVisible();
-    expect(page.getByText(WHERE).elements()).toHaveLength(0);
+    await expect.element(page.getByText(WHERE)).toBeVisible();
   });
 
   it("with limits on, offers the choice and saves it, and says nothing of them being off", async () => {

@@ -13,6 +13,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "arrivals/ArrivalFeed.ts": "BACK_OFF_MAX_MS",
   "arrivals/ArrivalStore.ts": "PARKED_PER_READ",
   "arrivals/mailGapCatchUp.ts": "SENDER_FAILURE_LIMIT",
+  // A pulse event's outside list holds 200 lines (contract); the rest is counted, not dropped.
+  // OWN_OWED_MAX bounds the mail ids an own-mail cursor keeps to retry: bookkeeping, not agent work.
+  "arrivals/mailDigest.ts": "OUTSIDE_PER_EVENT OWN_OWED_MAX",
   // The unauthenticated recovery redeem: a wire cap on a 34-character code, not agent work.
   "auth/recoveryHttp.ts": "MAX_BODY_BYTES",
   "blocks/KinBlocks.ts": "ATTEMPTS",
@@ -78,6 +81,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/declinedSection.ts": "DECLINED_CAP",
   // An added agent's catch-up: a fixed prompt-size ceiling and its shape.
   "lead/groupDigest.ts": "GROUP_DIGEST_MAX_BYTES LINE_CHAR_MAX RECENT_SAMPLE_MAX",
+  // The helper count is in kin_helpers' schema and description; findings are a fixed reply size.
+  "lead/helperBatch.ts": "HELPER_LIMIT FINDINGS_MAX",
   "lead/providerPlanWindows.ts": "MAX_AGE",
   // The daily-turn notice's id prefix and text; the cap itself is DEFAULT_TEAMMATE_DAILY_TURNS.
   "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",

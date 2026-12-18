@@ -77,7 +77,7 @@ vi.mock("../state/use-atom-command", async () => {
 });
 
 const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "To turn them on, ask whoever set up Avalon Flow's computer.";
+const WHERE = "To turn them on, set KIN_AGENT_WORK_LIMITS=true where Avalon Flow is installed.";
 
 const INTRO_ON =
   "Agents make photo-like pictures with a service you pay for when anyone asks in a chat, and each counts toward the monthly limit. Without a key, agents still design posters, quote cards and infographics.";
@@ -117,11 +117,11 @@ describe("Settings → Connections → Pictures: monthly limit", () => {
     expect(page.getByRole("combobox", { name: "Monthly limit" }).elements()).toHaveLength(0);
   });
 
-  it("tells a co-owner limits are off, but not where they are switched on", async () => {
+  it("tells both owners where limits are switched on", async () => {
     setup(false, { viewer: "co_owner" });
     await using _screen = await render(section());
     await expect.element(page.getByText(OFF)).toBeVisible();
-    expect(page.getByText(WHERE).elements()).toHaveLength(0);
+    await expect.element(page.getByText(WHERE)).toBeVisible();
     await expect.element(page.getByText("12 this month", { exact: true })).toBeVisible();
   });
 

@@ -94,9 +94,15 @@ const decodeText = (bytes: Uint8Array) => {
   return text.replace(/^﻿/, "");
 };
 
-/** Whether a sheet holds the statement's table: a probe, so any currency and either date order. */
+/**
+ * Whether a sheet holds the statement's table: a probe, so any currency and either date order.
+ * Also with no minor unit, where a comma only groups ("12,00" yen), so no sheet is passed over
+ * for reading a decimal comma.
+ */
 const readsAsTable = (lines: ReadonlyArray<Line>) =>
-  readTable(lines, { currency: "XXX", dateOrder: "dmy" })._tag === "read";
+  ["XXX", "JPY"].some(
+    (currency) => readTable(lines, { currency, dateOrder: "dmy" })._tag === "read",
+  );
 
 /** Reads a statement file. `password` opens a protected PDF for this read only. */
 export const readStatementFile = async (

@@ -43,6 +43,7 @@ import {
   markOutside,
   OUTSIDE_REFUSAL,
   outsideStamp,
+  outsideToolAllowed,
   REPO_READ_REFUSAL,
   stampKey,
 } from "../lead/OutsideContent.ts";
@@ -816,7 +817,7 @@ it.effect(
       const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
       FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
       yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
-      assert.strictEqual((yield* review({ repo: APP, number })).value.message, OUTSIDE_REFUSAL);
+      assert.isTrue((yield* review({ repo: APP, number })).ok);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -864,7 +865,7 @@ it.effect.each([
     const { github, layer } = harness();
     return Effect.gen(function* () {
       const line = "+an invented line of the long change\n";
-      const plain = `diff --git a/a.ts b/a.ts\n${line.repeat(lines)}`;
+      const plain = `diff --git a/a.ts b/a.ts\n@@ -0,0 +1,${lines} @@\n${line.repeat(lines)}`;
       // A character of two UTF-16 units where the first piece would end.
       const diff = `${plain.slice(0, DIFF_CAP - 1)}😀${plain.slice(DIFF_CAP - 1)}`;
       const number = github.openItem({
@@ -873,7 +874,7 @@ it.effect.each([
         author: "dev-gh",
         association: "MEMBER",
         title: "Move the map",
-        diff,
+        diff: diff.replace("@@", "index 1234567..abcdef0 100644\n--- a/a.ts\n+++ b/a.ts\n@@"),
       });
       const { review, ask, runReview, directOf, githubEvents, owner } = yield* ambermill(github);
       const read = (from?: number) =>
@@ -1692,6 +1693,64 @@ it.effect(
       const removed = (yield* githubEvents).at(-1)!;
       yield* onPersonRemoved({ orgId, personId: "dev" });
       assert.strictEqual(yield* state(removed.eventId), "expired");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a re-review after a base merge reads what the PR changes on main now, an undone main change too, across pages",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const file = (path: string, lines: string) => `diff --git a/${path} b/${path}\n${lines}`;
+      const number = github.openItem({
+        repo: APP,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Review the map",
+        diff: file("conflict.ts", "@@ -8 +8 @@\n-original\n+old option\n"),
+      });
+      const { review, ask, end, runReview, look, directOf, githubEvents } =
+        yield* ambermill(github);
+      yield* ask("dev", yield* directOf("dev"), "Review my PR");
+      assert.isTrue((yield* review({ repo: APP, number })).ok);
+      yield* runReview((yield* githubEvents).at(-1)!.eventId);
+      assert.isTrue(
+        (yield* callAs("tech", "kin_github_review", { repo: APP, number, body: "One nit." })).ok,
+      );
+      yield* end("completed");
+
+      const own = "@@ -51,0 +52,1600 @@\n" + "+the author's change\n".repeat(1600);
+      const merged =
+        file("main.ts", "+only on main\n".repeat(3000)) + file("fix.ts", "+main's fix\n");
+      github.moveBase({ repo: APP, number, diff: merged });
+      // The merge keeps main.ts, resolves the conflict and drops main's fix: between the two
+      // heads fix.ts reads the same, so only the PR against main shows the fix undone.
+      const prDiff =
+        file("shared.ts", own) +
+        file("conflict.ts", "@@ -8 +8 @@\n-main option\n+resolved both\n") +
+        file("fix.ts", "@@ -2 +1,0 @@\n-main's fix\n");
+      github.push({
+        repo: APP,
+        number,
+        merge: true,
+        diff:
+          file("main.ts", "+only on main\n".repeat(3000)) +
+          file("shared.ts", own) +
+          file("conflict.ts", "@@ -8 +8 @@\n-old option\n+resolved both\n"),
+        prDiff,
+      });
+      for (let minute = 0; minute < 5; minute++) yield* look;
+      const again = (yield* githubEvents).at(-1)!;
+      assert.isTrue(again.trigger.pull!.reReview!.whole);
+      const shown = again.trigger.pull!.diff!;
+      assert.isTrue(shown.startsWith(prDiff.slice(0, DIFF_CAP)), shown.slice(0, 120));
+      yield* runReview(again.eventId);
+      const page = yield* callAs("tech", "kin_github_diff", { from: DIFF_CAP });
+      assert.isTrue(page.ok);
+      assert.strictEqual(page.value.next, DIFF_NEXT.end);
+      assert.strictEqual(shown.slice(0, DIFF_CAP) + page.value.diff, prDiff);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -3705,6 +3764,36 @@ it.effect(
       const overResult = yield* review({ repo: EXACT });
       assert.isTrue(overResult.ok, JSON.stringify(overResult.value));
       assert.include(overResult.value.next, "has more than 100 open pull requests");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "after outside text, asking for a review and watching a repo are free with no card",
+  () => {
+    const { github, layer } = harness();
+    const pr = github.openItem({
+      repo: APP,
+      pull: true,
+      author: "dev-gh",
+      association: "MEMBER",
+      title: "Fix retry",
+    });
+    return Effect.gen(function* () {
+      const { sql, orgId, ask, review, directOf } = yield* ambermill(github);
+      const devChat = yield* directOf("dev");
+      yield* ask("dev", devChat, "Review my PR on app");
+      const [running] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+        FROM kin_wakeups WHERE org_id = ${orgId} AND agent_id = ${tech} AND status = 'running'`;
+      const turn = { orgId, agentId: tech, wakeupId: running!.wakeupId };
+      yield* markOutside(turn, "mail");
+      assert.isTrue(yield* outsideToolAllowed(turn, "kin_github_review_ask", { repo: APP }));
+      assert.isTrue(
+        yield* outsideToolAllowed(turn, "kin_github_watch", { repo: APP, watch: true }),
+      );
+      const result = yield* review({ repo: APP });
+      assert.isTrue(result.ok, JSON.stringify(result.value));
+      assert.deepStrictEqual(outcomes(result.value), [[`${APP}#${pr}`, "queued"]]);
     }).pipe(Effect.provide(layer));
   },
 );

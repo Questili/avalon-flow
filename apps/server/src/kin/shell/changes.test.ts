@@ -34,7 +34,7 @@ import { answerChange } from "../work/companyProfile.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadMoney from "../work/leadMoney.ts";
 import { answerShellChange, shellChangeLines, shellDecision } from "./changes.ts";
-import { propose } from "./mcp.ts";
+import { propose, SECTIONS_CHANGED_NEXT, SECTIONS_PROPOSED_NEXT } from "./mcp.ts";
 import * as KinShell from "./KinShell.ts";
 
 const orgId = KinOrgId.make("org");
@@ -144,40 +144,72 @@ const seed = Effect.gen(function* () {
     VALUES (${lead}, ${orgId}, 'Chief of staff', 0, 'lead-thread', '{}', '[]', 'lead-chat')`;
 });
 
-/** A turn woken by the owner in their chat with the lead, or by Meera in a group; the turn before it ends. */
-const turn = (n: number, audience: "owner_only" | "shared" = "owner_only") =>
+/**
+ * A turn woken by the owner's own message in their chat with the lead, by Meera in a group, by
+ * another lead handing work on in the owner's chat, or by a routine nobody typed; the turn before
+ * it ends.
+ */
+const turn = (n: number, from: "owner" | "shared" | "handed" | "routine" = "owner") =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const [personId, chatId, memberId] =
-      audience === "owner_only"
-        ? [ownerId, "lead-chat", "lead-chat-owner"]
-        : [mateId, "team-chat", "team-chat-mate"];
+      from === "shared"
+        ? [mateId, "team-chat", "team-chat-mate"]
+        : [ownerId, "lead-chat", "lead-chat-owner"];
     yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
-    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
-        author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
-        created_at)
-      VALUES (${`msg-${n}`}, ${orgId}, ${chatId}, ${n}, 'human', ${personId}, ${memberId},
-        'member', 'text', 'Invented: we don''t do deals, turn that off',
-        '[]', 'posted', ${at})`;
+    if (from === "handed")
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
+          kind, body, mentions_json, status, created_at)
+        VALUES (${`msg-${n}`}, ${orgId}, ${chatId}, ${n}, 'agent', ${lead}, ${ownerId},
+          'lead-thread', 'lead-chat-lead', 'member', 'text',
+          'Invented: Finance passes on: turn deals off', '[]', 'posted', ${at})`;
+    else if (from !== "routine")
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+          created_at)
+        VALUES (${`msg-${n}`}, ${orgId}, ${chatId}, ${n}, 'human', ${personId}, ${memberId},
+          'member', 'text', 'Invented: we don''t do deals, turn that off',
+          '[]', 'posted', ${at})`;
     yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
         status, event_ids, audience)
       VALUES (${`wake-${n}`}, ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running',
-        ${JSON.stringify([`event-${n}`])}, ${audience})`;
-    const event = {
-      _tag: "chat.message",
-      orgId,
-      agentId: lead,
-      eventId: `event-${n}`,
-      receivedAt: at,
-      dedupeKey: null,
-      provenance: { _tag: "human", personId, memberId },
-      chatId,
-      messageId: `msg-${n}`,
-    };
+        ${JSON.stringify([`event-${n}`])}, ${from === "shared" ? "shared" : "owner_only"})`;
+    const event =
+      from === "routine"
+        ? {
+            _tag: "routine",
+            orgId,
+            agentId: lead,
+            eventId: `event-${n}`,
+            receivedAt: at,
+            dedupeKey: null,
+            routine: "morning_brief",
+            provenance: { _tag: "system" },
+          }
+        : {
+            _tag: "chat.message",
+            orgId,
+            agentId: lead,
+            eventId: `event-${n}`,
+            receivedAt: at,
+            dedupeKey: null,
+            provenance: { _tag: "human", personId, memberId },
+            chatId,
+            messageId: `msg-${n}`,
+            ...(from === "handed" ? { origin: { agentId: "finance", chatId } } : {}),
+          };
     yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
         received_at, queued_at, state, wakeup_id)
-      VALUES (${`event-${n}`}, ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(event)},
+      VALUES (${`event-${n}`}, ${orgId}, ${lead}, ${event._tag}, 'P0', ${JSON.stringify(event)},
         0, 0, 'claimed', ${`wake-${n}`})`;
+  });
+/** The owner's own message, in a turn that read a mail first: what it asks goes on a card. */
+const cardTurn = (n: number) =>
+  Effect.gen(function* () {
+    yield* turn(n);
+    yield* stampEvent(orgId, `event-${n}`, "connection:conn-mail");
+    yield* inheritOutside({ orgId, wakeupId: `wake-${n}`, eventIds: [`event-${n}`] });
   });
 
 const cards = Effect.gen(function* () {
@@ -197,98 +229,174 @@ const DEFAULT_SECTIONS = [
   { id: "docs", on: true },
 ];
 
-it.effect("an agent only proposes: one card the owner level confirms, applied exactly, once", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* turn(1);
-    const proposed = yield* propose(scope, {
-      sections: [
-        { id: "deals", on: false },
-        { id: "clients", name: "Patients", noun: "patient" },
-      ],
-    });
-    assert.deepStrictEqual(proposed.proposed, [
-      'Call Clients "Patients"',
-      'Call one client "patient"',
-      "Turn off Deals",
-    ]);
-    assert.deepStrictEqual(yield* KinShell.get(orgId), { rev: 0, sections: DEFAULT_SECTIONS });
-    const [card] = yield* cards;
-    assert.strictEqual(card!.detail, proposed.proposed.join("\n"));
-    // The company profile's answers are not this card's, nor this card's answer a profile card's.
-    assert.isUndefined(
-      yield* answerChange({
-        orgId,
-        widgetId: card!.widgetId,
-        personId: ownerId,
-        confirmed: true,
-        via: "tap",
-        now: NOW,
-      }),
-    );
-    assert.isUndefined(yield* answer("choice:other", ownerId));
-
-    // A member's Confirm, and a reaction, are refused; the shell stays as it was.
-    assert.include(yield* Effect.flip(answer(card!.widgetId, mateId)), {
-      reason: "not_allowed",
-    });
-    assert.include(
-      yield* Effect.flip(
-        answerShellChange({
+it.effect(
+  "after outside text an agent only proposes: one card the owner level confirms, applied exactly, once",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* cardTurn(1);
+      const proposed = yield* propose(scope, {
+        sections: [
+          { id: "deals", on: false },
+          { id: "clients", name: "Patients", noun: "patient" },
+        ],
+      });
+      assert.deepStrictEqual(proposed.proposed, [
+        'Call Clients "Patients"',
+        'Call one client "patient"',
+        "Turn off Deals",
+      ]);
+      assert.deepStrictEqual(yield* KinShell.get(orgId), { rev: 0, sections: DEFAULT_SECTIONS });
+      const [card] = yield* cards;
+      assert.strictEqual(card!.detail, proposed.proposed!.join("\n"));
+      // The company profile's answers are not this card's, nor this card's answer a profile card's.
+      assert.isUndefined(
+        yield* answerChange({
           orgId,
           widgetId: card!.widgetId,
           personId: ownerId,
           confirmed: true,
-          via: "reaction",
+          via: "tap",
           now: NOW,
         }),
-      ),
-      { reason: "not_allowed" },
-    );
-    assert.strictEqual((yield* KinShell.get(orgId)).rev, 0);
+      );
+      assert.isUndefined(yield* answer("choice:other", ownerId));
 
-    // The owner's Confirm applies exactly the listed changes and nothing else, once.
-    assert.deepInclude(yield* answer(card!.widgetId, ownerId), { title: "Changed" });
-    assert.deepStrictEqual(yield* KinShell.get(orgId), {
-      rev: 1,
-      sections: [
-        { id: "clients", on: true, name: "Patients", noun: "patient" },
-        { id: "deals", on: false },
-        { id: "money", on: true },
-        { id: "invoices", on: true },
-        { id: "docs", on: true },
-      ],
-    });
-    assert.include(yield* Effect.flip(answer(card!.widgetId, ownerId)), {
-      reason: "widget_changed",
-    });
-    // Memory keeps Kin's own line for the answer, never the card's text.
-    assert.strictEqual(
-      yield* shellDecision(orgId, card!.widgetId, true),
-      'Called Clients "Patients". Called one client "patient". Turned off Deals.',
-    );
-    assert.strictEqual(
-      yield* shellDecision(orgId, card!.widgetId, false),
-      'Said no to calling Clients "Patients". Said no to calling one client "patient". Said no to turning off Deals.',
-    );
-    assert.isUndefined(yield* shellDecision(orgId, "choice:other", true));
+      // A member's Confirm, and a reaction, are refused; the shell stays as it was.
+      assert.include(yield* Effect.flip(answer(card!.widgetId, mateId)), {
+        reason: "not_allowed",
+      });
+      assert.include(
+        yield* Effect.flip(
+          answerShellChange({
+            orgId,
+            widgetId: card!.widgetId,
+            personId: ownerId,
+            confirmed: true,
+            via: "reaction",
+            now: NOW,
+          }),
+        ),
+        { reason: "not_allowed" },
+      );
+      assert.strictEqual((yield* KinShell.get(orgId)).rev, 0);
 
-    // The way back is the same card the other way round.
-    yield* turn(2);
-    const back = yield* propose(scope, {
-      sections: [
-        { id: "deals", on: true },
-        { id: "clients", name: null, noun: null },
-      ],
-    });
-    assert.deepStrictEqual(back.proposed, [
-      'Call Clients "Clients" (now "Patients")',
-      'Call one client "client" (now "patient")',
-      "Turn on Deals",
-    ]);
-    yield* answer((yield* cards).at(-1)!.widgetId, ownerId);
-    assert.deepStrictEqual(yield* KinShell.get(orgId), { rev: 2, sections: DEFAULT_SECTIONS });
-  }).pipe(Effect.provide(layer)),
+      // The owner's Confirm applies exactly the listed changes and nothing else, once.
+      assert.deepInclude(yield* answer(card!.widgetId, ownerId), { title: "Changed" });
+      assert.deepStrictEqual(yield* KinShell.get(orgId), {
+        rev: 1,
+        sections: [
+          { id: "clients", on: true, name: "Patients", noun: "patient" },
+          { id: "deals", on: false },
+          { id: "money", on: true },
+          { id: "invoices", on: true },
+          { id: "docs", on: true },
+        ],
+      });
+      assert.include(yield* Effect.flip(answer(card!.widgetId, ownerId)), {
+        reason: "widget_changed",
+      });
+      // Memory keeps Kin's own line for the answer, never the card's text.
+      assert.strictEqual(
+        yield* shellDecision(orgId, card!.widgetId, true),
+        'Called Clients "Patients". Called one client "patient". Turned off Deals.',
+      );
+      assert.strictEqual(
+        yield* shellDecision(orgId, card!.widgetId, false),
+        'Said no to calling Clients "Patients". Said no to calling one client "patient". Said no to turning off Deals.',
+      );
+      assert.isUndefined(yield* shellDecision(orgId, "choice:other", true));
+
+      // The way back is the same card the other way round.
+      yield* cardTurn(2);
+      const back = yield* propose(scope, {
+        sections: [
+          { id: "deals", on: true },
+          { id: "clients", name: null, noun: null },
+        ],
+      });
+      assert.deepStrictEqual(back.proposed, [
+        'Call Clients "Clients" (now "Patients")',
+        'Call one client "client" (now "patient")',
+        "Turn on Deals",
+      ]);
+      yield* answer((yield* cards).at(-1)!.widgetId, ownerId);
+      assert.deepStrictEqual(yield* KinShell.get(orgId), { rev: 2, sections: DEFAULT_SECTIONS });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an owner's own typed ask applies at once as Confirm applies it, and replaces an older card",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* cardTurn(1);
+      yield* propose(scope, { sections: [{ id: "invoices", on: false }] });
+      const [older] = yield* cards;
+      yield* turn(2);
+      const asked = {
+        sections: [
+          { id: "deals", on: false },
+          { id: "clients", name: "Patients", noun: "patient" },
+        ],
+      };
+      assert.deepStrictEqual(yield* propose(scope, asked), {
+        changed: ['Call Clients "Patients"', 'Call one client "patient"', "Turn off Deals"],
+        next: SECTIONS_CHANGED_NEXT,
+      });
+      assert.deepStrictEqual(yield* KinShell.get(orgId), {
+        rev: 1,
+        sections: [
+          { id: "clients", on: true, name: "Patients", noun: "patient" },
+          { id: "deals", on: false },
+          { id: "money", on: true },
+          { id: "invoices", on: true },
+          { id: "docs", on: true },
+        ],
+      });
+      // Stored and applied as theirs, with no card; the older card is closed and can't undo it.
+      assert.deepStrictEqual(
+        yield* sql`SELECT widget_id AS "widgetId", applied_at IS NOT NULL AS applied,
+            declined_at IS NOT NULL AS declined FROM kin_profile_changes ORDER BY rowid`,
+        [
+          { widgetId: older!.widgetId, applied: 0, declined: 1 },
+          { widgetId: null, applied: 1, declined: 0 },
+        ],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT set_by AS "setBy" FROM kin_company_shell`, [
+        { setBy: ownerId },
+      ]);
+      assert.strictEqual((yield* cards)[0]!.closed, 1);
+      assert.include((yield* Effect.flip(answer(older!.widgetId, ownerId))).message, "replaced");
+      // Asked again, it is already set up that way.
+      assert.include(
+        (yield* Effect.flip(propose(scope, asked))).message,
+        "already set up that way",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the owner's first word (the set-up turn), another lead's hand-off and a routine each keep the card",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      for (const [n, from] of [
+        [1, "owner"],
+        [2, "handed"],
+        [3, "routine"],
+      ] as const) {
+        yield* turn(n, from);
+        assert.deepStrictEqual(
+          yield* propose(scope, { sections: [{ id: "deals", on: false }] }),
+          { proposed: ["Turn off Deals"], next: SECTIONS_PROPOSED_NEXT },
+          from,
+        );
+        assert.deepStrictEqual(yield* KinShell.get(orgId), { rev: 0, sections: DEFAULT_SECTIONS });
+      }
+      assert.lengthOf(yield* cards, 3);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -296,9 +404,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* turn(1);
+      yield* cardTurn(1);
       yield* propose(scope, { sections: [{ id: "deals", on: false }] });
-      yield* turn(2);
+      yield* cardTurn(2);
       yield* propose(scope, { sections: [{ id: "clients", name: "Donors" }] });
       const [older, newer] = yield* cards;
       assert.deepStrictEqual(
@@ -317,7 +425,7 @@ it.effect(
       assert.strictEqual(after.rev, 1);
       assert.isUndefined(after.sections[0]!.name);
       // Cancel changes nothing.
-      yield* turn(3);
+      yield* cardTurn(3);
       yield* propose(scope, { sections: [{ id: "deals", on: true }] });
       assert.deepInclude(yield* answer((yield* cards).at(-1)!.widgetId, ownerId, false), {
         title: "Not changed",
@@ -359,7 +467,7 @@ it.effect(
         { id: "clients", on: true, name: "Patients" },
         { id: "invoices", on: false },
       ]);
-      yield* turn(1);
+      yield* cardTurn(1);
       // A switch says which section it writes, with the company's word after Kin's title.
       const off = yield* propose(scope, { sections: [{ id: "clients", on: false }] });
       assert.deepStrictEqual(off.proposed, ['Turn off Clients (called "Patients" here)']);
@@ -367,7 +475,7 @@ it.effect(
         { id: "clients", on: true, name: "Patients" },
         { id: "invoices", on: true },
       ]);
-      yield* turn(2);
+      yield* cardTurn(2);
       const allowed = yield* propose(scope, { sections: [{ id: "clients", on: false }] });
       assert.deepStrictEqual(allowed.proposed, ['Turn off Clients (called "Patients" here)']);
       const before = (yield* cards).length;
@@ -402,7 +510,7 @@ it.effect("an older stored label is shown with what a label may not hold removed
         1, ${ownerId}, 0)`;
     const shell = yield* KinShell.get(orgId);
     assert.strictEqual(shell.sections[0]!.name, "PatientsX");
-    yield* turn(1);
+    yield* cardTurn(1);
     const card = yield* propose(scope, { sections: [{ id: "clients", name: "Members" }] });
     assert.deepStrictEqual(card.proposed, ['Call Clients "Members" (now "PatientsX")']);
   }).pipe(Effect.provide(layer)),
@@ -413,7 +521,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* turn(1);
+      yield* cardTurn(1);
       const first = yield* propose(scope, { sections: [{ id: "deals", on: false }] });
       yield* propose(scope, { sections: [{ id: "clients", name: "Members" }] });
       // The retry of the first: the same card, and the newer one stays open.
@@ -477,7 +585,7 @@ it.effect("shows a company list as a section, docks it and turns it off, each on
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
         created_at, definition_json)
       VALUES (${orgId}, 'stock', 'Stock', 'STK', 0, 1, '{"sensitive":false}')`;
-    yield* turn(1);
+    yield* cardTurn(1);
     for (const [sections, message] of [
       [
         [{ id: "deals", dock: true }],
@@ -511,7 +619,7 @@ it.effect("shows a company list as a section, docks it and turns it off, each on
       yield* shellDecision(orgId, first!.widgetId, true),
       'Turned off Clients. Showed the list "Stock" as a section.',
     );
-    yield* turn(2);
+    yield* cardTurn(2);
     const off = yield* propose(scope, { sections: [{ id: "list:stock", on: false, dock: false }] });
     assert.deepStrictEqual(off.proposed, [
       'Turn off the "Stock" section',
@@ -522,7 +630,7 @@ it.effect("shows a company list as a section, docks it and turns it off, each on
     assert.deepStrictEqual((yield* KinShell.get(orgId)).sections.slice(5), [
       { id: "list:stock", on: false, dock: false },
     ]);
-    yield* turn(3);
+    yield* cardTurn(3);
     const back = yield* propose(scope, { sections: [{ id: "list:stock", on: true }] });
     assert.deepStrictEqual(back.proposed, ['Turn on the "Stock" section']);
   }).pipe(Effect.provide(layer)),
@@ -552,7 +660,7 @@ it.effect.each(
 it.effect("uses the shell's built-in dock rules for a proposed change", () =>
   Effect.gen(function* () {
     yield* seed;
-    yield* turn(1);
+    yield* cardTurn(1);
     const refused = yield* Effect.result(
       propose(scope, { sections: [{ id: "deals", dock: false }] }),
     );

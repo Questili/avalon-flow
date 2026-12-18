@@ -8,7 +8,7 @@ import type { MailRuleTapHandler } from "../chat/KinChatService.ts";
 import { planFor } from "../widgets/cardPlans.ts";
 import { KinMailRules } from "./KinMailRules.ts";
 import {
-  checkMailRuleOwner,
+  checkMailRuleMaker,
   companyMailRuleMailbox,
   mailRuleDirectLead,
   prepareMailRule,
@@ -35,15 +35,6 @@ export const mailRuleTap = Effect.fn("KinMailRules.answerCard")(function* ({
   tapId,
 }: Parameters<MailRuleTapHandler>[0]) {
   const { orgId, personId } = identity;
-  yield* checkMailRuleOwner(orgId, personId).pipe(
-    Effect.catchTags({
-      KinChatError: () =>
-        new KinChatError({
-          reason: "not_allowed",
-          message: "Only the owner or a co-owner can answer this mail rule card.",
-        }),
-    }),
-  );
   const seal = (yield* planFor({
     orgId,
     chatId: widget.chatId,
@@ -94,6 +85,15 @@ export const mailRuleTap = Effect.fn("KinMailRules.answerCard")(function* ({
   // Not now is the safe direction, so it stays open after the mailbox or lead went away.
   if (action === "not_now")
     return { ...state, decision: { status: "dismissed" } } satisfies KinMailRuleCardState;
+  yield* checkMailRuleMaker(orgId, personId, mailbox.connectionId).pipe(
+    Effect.catchTags({
+      KinChatError: () =>
+        new KinChatError({
+          reason: "not_allowed",
+          message: "You can no longer read this mailbox, so nothing was turned on.",
+        }),
+    }),
+  );
   const currentMailbox = yield* companyMailRuleMailbox(orgId, mailbox.connectionId).pipe(
     Effect.catchTags({
       KinChatError: () =>

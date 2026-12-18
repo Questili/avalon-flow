@@ -137,4 +137,46 @@ describe("buildSeat", () => {
       );
     }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
   );
+
+  it.effect(
+    "orders equal display names by person id with matching ordinal labels on both halves",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const orgId = KinOrgId.make("org-dup-names");
+        const at = "2026-11-27T06:30:00.000Z";
+        yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Dup Co', ${at})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+          role_tags_json, time_zone, work_hours_json)
+        VALUES ('person-rhea', ${orgId}, 'rhea', 'Rhea Kapoor', ${at}, 'owner', '[]', NULL, NULL),
+          ('person-alex-b', ${orgId}, 'alex-b', 'Alex Chen', ${at}, 'member', '["design"]',
+            'America/New_York', '{"days":[1,2,3,4,5],"start":"09:00","end":"18:00"}'),
+          ('person-alex-a', ${orgId}, 'alex-a', 'Alex Chen', ${at}, 'member', '["engineering"]',
+            'Asia/Kolkata', '{"days":[1,2,3,4,5],"start":"09:00","end":"18:00"}')`;
+        yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('s-rhea', ${orgId}, 'person-rhea', ${at}),
+          ('s-alex-b', ${orgId}, 'person-alex-b', ${at}),
+          ('s-alex-a', ${orgId}, 'person-alex-a', ${at})`;
+        const built = yield* buildSeat({
+          orgId,
+          agentId: KinAgentId.make("chief"),
+          ownerOnly: true,
+          now: Date.parse(at),
+          memory: [],
+        });
+        expect(built.keys.team).toEqual([
+          '- "Rhea Kapoor": owner',
+          '- "Alex Chen (#1)": member, engineering; Mon–Fri 09:00–18:00 Asia/Kolkata',
+          '- "Alex Chen (#2)": member, design; Mon–Fri 09:00–18:00 America/New_York',
+        ]);
+        expect(built.now).toEqual([
+          "- You: 0 open",
+          '- "Rhea Kapoor": 0 open',
+          '- "Alex Chen (#1)": working now; 0 open',
+          '- "Alex Chen (#2)": off now; 0 open',
+        ]);
+      }).pipe(
+        Effect.provide(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
+      ),
+  );
 });

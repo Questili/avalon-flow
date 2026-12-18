@@ -17,7 +17,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { accessSql, ownerLevel } from "../people/KinAccess.ts";
+import { accessSql } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso } from "./recordRows.ts";
@@ -245,8 +246,8 @@ export const countryFirstMessage = (owner: string, ask: CountryAsk = {}) =>
 export const isCountryFirst = (error: { readonly message: string }) =>
   error.message.startsWith("Nothing was ") && error.message.includes(NOT_CHOSEN);
 /** What a person's own request says instead: no name in it (an older phone hides names). */
-export const countryFirstForPerson = (ownerLevel: boolean) =>
-  ownerLevel
+export const countryFirstForPerson = (canChoose: boolean) =>
+  canChoose
     ? "Nothing was saved: choose your company's country first, in Settings, Company details."
     : "Nothing was saved: an owner needs to choose the company's country first.";
 
@@ -665,6 +666,28 @@ export const changeLines = (current: KinCompanyProfileData, patch: ProfilePatch)
   ];
 };
 
+/**
+ * Whether the patch changes bank details, a tax id or the documents' footer: what every invoice,
+ * quote and receipt prints, and where clients pay. Text an earlier turn read can sit unmarked in
+ * chat or memory, so these always wait on a Confirm.
+ */
+export const changesInvoiceFacts = (current: KinCompanyProfileData, patch: ProfilePatch) => {
+  const {
+    bank: _bank,
+    gstin: _gstin,
+    pan: _pan,
+    placeOfSupply: _placeOfSupply,
+    sac: _sac,
+    lutNumber: _lutNumber,
+    lutDate: _lutDate,
+    brand,
+    ...rest
+  } = patch;
+  const { footer: _footer, ...look } = brand ?? {};
+  const others = brand === undefined ? rest : { ...rest, brand: look };
+  return changeLines(current, others).length !== changeLines(current, patch).length;
+};
+
 /** An agent's change, stored as asked against the profile at `baseRev`; the same one twice is one. */
 export const proposeChange = Effect.fn("KinCompanyProfile.proposeChange")(function* (input: {
   readonly orgId: KinOrgId;
@@ -741,10 +764,11 @@ export const answerChange = Effect.fn("KinCompanyProfile.answerChange")(function
     WHERE c.org_id = ${input.orgId} AND c.widget_id = ${input.widgetId}
       AND substr(c.change_id, 1, 3) NOT IN ('sc_', 'nw_', 'uf_')`;
   if (row === undefined) return;
-  if (!(yield* ownerLevel(input.orgId, KinPersonId.make(input.personId)).pipe(Effect.orDie)))
+  if (!(yield* holds(input.orgId, KinPersonId.make(input.personId), "company").pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner changes the company profile.",
+      message:
+        "Only owners and teammates who manage company settings can change the company profile.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({
@@ -761,23 +785,46 @@ export const answerChange = Effect.fn("KinCompanyProfile.answerChange")(function
       WHERE org_id = ${input.orgId} AND change_id = ${row.changeId}`;
     return { title: "Not changed", text: "You said no, so the company details stay as they were." };
   }
-  const patch = yield* decodePatch(row.patch);
-  const current = yield* readProfile(input.orgId);
-  if (current.rev !== row.baseRev)
-    return yield* new KinChatError({
-      reason: "conflict",
-      message:
-        "The company profile changed since this card was made, so nothing was changed. Ask for the change again.",
-    });
-  yield* setProfile(input.orgId, { _tag: "person", personId: input.personId }, patch, row.baseRev);
-  yield* sql`UPDATE kin_profile_changes SET applied_at = ${input.now}
-    WHERE org_id = ${input.orgId} AND change_id = ${row.changeId}`;
+  const lines = yield* applyChange(input.orgId, row.changeId, input.personId, input.now);
   // The card above already lists each change, old beside new.
   return {
     title: "Company details changed",
     text:
-      changeLines(current, patch).length === 0
+      lines.length === 0
         ? "Saved; nothing in the details was different."
         : "Saved. Documents made from now on use these details.",
   };
+});
+
+/**
+ * Confirm's writer: the stored change, as `personId`, only at the revision it was asked against,
+ * marked applied. Returns each field it changed, old beside new.
+ */
+export const applyChange = Effect.fn("KinCompanyProfile.applyChange")(function* (
+  orgId: KinOrgId,
+  changeId: string,
+  personId: string,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ patch: string; baseRev: number }>`SELECT patch_json AS patch,
+      base_rev AS "baseRev" FROM kin_profile_changes
+    WHERE org_id = ${orgId} AND change_id = ${changeId}`;
+  if (row === undefined)
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "That change can no longer be read, so nothing was changed.",
+    });
+  const patch = yield* decodePatch(row.patch);
+  const current = yield* readProfile(orgId);
+  if (current.rev !== row.baseRev)
+    return yield* new KinChatError({
+      reason: "conflict",
+      message:
+        "The company profile changed since this change was asked for, so nothing was changed. Ask for the change again.",
+    });
+  yield* setProfile(orgId, { _tag: "person", personId }, patch, row.baseRev);
+  yield* sql`UPDATE kin_profile_changes SET applied_at = ${now}
+    WHERE org_id = ${orgId} AND change_id = ${changeId}`;
+  return changeLines(current, patch);
 });

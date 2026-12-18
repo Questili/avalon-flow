@@ -123,7 +123,7 @@ const PAUSED_MS = 3 * DAY_MS;
 /** This many tries or waiting things, at least, before a pause counts as a hold-up. */
 const PAUSED_HELD = 3;
 
-const DAILY_LIMIT = "daily_limit";
+export const DAILY_LIMIT = "daily_limit";
 /** Used up on this many of the last seven days: the limit, not a busy day, sets the pace. */
 const LIMIT_DAYS = 3;
 const LIMIT_WINDOW_DAYS = 7;

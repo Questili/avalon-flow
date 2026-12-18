@@ -19,6 +19,7 @@ import {
   type MemoryItemHead,
   ProviderInstanceId,
   ThreadId,
+  KinWidgetId,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -56,6 +57,7 @@ import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import { CLOSED_TO_TEAMMATES_UNNAMED } from "../connections/turnMailbox.ts";
+import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { PRIVATE_DESTINATION, PRIVATE_UNOPENED, SHARED_REFUSAL } from "./Audience.ts";
 import { KinChatToolkit, handlers as chatHandlers } from "../mcp/KinChatToolkit.ts";
@@ -276,24 +278,39 @@ it.effect(
             sourceEventId,
             ...extra,
           });
-        const askList = (sourceEventId: string) =>
+        const askList = (sourceEventId: string, extra: Record<string, unknown> = {}) =>
           call("list_define", {
             sourceEventId,
             name: "Suppliers",
             noun: "supplier",
             prefix: "SUP",
             team: true,
+            ...extra,
           });
         const ask = "Create a team list of suppliers.";
-        assert.deepStrictEqual(yield* askList(yield* sayDirect(ask)), {
-          ok: false,
-          text: REFUSAL_WORDS.ownerOnly,
+        const directList = yield* askList(yield* sayDirect(ask));
+        assert.isTrue(directList.ok, directList.text);
+        assert.include(directList.text, "proposed");
+        for (const speaker of [owner, teammate]) {
+          const groupList = yield* askList(yield* says(speaker, ask));
+          assert.isTrue(groupList.ok, groupList.text);
+          assert.include(groupList.text, "proposed");
+        }
+        // Money and private lists stay owner-level in shared and teammate turns.
+        const moneyRefused = yield* askList(yield* sayDirect("Track supplier spend."), {
+          name: "Spend",
+          prefix: "SPD",
+          amount: true,
         });
-        for (const speaker of [owner, teammate])
-          assert.deepStrictEqual(yield* askList(yield* says(speaker, ask)), {
-            ok: false,
-            text: SHARED_REFUSAL,
-          });
+        assert.isFalse(moneyRefused.ok);
+        assert.include(moneyRefused.text, "Only an owner");
+        const privateRefused = yield* askList(yield* sayDirect("Make a private list."), {
+          name: "Secrets",
+          prefix: "SEC",
+          team: false,
+        });
+        assert.isFalse(privateRefused.ok);
+        assert.include(privateRefused.text, "Only an owner");
         const request = yield* chats.send(owner, {
           chatId: ownerChat,
           body: ask,
@@ -399,10 +416,17 @@ it.effect(
           sourceEventId: scheduledEventId,
         });
         assert.isTrue(relayed.ok, relayed.text);
-        assert.deepStrictEqual(yield* askList(scheduledEventId), {
+        assert.deepStrictEqual(yield* call("money_query", { view: "cash" }), {
           ok: false,
           text: REFUSAL_WORDS.ownerOnly,
         });
+        const moneyListScheduled = yield* askList(scheduledEventId, {
+          name: "Scheduled spend",
+          prefix: "SSP",
+          amount: true,
+        });
+        assert.isFalse(moneyListScheduled.ok);
+        assert.include(moneyListScheduled.text, "Only an owner");
         // Runaway bound: a scheduled run cannot create, modify or cancel schedules or reminders.
         assert.isFalse((yield* personal(scheduledEventId)).ok);
         assert.isFalse((yield* remind(scheduledEventId, "Runaway reminder")).ok);
@@ -891,6 +915,130 @@ it.effect.each(["owner", "co-owner"] as const)(
         assert.isEmpty(
           yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${group}
             AND body LIKE ${`%${RESULT}%`}`,
+        );
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
+it.effect(
+  "through the agent's tools, a teammate holding a company mailbox proposes a mail rule in her own chat, and no turn with someone who doesn't can",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        const identity = Context.get(services, KinIdentity);
+        const chats = Context.get(services, KinChatService);
+        const repo = Context.get(services, KinChatRepository);
+        const sql = yield* SqlClient.SqlClient;
+        yield* pairSession(AuthSessionId.make("owner"));
+        const [resolved] = yield* identity.resolve({
+          sessionId: AuthSessionId.make("owner"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const owner = resolved!;
+        const { orgId } = owner;
+        for (const [id, name] of [
+          ["jo", "Jo Lindqvist"],
+          ["dev", "Dev Kulkarni"],
+        ] as const)
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+              access, time_zone)
+            VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, 'member', 'UTC')`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner.personId}, ${at})`;
+        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+        const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+            worker_projects_json, owner_chat_id, domain)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
+            'chief-of-staff')`;
+        const person = (id: string) =>
+          ({ _tag: "person", orgId, personId: KinPersonId.make(id) }) as const;
+        const [jo, dev] = [person("jo"), person("dev")];
+        const group = KinChatId.make("plans");
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES (${group}, ${orgId}, 'team_group', 'Plans', 0, ${at})`;
+        for (const [memberId, principal] of [
+          ["plans-jo", { _tag: "person", personId: jo.personId }],
+          ["plans-dev", { _tag: "person", personId: dev.personId }],
+          ["plans-chief", { _tag: "agent", agentId: chief }],
+        ] as const)
+          yield* repo.addMember({
+            orgId,
+            chatId: group,
+            memberId: KinMemberId.make(memberId),
+            principal,
+            role: "member",
+            joinedAt: at,
+            leftAt: null,
+            mutedUntil: null,
+          });
+        // The company's Orders mailbox, handed to Jo alone.
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind,
+            url_host, auth, reach, state, created_at, updated_at, person_id)
+          VALUES (${orgId}, 'conn-orders', ${MAIL_PRESETS[0]!}, 'Orders', 'builtin',
+            'mail.example', 'oauth', 'closed', 'active', 0, 0, NULL)`;
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, ${jo.personId}, 'mailbox', 'conn-orders', ${owner.personId}, 0)`;
+        let said = 0;
+        const asks = Effect.fn("test.asksForRule")(function* (who: typeof jo, chatId: KinChatId) {
+          said += 1;
+          const message = yield* chats.send(who, {
+            chatId,
+            body: "When Acme mails, file it under Acme.",
+            clientMessageId: `rule-${said}`,
+          });
+          const sourceEventId = `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
+          return yield* call("mail_rule", {
+            sourceEventId,
+            connectionId: "Orders",
+            match: {
+              from: [{ domain: "acme.example" }],
+              subjectHas: [],
+              withFile: null,
+              classes: null,
+            },
+            what: "File it under Acme.",
+          });
+        });
+        const cards = () =>
+          sql<{ widgetId: string; chatId: string; revision: number }>`SELECT
+              widget_id AS "widgetId", chat_id AS "chatId", revision
+            FROM kin_widgets WHERE org_id = ${orgId} AND type = 'mail_rule'`;
+
+        const joChat = (yield* chats.createDirect(jo, { orgId, agentId: chief })).chatId;
+        const proposed = yield* asks(jo, joChat);
+        assert.isTrue(proposed.ok, proposed.text);
+        const [card, ...more] = yield* cards();
+        assert.isEmpty(more);
+        assert.strictEqual(card?.chatId, joChat);
+        yield* chats.act(jo, {
+          widgetId: KinWidgetId.make(card!.widgetId),
+          revision: card!.revision,
+          actionId: "turn_on",
+          clientActionId: "jo-turn-on",
+        });
+        assert.deepStrictEqual(
+          yield* sql`SELECT said_by AS "saidBy", chat_id AS "chatId", state FROM kin_mail_rules
+            WHERE org_id = ${orgId}`,
+          [{ saidBy: jo.personId, chatId: joChat, state: "on" }],
+        );
+
+        // Dev doesn't read Orders, alone or behind a group turn Jo asks in: refused, no card.
+        const devChat = (yield* chats.createDirect(dev, { orgId, agentId: chief })).chatId;
+        for (const [who, chatId] of [
+          [dev, devChat],
+          [jo, group],
+        ] as const) {
+          const refused = yield* asks(who, chatId);
+          assert.isFalse(refused.ok, `${who.personId} in ${chatId}: ${refused.text}`);
+        }
+        assert.deepStrictEqual(
+          (yield* cards()).map((one) => one.chatId),
+          [joChat],
         );
       }).pipe(Effect.provide(layer)),
     ),

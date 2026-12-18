@@ -144,8 +144,14 @@ const MEMBER = [
   "kin.groups.removeMember",
   "kin.groups.rename",
   "kin.groups.setLead",
+  "kin.lead.instructions",
+  "kin.lead.instructions.set",
   "kin.lead.interrupt",
   "kin.leads.list",
+  // The rules they made, mailbox or not: the service lists and turns off only those.
+  "kin.mailRules.list",
+  "kin.mailRules.pause",
+  "kin.mailRules.remove",
   "kin.media.issueUrl",
   "kin.messages.markRead",
   "kin.messages.react",
@@ -231,6 +237,7 @@ const MEMBER = [
   "kin.work.dealStages",
   "kin.work.dealStep",
   "kin.work.deals",
+  "kin.work.defineList",
   "kin.work.discuss",
   "kin.work.exportContacts",
   "kin.work.get",
@@ -261,6 +268,7 @@ const MEMBER = [
   "kin.work.update",
   "kin.work.updateContact",
   "kin.work.updateDeal",
+  "kin.work.updateList",
   "kin.work.updateParty",
   "kin.work.updateProject",
 ];
@@ -278,7 +286,7 @@ const accessLayer = KinIdentity.layer.pipe(
 );
 it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
   it.effect(
-    "lets the owner do everything, a co-owner all but change kinds, a member only their own, read per call",
+    "checks the current level per call: both owners can use every method and teammates only their own",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -317,6 +325,29 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           if (yield* allowed("meera", method)) table.member.push(method);
         }
         assert.deepStrictEqual(table.owner, methods);
+        // A method that names a handover: the owner level always, a teammate once handed it.
+        const defaults = "kin.agents.defaults";
+        assert.strictEqual(kinRpcAccess(defaults), "handover:agents");
+        assert.isTrue(yield* allowed("ravi", defaults));
+        assert.isFalse(yield* allowed("meera", defaults));
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'agents', 'kin-default-owner', 0)`;
+        assert.isTrue(yield* allowed("meera", defaults));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        // Recording money in takes the books: seeing Money alone records nothing.
+        for (const method of ["kin.work.recordPayment", "kin.work.voidPayment"]) {
+          assert.strictEqual(kinRpcAccess(method), "handover:books", method);
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
+        yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = 'meera'`;
+        assert.isFalse(yield* allowed("meera", "kin.work.recordPayment"));
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'books', 'kin-default-owner', 0)`;
+        for (const method of ["kin.work.recordPayment", "kin.work.voidPayment"])
+          assert.isTrue(yield* allowed("meera", method), method);
+        assert.isFalse(yield* allowed("meera", "kin.work.issue"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'meera'`;
         const daily = "kin.host.cacheDaily";
         assert.include(table.owner, daily);
         assert.notInclude(table.member, daily);
@@ -329,12 +360,21 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           );
         }
         yield* authorizeRpc([AuthDiagnosticsReadScope], daily, {});
+        const companyRows = [
+          "kin.recommendations.list",
+          "kin.recommendations.askAgain",
+          "kin.app.builds",
+          "kin.work.setCompanyProfile",
+          "kin.goals.save",
+          "kin.numbers.definitions",
+          "kin.host.status",
+          "kin.why.turns",
+          "kin.blocks.top",
+        ] as const;
         const ownerLevelRows = [
           "kin.memory.readRules",
           "kin.memory.saveRules",
           "kin.work.exportLink",
-          "kin.recommendations.list",
-          "kin.recommendations.askAgain",
           "kin.host.cacheDaily",
           "kin.refreshes.announce",
           "kin.work.statementApply",
@@ -347,7 +387,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           method: "bearer-access-token" as const,
           scopes: AuthAdministrativeClientScopes,
         };
-        for (const method of ownerLevelRows) {
+        for (const method of [...ownerLevelRows, ...companyRows]) {
           yield* authorizeRpc(unpairedApiSession.scopes, method, {});
           assert.isTrue(
             yield* Effect.isFailure(admits(unpairedApiSession, services, kinRpcAccess(method))),
@@ -371,7 +411,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.deepStrictEqual(
           ownerLevelRows.filter(
             (method) =>
-              kinRpcAccess(method) !== "owner_level" ||
+              kinRpcAccess(method) !==
+                (method.startsWith("kin.memory.") ? "handover:agents" : "owner_level") ||
               !table.coOwner.includes(method) ||
               table.member.includes(method),
           ),
@@ -379,7 +420,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         );
         assert.deepStrictEqual(
           methods.filter((method) => !table.coOwner.includes(method)),
-          ["kin.people.setAccess", "kin.people.setOwnerName"],
+          [],
         );
         assert.deepStrictEqual(table.member, MEMBER);
         assert.isFalse(
@@ -415,13 +456,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         }
         for (const method of [
           "kin.mailRules.create",
-          "kin.mailRules.pause",
           "kin.mailRules.setLimit",
           "kin.mailRules.update",
-          "kin.mailRules.resume",
-          "kin.mailRules.remove",
-          "kin.mailRules.list",
-          "kin.mailRules.history",
           "kin.mailRules.preview",
           "kin.mailRules.runNow",
         ] as const) {
@@ -430,6 +466,33 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(kinRpcAccess(method), "owner_level");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
+        // Anyone lists, pauses and removes the rules they made, even after losing the mailbox;
+        // resuming one or reading its mail needs a mailbox. The service keeps each to their own.
+        const ownRules = [
+          "kin.mailRules.list",
+          "kin.mailRules.pause",
+          "kin.mailRules.remove",
+        ] as const;
+        const mailboxRules = ["kin.mailRules.resume", "kin.mailRules.history"] as const;
+        for (const method of ownRules) {
+          assert.include(table.member, method);
+          assert.strictEqual(kinRpcAccess(method), "person");
+          assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
+        }
+        for (const method of mailboxRules) {
+          assert.include(table.coOwner, method);
+          assert.notInclude(table.member, method);
+          assert.strictEqual(kinRpcAccess(method), "handover:mailbox");
+          assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
+        }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'mailbox', 'any-mailbox', 'kin-default-owner', 0)`;
+        for (const method of [...ownRules, ...mailboxRules])
+          assert.isTrue(yield* allowed("meera", method), method);
+        assert.isFalse(yield* allowed("meera", "kin.mailRules.setLimit"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
+        for (const method of ownRules) assert.isTrue(yield* allowed("meera", method), method);
+        for (const method of mailboxRules) assert.isFalse(yield* allowed("meera", method), method);
         for (const method of [
           "kin.chat.pins",
           "kin.chat.pin",
@@ -440,16 +503,26 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
         }
         assert.strictEqual(KIN_RPC_AGGREGATES["kin.mailRules.setLimit"], "kin-connections");
-        // Files: deleting for good, who may open a folder or a file, and the disk check are the
-        // owner level's own; no API key without a person, no tasks key, no teammate reaches them.
-        const filesOwnerLevel = [
+        // Files and doc labels: owner level or a Files holder; no API key without a person,
+        // no tasks key, no plain teammate reaches them. Document templates stay owner level.
+        const filesHandover = [
           "kin.files.emptyTrash",
           "kin.files.setAudience",
           "kin.files.label",
           "kin.files.check",
         ] as const;
-        for (const method of filesOwnerLevel) {
-          assert.strictEqual(kinRpcAccess(method), "owner_level");
+        const docsHandover = ["kin.docs.label"] as const;
+        const docsOwnerOnly = [
+          "kin.docs.recipes",
+          "kin.docs.render",
+          "kin.docs.undoRecipe",
+          "kin.docs.clearRecipeLabel",
+          "kin.docs.labelRecipe",
+          "kin.docs.setDefaultRecipe",
+          "kin.docs.startWhatWeSell",
+        ] as const;
+        for (const method of [...filesHandover, ...docsHandover]) {
+          assert.strictEqual(kinRpcAccess(method), "handover:files");
           assert.strictEqual(CLIENT_GUARDED_RPC_SCOPES[method], AuthKinChatScope);
           assert.include(table.owner, method);
           assert.include(table.coOwner, method);
@@ -467,6 +540,16 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
               method,
             );
         }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'files', 'kin-default-owner', 0)`;
+        for (const method of [...filesHandover, ...docsHandover])
+          assert.isTrue(yield* allowed("meera", method), method);
+        for (const method of docsOwnerOnly) {
+          assert.strictEqual(kinRpcAccess(method), "owner_level");
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
+        assert.isFalse(yield* allowed("meera", "kin.work.cash"));
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         const filesMethods = methods.filter((method) => method.startsWith("kin.files."));
         assert.lengthOf(filesMethods, 20);
         for (const method of filesMethods) {
@@ -482,7 +565,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           );
         }
         assert.deepStrictEqual(
-          filesMethods.filter((method) => !filesOwnerLevel.includes(method as never)),
+          filesMethods.filter((method) => !filesHandover.includes(method as never)),
           MEMBER.filter((method) => method.startsWith("kin.files.")),
         );
         // Bills become the company's expenses: the owner level's, never a member's.
@@ -494,9 +577,23 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           bills.filter((method) => !table.coOwner.includes(method) || MEMBER.includes(method)),
           [],
         );
-        // The phones in use are the owner level's, to decide when to raise the minimum.
         assert.strictEqual(kinRpcAccess("kin.app.requirement"), "person");
-        assert.strictEqual(kinRpcAccess("kin.app.builds"), "owner_level");
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'meera', 'company', 'kin-default-owner', 0)`;
+        for (const method of companyRows) {
+          assert.isTrue(yield* allowed("meera", method), method);
+          assert.notInclude(table.member, method);
+        }
+        for (const method of [
+          "kin.work.cash",
+          "kin.work.exportLink",
+          "kin.shell.set",
+          "kin.host.backUpNow",
+          "kin.handovers.give",
+        ]) {
+          assert.isFalse(yield* allowed("meera", method), method);
+        }
+        yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         assert.include(table.coOwner, "kin.app.builds");
         assert.notInclude(table.member, "kin.app.builds");
         assert.isFalse(yield* allowed("meera", "kin.app.builds"));
@@ -515,7 +612,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         // Keeping them on the card unsent is for the same people.
         assert.isFalse(yield* allowed("ravi", "kin.connections.sendEdited"));
         assert.isFalse(yield* allowed("ravi", "kin.connections.saveEdited"));
-        // Moving a mailbox into or out of the company's is the owner level's, as they stand now.
+        // The service checks the direction of a mailbox move.
         assert.isFalse(yield* allowed("ravi", "kin.connections.moveMailbox"));
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = 'meera'`;
         assert.isTrue(yield* allowed("meera", "kin.work.recordPayment"));
@@ -527,6 +624,29 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.isFalse(yield* allowed("ravi", method));
           assert.isTrue(yield* allowed("meera", method));
         }
+        yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+          VALUES (${orgId}, 'ravi', 'connections', 'kin-default-owner', 1)`;
+        for (const method of [
+          "kin.connections.list",
+          "kin.connections.update",
+          "kin.connections.moveMailbox",
+          "kin.github.repos.set",
+          "kin.pictures.set",
+          "kin.social.list",
+        ])
+          assert.isTrue(yield* allowed("ravi", method), method);
+        for (const method of [
+          "kin.connections.calls",
+          "kin.mailRules.create",
+          "kin.mailRules.preview",
+          "kin.connections.setKey",
+          "kin.connections.setSignInClient",
+          "kin.connections.sendEdited",
+          "kin.github.connect.start",
+          "kin.social.check",
+        ])
+          assert.isFalse(yield* allowed("ravi", method), method);
+        yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = 'ravi' AND thing = 'connections'`;
         // Someone the org doesn't know is refused, not admitted as a member of nothing.
         assert.isFalse(yield* allowed("stranger", "kin.work.recordPayment"));
         // Team memory is the owner's call: a co-owner (now Meera) may set it, a member never.
@@ -550,7 +670,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           assert.isFalse(yield* allowed("stranger", method));
         }
 
-        // Kin's computer: its facts and its four fixed actions are for owners and co-owners alone.
+        // Kin's computer: owners can read and act, plain teammates can do neither.
         for (const method of [
           "kin.host.status",
           "kin.host.freeSpace",

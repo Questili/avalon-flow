@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
 import { KinScheduledPage } from "../kin/KinScheduledPage";
-import { validatedSearch } from "../kin/kinPlaces";
+import { validatedSearch } from "../kin/kinPlaceSearch";
 
 const isScheduledId = Schema.is(KinScheduledId);
 

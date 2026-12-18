@@ -96,8 +96,17 @@ export const markFileRead = Effect.fn("KinOutsideContent.markFileRead")(function
   turn: Pick<Turn, "orgId" | "wakeupId">,
   kind: "file" | "photo",
 ) {
-  yield* stampEvent(turn.orgId, fileReadKey(turn.wakeupId), kind);
+  // "file" wins: a photo read first must not hide a file read after it in the same turn.
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+    VALUES (${turn.orgId}, ${fileReadKey(turn.wakeupId)}, ${kind})
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from
+      WHERE excluded.outside_from = 'file'`;
 });
+
+/** What this turn read from a file someone attached: "file" or "photo", else undefined. */
+export const fileReadThisTurn = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
+  storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
 
 export const expenseFileRefusal = Effect.fn("KinOutsideContent.expenseFileRefusal")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
@@ -115,7 +124,7 @@ const recipeOnly: Condition = (_turn, args) =>
     typeof field(args, "recipe") === "string" && field(args, "writeRecipe") === undefined,
   );
 
-const personFiling: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
+const personTurn: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
 
 const notAfterCodingAgent: Condition = (turn) =>
   Effect.map(followsCodingAgent(turn), (follows) => !follows);
@@ -171,8 +180,8 @@ export const OUTSIDE_TOOLS = {
   kin_visual: "allowed",
   kin_picture: "allowed",
   kin_chat_read: "allowed",
-  // It searches only for a turn its person typed in their own chat, before any outside read.
-  kin_chat_search: "refused",
+  // Only on its person's own typed message in their own chat; hits read after outside text are marked.
+  kin_chat_search: "allowed",
   kin_leads: "allowed",
   // Outside text could move an agent onto a costlier model.
   agent_update: "refused",
@@ -180,9 +189,10 @@ export const OUTSIDE_TOOLS = {
   kin_why_read: "allowed",
   kin_place: "allowed",
   people_read: "allowed",
-  // Outside text could rename someone or move their hours.
-  people_update: "refused",
-  // Only the speaker's own date (`setAway`): it holds lines to them alone, on their profile to clear.
+  // After outside text, profile edits and own instructions wait on a card for the person they
+  // concern (`peopleUpdate.ts`).
+  people_update: "allowed",
+  // After outside text, the speaker's away date waits on a card for them (`awaySet.ts`).
   away_set: "allowed",
   // The event each makes carries the turn's stamp, so the turn it starts reads as outside.
   kin_hand_off: "allowed",
@@ -192,7 +202,7 @@ export const OUTSIDE_TOOLS = {
   team_say: "allowed",
   // Carries only the person's stored message, never what the turn read.
   kin_take_private: "allowed",
-  // Words to one person of the company, checked for what they may read.
+  // Words to one person of the company: after outside text they wait on the asker's card.
   kin_relay: "allowed",
   kin_defer: defersHere,
   // Stored with `snapshotSource`; every wake it triggers starts marked (`inheritOutside`).
@@ -216,10 +226,10 @@ export const OUTSIDE_TOOLS = {
   // words, as kin_github_review_ask isn't: the key's ask doesn't open a repo.
   kin_github_read: notAfterCodingAgent,
   kin_github_link: "allowed",
-  // Outside text could start reviews in a person's name.
-  kin_github_review_ask: "refused",
-  // Outside text could tell Kin to stop watching a repo.
-  kin_github_watch: "refused",
+  // Normal repository and person checks stay (`reviewAsk.ts`, `SharedTools.ts`).
+  kin_github_review_ask: "allowed",
+  // Normal repository and Connections-holder checks stay (`handlers.ts`, `SharedTools.ts`).
+  kin_github_watch: "allowed",
   records_query: "allowed",
   record_get: "allowed",
   record_create: "allowed",
@@ -241,11 +251,11 @@ export const OUTSIDE_TOOLS = {
   files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
-  files_make_folder: personFiling,
-  files_rename: personFiling,
-  files_move: personFiling,
-  files_trash: "refused",
-  files_restore: "refused",
+  files_make_folder: personTurn,
+  files_rename: personTurn,
+  files_move: personTurn,
+  files_trash: personTurn,
+  files_restore: personTurn,
   // Kept inside the company, marked untrusted and carrying the turn's outside-read mark.
   files_save: "allowed",
   doc_rewrite: "allowed",
@@ -269,6 +279,7 @@ export const OUTSIDE_TOOLS = {
   company_profile: "allowed",
   // Only a card: the owner's Confirm applies it, in their own tap.
   company_sections: "allowed",
+  handover: "allowed",
   // How the asker's own space looks; recorded and undone like any change, and grants nothing.
   space_read: "allowed",
   space_shape: "allowed",
@@ -289,15 +300,14 @@ export const OUTSIDE_TOOLS = {
   kin_recipe_undo: "allowed",
   kin_receipt: "allowed",
   kin_connection_tools: "allowed",
-  // `callOn` decides: a closed read runs, and anything that may reach the open world, whose
-  // arguments could carry what the outside text asked for, becomes one Confirm card instead.
+  // `callOn` decides from the tool's marks and mode, as it does before any outside read.
   kin_connection_call: "allowed",
   kin_connection_offer: "allowed",
-  // Outside text could relabel which account is for what.
-  kin_connection_note: "refused",
-  // Outside text could ask for a key to be replaced with its own.
-  kin_connection_key: "refused",
-  // Only a card: nothing activates until an owner or co-owner taps Confirm on it.
+  // After outside text, waits on an Apply card for an owner or Connections holder (`ConnectionsService.ts`).
+  kin_connection_note: "allowed",
+  // Uses the existing key card on a person's own turn (`ConnectionsService.ts`, `secretAsker`).
+  kin_connection_key: personTurn,
+  // Only a card, from its asker's own typed message: nothing activates until they tap Turn on.
   mail_rule: "allowed",
   // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
   social_read: "allowed",
@@ -315,6 +325,8 @@ export const OUTSIDE_TOOLS = {
   // Handing work to a helper thread carries the outside mark on the brief and child scope, and
   // reading any child result marks the reader (`outsideWork`), so nothing is laundered.
   orchestrator_capabilities: "allowed",
+  // Helpers read as this turn, so what they read marks it as its own reads would.
+  kin_helpers: "allowed",
   delegate_task: "allowed",
   task_status: "allowed",
   task_cancel: "allowed",
@@ -469,6 +481,18 @@ export const stampReads = (stamp: string): ReadonlyArray<OutsideReadItem> => {
     }
   }
   return [keyRead(stampKey(stamp))];
+};
+
+/** A full stamp may have dropped later reads, so it can't establish a sole source. */
+export const ownMailSources = (stamp: string, personId: string) => {
+  const reads = stampReads(stamp);
+  const ids: string[] = [];
+  if (reads.length >= READS_MAX) return ids;
+  for (const read of reads) {
+    if (read.k !== "mail" || read.own !== personId || read.id === undefined) return [];
+    ids.push(read.id);
+  }
+  return ids;
 };
 
 const readKey = (read: OutsideReadItem) => JSON.stringify(read);
@@ -1399,7 +1423,10 @@ export const rememberTextLinks = (
   });
 
 /** The recorded canonical URL if this turn read it or saw it linked, else undefined. */
-const seenPage = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string): string | undefined => {
+const seenPageOf = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  address: string,
+): string | undefined => {
   const page = normalizeWebAddress(address);
   return page === undefined ? undefined : pagesSeen.get(turnKey(turn))?.get(page);
 };
@@ -1712,9 +1739,13 @@ export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetc
   options?: {
     readonly outside?: boolean;
     readonly seenScope?: Pick<Turn, "orgId" | "wakeupId"> | undefined;
+    /** Leaves out what the turn read or was shown: no person chose a link outside text holds. */
+    readonly seen?: false;
   },
 ): Effect.fn.Return<WebAddressDecision, SqlError, SqlClient.SqlClient> {
   const clean = stripWebFragment(address.trim());
+  const seenPage = (scope: Pick<Turn, "orgId" | "wakeupId">, page: string) =>
+    options?.seen === false ? undefined : seenPageOf(scope, page);
   const seen =
     (options?.seenScope === undefined ? undefined : seenPage(options.seenScope, clean)) ??
     seenPage(turn, clean);

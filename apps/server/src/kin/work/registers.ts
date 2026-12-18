@@ -1249,11 +1249,15 @@ export const remindTarget = (
   labels: { readonly dateLabel?: string | undefined; readonly dueLabel?: string | undefined },
   named: string,
 ) => {
-  const word = typedName(named);
   const field = fieldKey(fields, named);
   if (fields.some((one) => one.key === field)) return field;
-  if (word === OWN_DATE || word === labels.dateLabel?.trim().toLowerCase()) return OWN_DATE;
-  if (word === "due" || word === labels.dueLabel?.trim().toLowerCase()) return "due";
+  // Matched as `ownColumnOf` folds a field when saving: a `Due.` field is the due day, so is `Due.`.
+  const key = keyFor(plain(named));
+  const names = (label: string | undefined) =>
+    label !== undefined &&
+    (typedName(named) === typedName(label) || (key !== undefined && key === keyFor(plain(label))));
+  if (names(OWN_DATE) || names(labels.dateLabel)) return OWN_DATE;
+  if (names("due") || names(labels.dueLabel)) return "due";
   return field;
 };
 
@@ -1726,11 +1730,31 @@ export const sectionOffRefusal = Effect.fn("KinRegisters.sectionOffRefusal")(fun
     );
 });
 
+/** Whether a list proposal touches money, privacy, sharing or company sections (owner level only). */
+export const proposalNeedsOwner = (
+  proposal: Proposal,
+  existing?: Pick<ListDef, "builtIn" | "team">,
+): boolean =>
+  proposal.section === true ||
+  (proposal._tag === "new"
+    ? proposal.definition.amount ||
+      proposal.definition.sensitive ||
+      proposal.definition.team !== true ||
+      proposal.definition.fields.some(
+        (one) => one.type === "money" || (one.sensitive && one.type !== "file"),
+      )
+    : proposal.team !== undefined ||
+      existing?.builtIn !== null ||
+      existing?.team !== true ||
+      proposal.fields.some(
+        (one) => one.type === "money" || (one.sensitive && one.type !== "file"),
+      ));
+
 /**
- * Creates or extends the list a proposal names, once the owner has answered it in this turn: by
- * tapping yes on the proposal's own card, or in a message of theirs in its chat written after it
- * (which may answer several proposals at once). A no on the card ends the proposal. One already
- * carried out returns its list again.
+ * Creates or extends the list a proposal names, once answered in this turn: by tapping yes on the
+ * proposal's own card, or in a message in its chat written after it (which may answer several
+ * proposals at once). Proposals that touch money, privacy, sharing or sections require an owner or
+ * co-owner. A no on the card ends the proposal. One already carried out returns its list again.
  */
 export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
   readonly orgId: KinOrgId;
@@ -1764,14 +1788,21 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
   const proposal = Option.getOrUndefined(decodeProposal(row.json));
   // Who sees a list's entries changes only on an owner-level tap on its card, never a typed yes.
   const byTapOnly = proposal?._tag === "extend" && proposal.team !== undefined;
+  const existing =
+    proposal?._tag === "extend" ? yield* listDef(input.orgId, proposal.id) : undefined;
+  const needsOwner = proposal === undefined || proposalNeedsOwner(proposal, existing);
   if (tapped === "no")
     return yield* new KinChatError({
       reason: "not_allowed",
       message:
         "The owner said no to this proposal on its card, so nothing was created. Propose it again only if they ask for it.",
     });
-  // Every person here is read from the stored event and the stored message both: a tap is an
-  // owner's or co-owner's own tap row on this proposal's card, a message their own text after it.
+  // Every person here is read from the stored event and the stored message both: a tap is their
+  // own tap row on this proposal's card, a message their own text after it.
+  const personRule = needsOwner
+    ? sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))
+    : sql`EXISTS (SELECT 1 FROM kin_people p WHERE p.org_id = m.org_id
+        AND p.person_id = m.author_person_id AND p.removed_at IS NULL)`;
   const answered = yield* sql<{ personId: string }>`SELECT m.author_person_id AS "personId"
     FROM kin_events e
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
@@ -1782,7 +1813,7 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
       AND json_extract(e.json, '$.provenance._tag') = 'human'
       AND json_extract(e.json, '$.provenance.personId') = m.author_person_id
       AND ${sql.literal(typedSql("m"))}
-      AND ${sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))}
+      AND ${personRule}
       AND ((e.tag = 'chat.message' AND m.kind = 'text' AND m.seq > ${row.chatSeq}
           AND ${byTapOnly ? 0 : 1} = 1)
         OR (e.tag = 'widget.action' AND m.kind = 'widget_action'
@@ -1793,7 +1824,9 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
       reason: "not_allowed",
       message: byTapOnly
         ? "Who sees this list changes only when an owner or co-owner taps yes on its card; nothing changed yet."
-        : "The owner hasn't answered this proposal yet. Wait for their yes on its card or in a message; nothing was created.",
+        : needsOwner
+          ? "The owner hasn't answered this proposal yet. Wait for their yes on its card or in a message; nothing was created."
+          : "Nobody has answered this proposal yet. Wait for their yes on its card or in a message; nothing was created.",
     });
   if (proposal === undefined) return yield* invalid("That proposal can no longer be read.");
   yield* sectionOffRefusal(input.orgId, proposal);
@@ -1843,6 +1876,12 @@ export const proposalToCreate = Effect.fn("KinRegisters.proposalToCreate")(funct
 
 /** The list a stored proposal makes, by id. */
 export const proposedList = (json: string) => Option.getOrUndefined(decodeProposal(json))?.id;
+
+/** Whether a stored new-list proposal requires owner level to create. */
+export const proposedNeedsOwner = (json: string): boolean => {
+  const proposal = Option.getOrUndefined(decodeProposal(json));
+  return proposal === undefined || proposalNeedsOwner(proposal);
+};
 
 /**
  * Creates the list a proposal names from the owner's tap on a card that offered exactly it, in
@@ -1909,13 +1948,18 @@ export const openCounts = Effect.fn("KinRegisters.openCounts")(function* (
   orgId: KinOrgId,
   /** For a person, only entries they see, and lists with none left out. */
   viewer: KinViewer,
+  /** Lists the caller can return; when given, other lists are not scanned. */
+  only?: ReadonlyArray<string>,
 ) {
+  if (only !== undefined && only.length === 0) return new Map<string, number>();
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ id: string; open: number }>`SELECT r.register_id AS id,
       SUM(r.state NOT IN ('done', 'dropped')) AS open FROM kin_records r
-    WHERE r.org_id = ${orgId} AND ${
-      viewer._tag === "ownerLevel" ? sql`r.state NOT IN ('done', 'dropped')` : seenBy(sql, viewer)
-    }
+    WHERE r.org_id = ${orgId}
+      ${only === undefined ? sql`` : sql`AND r.register_id IN ${sql.in(only)}`}
+      AND ${
+        viewer._tag === "ownerLevel" ? sql`r.state NOT IN ('done', 'dropped')` : seenBy(sql, viewer)
+      }
     GROUP BY r.register_id ORDER BY r.register_id`;
   return new Map(rows.map((row) => [row.id, row.open]));
 });

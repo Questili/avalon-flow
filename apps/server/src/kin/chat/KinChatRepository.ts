@@ -74,6 +74,7 @@ import {
   recheckMessageOutsideMedia,
   recordMessageOutsideMedia,
 } from "../media/messageMedia.ts";
+import { PRIVATE_HELD_WRITE, reachesOthers } from "../connections/privateReach.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
@@ -553,7 +554,7 @@ const waitingBaseColumns = `waiting_id AS "waitingId", org_id AS "orgId", person
 const waitingColumns = `${waitingBaseColumns},
  (SELECT a.ask_id FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
     AND a.widget_id = kin_waiting.widget_id) AS "askId",
- (SELECT CASE WHEN a.recipient = 'owner_level' THEN 'Owner or co-owner'
+ (SELECT CASE WHEN a.recipient = 'owner_level' THEN 'Owners'
     WHEN a.due_woken_at IS NOT NULL THEN 'Due' ELSE 'Waiting' END FROM kin_asks a
     WHERE a.org_id = kin_waiting.org_id AND a.widget_id = kin_waiting.widget_id) AS "status", (SELECT json_extract(g.state_json, '$.question') FROM kin_widgets g WHERE g.widget_id = kin_waiting.widget_id) AS "question",
  COALESCE((SELECT json_object('agent', COALESCE(l.name, a.display_name, q.agent_id),
@@ -855,7 +856,7 @@ export class KinChatRepository extends Context.Service<
     readonly listOpenWaitingRelayedBy: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
-    /** What waits on the owner that this viewer, a co-owner, may see (`ownersWaiting`). */
+    /** What waits on the owner that this viewer may see (`ownersWaiting`). */
     readonly listOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<ReadonlyArray<KinWaitingItem>, RepositoryError>;
@@ -863,7 +864,7 @@ export class KinChatRepository extends Context.Service<
     readonly getOwnersOpenWaiting: (
       input: Scope & { readonly personId: KinPersonId; readonly waitingId: KinWaitingId },
     ) => Effect.Effect<Option.Option<KinWaitingItem>, RepositoryError>;
-    /** Whether `ownersWaiting` gives this viewer any row at all: a co-owner, not removed. */
+    /** Whether `ownersWaiting` gives this viewer any row at all: a live co-owner or handover holder. */
     readonly seesOwnersWaiting: (
       input: Scope & { readonly personId: KinPersonId },
     ) => Effect.Effect<boolean, RepositoryError>;
@@ -1388,12 +1389,11 @@ const make = Effect.gen(function* () {
     sql`EXISTS (SELECT 1 FROM kin_people v WHERE v.org_id = ${input.orgId}
       AND v.person_id = ${input.personId} AND v.removed_at IS NULL
       AND ${sql.literal(accessSql("v"))} = 'co_owner')`;
-  /**
-   * The one rule for seeing what waits on someone else: a co-owner, not removed, sees the owner's
-   * open asks in chats he is still in, to look at only. A mention is between people, and a card
-   * already waiting on her shows once, as hers. Nobody else gets a row. An ask addressed to the
-   * owner level is hers to answer too, so it comes without `waitsFor`.
-   */
+  const seesHandovers = (input: Scope & { readonly personId: KinPersonId }) =>
+    sql`EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people v USING (org_id, person_id)
+      WHERE h.org_id = ${input.orgId} AND h.person_id = ${input.personId} AND v.removed_at IS NULL
+        AND h.thing IN ('books', 'company', 'people', 'connections'))`;
+  /** Co-owners see the owner's rows. A holder sees only an ask addressed to that handover. */
   const ownersWaiting = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`SELECT ${sql.literal(waitingColumns)},
         (SELECT p.display_name FROM kin_people p WHERE p.org_id = kin_waiting.org_id
@@ -1403,7 +1403,20 @@ const make = Effect.gen(function* () {
           AS "waitsForName"
       FROM kin_waiting
       WHERE org_id = ${input.orgId} AND resolved_at IS NULL AND reason <> 'mention'
-        AND person_id <> ${input.personId} AND ${coOwnerViewer(input)}
+        AND person_id <> ${input.personId} AND (${coOwnerViewer(input)} OR EXISTS (
+          SELECT 1 FROM kin_asks a JOIN kin_handovers h ON h.org_id = a.org_id
+            AND h.thing = json_extract(a.request_key, '$[4]')
+          JOIN kin_people v ON v.org_id = h.org_id AND v.person_id = h.person_id
+          WHERE a.org_id = kin_waiting.org_id AND a.widget_id = kin_waiting.widget_id
+            AND a.recipient = 'owner_level' AND v.person_id = ${input.personId} AND v.removed_at IS NULL
+            AND (h.thing <> 'connections' OR EXISTS (
+              SELECT 1 FROM kin_connection_asks k
+              JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
+              JOIN kin_connection_tools t ON t.org_id = k.org_id AND t.connection_id = k.connection_id
+                AND t.tool_name = k.tool_name AND t.pin_digest = k.pin_digest
+              WHERE k.org_id = a.org_id AND k.widget_id = a.widget_id AND c.teammates_allowed = 1
+                AND c.removed_at IS NULL AND t.removed_at IS NULL AND t.mode = 'ask'
+                AND json_extract(t.owner_marks_json, '$.audience') IS NOT 'owner_only'))))
         AND NOT EXISTS (SELECT 1 FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
           AND a.widget_id = kin_waiting.widget_id AND a.recipient = 'person')
         AND EXISTS (SELECT 1 FROM kin_people o WHERE o.org_id = kin_waiting.org_id
@@ -2435,7 +2448,9 @@ const make = Effect.gen(function* () {
     ),
     seesOwnersWaiting: Effect.fn("KinChatRepository.seesOwnersWaiting")(
       function* (input) {
-        const [row] = yield* sql<{ sees: number }>`SELECT ${coOwnerViewer(input)} AS sees`.pipe(
+        const [row] = yield* sql<{
+          sees: number;
+        }>`SELECT (${coOwnerViewer(input)} OR ${seesHandovers(input)}) AS sees`.pipe(
           NodeSqliteClient.readOnly,
         );
         return row?.sees === 1;
@@ -3085,6 +3100,24 @@ const make = Effect.gen(function* () {
                         AND thread_id = ${called} AND status = 'running'
                       ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId ?? null)
                   : null;
+            // The last word on a turn that read someone's own mailbox: its words reach nobody else
+            // here; what it passes on waits on that person's card (`relayCard.ts`, `privateShare.ts`).
+            // A server post, as a held relay sent on that card's tap, is theirs, not the turn's.
+            const turnWords =
+              input.serverPosted === undefined
+                ? (postingWakeupId ?? input.composedIn?.wakeupId ?? null)
+                : null;
+            if (
+              author._tag === "agent" &&
+              turnWords !== null &&
+              (yield* reachesOthers({ orgId: input.orgId, wakeupId: turnWords }, input.chatId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ))
+            )
+              return yield* new KinChatError({
+                reason: "not_allowed",
+                message: PRIVATE_HELD_WRITE,
+              });
             const inserted =
               yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,

@@ -14,6 +14,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import { CodingAgentTap } from "../work/keyCall.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -25,6 +26,7 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { accessOf } from "../people/KinAccess.ts";
+import { heldHandovers } from "../people/handoverRows.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import {
   OPERATION_REGISTRY,
@@ -256,11 +258,12 @@ const make = Effect.gen(function* () {
     readonly source?: string | undefined;
     readonly sure?: number | undefined;
   }) {
+    const key = row.tappedBy === null ? undefined : yield* CodingAgentTap;
     const inserted = yield* sql<Audit.SettledOperationAuditRow>`INSERT INTO kin_operations (org_id,
         op_id, at, operation, mark, actor_kind, actor_id, via, target, status, tapped_by,
         private_to, args_json, result_bytes, ms, error, source, sure)
       VALUES (${row.orgId}, ${row.opId}, ${row.at}, ${row.operation}, ${row.mark}, ${row.actorKind},
-        ${row.actorId}, ${row.via}, ${row.target}, ${row.status}, ${row.tappedBy}, ${row.privateTo},
+        ${row.actorId}, ${key === undefined ? row.via : `key:${key.sessionId}`}, ${row.target}, ${row.status}, ${row.tappedBy}, ${row.privateTo},
         ${row.argsJson}, ${row.resultBytes}, ${row.ms}, ${row.error}, ${row.source ?? null},
         ${row.sure ?? null})
       ON CONFLICT (org_id, op_id) DO NOTHING
@@ -352,12 +355,9 @@ const make = Effect.gen(function* () {
         ? rpcRefusal(message)
         : new KinChatError({ reason: "not_allowed", message });
     }
-    if (entry.access === "person" || options?.allowPersonalMailbox === true) return;
-    if (
-      "humanOnly" in entry &&
-      entry.humanOnly === true &&
-      (caller.actor.kind !== "person" || caller.via.startsWith("key:"))
-    ) {
+    const humanOnly = "humanOnly" in entry && entry.humanOnly === true;
+    if ((entry.access === "person" && !humanOnly) || options?.allowPersonalMailbox === true) return;
+    if (humanOnly && (caller.actor.kind !== "person" || caller.via.startsWith("key:"))) {
       const message = REFUSAL_WORDS.ownerOnly;
       yield* record({
         orgId: caller.orgId,
@@ -376,6 +376,7 @@ const make = Effect.gen(function* () {
         ? rpcRefusal(message)
         : new KinChatError({ reason: "not_allowed", message });
     }
+    if (entry.access === "person") return;
 
     const personId =
       caller.actor.kind === "person"
@@ -406,9 +407,16 @@ const make = Effect.gen(function* () {
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.orElseSucceed(() => undefined),
           );
-    if (kinAccessAllows(kind, entry.access)) return;
+    const held =
+      kind === "member" && personId !== undefined && entry.access.startsWith("handover:")
+        ? yield* heldHandovers(caller.orgId, personId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
+    if (kinAccessAllows(kind, entry.access, held)) return;
 
-    const alone = entry.access !== "owner_level";
+    const alone = entry.access === "org_owner";
     const ownerWords = entry.access === "org_owner" && kind === "co_owner";
     const message = ownerWords ? "Only the owner can do that." : REFUSAL_WORDS.ownerOnly;
     yield* record({

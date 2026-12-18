@@ -45,6 +45,7 @@ import {
   visibleOnKinEndpoint,
 } from "../../AgentSession.ts";
 import { SESSION_REFUSAL } from "../../Audience.ts";
+import { HELPER_SESSION_REFUSAL } from "../../helperTurn.ts";
 import { BILLS_REFUSAL } from "../../billsOnly.ts";
 import { TRIAGE_SEAT_INSTRUCTIONS } from "../../outsideTriage.ts";
 import { KinAgentSessionPolicy } from "../../sessionPolicy.ts";
@@ -829,6 +830,8 @@ it.effect.each([
           // G07: auto-memory's folder, under the host's home, named the account to a teammate.
           autoMemoryEnabled: false,
           autoDreamEnabled: false,
+          // The memory checkout's git status would move ahead of the cached instructions.
+          includeGitInstructions: false,
           env: { ANTHROPIC_BASE_URL: "https://gateway.test", ENABLE_TOOL_SEARCH: "false" },
         },
         env: {
@@ -1123,6 +1126,7 @@ it.effect(
         includeCoAuthoredBy: false,
         autoMemoryEnabled: false,
         autoDreamEnabled: false,
+        includeGitInstructions: false,
         env: { ENABLE_TOOL_SEARCH: "false" },
         idleCompaction: false,
         ...dietSettings,
@@ -2298,6 +2302,53 @@ it.effect(
         SESSION_REFUSAL.aborted,
       );
       yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
+      // The turn started research helpers: its task reads on Kin's endpoint, and nothing else runs.
+      yield* sql`INSERT INTO kin_helper_batches (org_id, wakeup_id, agent_id, started_at,
+          deadline_at)
+        VALUES (${orgId}, 'wake-owner', ${agentId}, 0, 1)`;
+      assert.isUndefined(yield* denial(child, "mcp__t3-code__records_query", { register: "x" }));
+      assert.isUndefined(yield* denial(child, "ToolSearch", { query: "mail" }));
+      for (const [tool, toolInput] of [
+        ["Bash", shell],
+        ["Read", { file_path: "notes.md" }],
+        ["WebSearch", { query: "invented vendor" }],
+        ["WebFetch", { url: "https://example.com/docs" }],
+      ] as const)
+        expect.soft(yield* denial(child, tool, toolInput), tool).toBe(HELPER_SESSION_REFUSAL);
+      // A helper for the owner, who typed the ask, has her shell; after an outside read the shell
+      // stops, and Kin's tools still answer to the endpoint.
+      const ownerId = `${orgId}:owner`;
+      yield* sql`UPDATE kin_wakeups SET aborted_at = NULL WHERE wakeup_id = 'wake-owner'`;
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${ownerId}`;
+      yield* sql`UPDATE kin_helper_batches SET for_person_id = ${ownerId}
+        WHERE wakeup_id = 'wake-owner'`;
+      yield* sql`INSERT OR IGNORE INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, role, joined_at)
+        VALUES ('m-helper-owner', ${orgId}, ${`${orgId}:owner-chat`}, 'person', ${ownerId}, 'owner',
+          '2026-11-08T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('msg-helper-ask', ${orgId}, ${`${orgId}:owner-chat`}, 98, 'human', ${ownerId},
+          'm-helper-owner', 'owner', 'text', 'Check the depot mail.', '[]', 'posted',
+          '2026-11-08T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('wake-owner:ask', ${orgId}, ${agentId}, 'chat.message', 'P1',
+          ${JSON.stringify({
+            _tag: "chat.message",
+            chatId: `${orgId}:owner-chat`,
+            messageId: "msg-helper-ask",
+          })}, 0, 0, 'done', 'wake-owner')`;
+      const asker = yield* open("child-owner");
+      assert.isUndefined(yield* denial(asker, "Bash", shell));
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'wake-owner', 0, 'conn_mail')`;
+      assert.strictEqual(yield* denial(asker, "Bash", shell), SESSION_REFUSAL.outside);
+      assert.isUndefined(yield* denial(asker, "mcp__t3-code__records_query", { register: "x" }));
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
+      yield* sql`DELETE FROM kin_events WHERE event_id = 'wake-owner:ask'`;
+      yield* sql`UPDATE kin_helper_batches SET for_person_id = NULL WHERE wakeup_id = 'wake-owner'`;
+      yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = 'wake-owner'`;
 
       // A teammate's turn: no child or grandchild ever gets a shell or T3's tools.
       for (const threadId of ["child-mate", "grandchild-mate"]) {

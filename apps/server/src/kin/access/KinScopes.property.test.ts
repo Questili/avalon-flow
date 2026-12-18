@@ -307,10 +307,7 @@ const modelOf = (w: World) => {
     return project.lead === name || project.members.includes(name);
   };
   const runs = (key: ScopeKey, name: Name) =>
-    inScope(key, name) &&
-    (top(name) ||
-      key.startsWith("own:") ||
-      w.projects[PROJECTS.indexOf(key as (typeof PROJECTS)[number])]?.lead === name);
+    inScope(key, name) && (top(name) || key.startsWith("own:"));
   const members = (key: ScopeKey) => NAMES.filter((name) => inScope(key, name));
   /** Everyone in `to` is in `from` whoever the people are: out of the company, or up to the owners. */
   const within = (from: ScopeKey, to: ScopeKey) =>

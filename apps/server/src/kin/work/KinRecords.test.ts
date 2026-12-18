@@ -1566,7 +1566,7 @@ it.effect("record_update changes only named fields, logs each change, and both o
       assert.include(paid.failure, {
         reason: "invalid_state",
         message:
-          "Only the owner or a co-owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on EXP-1's page in Money.",
+          "Only an owner or whoever keeps the books marks a bill paid, by a tap. Nothing changed. Put it to them with money_propose mark_bill_paid on its bank debit's key or on EXP-1 (with day if given).",
       });
     assert.deepStrictEqual(yield* records.get(orgId, bill.key), unchanged);
     const createExpense = (title: string, state: "open" | "done") =>
@@ -1621,8 +1621,8 @@ it.effect("record_update changes only named fields, logs each change, and both o
         reason: "invalid_state",
         message:
           patch.state === "done"
-            ? `Only the owner or a co-owner marks a bill paid, by a tap. Nothing changed. If a bank debit paid it, put it to them with money_propose mark_bill_paid on that debit's key; else say the owner or a co-owner marks it paid on ${key}'s page in Money.`
-            : `Only the owner or a co-owner puts a bill back to pay, on ${key}'s page in Money. Nothing changed.`,
+            ? `Only an owner or whoever keeps the books marks a bill paid, by a tap. Nothing changed. Put it to them with money_propose mark_bill_paid on its bank debit's key or on ${key} (with day if given).`
+            : `Only an owner puts a bill back to pay, on ${key}'s page in Money. Nothing changed.`,
         unchanged: true,
       })),
     );
@@ -2521,8 +2521,8 @@ it.effect(
       yield* seed;
       yield* turn("mate", "shared");
       const shared = { orgId, agentId: lead, wakeupId: "wake" };
-      // Read and changed at the teammate's view, and contact logged; defining lists, payments and
-      // the profile, how Kin is set up (company_sections) and watched numbers stay the owner's.
+      // Read and changed at the teammate's view, and contact logged; payments and the profile,
+      // how Kin is set up (company_sections) and watched numbers stay the owner's.
       // A space is one person's own page: its tools run for the one person who asked, in any chat.
       const view = new Set([
         "records_query",
@@ -2545,8 +2545,12 @@ it.effect(
         "space_catalogue",
         "space_read",
         "space_shape",
+        // Asking is free: giving or taking back is always a card for an owner's tap.
+        "handover",
+        // A team list is anyone's to start; its money, private and section parts are checked inside.
+        "list_define",
       ]);
-      assert.lengthOf(Object.keys(KinWorkToolkit.tools), 28);
+      assert.lengthOf(Object.keys(KinWorkToolkit.tools), 29);
       for (const tool of Object.keys(KinWorkToolkit.tools))
         assert.strictEqual(yield* sharedToolAllowed(shared, tool, {}), view.has(tool), tool);
       // G06: tasks made for the people there, whoever holds them, are shared with the team.
@@ -2673,6 +2677,10 @@ it.effect(
         "kin.work.marketing",
         "kin.work.contactList",
         "kin.work.exportContacts",
+        // A team list is anyone's; the service keeps its money, private and section parts with
+        // owners (`ownerMoney.ts`).
+        "kin.work.defineList",
+        "kin.work.updateList",
       ]);
       const methods = [
         ...Object.values(KIN_WORK_WS_METHODS),
@@ -5197,7 +5205,7 @@ it.effect(
           yield* Effect.flip(
             OwnerWork.update([mate], { orgId, key: filed.key, rev: reopened.rev, ...owned }),
           ),
-          { reason: "not_allowed", message: "Only the owner or a co-owner changes that." },
+          { reason: "not_allowed", message: "Only an owner changes that." },
         );
       // Whoever gave a task says whether it comes back, once it has a day to come back from.
       assert.isTrue(reopened.can?.repeat);
@@ -5256,7 +5264,7 @@ it.effect(
         ),
         {
           reason: "not_allowed",
-          message: "Only the owner, a co-owner or whoever gave the task changes how it repeats.",
+          message: "Only an owner or whoever gave the task changes how it repeats.",
         },
       );
       // A task the owner shared with them is theirs to read, not to change.
@@ -5856,35 +5864,47 @@ it.effect("a teammate's change numbers move only with what they can see, on ever
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a teammate's Tasks and Search find the projects they lead by its own index", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const sql = yield* SqlClient.SqlClient;
-    // As the server runs: `Sqlite.setup` deletes the planner's statistics at every start.
-    assert.lengthOf(yield* sql`SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'`, 0);
-    yield* OwnerWork.create([mate], { orgId, title: "Invented: theirs", clientRequestId: "t" });
-    const asked: Array<readonly [string, ReadonlyArray<unknown>]> = [];
-    const watched = Effect.provideService(Statement.CurrentTransformer, (statement) => {
-      const [text, params] = statement.compile();
-      if (text.includes("lp.register_id = 'projects'")) asked.push([text, params]);
-      return Effect.succeed(statement);
-    });
-    // Tasks' count and page, then Search: each reads through the same visibility.
-    yield* OwnerWork.list([mate], { orgId, open: true }).pipe(watched);
-    const read = asked.length;
-    assert.isAtLeast(read, 2);
-    yield* OwnerDocs.search([mate], { orgId, text: "theirs" }).pipe(watched);
-    assert.isAbove(asked.length, read);
-    for (const [text, params] of asked) {
-      const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params);
-      const led = plan.map((row) => row.detail).filter((detail) => /\blp\b/u.test(detail));
-      assert.deepStrictEqual(
-        led.map((detail) => detail.includes("idx_kin_records_owner_list")),
-        led.map(() => true),
-        led.join("\n"),
-      );
-    }
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "a teammate's Tasks and Search find the projects they are on by each one's own index",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      // As the server runs: `Sqlite.setup` deletes the planner's statistics at every start.
+      assert.lengthOf(yield* sql`SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'`, 0);
+      yield* OwnerWork.create([mate], { orgId, title: "Invented: theirs", clientRequestId: "t" });
+      const asked: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+      const watched = Effect.provideService(Statement.CurrentTransformer, (statement) => {
+        const [text, params] = statement.compile();
+        if (text.includes("lp.register_id = 'projects'")) asked.push([text, params]);
+        return Effect.succeed(statement);
+      });
+      // Tasks' count and page, then Search: each reads through the same visibility.
+      yield* OwnerWork.list([mate], { orgId, open: true }).pipe(watched);
+      const read = asked.length;
+      assert.isAtLeast(read, 2);
+      yield* OwnerDocs.search([mate], { orgId, text: "theirs" }).pipe(watched);
+      assert.isAbove(asked.length, read);
+      for (const [text, params] of asked) {
+        const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params);
+        // Each project is found by its key, its client or its holder, never by scanning projects.
+        const index = {
+          lp: "USING INDEX idx_kin_records_party",
+          mp: "USING INDEX sqlite_autoindex_kin_records_1",
+          pw: "USING INDEX idx_kin_records_owner_list",
+        };
+        const led = plan.flatMap(({ detail }) => {
+          const alias = /\b(lp|mp|pw)\b/u.exec(detail)?.[1] as keyof typeof index | undefined;
+          return alias === undefined ? [] : [[detail, `SEARCH ${alias} ${index[alias]}`] as const];
+        });
+        assert.isNotEmpty(led);
+        assert.deepStrictEqual(
+          led.map(([detail, want]) => detail.startsWith(want)),
+          led.map(() => true),
+          led.map(([detail]) => detail).join("\n"),
+        );
+      }
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("old live changes name to a teammate only what they see, to the owner all", () =>
@@ -6213,8 +6233,9 @@ it.effect("a member's client history and a project's week pass each line by the 
     assert.deepStrictEqual(lines(history.items), {
       [client.key]: [...TEAM_KEYS, ...clientLines].toSorted(),
       [contact.key]: [...TEAM_KEYS, ...clientLines].toSorted(),
+      // A project's notes carry its terms: without Money, not on one she leads either.
       [project.key]: TEAM_KEYS.filter((key) => key !== "notes").toSorted(),
-      [led.key]: [...TEAM_KEYS].toSorted(),
+      [led.key]: TEAM_KEYS.filter((key) => key !== "notes").toSorted(),
       [crate.key]: [...TEAM_KEYS].toSorted(),
     });
     assert.deepStrictEqual(
@@ -6256,7 +6277,7 @@ it.effect("a member's client history and a project's week pass each line by the 
       "notes",
     );
     const leading = yield* OwnerClients.project([zoya], { orgId, key: led.key });
-    assert.include(lines(leading.changedThisWeek.items)[led.key] ?? [], "notes");
+    assert.notInclude(lines(leading.changedThisWeek.items)[led.key] ?? [], "notes");
     const week = sheet.changedThisWeek.total;
     for (const row of [project, led])
       yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
@@ -6269,12 +6290,17 @@ it.effect("a member's client history and a project's week pass each line by the 
     const clientPage = JSON.stringify(
       yield* OwnerClients.history([zoya], { orgId, key: client.key }),
     );
-    assert.notInclude(clientPage, `Price for ${project.key}`);
-    assert.include(clientPage, `Price for ${led.key}`);
+    for (const row of [project, led]) assert.notInclude(clientPage, `Price for ${row.key}`);
     assert.strictEqual(
       (yield* OwnerClients.project([zoya], { orgId, key: led.key })).changedThisWeek.total,
-      leading.changedThisWeek.total + 1,
+      leading.changedThisWeek.total,
     );
+    // With Money, both projects' notes are hers to read, led or not.
+    yield* places(1, 0, 1);
+    const withMoney = JSON.stringify(
+      yield* OwnerClients.history([zoya], { orgId, key: client.key }),
+    );
+    for (const row of [project, led]) assert.include(withMoney, `Price for ${row.key}`);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -6371,8 +6397,8 @@ it.effect(
         ["Invented Juniper dispatch from before sharing", false, false],
         ["Invented Juniper parcel", false, false],
         ["Invented Juniper dispatch in a left project", true, true],
-        // A lead opens its project's entries; Clients still lists money only with Money on.
-        ["Invented Juniper parcel in a led project", true, false],
+        // Leading its project opens no list's entry, which is money: only Money's switch does.
+        ["Invented Juniper parcel in a led project", false, false],
         ["Invented Juniper dispatch in a private project", false, false],
         ["Juniper Cold Chain private project", false, false],
       ]);
@@ -7230,7 +7256,7 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
     yield* places(1, 1, 1);
     const money = yield* OwnerMoney.money([mate], { orgId });
     assert.deepStrictEqual([money.owed.total, money.upcoming], [[], []]);
-    // H17: leading the client's project without Clients gives the people there by name only.
+    // H17: leading the client's project without Clients opens no Clients, and none of its people.
     yield* records.create(orgId, ownerWrites, {
       list: "projects",
       originKey: "acme project",
@@ -7239,18 +7265,14 @@ it.effect("a member sees a place only while it is on, and nothing of it while it
       partyId: client.recordId,
     });
     yield* places(0, 1, 1);
-    assert.notProperty(
-      (yield* OwnerClients.parties([mate], { orgId })).parties[0]!,
-      "lastContactAt",
-    );
-    const led = yield* OwnerClients.party([mate], { orgId, key: client.key });
-    assert.deepStrictEqual(
-      led.contacts.map((one) => [one.name, one.email]),
-      [["Invented Priya", null]],
-    );
-    const named = yield* OwnerWork.get([mate], { orgId, key: priya.row.key });
-    assert.strictEqual(named.title, "Invented Priya");
-    assert.notInclude(JSON.stringify(named), "priya@juniper");
+    for (const refused of [
+      yield* Effect.flip(OwnerClients.parties([mate], { orgId })),
+      yield* Effect.flip(OwnerClients.party([mate], { orgId, key: client.key })),
+    ])
+      assert.include(refused, { reason: "not_allowed" });
+    assert.include(yield* Effect.flip(OwnerWork.get([mate], { orgId, key: priya.row.key })), {
+      reason: "not_found",
+    });
     // Run 4: Money counted a lead's coming-up dates, then refused to list them. One read, one
     // rule: the list holds what the count counted, and not the owner's own dates. Money's dates
     // are money's: a task due as soon is on neither.
@@ -7444,12 +7466,21 @@ const gatedWorkSearch = (indexed: boolean, text: string) =>
         }
         const agentSearch = (text: string) => LeadDocs.searchTool(scopeOf(lead), { text });
         assert.deepStrictEqual(keys(yield* agentSearch("Quillfern absentword")), []);
+        // Leading it gives no notes, which carry its terms; the Money switch does, lead or not.
         yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
+        assert.deepStrictEqual(keys(yield* asMember(text)), []);
+        assert.deepStrictEqual(keys(yield* agentSearch(text)), []);
+        const money = (on: number) =>
+          sql`UPDATE kin_people SET sees_money = ${on} WHERE org_id = ${orgId} AND person_id = ${mateId}`.pipe(
+            Effect.andThen(scopesNamed(orgId)),
+          );
+        yield* money(1);
         for (const term of ["Quillfern", "18,500", "18500", '"fuel clause"', '"18,500 per run"']) {
           assert.deepStrictEqual(keys(yield* asMember(term)), [project.key]);
           assert.deepStrictEqual(keys(yield* agentSearch(term)), [project.key]);
         }
         assert.deepStrictEqual(keys(yield* asMember('"Quillfern clause"')), []);
+        yield* money(0);
         yield* sql`UPDATE kin_records SET owner_id = ${ownerId} WHERE record_id = ${project.recordId}`;
         assert.deepStrictEqual(keys(yield* asMember(text)), []);
         assert.deepStrictEqual(keys(yield* agentSearch(text)), []);
@@ -7457,7 +7488,8 @@ const gatedWorkSearch = (indexed: boolean, text: string) =>
         yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
         yield* scopesNamed(orgId);
         yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
-        assert.deepStrictEqual(keys(yield* asMember("Juniper Cold Chain")), [client.key]);
+        // Without Clients, leading the client's project finds no client, by name or notes.
+        assert.deepStrictEqual(keys(yield* asMember("Juniper Cold Chain")), []);
         assert.deepStrictEqual(keys(yield* asMember("almanac")), []);
       }
     }).pipe(Effect.provide(bookingLayer)),
@@ -7507,122 +7539,138 @@ it.effect("a teammate's list and record_query words match only what the page sho
       assert.deepStrictEqual(yield* find("projects", "Quillfern"), []);
       assert.deepStrictEqual(yield* find("work", "Pallet"), [task.key]);
     }
+    // Leading it gives no notes, which carry its terms; the Money switch does, lead or not. Nor
+    // its client without the Clients switch.
     yield* sql`UPDATE kin_records SET owner_id = ${mateId} WHERE record_id = ${project.recordId}`;
     for (const find of [screen, tool]) {
-      assert.deepStrictEqual(yield* find("projects", "Quillfern"), [project.key]);
-      assert.deepStrictEqual(yield* find("clients", "Juniper"), [client.key]);
+      assert.deepStrictEqual(yield* find("projects", "Quillfern"), []);
+      assert.deepStrictEqual(yield* find("clients", "Juniper"), []);
       assert.deepStrictEqual(yield* find("clients", "almanac"), []);
     }
+    yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
+    for (const find of [screen, tool])
+      assert.deepStrictEqual(yield* find("projects", "Quillfern"), [project.key]);
   }).pipe(Effect.provide(bookingLayer)),
 );
 
-it.effect("a member who leads one project learns nothing of another's notes from Search", () =>
-  Effect.gen(function* () {
-    yield* bookingList();
-    yield* storedTeamList();
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
-    yield* scopesNamed(orgId);
-    const client = yield* ownerTask("Juniper Cold Chain", { list: "clients" });
-    const members = { members: [`person:${mateId}`] };
-    const annex = yield* ownerTask("Tidewater Annex", {
-      list: "projects",
-      notes: "Tidewater Tidewater Tidewater beta",
-      fields: members,
-    });
-    const led = yield* ownerTask("Juniper depot", {
-      list: "projects",
-      notes: "Quillfern alpha",
-      owner: { _tag: "person", personId: mateId },
-      fields: members,
-    });
-    const freight = yield* ownerTask("Tidewater Freight", {
-      list: "projects",
-      partyId: client.recordId,
-      notes: "Quillfern beta at 18,500 per run",
-      fields: members,
-    });
-    const task = yield* ownerTask("Depot review", {
-      projectId: freight.recordId,
-      notes: "Pallet ledger",
-      owner: { _tag: "person", personId: mateId },
-      steps: [{ title: "Inspect the forklift", done: false }],
-    });
-    const { row: deal } = yield* (yield* KinRecords.KinRecords).create(
-      orgId,
-      { ...ownerWrites, deal: true },
-      {
-        list: "deals",
-        title: "Freight renewal",
-        originKey: "freight-renewal",
-        owner: ownerWrites.actor,
+it.effect(
+  "a member learns nothing of a project's notes from Search without Money, lead or not",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      yield* storedTeamList();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      const client = yield* ownerTask("Juniper Cold Chain", { list: "clients" });
+      const members = { members: [`person:${mateId}`] };
+      const annex = yield* ownerTask("Tidewater Annex", {
+        list: "projects",
+        notes: "Tidewater Tidewater Tidewater beta",
+        fields: members,
+      });
+      const led = yield* ownerTask("Juniper depot", {
+        list: "projects",
+        notes: "Quillfern alpha",
+        owner: { _tag: "person", personId: mateId },
+        fields: members,
+      });
+      const freight = yield* ownerTask("Tidewater Freight", {
+        list: "projects",
         partyId: client.recordId,
-        notes: "Transfer meeting",
-        fields: { concerns: ["loading dock: narrow gate"] },
-      },
-    );
-    const booking = yield* book("Harbour slot", {
-      fields: { note: "Front desk", privateNote: "Invented confidential berth" },
-    });
-    yield* turn("mate", "shared");
-    const keys = (result: { hits: ReadonlyArray<{ key: string }> }) =>
-      result.hits.map((hit) => hit.key);
-    const asMember = (text: string, closed = false) =>
-      OwnerDocs.search([mate], { orgId, text, closed });
-    const agent = (text: string) => LeadDocs.searchTool(scopeOf(lead), { text });
+        notes: "Quillfern beta at 18,500 per run",
+        fields: members,
+      });
+      const task = yield* ownerTask("Depot review", {
+        projectId: freight.recordId,
+        notes: "Pallet ledger",
+        owner: { _tag: "person", personId: mateId },
+        steps: [{ title: "Inspect the forklift", done: false }],
+      });
+      const { row: deal } = yield* (yield* KinRecords.KinRecords).create(
+        orgId,
+        { ...ownerWrites, deal: true },
+        {
+          list: "deals",
+          title: "Freight renewal",
+          originKey: "freight-renewal",
+          owner: ownerWrites.actor,
+          partyId: client.recordId,
+          notes: "Transfer meeting",
+          fields: { concerns: ["loading dock: narrow gate"] },
+        },
+      );
+      const booking = yield* book("Harbour slot", {
+        fields: { note: "Front desk", privateNote: "Invented confidential berth" },
+      });
+      yield* turn("mate", "shared");
+      const keys = (result: { hits: ReadonlyArray<{ key: string }> }) =>
+        result.hits.map((hit) => hit.key);
+      const asMember = (text: string, closed = false) =>
+        OwnerDocs.search([mate], { orgId, text, closed });
+      const agent = (text: string) => LeadDocs.searchTool(scopeOf(lead), { text });
 
-    for (const closed of [false, true]) {
-      assert.deepStrictEqual(keys(yield* asMember("Quillfern", closed)), [led.key]);
-      assert.deepStrictEqual(keys(yield* asMember("Quill", closed)), [led.key]);
-      for (const term of ["beta", "bet", "18500", "18,500", "18 500", '"beta at"'])
-        assert.deepStrictEqual(keys(yield* asMember(term, closed)), [], term);
-    }
-    // Newest first, as a title match ranks whatever the notes say.
-    const titled = yield* asMember("Tidewater");
-    assert.deepStrictEqual(keys(titled), [freight.key, annex.key]);
-    assert.deepStrictEqual(
-      titled.hits.map((hit) => hit.snippet),
-      [freight.title, annex.title],
-    );
-    // The any-word pass answers a notes word as it answers a word that is nowhere.
-    const widened = yield* agent("Tidewater beta");
-    assert.deepStrictEqual(widened, yield* agent("Tidewater zzqx"));
-    assert.deepStrictEqual(
-      widened.hits.map((hit) => hit.key),
-      [freight.key, annex.key],
-    );
-    assert.deepStrictEqual(keys(yield* agent("Quillfern")), [led.key]);
-    // What the member reads still matches.
-    assert.deepStrictEqual(keys(yield* asMember("ledger")), [task.key]);
-    assert.deepStrictEqual(keys(yield* asMember("forklift")), [task.key]);
-    assert.deepStrictEqual(keys(yield* asMember("Front desk")), [booking.key]);
-    assert.deepStrictEqual(keys(yield* asMember("confidential berth")), []);
-    assert.deepStrictEqual(keys(yield* asMember("narrow gate")), [deal.key]);
-    yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
-    yield* scopesNamed(orgId);
-    assert.deepStrictEqual(keys(yield* asMember("narrow gate")), []);
-    assert.deepStrictEqual(keys(yield* asMember("Freight renewal")), []);
-    // The owner still finds every word, with its snippet.
-    for (const [term, key] of [
-      ["beta", freight.key],
-      ["narrow gate", deal.key],
-    ] as const)
-      assert.include(keys(yield* OwnerDocs.search([owner], { orgId, text: term })), key, term);
-    // Taken off the project, then gone from the company: nothing of it is found.
-    yield* sql`UPDATE kin_records SET fields_json = '{}', owner_id = ${ownerId}
+      // A project's notes carry its terms: leading one reads none of them.
+      for (const closed of [false, true])
+        for (const term of [
+          "Quillfern",
+          "Quill",
+          "beta",
+          "bet",
+          "18500",
+          "18,500",
+          "18 500",
+          '"beta at"',
+        ])
+          assert.deepStrictEqual(keys(yield* asMember(term, closed)), [], term);
+      // Newest first, as a title match ranks whatever the notes say.
+      const titled = yield* asMember("Tidewater");
+      assert.deepStrictEqual(keys(titled), [freight.key, annex.key]);
+      assert.deepStrictEqual(
+        titled.hits.map((hit) => hit.snippet),
+        [freight.title, annex.title],
+      );
+      // The any-word pass answers a notes word as it answers a word that is nowhere.
+      const widened = yield* agent("Tidewater beta");
+      assert.deepStrictEqual(widened, yield* agent("Tidewater zzqx"));
+      assert.deepStrictEqual(
+        widened.hits.map((hit) => hit.key),
+        [freight.key, annex.key],
+      );
+      assert.deepStrictEqual(keys(yield* agent("Quillfern")), []);
+      // What the member reads still matches.
+      assert.deepStrictEqual(keys(yield* asMember("ledger")), [task.key]);
+      assert.deepStrictEqual(keys(yield* asMember("forklift")), [task.key]);
+      assert.deepStrictEqual(keys(yield* asMember("Front desk")), [booking.key]);
+      assert.deepStrictEqual(keys(yield* asMember("confidential berth")), []);
+      assert.deepStrictEqual(keys(yield* asMember("narrow gate")), [deal.key]);
+      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(keys(yield* asMember("narrow gate")), []);
+      assert.deepStrictEqual(keys(yield* asMember("Freight renewal")), []);
+      // The owner still finds every word, with its snippet.
+      for (const [term, key] of [
+        ["beta", freight.key],
+        ["narrow gate", deal.key],
+      ] as const)
+        assert.include(keys(yield* OwnerDocs.search([owner], { orgId, text: term })), key, term);
+      // Taken off the project, then gone from the company: nothing of it is found.
+      yield* sql`UPDATE kin_records SET fields_json = '{}', owner_id = ${ownerId}
       WHERE record_id = ${led.recordId}`;
-    yield* scopesNamed(orgId);
-    assert.deepStrictEqual(keys(yield* asMember("Juniper depot", true)), []);
-    assert.deepStrictEqual(keys(yield* asMember("Quillfern", true)), []);
-    yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${mateId}`;
-    yield* scopesNamed(orgId);
-    yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE org_id = ${orgId} AND person_id = ${mateId}`;
-    // A leaver's session resolves to no one (`KinIdentity`); a turn they woke finds no notes.
-    assert.isTrue(
-      Exit.isFailure(yield* Effect.exit(OwnerDocs.search([], { orgId, text: "Tidewater" }))),
-    );
-    for (const term of ["beta", "Quillfern"]) assert.deepStrictEqual(keys(yield* agent(term)), []);
-  }).pipe(Effect.provide(bookingLayer)),
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual(keys(yield* asMember("Juniper depot", true)), []);
+      assert.deepStrictEqual(keys(yield* asMember("Quillfern", true)), []);
+      yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* scopesNamed(orgId);
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      // A leaver's session resolves to no one (`KinIdentity`); a turn they woke finds no notes.
+      assert.isTrue(
+        Exit.isFailure(yield* Effect.exit(OwnerDocs.search([], { orgId, text: "Tidewater" }))),
+      );
+      for (const term of ["beta", "Quillfern"])
+        assert.deepStrictEqual(keys(yield* agent(term)), []);
+    }).pipe(Effect.provide(bookingLayer)),
 );
 
 it.effect("a member writes no list field they cannot read, by any route", () =>
@@ -7737,7 +7785,7 @@ it.effect("refuses a shared list's unreadable field on the screen and in a teamm
       );
       assert.include(refusal, {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner changes that.",
+        message: "Only an owner changes that.",
       });
       assert.notInclude(JSON.stringify(refusal), secret);
       assert.deepStrictEqual((yield* read).fields, { privateNote: secret });
@@ -7809,68 +7857,75 @@ it.effect(
     }).pipe(Effect.provide(bookingLayer)),
 );
 
-it.effect("keeps a project lead's legacy list fields and totals separate from the team grant", () =>
-  Effect.gen(function* () {
-    yield* bookingList();
-    yield* turn("mate", "shared");
-    const project = yield* ownerTask("Invented project", {
-      list: "projects",
-      owner: { _tag: "person", personId: arjun.personId },
-    });
-    const price = { minor: 123456, currency: "INR" };
-    const original = yield* book("Led booking", {
-      projectId: project.recordId,
-      amount: price,
-      fields: { note: "First", price },
-    });
-    const records = yield* KinRecords.KinRecords;
-    yield* records.update(orgId, ownerWrites, original.key, {
-      fields: { privateNote: "Original detail" },
-    });
-    const read = OwnerWork.get([arjun], { orgId, key: original.key });
-    const browse = (filter = {}) =>
-      OwnerWork.list([arjun], { ...bookings, totalsBy: "none", ...filter });
-    const page = yield* browse();
-    const sheet = yield* read;
-    assert.deepInclude(page.records[0], {
-      amount: price,
-      fields: { note: "First", price, privateNote: "Original detail" },
-    });
-    assert.include(JSON.stringify(sheet.changes), "Original detail");
-    assert.deepStrictEqual(page.totals?.total, [price]);
-    const scope = scopeOf(lead);
-    const legacyAgentSheet = yield* encodeGet(yield* LeadWork.get(scope, { key: original.key }));
-    assert.property(legacyAgentSheet.fields, "price");
-    const labelled = yield* ownerTask("Labelled project", {
-      list: "projects",
-      owner: { _tag: "person", personId: arjun.personId },
-      sensitive: true,
-    });
-    // What is under a labelled project is labelled with it, for its lead as for anyone.
-    const kept = yield* book("Labelled project booking", { projectId: labelled.recordId });
-    assert.notInclude(keysOf(yield* browse()), kept.key);
+it.effect(
+  "a project's list entries reach its lead only with Money, then as the team grant does",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      const sql = yield* SqlClient.SqlClient;
+      yield* turn("mate", "shared");
+      const project = yield* ownerTask("Invented project", {
+        list: "projects",
+        owner: { _tag: "person", personId: arjun.personId },
+      });
+      const price = { minor: 123456, currency: "INR" };
+      const original = yield* book("Led booking", {
+        projectId: project.recordId,
+        amount: price,
+        fields: { note: "First", price },
+      });
+      const records = yield* KinRecords.KinRecords;
+      yield* records.update(orgId, ownerWrites, original.key, {
+        fields: { privateNote: "Original detail" },
+      });
+      const read = OwnerWork.get([arjun], { orgId, key: original.key });
+      const browse = (filter = {}) =>
+        OwnerWork.list([arjun], { ...bookings, totalsBy: "none", ...filter });
+      // A list's entry is money: leading its project reads none of it without Money.
+      assert.include(yield* Effect.flip(read), { reason: "not_found" });
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${arjun.personId}`;
+      yield* scopesNamed(orgId);
+      const page = yield* browse();
+      const sheet = yield* read;
+      assert.deepInclude(page.records[0], {
+        amount: price,
+        fields: { note: "First", price, privateNote: "Original detail" },
+      });
+      assert.include(JSON.stringify(sheet.changes), "Original detail");
+      assert.deepStrictEqual(page.totals?.total, [price]);
+      const scope = scopeOf(lead);
+      const legacyAgentSheet = yield* encodeGet(yield* LeadWork.get(scope, { key: original.key }));
+      assert.property(legacyAgentSheet.fields, "price");
+      const labelled = yield* ownerTask("Labelled project", {
+        list: "projects",
+        owner: { _tag: "person", personId: arjun.personId },
+        sensitive: true,
+      });
+      // What is under a labelled project is labelled with it, for its lead as for anyone.
+      const kept = yield* book("Labelled project booking", { projectId: labelled.recordId });
+      assert.notInclude(keysOf(yield* browse()), kept.key);
 
-    yield* TestClock.adjust("1 millis");
-    yield* setBookingTeam(true, 1);
-    assert.notInclude(keysOf(yield* browse()), kept.key);
-    const opened = yield* book("Outside the project", {
-      amount: price,
-      fields: { note: "Second", price },
-    });
-    const mixed = yield* browse({ limit: 1 });
-    assert.notProperty(mixed, "totals");
-    assert.deepStrictEqual((yield* browse({ project: project.key })).totals, page.totals);
-    assert.deepStrictEqual((yield* read).fields, sheet.fields);
-    assert.deepStrictEqual((yield* read).changes, sheet.changes);
-    assert.deepStrictEqual((yield* OwnerWork.get([arjun], { orgId, key: opened.key })).fields, {
-      note: "Second",
-    });
-    const agentRows = yield* encodeQuery(yield* LeadWork.query(scope, { list: bookings.list }));
-    assert.property(agentRows.records?.find((row) => row.key === original.key)?.fields, "price");
-    assert.deepStrictEqual(agentRows.records?.find((row) => row.key === opened.key)?.fields, {
-      note: "Second",
-    });
-  }).pipe(Effect.provide(bookingLayer)),
+      yield* TestClock.adjust("1 millis");
+      yield* setBookingTeam(true, 1);
+      assert.notInclude(keysOf(yield* browse()), kept.key);
+      const opened = yield* book("Outside the project", {
+        amount: price,
+        fields: { note: "Second", price },
+      });
+      const mixed = yield* browse({ limit: 1 });
+      assert.notProperty(mixed, "totals");
+      assert.deepStrictEqual((yield* browse({ project: project.key })).totals, page.totals);
+      assert.deepStrictEqual((yield* read).fields, sheet.fields);
+      assert.deepStrictEqual((yield* read).changes, sheet.changes);
+      // Outside the project, the team grant with Money reads the same fields.
+      assert.deepStrictEqual((yield* OwnerWork.get([arjun], { orgId, key: opened.key })).fields, {
+        note: "Second",
+        price,
+      });
+      const agentRows = yield* encodeQuery(yield* LeadWork.query(scope, { list: bookings.list }));
+      assert.property(agentRows.records?.find((row) => row.key === original.key)?.fields, "price");
+      assert.property(agentRows.records?.find((row) => row.key === opened.key)?.fields, "price");
+    }).pipe(Effect.provide(bookingLayer)),
 );
 
 it.effect("withholds money fields, history and totals from a teammate and their agent", () =>
@@ -8108,7 +8163,7 @@ it.effect("refuses team flags from a teammate and for built-in lists", () =>
     yield* bookingList(true);
     assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1, arjun)), [
       "not_allowed",
-      "Only the owner or a co-owner can do that in Work.",
+      "Only an owner can do that in Work.",
     ]);
     for (const list of [
       "work",
@@ -8153,7 +8208,7 @@ it.effect(
       yield* book("Labelled", { sensitive: true });
       assert.deepStrictEqual(yield* flipped(setBookingTeam(true, 1, arjun)), [
         "not_allowed",
-        "Only the owner or a co-owner can do that in Work.",
+        "Only an owner can do that in Work.",
       ]);
       yield* TestClock.adjust("1 millis");
       assert.include(yield* setBookingTeam(true, 1, meera), { team: true, sensitive: false });
@@ -8656,7 +8711,7 @@ it.effect("on a team list whoever holds an entry may still archive it or give it
     assert.notInclude((yield* can(dev))?.states ?? [], "dropped");
     assert.deepStrictEqual(yield* flipped(drop(dev)), [
       "not_allowed",
-      "Only the owner or a co-owner can do that on this list.",
+      "Only an owner can do that on this list.",
     ]);
     assert.strictEqual((yield* flipped(give(dev, dev.personId)))[0], "not_allowed");
     // Made it but doesn't hold it: archive as before, no give.
@@ -8884,8 +8939,10 @@ it.effect(
       const person = (personId: KinPersonId) => ({ _tag: "person" as const, personId });
       const giveTo = (key: string, to: KinWorkPrincipal, by = owner) =>
         OwnerWork.assign([by], { orgId, key, to });
-      // Arjun leads Atlas, so he sees and changes its entries, which the team doesn't, the list not being theirs:
-      // he gives one to nobody, and hears the same whoever he picked.
+      // Arjun leads Atlas and has Money, so he sees and changes its entries, which the team doesn't,
+      // the list not being theirs: he gives one to nobody, and hears the same whoever he picked.
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${arjun.personId}`;
+      yield* scopesNamed(orgId);
       const atlas = yield* ownerTask("Atlas", { list: "projects", owner: person(arjun.personId) });
       const led = yield* book("Invented Atlas tripod", {
         projectId: atlas.recordId,
@@ -8896,8 +8953,8 @@ it.effect(
         yield* flipped(giveTo(led.key, person(zoya.personId), arjun)),
       ];
       assert.deepStrictEqual(memberGives, [
-        ["not_allowed", "Only the owner or a co-owner can give this entry to someone else."],
-        ["not_allowed", "Only the owner or a co-owner can give this entry to someone else."],
+        ["not_allowed", "Only an owner can give this entry to someone else."],
+        ["not_allowed", "Only an owner can give this entry to someone else."],
       ]);
       assert.strictEqual(yield* holder(led.key), `person:${arjun.personId}`);
       yield* storedTeamList();
@@ -8980,7 +9037,7 @@ it.effect(
       ]);
       assert.include(yield* Effect.flip(viaAgent("Invented camera")), {
         reason: "not_allowed",
-        message: "Only the owner or a co-owner changes that.",
+        message: "Only an owner changes that.",
       });
       assert.strictEqual(yield* count, 0);
       yield* storedTeamList();
@@ -9221,7 +9278,7 @@ it.effect(
 );
 
 it.effect(
-  "a project's lead runs their project and no other, drafts but never issues money, until it is taken away",
+  "a project's lead runs their project and no other as anyone on it does, drafts money only with Money and never issues it, until it is taken away",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -9239,7 +9296,19 @@ it.effect(
             owner: { _tag: "person", personId: lead },
           })
           .pipe(Effect.map(({ row }) => row));
-      const mine = yield* project("Atlas", mateId);
+      const client = (yield* records.create(orgId, ownerWrites, {
+        list: "clients",
+        originKey: "atlas client",
+        title: "Invented Atlas Client",
+        owner: { _tag: "person", personId: ownerId },
+      })).row;
+      const mine = (yield* records.create(orgId, ownerWrites, {
+        list: "projects",
+        originKey: "Atlas",
+        title: "Invented Atlas",
+        owner: { _tag: "person", personId: mateId },
+        partyId: client.recordId,
+      })).row;
       const theirs = yield* project("Borealis", ownerId);
       const mineTask = yield* ownerTask("atlas task", { projectId: mine.recordId });
       const theirTask = yield* ownerTask("borealis task", { projectId: theirs.recordId });
@@ -9254,7 +9323,8 @@ it.effect(
       })).row;
       yield* places(0, 0, 0);
 
-      // Their project, all of it, from Tasks, the project page and Money; never the other one.
+      // Their project, from Tasks, the project page and the task picker; never the other one, and
+      // none of its money without the Money switch.
       const tasks = yield* OwnerWork.list([mate], { orgId });
       assert.deepStrictEqual(keysOf(tasks), [mineTask.key]);
       assert.strictEqual(tasks.records[0]!.project?.key, mine.key);
@@ -9268,19 +9338,28 @@ it.effect(
         [unknown[0], unknown[1]!.replace("P-99", theirs.key)],
       );
       assert.deepStrictEqual(
-        (yield* OwnerClients.projects([mate], { orgId })).projects.map((one) => one.key),
+        (yield* OwnerClients.projects([mate], { orgId, forTask: true })).projects.map(
+          (one) => one.key,
+        ),
         [mine.key],
       );
-      assert.deepStrictEqual(
-        (yield* OwnerWork.list([mate], { orgId, list: "invoices" })).records.map((one) => [
-          one.key,
-          one.amount?.minor,
-        ]),
-        [[draft.key, 100_000]],
-      );
+      assert.include(yield* Effect.flip(OwnerWork.get([mate], { orgId, key: draft.key })), {
+        reason: "not_found",
+      });
       assert.include(yield* Effect.flip(OwnerWork.get([mate], { orgId, key: theirTask.key })), {
         reason: "not_found",
       });
+      // Its client is a name only with their own Clients switch.
+      assert.include(yield* Effect.flip(OwnerWork.get([mate], { orgId, key: client.key })), {
+        reason: "not_found",
+      });
+      // The project's own record is its form's (`updateProject`), not the holder's to rewrite.
+      assert.include(
+        yield* Effect.flip(
+          OwnerWork.update([mate], { orgId, key: mine.key, rev: mine.rev, title: "Invented" }),
+        ),
+        { reason: "not_allowed", message: "Only an owner changes that." },
+      );
 
       // They file, date and hand out its work, and add milestones, without asking.
       const filed = yield* OwnerWork.create([mate], {
@@ -9319,7 +9398,16 @@ it.effect(
         ),
         { reason: "not_found" },
       );
-      // A draft's figures are theirs to change; issuing, sending or marking it paid never is.
+      // With Money, a draft's figures are theirs to change; issuing, sending or marking it paid
+      // never is.
+      yield* places(0, 0, 1);
+      assert.deepStrictEqual(
+        (yield* OwnerWork.list([mate], { orgId, list: "invoices" })).records.map((one) => [
+          one.key,
+          one.amount?.minor,
+        ]),
+        [[draft.key, 100_000]],
+      );
       const drafted = yield* OwnerWork.update([mate], {
         orgId,
         key: draft.key,
@@ -9334,11 +9422,13 @@ it.effect(
         {
           reason: "not_allowed",
           message:
-            "Only the owner or a co-owner issues, sends or marks a quote or invoice paid; a project's lead keeps it a draft (state open).",
+            "Only an owner issues, sends or marks a quote or invoice paid; someone on the project with Money keeps it a draft (state open).",
         },
       );
-      for (const method of ["kin.work.issue", "kin.work.recordPayment", "kin.work.void"])
+      for (const method of ["kin.work.issue", "kin.work.void"])
         assert.strictEqual(kinRpcAccess(method), "owner_level", method);
+      // Recording a payment is the books handover's; being on a project gives no handover.
+      assert.strictEqual(kinRpcAccess("kin.work.recordPayment"), "handover:books");
 
       // Their agent works at the same level in their chat with it, and no further.
       yield* turn("mate", "shared");
@@ -10274,7 +10364,8 @@ it.effect(
         owner: ownerHolds,
         projectId: project.recordId,
       })).row;
-      assert.notInclude(keysOf(yield* OwnerWork.list([mate], { orgId })), plan.key);
+      // Holding a task in it already makes Mate one of its people.
+      assert.include(keysOf(yield* OwnerWork.list([mate], { orgId })), plan.key);
       const byProject = OwnerWork.list([mate], { orgId, project: project.key });
       const mateHolds = { _tag: "person" as const, personId: mateId };
       yield* OwnerClients.projectPeople([owner], { orgId, key: project.key, add: [mateHolds] });
@@ -10286,8 +10377,8 @@ it.effect(
       assert.isTrue(
         (yield* teamVisible(orgId, mateId, [milestone.recordId])).has(milestone.recordId),
       );
-      // A member changes nobody's place on a project they don't lead, their own included; one
-      // they can't see answers as no project at all.
+      // A project they aren't on answers as no project at all; once on it, they put people and
+      // agents on it and take them off, as its lead does.
       const portal = (yield* records.create(orgId, ownerWrites, {
         list: "projects",
         originKey: "portal",
@@ -10303,10 +10394,6 @@ it.effect(
       });
       yield* OwnerClients.projectPeople([owner], { orgId, key: portal.key, add: [mateHolds] });
       const agentOn = { _tag: "agent" as const, agentId: lead };
-      for (const change of [{ remove: [mateHolds] }, { add: [agentOn] }])
-        assert.include(yield* Effect.flip(people(portal.key, change)), { reason: "not_allowed" });
-      // Its lead puts people and agents on it and takes them off.
-      yield* records.update(orgId, ownerWrites, portal.key, { owner: mateHolds });
       assert.deepStrictEqual((yield* people(portal.key, { add: [agentOn] })).members, [
         mateHolds,
         agentOn,
@@ -10314,7 +10401,7 @@ it.effect(
       assert.deepStrictEqual((yield* people(portal.key, { remove: [agentOn] })).members, [
         mateHolds,
       ]);
-      // The lead marks a task of theirs "Only me": they keep it, and take the mark off again.
+      // Someone on it marks a task of theirs "Only me": they keep it, and take the mark off again.
       const draft = yield* ownerTask("portal copy", { projectId: portal.recordId });
       const marked = yield* OwnerWork.update([mate], {
         orgId,
@@ -10340,8 +10427,12 @@ it.effect(
         ),
         { reason: "not_found" },
       );
-      // Taken off a project, its tasks leave their view at once.
+      // Taken off a project, but holding tasks in it, they are still one of its people; given
+      // those back, its tasks leave their view at once.
       yield* OwnerClients.projectPeople([owner], { orgId, key: project.key, remove: [mateHolds] });
+      assert.include(keysOf(yield* OwnerWork.list([mate], { orgId })), plan.key);
+      for (const key of [given.key, loose.key])
+        yield* records.update(orgId, ownerWrites, key, { owner: ownerHolds });
       assert.notInclude(keysOf(yield* OwnerWork.list([mate], { orgId })), plan.key);
     }).pipe(Effect.provide(layer)),
 );

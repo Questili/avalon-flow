@@ -1,15 +1,20 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
   type KinChatId,
+  KinDay,
+  KinLeadCreateInput,
   KinMessageId,
   KinMailRuleCardState,
   KinMoney,
+  KinPeopleUpdateProfileInput,
   KinSignedMoney,
   type KinOrgId,
   KinPersonId,
+  KinHandoverThing,
   KinRecordState,
   KinTrimmedText,
   type KinWidgetId,
+  ModelSelection,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -36,6 +41,7 @@ export const MONEY_ACTIONS = {
 
 /** A connection's Confirm card: sealed only by the host, owner level without being money. */
 const MAIL_ACTIONS = {
+  "mail.read": "mail_read",
   "mail.send": "mail_send",
   "mail.cancel": "mail_cancel",
 } as const;
@@ -45,13 +51,18 @@ const MAIL_ACTIONS = {
  * and none carries a draw, so no agent's ask can carry one.
  */
 export const KIN_CARD_ACTIONS = {
+  "money.bank_alert_record": "bank_alert_record",
+  "money.bank_alert_dismiss": "bank_alert_dismiss",
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
+  "people.handover": "handover",
+  "relay.send": "relay_send",
   "facts.waited": "waited_answer",
   "facts.move_due": "move_due",
   "facts.keep_due": "keep_due",
   "recommend.suggestion": "recommend",
+  "files.filing": "filing",
 } as const;
 
 /**
@@ -78,6 +89,36 @@ export const ASK_ACTIONS = {
 } as const;
 export type ActionName = keyof typeof ASK_ACTIONS;
 
+export const CARD_HANDOVERS = {
+  record_payment: "books",
+  apply_credit: "books",
+  record_bill: "books",
+  mark_repaid: "books",
+  undo_repaid: "books",
+  mark_bill_paid: "books",
+  correct_payment: "books",
+  invoice_amount: "books",
+  repay_partner: "books",
+  bill_duplicate: "books",
+  bill_sender: "books",
+  bank_alert_record: "books",
+  bank_alert_dismiss: "books",
+  recommend: "company",
+  leaver: "people",
+  connection_note_apply: "connections",
+  connection_note_keep: "connections",
+  filing: "files",
+} as const satisfies Partial<Record<CardPlan["kind"], KinHandoverThing>>;
+
+/** Only a card whose sealed actions all require the same handover can go to its holders. */
+export const cardHandover = (plans: ReadonlyArray<CardPlan>) => {
+  const first = plans[0];
+  if (first === undefined || !Object.hasOwn(CARD_HANDOVERS, first.kind)) return undefined;
+  const byKind: Partial<Record<CardPlan["kind"], KinHandoverThing>> = CARD_HANDOVERS;
+  const thing = byKind[first.kind];
+  return plans.every((plan) => byKind[plan.kind] === thing) ? thing : undefined;
+};
+
 export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS, plan.kind);
 
 /** Plans that move or record company money: always asked privately of an owner-level decider. */
@@ -85,7 +126,16 @@ export const isMoneyAskPlan = (plan: CardPlan) =>
   isCompanyAskPlan(plan) ||
   plan.kind === "undo_repaid" ||
   plan.kind === "bill_duplicate" ||
+  plan.kind === "bank_alert_record" ||
   plan.kind === "issue_invoice";
+
+/**
+ * A card whose every plan is a cost `personId` paid themselves: the one money card put to anyone
+ * below the owner level, to that payer alone (`owedExpense.ts`).
+ */
+export const ownExpenseCard = (plans: ReadonlyArray<CardPlan | undefined>, personId: string) =>
+  plans.length > 0 &&
+  plans.every((plan) => plan?.kind === "owed_expense" && plan.personId === personId);
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -315,10 +365,11 @@ const BillPlan = Schema.Struct({
 export type BillPlan = typeof BillPlan.Type;
 const BillPaidPlan = Schema.Struct({
   kind: Schema.Literal("mark_bill_paid"),
-  recordId: Schema.String,
-  key: Schema.String,
-  rev: Schema.Number,
-  amountMinor: Schema.Number,
+  /** The matched Bank transactions debit; absent when marked paid by saying so. */
+  recordId: Schema.optionalKey(Schema.String),
+  key: Schema.optionalKey(Schema.String),
+  rev: Schema.optionalKey(Schema.Number),
+  amountMinor: Schema.NullOr(Schema.Number),
   currency: Schema.String,
   day: Schema.String,
   bill: Schema.Struct({
@@ -428,6 +479,8 @@ const IssuePlan = Schema.Struct({
   key: Schema.String,
   rev: Schema.Number,
   number: Schema.String,
+  /** The date an undated draft's card showed; cards sealed before it carry none. */
+  day: Schema.optionalKey(KinDay),
   draw: CardDraw,
 });
 export type IssuePlan = typeof IssuePlan.Type;
@@ -436,13 +489,14 @@ export type IssuePlan = typeof IssuePlan.Type;
  * `kin_connection_asks` it names. Sealed by the host when it posts the card, never by an agent.
  */
 const MailPlan = Schema.Struct({
-  kind: Schema.Literals(["mail_send", "mail_cancel"]),
+  kind: Schema.Literals(["mail_send", "mail_cancel", "mail_read"]),
   connectionAskId: Schema.String,
+  connectionCall: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MailPlan = typeof MailPlan.Type;
 /** A connection's Confirm or Cancel: Kin's own, never drawn again for an agent or a default. */
 export const isMailPlan = (plan: { readonly kind: string }): plan is MailPlan =>
-  plan.kind === "mail_send" || plan.kind === "mail_cancel";
+  plan.kind === "mail_send" || plan.kind === "mail_cancel" || plan.kind === "mail_read";
 const RunPlan = Schema.Union([
   RecordPlan,
   StartPlan,
@@ -616,6 +670,54 @@ const LeaverPlan = Schema.Struct({
 });
 export type LeaverPlan = typeof LeaverPlan.Type;
 /**
+ * Kin's own card for handing a teammate one of the owner's things, or taking it back
+ * (`people/handoverTool.ts`): the owner level's tap applies it once. Never drawn by an agent.
+ */
+const HandoverPlan = Schema.Struct({
+  kind: Schema.Literal("handover"),
+  give: Schema.Boolean,
+  personId: Schema.String,
+  personName: Schema.String,
+  thing: KinHandoverThing,
+  scope: Schema.optionalKey(Schema.String),
+  /** The thing as the card names it, such as a shared mailbox's own name. */
+  thingName: Schema.String,
+});
+export type HandoverPlan = typeof HandoverPlan.Type;
+
+/**
+ * Kin's own card for a `kin_relay` a turn wrote after reading outside text (`lead/relayCard.ts`):
+ * the exact words go to `to` on the asking person's tap, or not at all. Never drawn by an agent.
+ */
+const RelayPlan = Schema.Struct({
+  kind: Schema.Literal("relay_send"),
+  send: Schema.Boolean,
+  agentId: Schema.String,
+  wakeupId: Schema.String,
+  /** Who may tap it: the person the turn acted for, or the owner level when it was nobody's. */
+  asker: Schema.NullOr(Schema.String),
+  to: Schema.Struct({ personId: Schema.String, name: Schema.String }),
+  chatId: Schema.String,
+  messageId: Schema.String,
+  body: Schema.String,
+  relay: Schema.Struct({
+    personId: Schema.optionalKey(Schema.String),
+    personName: Schema.optionalKey(Schema.String),
+    afterReading: Schema.optionalKey(Schema.String),
+  }),
+  sourceChatId: Schema.optionalKey(Schema.String),
+  /** A teammate's request passed on: the recipient's answer is awaited, as a sent one's is. */
+  waits: Schema.optionalKey(Schema.Literal(true)),
+  /** Leave for the owner's next check-in on tap instead of posting immediately (`Handoff.ts`). */
+  checkIn: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.Number,
+      when: Schema.String,
+    }),
+  ),
+});
+export type RelayPlan = typeof RelayPlan.Type;
+/**
  * What every card Kin posts about one pulse fact names (`pulse/factCards.ts`): the fact it stands
  * on, the card's round on it, the one person who may answer, and the agent whose chat it is in.
  */
@@ -700,6 +802,8 @@ export const isQuiet = Schema.is(QuietPlan);
 /**
  * An agent's change to a character, held because its turn read outside text (`docs.ts`): Apply
  * writes `body` as the tapper's own change while the doc is still at `baseVersion`. Never drawn.
+ * With `forPerson`, it is that person's own instructions for agent `recordId` instead
+ * (`agentInstructions.ts`), `baseVersion` their `updatedAt` (0 for none), and only they apply it.
  */
 const CharacterPlan = Schema.Struct({
   kind: Schema.Literals(["character_apply", "character_keep"]),
@@ -708,9 +812,50 @@ const CharacterPlan = Schema.Struct({
   name: Schema.String,
   baseVersion: Schema.Number,
   body: Schema.String,
+  forPerson: Schema.optional(Schema.String),
 });
 export type CharacterPlan = typeof CharacterPlan.Type;
 export const isCharacterPlan = Schema.is(CharacterPlan);
+/**
+ * A person's profile edit or away date, held after outside text (`peopleUpdate.ts`, `awaySet.ts`):
+ * Apply writes on that person's tap, or on `asker`'s (still owner-level) tap for edits to someone
+ * else's profile, while `profile_updated_at` (or `away_until` when `baseAway` is set) still matches.
+ */
+const ProfilePlan = Schema.Struct({
+  kind: Schema.Literals(["profile_apply", "profile_keep"]),
+  personId: KinPersonId,
+  asker: Schema.optionalKey(KinPersonId),
+  name: Schema.String,
+  slot: Schema.Literals(["profile", "away"]),
+  baseUpdatedAt: Schema.NullOr(Schema.Number),
+  baseAway: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  patch: Schema.Struct({
+    displayName: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.displayName),
+    roleTags: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.roleTags),
+    skills: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.skills),
+    timeZone: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.timeZone),
+    workHours: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.workHours),
+    talkStyle: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.talkStyle),
+    awayUntil: Schema.optionalKey(Schema.NullOr(KinDay)),
+  }),
+  summary: Schema.String,
+});
+export type ProfilePlan = typeof ProfilePlan.Type;
+export const isProfilePlan = Schema.is(ProfilePlan);
+/**
+ * A connection's note change, held after outside text (`ConnectionsService.ts`): Apply writes the
+ * exact note on an owner's or Connections holder's tap while `updated_at` matches `baseUpdatedAt`.
+ */
+const ConnectionNotePlan = Schema.Struct({
+  kind: Schema.Literals(["connection_note_apply", "connection_note_keep"]),
+  connectionId: Schema.String,
+  label: Schema.String,
+  before: Schema.NullOr(Schema.String),
+  note: Schema.NullOr(Schema.String),
+  baseUpdatedAt: Schema.Number,
+});
+export type ConnectionNotePlan = typeof ConnectionNotePlan.Type;
+export const isConnectionNotePlan = Schema.is(ConnectionNotePlan);
 const FilingPlan = Schema.Struct({
   kind: Schema.Literal("filing"),
   apply: Schema.Boolean,
@@ -728,12 +873,86 @@ const FilingPlan = Schema.Struct({
       }),
       Schema.Struct({ op: Schema.Literal("rename"), id: Schema.String, name: Schema.String }),
       Schema.Struct({ op: Schema.Literal("move"), id: Schema.String, toId: Schema.String }),
+      Schema.Struct({ op: Schema.Literal("trash"), id: Schema.String }),
+      Schema.Struct({ op: Schema.Literal("restore"), id: Schema.String }),
     ]),
   ),
 });
 export type FilingPlan = typeof FilingPlan.Type;
+/**
+ * A post a turn private to `personId` (it read their own mailbox) would make in `chatId`, where
+ * others read: only their tap on Send posts it (`privateShare.ts`).
+ */
+const PrivateSharePlan = Schema.Struct({
+  kind: Schema.Literals(["private_send", "private_keep"]),
+  personId: Schema.String,
+  agentId: Schema.String,
+  agentName: Schema.String,
+  toName: Schema.String,
+  chatId: Schema.String,
+  text: Schema.String,
+  afterReading: Schema.optional(Schema.String),
+  /** Held after outside text, not a mailbox: an owner-level tapper needn't be in the chat. */
+  afterOutside: Schema.optionalKey(Schema.Literal(true)),
+});
+export type PrivateSharePlan = typeof PrivateSharePlan.Type;
+export const isPrivateShare = Schema.is(PrivateSharePlan);
+/**
+ * A mail rule's held mail (`arrivals/ruleHeldCard.ts`): mail whose sender check failed, or mail
+ * past the rule's monthly limit for `month`. Run lets it run; Keep leaves it held.
+ */
+const RuleHeldPlan = Schema.Struct({
+  kind: Schema.Literals(["rule_held_run", "rule_held_keep"]),
+  ruleId: Schema.String,
+  why: Schema.Literals(["sender_failed", "monthly_limit"]),
+  month: Schema.NullOr(Schema.String),
+  label: Schema.String,
+  /** The newest hold the card told of: Run releases mail held up to then, not after. */
+  heldThrough: Schema.NullOr(Schema.Number),
+});
+export type RuleHeldPlan = typeof RuleHeldPlan.Type;
+export const isRuleHeld = Schema.is(RuleHeldPlan);
+/**
+ * A bank alert set aside (`work/statements/bankAlertCard.ts`): Record writes the figures it read
+ * as the bank's entry; Dismiss records nothing.
+ */
+const BankAlertPlan = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("bank_alert_dismiss"), alertId: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("bank_alert_record"),
+    alertId: Schema.String,
+    address: Schema.String,
+    bankName: Schema.String,
+    alert: Schema.Struct({
+      direction: Schema.Literals(["debit", "credit"]),
+      amountMinor: Schema.Number,
+      currency: Schema.String,
+      account: Schema.String,
+      date: Schema.String,
+      reference: Schema.String,
+      counterparty: Schema.NullOr(Schema.String),
+      balanceMinor: Schema.NullOr(Schema.Number),
+      sentAt: Schema.Number,
+    }),
+  }),
+]);
+export type BankAlertPlan = typeof BankAlertPlan.Type;
+export const isBankAlertPlan = Schema.is(BankAlertPlan);
 export const CardPlan = Schema.Union([
+  RuleHeldPlan,
+  BankAlertPlan,
   FilingPlan,
+  Schema.Struct({
+    kind: Schema.Literal("agent_create"),
+    request: Schema.String,
+    name: KinLeadCreateInput.fields.name,
+    domain: KinLeadCreateInput.fields.domain,
+    charter: KinLeadCreateInput.fields.charter,
+    create: Schema.Boolean,
+    // With these, the card changes that agent's model instead of creating one.
+    agentId: Schema.optional(Schema.String),
+    model: Schema.optional(ModelSelection),
+  }),
   Schema.Struct({
     kind: Schema.Literal("space_archive"),
     personId: KinPersonId,
@@ -761,6 +980,8 @@ export const CardPlan = Schema.Union([
   DuplicateBillPlan,
   AnsweredPlan,
   LeaverPlan,
+  HandoverPlan,
+  RelayPlan,
   WaitedPlan,
   StallPlan,
   DuePlan,
@@ -770,6 +991,9 @@ export const CardPlan = Schema.Union([
   BillPaidPlan,
   QuietPlan,
   CharacterPlan,
+  ProfilePlan,
+  ConnectionNotePlan,
+  PrivateSharePlan,
   CorrectPlan,
   InvoiceAmountPlan,
   IssuePlan,

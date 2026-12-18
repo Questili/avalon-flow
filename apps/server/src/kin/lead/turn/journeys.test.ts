@@ -9,6 +9,7 @@ import {
   KinMemoryItemId,
   KinWidgetId,
   KinMemberId,
+  KinPersonId,
   KinWakeupId,
   type KinEvent,
   kinRpcAccess,
@@ -26,7 +27,7 @@ import {
 import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
 import { KinConnections } from "../../connections/ConnectionsService.ts";
-import { privateTo, PRIVATE_MEMORY } from "../../connections/privateTurn.ts";
+import { privateRefusal, privateTo } from "../../connections/privateTurn.ts";
 import { askTurnText } from "../../questions/KinAsks.ts";
 import { started } from "../../questions/KinAsks.testkit.ts";
 import { admits } from "../../rpcHandlers.ts";
@@ -342,7 +343,8 @@ journey(
       ]);
       assert.include(JSON.stringify(list), "kin_ask");
       assert.notInclude(JSON.stringify(list), '"name":"bills_add"');
-      assert.strictEqual(add?.response?.error?.message, "Tool 'bills_add' not found");
+      // A direct call still checks this turn’s books handover, even for a tool not listed above.
+      assert.strictEqual(add?.response?.error?.message, REFUSAL_WORDS.ownerOnly);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES (${sessionId}, ${orgId}, ${zoya.personId}, 0)`;
       const rpc = yield* admits(
@@ -427,7 +429,7 @@ journey(
 );
 
 journey(
-  "9. Remember an address from Rhea's own mailbox (known blocked: privateRefusal PRIVATE_MEMORY (friction #13))",
+  "9. Remember an address from Rhea's own mailbox: admitted, to be saved private to her (no memory store here)",
   (ctx) =>
     Effect.gen(function* () {
       const { agent, ask, play, rhea, orgId, services, mail, taps } = ctx;
@@ -449,19 +451,14 @@ journey(
         lead,
         "Read the supplier address in my own mailbox and remember it.",
       );
-      const [read, memory] = yield* play(lead.threadId, [
+      const [read] = yield* play(lead.threadId, [
         readMail(ctx, "New office", "Dispatch desk: 42 Juniper Way.", own),
-        {
-          name: "memory_write",
-          arguments: {
-            op: "create",
-            item: { title: "Dispatch desk", kind: "fact", body: "42 Juniper Way", sensitive: true },
-          },
-        },
       ]);
       assert.include(JSON.stringify(read), "42 Juniper Way");
       assert.strictEqual(yield* privateTo({ orgId, wakeupId }), rhea.personId);
-      assert.strictEqual(memory?.response?.error?.message, PRIVATE_MEMORY("Rhea"));
+      // The gate lets the save through; `LeadMemory.shared` and `Memory` tests prove it is hers.
+      const turn = { orgId, agentId: lead.agentId, wakeupId };
+      assert.isUndefined(yield* privateRefusal(turn, "memory_write", {}));
       assert.strictEqual(taps(), 0);
     }),
 );
@@ -567,6 +564,14 @@ journey(
       assert.include(JSON.stringify(question), "This turn read outside text");
       assert.deepStrictEqual(yield* asks, []);
 
+      yield* ask(lead, "Record the Loomstone charge I paid in my personal inbox.");
+      const [, recorded] = yield* play(lead.threadId, [
+        readMail(ctx, "Loomstone receipt", "Loomstone: INR 800 paid on 20 Nov 2026.", own),
+        { name: "money_propose", arguments: { ...owed, target: "Loomstone", amount: "800" } },
+      ]);
+      assert.include(JSON.stringify(recorded), "Recorded, no card");
+      assert.deepStrictEqual(yield* asks, []);
+
       // Her own weekly schedule, set by her message in her chat, fires as nativeTask fires it.
       const setUp = yield* ask(lead, "Every Monday, check my personal inbox for company receipts.");
       const scheduleId = "sch-own-receipts";
@@ -629,4 +634,229 @@ journey(
       assert.deepStrictEqual(yield* asks, [{ personId: rhea.personId, chatId: lead.chatId }]);
       assert.strictEqual(taps(), 0);
     }),
+);
+
+journey(
+  "12. Zoya, a teammate, records her own charge with no card, reads it back, and nothing else in Money",
+  (ctx) =>
+    Effect.gen(function* () {
+      const { agent, ask, play, chat, zoya, rhea, orgId, sql, taps } = ctx;
+      const lead = yield* agent("Finance", "finance");
+      const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+      yield* ask(
+        lead,
+        "I paid our Figma seat on my own card, 1,650. Can I be paid back?",
+        zoya,
+        own.chatId,
+      );
+      const [proposed, repay] = yield* play(lead.threadId, [
+        {
+          name: "money_propose",
+          arguments: {
+            kind: "owed_expense",
+            target: "Figma",
+            amount: "1650",
+            day: "2026-11-20",
+            person: "me",
+          },
+        },
+        { name: "money_propose", arguments: { kind: "repay_partner", target: "Zoya" } },
+      ]);
+      assert.include(JSON.stringify(proposed), "Nothing was asked: they said it themselves.");
+      assert.include(JSON.stringify(repay), "Only an owner can do that.");
+      const [kept] = yield* sql<{ key: string; funder: string; owed: string }>`SELECT key,
+          json_extract(fields_json, '$.fundedBy') AS funder,
+          json_extract(fields_json, '$.reimbursement') AS owed
+        FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses'
+          AND json_extract(fields_json, '$.fundedBy') IS NOT NULL`;
+      assert.deepInclude(kept, { funder: `person:${zoya.personId}`, owed: "owed" });
+      // The owner's own expense beside it, as a copy of that row with no one's funding on it.
+      yield* sql`CREATE TEMP TABLE rent AS SELECT * FROM kin_records WHERE key = ${kept!.key}`;
+      yield* sql`UPDATE rent SET record_id = 'rec-office-rent', key = 'EXP-90', title = 'Office rent',
+        origin_key = 'office-rent', owner_id = ${rhea.personId}, fields_json = '{}'`;
+      yield* sql`INSERT INTO kin_records SELECT * FROM rent`;
+
+      yield* ask(lead, "What does the company owe me?", zoya, own.chatId);
+      const [listed] = yield* play(lead.threadId, [
+        { name: "records_query", arguments: { list: "expenses" } },
+      ]);
+      const seen = JSON.stringify(listed?.response?.result?.structuredContent);
+      assert.include(seen, kept!.key);
+      assert.include(seen, "Figma");
+      assert.notInclude(seen, "Office rent");
+      assert.strictEqual(taps(), 0);
+    }),
+);
+
+journey(
+  "13. Zoya reads and sends from the company mailbox only once it is handed to her, and reads it not in a group with someone who doesn't hold it",
+  (ctx) =>
+    Effect.gen(function* () {
+      const { agent, ask, play, chat, repo, sql, rhea, zoya, orgId, taps } = ctx;
+      const lead = yield* agent("Finance", "finance", true);
+      const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+      const question = "What did Arjun say about the pickup?";
+
+      yield* ask(lead, question, zoya, own.chatId);
+      const [refused] = yield* play(lead.threadId, [readMail(ctx, "Pickup", "Friday at nine.")]);
+      assert.notInclude(JSON.stringify(refused), "Friday at nine.");
+
+      const [row] = yield* sql<{ id: string }>`
+        SELECT connection_id AS id FROM kin_connections WHERE account_label = ${mailbox}`;
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${zoya.personId}, 'mailbox', ${row!.id}, ${rhea.personId}, 0)`;
+      yield* ask(lead, question, zoya, own.chatId);
+      const send = mailCall(mailbox, "mail_send", {
+        to: ["arjun@freight.example"],
+        subject: "Pickup",
+        body: "Saturday at ten works.",
+      });
+      const [read, afterRead] = yield* play(lead.threadId, [
+        readMail(ctx, "Pickup", "Saturday at ten."),
+        send,
+      ]);
+      assert.include(JSON.stringify(read), "Saturday at ten.");
+      // Her send from it, after reading mail too, is a card in her own chat that her tap sends.
+      assert.include(JSON.stringify(afterRead), "Only their tap on Confirm sends it");
+      assert.deepStrictEqual(ctx.mail.sent(), []);
+      const [card] = yield* sql<{ widgetId: string; chatId: string }>`SELECT
+          w.widget_id AS "widgetId", w.chat_id AS "chatId"
+        FROM kin_connection_asks k JOIN kin_widgets w ON w.widget_id = k.widget_id`;
+      assert.strictEqual(card?.chatId, own.chatId);
+      const widget = Option.getOrThrow(
+        yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(card!.widgetId) }),
+      );
+      const confirm = choiceState(widget.state).options.find((one) => one.label === "Confirm");
+      const updates = yield* Context.get(ctx.services, KinChatHub).subscribeAll;
+      yield* ctx.tap(
+        chat.act(zoya, {
+          widgetId: widget.widgetId,
+          revision: widget.revision,
+          actionId: "choose",
+          value: confirm!.optionId,
+          clientActionId: "zoya-confirms-pickup",
+        }),
+      );
+      const sent = yield* updates.pipe(
+        Stream.filter((event) => event.type === "widget.updated"),
+        Stream.filter((event) => event.widget.widgetId === widget.widgetId),
+        Stream.map((event) => choiceState(event.widget.state).send?.outcome),
+        Stream.filter((outcome) => outcome != null && outcome.state !== "sending"),
+        Stream.runHead,
+      );
+      assert.deepInclude(Option.getOrThrow(sent), { state: "sent" });
+      assert.lengthOf(ctx.mail.sent(), 1);
+      yield* ask(lead, "What's the code from the freight portal?", zoya, own.chatId);
+      const [code] = yield* play(lead.threadId, [
+        readMail(ctx, "Your verification code", "Your verification code is 482913."),
+      ]);
+      assert.include(JSON.stringify(code), "body withheld");
+      assert.notInclude(JSON.stringify(code), "482913");
+
+      const chatId = KinChatId.make("dispatch-desk");
+      yield* repo.createChat({
+        orgId,
+        chatId,
+        kind: "team_group",
+        title: "Dispatch desk",
+        directKey: null,
+        teamId: null,
+        lastMessageAt: null,
+        createdAt: "2026-11-27T12:00:00.000Z",
+        archivedAt: null,
+      });
+      const arjun = { _tag: "person", orgId, personId: KinPersonId.make("arjun") } as const;
+      for (const principal of [zoya, arjun, { _tag: "agent", agentId: lead.agentId } as const]) {
+        yield* repo.addMember({
+          orgId,
+          chatId,
+          memberId: KinMemberId.make(
+            principal._tag === "person" ? principal.personId : principal.agentId,
+          ),
+          principal,
+          role: "member",
+          joinedAt: "2026-11-27T12:00:00.000Z",
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      yield* ask(lead, question, zoya, chatId);
+      const [group] = yield* play(lead.threadId, [readMail(ctx, "Pickup", "Sunday at noon.")]);
+      assert.notInclude(JSON.stringify(group), "Sunday at noon.");
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
+        VALUES (${orgId}, ${arjun.personId}, 'mailbox', ${row!.id}, ${rhea.personId}, 0)`;
+      yield* ask(lead, question, zoya, chatId);
+      const [both] = yield* play(lead.threadId, [readMail(ctx, "Pickup", "Sunday at one.")]);
+      assert.include(JSON.stringify(both), "Sunday at one.");
+
+      const owner = yield* agent("Engineering", "engineering");
+      yield* ask(owner, question);
+      const [owners] = yield* play(owner.threadId, [readMail(ctx, "Pickup", "Monday at one.")]);
+      assert.include(JSON.stringify(owners), "Monday at one.");
+      assert.strictEqual(taps(), 1);
+    }),
+);
+
+journey("14. Zoya reads the company calendar freely and adds an event with her one tap", (ctx) =>
+  Effect.gen(function* () {
+    const { agent, ask, play, chat, repo, sql, mail, zoya, orgId, tap, taps } = ctx;
+    const lead = yield* agent("Finance", "finance", true);
+    const own = yield* chat.createDirect(zoya, { orgId, agentId: lead.agentId });
+    const day = 24 * 60 * 60 * 1000;
+    mail.putEvent({
+      account: mailbox,
+      id: "dispatch-sync",
+      title: "Dispatch sync",
+      start: started + day,
+      end: started + day + 1_800_000,
+      updated: started,
+    });
+    yield* ask(lead, "What's on the company calendar this week?", zoya, own.chatId);
+    const [tools, listed] = yield* play(lead.threadId, [
+      { name: "kin_connection_tools", arguments: {} },
+      mailCall(mailbox, "calendar_list_events", {}),
+    ]);
+    assert.notInclude(JSON.stringify(tools), "sendsAs");
+    assert.include(JSON.stringify(listed), "Dispatch sync");
+
+    yield* ask(lead, "Put a pickup slot on it for Monday at ten.", zoya, own.chatId);
+    const [asked] = yield* play(lead.threadId, [
+      mailCall(mailbox, "calendar_save_event", {
+        title: "Pickup slot",
+        start: "2026-11-30T10:00:00+05:30",
+        end: "2026-11-30T10:30:00+05:30",
+      }),
+    ]);
+    assert.include(JSON.stringify(asked), "Only their tap on Confirm sends it");
+    const saved = () => JSON.stringify(mail.load().events).includes("Pickup slot");
+    assert.isFalse(saved());
+    const [card] = yield* sql<{ widgetId: string; chatId: string }>`SELECT
+        w.widget_id AS "widgetId", w.chat_id AS "chatId"
+      FROM kin_connection_asks k JOIN kin_widgets w ON w.widget_id = k.widget_id`;
+    assert.strictEqual(card?.chatId, own.chatId);
+    const widget = Option.getOrThrow(
+      yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(card!.widgetId) }),
+    );
+    const confirm = choiceState(widget.state).options.find((one) => one.label === "Confirm");
+    const updates = yield* Context.get(ctx.services, KinChatHub).subscribeAll;
+    yield* tap(
+      chat.act(zoya, {
+        widgetId: widget.widgetId,
+        revision: widget.revision,
+        actionId: "choose",
+        value: confirm!.optionId,
+        clientActionId: "zoya-adds-pickup-slot",
+      }),
+    );
+    const done = yield* updates.pipe(
+      Stream.filter((event) => event.type === "widget.updated"),
+      Stream.filter((event) => event.widget.widgetId === widget.widgetId),
+      Stream.map((event) => choiceState(event.widget.state).send?.outcome),
+      Stream.filter((outcome) => outcome != null && outcome.state !== "sending"),
+      Stream.runHead,
+    );
+    assert.deepInclude(Option.getOrThrow(done), { state: "sent" });
+    assert.isTrue(saved());
+    assert.strictEqual(taps(), 1);
+  }),
 );

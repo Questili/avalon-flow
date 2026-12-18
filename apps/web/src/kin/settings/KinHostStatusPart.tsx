@@ -66,6 +66,7 @@ export function KinHostStatusPart(props: {
   const host = useAtomValue(kinRouteHostAtom(environmentId));
   const connected = host._tag === "host" && host.connected;
   const now = useNowMinuteMs();
+  const canMark = useAtomValue(kinClient.hostRestartHandled.permissionAtom(environmentId));
   const handled = useAtomCommand(kinClient.hostRestartHandled, { reportFailure: false });
   const [marking, setMarking] = useState(false);
   const [done, setDone] = useState<Done>(null);
@@ -112,7 +113,7 @@ export function KinHostStatusPart(props: {
         );
       case "mark_handled": {
         const episode = row.episode;
-        return episode === null ? null : (
+        return !canMark || episode === null ? null : (
           <Button
             size="xs"
             variant="outline"
@@ -260,7 +261,7 @@ function AttentionRow(props: {
       {row.action === null ? null : (
         <p className="text-pretty text-xs text-muted-foreground">{row.action}</p>
       )}
-      {row.control === "mark_handled" ? (
+      {row.control === "mark_handled" && props.control !== null ? (
         <p className="text-pretty text-xs text-muted-foreground">{m(COPY.markHandledHint)}</p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">

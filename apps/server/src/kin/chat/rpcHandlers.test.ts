@@ -186,13 +186,15 @@ it.effect("the directory shows members the public company name after each save",
     const listed = yield* directory;
     assert.strictEqual(listed.orgs[0]?.name, "North Mill Ltd");
     assert.notInclude(JSON.stringify(listed), "Private address");
-    yield* owner["kin.work.setCompanyProfile"]({ orgId, rev: saved.rev, tradeName: "Mill" });
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, ${personId}, 'company', ${person.personId}, 0)`;
+    yield* member["kin.work.setCompanyProfile"]({ orgId, rev: saved.rev, tradeName: "Mill" });
     assert.strictEqual((yield* directory).orgs[0]?.name, "Mill");
     assert.strictEqual((yield* owner["kin.orgs.list"]()).orgs[0]?.name, "Mill");
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
-it.effect("serves revision-checked company settings only to the owner level", () =>
+it.effect("serves revision-checked company settings to owners and current Company holders", () =>
   Effect.gen(function* () {
     const getTag = "kin.companySettings.get";
     const setTag = "kin.companySettings.set";
@@ -244,7 +246,7 @@ it.effect("serves revision-checked company settings only to the owner level", ()
       const handlers = yield* asPerson(id);
       for (const call of [callSet(handlers, change), handlers[getTag]({ orgId })]) {
         const failure = yield* Effect.flip(call);
-        assert.strictEqual(failure.message, "Only the owner or a co-owner can do that.");
+        assert.strictEqual(failure.message, "Only an owner can do that.");
         assert.instanceOf(failure, EnvironmentAuthorizationError);
       }
     }
@@ -279,6 +281,13 @@ it.effect("serves revision-checked company settings only to the owner level", ()
       rev: 2,
       values: { planWarnAtPercent: 50, dailyLimitWarnAtPercent: "off" },
     });
+    const holder = yield* asPerson("zoya");
+    yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+      VALUES (${orgId}, 'zoya', 'company', ${person.personId}, 0)`;
+    assert.deepStrictEqual(yield* holder[getTag]({ orgId }), yield* owner[getTag]({ orgId }));
+    assert.strictEqual((yield* callSet(holder, { ...change, rev: 2, value: 65 })).rev, 3);
+    yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = 'zoya'`;
+    assert.instanceOf(yield* Effect.flip(holder[getTag]({ orgId })), EnvironmentAuthorizationError);
     assert.deepStrictEqual(yield* coOwner[getTag]({ orgId }), yield* owner[getTag]({ orgId }));
     assert.deepStrictEqual(
       yield* sql`SELECT json_extract(settings_json, '$.futureSetting') AS future
@@ -338,7 +347,7 @@ it.effect("refuses bad input plainly over the wire, and only after the access ch
     // A call its caller may not make, by role or by scope, gets the same refusal whatever its payload.
     const unscoped = yield* serveRaw(yield* makeKinHandlers(session), [AuthOrchestrationReadScope]);
     for (const [client, message] of [
-      [member, "Only the owner or a co-owner can do that."],
+      [member, "Only an owner can do that."],
       [unscoped, undefined],
     ] as const) {
       const malformed = refusal(yield* Effect.exit(client["kin.budget.get"]({})));
@@ -1773,7 +1782,7 @@ it.effect("lets only the owner stop and resume Kin over RPC; members may read th
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
-it.effect("creates many leads over RPC for the owner only, through the CLI's create", () =>
+it.effect("creates agents over RPC for owners and current Agents holders", () =>
   Effect.gen(function* () {
     const { person, repo } = yield* seed;
     const clientFor = (
@@ -1973,6 +1982,36 @@ it.effect("creates many leads over RPC for the owner only, through the CLI's cre
       "EnvironmentAuthorizationError",
     );
     assert.isUndefined((yield* client["kin.lead.restore"](target)).retired);
+    yield* sql`INSERT INTO kin_handovers VALUES (${person.orgId}, ${memberId}, 'agents', '', ${person.personId}, 0)`;
+    const create = member["kin.lead.create"]({ ...input, name: "Dispatch", domain: "dispatch" });
+    const made = yield* create;
+    assert.strictEqual(made.createdByPersonId, memberId);
+    const mine = (yield* member["kin.leads.list"](org)).leads.find(
+      (one) => one.agentId === made.agentId,
+    );
+    assert.strictEqual(mine?.ownerChatId, made.ownerChatId);
+    assert.notStrictEqual(
+      (yield* client["kin.lead.page"]({ ...org, agentId: made.agentId })).profile.ownerChatId,
+      made.ownerChatId,
+    );
+    const agent = { ...org, agentId: made.agentId };
+    const changeCharacter = member["kin.lead.character.set"]({
+      ...agent,
+      body: "Plain and direct.",
+    });
+    assert.strictEqual((yield* changeCharacter).ownCharacter?.trim(), "Plain and direct.");
+    const pause = member["kin.lead.pause"](agent);
+    assert.isDefined((yield* pause).paused);
+    assert.isDefined((yield* member["kin.lead.retire"](agent)).retired);
+    assert.isUndefined((yield* member["kin.lead.restore"](agent)).retired);
+    yield* sql`DELETE FROM kin_handovers WHERE person_id = ${memberId}`;
+    for (const operation of [
+      Effect.flip(create),
+      Effect.flip(changeCharacter),
+      Effect.flip(pause),
+      Effect.flip(member["kin.lead.restore"](agent)),
+    ])
+      assert.strictEqual((yield* operation)._tag, "EnvironmentAuthorizationError");
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 

@@ -1394,6 +1394,30 @@ describe("KinGitHubWatch", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("forgets the ETag of an agent PR that leaves the open set", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const number = github.openItem({
+        repo: REPO,
+        pull: true,
+        author: "invented-owner",
+        association: "OWNER",
+        title: "Agent change",
+        body: signed("Closes #1", "Tech lead"),
+      });
+      yield* look(github);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_github_agent_pulls SET open = 0 WHERE number = ${number}`;
+      yield* look(github);
+      yield* sql`UPDATE kin_github_agent_pulls SET open = 1 WHERE number = ${number}`;
+      github.requests.length = 0;
+      yield* look(github);
+      const pull = github.requests.find((one) => one.call === `GET repos/${REPO}/pulls/${number}`);
+      assert.isFalse(pull?.conditional);
+    }).pipe(Effect.provide(layer));
+  });
+
   describe("issue triage settings", () => {
     const repo = "tidewater/dispatch";
     const triageTest = <E>(
@@ -3210,6 +3234,140 @@ describe("REST 512 KB output cap handling", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("an old-dated row listed above a new one in the owner's events hides nothing", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      const number = github.openItem({
+        repo: REPO,
+        pull: false,
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "Trigger under an old push",
+      });
+      yield* start(github, { triage: false });
+      github.tick(MINUTE);
+      github.comment({
+        repo: REPO,
+        number,
+        author: "invented-owner",
+        association: "OWNER",
+        body: "/kin handle this one",
+      });
+      // GitHub lists a push from hours ago above the comment made a moment ago.
+      github.world.events.unshift({
+        id: "old-push",
+        type: "PushEvent",
+        repo: REPO,
+        number: 0,
+        created_at: T0 - 5 * HOUR,
+      });
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      const wakes = yield* events;
+      assert.isTrue(
+        wakes.some((wake) => wake.number === number && wake.author === "invented-owner"),
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a PR whose event GitHub lists late still gets its first review", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const number = github.openItem({
+        repo: REPO,
+        pull: true,
+        author: "invented-owner",
+        association: "OWNER",
+        title: "Add a hello script",
+      });
+      // GitHub's events can list minutes to hours after they happen, under their own date.
+      const [late] = github.world.events.splice(0, 1);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      github.world.events.unshift(late!);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      const reviews = (yield* events).filter((wake) => wake.number === number);
+      assert.deepStrictEqual(
+        reviews.map((wake) => wake.kind),
+        ["review"],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a late draft is remembered only while its event stays in the look window", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const number = github.openItem({
+        repo: REPO,
+        pull: true,
+        draft: true,
+        author: "invented-owner",
+        association: "OWNER",
+        title: "Add a hello script",
+      });
+      const [late] = github.world.events.splice(0, 1);
+      yield* look(github, 10);
+      const show = (present: boolean) => {
+        github.world.events = present ? [late!] : [];
+        github.world.eventsVersion += 1;
+        github.world.calls.length = 0;
+        return look(github);
+      };
+      const read = `GET repos/${REPO}/issues/${number}`;
+      yield* show(true);
+      assert.include(github.world.calls, read);
+      yield* look(github); // Unchanged (304) is not an empty event list.
+      yield* show(true);
+      assert.notInclude(github.world.calls, read);
+      // A failed events read is not an empty window either.
+      github.world.failing = ["users/invented-owner/events"];
+      yield* show(true);
+      github.world.failing = [];
+      yield* show(true);
+      assert.notInclude(github.world.calls, read);
+      yield* show(false);
+      yield* show(true);
+      assert.include(github.world.calls, read);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a late PR a full look leaves for later is reviewed on the next look", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github);
+      const open = (title: string) =>
+        github.openItem({
+          repo: REPO,
+          pull: true,
+          author: "invented-owner",
+          association: "OWNER",
+          title,
+        });
+      const number = open("Add a hello script");
+      const [late] = github.world.events.splice(0, 1);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      // One look reads 30 threads; the late PR is the thirty-first.
+      for (let index = 0; index < 30; index++) open(`Change ${index}`);
+      github.world.events.push(late!);
+      github.world.eventsVersion += 1;
+      yield* look(github, 1);
+      yield* look(github, 10);
+      yield* look(github, 10);
+      const reviews = (yield* events).filter((wake) => wake.number === number);
+      assert.deepStrictEqual(
+        reviews.map((wake) => wake.kind),
+        ["review"],
+      );
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect(
     "user events polling holds since_at and events_etag when even fallback page truncates so a later poll still catches the trigger",

@@ -63,6 +63,18 @@ export const KinMailRuleOfferedMatch = Schema.Struct({
 /** Classes kept decodable so stored rules still load, even though mail is never classified as them. */
 export const kinMailRuleHasRetiredClass = (match: KinMailRuleMatch | null): boolean =>
   match?.classes?.includes("known_biller") === true;
+/** Whether a rule names any filter at all; one with none fits every mail to its mailbox. */
+export const kinMailRuleHasFilter = (match: KinMailRuleMatch): boolean =>
+  match.from.length > 0 ||
+  match.subjectHas.length > 0 ||
+  match.withFile === true ||
+  match.classes !== null;
+/** A stored rule whose only conditions are retired: without them it would fit every mail. */
+export const kinMailRuleRetiredOnly = (match: KinMailRuleMatch | null): boolean =>
+  match !== null &&
+  kinMailRuleHasRetiredClass(match) &&
+  match.classes?.every((one) => one === "known_biller") === true &&
+  !kinMailRuleHasFilter({ ...match, classes: null });
 type KinMailRuleSender = KinMailRuleMatch["from"][number];
 
 /** A kind of mail in words, as a rule's line and page say it. */
@@ -276,10 +288,18 @@ export const KinMailRule = Schema.Struct({
   saidBy: KinPersonId,
   setterName: Schema.String,
   /**
-   * Its setter is still on the team but no longer the owner or a co-owner, so it runs nothing
-   * (each match is held `setter_demoted`) until someone at owner level resumes it. Read, not stored.
+   * Its setter is still on the team but can no longer read its mailbox, so it runs nothing (each
+   * match is held `setter_demoted`) until they can again, or someone at owner level resumes it.
    */
   setterDemoted: Schema.optionalKey(Schema.Literal(true)),
+  /** As `setterDemoted`, for the person who last changed its words (`setter_demoted` too). */
+  editorDemoted: Schema.optionalKey(Schema.Literal(true)),
+  /** Its mailbox's address while connected, for a reader who can't list connections. */
+  mailboxLabel: Schema.optionalKey(Schema.String),
+  /** Its lead as the host names it, for a reader who can't list leads (a teammate's own rule). */
+  lead: Schema.optionalKey(
+    Schema.Struct({ name: Schema.String, retired: Schema.optionalKey(Schema.Literal(true)) }),
+  ),
   state: Schema.Literals(["proposed", "on", "paused", "removed"]),
   pausedWhy: Schema.NullOr(Schema.Literals(["person", "left", "mailbox", "agent"])),
   monthlyCap: cap,
@@ -310,6 +330,15 @@ export const KinMailRuleHoldReason = Schema.Literals([
   "sender_unverified",
 ]);
 export type KinMailRuleHoldReason = typeof KinMailRuleHoldReason.Type;
+/**
+ * What the host records. Released phones decode only `KinMailRuleHoldReason`, so a
+ * `condition_retired` hold goes out as `wording_changed` with `conditionRetired: true`.
+ */
+export const KinMailRuleStoredHold = Schema.Literals([
+  ...KinMailRuleHoldReason.literals,
+  "condition_retired",
+]);
+export type KinMailRuleStoredHold = typeof KinMailRuleStoredHold.Type;
 
 const historyRow = Schema.Union([
   Schema.Struct({
@@ -320,6 +349,7 @@ const historyRow = Schema.Union([
     outcome: Schema.NullOr(Schema.Literals(["draft", "task", "filed", "nothing"])),
     manual: Schema.optional(Schema.Literal(true)),
     holdReason: Schema.optional(Schema.NullOr(KinMailRuleHoldReason)),
+    conditionRetired: Schema.optional(Schema.Literal(true)),
     runOutcome: Schema.optional(
       Schema.NullOr(Schema.Literals(["posted_message", "raised_card", "nothing", "held"])),
     ),

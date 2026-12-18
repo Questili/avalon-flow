@@ -1,4 +1,9 @@
-const { AndroidConfig, withAndroidManifest, withInfoPlist } = require("expo/config-plugins");
+const {
+  AndroidConfig,
+  withAndroidManifest,
+  withInfoPlist,
+  withStringsXml,
+} = require("expo/config-plugins");
 
 // The types kinSharedFile.ts offers an import screen; "Open with" lists Kin for these only.
 const MIME_TYPES = [
@@ -46,7 +51,23 @@ module.exports = function withKinOpensFiles(config) {
     next.modResults.LSSupportsOpeningDocumentsInPlace = false;
     return next;
   });
-  return withAndroidManifest(withIos, (next) => {
+  // expo-sharing reports a SEND to JS as `<scheme>://expo-sharing` only when this string exists;
+  // without it a share into the running app arrives silently.
+  const scheme = [config.scheme].flat()[0] ?? config.android?.package;
+  const withScheme = withStringsXml(withIos, (next) => {
+    next.modResults = AndroidConfig.Strings.setStringItem(
+      [
+        AndroidConfig.Resources.buildResourceItem({
+          name: "share_into_scheme",
+          value: scheme,
+          translatable: false,
+        }),
+      ],
+      next.modResults,
+    );
+    return next;
+  });
+  return withAndroidManifest(withScheme, (next) => {
     const activity = AndroidConfig.Manifest.getMainActivityOrThrow(next.modResults);
     activity["intent-filter"] = [
       ...(activity["intent-filter"] ?? []),

@@ -7,9 +7,25 @@ source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -1; }
 numbered() { q "select count(*) from kin_issued_numbers n join kin_records r on r.org_id = n.org_id and r.record_id = n.record_id where r.key = '$1'"; }
 tap() { kv as "$1" rpc kin.widgets.act "{\"widgetId\":\"$2\",\"revision\":$(card_revision "$2"),\"actionId\":\"choose\",\"value\":\"option-1\",\"clientActionId\":\"$3-$RUN\"}" 2>&1; }
+FINANCE="$(kv people | awk -F'\t' '$1 == "finance" { print $3 }')"
+[[ -n "$FINANCE" ]] || fail "kv people lists no finance agent"
+# A pulse Kin queued for Finance (a fact the last change set off) joins the owner's next message in
+# one turn, and a turn that isn't wholly an owner's ask keeps nothing it makes: let it run alone.
+idle() {
+  for _ in $(seq 1 120); do
+    [[ "$(q "select count(*) from kin_events where agent_id = '$FINANCE' and state in ('queued', 'claimed')")" == 0 ]] && return 0
+    sleep 0.5
+  done
+  fail "Finance still had work queued after a minute"
+}
 draft() {
+  idle
   kv tool finance record_create "{\"records\":[{\"list\":\"invoices\",\"title\":\"$1 $RUN\",\"client\":\"C-1\",\"amount\":\"18000\"}]}" --as-turn-of owner >/dev/null
-  q "select key from kin_records where register_id = 'invoices' and title = '$1 $RUN'"
+  local key
+  key="$(q "select key from kin_records where register_id = 'invoices' and title = '$1 $RUN'")"
+  [[ "$(q "select confirmed from kin_records where key = '$key'")" == 1 ]] ||
+    fail "the owner's own ask left $key a suggestion, so nothing below could issue it"
+  printf '%s' "$key"
 }
 WORK="$(mktemp -d)"
 

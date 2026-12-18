@@ -6,9 +6,10 @@ describe("limits switched off on the host", () => {
   it("tells the owner where they're switched on, and everyone else only that they're off", () => {
     expect(kinLimitsOffLines("owner")).toEqual([
       "Limits are switched off on Avalon Flow's computer.",
-      "To turn them on, ask whoever set up Avalon Flow's computer.",
+      "To turn them on, set KIN_AGENT_WORK_LIMITS=true where Avalon Flow is installed.",
     ]);
-    for (const viewer of ["co_owner", "member", null, undefined] as const)
+    expect(kinLimitsOffLines("co_owner")).toEqual(kinLimitsOffLines("owner"));
+    for (const viewer of ["member", null, undefined] as const)
       expect(kinLimitsOffLines(viewer)).toEqual([
         "Limits are switched off on Avalon Flow's computer.",
       ]);

@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { typedBy } from "../chat/keySent.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
-import { effectiveAudience, turnChat } from "./Audience.ts";
+import { turnHolds, turnChat } from "./Audience.ts";
 
 type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string };
 
@@ -14,10 +14,18 @@ type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly w
  * every event of the turn a message they typed or a tap they made there, read from the stored
  * message. Never words Kin copied from a group (`KinHandoff.takePrivate`) or words a key sent.
  */
-export const secretAsker = Effect.fn("KinSecretAsker")(function* (turn: Turn) {
+export const secretAsker = Effect.fn("KinSecretAsker")(function* (
+  turn: Turn,
+  options?: { readonly allowAfterOutside?: boolean },
+) {
   const chat = yield* turnChat(turn);
   if (chat === undefined || !chat.asked) return undefined;
   const sql = yield* SqlClient.SqlClient;
+  const outsideClause =
+    options?.allowAfterOutside === true
+      ? sql``
+      : sql`AND NOT EXISTS (SELECT 1 FROM kin_event_outside o
+            WHERE o.org_id = e.org_id AND o.event_id = e.event_id)`;
   const [found] = yield* sql<{
     personId: string;
     people: number;
@@ -42,8 +50,7 @@ export const secretAsker = Effect.fn("KinSecretAsker")(function* (turn: Turn) {
           AND json_extract(e.json, '$.provenance._tag') = 'human'
           AND json_extract(e.json, '$.provenance.personId') = p.id
           AND ${typedBy(sql, "m", sql.literal("p.id"), chat.chatId)}
-          AND NOT EXISTS (SELECT 1 FROM kin_event_outside o
-            WHERE o.org_id = e.org_id AND o.event_id = e.event_id))
+          ${outsideClause})
     SELECT p.id AS "personId", p.people,
       (SELECT COUNT(*) FROM own) AS started,
       (SELECT COUNT(*) FROM kin_events e WHERE e.org_id = ${turn.orgId}
@@ -56,11 +63,14 @@ export const secretAsker = Effect.fn("KinSecretAsker")(function* (turn: Turn) {
     : undefined;
 });
 
-/** The owner or co-owner a secret card may ask: `secretAsker`, owner level, in an owner-only turn. */
-export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (turn: Turn) {
-  const asker = yield* secretAsker(turn);
-  if (asker === undefined || !asker.ownerLevel) return undefined;
-  return (yield* effectiveAudience(turn)) === "owner_only" ? asker.personId : undefined;
+/** Only a person who manages connections may receive this request in their own direct chat. */
+export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (
+  turn: Turn,
+  options?: { readonly allowAfterOutside?: boolean },
+) {
+  const asker = yield* secretAsker(turn, options);
+  if (asker === undefined) return undefined;
+  return (yield* turnHolds(turn, "connections")) ? asker.personId : undefined;
 });
 
 /**

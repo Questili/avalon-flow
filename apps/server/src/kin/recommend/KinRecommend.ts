@@ -12,6 +12,7 @@ import {
   KinWidgetId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { ownsAgent } from "../people/KinAccess.ts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -43,9 +44,9 @@ import {
   dayOf,
   encodeChange,
   factFingerprint,
-  isOwner,
+  currentOwner,
   isQuieted,
-  onlyOwner,
+  requireRecommendationAccess,
   quietForCandidate,
   ranOutAt,
   ruleContext,
@@ -79,7 +80,8 @@ const notFound = () =>
 const seat = Effect.fn("KinRecommend.seat")(function* (orgId: KinOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-  if (lead === undefined || !(yield* isOwner(orgId, lead.ownerPersonId))) return undefined;
+  if (lead === undefined || !ownsAgent(lead, (yield* currentOwner(orgId))?.personId))
+    return undefined;
   return { lead, ctx: yield* ruleContext(orgId, lead.ownerPersonId, at) };
 });
 
@@ -455,15 +457,15 @@ const doneNow = Effect.fn("KinRecommend.doneNow")(function* (
   }
 });
 
-/** Settings → Company → Recommendations: the owner's own list, newest first. */
+/** Settings → Company → Recommendations: the suggestions this person can answer, newest first. */
 export const list = Effect.fn("KinRecommend.list")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
   const at = yield* Clock.currentTimeMillis;
-  yield* onlyOwner(orgId, personId);
+  const where = yield* requireRecommendationAccess(orgId, personId);
   const ctx = yield* ruleContext(orgId, personId, at);
-  const rows = yield* Effect.forEach(yield* storedRows(orgId, {}, LIST_CAP), (row) =>
+  const rows = yield* Effect.forEach(yield* storedRows(orgId, where, LIST_CAP), (row) =>
     rowOf(ctx, row),
   );
   return { rows } satisfies KinRecommendationsResult;
@@ -479,8 +481,8 @@ export const askAgain = Effect.fn("KinRecommend.askAgain")(function* (
   const at = yield* Clock.currentTimeMillis;
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      yield* onlyOwner(orgId, personId);
-      const [row] = yield* storedRows(orgId, { recId }, 1);
+      const where = yield* requireRecommendationAccess(orgId, personId);
+      const [row] = yield* storedRows(orgId, { ...where, recId }, 1);
       if (row === undefined) return yield* notFound();
       if (row.rule === BANK_SENDER_RULE && row.state === "declined")
         return yield* new KinChatError({

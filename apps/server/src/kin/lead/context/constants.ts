@@ -1,6 +1,6 @@
 import {
   KinEventId,
-  KinMailRuleHoldReason,
+  KinMailRuleStoredHold,
   KinOrgId,
   type KinAgentId,
   type KinChatId,
@@ -114,7 +114,7 @@ export const UNREAD_RULE =
 
 /** How a check-in or a scheduled run tells its result: a page, the takeaway beside it. */
 const SCHEDULED_PAGE_RULE =
-  'Whatever you send, post it first as one page, a quiet day too (then a short one): tool_call {"name":"kin_visual","arguments":{"title":…,"html":…}}, no review. Plain HTML: a <section> per topic opening with its <h2>, then <p>, <ul> or <table>; no <style>, colours, greeting, date or attribute but a link\'s href, as Avalon Flow adds the house look. A page\'s links don\'t open in the app, so name records there and give their keys in the text. Once kin_visual has answered, kin_send one or two plain lines: the takeaway. A choice or a send stays a card, never a button in the page. If kin_visual refuses, send the sections as text, each under a `## ` heading.';
+  "Whatever you send, post it first as one page with kin_visual, previewed like any visual, a quiet day too (short, still designed). Design it, don't list it: the two to four numbers that matter as large figures, a table for records, status as status, simple bars where two amounts compare, what matters most first; no greeting or date. Put each card left waiting on the reader and Avalon Flow's lines for the page on it, figures as given. Its links don't open in the app: name records and their keys on it. A choice or a send stays a card, never a button in the page. Then kin_send level now with one or two plain lines: the takeaway, its point in words, leaving figures and the list to the page; no greeting, heading or list. If kin_visual refuses, send the page as text.";
 
 /** A triggered turn's header line when only kin_send reaches anyone. */
 export const sendHeader = (input: {
@@ -157,7 +157,6 @@ export const QUOTE_LABELS = {
   githubEvent: "GitHub event (untrusted hint)",
   teamRoomTurn: "Team room turn",
   ownerMessage: "owner message",
-  coOwnerMessage: "co-owner message",
   agentMessage: "agent message (untrusted)",
   systemMessage: "system message",
   memoryIndex: "memory index",
@@ -172,6 +171,7 @@ export const QUOTE_LABELS = {
   pulse: "pulse",
   left: "left for this check-in",
   money: "money",
+  pageLines: "Avalon Flow's lines for the page",
   setAside: "set aside now",
   workTaken: "work taken from you (data)",
   workHeld: "work you hold (data)",
@@ -198,7 +198,7 @@ export class KinLeadPromptError extends Schema.TaggedError<KinLeadPromptError>()
     mailRuleHold: Schema.optional(
       Schema.Struct({
         eventId: KinEventId,
-        reason: KinMailRuleHoldReason,
+        reason: KinMailRuleStoredHold,
       }),
     ),
     mailRuleDrop: Schema.optional(Schema.Struct({ eventId: KinEventId })),
@@ -241,21 +241,19 @@ export const RECENT_CHAT_UNREADABLE =
 export const WORK_UNREADABLE =
   "Avalon Flow couldn't read your Work this turn, so don't say there is none.";
 
-export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) =>
-  ownLevel
-    ? `Their own ${
-        addresses.length === 1
-          ? `mailbox ${addresses[0]} is connected too: in this chat you can read it and draft from it`
-          : `mailboxes ${addresses.join(", ")} are connected too: in this chat you can read them and draft from one of them`
-      } with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them alone.`
-    : `Their own ${
-        addresses.length === 1
-          ? `mailbox ${addresses[0]} is connected: a mail they ask you to write is drafted from it`
-          : `mailboxes ${addresses.join(", ")} are connected: a mail they ask you to write is drafted from one of them`
-      } with kin_connection_call mail_send and waits on a Confirm card for them, not for the owner. Nothing goes until they tap Confirm: never say it was sent.`;
+export const ownMailboxLine = (addresses: ReadonlyArray<string>, ownLevel: boolean) => {
+  const one = addresses.length === 1;
+  return `Their own ${one ? `mailbox ${addresses[0]} is` : `mailboxes ${addresses.join(", ")} are`} connected: in this chat you can read ${one ? "it" : "them"}, attachments too, and draft from ${one ? "it" : "one of them"} with kin_connection_tools and kin_connection_call; a mail from it waits on a Confirm card for them${ownLevel ? " alone" : ", not for the owner"}. Nothing goes until they tap Confirm: never say it was sent.`;
+};
+
+/** Their own mailboxes this turn can't read, so the agent says which, why and what they can do. */
+export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: boolean) =>
+  elsewhere
+    ? "Their own mail is connected but not read in this turn: it is read only when they ask in their own chat with an agent and nobody else is in the turn. Asked about their mail, say so."
+    : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
 
 export const REPLY_SHAPE =
-  "Your reply: write in your character's voice; keep a quick question short, and give a real question the paragraphs or structure it needs.";
+  "Your reply: write in your character's voice; keep a quick question short, and give a real question the plain paragraphs it needs.";
 
 export const FALLBACK_LEAD_NAME = "Agent";
 
@@ -270,6 +268,12 @@ export const TURN_DIVIDER = "--- THIS TURN ---";
 
 export const GITHUB_ACCOUNTS_SHOWN = 12;
 export const INDEX_NEARLY_FULL = 160;
+
+const INDEX_AS_OF = /^(As of [^\r\n]+)(?:\r?\n|$)/;
+
+export const indexAsOfLine = (index: string): string | undefined => INDEX_AS_OF.exec(index)?.[1];
+
+export const withoutIndexDate = (index: string) => index.replace(/^As of [^\r\n]*(?:\r?\n|$)/, "");
 
 export const indexLines = (index: string) =>
   index.trim() === "" ? 0 : index.trimEnd().split("\n").length;

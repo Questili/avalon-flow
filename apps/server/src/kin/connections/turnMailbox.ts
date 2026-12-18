@@ -1,5 +1,11 @@
-import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinPersonId,
+  kinIsOwnerClientService,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -8,10 +14,13 @@ import {
   effectiveAudience,
   peopleBehind,
   turnAskerIsOwnerLevel,
+  turnHolds,
 } from "../lead/Audience.ts";
 import { outsideReview } from "../lead/outsideReview.ts";
 import { outsideTriage } from "../lead/outsideTriage.ts";
 import { directKey } from "../lead/LeadAccess.ts";
+import { helperAsker, KinResearchHelper } from "../lead/helperTurn.ts";
+import { holds } from "../people/handoverRows.ts";
 import {
   connectionAllowsTeammates,
   liveConnections,
@@ -39,6 +48,8 @@ export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function*
   if (people.length !== 1) return null;
   const person = KinPersonId.make(people[0]!);
   if (behind.level.has(person) && (yield* effectiveAudience(turn)) !== "owner_only") return null;
+  // No chat behind the turn proves nothing: `IN ()` would match no chat and look like all of them.
+  if (behind.chats.length === 0) return null;
   const sql = yield* SqlClient.SqlClient;
   const chats = yield* sql<{ chatId: string }>`SELECT DISTINCT chat_id AS "chatId" FROM (
       SELECT CASE WHEN tag IN ${sql.in(CHAT_ANSWER_TAGS)} THEN json_extract(json, '$.chatId') END
@@ -60,29 +71,206 @@ export const mailboxPerson = Effect.fn("KinConnections.mailboxPerson")(function*
 });
 
 /**
+ * The person whose own mailboxes a turn reads (`turnMailboxes`): `mailboxPerson`'s, or, across
+ * their own direct chats with several live agents (a batch, or a pass-on for them), only when they
+ * themselves asked in it. A pulse or finished task there with nobody asking reads none.
+ */
+export const readingPerson = Effect.fn("KinConnections.readingPerson")(function* (turn: Turn) {
+  const own = yield* mailboxPerson(turn);
+  if (own !== null || (yield* aborted(turn))) return own;
+  const behind = yield* peopleBehind(turn);
+  if (behind === undefined) return null;
+  const people = [...new Set([...behind.readers, ...behind.askers])];
+  if (people.length !== 1) return null;
+  const person = KinPersonId.make(people[0]!);
+  if (!behind.askers.has(person)) return null;
+  if (behind.level.has(person) && (yield* effectiveAudience(turn)) !== "owner_only") return null;
+  // No chat behind the turn proves nothing: `IN ()` would match no chat and look like all of them.
+  if (behind.chats.length === 0) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const agents = yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId" FROM kin_agents
+    WHERE org_id = ${turn.orgId} AND retired_at IS NULL ORDER BY agent_id`;
+  if (agents.length === 0) return null;
+  const chats = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${turn.orgId}
+    AND chat_id IN ${sql.in(behind.chats)} AND kind = 'direct' AND archived_at IS NULL
+    AND direct_key IN ${sql.in(agents.map((row) => directKey(person, KinAgentId.make(row.agentId))))}`;
+  return chats.length === behind.chats.length ? person : null;
+});
+
+/**
  * Which connections a turn may use, by stored rows alone; every connection tool goes through it.
- * Company mailboxes, and any connection closed to teammates, only where the owner level alone reads,
- * whoever asked: a shared turn can't tell an owner's new ask from a teammate's earlier one. A
- * person's own only in a turn that is theirs alone (`mailboxPerson`).
+ * Company mailboxes where everyone behind the turn holds them (`held`, read as theirs by
+ * `Operations`); any other closed to teammates only where the owner level alone reads. A
+ * person's own only in a turn that is theirs alone and they asked or set (`readingPerson`).
  */
 export const turnMailboxes = Effect.fn("KinConnections.turnMailboxes")(function* (turn: Turn) {
   if (yield* aborted(turn))
-    return { company: false, person: null, alone: null, rows: [] as ReadonlyArray<ConnectionRow> };
+    return {
+      company: false,
+      person: null,
+      alone: null,
+      rows: [] as ReadonlyArray<ConnectionRow>,
+      held: new Set<string>() as ReadonlySet<string>,
+    };
+  const helper = yield* Effect.serviceOption(KinResearchHelper);
+  const asker = Option.isNone(helper) ? undefined : yield* helperAsker(turn);
+  if (asker !== undefined) return yield* askerMailboxes(turn, asker);
   const company = (yield* effectiveAudience(turn)) === "owner_only";
-  const person = yield* mailboxPerson(turn);
+  const person = yield* readingPerson(turn);
   const own: ReadonlyArray<ConnectionRow> =
     person === null ? [] : yield* personConnections(turn.orgId, person);
   const outside =
     !company &&
     ((yield* outsideTriage(turn)) !== undefined || (yield* outsideReview(turn)) !== undefined);
   const live: ReadonlyArray<ConnectionRow> = outside ? [] : yield* liveConnections(turn.orgId);
-  const companyRows = live.filter((row) =>
-    row.kind === "builtin" ? company : company || connectionAllowsTeammates(row),
+  const held = company ? new Set<string>() : yield* heldMailboxes(turn, live);
+  const companyRows = live.flatMap((row): ReadonlyArray<ConnectionRow> =>
+    row.kind === "builtin"
+      ? company || held.has(row.connectionId)
+        ? [row]
+        : // The company calendar is everyone's: its mailbox is reached for calendar tools alone.
+          row.preset !== null && kinIsOwnerClientService(row.preset)
+          ? [{ ...row, calendarOnly: true }]
+          : []
+      : company || connectionAllowsTeammates(row)
+        ? [row]
+        : [],
   );
   const rows: ReadonlyArray<ConnectionRow> = [...own, ...companyRows];
-  // `alone`: the turn is one person's, mailbox or not; `person`: theirs is connected.
-  return { company, person: own.length === 0 ? null : person, alone: person, rows };
+  // `alone`: the turn is one person's, mailbox or not (`mailboxPerson`, for keys and offers);
+  // `person`: theirs is connected and read here.
+  const alone = yield* mailboxPerson(turn);
+  return { company, person: own.length === 0 ? null : person, alone, rows, held };
 });
+
+/**
+ * A helper started for one asker opens the company mailboxes that person holds, whoever else is
+ * behind the turn; never anyone's own mailbox. Other connections are the turn's.
+ */
+const askerMailboxes = Effect.fnUntraced(function* (turn: Turn, asker: KinPersonId) {
+  const live = yield* liveConnections(turn.orgId);
+  const held = new Set<string>();
+  for (const row of live)
+    if (
+      row.kind === "builtin" &&
+      (yield* holds(turn.orgId, asker, "mailbox", row.connectionId).pipe(
+        Effect.orElseSucceed(() => false),
+      ))
+    )
+      held.add(row.connectionId);
+  const rows = live.filter((row) =>
+    row.kind === "builtin" ? held.has(row.connectionId) : connectionAllowsTeammates(row),
+  );
+  return { company: false, person: null, alone: null, rows, held: held as ReadonlySet<string> };
+});
+
+/** The company mailboxes among `live` that everyone behind a shared turn holds (`turnHolds`). */
+const heldMailboxes = Effect.fnUntraced(function* (turn: Turn, live: ReadonlyArray<ConnectionRow>) {
+  const held = new Set<string>();
+  for (const row of live)
+    if (
+      row.kind === "builtin" &&
+      (yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", row.connectionId))
+    )
+      held.add(row.connectionId);
+  return held;
+});
+
+/** Whether a connection answers to `name` as `resolveAmong` reads it: id, address or label. */
+const answersTo = (name: string) => {
+  const wanted = name.trim().toLowerCase();
+  return (row: { connectionId: string; accountLabel: string | null; label: string }) =>
+    row.connectionId === name.trim() ||
+    row.accountLabel?.toLowerCase() === wanted ||
+    row.label.toLowerCase() === wanted;
+};
+
+/**
+ * Why a person's own mailbox named by id, address or label can't be read in this turn: its person
+ * hears it is theirs, a turn only the owner level reads hears whose it is. Undefined when a mailbox
+ * the turn reaches answers to it, none does, or for anyone else: they get the not-found answer
+ * (`NOT_FOUND_HERE`), so a guess learns nothing.
+ */
+export const ownMailboxOutOfTurn = Effect.fn("KinConnections.ownMailboxOutOfTurn")(function* (
+  turn: Turn,
+  name: string,
+  reached: ReadonlyArray<ConnectionRow>,
+) {
+  if (reached.some(answersTo(name))) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const wanted = name.trim().toLowerCase();
+  const [row] = yield* sql<{ personId: string; owner: string }>`
+    SELECT k.person_id AS "personId", p.display_name AS owner
+    FROM kin_connections k JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.person_id
+      AND p.removed_at IS NULL
+    WHERE k.org_id = ${turn.orgId} AND k.removed_at IS NULL AND k.person_id IS NOT NULL
+      AND k.kind = 'builtin' AND (k.connection_id = ${name.trim()} OR lower(k.account_label) = ${wanted}
+        OR lower(k.label) = ${wanted})
+      AND k.connection_id NOT IN ${sql.in(["", ...reached.map((one) => one.connectionId)])}
+    ORDER BY k.connection_id LIMIT 1`;
+  if (row === undefined) return undefined;
+  const askers = (yield* peopleBehind(turn))?.askers ?? new Set<string>();
+  if (askers.size === 1 && askers.has(KinPersonId.make(row.personId)))
+    return OWN_MAILBOX_NOT_HERE(row.owner);
+  return (yield* effectiveAudience(turn)) === "owner_only"
+    ? SOMEONE_ELSES_MAILBOX(row.owner, (yield* mailboxPerson(turn)) !== null)
+    : undefined;
+});
+
+/**
+ * A note for the list: an asker's own mailboxes this turn doesn't read; and, where only the owner
+ * level reads, whose own mailboxes are connected, so the agent never calls them unconnected.
+ */
+export const ownMailboxesOutOfTurn = Effect.fn("KinConnections.ownMailboxesOutOfTurn")(function* (
+  turn: Turn,
+  reached: ReadonlyArray<ConnectionRow>,
+) {
+  const askers = [...((yield* peopleBehind(turn))?.askers ?? [])];
+  const ownerOnly = (yield* effectiveAudience(turn)) === "owner_only";
+  if (askers.length === 0 && !ownerOnly) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ connectionId: string; personId: string; owner: string }>`
+    SELECT k.connection_id AS "connectionId", k.person_id AS "personId", p.display_name AS owner
+    FROM kin_connections k JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.person_id
+      AND p.removed_at IS NULL
+    WHERE k.org_id = ${turn.orgId} AND k.removed_at IS NULL AND k.kind = 'builtin'
+      AND k.person_id IS NOT NULL
+      AND (${ownerOnly ? 1 : 0} = 1 OR k.person_id IN ${sql.in(["", ...askers])})
+    ORDER BY p.display_name, k.connection_id`;
+  const unread = rows.filter(
+    (row) => !reached.some((one) => one.connectionId === row.connectionId),
+  );
+  const mine = unread.some((row) => askers.includes(KinPersonId.make(row.personId)));
+  const others = [
+    ...new Set(
+      unread
+        .filter((row) => !askers.includes(KinPersonId.make(row.personId)))
+        .map((row) => row.owner),
+    ),
+  ];
+  const direct = ownerOnly && others.length > 0 && (yield* mailboxPerson(turn)) !== null;
+  const notes = [
+    ...(mine ? [OWN_MAILBOXES_ELSEWHERE] : []),
+    ...(ownerOnly && others.length > 0 ? [OTHERS_OWN_MAILBOXES(others, direct)] : []),
+  ];
+  return notes.length === 0 ? undefined : notes.join(" ");
+});
+
+export const OWN_MAILBOX_NOT_HERE = (owner: string) =>
+  `That mailbox is ${owner}'s own. It is read only when ${owner} asks in their own chat with an agent and nobody else is in the turn; this turn isn't that. Nothing was read. Tell them in one line to ask in their own chat with you.`;
+const ASK_THEM = (owner: string) =>
+  `Ask ${owner} for one read with kin_connection_call, connection mail, arguments.mailboxPerson set to their name. Only their Allow once reads it.`;
+const ASK_IN_OWN_CHAT = "Whoever wants a read can ask for it in their own chat with you.";
+/** Where only the owner level reads: whose it is and the way forward, never "not connected". */
+export const SOMEONE_ELSES_MAILBOX = (owner: string, direct = true) =>
+  `That mailbox is ${owner}'s own and private to them: you need their tap for a read here. Nothing was read. ${direct ? ASK_THEM(owner) : ASK_IN_OWN_CHAT}`;
+/** Someone else's own mailbox and a name nothing answers to get these same words. */
+export const NOT_FOUND_HERE =
+  "No connection you can use here answers to that name; kin_connection_tools lists them. For a company mailbox only the person asking holds, start one helper for them (kin_helpers with forAsker) and pass on what it finds. Someone else's own mailbox needs their Allow once.";
+export const OTHERS_OWN_MAILBOXES = (owners: ReadonlyArray<string>, direct = true) =>
+  `${owners.join(", ")} ${owners.length === 1 ? "has an own mailbox" : "each have own mailboxes"} connected, private to ${owners.length === 1 ? "them" : "each"}: each read for someone else needs their tap. Asked about one, say whose it is and that it is private, never that it isn't connected. ${direct ? ASK_THEM(owners.length === 1 ? owners[0]! : "them") : ASK_IN_OWN_CHAT}`;
+const OWN_MAILBOXES_ELSEWHERE =
+  "Own mailboxes of whoever asked here aren't read in this turn: someone else asked or reads here. Each is read when its person asks in their own chat with an agent and nobody else is in the turn; say so if asked about one.";
 
 /** Names no connection, so a teammate reading the chat learns none's name. */
 export const CLOSED_TO_TEAMMATES_UNNAMED =

@@ -56,7 +56,9 @@ import {
 import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import { fileOpen } from "../work/teamView.ts";
+import { holds } from "../people/handoverRows.ts";
+import { docFileActions } from "../work/docs.ts";
+import { fileOpen, KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
@@ -123,7 +125,7 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
 export { OUTSIDE_FILES };
-const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Avalon Flow app.";
+const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
 export const moneyRole = (role: string) => role === "money" || role.startsWith("money.");
@@ -280,7 +282,12 @@ export function build(
     return chain;
   });
 
-  const itemOf = (chain: ReadonlyArray<Row>, now: number, afterReading?: string): KinFileItem => {
+  const itemOf = (
+    chain: ReadonlyArray<Row>,
+    now: number,
+    afterReading?: string,
+    docCan?: { readonly rename: boolean; readonly move: boolean; readonly trash: boolean },
+  ): KinFileItem => {
     const row = chain.at(-1)!;
     const parentAudience = audienceOf(chain.slice(0, -1));
     return {
@@ -301,6 +308,7 @@ export function build(
             doc: {
               key: row.docKey,
               ...(row.whatWeSell === 1 ? { whatWeSell: true as const } : {}),
+              ...(docCan === undefined ? {} : { can: docCan }),
             },
           }),
       ...(row.kind === "file" && row.bytes !== null ? { bytes: row.bytes } : {}),
@@ -346,6 +354,79 @@ export function build(
         rendered.set(row.fileId, renderSource(row.afterReading, viewer.all, reader));
     }
     return rendered;
+  });
+  const docAccessFor = Effect.fn("KinFiles.docAccessFor")(function* (
+    orgId: KinOrgId,
+    viewer: Viewer,
+    chains: ReadonlyArray<ReadonlyArray<Row>>,
+  ) {
+    const recordIds = chains.flatMap((chain) => {
+      const row = chain.at(-1);
+      return row?.recordId == null ? [] : [row.recordId];
+    });
+    if (recordIds.length === 0)
+      return new Map<
+        string,
+        { readonly rename: boolean; readonly move: boolean; readonly trash: boolean }
+      >();
+    if (viewer.all) {
+      const restricted = new Map<
+        string,
+        { readonly rename: boolean; readonly move: boolean; readonly trash: boolean }
+      >();
+      for (const chain of chains) {
+        const row = chain.at(-1);
+        if (row?.recordId != null && row.whatWeSell === 1)
+          restricted.set(row.recordId, { rename: true, move: true, trash: false });
+      }
+      return restricted;
+    }
+    return yield* docFileActions(
+      orgId,
+      viewerOfPeople(viewer.people.map((person) => person.personId)),
+      recordIds,
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  });
+  const itemsFor = Effect.fn("KinFiles.itemsFor")(function* (
+    orgId: KinOrgId,
+    viewer: Viewer,
+    chains: ReadonlyArray<ReadonlyArray<Row>>,
+    now: number,
+    actor?: FilesActor,
+  ) {
+    const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
+    const access = yield* docAccessFor(orgId, viewer, chains);
+    const protectedIds = new Set<string>();
+    if (!viewer.all) {
+      const folders: string[] = [];
+      for (const chain of chains) {
+        const row = chain.at(-1)!;
+        if (row.kind !== "folder" || row.parentId === null || row.trashedAt !== null) continue;
+        if (filingRole(row.role) !== null) protectedIds.add(row.fileId);
+        else folders.push(row.fileId);
+      }
+      // A filing home may have been moved inside an ordinary folder. Walk up from
+      // live, unreleased roles once per page, without returning any children's names.
+      if (folders.length) {
+        const parents = yield* sql<{ id: string }>`WITH RECURSIVE above(id) AS (
+          SELECT parent_id FROM kin_files WHERE org_id=${orgId} AND trashed_at IS NULL
+            AND role IS NOT NULL AND instr(role, '~')=0
+          UNION SELECT f.parent_id FROM kin_files f JOIN above ON f.file_id=above.id
+            WHERE f.org_id=${orgId} AND f.trashed_at IS NULL
+        ) SELECT id FROM above WHERE id IN ${sql.in(folders)}`;
+        for (const { id } of parents) protectedIds.add(id);
+      }
+    }
+    return (chain: ReadonlyArray<Row>): KinFileItem => {
+      const row = chain.at(-1)!;
+      const item = itemOf(
+        chain,
+        now,
+        labels.get(row.fileId),
+        row.recordId === null ? undefined : access.get(row.recordId),
+      );
+      return protectedIds.has(row.fileId) ? { ...item, canTrash: false } : item;
+    };
   });
   const stepsOf = (chain: ReadonlyArray<Row>): ReadonlyArray<KinFileStep> =>
     chain.slice(0, -1).map((row) => ({ id: row.fileId, name: row.name }));
@@ -756,13 +837,31 @@ export function build(
     const stamp = yield* readOutsideStamp({ orgId, wakeupId: actor.wakeupId as never });
     if (stamp !== undefined) return yield* refused(OUTSIDE_FILES);
   });
-  /** Widening is a person's own tap, at the owner level; anyone else is told to ask the owner. */
-  const guardWiden = (actor: FilesActor, viewer: Viewer) =>
-    !isOwnTap(actor)
-      ? Effect.fail(refused(ASK_OWNER))
-      : !viewer.all
-        ? Effect.fail(refused(OWNERS_ONLY))
-        : Effect.void;
+  /** Whether `actor` is owner-level or holds the Files handover (never opens unseen items). */
+  const hasFiles = Effect.fn("KinFiles.hasFiles")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    viewer: Viewer,
+  ) {
+    if (viewer.all) return true;
+    if (actor._tag !== "person" || viewer.people.length === 0) return false;
+    return yield* holds(orgId, actor.personId, "files").pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.tapError((cause) => Effect.logWarning("KinFiles.hasFiles failed", { cause })),
+      Effect.mapError(
+        () => new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
+      ),
+    );
+  });
+  /** Widening is a person's own tap, at the owner level or holding Files; anyone else asks. */
+  const guardWiden = Effect.fn("KinFiles.guardWiden")(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    viewer: Viewer,
+  ) {
+    if (!isOwnTap(actor)) return yield* refused(ASK_OWNER);
+    if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
+  });
   const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
 
   /**
@@ -906,7 +1005,7 @@ export function build(
           return yield* invalid(`"${node.name}" can't be a name in Files.`);
     }
     if (proposal.label !== undefined && opens(proposal.label.before, proposal.label.after))
-      yield* guardWiden(actor, viewer);
+      yield* guardWiden(orgId, actor, viewer);
     const wider = new Set(
       proposal.outcomes.flatMap((outcome, n) =>
         exceeds(reachOf(outcome.after), outcome.before) ? [n] : [],
@@ -919,8 +1018,8 @@ export function build(
       return yield* invalid(PRIVATE_MAIL);
     if (wider.size === 0 || proposal.whenWider === "keepNarrow")
       return { _tag: "go", narrow: wider } satisfies Verdict;
-    if (!(isOwnTap(actor) && viewer.all)) {
-      yield* guardWiden(actor, viewer);
+    if (!(isOwnTap(actor) && (yield* hasFiles(orgId, actor, viewer)))) {
+      yield* guardWiden(orgId, actor, viewer);
       return yield* refused(ASK_OWNER);
     }
     // Every route that widens (move, copy, Who can see, Undo) runs only from a plan this host
@@ -1003,11 +1102,12 @@ export function build(
           narrow: new Set<number>(),
           recheck: Effect.gen(function* () {
             const viewer = yield* viewerOf(orgId, actor);
+            const allowed = yield* hasFiles(orgId, actor, viewer);
             const now = yield* gainsPerItem(orgId, widening);
             const same = now.every(
               (people, n) => idsOf(people).join(",") === idsOf(perItem[n]!).join(","),
             );
-            if (!viewer.all || !same) return yield* replan;
+            if (!allowed || !same) return yield* replan;
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         } satisfies Verdict;
     }
@@ -1518,13 +1618,13 @@ export function build(
       const shown = chains.filter(
         (chain) => filed === undefined || chain.some((node) => node.fileId === filed),
       );
-      const labels = yield* outsideLabelsFor(orgId, viewer, shown, actor);
+      const item = yield* itemsFor(orgId, viewer, shown, now, actor);
       const page: KinFilesListResult = {
         path: [],
         ...(input.view === "trash" && filed === undefined
           ? { trashRevision: trashRevision(shown.map((chain) => chain.at(-1)!)) }
           : {}),
-        items: shown.map((chain) => itemOf(chain, now, labels.get(chain.at(-1)!.fileId))),
+        items: shown.map(item),
       };
       return page;
     }
@@ -1549,11 +1649,12 @@ export function build(
             : 1
           : a.at(-1)!.name.localeCompare(b.at(-1)!.name),
       );
-    const labels = yield* outsideLabelsFor(orgId, viewer, visibleChains, actor);
-    const items = visibleChains.map((chain) =>
-      itemOf(chain, now, labels.get(chain.at(-1)!.fileId)),
-    );
-    return { folder: itemOf(folderChain, now), path: stepsOf(folderChain), items };
+    const item = yield* itemsFor(orgId, viewer, [folderChain, ...visibleChains], now, actor);
+    return {
+      folder: item(folderChain),
+      path: stepsOf(folderChain),
+      items: visibleChains.map(item),
+    };
   });
 
   const resolvePath = Effect.fn("KinFiles.resolvePath")(function* (
@@ -1597,9 +1698,9 @@ export function build(
     const row = chain.at(-1)!;
     const now = yield* Clock.currentTimeMillis;
     const copy = row.kind === "file" && !trashedIn(chain) ? yield* storedOf(orgId, row) : undefined;
-    const labels = yield* outsideLabelsFor(orgId, viewer, [chain], actor);
+    const item = yield* itemsFor(orgId, viewer, [chain], now, actor);
     return {
-      item: itemOf(chain, now, labels.get(row.fileId)),
+      item: item(chain),
       path: stepsOf(chain),
       ...(copy === undefined
         ? {}
@@ -1721,12 +1822,9 @@ export function build(
       (chain) => !trashedIn(chain),
     );
     const now = yield* Clock.currentTimeMillis;
-    const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
+    const item = yield* itemsFor(orgId, viewer, chains, now, actor);
     return {
-      hits: chains.map((chain) => ({
-        item: itemOf(chain, now, labels.get(chain.at(-1)!.fileId)),
-        path: stepsOf(chain),
-      })),
+      hits: chains.map((chain) => ({ item: item(chain), path: stepsOf(chain) })),
     };
   });
 
@@ -1909,10 +2007,10 @@ export function build(
   ) {
     const shown = yield* visible(orgId, viewer, ids);
     const now = yield* Clock.currentTimeMillis;
-    const labels = yield* outsideLabelsFor(orgId, viewer, [...shown.values()]);
+    const item = yield* itemsFor(orgId, viewer, [...shown.values()], now);
     return ids.flatMap((id) => {
       const chain = shown.get(id);
-      return chain === undefined ? [] : [itemOf(chain, now, labels.get(id))];
+      return chain === undefined ? [] : [item(chain)];
     });
   });
   const liveFolder = Effect.fn("KinFiles.liveFolder")(function* (
@@ -2408,6 +2506,38 @@ export function build(
         lines.push(`Create “${name}” in ${path(parent)}`);
         continue;
       }
+      if (change.op === "trash") {
+        const chain = yield* open(change.id);
+        const row = chain.at(-1)!;
+        if (!row.parentId || row.recordId !== null)
+          return yield* invalid("Open this item in Files to change it.");
+        yield* guardAgentFolder(orgId, agent, viewer, chain);
+        if (
+          !viewer.all &&
+          (filingRole(row.role) !== null ||
+            (yield* subtreeNow(draft, chain)).some((at) => filingRole(at.at(-1)!.role) !== null))
+        )
+          return yield* refused(OWNERS_ONLY);
+        yield* planTrash(draft, actor, viewer, batch, chain);
+        lines.push(`Move ${path(chain)} to Trash`);
+        continue;
+      }
+      if (change.op === "restore") {
+        const chain = yield* chainNow(draft, change.id);
+        const row = chain.at(-1);
+        if (
+          !chain.length ||
+          row === undefined ||
+          row.trashedAt === null ||
+          !(yield* seenNow(draft, viewer, [chain])).has(change.id)
+        )
+          return yield* notFound;
+        if (row.recordId !== null) return yield* invalid("Open this item in Files to change it.");
+        yield* guardAgentFolder(orgId, agent, viewer, chain);
+        const placed = yield* planRestore(draft, actor, batch, chain);
+        lines.push(`Restore “${row.name}” to ${placed.folder.name || "Files"}`);
+        continue;
+      }
       const chain = yield* open(change.id);
       const row = chain.at(-1)!;
       if (!row.parentId || row.recordId !== null)
@@ -2770,20 +2900,60 @@ export function build(
     orgId: KinOrgId,
     actor: FilesActor,
     rows: ReadonlyArray<Row>,
+    viewer?: Viewer,
   ) {
     const batchId = newBatch();
     const indexed = yield* rowsBy(sql`f.org_id = ${orgId} ORDER BY f.serial`);
     const byId = new Map(indexed.map((row) => [row.fileId, row]));
     const bySlot = new Map(rows.map((row) => [row.fileId, [row]]));
+    const descendants: Array<{
+      readonly row: Row;
+      readonly slot: Row;
+      readonly chain: ReadonlyArray<Row>;
+    }> = [];
     for (const row of indexed)
       if (row.trashedAt === null) {
-        const slot = chainIn(byId, row.fileId).findLast((node) => node.trashedAt !== null);
-        if (slot !== undefined) bySlot.get(slot.fileId)?.push(row);
+        const chain = chainIn(byId, row.fileId);
+        const slot = chain.findLast((node) => node.trashedAt !== null);
+        if (slot !== undefined && bySlot.has(slot.fileId)) descendants.push({ row, slot, chain });
       }
+    const shown =
+      viewer === undefined || viewer.all || descendants.length === 0
+        ? undefined
+        : yield* visible(
+            orgId,
+            viewer,
+            descendants.map((one) => one.row.fileId),
+          );
+    const hidden = new Set(
+      shown === undefined
+        ? []
+        : descendants.flatMap((one) => (shown.has(one.row.fileId) ? [] : [one.row.fileId])),
+    );
+    const keptHidden: Array<{ readonly row: Row; readonly slot: Row; readonly reach: string }> = [];
+    for (const one of descendants) {
+      if (!hidden.has(one.row.fileId)) {
+        bySlot.get(one.slot.fileId)!.push(one.row);
+        continue;
+      }
+      if (!hidden.has(one.row.parentId ?? ""))
+        keptHidden.push({
+          row: one.row,
+          slot: one.slot,
+          reach: yield* encodeReach(reachOf(one.chain)),
+        });
+    }
     const root = indexed.find((one) => one.parentId === null);
     yield* run([
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis;
+        if (root !== undefined)
+          for (const { row, slot, reach } of keptHidden)
+            yield* sql`UPDATE kin_files SET parent_id = ${root.fileId},
+                trashed_at = ${slot.trashedAt}, trashed_by_kind = ${slot.trashedByKind},
+                trashed_by_id = ${slot.trashedById}, trashed_by_key = ${slot.trashedByKey},
+                trashed_reach_json = ${reach}
+              WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         for (const purged of [...bySlot.values()].flat()) {
           yield* record(
             orgId,
@@ -2818,7 +2988,7 @@ export function build(
     yield* dropUnusedCopies(orgId);
     return rows.length;
   });
-  /** Only the owner's or a co-owner's own tap, for the Trash page their confirm named. */
+  /** Owner level or Files holder's own tap, for the Trash page their confirm named. */
   const emptyTrash = Effect.fn("KinFiles.emptyTrash")(function* (
     orgId: KinOrgId,
     actor: FilesActor,
@@ -2826,7 +2996,8 @@ export function build(
     revision: string | undefined,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
-    if (!isOwnTap(actor) || !viewer.all) return yield* refused(OWNERS_ONLY);
+    if (!isOwnTap(actor) || !(yield* hasFiles(orgId, actor, viewer)))
+      return yield* refused(OWNERS_ONLY);
     if (revision === undefined)
       return yield* invalid("Update Avalon Flow and open Trash again before emptying it.");
     yield* ensureTree(orgId);
@@ -2839,7 +3010,7 @@ export function build(
           );
         if (trashRevision(rows) !== revision)
           return yield* invalid("Trash changed. Review the items before emptying it.");
-        return { removed: yield* purge(orgId, actor, rows) };
+        return { removed: yield* purge(orgId, actor, rows, viewer) };
       }),
     );
   });
@@ -3180,7 +3351,7 @@ export function build(
                       destinations.size
                   )
                     return yield* notFound;
-                  yield* guardWiden(actor, liveViewer);
+                  yield* guardWiden(orgId, actor, liveViewer);
                   return yield* bindPlan(
                     orgId,
                     actor,
@@ -3745,7 +3916,19 @@ export function build(
     const latest = yield* activity(orgId, actor, { limit: 1 });
     const [all] = yield* sql<{ seq: number | null }>`SELECT MAX(seq) AS seq FROM kin_file_changes
       WHERE org_id = ${orgId}`;
-    return `${latest.changes[0]?.id ?? ""}:${(yield* viewerOf(orgId, actor)).all ? (all?.seq ?? 0) : 0}`;
+    const viewer = yield* viewerOf(orgId, actor);
+    const docsViewer = viewer.all
+      ? KIN_OWNER_LEVEL
+      : viewer.people.length > 0
+        ? viewerOfPeople(viewer.people.map((person) => person.personId))
+        : null;
+    const [docs] =
+      docsViewer === null
+        ? [{ total: 0 }]
+        : yield* sql<{ total: number }>`SELECT COALESCE(SUM(r.rev), 0) AS total
+            FROM kin_records r
+            WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${seenBy(sql, docsViewer)}`;
+    return `${latest.changes[0]?.id ?? ""}:${viewer.all ? (all?.seq ?? 0) : 0}:${docs?.total ?? 0}`;
   });
   const changes = (orgId: KinOrgId, actor: FilesActor) =>
     Stream.unwrap(
@@ -3823,24 +4006,77 @@ export function build(
 
   /** Files whose bytes Files no longer holds; it changes nothing, and says what it found. */
   const check = Effect.fn("KinFiles.check")(function* (orgId: KinOrgId, actor: FilesActor) {
-    if (!(yield* viewerOf(orgId, actor)).all) return yield* refused(OWNERS_ONLY);
+    const viewer = yield* viewerOf(orgId, actor);
+    if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
     yield* rootOf(orgId);
     const rows = yield* rowsBy(sql`f.org_id = ${orgId}`);
+    const shown = viewer.all
+      ? undefined
+      : yield* visible(
+          orgId,
+          viewer,
+          rows.filter((row) => row.kind === "file" && row.sha256 !== null).map((row) => row.fileId),
+        );
     const byId = new Map(rows.map((row) => [row.fileId, row]));
     const problems: Array<KinFilesProblem> = [];
     for (const row of rows) {
       if (row.kind !== "file" || row.sha256 === null) continue;
+      if (shown !== undefined && !shown.has(row.fileId)) continue;
       if ((yield* storedOf(orgId, row)) !== undefined) continue;
-      const shown =
+      const shownPath =
         row.trashedAt !== null
           ? `Trash › ${row.name}`
           : chainIn(byId, row.fileId)
               .slice(1)
               .map((node) => node.name)
               .join(" › ");
-      problems.push({ id: row.fileId, path: shown, problem: "missing" });
+      problems.push({ id: row.fileId, path: shownPath, problem: "missing" });
     }
     return { checkedAt: iso(yield* Clock.currentTimeMillis), problems };
+  });
+
+  const docHasOwnOwnersLabel = Effect.fn("KinFiles.docHasOwnOwnersLabel")(function* (
+    orgId: KinOrgId,
+    recordId: string,
+  ) {
+    const [row] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.record_id = ${recordId}`);
+    if (row === undefined) return false;
+    const chain = yield* chainOf(orgId, row.fileId);
+    const leaf = chain.at(-1);
+    return (
+      leaf !== undefined &&
+      !trashedIn(chain) &&
+      leaf.audience === "owners" &&
+      leaf.untrusted === 0 &&
+      !kinMarkFixed(chain) &&
+      audienceOf(chain.slice(0, -1)) === "team"
+    );
+  });
+
+  const clearDocOwnersLabel = Effect.fn("KinFiles.clearDocOwnersLabel")(function* (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+    recordId: string,
+  ) {
+    yield* lockedChange(
+      Effect.gen(function* () {
+        const [row] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.record_id = ${recordId}`);
+        if (row === undefined) return;
+        const chain = yield* chainOf(orgId, row.fileId);
+        const leaf = chain.at(-1);
+        if (
+          leaf === undefined ||
+          trashedIn(chain) ||
+          leaf.audience !== "owners" ||
+          leaf.untrusted === 1 ||
+          kinMarkFixed(chain)
+        )
+          return;
+        const draft = draftOf(orgId);
+        planLabel(draft, { _tag: "person", personId, ownTap: true }, newBatch(), chain, null);
+        yield* run([...draft.steps, announce(orgId)]);
+      }),
+    );
   });
 
   return {
@@ -3887,6 +4123,8 @@ export function build(
     readForAgent,
     saveForAgent,
     check,
+    docHasOwnOwnersLabel,
+    clearDocOwnersLabel,
     /** Kin's own filing, for docs, bills and the backfill (`upkeep.ts`): no viewer, no refusals. */
     own: {
       sql,
@@ -3908,6 +4146,7 @@ export function build(
       chainNow,
       planMove,
       run,
+      announce,
       trashedIn,
       blobs,
       starting: STARTING,

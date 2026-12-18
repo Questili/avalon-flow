@@ -87,7 +87,7 @@ function KinProjectLeadChoices(props: KinWorkTarget & { readonly projectKey: Kin
       <EmptyState
         variant="plain"
         title="You can't change the project lead"
-        detail="Only the owner or a co-owner can do that."
+        detail="Only an owner can do that."
       />
     );
   if (state._tag !== "ready") {

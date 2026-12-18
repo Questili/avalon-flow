@@ -52,6 +52,8 @@ import {
 import * as KinLevels from "./KinLevels.ts";
 import { directKey } from "./LeadAccess.ts";
 import { markNoticesRead, OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { privateTo } from "../connections/privateTurn.ts";
+import { holds } from "../people/handoverRows.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
@@ -112,6 +114,9 @@ type ReadInput = Parameters<KinChatService["Service"]["read"]>[1];
  * A lead's posts, cards, questions and reactions behind its permission in the chat: below L1 it
  * is refused, except in its own direct chat with its owner, where it always talks.
  */
+/** The gate's refusal of a write below its level, outside the lead's own chat with its owner. */
+export const CANT_POST = "You can't post in this chat. Nothing was sent.";
+
 export class KinLevelGate extends Context.Service<
   KinLevelGate,
   {
@@ -139,6 +144,7 @@ export class KinLevelGate extends Context.Service<
       agent: AgentIdentity,
       personId: KinPersonId,
       input: PostToInput,
+      bind?: (message: KinMessage) => Effect.Effect<void, SqlError.SqlError>,
     ) => Effect.Effect<(KinMessage & { readonly replaced?: number }) | HeldPost, KinChatError>;
     /** Adds to an existing message under the same gate as a post. */
     readonly extend: (
@@ -324,10 +330,7 @@ const make = Effect.gen(function* () {
     Effect.mapError(toPersistenceSqlError("KinLevelGate.turnOf")),
   );
 
-  const notAllowed = new KinChatError({
-    reason: "not_allowed",
-    message: "You can't post in this chat. Nothing was sent.",
-  });
+  const notAllowed = new KinChatError({ reason: "not_allowed", message: CANT_POST });
 
   const chatRules = new Map<string, KinBlockRuleId>([
     [AUDIENCE_MOVED, "level.audience_moved"],
@@ -558,13 +561,23 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** After an outside read a turn asks into no chat but its own, as `KinAsks.open` refuses. */
+  /**
+   * After an outside read a turn asks into no chat but its own, as `KinAsks.open` refuses, except
+   * a books holder's own chat when they asked or nobody did (`unconfirmedFacts.propose`).
+   */
   const notAfterOutside = Effect.fn("KinLevelGate.notAfterOutside")(
-    function* (agent: AgentIdentity, chatId: KinChatId) {
+    function* (agent: AgentIdentity, chatId: KinChatId, personId: KinPersonId) {
       if (agent.wakeupId === undefined) return;
       const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
       if ((yield* outsideStamp(turn)) === undefined) return;
       if ((yield* turnChat(turn))?.chatId === chatId) return;
+      const asker = yield* turnAsker(turn);
+      if (
+        (yield* privateTo(turn)) === null &&
+        (asker === null || asker === personId) &&
+        (yield* holds(agent.orgId, personId, "books"))
+      )
+        return;
       return yield* new KinChatError({ reason: "invalid_state", message: OUTSIDE_ASK });
     },
     Effect.provideService(SqlClient.SqlClient, sql),
@@ -683,7 +696,7 @@ const make = Effect.gen(function* () {
     ),
     // Words, and files only as `chatFiles.ts` let them through: no doc reference, which could
     // carry what the text check can't read.
-    postTo: Effect.fn("KinLevelGate.postTo")((agent, personId, input) =>
+    postTo: Effect.fn("KinLevelGate.postTo")((agent, personId, input, bind) =>
       gated(
         "gated message",
         agent,
@@ -716,6 +729,7 @@ const make = Effect.gen(function* () {
               ? {}
               : { preStoredAttachments: input.preStoredAttachments }),
           });
+          if (bind !== undefined) yield* bind(sent);
           if (senderId !== null && senderId !== personId) {
             const source = turn === undefined ? undefined : yield* turnChat(turn);
             yield* queuePersonPush(
@@ -785,7 +799,7 @@ const make = Effect.gen(function* () {
         "gated ask to",
         agent,
         input.chatId,
-        notAfterOutside(agent, input.chatId).pipe(
+        notAfterOutside(agent, input.chatId, personId).pipe(
           Effect.andThen(askHeld(agent, personId, input, bind)),
         ),
         {

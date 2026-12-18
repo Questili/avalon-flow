@@ -210,8 +210,9 @@ export const listNames = Effect.fn("KinShellChanges.listNames")(function* (
 });
 
 /**
- * Stores the change as asked against the shell, bound to its card, and declines every older
- * unanswered shell card, in the card's own transaction. Returns the older cards to close.
+ * Stores the change as asked against the shell, bound to its card (none when it applies at once),
+ * and declines every older unanswered shell card, in the card's own transaction. Returns the older
+ * cards to close.
  */
 export const bindShellChange = Effect.fn("KinShellChanges.bind")(function* (input: {
   readonly orgId: KinOrgId;
@@ -221,7 +222,7 @@ export const bindShellChange = Effect.fn("KinShellChanges.bind")(function* (inpu
   readonly before: ReadonlyArray<KinShellSection>;
   readonly after: ReadonlyArray<KinShellSection>;
   readonly baseRev: number;
-  readonly widgetId: string;
+  readonly widgetId: string | null;
   readonly now: number;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -294,7 +295,7 @@ export const answerShellChange = Effect.fn("KinShellChanges.answer")(function* (
   if (!(yield* ownerLevel(input.orgId, personId).pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner changes how Avalon Flow is set up for the company.",
+      message: "Only an owner changes how Avalon Flow is set up for the company.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({
@@ -311,18 +312,32 @@ export const answerShellChange = Effect.fn("KinShellChanges.answer")(function* (
       WHERE org_id = ${input.orgId} AND change_id = ${row.changeId}`;
     return { title: "Not changed", text: "You said no, so Avalon Flow stays set up as it was." };
   }
-  if ((yield* get(input.orgId)).rev !== row.baseRev)
-    return yield* new KinChatError({
-      reason: "conflict",
-      message:
-        "How Avalon Flow is set up changed since this card was made, so nothing was changed. Ask for the change again.",
-    });
-  const { after } = yield* decodeChange(row.patch).pipe(Effect.orDie);
-  yield* set(input.orgId, personId, row.baseRev, after);
-  yield* sql`UPDATE kin_profile_changes SET applied_at = ${input.now}
-    WHERE org_id = ${input.orgId} AND change_id = ${row.changeId}`;
+  yield* applyShellChange(input.orgId, row.changeId, personId, input.now);
   return {
     title: "Changed",
     text: "Saved. To change it back, ask again or use Settings.",
   };
+});
+
+/** Confirm's writer: the stored sections, as `personId`, only at the revision asked against. */
+export const applyShellChange = Effect.fn("KinShellChanges.apply")(function* (
+  orgId: KinOrgId,
+  changeId: string,
+  personId: KinPersonId,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ patch: string; baseRev: number }>`
+    SELECT patch_json AS patch, base_rev AS "baseRev" FROM kin_profile_changes
+    WHERE org_id = ${orgId} AND change_id = ${changeId}`;
+  if (row === undefined || (yield* get(orgId)).rev !== row.baseRev)
+    return yield* new KinChatError({
+      reason: "conflict",
+      message:
+        "How Avalon Flow is set up changed since this change was asked for, so nothing was changed. Ask for the change again.",
+    });
+  const { after } = yield* decodeChange(row.patch).pipe(Effect.orDie);
+  yield* set(orgId, personId, row.baseRev, after);
+  yield* sql`UPDATE kin_profile_changes SET applied_at = ${now}
+    WHERE org_id = ${orgId} AND change_id = ${changeId}`;
 });

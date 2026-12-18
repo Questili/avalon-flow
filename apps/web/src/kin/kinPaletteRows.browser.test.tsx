@@ -109,6 +109,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   spacesSeen.atom = spaces;
   // What the host lets this person start; off, as for T3's own palette tests.
   const granted = Atom.make(false).pipe(Atom.keepAlive);
+  const canListRules = Atom.make(true);
   grants.atom = granted;
   const leads = Atom.make(
     AsyncResult.success({ leads: [{ agentId: "agent-chief", domain: "finance" }], contacts: [] }),
@@ -130,7 +131,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       billsAdd: gated(actual.kinClient.billsAdd),
       bankSendersList: gated(actual.kinClient.bankSendersList),
       billSendersList: gated(actual.kinClient.billSendersList),
-      mailRulesList: gated(actual.kinClient.mailRulesList),
+      mailRulesList: { ...actual.kinClient.mailRulesList, permissionAtom: () => canListRules },
+      mailRuleResume: gated(actual.kinClient.mailRuleResume),
       inviteCreate: gated(actual.kinClient.inviteCreate),
     } as never,
   };
@@ -240,14 +242,14 @@ describe("Kin's rows in the command palette", () => {
     await expect.element(page.getByRole("option", { name: /^Money: who owes you/ })).toBeVisible();
   });
 
-  it("offers a teammate without Money no Money and no Dates, and Projects opens its tab", async () => {
+  it("offers a teammate without Money no Money but their calendars on Dates, and Projects opens its tab", async () => {
     setup(["chats", "tasks", "clients", "files"]);
     using _mac = onMac();
     await using screen = await renderPalette();
 
     const names = kinRowNames();
     expect(names.some((name) => name.startsWith("Money"))).toBe(false);
-    expect(names.some((name) => name.startsWith("Dates"))).toBe(false);
+    expect(names).toContain("Dates: your calendars");
     expect(names.some((name) => name.startsWith("Numbers"))).toBe(false);
     expect(names).toContain("Clients: who you work for, their projects and contacts⌘3");
     expect(names).toContain("Projects: how each one is going");
@@ -295,6 +297,7 @@ describe("Kin's rows in the command palette", () => {
       "action:change-appearance",
       "action:kin-chats",
       "action:kin-tasks",
+      "action:kin-dates",
       "action:kin-agent:agent-chief",
       "action:workspace-focus:1",
       "action:workspace-focus:-1",
@@ -336,6 +339,7 @@ describe("Kin's rows in the command palette", () => {
       "action:usage",
       "action:kin-chats",
       "action:kin-tasks",
+      "action:kin-dates",
       "action:kin-switch-list",
       "action:kin-agent:agent-chief",
       "action:workspace-focus:1",

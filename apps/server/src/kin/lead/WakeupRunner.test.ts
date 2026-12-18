@@ -641,6 +641,14 @@ describe("WakeupRunner", () => {
       access: "owner",
       activation: 1,
       changed: false,
+      reason: "condition_retired",
+      extra: "retired",
+    },
+    {
+      state: "on",
+      access: "owner",
+      activation: 1,
+      changed: false,
       reason: "setter_left",
       extra: "left",
     },
@@ -687,7 +695,8 @@ describe("WakeupRunner", () => {
         yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url_host,
         auth, reach, state, created_at, updated_at) VALUES (${orgId}, 'con_a710a70', 'google',
           'Accounts', 'builtin', 'gmail.googleapis.com', 'oauth', 'closed', 'active', 1, 1)`;
-        const match = '{"from":[],"subjectHas":[],"withFile":null,"classes":null}';
+        const extra = "extra" in scenario ? scenario.extra : undefined;
+        const match = `{"from":[],"subjectHas":[],"withFile":null,"classes":${extra === "retired" ? '["known_biller"]' : "null"}}`;
         const tapped = "File the Juniper Cold Chain invoice.";
         yield* sql`INSERT INTO kin_mail_rules (org_id, rule_id, connection_id, match_json, what,
         agent_id, chat_id, said_by, source_event, content_sha256, state, monthly_cap,
@@ -696,7 +705,6 @@ describe("WakeupRunner", () => {
           'meera', 'tap_a830a4', ${mailRuleContentHash(match, tapped)}, ${scenario.state}, 30,
           1, 1, ${scenario.activation})`;
         yield* sql`UPDATE kin_mail_rules SET month = '2026-11', fired = 1 WHERE rule_id = ${ruleId}`;
-        const extra = "extra" in scenario ? scenario.extra : undefined;
         if (extra === "left")
           yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = 'meera'`;
         if (extra === "disconnected")
@@ -757,7 +765,14 @@ describe("WakeupRunner", () => {
                   body: "The mail rule on Accounts was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.",
                 },
               ]
-            : [],
+            : extra === "retired"
+              ? [
+                  {
+                    chat_id: chatId,
+                    body: "The mail rule on Accounts uses a condition that isn't supported anymore, so it won't run. Edit it in Settings → Connections to choose another filter, or remove it.",
+                  },
+                ]
+              : [],
         );
       }).pipe(
         Effect.provide(

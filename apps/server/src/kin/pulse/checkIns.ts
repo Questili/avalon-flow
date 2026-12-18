@@ -1,5 +1,10 @@
-import { paused } from "../scheduled/controls.ts";
-import { scheduleRows, scheduledId } from "../scheduled/rows.ts";
+import { canResume, heldAfterOutside, paused, resumeSchedule } from "../scheduled/controls.ts";
+import {
+  personAccess,
+  PRIVATE_SCHEDULE_TITLE,
+  scheduleRows,
+  scheduledId,
+} from "../scheduled/rows.ts";
 import { isSealed } from "../replay/sealed.ts";
 import {
   KinAgentId,
@@ -13,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
@@ -22,7 +28,8 @@ import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { setWeeklyPipeline, weeklyPipelineOf } from "../work/dealStages.ts";
-import { theOwner, viewerOf } from "../work/ownerWork.ts";
+import { holds } from "../people/handoverRows.ts";
+import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
 import { BRIEF_SLUGS, onHostClock } from "./checkInSeeds.ts";
@@ -35,11 +42,13 @@ import { morningJson, morningOf, pageReaders } from "./personMorning.ts";
 
 const WEEKLY = "checkin-weekly";
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-const unread = <A, R>(self: Effect.Effect<A, KinChatError | SqlError.SqlError, R>) =>
+const unread = <A, R>(
+  self: Effect.Effect<A, KinChatError | SqlError.SqlError | Schema.SchemaError, R>,
+) =>
   Effect.mapError(self, (error) =>
-    error._tag === "SqlError"
-      ? new KinChatError({ reason: "unavailable", message: "Check-ins are unavailable." })
-      : error,
+    error._tag === "KinChatError"
+      ? error
+      : new KinChatError({ reason: "unavailable", message: "Check-ins are unavailable." }),
   );
 
 const leadsOf = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
@@ -50,39 +59,51 @@ const leadsOf = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} ORDER BY a.created_at, l.agent_id`;
 
-const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId) {
+const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: string) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(orgId);
   const now = yield* Clock.currentTimeMillis;
   const host = KinSchedules.hostTimeZone();
   const leads = yield* leadsOf(sql, orgId);
   const rows = yield* KinSchedules.listScheduleStates(sql, orgId);
+  const controls = new Map(
+    (yield* sql<{ id: string; pausedAt: number | null; note: string | null }>`
+        SELECT id, paused_at AS "pausedAt", note FROM kin_scheduled_control
+        WHERE org_id = ${orgId} AND paused_at IS NOT NULL`).map(
+      (control) => [control.id, control] as const,
+    ),
+  );
   const pipeline = yield* weeklyPipelineOf(orgId);
   const checkIns = [];
   for (const { row, task, on, live, nextRunAt } of rows) {
     if (row.checkIn !== 1 || row.deletedAt !== null) continue;
     const every = task === undefined ? undefined : KinSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
+    const control = controls.get(scheduledId("native", row.scheduleId));
+    const held = control !== undefined && heldAfterOutside(control);
     const own = onHostClock(every.at, every.days, host, zone, now);
     const covered = yield* coveredToday({
       orgId,
       scheduleId: row.scheduleId,
       days: own.days,
-      on: live,
+      on: live && !held,
       nextRunAt,
       zone,
       now,
     });
+    // Set in a turn private to one person: anyone else reads only that it exists.
+    const hidden = row.privateTo !== null && row.privateTo !== viewer;
     checkIns.push({
       scheduleId: row.scheduleId,
-      title: task.title,
-      what: task.prompt,
+      title: hidden ? PRIVATE_SCHEDULE_TITLE : task.title,
+      what: hidden ? "" : task.prompt,
       agentId: row.agentId,
       agentName: leads.find((lead) => lead.agentId === row.agentId)?.name ?? "A retired agent",
       at: own.at,
       days: own.days,
       around: KinSchedules.isAround(task, row.looseAt),
-      on,
+      on: on && !held,
+      ...(held && control.note !== null ? { pauseNote: control.note } : {}),
       runNowPending: yield* nativeTapPending(sql, row),
       ...(covered === undefined ? {} : { coveredToday: covered }),
       ...(row.scheduleId === WEEKLY ? { numbers: pipeline ? ["pipeline" as const] : [] } : {}),
@@ -95,12 +116,25 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId) {
   };
 });
 
+const manager = Effect.fn("KinCheckIns.manager")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const { person, teammate } = yield* viewerOf(people, orgId);
+  if (
+    teammate &&
+    !(yield* holds(orgId, person.personId, "agents").pipe(Effect.mapError(() => ownerOnly)))
+  )
+    return yield* ownerOnly;
+  return person;
+});
+
 export const list = Effect.fn("KinCheckIns.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
-  yield* theOwner(people, orgId);
-  return yield* read(orgId);
+  const viewer = yield* manager(people, orgId);
+  return yield* read(orgId, viewer.personId);
 }, unread);
 
 export const save = Effect.fn("KinCheckIns.save")(function* (
@@ -108,7 +142,7 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
   input: KinCheckInSaveInput,
 ) {
   if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
-  const person = yield* theOwner(people, input.orgId);
+  const person = yield* manager(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* KinSchedules.KinSchedules;
   const now = yield* Clock.currentTimeMillis;
@@ -146,7 +180,7 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
     checkIn: true,
     now,
   });
-  return yield* read(input.orgId);
+  return yield* read(input.orgId, person.personId);
 }, unread);
 
 export const act = Effect.fn("KinCheckIns.act")(function* (
@@ -154,7 +188,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
   input: KinCheckInActInput,
 ) {
   if (yield* isSealed) return yield* invalid("Scheduled is read-only in a sealed replay.");
-  yield* theOwner(people, input.orgId);
+  const viewer = yield* manager(people, input.orgId);
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const row = yield* KinSchedules.readSchedule(sql, input.orgId, input.scheduleId);
@@ -188,9 +222,31 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
       );
       break;
     case "turn_off":
+      yield* sql`UPDATE kin_schedules SET pending_enabled = 0, updated_at = ${now} WHERE ${where}`;
+      break;
     case "turn_on":
-      yield* sql`UPDATE kin_schedules SET pending_enabled = ${input.action === "turn_on" ? 1 : 0},
-        updated_at = ${now} WHERE ${where}`;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [current] = yield* scheduleRows(sql, input.orgId, {
+            id: scheduledId("native", input.scheduleId),
+            reader: viewer.personId,
+            includeCheckIns: true,
+          });
+          if (current !== undefined && heldAfterOutside(current)) {
+            const access = yield* personAccess(sql, input.orgId, viewer.personId);
+            if (
+              access === undefined ||
+              !canResume({ personId: viewer.personId, access: access.access }, current)
+            )
+              return yield* new KinChatError({
+                reason: "not_allowed",
+                message: "You can't lift this scheduled pause.",
+              });
+            yield* resumeSchedule(sql, input.orgId, current, now);
+          }
+          yield* sql`UPDATE kin_schedules SET pending_enabled = 1, updated_at = ${now} WHERE ${where}`;
+        }),
+      );
       break;
     case "remove":
       yield* sql`UPDATE kin_schedules SET deleted_at = ${now}, updated_at = ${now} WHERE ${where}`;
@@ -202,7 +258,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
       yield* setWeeklyPipeline(input.orgId, input.action === "numbers_on", now);
       break;
   }
-  return yield* read(input.orgId);
+  return yield* read(input.orgId, viewer.personId);
 }, unread);
 
 /** This person's own morning page, as Settings shows it, in their zone; none for who gets none. */

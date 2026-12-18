@@ -13,7 +13,6 @@ import {
   type KinWorkRef,
   type KinWorkViewId,
 } from "@t3tools/client-runtime/kin/kinWork";
-import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   KIN_CLIENTS,
   KIN_PROJECTS,
@@ -242,11 +241,8 @@ function ProjectPage(
     }
     return outcome.ok;
   };
-  // A project's lead adds its milestones too; the host checks they still lead it.
-  const leads =
-    view.lead.personId !== null &&
-    view.lead.personId === kinFeedViewer(props.directory.orgs, orgId).personId;
-  const addsMilestone = (canChange || leads) && view.adds && view.closed === null;
+  // Anyone on the project adds its milestones too; the host checks they still are.
+  const addsMilestone = (canChange || page.can?.edit === true) && view.adds && view.closed === null;
   const addTask =
     props.onAddTask === null || view.closed !== null || !view.adds
       ? null

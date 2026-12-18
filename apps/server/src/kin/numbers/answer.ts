@@ -2,7 +2,7 @@ import { KinAgentId, KinChatError, type KinOrgId, type KinPersonId } from "@t3to
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ownerLevel } from "../people/KinAccess.ts";
+import { holds } from "../people/handoverRows.ts";
 import { goalFields } from "../work/goals.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { ownerWriter } from "../work/ownerWork.ts";
@@ -10,7 +10,7 @@ import { decodeNumbersChange, NUMBERS_CHANGE } from "./numberRows.ts";
 import { drawCard } from "./watch.ts";
 
 /**
- * The answer on a numbers card: an owner-level Confirm makes or changes exactly the numbers it
+ * The answer on a numbers card: a Confirm makes or changes exactly the numbers it
  * lists, kept by the agent that asked, once, while nothing it names has changed. Its feed's one
  * schedule is made by the scheduled-tasks pass (`makeFeeds`). Undefined for any other card.
  */
@@ -30,10 +30,11 @@ export const answerNumbersChange = Effect.fn("KinNumbersWatch.answer")(function*
     WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId}
       AND substr(change_id, 1, 3) = ${NUMBERS_CHANGE}`;
   if (row === undefined) return undefined;
-  if (!(yield* ownerLevel(input.orgId, input.personId).pipe(Effect.orDie)))
+  if (!(yield* holds(input.orgId, input.personId, "company").pipe(Effect.orDie)))
     return yield* new KinChatError({
       reason: "not_allowed",
-      message: "Only the owner or a co-owner decides which numbers Avalon Flow watches.",
+      message:
+        "Only owners and teammates who manage company settings can decide which numbers Avalon Flow watches.",
     });
   if (input.via === "reaction")
     return yield* new KinChatError({

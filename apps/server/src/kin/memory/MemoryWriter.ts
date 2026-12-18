@@ -413,6 +413,7 @@ const make = Effect.gen(function* () {
         AND call_key NOT LIKE 'schedule:%'
         AND call_key NOT LIKE 'github-review:%'
         AND call_key NOT LIKE 'setup:%'
+        AND call_key NOT LIKE 'kin-relay:%'
       LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("MemoryWriter.lostOnRestartCalls")));
     if (call === undefined) return false;
     const key = sessionKey(orgId, wakeupId);
@@ -533,7 +534,8 @@ const make = Effect.gen(function* () {
     for (const [file, text] of combined) {
       if (!folders.some((folder) => file.startsWith(`${folder}/`))) continue;
       const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.result);
-      if (parsed._tag === "Success")
+      // The stored index is for no one reader, so an item private to one person isn't in it.
+      if (parsed._tag === "Success" && parsed.success.frontMatter.private_to === undefined)
         heads.push({
           ...parsed.success.frontMatter,
           orgId,
