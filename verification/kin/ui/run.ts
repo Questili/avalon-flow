@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/global-timers, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 // One command: fresh Kin with an invented company, then Bombadil walks the web UI as each role.
-// node verification/kin/ui/run.ts --out <dir> [--time 3m] [--roles owner,coowner,lead,member,member2]
+// node verification/kin/ui/run.ts --out <dir> [--time 3m] [--roles owner,coowner,lead,member,member2] [--viewport desktop|mobile]
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -13,19 +13,37 @@ import { bombadilAvailable, summarizeUiFuzz } from "./summarize.ts";
 
 const here = import.meta.dirname;
 const root = NodePath.resolve(here, "../../..");
+const VIEWPORTS = {
+  desktop: { width: 1280, height: 800 },
+  mobile: { width: 390, height: 844 },
+} as const;
+type ViewportName = keyof typeof VIEWPORTS;
+
+const resolveDefaultBombadil = () => {
+  if (process.env.BOMBADIL) return process.env.BOMBADIL;
+  const cached = NodePath.join(NodeOS.homedir(), ".cache", "kin-bombadil", "bombadil");
+  if (bombadilAvailable(cached)) return cached;
+  return "bombadil";
+};
+
 const { values: args } = NodeUtil.parseArgs({
   options: {
     out: { type: "string" },
     time: { type: "string", default: "3m" },
     roles: { type: "string", default: "owner,coowner,lead,member,member2" },
-    bombadil: { type: "string", default: process.env.BOMBADIL ?? "bombadil" },
+    viewport: { type: "string", default: "desktop" },
+    bombadil: { type: "string", default: resolveDefaultBombadil() },
     headed: { type: "boolean", default: false },
   },
 });
 if (!args.out) throw new Error("--out <dir> is required (outside ~/.t3)");
+if (!(args.viewport in VIEWPORTS))
+  throw new Error(`--viewport must be "desktop" or "mobile" (got "${args.viewport}")`);
+const viewportName = args.viewport as ViewportName;
+const viewport = VIEWPORTS[viewportName];
 if (!bombadilAvailable(args.bombadil)) {
   console.error(
-    `[kin-ui] could not run Bombadil at ${args.bombadil}: set BOMBADIL to its executable path`,
+    `[kin-ui] could not run Bombadil at ${args.bombadil}: set BOMBADIL to its executable path or install it at ~/.cache/kin-bombadil/bombadil`,
   );
   process.exit(1);
 }
@@ -174,7 +192,9 @@ try {
   const cookies: Record<string, string> = { owner: env.T3CODE_DEV_AUTH_TOKEN!, ...seeded.cookies };
   await stopServer();
   NodeFS.cpSync(home, snapshot, { recursive: true });
-  console.log(`[kin-ui] seeded: owner, ${Object.keys(seeded.people).join(", ")}`);
+  console.log(
+    `[kin-ui] seeded: owner, ${Object.keys(seeded.people).join(", ")} | viewport ${viewportName} (${viewport.width}x${viewport.height})`,
+  );
 
   const summary: Record<string, { exit: number; seconds: number; modelTurns: number }> = {};
   for (const role of args.roles.split(",")) {
@@ -212,9 +232,9 @@ try {
           "--allow-url",
           `${origin}/kin*`,
           "--width",
-          "1280",
+          String(viewport.width),
           "--height",
-          "820",
+          String(viewport.height),
           // Its coverage hook fails on Vite dev modules and stalls them; Kin needs none.
           "--instrument-javascript",
           "",
@@ -245,7 +265,15 @@ try {
   }
   NodeFS.writeFileSync(
     NodePath.join(out, "run.json"),
-    JSON.stringify({ people: seeded.people, summary }, null, 2),
+    JSON.stringify(
+      {
+        viewport: { name: viewportName, width: viewport.width, height: viewport.height },
+        people: seeded.people,
+        summary,
+      },
+      null,
+      2,
+    ),
   );
   const roles = args.roles.split(",").filter(Boolean);
   const { summary: summarized, problems } = summarizeUiFuzz(out, {

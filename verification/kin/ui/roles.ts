@@ -8,7 +8,7 @@ const MONEY = [
   /INV\/\d{2}-\d{2}\/\d+/, // invoice number
   /\b(?:INV|QT|QUO|Q)-\d+\b/, // invoice and quote keys
 ];
-const OWNER_PRIVATE = [/CANARY-PRIVATE/];
+const OWNER_PRIVATE = [/CANARY-PRIVATE/, /CANARY-PRIVATE-CHAT-SECRET/];
 const CONTACT = [/canary\.anita@/i, /98450\s?73194/];
 
 // What the seed shares with nobody: the invoice and quotes. A member with Can see Money who is on

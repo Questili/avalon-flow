@@ -106,8 +106,68 @@ const screen = extract((state) => {
     datesClaim: onDates ? num(/Coming-up dates\n(\d+) in the next 30 days/) : null,
     datesSoon,
   };
+  // Detect consecutive duplicate chat bubbles (same non-trivial text and author/time label).
+  const duplicateBubbles: Array<{ text: string; ariaLabel: string }> = [];
+  if (inKin && main !== null) {
+    const articles = [
+      ...main.querySelectorAll("[role=article][aria-label], article[aria-label]"),
+    ].map((el) => ({
+      ariaLabel: (el.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim(),
+      text: ((el as HTMLElement).innerText ?? "").replace(/\s+/g, " ").trim(),
+    }));
+    for (let i = 1; i < articles.length; i++) {
+      const prev = articles[i - 1]!;
+      const curr = articles[i]!;
+      if (
+        curr.text.length >= 16 &&
+        curr.text !== "Message deleted" &&
+        curr.ariaLabel !== "" &&
+        curr.text === prev.text &&
+        curr.ariaLabel === prev.ariaLabel
+      ) {
+        duplicateBubbles.push({
+          text: curr.text.slice(0, 120),
+          ariaLabel: curr.ariaLabel.slice(0, 120),
+        });
+      }
+    }
+  }
+  // Check every rendered visual iframe is sandboxed without allow-same-origin+allow-scripts or external src.
+  const unsafeIframes: string[] = [];
+  if (inKin) {
+    const pageOrigin = state.window.location.origin;
+    for (const iframe of doc.querySelectorAll("iframe")) {
+      const sandboxAttr = iframe.getAttribute("sandbox");
+      const src = (iframe.getAttribute("src") ?? "").trim();
+      const title = iframe.getAttribute("title") ?? "untitled";
+      if (sandboxAttr === null) {
+        unsafeIframes.push(`${title}: missing sandbox`);
+        continue;
+      }
+      const tokens = new Set(sandboxAttr.toLowerCase().split(/\s+/).filter(Boolean));
+      if (tokens.has("allow-same-origin") && tokens.has("allow-scripts")) {
+        unsafeIframes.push(`${title}: sandbox combines allow-same-origin and allow-scripts`);
+      }
+      if (src !== "" && src !== "about:blank") {
+        try {
+          const parsed = new URL(src, state.window.location.href);
+          if (
+            parsed.protocol === "javascript:" ||
+            ((parsed.protocol === "http:" || parsed.protocol === "https:") &&
+              parsed.origin !== pageOrigin)
+          ) {
+            unsafeIframes.push(`${title}: external src ${src.slice(0, 120)}`);
+          }
+        } catch {
+          unsafeIframes.push(`${title}: unparseable src ${src.slice(0, 120)}`);
+        }
+      }
+    }
+  }
   return {
     counts,
+    duplicateBubbles,
+    unsafeIframes,
     path: url.pathname,
     search: Object.fromEntries(url.searchParams),
     text,
@@ -196,6 +256,31 @@ export const noRecordInRecord = always(() => {
   return RECORD_KEYS.filter((k) => k in s.search).length <= 1;
 });
 export const noSheetOnSheet = always(() => (screen.current?.sheets ?? 0) <= 1);
+
+// Chat & Wave 3 UX invariants: no duplicate consecutive bubbles, safe approval dock / brief
+// toggles, and strict iframe sandboxing on inline HTML visuals.
+export const noDuplicateChatBubbles = always(
+  () => (screen.current?.duplicateBubbles.length ?? 0) === 0,
+);
+const CHAT_UX_CONTROL =
+  /^(?:Review before confirming|Question for you|Previous card|Next card|Read brief|Collapse)\b/i;
+const DOCK_ERROR_NOTICE =
+  /Couldn['’]t load|Failed to load|Something went wrong|Unexpected error|Render Error|Try again/i;
+export const noApprovalDockCrash = always(() =>
+  next(() => {
+    const fp = clicked(lastAction.current);
+    if (!fp || !CHAT_UX_CONTROL.test(fp.name)) return true;
+    const healthy = () => {
+      const s = screen.current;
+      if (!s) return true;
+      return !s.mainBlank && s.sheets <= 1 && !DOCK_ERROR_NOTICE.test(s.text);
+    };
+    return healthy() && next(() => healthy() && next(healthy));
+  }),
+);
+export const inlineVisualSandboxed = always(
+  () => (screen.current?.unsafeIframes.length ?? 0) === 0,
+);
 
 // No dead controls: a click on a button, link or row changes something you can see.
 const clicked = (action: unknown) => {
@@ -290,7 +375,7 @@ const tappable = extract((state) => {
   const doc = state.document;
   if (!state.window.location.pathname.startsWith("/kin")) return [];
   const EXCLUDED =
-    /^(?:Create|New agent|Add agent|Remove|Delete|Revoke|Retire|Sign out|Log out|Leave|Confirm|Send|Archive|Void|Pay|Approve|Reset|Disconnect|Turn off|Run now|Connect|Sign in|Hand back|Give back|Mark done|Reopen|Drop|Share|Unshare|Make private|Only me|Change|Upload|Attach|Download|Copy link|Switch to coding|Usage|Pull requests)/i;
+    /^(?:Create|New agent|Add agent|Remove|Delete|Revoke|Retire|Sign out|Log out|Leave|Confirm|Send|Decline|Clear chat|Clear|Dismiss|Archive|Void|Pay|Approve|Reset|Disconnect|Turn off|Run now|Connect|Sign in|Hand back|Give back|Mark done|Reopen|Drop|Share|Unshare|Make private|Only me|Change|Upload|Attach|Download|Save HTML|Open link|Copy link|Pause|Resume|Stop|Retry|Not now|Allow all|Switch to coding|Usage|Pull requests)/i;
   const selector =
     "button,a[href],[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],[role=switch],[role=checkbox],input[type=checkbox],input[type=radio],select,summary";
   const out = [];
@@ -316,10 +401,10 @@ const tappable = extract((state) => {
     const y = Math.min(Math.max(r.top + r.height / 2, 1), state.window.innerHeight - 1);
     const hit = doc.elementFromPoint(x, y);
     if (!hit || (hit !== h && !h.contains(hit))) continue;
-    const name = (h.getAttribute("aria-label") ?? h.innerText ?? h.getAttribute("title") ?? "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (EXCLUDED.test(name) || (h as HTMLInputElement).type === "file") continue;
+    const title = h.getAttribute("title") ?? "";
+    const name = (h.getAttribute("aria-label") ?? h.innerText ?? title).replace(/\s+/g, " ").trim();
+    if (EXCLUDED.test(name) || /^Sends to /i.test(title) || (h as HTMLInputElement).type === "file")
+      continue;
     const fingerprint = {
       testId: h.dataset.testid ?? null,
       id: h.id || null,
