@@ -8,8 +8,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 
-import * as ClaudeAdapterV2 from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { makeFakeClaudeCli } from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
+import * as ClaudeAdapter from "../../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { makeFakeClaudeCli } from "../../../../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import * as PortScanner from "../../../../preview/PortScanner.ts";
 import { TURN_DIVIDER } from "../../context/constants.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
@@ -27,9 +27,9 @@ const captureOffers = Effect.fnUntraced(function* (parameters: {
   const cli = makeFakeClaudeCli();
   const frames = yield* Queue.unbounded<SDKUserMessage>();
   const logged: unknown[] = [];
-  const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+  const options = ClaudeAdapter.makeClaudeQueryOptions({
     modelSelection: {
-      instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+      instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
       model: "claude-sonnet-4-6",
     },
     nativeThreadId: "native-opening-block",
@@ -38,7 +38,7 @@ const captureOffers = Effect.fnUntraced(function* (parameters: {
     environment: { PATH: "/usr/bin" },
   });
   const makePromptMapper = cachedOpeningPrompt(parameters.leading, options.resume);
-  const session = yield* Effect.flatMap(ClaudeAdapterV2.ClaudeAgentSdkQueryRunner, (runner) =>
+  const session = yield* Effect.flatMap(ClaudeAdapter.ClaudeAgentSdkQueryRunner, (runner) =>
     runner.open({
       threadId: ThreadId.make("thread-opening-block"),
       providerSessionId: ProviderSessionId.make("session-opening-block"),
@@ -62,7 +62,7 @@ const captureOffers = Effect.fnUntraced(function* (parameters: {
       },
     }),
   ).pipe(
-    Effect.provide(ClaudeAdapterV2.layerQueryRunner.pipe(Layer.provide(PortScanner.layerTest))),
+    Effect.provide(ClaudeAdapter.layerQueryRunner.pipe(Layer.provide(PortScanner.layerTest))),
     Effect.provideService(ProviderEventLoggers.ProviderEventLoggers, {
       ...ProviderEventLoggers.NoOpProviderEventLoggers,
       native: {
@@ -91,7 +91,7 @@ const captureOffers = Effect.fnUntraced(function* (parameters: {
 
 it.effect("the block is prepended only on a new native session's first offer", () =>
   Effect.gen(function* () {
-    const original = ClaudeAdapterV2.makeClaudeUserMessage({ text: "Original briefing." });
+    const original = ClaudeAdapter.makeClaudeUserMessage({ text: "Original briefing." });
     for (const resume of [false, true]) {
       const offer = yield* captureOffers({ resume, leading: openingBlock });
       assert.deepEqual(
@@ -116,7 +116,7 @@ it.effect("keeps the first offer's media and last text block after the cache blo
       },
       { type: "text", text: "Original briefing with attachment." },
     ] satisfies SDKUserMessage["message"]["content"];
-    const ordinary = ClaudeAdapterV2.makeClaudeUserMessage({ text: "Ignored replacement." });
+    const ordinary = ClaudeAdapter.makeClaudeUserMessage({ text: "Ignored replacement." });
     assert.deepEqual(
       yield* offer({
         ...ordinary,
@@ -130,8 +130,8 @@ it.effect("keeps the first offer's media and last text block after the cache blo
 it.effect("a T3 thread's first message and a /goal are unchanged", () =>
   Effect.gen(function* () {
     const text = "Original T3 prompt.";
-    const ordinary = ClaudeAdapterV2.makeClaudeUserMessage({ text });
-    const goal = ClaudeAdapterV2.makeClaudeUserMessage({ text: "/goal Stay on task" });
+    const ordinary = ClaudeAdapter.makeClaudeUserMessage({ text });
+    const goal = ClaudeAdapter.makeClaudeUserMessage({ text: "/goal Stay on task" });
     const plain = yield* captureOffers({});
     assert.deepEqual(yield* plain(ordinary), ordinary.message.content);
     const offer = yield* captureOffers({ leading: openingBlock });
@@ -149,7 +149,7 @@ it.effect(
       const standing = "# Standing rules\n\nKeep replies crisp.";
       const turn = `${TURN_DIVIDER}\n\nOwner time: 2026-11-27T06:30:00+00:00`;
       const full = `${standing}\n\n${turn}`;
-      const original = ClaudeAdapterV2.makeClaudeUserMessage({ text: full });
+      const original = ClaudeAdapter.makeClaudeUserMessage({ text: full });
       for (const resume of [false, true]) {
         const offer = yield* captureOffers({ resume, leading: openingBlock });
         assert.deepEqual(

@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { toServerClock } from "../clock.ts";
 
@@ -9,7 +9,7 @@ export function formatWorkingTimer(
   startIso: string,
   environmentId: EnvironmentId,
   clientNowMs: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const startedAtMs = Date.parse(startIso);
   const seconds = Number.isFinite(startedAtMs)

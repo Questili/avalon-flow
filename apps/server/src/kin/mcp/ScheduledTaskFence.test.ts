@@ -23,7 +23,8 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../mcp/McpToolAccess.testkit.ts";
-import * as HandoffTestkit from "../../peer/handoff/ThreadHandoff.testkit.ts";
+import * as HandoffImport from "../../peer/handoff/HandoffImport.ts";
+import * as ThreadHandoff from "../../peer/handoff/ThreadHandoff.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
@@ -52,6 +53,7 @@ const task = (id: ScheduledTaskId, projectId: ProjectId): ScheduledTask => ({
   schedule: { type: "interval", everyMs: 3_600_000 },
   projectId,
   threadId: null,
+  sendMode: "queue",
   workspaceStrategy: { type: "root" },
   modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
   runtimeMode: "approval-required",
@@ -172,7 +174,9 @@ const toolkits = (tasks: ReadonlyArray<ScheduledTask>, writes: Ref.Ref<Array<str
     Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
     Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
     Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
-    Layer.provide(HandoffTestkit.layerUnused),
+    // No tool here moves a thread; these stand for the services the toolkit declares.
+    Layer.provide(Layer.mock(ThreadHandoff.ThreadHandoff)({})),
+    Layer.provide(Layer.mock(HandoffImport.HandoffImport)({})),
   );
 
 const call = (name: string, args: Record<string, unknown>) =>

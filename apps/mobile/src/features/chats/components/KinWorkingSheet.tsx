@@ -18,7 +18,6 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import * as Dialog from "../../../components/ui/Dialog";
 import { IconButton } from "../../../components/ui/IconButton";
 import { Sheet } from "../../../components/ui/Sheet";
-import { m } from "../../../i18n/messages";
 import { cn } from "../../../lib/cn";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
@@ -122,6 +121,7 @@ function KinWorkingRow(props: {
   readonly onOpen: (item: KinWorkingItem) => void;
 }) {
   const { item, stop } = props;
+  const m = useMessages();
   const elapsed =
     item.since === null ? null : formatWorkingTimer(item.since, props.environmentId, props.now, m);
   const stopping = item.wakeupId !== null && stop.stopping === item.wakeupId;

@@ -20,7 +20,7 @@ import type { McpThreadInvocationScope } from "../../mcp/McpInvocationContext.ts
 import type {
   ClaudeAgentSdkQueryOptions,
   ClaudeAgentSdkQuerySession,
-} from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+} from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { KinServer } from "../KinServer.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../lead/sessionAudience.ts";
 import { claudePromptCache } from "../lead/turn/providers/claudePromptCache.ts";

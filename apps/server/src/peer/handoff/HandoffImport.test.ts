@@ -10,6 +10,7 @@ import * as Upload from "../../assets/AttachmentUpload.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffImport from "./HandoffImport.ts";
 
@@ -44,7 +45,7 @@ it.effect("checks bundle ownership before looking up the upload", () =>
         HandoffImport.layer,
         AssetSigner.layer.pipe(Layer.provideMerge(ServerSecretStore.layer)),
       ).pipe(
-        Layer.provide(Layer.mock(HandoffGit.HandoffGit)({})),
+        Layer.provide(HandoffGit.layer.pipe(Layer.provide(VcsProcess.layer))),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-handoff-import-" })),
         Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),

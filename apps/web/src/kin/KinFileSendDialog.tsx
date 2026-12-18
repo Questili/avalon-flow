@@ -123,6 +123,7 @@ export function KinFileSendDialog(props: {
   const [asking, setAsking] = useState<{
     readonly chat: KinPinnableChat;
     readonly line: string;
+    readonly cannotOpen: number | null;
   } | null>(null);
 
   const inbox = Option.getOrNull(AsyncResult.value(inboxResult))?.value ?? null;
@@ -143,7 +144,11 @@ export function KinFileSendDialog(props: {
     props.onClose();
   };
 
-  const pick = async (chat: KinPinnableChat, confirmed: boolean) => {
+  const pick = async (
+    chat: KinPinnableChat,
+    confirmed: boolean,
+    confirmedCannotOpen?: number | null,
+  ) => {
     if (item === null || pending !== null) return;
     setPending(chat.chatId);
     setProblem(null);
@@ -151,6 +156,7 @@ export function KinFileSendDialog(props: {
       item,
       chat: chat.title,
       confirmed,
+      ...(confirmedCannotOpen === undefined ? {} : { confirmedCannotOpen }),
       maxBytes,
       reach: () => cannotOpen(environmentId, orgId, chat.chatId, item),
       open: () => openFile(environmentId, orgId, item, m(KIN_FILES.openFailed)),
@@ -165,7 +171,8 @@ export function KinFileSendDialog(props: {
       resolve: m,
     });
     setPending(null);
-    if (outcome._tag === "confirm") return setAsking({ chat, line: outcome.line });
+    if (outcome._tag === "confirm")
+      return setAsking({ chat, line: outcome.line, cannotOpen: outcome.cannotOpen });
     if (outcome._tag === "refused") return setProblem(outcome.message);
     close();
     openChat(environmentId, orgId, chat.chatId);
@@ -233,7 +240,10 @@ export function KinFileSendDialog(props: {
             <Button variant="outline" disabled={pending !== null} onClick={() => setAsking(null)}>
               {m(KIN_FILE_SEND.back)}
             </Button>
-            <Button disabled={pending !== null} onClick={() => void pick(asking.chat, true)}>
+            <Button
+              disabled={pending !== null}
+              onClick={() => void pick(asking.chat, true, asking.cannotOpen)}
+            >
               {pending === null ? null : <Spinner />}
               {m(KIN_FILE_SEND.sendCopy)}
             </Button>

@@ -57,7 +57,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { markAsked } from "../connections/keyCardUses.ts";
 import * as TestClock from "effect/testing/TestClock";
 
-import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import {
   encodeTurnItemPayload,
@@ -4684,7 +4684,7 @@ const WAKE_KINDS: Record<KinEvent["_tag"] | "hand-over", WakeCase> = {
 
 const reply = "Phase 2 is about three weeks: booking first, then reports.";
 // Run 4: Claude's summarised reasoning restating the answer, which its adapter shows as an
-// update (`ClaudeAdapterV2.test.ts` makes it from the same blocks). It posted in place of the
+// update (`ClaudeAdapter.test.ts` makes it from the same blocks). It posted in place of the
 // answer the model wrote after it. Its id is the adapter's own, so a new format still skips.
 const narration = (ordinal: number, runId: RunId): OrchestrationV2TurnItem => ({
   ...text("narration", ordinal, "The Orbit invoice went out to Anita from hello@.", runId),

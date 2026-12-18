@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import {
   KIN_CODING_AGENT_UNNAMED,
@@ -454,7 +454,7 @@ export function kinRecordChip(
   if (item.state === "dropped")
     return {
       tone: "plain",
-      label: item.mistaken ? mFallback(msg("Recorded by mistake")) : "Dropped",
+      label: item.mistaken ? mSource(msg("Recorded by mistake")) : "Dropped",
     };
   if (item.late && item.dueAt !== null)
     return { tone: "late", label: kinLateWords(item, names, now) };

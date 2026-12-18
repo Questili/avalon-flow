@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { fullSessionRefusal, recordRefusal, webSearchRefusal } from "../../AgentSession.ts";
 import * as ServerConfig from "../../../../config.ts";
-import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as CodexAdapter from "../../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { fixtureWork } from "../conformance.testkit.ts";
 import * as Codex from "./codex.ts";
 import { kinInstructions } from "../session.ts";
@@ -132,13 +132,13 @@ const session = (
   Effect.gen(function* () {
     const sent: Array<Sent> = [];
     const base = Layer.succeed(
-      CodexAdapterV2.CodexAppServerClientFactory,
-      CodexAdapterV2.CodexAppServerClientFactory.of({
+      CodexAdapter.CodexAppServerClientFactory,
+      CodexAdapter.CodexAppServerClientFactory.of({
         open: () => Effect.succeed(recordingClient(sent)),
       }),
     );
     yield* Effect.gen(function* () {
-      const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+      const factory = yield* CodexAdapter.CodexAppServerClientFactory;
       const client = yield* factory.open({
         instanceId: ProviderInstanceId.make("codex"),
         threadId: ThreadId.make(threadId),
@@ -361,8 +361,8 @@ it.effect(
           Effect.sync(() => void notified.set(method, handler)),
       } as unknown as CodexClient.CodexAppServerClient["Service"];
       const base = Layer.succeed(
-        CodexAdapterV2.CodexAppServerClientFactory,
-        CodexAdapterV2.CodexAppServerClientFactory.of({ open: () => Effect.succeed(client) }),
+        CodexAdapter.CodexAppServerClientFactory,
+        CodexAdapter.CodexAppServerClientFactory.of({ open: () => Effect.succeed(client) }),
       );
       // T3's own handler: the ask is shown to a person in the thread.
       const shownToAPerson: Asked = () => Effect.succeed("shown to a person");
@@ -373,7 +373,7 @@ it.effect(
         config: { ...t3ThreadStart.config, "shell_environment_policy.set.T3CODE_THREAD_ID": t3 },
       });
       yield* Effect.gen(function* () {
-        const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+        const factory = yield* CodexAdapter.CodexAppServerClientFactory;
         // Someone's ordinary T3 thread opens the instance's one process; Kin's threads join it.
         const opened = yield* factory.open({
           instanceId: ProviderInstanceId.make("codex"),
@@ -713,8 +713,8 @@ it.effect(
           Effect.sync(() => void answers.set(method, handler)),
       } as unknown as CodexClient.CodexAppServerClient["Service"];
       const base = Layer.succeed(
-        CodexAdapterV2.CodexAppServerClientFactory,
-        CodexAdapterV2.CodexAppServerClientFactory.of({ open: () => Effect.succeed(client) }),
+        CodexAdapter.CodexAppServerClientFactory,
+        CodexAdapter.CodexAppServerClientFactory.of({ open: () => Effect.succeed(client) }),
       );
       const startOf = (t3: string) => ({
         ...t3ThreadStart,
@@ -731,7 +731,7 @@ it.effect(
       const last = (method: string) =>
         sent.findLast((each) => each.method === method)?.params.config as Record<string, unknown>;
       yield* Effect.gen(function* () {
-        const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+        const factory = yield* CodexAdapter.CodexAppServerClientFactory;
         const opened = yield* factory.open({
           instanceId: ProviderInstanceId.make("codex"),
           threadId: ThreadId.make("thread-plain"),

@@ -46,7 +46,7 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
-import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime } from "../../../testkit/DeterministicRuntime.ts";
 import * as Scheduled from "../scheduled/KinScheduled.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";

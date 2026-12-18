@@ -7,6 +7,7 @@
 EXTENDS Naturals
 
 CONSTANTS Broken, Msgs, PerChat,
+  OutsideEndsCarry, \* the host's old rule (kinSessionOutsideEndsCarry): outside text ends a session
   Quiet,     \* messages that may go unanswered: another agent's answer
              \* coming back, a message this agent handed off (KinReplyBridge quietAllowed)
   Triggers   \* events that may arrive from a trigger instead (a check-in, GitHub, a pulse fact):
@@ -689,6 +690,9 @@ Rooms == {"room A", "room B"}
 OwnerChats == {"owner chat", "private group", "team room"}
 SessionTurnLimit == 3
 
+\* The two variants that bypass the old rule's guards turn that rule on to show the guard holds.
+OldOutsideRule == OutsideEndsCarry \/ Broken \in {"carry-after-outside", "compact-marked"}
+
 PerChatPolicy == PerChat \/ Broken \in
   {"carry-after-join", "carry-after-demotion", "carry-across-chats", "carry-after-handoff"}
 
@@ -731,7 +735,8 @@ WakeKinds(chat) ==
 Tools(kind) == IF kind \in {"approved draft", "narrow tools"} THEN "narrow" ELSE "regular"
 
 (* The kinds and their scope are factored: all ordinary text in a legal transcript has one
-   envelope; outside text is usable only in the wake that sees it. *)
+   envelope. Outside text stays in its chat's session for its readers; under the host's old rule
+   it is usable only in the wake that sees it. *)
 Briefing(scope) ==
   {"instructions and seat note", "agent context", "company, catalogue and collections",
    "open asks and handovers", "recent chat", "attachments and event data"} \cup
@@ -744,7 +749,7 @@ NewLabels(kind, outside) ==
   (IF kind \in {"hand-off answer", "mixed chats", "approved draft"} THEN {kind} ELSE {}) \cup
   (IF outside THEN {"outside"} ELSE {})
 
-\* Another chat's text, which a fresh start here would not show: like outside text, it ends the session.
+\* Another chat's text, which a fresh start here would not show: it ends the session.
 OtherChatText == {"hand-off answer", "mixed chats"}
 
 Previous(chat) ==
@@ -769,7 +774,7 @@ Entitled(scope, kind, prior) ==
   /\ scope.seat = prior.scope.seat /\ Tools(kind) = prior.tools
   /\ (prior.status = "completed" \/ (Broken = "carry-aborted" /\ prior.status = "aborted"))
   /\ ~prior.approved
-  /\ (~prior.outsideMarked \/ Broken = "carry-after-outside")
+  /\ (~OldOutsideRule \/ ~prior.outsideMarked \/ Broken = "carry-after-outside")
   /\ (prior.labels \cap OtherChatText = {} \/ Broken = "carry-after-handoff" \/
        (Broken = "owner-reuse-mixed" /\ scope.chat = "private group"))
 
@@ -899,7 +904,8 @@ SessionOnlyToEntitled ==
   ELSE LET request == session.active
            prior == Previous(request.scope.chat)
        IN /\ ~session.disclosedPrivate
-          /\ \A chat \in Chats : Previous(chat).summarized => ~Previous(chat).outsideMarked
+          /\ OldOutsideRule =>
+               \A chat \in Chats : Previous(chat).summarized => ~Previous(chat).outsideMarked
           /\ request.summaryChat # "none" =>
                /\ request.summaryChat = request.scope.chat
                /\ request.scope = prior.scope
@@ -911,7 +917,7 @@ SessionOnlyToEntitled ==
                /\ prior.heat # "cold large"
                /\ prior.status # "aborted"
                /\ \A label \in prior.labels :
-                    /\ label \notin {"outside"} \cup OtherChatText
+                    /\ label \notin (IF OldOutsideRule THEN {"outside"} ELSE {}) \cup OtherChatText
                     /\ request.scope.chat = prior.scope.chat
                     /\ request.scope.readers \subseteq prior.scope.readers
                     /\ request.scope.view = prior.scope.view

@@ -1,6 +1,6 @@
 import { kinChatAgreementCandidate } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
 import { KinChatPromises } from "./KinChatPromises";
-import { msg, useLocale, useMessages } from "gt-react-native";
+import { getMessages, msg, useLocale, useMessages } from "gt-react-native";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
@@ -119,7 +119,6 @@ import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AppText } from "../../components/ui/AppText";
 import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
-import { m } from "../../i18n/messages";
 import { MOBILE_TYPOGRAPHY } from "../../lib/typography";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -1136,7 +1135,7 @@ function KinChatStateView(props: {
                   onAction: () => navigation.navigate("SettingsEnvironmentNew"),
                 }
               : {
-                  ...kinDeadEnd("noHost"),
+                  ...kinDeadEnd("noHost", endedWords),
                   onAction: () => navigation.navigate("SettingsEnvironments"),
                 })}
           />
@@ -1152,7 +1151,7 @@ function KinChatStateView(props: {
                 }
               : {
                   // Never paired and removed look the same here: no record of that server.
-                  ...kinDeadEnd("unpaired"),
+                  ...kinDeadEnd("unpaired", endedWords),
                   onAction: () => navigation.navigate("SettingsEnvironments"),
                 })}
           />
@@ -1161,19 +1160,19 @@ function KinChatStateView(props: {
         return teammate ? (
           <EmptyState
             variant="plain"
-            title={m(ACCESS_ENDED.title)}
-            detail={m(ACCESS_ENDED.detail)}
-            actionLabel={m(ACCESS_ENDED.action)}
+            title={endedWords(ACCESS_ENDED.title)}
+            detail={endedWords(ACCESS_ENDED.detail)}
+            actionLabel={endedWords(ACCESS_ENDED.action)}
             onAction={() => navigation.navigate("KinJoin")}
           />
         ) : (
           <EmptyState
             variant="plain"
-            {...(KIN_ONLY ? KIN_ONLY_UNAUTHORIZED : kinDeadEnd("unauthorized"))}
+            {...(KIN_ONLY ? KIN_ONLY_UNAUTHORIZED : kinDeadEnd("unauthorized", endedWords))}
           />
         );
       case "noIdentity":
-        return <EmptyState variant="plain" {...kinDeadEnd("noIdentity")} />;
+        return <EmptyState variant="plain" {...kinDeadEnd("noIdentity", endedWords)} />;
       case "gone":
         return (
           <EmptyState
@@ -1211,11 +1210,13 @@ function KinChatStateView(props: {
 }
 
 const offlineTime = kinWhenFormat("time");
-const takeBackFailed = () =>
+const takeBackFailed = async () => {
+  const m = await getMessages();
   Dialog.alert(
     m(msg("Couldn't take this message back.")),
     m(msg("It may still send. Check its status before trying again.")),
   );
+};
 
 // A row counts as seen once half of it shows, or once it fills half the screen: a message taller
 // than two screens never shows half of itself. A row peeking under the edge still lights the pill.
@@ -1495,7 +1496,7 @@ function KinChatFeed(props: {
     kinClient.retryReply,
     appAtomRegistry,
     props.environmentId,
-    m,
+    useMessages(),
   );
   const canReactHere = useAtomValue(kinClient.react.permissionAtom(props.environmentId));
   const react = useAtomCommand(kinClient.react, "react");
@@ -2152,13 +2153,13 @@ function KinChatFeed(props: {
                     const composer = composerRef.current;
                     if (composer === null) return;
                     void composer.edit(item.entry.clientMessageId).then((edited) => {
-                      if (!edited) takeBackFailed();
+                      if (!edited) void takeBackFailed();
                     });
                   }
             }
             onDiscard={(canUndo) =>
               void kinOutbox.discard(item.entry.clientMessageId).then((body) => {
-                if (body === null) takeBackFailed();
+                if (body === null) void takeBackFailed();
                 else if (canUndo)
                   setDeletedText({
                     id: item.entry.clientMessageId,
@@ -2528,6 +2529,8 @@ function KinChatFeed(props: {
             browserPreview={null}
             showScrollToEnd={showScrollToEnd}
             onScrollToEnd={jumpToEnd}
+            agents={null}
+            onOpenAgents={() => undefined}
             queuedCount={waiting.rows.length}
             queueLabel={waiting.count}
             onOpenQueue={() => setWaitingOpen(true)}

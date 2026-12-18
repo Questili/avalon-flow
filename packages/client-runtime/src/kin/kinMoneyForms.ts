@@ -12,7 +12,7 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import type { KinGoalDraft } from "./kinAttention.ts";
 import { KIN_RETRY } from "./kinAnswers.ts";
 import { KIN_BILL_TO } from "./kinBillTo.ts";
@@ -35,7 +35,7 @@ import { kinWorkDueLabel } from "./kinWork.ts";
 export function kinGoalPreview(
   draft: KinGoalDraft,
   home: string | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const input = draft.target.trim();
   if (draft.measure === "revenue_received") {

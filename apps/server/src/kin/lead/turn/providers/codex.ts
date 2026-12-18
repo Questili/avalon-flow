@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as CodexAdapter from "../../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { AGENT_THREAD_ENV } from "../../../../preview/PortScanner.ts";
 import { sessionVariablePatterns } from "../../../claudeConfinement.ts";
 import {
@@ -434,14 +434,14 @@ const answering = (
  * T3 thread T3 names in its shell env, never by the thread that opened the process; a Codex
  * sub-agent answers to its parent's plan.
  */
-const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFactory, E, R>) =>
+const install = <E, R>(base: Layer.Layer<CodexAdapter.CodexAppServerClientFactory, E, R>) =>
   Layer.effect(
-    CodexAdapterV2.CodexAppServerClientFactory,
+    CodexAdapter.CodexAppServerClientFactory,
     Effect.gen(function* () {
-      const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+      const factory = yield* CodexAdapter.CodexAppServerClientFactory;
       const sessions = yield* KinSessions;
       if (!sessions.enabled) return factory;
-      return CodexAdapterV2.CodexAppServerClientFactory.of({
+      return CodexAdapter.CodexAppServerClientFactory.of({
         open: Effect.fn("KinCodex.open")(function* (input) {
           const client = yield* factory.open(input);
           // Codex reads config.toml again for each thread, so a server added later is seen.
@@ -583,4 +583,4 @@ export const codex = {
     subAgents: ["spawn_agent"],
   },
   install,
-} satisfies KinProvider<CodexAdapterV2.CodexAppServerClientFactory>;
+} satisfies KinProvider<CodexAdapter.CodexAppServerClientFactory>;

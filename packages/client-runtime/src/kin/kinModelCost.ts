@@ -1,5 +1,5 @@
 import { kinHeavyModel, kinLaneTier, type KinWorkLane } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 /** What a model costs to run, in the owner's words: where it's chosen, and where plans are paid. */
 export const KIN_MODEL_COST = {
@@ -24,7 +24,7 @@ export function kinModelCostAdvice(
     readonly driver: string | undefined;
     readonly model: string;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly tone: "warning" | "quiet"; readonly text: string } | null {
   if (!kinHeavyModel(input.driver, input.model)) return null;
   return kinLaneTier(input.lane) === "routine"

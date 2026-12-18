@@ -1,6 +1,6 @@
 import { KIN_DOCK_PLACES } from "@t3tools/client-runtime/kin/kinBar";
 import type { KinSpaceIcon } from "@t3tools/contracts";
-import { mFallback, type M } from "gt-react-native";
+import { mSource, type M } from "gt-react-native";
 
 import { kinDockSymbol } from "../kinBar";
 
@@ -22,7 +22,7 @@ export { KIN_DEALS_TAB, KIN_PROSPECTS_NAME } from "@t3tools/client-runtime/kin/k
 
 export const kinDockNativeTitles = (
   titles: Readonly<Record<string, string>> | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): Readonly<Record<string, string>> =>
   Object.fromEntries([
     ...Object.entries(KIN_DOCK_PLACES).map(([tab, title]) => [

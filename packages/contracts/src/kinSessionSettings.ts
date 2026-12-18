@@ -72,13 +72,17 @@ export const kinServerSettingsFields = {
   // Host-local: only the host's own settings file sets these; no client patch carries them.
   // On: live captures showed every copy reading its parent's whole cached prefix.
   kinSessionFork: on,
+  // On: an earlier outside read in a session ends its carry, and carried turns take its stamps.
+  kinSessionOutsideEndsCarry: off,
   kinFirstReader: off,
   kinFirstReaderInstructsAt: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })).pipe(
     withDefault(Effect.succeed(0.3)),
   ),
   kinForkShortCache: off,
   kinSessionUpkeep: on,
-  kinSessionCompactAtTokens: KinSessionCompactAtTokens.pipe(withDefault(Effect.succeed(500_000))),
+  // A carried session starts fresh past this. Every model call re-reads the cached context, so
+  // near 115k tokens a carried turn costs what a fresh one does; this keeps a little past that.
+  kinSessionCompactAtTokens: KinSessionCompactAtTokens.pipe(withDefault(Effect.succeed(150_000))),
 };
 
 export const kinServerSettingsPatchFields = {

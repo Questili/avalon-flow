@@ -14,7 +14,7 @@ import {
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -166,7 +166,7 @@ function makeKit(
     target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
     text: (field, value) => kinSpaceValueText(space, field, value, { day: String, locale: "en" }),
     amount: String,
-    m: mFallback,
+    m: mSource,
     now: NOW,
     param: undefined,
     openKey: null,

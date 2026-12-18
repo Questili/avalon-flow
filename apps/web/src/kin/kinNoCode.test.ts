@@ -158,6 +158,7 @@ describe("the Kin web app's settings", () => {
           "font-smoothing",
           "interface-font",
           "math-rendering",
+          "minimap-system-audio",
           "panel-animations",
           "setting-appearance-contrast",
           "setting-glass-opacity",
@@ -190,8 +191,6 @@ describe("the Kin web app's settings", () => {
           "storage-delete-now",
         ],
         "/settings/providers": [
-          "compact-idle-threads",
-          "provider-health-check-interval",
           "providers",
           "usage-providers",
         ],

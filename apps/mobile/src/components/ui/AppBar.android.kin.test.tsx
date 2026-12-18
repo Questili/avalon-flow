@@ -52,6 +52,7 @@ vi.mock("@expo/ui/jetpack-compose/modifiers", () => ({}));
 vi.mock("./NativeThemeHost.android", () => ({}));
 vi.mock("../../features/settings/appearance/useScaledTextRole", () => ({}));
 vi.mock("./SearchField", () => ({ SearchField: () => null }));
+vi.mock("./AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("./Button", () => ({ Button: () => null }));
 vi.mock("../../features/layout/adaptive-workspace-context", () => ({
   useAdaptiveWorkspaceLayout: () => ({ layout: { usesSplitView: false } }),

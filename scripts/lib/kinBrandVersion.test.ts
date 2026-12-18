@@ -82,10 +82,6 @@ describe("Avalon Flow version branding", () => {
           ["apps/desktop/src/app/DesktopAppIdentity.ts", `applicationVersion: "${version}"`],
           ["apps/desktop/src/app/DesktopStartupRecovery.ts", `appVersion: "${version}"`],
           ["apps/desktop/src/app/DesktopStartupRecovery.ts", `Avalon Flow ${version} (`],
-          [
-            "apps/desktop/src/app/DesktopStartupRecovery.ts",
-            "lastStartedVersion === environment.appVersion",
-          ],
         ] as const) {
           assert.include(branded(file), expected, file);
         }

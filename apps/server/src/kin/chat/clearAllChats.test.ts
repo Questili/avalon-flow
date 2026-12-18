@@ -1017,6 +1017,7 @@ const T3_TABLES_THAT_NAME_FILES: ReadonlyArray<string> = [
   "auth_pairing_links",
   "auth_sessions",
   "effect_sql_migrations",
+  "home_widgets",
   "issue_tracker_accounts",
   "issue_tracker_bindings",
   "layout_command_approvals",

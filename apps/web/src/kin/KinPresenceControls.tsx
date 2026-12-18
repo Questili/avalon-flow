@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 
 import { formatWorkingTimerNow } from "../components/chat/TimelineWorkGroupRows.logic";
 import { tickTextContent } from "../lib/tickTextContent";
@@ -8,9 +9,13 @@ export function KinWorkingTimer(props: {
   readonly createdAt: string;
   readonly environmentId: EnvironmentId;
 }) {
+  const m = useMessages();
   return (
     <span
-      ref={tickTextContent(() => formatWorkingTimerNow(props.createdAt, props.environmentId), true)}
+      ref={tickTextContent(
+        () => formatWorkingTimerNow(props.createdAt, props.environmentId, m),
+        true,
+      )}
       className="tabular-nums"
     />
   );

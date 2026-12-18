@@ -112,6 +112,9 @@ jobs:
       - name: Check generated Linear GraphQL operations
         run: vp run --filter @t3tools/issue-tracker-linear generate --check
 
+      - name: Check generated HTML preview assets
+        run: vp run html-render:generate --check
+
       - name: Check i18n catalogs
         run: vp run i18n:check
 
@@ -197,6 +200,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
+      # Stands in for T3's startup chunk count: Avalon Flow groups its startup chunks by name
+      # (kinWebStartupChunks), so that check finds no main entry. This one budgets their bytes.
       - name: Check web bundle size budget
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/kin-bundle-budget.ts
@@ -693,8 +698,8 @@ jobs:
           vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2 \
             --uncached apps/server/src/kin/work/statements/statementRead.test.ts \
             --uncached apps/server/src/kin/work/statements/statements.test.ts \
-            --uncached apps/server/integration/transferBudgetV2.integration.test.ts \
-            --uncached apps/server/integration/wireTransferBenchmark.integration.test.ts \
+            --uncached apps/server/benchmarks/transferBudgetV2.integration.test.ts \
+            --uncached apps/server/benchmarks/wireTransferBenchmark.integration.test.ts \
             --verify-hits 1 apps/server
 
       - name: Save Vitest module cache
@@ -704,7 +709,7 @@ jobs:
           path: node_modules/.vitest-cache
           key: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
 
-      # integration/transferBudgetV2.integration.test.ts writes the report; exactly one shard
+      # benchmarks/transferBudgetV2.integration.test.ts writes the report; exactly one shard
       # produces these files. Gating the upload on their presence keeps a
       # single `thread-transfer-results` artifact per run, which is the name
       # thread-transfer-report.yml resolves.

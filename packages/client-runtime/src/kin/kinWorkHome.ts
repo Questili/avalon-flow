@@ -9,7 +9,7 @@ import type {
   KinRecordKey,
   KinWaitingItem,
 } from "@t3tools/contracts";
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { KIN_READ_COPY, kinFailure } from "./kinAnswers.ts";
 import { kinTotalsText } from "./kinLists.ts";
@@ -63,7 +63,7 @@ export const KIN_WORK_HOME = {
  * The pane with no chat open, in the words Tasks uses for this viewer: what needs attention for
  * the owner and a co-owner, what is on them for anyone else.
  */
-export const kinNeedsPane = (ownerLevel: boolean, resolve: M = mFallback) => ({
+export const kinNeedsPane = (ownerLevel: boolean, resolve: M = mSource) => ({
   ...kinNeedsPaneTitle(ownerLevel, resolve),
   /** See all asked for the whole list and it hasn't come: what shows is only the first rows. */
   rest: {
@@ -116,7 +116,7 @@ export const KIN_DISMISS_ALL = {
 /** What the person reads after Dismiss all: the host's own counts, no reasons guessed. */
 export function kinDismissAllDone(
   done: { readonly dismissed: number; readonly skipped: number },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const { dismissed, skipped } = done;
   const went = resolve(
@@ -132,7 +132,7 @@ export function kinDismissAllDone(
 /** Why Dismiss all didn't happen, and whether pressing it again can help. */
 export function kinDismissAllProblem(
   cause: unknown,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly text: string; readonly retry: boolean } {
   const failure = kinFailure(cause, "", {
     refused: resolve(KIN_DISMISS_ALL.refused),

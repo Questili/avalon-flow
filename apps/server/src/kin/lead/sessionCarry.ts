@@ -29,8 +29,12 @@ import {
   singleChatWake,
 } from "./sessionAudience.ts";
 
-/** Why a turn ends its session's carry itself: what it showed can't be kept true when carried. */
-const CARRY_ENDS = ["chat_search", "sensitive_read"] as const;
+/**
+ * Why a turn ends its session's carry itself: what it showed can't be kept true when carried.
+ * `own_mailbox` is read from the turn's own mark (`kin_private_turns`), not written here: a later
+ * turn of the session would hold that person's mail with no mark of whose it is.
+ */
+const CARRY_ENDS = ["chat_search", "sensitive_read", "own_mailbox"] as const;
 export type CarryEnd = (typeof CARRY_ENDS)[number];
 const isCarryEnd = (value: unknown): value is CarryEnd =>
   CARRY_ENDS.some((reason) => reason === value);
@@ -131,7 +135,7 @@ export function decideCarry(facts: CarryFacts) {
                                           ? "unseen"
                                           : undefined;
   if (reason !== undefined) return { carry: false as const, reason };
-  // Today that outside read would have marked the session; cold, it sends the fresh briefing.
+  // Under the old rule that outside read marked the session; cold, it sends the fresh briefing.
   if (facts.copiedCold) return { carry: false as const, reason: "copied_cold" as const };
   if (facts.summaryAvailable) return { carry: false as const, reason: "summary" as const };
   if (
@@ -255,6 +259,8 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
     readonly summaryAvailable?: boolean;
     /** The host's copy switch; off, nothing a copy left behind is read. */
     readonly copies?: boolean;
+    /** The host's old rule (`kinSessionOutsideEndsCarry`): an earlier outside read ends the carry. */
+    readonly outsideEndsCarry?: boolean;
     readonly toolListSha: string | null;
     /** The briefing's standing parts besides the rulebook, whose edits arrive as a note. */
     readonly standing: string | null;
@@ -357,6 +363,7 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
           draft: number;
           outsideAtBuild: string | null;
           endsCarry: string | null;
+          ownMailbox: number;
           compactedAfterPrevious: number;
         }>`
       SELECT w.wakeup_id AS "wakeupId", w.last_request_at AS "lastRequest",
@@ -364,6 +371,8 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
         w.context_tokens AS "contextTokens",
         json_type(w.carry_json, '$.outsideAtBuild') AS "outsideAtBuild",
         json_extract(w.carry_json, '$.endsCarry') AS "endsCarry",
+        CASE WHEN EXISTS (SELECT 1 FROM kin_private_turns p WHERE p.org_id = w.org_id
+          AND p.wakeup_id = w.wakeup_id AND p.from_history = 0) THEN 1 ELSE 0 END AS "ownMailbox",
         CASE WHEN w.kind = 'upkeep' AND (w.started_at, w.wakeup_id) > (${previous.startedAt}, ${previous.wakeupId})
           AND json_extract(w.carry_json, '$.compacted') = 1 THEN 1 ELSE 0 END AS "compactedAfterPrevious",
         CASE WHEN json_extract(w.carry_json, '$.approvedDraft') = 1
@@ -384,7 +393,10 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
       markSource = "approved_draft";
       break;
     }
-    if (yield* outsideRead({ orgId, wakeupId: member.wakeupId })) {
+    if (
+      input.outsideEndsCarry === true &&
+      (yield* outsideRead({ orgId, wakeupId: member.wakeupId }))
+    ) {
       markSource =
         member.outsideAtBuild === "false" && threadId.startsWith(OWNER_CHAT_THREAD_PREFIX)
           ? "earlier_outside_mid_turn"
@@ -392,7 +404,9 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
       break;
     }
   }
-  const endsCarry = history.map((member) => member.endsCarry).find(isCarryEnd);
+  const endsCarry = history
+    .map((member) => (member.ownMailbox === 1 ? "own_mailbox" : member.endsCarry))
+    .find(isCarryEnd);
   const [approved] = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
     AND agent_id = ${agentId} AND wakeup_id = ${wakeupId}
     AND json_type(json, '$.subject.approved') IS NOT NULL LIMIT 1`;
@@ -421,11 +435,14 @@ export const carryFacts = Effect.fn("KinSessionCarry.facts")(function* (
   const conversationTokens =
     last?.contextTokens == null || base == null ? null : Math.max(0, last.contextTokens - base);
   const gapMs = last?.lastRequest == null ? null : input.wallNow - last.lastRequest;
-  // Any outside wake on a disposable thread since this session's last turn would have marked it
-  // today. Only a copy whose request was answered (a measured first read) read this session's
-  // prefix and kept it warm.
+  // Under the old rule, any outside wake on a disposable thread since this session's last turn
+  // would have marked it. Only a copy whose request was answered (a measured first read) read
+  // this session's prefix and kept it warm.
   const [copied] =
-    input.copies !== true || previous === undefined || chat === null
+    input.copies !== true ||
+    input.outsideEndsCarry !== true ||
+    previous === undefined ||
+    chat === null
       ? []
       : yield* sql<{ any: number; read: number | null }>`
         SELECT COUNT(*) AS any,

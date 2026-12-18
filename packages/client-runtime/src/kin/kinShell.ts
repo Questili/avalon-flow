@@ -1,5 +1,5 @@
 import { kinPlaceInDock, type KinShell } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 /** The company's built-in sections, in the host's fixed order. */
 export type KinSectionId = "clients" | "deals" | "money" | "invoices" | "docs";
@@ -567,7 +567,7 @@ export const KIN_SECTIONS_PAGE = {
   },
 } as const;
 
-export function kinSectionNamePreview(name: string, noun: string, resolve: M = mFallback) {
+export function kinSectionNamePreview(name: string, noun: string, resolve: M = mSource) {
   if (!name.trim() || kinSectionNameProblem(name, noun) !== null) return null;
   return resolve(
     msg`New ${{ singular: noun.trim() }} · Search ${{ plural: lowerFirst(name.trim()) }}`,

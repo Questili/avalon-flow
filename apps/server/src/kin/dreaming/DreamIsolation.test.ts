@@ -12,11 +12,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { hookAllows, kinSecretVariables } from "../claudeConfinement.testkit.ts";
 import * as DreamIsolation from "./DreamIsolation.ts";
 
-const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+const options = ClaudeAdapter.makeClaudeQueryOptions({
   modelSelection: {
     instanceId: ProviderInstanceId.make("claudeAgent"),
     model: "claude-sonnet-4-6",
@@ -37,7 +37,7 @@ const options = ClaudeAdapterV2.makeClaudeQueryOptions({
   permissionMode: "acceptEdits",
 });
 
-const canUseTool: NonNullable<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["canUseTool"]> = () =>
+const canUseTool: NonNullable<ClaudeAdapter.ClaudeAgentSdkQueryOptions["canUseTool"]> = () =>
   Promise.resolve({ behavior: "deny", message: "declined" });
 
 const callerHook: HookCallback = () => Promise.resolve({});
@@ -64,10 +64,10 @@ it.effect(
         PATH: "/usr/bin",
         ...Object.fromEntries(kinSecretVariables.map((name) => [name, "secret"])),
       };
-      const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+      const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
       const base = Layer.succeed(
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
           allocateSessionId: Effect.succeed("session"),
           open: (input) =>
             Effect.sync(() => opened.push(input.options)).pipe(
@@ -80,7 +80,7 @@ it.effect(
         }),
       );
       yield* Effect.gen(function* () {
-        const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+        const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
         const open = (threadId: string) =>
           runner
             .open({

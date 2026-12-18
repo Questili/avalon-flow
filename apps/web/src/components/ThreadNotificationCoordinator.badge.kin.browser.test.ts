@@ -257,6 +257,8 @@ it("does not send a second completion notification or sound for Kin runs", async
       latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
     }),
   );
+  // A notice is sent once its words are loaded, so each one is awaited.
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent.map((sent) => sent.title)).toEqual(["Thread completed"]);
   expect(state.sound).toHaveBeenCalledWith("completion", expect.any(Function));
   // A Kin agent's run: Kin's own message alert speaks for it.
@@ -273,6 +275,10 @@ it("does not send a second completion notification or sound for Kin runs", async
       },
     ),
   );
-  expect(TestNotification.sent.map((sent) => sent.title)).toEqual(["Thread completed"]);
-  expect(state.sound).toHaveBeenCalledTimes(1);
+  // A coding thread that finishes afterwards is the next notice: nothing was sent for the Kin run.
+  state.shells.set("two", shell({ title: "After the Kin run", latestTurn: done }));
+  const bodies = () => TestNotification.sent.map((sent) => sent.options.body);
+  await vi.waitFor(() => expect(bodies()).toContain("After the Kin run"));
+  expect(bodies()).toEqual(["Test thread", "After the Kin run"]);
+  expect(state.sound).toHaveBeenCalledTimes(2);
 });

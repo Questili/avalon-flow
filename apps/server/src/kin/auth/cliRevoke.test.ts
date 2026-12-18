@@ -19,11 +19,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { FetchHttpClient } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
-import { cli } from "../../binCli.ts";
+import { runCliWith } from "../../binCli.ts";
 import { persistServerRuntimeState } from "../../serverRuntimeState.ts";
 import { revokedBySession } from "./ProofKeySessions.ts";
 import { layerAuthTest } from "./ProofKeySessions.testkit.ts";
@@ -117,14 +116,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
             );
           };
           const cliRevoke = (sessionId: AuthSessionId) =>
-            Command.runWith(cli, { version: "0.0.0" })([
-              "auth",
-              "session",
-              "revoke",
-              "--base-dir",
-              baseDir,
-              sessionId,
-            ]).pipe(
+            runCliWith(["auth", "session", "revoke", "--base-dir", baseDir, sessionId], {
+              version: "0.0.0",
+            }).pipe(
               Effect.provide(Layer.mergeAll(TestConsole.layer, kinOn, FetchHttpClient.layer)),
               Effect.provideService(FetchHttpClient.Fetch, serverFetch),
             );

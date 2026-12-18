@@ -17,7 +17,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { kinAttention, type KinAttentionRow } from "./kinAttention.ts";
-import { mFallback, type M } from "gt-i18n";
+import { mSource, type M } from "gt-i18n";
 import { kinMayHaveGoneLine } from "./kinChoicePresentation.ts";
 import { KIN_TASK_RECORD, kinLateWords } from "./kinTaskRecord.ts";
 import { kinWorkFilterCleared, kinWorkFilterLabel } from "./kinWorkHome.ts";
@@ -465,7 +465,7 @@ export function kinTaskStep(
   move: KinWorkRowMove | null,
   names: KinWorkNames,
   now: Date = new Date(),
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinTaskStep | null {
   if (move === null || kinWorkClosed(record.state)) return null;
   const { card } = move;

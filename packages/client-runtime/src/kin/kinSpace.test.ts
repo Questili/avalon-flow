@@ -10,7 +10,7 @@ import {
   type KinSpaceSlot,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { KIN_MONEY_BLOCKS } from "./kinMoney.ts";
@@ -113,7 +113,7 @@ describe("kinSpaceDay", () => {
 });
 
 describe("kinSpaceHome", () => {
-  const m = mFallback;
+  const m = mSource;
   const tasksView = (
     overrides: Partial<KinSpaceBody> = {},
     entryTitle = "Tasks",
@@ -402,7 +402,7 @@ describe("kinSpaceHome", () => {
   });
 
   it("names an untitled block in English even when the app translates", () => {
-    const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as M;
+    const marked = ((message: string | Msg) => `«${mSource(message)}»`) as M;
     expect(kinSpaceHome(prospectsView, marked).choices.map((choice) => choice.label)).toEqual([
       "«Deal filters»",
       "Deals",

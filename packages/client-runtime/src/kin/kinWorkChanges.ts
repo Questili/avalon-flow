@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type {
   KinOrgId,
   KinRecord,
@@ -326,7 +326,7 @@ function savedText(
   const told = stops(record, action) ? ` ${holder} was told to stop.` : "";
   switch (action.type) {
     case "state":
-      if (action.mistaken) return `${mFallback(msg("Recorded by mistake"))}.${told}`;
+      if (action.mistaken) return `${mSource(msg("Recorded by mistake"))}.${told}`;
       if (action.state === "done") return `Marked done.${told}`;
       if (action.state === "dropped") return `Dropped.${told}`;
       if (kinWorkClosed(record.state))

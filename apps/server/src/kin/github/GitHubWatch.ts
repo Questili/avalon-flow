@@ -13,7 +13,7 @@ import {
   type KinWakeupId,
 } from "@t3tools/contracts";
 import {
-  isRateLimited,
+  rateLimitTag,
   retryAtFrom,
 } from "@t3tools/source-control-github/server/GitHubRequestPolicy";
 import * as Clock from "effect/Clock";
@@ -596,14 +596,14 @@ interface Thread {
 
 export const isGitHubRateLimited = (
   { status, headers, text }: ApiAnswer,
-  errors?: Parameters<typeof isRateLimited>[0]["graphqlErrors"],
+  errors?: Parameters<typeof rateLimitTag>[0]["graphqlErrors"],
 ) =>
-  isRateLimited({
+  rateLimitTag({
     status,
     headers,
     body: text,
     ...(errors?.length ? { graphqlErrors: errors } : {}),
-  });
+  }) !== undefined;
 
 export const refusedFor = (answer: ApiAnswer, now: number) =>
   isGitHubRateLimited(answer) ? { until: retryAtFrom(answer.headers, now) } : undefined;

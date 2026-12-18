@@ -10,7 +10,7 @@ import {
   type KinMailRuleUpdateInput,
   type KinOrgId,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import type { AtomCommandResult } from "../state/runtime.ts";
 import { kinListSend } from "./kinLists.ts";
@@ -206,7 +206,7 @@ function sender(text: string): KinMailRuleMatch["from"][number] | null {
 export function kinMailRuleDraftCheck(
   orgId: KinOrgId,
   draft: KinMailRuleDraft,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ):
   | { readonly ok: true; readonly input: KinMailRuleDraftInput }
   | {
@@ -296,7 +296,7 @@ export async function kinMailRuleCreateSend(input: {
   | { readonly ok: true; readonly rule: KinMailRule }
   | { readonly ok: false; readonly problem: string }
 > {
-  const failed = (input.resolve ?? mFallback)(KIN_MAIL_RULE_DRAFT.failed);
+  const failed = (input.resolve ?? mSource)(KIN_MAIL_RULE_DRAFT.failed);
   const { rule } = input;
   const chat = await kinListSend({
     online: input.online,
@@ -323,7 +323,7 @@ export async function kinMailRuleUpdateSend(input: {
   | { readonly ok: true; readonly rule: KinMailRule }
   | { readonly ok: false; readonly problem: string }
 > {
-  const failed = (input.resolve ?? mFallback)(KIN_MAIL_RULE_DRAFT.editFailed);
+  const failed = (input.resolve ?? mSource)(KIN_MAIL_RULE_DRAFT.editFailed);
   const { orgId, match, what } = input.rule;
   const saved = await kinListSend({
     online: input.online,

@@ -24,7 +24,7 @@ import {
   type KinSpaceRecordBlock as RecordBlock,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -128,7 +128,7 @@ function space(overrides: Partial<KinSpaceView>): KinSpaceKit {
     target: { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("org-1") },
     text: (field, value) => kinSpaceValueText(view, field, value, { day: String, locale: "en" }),
     amount: (amount, currency) => kinSpaceAmount(amount, currency, "en"),
-    m: mFallback,
+    m: mSource,
     now: 0,
     param: "C-1",
     openKey: "C-1",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 
 import {
   kinJoinSignedInAs,
@@ -215,27 +215,27 @@ describe("kinJoinSwitchCopy and kinJoinStandingCopy", () => {
   it("tailors switch and standing copy for phone vs browser", () => {
     const phoneSwitch = kinJoinSwitchCopy(null, "phone");
     const browserSwitch = kinJoinSwitchCopy(null, "browser");
-    expect(mFallback(phoneSwitch.title)).toContain("this phone");
-    expect(mFallback(phoneSwitch.detail)).toContain("chats it holds are removed");
-    expect(mFallback(browserSwitch.title)).toContain("this browser");
-    expect(mFallback(browserSwitch.detail)).toContain("this browser");
-    expect(mFallback(browserSwitch.detail)).not.toContain("chats it holds are removed");
-    expect(mFallback(browserSwitch.already)).toContain("This browser is signed in");
+    expect(mSource(phoneSwitch.title)).toContain("this phone");
+    expect(mSource(phoneSwitch.detail)).toContain("chats it holds are removed");
+    expect(mSource(browserSwitch.title)).toContain("this browser");
+    expect(mSource(browserSwitch.detail)).toContain("this browser");
+    expect(mSource(browserSwitch.detail)).not.toContain("chats it holds are removed");
+    expect(mSource(browserSwitch.already)).toContain("This browser is signed in");
 
     const namedBrowser = kinJoinSwitchCopy("Arjun", "browser");
-    expect(mFallback(namedBrowser.title)).toBe("Switch this browser from Arjun?");
-    expect(mFallback(namedBrowser.detail)).toBe(
+    expect(mSource(namedBrowser.title)).toBe("Switch this browser from Arjun?");
+    expect(mSource(namedBrowser.detail)).toBe(
       "This link signs in the person it was made for. Arjun is signed out on this browser.",
     );
-    expect(mFallback(namedBrowser.already)).toContain("as Arjun.");
+    expect(mSource(namedBrowser.already)).toContain("as Arjun.");
     const namedPhone = kinJoinSwitchCopy("Arjun", "phone");
-    expect(mFallback(namedPhone.title)).toBe("Switch this phone from Arjun?");
-    expect(mFallback(namedPhone.detail)).toContain(
+    expect(mSource(namedPhone.title)).toBe("Switch this phone from Arjun?");
+    expect(mSource(namedPhone.detail)).toContain(
       "Arjun is signed out on this phone, and the chats it holds are removed.",
     );
 
-    expect(mFallback(kinJoinStandingCopy("phone").fullAccessTitle)).toContain("This phone");
-    expect(mFallback(kinJoinStandingCopy("browser").fullAccessTitle)).toContain("This browser");
+    expect(mSource(kinJoinStandingCopy("phone").fullAccessTitle)).toContain("This phone");
+    expect(mSource(kinJoinStandingCopy("browser").fullAccessTitle)).toContain("This browser");
   });
 });
 

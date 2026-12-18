@@ -20,7 +20,7 @@ import { expect, it } from "vite-plus/test";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
-} from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+} from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { KinConnectionsToolkit } from "../connections/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";

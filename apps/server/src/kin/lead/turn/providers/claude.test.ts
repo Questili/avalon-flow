@@ -20,7 +20,7 @@ import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../../../config.ts";
-import * as ClaudeAdapterV2 from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { hookAllows, kinSecretVariables } from "../../../claudeConfinement.testkit.ts";
 import * as DreamIsolation from "../../../dreaming/DreamIsolation.ts";
 import contextBudget from "../../../mcp/agentContextBudget.json" with { type: "json" };
@@ -63,13 +63,13 @@ const dietSettings = {
   disableAgentView: true,
 } as const;
 
-const assertNoDietSettings = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined) => {
+const assertNoDietSettings = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined) => {
   for (const key of Object.keys(dietSettings))
     assert.notProperty(typeof options?.settings === "object" ? options.settings : {}, key);
 };
 
 const optionsAt = (cwd: string, environment: NodeJS.ProcessEnv = { PATH: "/usr/bin" }) =>
-  ClaudeAdapterV2.makeClaudeQueryOptions({
+  ClaudeAdapter.makeClaudeQueryOptions({
     modelSelection: {
       instanceId: ProviderInstanceId.make("claudeAgent"),
       model: "claude-sonnet-4-6",
@@ -87,7 +87,7 @@ const hookBase = {
   transcript_path: "/fake/transcript",
   cwd: "/fake",
 };
-const hookOutputs = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions, input: HookInput) =>
+const hookOutputs = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions, input: HookInput) =>
   Effect.suspend(() =>
     Effect.forEach(
       (options.hooks?.[input.hook_event_name] ?? []).flatMap(({ hooks }) => hooks),
@@ -107,7 +107,7 @@ const sessionStartContext = (outputs: ReadonlyArray<HookJSONOutput>) =>
   );
 
 const withPreparedContext = <A, E>(
-  check: (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions) => Effect.Effect<A, E>,
+  check: (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions) => Effect.Effect<A, E>,
   withContext = true,
   seat: "owner" | "confined" = "owner",
 ) =>
@@ -122,8 +122,8 @@ const withPreparedContext = <A, E>(
       agentName: () => Effect.undefined,
     });
     const services = Context.make(KinAgentSessionPolicy, policy) as Context.Context<KinServices>;
-    const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
-    const base = Layer.succeed(ClaudeAdapterV2.ClaudeAgentSdkQueryRunner, {
+    const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
+    const base = Layer.succeed(ClaudeAdapter.ClaudeAgentSdkQueryRunner, {
       allocateSessionId: Effect.succeed("session"),
       open: (input) =>
         Effect.sync(() => opened.push(input.options)).pipe(
@@ -135,7 +135,7 @@ const withPreparedContext = <A, E>(
       assertComplete: Effect.void,
     });
     return yield* Effect.gen(function* () {
-      const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+      const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
       const context = yield* Effect.serviceOption(KinSessionContext);
       const open = runner
         .open({
@@ -362,7 +362,7 @@ it.effect(
       const first = yield* captureClaudeOptions(input);
       assert.include(first.options, { sessionId: "native", resume: "clean", forkSession: true });
       assert.isUndefined(first.leadingCacheBlock);
-      const original = ClaudeAdapterV2.makeClaudeUserMessage({ text: "Only the turn" });
+      const original = ClaudeAdapter.makeClaudeUserMessage({ text: "Only the turn" });
       const appNote = {
         type: "text",
         text: "<external_fixture>App note</external_fixture>",
@@ -399,7 +399,7 @@ it.effect(
       context.registerDisposable(ThreadId.make(thread), "clean");
       // A compacted session's refill: the briefing with its validated work updates.
       const turn = "Wake up\n\nHarborview Cold Storage: payment terms changed to Net 15.";
-      const message = ClaudeAdapterV2.makeClaudeUserMessage({ text: turn });
+      const message = ClaudeAdapter.makeClaudeUserMessage({ text: turn });
       const result = yield* captureClaudeOptions(
         {
           thread,
@@ -458,7 +458,7 @@ it.effect(
         enabledPlugins: { "personal@market": true },
         mcpServers: { personal: { type: "http", url: "http://127.0.0.1:9999/personal" } },
         env: { PERSONAL_TOKEN: "invented", ANTHROPIC_BASE_URL: "https://gateway.invalid" },
-      } as NonNullable<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["settings"]>;
+      } as NonNullable<ClaudeAdapter.ClaudeAgentSdkQueryOptions["settings"]>;
       const open = (thread: string, settings: typeof launched) =>
         captureClaudeOptions(
           {
@@ -748,10 +748,10 @@ it.effect.each([
         CLAUDE_CONFIG_DIR: configDir,
         ...Object.fromEntries(kinSecretVariables.map((name) => [name, "secret"])),
       };
-      const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+      const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
       const base = Layer.succeed(
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
           allocateSessionId: Effect.succeed("session"),
           open: (input) =>
             Effect.sync(() => opened.push(input.options)).pipe(
@@ -767,7 +767,7 @@ it.effect.each([
       const other = optionsAt("/work/project", environment);
       const dream = optionsAt(`${stateDir}/kin/demo-a/dreams/fixture`, environment);
       yield* Effect.gen(function* () {
-        const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+        const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
         for (const [threadId, options] of [
           ["kin:lead", lead],
           ["thread-1", other],
@@ -1007,10 +1007,10 @@ it.effect(
             Effect.succeed(threadId === "kin:tech" ? "Tech lead" : undefined),
         }),
       ).pipe(Context.add(SqlClient.SqlClient, sql)) as Context.Context<KinServices>;
-      const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+      const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
       const base = Layer.succeed(
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
           allocateSessionId: Effect.succeed("session"),
           open: (input) =>
             Effect.sync(() => opened.push(input.options)).pipe(
@@ -1025,10 +1025,10 @@ it.effect(
       const lead = optionsAt(memory, { PATH: "/usr/bin", HOME: "/home/kin" });
       const open = (
         threadId: string,
-        options: ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput["options"] = lead,
+        options: ClaudeAdapter.ClaudeAgentSdkQueryOpenInput["options"] = lead,
       ) =>
         Effect.gen(function* () {
-          const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+          const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
           yield* runner
             .open({
               threadId: ThreadId.make(threadId),
@@ -1769,10 +1769,10 @@ it.effect(
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         }),
       ).pipe(Context.add(SqlClient.SqlClient, sql)) as Context.Context<KinServices>;
-      const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
+      const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOpenInput> = [];
       const base = Layer.succeed(
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
           allocateSessionId: Effect.succeed("session"),
           open: (input) =>
             Effect.sync(() => opened.push(input)).pipe(
@@ -1787,12 +1787,12 @@ it.effect(
       // One wake-up: its own provider session, MCP address and token, at the clock's now.
       const wakeUp = (threadId: string, wakeup: string) =>
         Effect.gen(function* () {
-          const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+          const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
           yield* runner
             .open({
               threadId: ThreadId.make(threadId),
               providerSessionId: ProviderSessionId.make(`session-${wakeup}`),
-              options: ClaudeAdapterV2.makeClaudeQueryOptions({
+              options: ClaudeAdapter.makeClaudeQueryOptions({
                 modelSelection: {
                   instanceId: ProviderInstanceId.make("claudeAgent"),
                   model: "claude-sonnet-4-6",
@@ -1830,7 +1830,7 @@ it.effect(
             ),
           ),
         );
-      const prefix = (input: ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput | undefined) => {
+      const prefix = (input: ClaudeAdapter.ClaudeAgentSdkQueryOpenInput | undefined) => {
         const options = input?.options;
         return JSON.stringify({
           systemPrompt: options?.systemPrompt,
@@ -1863,7 +1863,7 @@ it.effect(
         const second = yield* wakeUp(threadId, `second-${threadId}`);
         assert.isDefined(captureLeadingBlock(first), threadId);
         assert.strictEqual(prefix(second), prefix(first), threadId);
-        // Kin's tools are listed before the first request goes out (ClaudeAdapterV2 does this for
+        // Kin's tools are listed before the first request goes out (ClaudeAdapter does this for
         // resumed sessions only).
         assert.strictEqual(first?.options.env?.MCP_CONNECTION_NONBLOCKING, "0", threadId);
         prompts.push(captureLeadingBlock(first)?.text ?? "");
@@ -1901,7 +1901,7 @@ it.effect(
 
 /** The reason the session's PreToolUse hooks deny a call with, or `undefined` when none does. */
 const hookDenial = async (
-  options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined,
+  options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined,
   tool_name: string,
   tool_input: unknown,
 ) => {
@@ -1991,10 +1991,10 @@ it.effect(
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         }),
       ).pipe(Context.add(SqlClient.SqlClient, sql)) as Context.Context<KinServices>;
-      const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+      const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
       const base = Layer.succeed(
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
           allocateSessionId: Effect.succeed("session"),
           open: (input) =>
             Effect.sync(() => opened.push(input.options)).pipe(
@@ -2009,7 +2009,7 @@ it.effect(
       const task = optionsAt(scratch, { PATH: "/usr/bin", HOME: "/home/kin" });
       const open = (threadId: string, options = task) =>
         Effect.gen(function* () {
-          const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+          const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
           yield* runner
             .open({
               threadId: ThreadId.make(threadId),

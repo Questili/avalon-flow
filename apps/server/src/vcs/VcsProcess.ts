@@ -3,6 +3,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/process";
@@ -25,12 +26,14 @@ import type { SourceControlProcessInput } from "@t3tools/source-control-core/ser
 import { kinSafeGit } from "../kin/fence/safeGit.ts";
 import { gitConfigEnv } from "../kin/fence/gitConfigEnv.ts";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
+  readonly shell?: ProcessRunner.ProcessRunInput["shell"];
   readonly cwd: string;
   readonly spawnCwd?: string;
   readonly stdin?: string;
@@ -76,6 +79,11 @@ const NON_GIT_PROCESS_CONCURRENCY = VCS_PROCESS_CONCURRENCY / 2;
  * none from foreground reads or git.
  */
 export const Background = Context.Reference<boolean>("t3/vcs/VcsProcess/Background", {
+  defaultValue: () => false,
+});
+
+/** Set by background discovery so its Git commands run in their own small lane, not the user's. */
+export const BackgroundGitWork = Context.Reference<boolean>("t3/vcs/BackgroundGitWork", {
   defaultValue: () => false,
 });
 
@@ -135,6 +143,23 @@ export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Plat
     Object.assign(added, gitConfigEnv({ ...env, ...added }, key, value, platform));
   }
   return added;
+};
+
+/**
+ * Stops Git's repository discovery at the T3 home, so No project folders under it never resolve
+ * to a repository around it (say, after `git init ~`). Inherited ceilings still apply.
+ */
+export const ceilingDirectoriesEnv = (
+  env: NodeJS.ProcessEnv,
+  ceiling: string,
+  platform: NodeJS.Platform,
+): NodeJS.ProcessEnv => {
+  const inherited = env.GIT_CEILING_DIRECTORIES;
+  return {
+    GIT_CEILING_DIRECTORIES: inherited
+      ? `${ceiling}${platform === "win32" ? ";" : ":"}${inherited}`
+      : ceiling,
+  };
 };
 
 const REPOSITORY_SELECTORS = new Set([
@@ -211,9 +236,16 @@ export const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const hostPlatform = yield* HostProcess.Platform;
   const safeGit = yield* kinSafeGit;
+  // Optional only so bare VcsProcess test harnesses build; the server always provides it.
+  const baseDir = Option.map(
+    yield* Effect.serviceOption(ServerConfig.ServerConfig),
+    (config) => config.baseDir,
+  );
   const vcsProcesses = yield* Semaphore.make(VCS_PROCESS_CONCURRENCY);
   const nonGitProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY);
   const backgroundProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY - 1);
+  // Providers also run git directly, outside the Git driver's two background slots.
+  const backgroundGitProcesses = yield* Semaphore.make(2);
   const keyedProcesses = new Map<string, Semaphore.Semaphore>();
   const keyedPermit = (concurrency: NonNullable<VcsProcessInput["concurrency"]>) => {
     let semaphore = keyedProcesses.get(concurrency.key);
@@ -233,6 +265,7 @@ export const make = Effect.gen(function* () {
       .run({
         command: input.command,
         args: input.args,
+        ...(input.shell !== undefined ? { shell: input.shell } : {}),
         cwd: input.cwd,
         ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
         ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),
@@ -247,6 +280,9 @@ export const make = Effect.gen(function* () {
           ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
           ...input.env,
           ...serverGitConfigEnv({ ...process.env, ...input.env }, hostPlatform),
+          ...(input.command === "git" && Option.isSome(baseDir)
+            ? ceilingDirectoriesEnv({ ...process.env, ...input.env }, baseDir.value, hostPlatform)
+            : {}),
         },
         timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
@@ -412,6 +448,8 @@ export const make = Effect.gen(function* () {
           ? runUnbounded(input)
           : nonGitProcesses.withPermits(1)(bounded);
     const keyed = input.concurrency === undefined ? shared : keyedPermit(input.concurrency)(shared);
+    if (input.command === "git" && (yield* BackgroundGitWork))
+      return yield* backgroundGitProcesses.withPermit(keyed);
     // Taken first, so a background call still waiting holds no keyed permit another call needs.
     return yield* background ? backgroundProcesses.withPermits(1)(keyed) : keyed;
   });

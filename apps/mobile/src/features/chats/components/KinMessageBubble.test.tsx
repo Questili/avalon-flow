@@ -141,7 +141,7 @@ import { buildKinFeedRows } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import type { KinMessage } from "@t3tools/contracts";
 
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 
 import {
   KinMessageBubble,
@@ -216,7 +216,7 @@ describe("an unsent message on the phone", () => {
       heard: Parameters<typeof kinOutboxAnnouncement>[0],
       outbox: ReadonlyArray<KinOutboxEntry>,
       echoed: ReadonlyArray<string> = [],
-    ) => kinOutboxAnnouncement(heard, outbox, echoed, mFallback);
+    ) => kinOutboxAnnouncement(heard, outbox, echoed, mSource);
     const opened = step(null, [refused({ clientMessageId: "old" })]);
     expect(opened.say).toBeNull();
     const queued = step(opened.heard, [sending("old"), sending("a"), sending("b")]);

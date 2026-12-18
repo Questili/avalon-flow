@@ -6,7 +6,7 @@
  */
 
 import { kinNoticesOnlyChat, type KinFileItem, type KinOrgId } from "@t3tools/contracts";
-import { mFallback, msg, part, plural } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { clampFileAttachmentUploadBytes } from "../state/attachments.ts";
@@ -53,7 +53,7 @@ export const kinFileSendable = (item: Pick<KinFileItem, "kind" | "doc" | "trashe
 export function kinFileSendTooLarge(
   file: { readonly name: string; readonly bytes?: number | undefined },
   maxBytes: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (file.bytes === undefined || file.bytes <= maxBytes) return null;
   return resolve(
@@ -116,19 +116,25 @@ export type KinFileSendOpened = {
 
 export type KinFileSendOutcome =
   | { readonly _tag: "staged" }
-  | { readonly _tag: "confirm"; readonly line: string }
+  | {
+      readonly _tag: "confirm";
+      readonly line: string;
+      /** How many people couldn't open the file when asked, or null for the older-host fallback. */
+      readonly cannotOpen: number | null;
+    }
   | Refused;
 
 /**
- * One Send to chat, in order: says why not when the chat can't take it; asks once when people in
- * the chat can't open the original (`confirmed` is the person's yes); reads what the host says of
- * the file now and refuses it if it grew past the limit; only then fetches the bytes and stages
- * them. Anything refused on the way stages nothing.
+ * One Send to chat: refuses when the chat can't take it; asks when people can't open the original
+ * (re-asking on confirm only if more people now lack access); reads current metadata and refuses
+ * past the limit; only then fetches bytes and stages them. Anything refused stages nothing.
  */
 export async function kinFileSendToChat<Opened extends KinFileSendOpened, Body>(input: {
   readonly item: Pick<KinFileItem, "kind" | "doc" | "trashed" | "audience" | "name" | "bytes">;
   readonly chat: string;
   readonly confirmed: boolean;
+  /** The `cannotOpen` count from the confirm question being answered, so confirm detects growth. */
+  readonly confirmedCannotOpen?: number | null;
   /** What the chat's message box takes (`kinFileSendMaxBytes`). */
   readonly maxBytes: number;
   /** How many people in the chat can't open the file; null when the host can't say. */
@@ -143,7 +149,7 @@ export async function kinFileSendToChat<Opened extends KinFileSendOpened, Body>(
   readonly stage: (opened: Opened, body: Body) => Promise<string | null> | string | null;
   readonly resolve?: M;
 }): Promise<KinFileSendOutcome> {
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const { item, maxBytes } = input;
   if (!kinFileSendable(item)) return { _tag: "refused", message: resolve(KIN_FILE_SEND.gone) };
   const listed = kinFileSendTooLarge(item, maxBytes, resolve);
@@ -151,7 +157,13 @@ export async function kinFileSendToChat<Opened extends KinFileSendOpened, Body>(
   if (!input.confirmed) {
     const cannotOpen = await input.reach().catch(() => null);
     const line = kinFileSendConfirm(item, input.chat, cannotOpen, resolve);
-    if (line !== null) return { _tag: "confirm", line };
+    if (line !== null) return { _tag: "confirm", line, cannotOpen };
+  } else if (typeof input.confirmedCannotOpen === "number") {
+    const cannotOpen = await input.reach().catch(() => null);
+    if (cannotOpen !== null && cannotOpen > input.confirmedCannotOpen) {
+      const line = kinFileSendConfirm(item, input.chat, cannotOpen, resolve);
+      if (line !== null) return { _tag: "confirm", line, cannotOpen };
+    }
   }
   const opened = await input.open();
   if (opened._tag === "refused") return opened;

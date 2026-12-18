@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 /**
  * The one mapping from a host's answer to what a person reads on any Kin screen, web and phone
@@ -96,7 +96,7 @@ export function kinFailure(
   cause: unknown,
   what: string,
   words: KinFailureWords = {},
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinFailure {
   const error = errorOf(cause);
   if (isAuthorizationError(error))
@@ -166,11 +166,11 @@ export const kinFailureText = (
   cause: unknown,
   what: string,
   words?: KinFailureWords,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) => kinFailure(cause, what, words, resolve).text;
 
 /** `what` with a Try again, for a request that never got an answer (no cause to read). */
-export const kinRetryText = (what: string, resolve: M = mFallback) =>
+export const kinRetryText = (what: string, resolve: M = mSource) =>
   resolve(msg`${{ what }} Try again.`);
 
 /** After a connected service's own failure the host passes on: the service, not this device. */
@@ -286,7 +286,7 @@ export function kinReadView(
     /** This device has no connection to the host. */
     readonly offline: boolean;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinReadView | null {
   const { words } = input;
   const refused = (text: string | null): KinReadView => ({

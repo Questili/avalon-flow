@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import { KIN_SCOPE_ALL, type KinViewerScope } from "./kinViewerScope.ts";
 import { KIN_CHECK_CONNECTION, kinFailure, kinFailureText } from "./kinAnswers.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
@@ -1272,7 +1272,7 @@ export interface KinSearchMessageRow {
 /** A message search found: who said it, in which chat, when, and the words around the match. */
 export function kinSearchMessageRow(
   hit: KinSearchMessageHit,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   now?: Date,
 ): KinSearchMessageRow {
   const meta = [

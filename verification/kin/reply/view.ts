@@ -44,7 +44,7 @@ export const rules: Record<string, string> = {
   TriggerOnlySends:
     "In a turn a trigger started, only the agent's kin_send reaches the chat; text it writes without sending posts nothing.",
   SessionOnlyToEntitled:
-    "A turn's request only reuses text its audience may see, never outside text, a hand-off answer or another chat's lines from an earlier wake, or a transcript from an aborted turn.",
+    "A turn's request only reuses text its audience may see, in its own chat: outside text an earlier wake read stays there for the same readers, and never a hand-off answer or another chat's lines from an earlier wake, or a transcript from an aborted turn.",
   NudgeOnce:
     "A turn a trigger started that wrote text and sent nothing is asked once to send it or end with kin_skip, never twice.",
   PageOwedPosts:
@@ -245,7 +245,7 @@ export const variants = [
   {
     name: "carry-after-outside",
     breaks: "SessionOnlyToEntitled",
-    what: "an earlier wake's outside-read mark does not prevent carry",
+    what: "with the host's old rule on, an earlier wake's outside-read mark does not prevent carry",
   },
   {
     name: "carry-after-handoff",
@@ -285,7 +285,7 @@ export const variants = [
   {
     name: "compact-marked",
     breaks: "SessionOnlyToEntitled",
-    what: "a session that read outside text is compacted",
+    what: "with the host's old rule on, a session that read outside text is compacted",
   },
   {
     name: "resume-large-cold",

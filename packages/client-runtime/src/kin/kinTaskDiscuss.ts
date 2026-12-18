@@ -15,7 +15,7 @@ import type {
   KinTaskDiscussionMember,
   KinWorkActor,
 } from "@t3tools/contracts";
-import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
+import { mSource, msg, part, plural, select, type M } from "gt-i18n";
 
 import { kinAskRecordDraft } from "./kinAskRecord.ts";
 import { kinPinView, type KinPinView, type KinPinZones } from "./kinPins.ts";
@@ -34,7 +34,7 @@ export type KinTaskChatContext = { readonly key: string; readonly title: string 
 export function kinTaskDirectDraft(
   task: KinTaskChatContext,
   held: { readonly text: string; readonly attachments: number; readonly hasReference: boolean },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   if (held.text !== "" || held.attachments > 0 || held.hasReference)
     return {
@@ -284,7 +284,7 @@ export const KIN_TASK_DISCUSS_COPY = {
 /** "Start a chat with Priya and Daniel": who a task's chat would hold besides the reader. */
 export function kinTaskDiscussStartText(
   names: ReadonlyArray<string>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const [first, second] = names;
   if (first === undefined)
@@ -309,7 +309,7 @@ export function kinTaskDiscussStartText(
 export function kinTaskDiscussMembersText(
   names: ReadonlyArray<string>,
   withYou: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const [first, second] = names;
   if (first === undefined) return withYou ? resolve(msg`Just you`) : null;
@@ -341,11 +341,11 @@ export function kinTaskDiscussMembersText(
 }
 
 /** Said before anyone is added to a task's chat: the host puts them on the task as well. */
-export const kinTaskChatAddsText = (title: string, resolve: M = mFallback): string =>
+export const kinTaskChatAddsText = (title: string, resolve: M = mSource): string =>
   resolve(msg`Anyone you add is put on ${{ title }} too.`);
 
 /** The pinned task's parts in words: state, due, steps, holder and the next step; null where absent. */
-export function kinTaskPinWords(view: KinTaskPinView, resolve: M = mFallback) {
+export function kinTaskPinWords(view: KinTaskPinView, resolve: M = mSource) {
   return {
     state: resolve(
       msg`${select(

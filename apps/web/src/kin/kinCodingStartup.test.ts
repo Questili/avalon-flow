@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { startCodingServicesOnCodingScreen } from "./kinCodingStartup";
@@ -26,7 +27,7 @@ describe("coding services start on the first coding screen", () => {
     const calls = { flaky: 0, steady: 0 };
     let online = false;
     const { router, go } = fakeRouter("/kin");
-    startCodingServicesOnCodingScreen(router, [
+    startCodingServicesOnCodingScreen(router, mSource, [
       async () => {
         calls.flaky += 1;
         if (!online) throw new TypeError("Failed to fetch dynamically imported module");

@@ -1,5 +1,5 @@
 import type { KinSpaceBlockSummary, KinSpaceChart, KinSpaceView } from "@t3tools/contracts";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
 import { kinChartLayout } from "./kinChartLayout.ts";
@@ -56,7 +56,7 @@ function display(
   };
   return {
     view,
-    m: mFallback,
+    m: mSource,
     text: (field, value) => kinSpaceValueText(view, field, value, { day: String, locale: "en" }),
     amount: (amount, currency) => kinSpaceAmount(amount, currency, "en"),
   };

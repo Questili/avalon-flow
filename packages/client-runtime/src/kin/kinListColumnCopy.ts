@@ -1,5 +1,5 @@
 import type { KinListDefinition, KinRecordState } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
 // The server keeps these names in English in `@t3tools/contracts` (agents read them too); these are
@@ -190,7 +190,7 @@ const KIN_LIST_TEMPLATE_STATES: Readonly<Record<string, Partial<Record<KinRecord
 
 /** `said` in the reader's language when it is the built-in English for that column, else as is. */
 const inLanguage = (said: string, copy: string | Msg | undefined, resolve: M) =>
-  copy !== undefined && mFallback(copy) === said ? resolve(copy) : said;
+  copy !== undefined && mSource(copy) === said ? resolve(copy) : said;
 
 export const kinListTitleColumnText = (said: string, list: string, resolve: M) =>
   inLanguage(
@@ -213,7 +213,7 @@ export const kinListDateText = (def: Pick<KinListDefinition, "list">, said: stri
   inLanguage(
     said,
     [KIN_LIST_DATE_COPY[def.list], KIN_LIST_DAY].find(
-      (copy) => copy !== undefined && mFallback(copy) === said,
+      (copy) => copy !== undefined && mSource(copy) === said,
     ),
     resolve,
   );

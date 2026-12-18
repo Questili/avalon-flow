@@ -377,21 +377,61 @@ export const GUARDS: ReadonlyArray<Guard> = [
     replace: "",
   },
   {
-    file: "apps/desktop/src/app/DesktopStartupRecovery.ts",
-    reason:
-      "Startup recovery's reinstall offer opens a release tag named after the app's version; " +
-      "Avalon Flow tags releases with its own version, so it opens the releases page instead.",
-    pattern: "electronShell.openExternal(`${RELEASES_URL}/tag/v${current.version}`)",
-    replace: "electronShell.openExternal(RELEASES_URL)",
-  },
-  {
     file: "apps/desktop/src/updates/DesktopUpdates.ts",
     reason:
       "Avalon Flow's desktop builds are unsigned and its releases carry no update manifests, so " +
       "the branded app never checks a feed: not one baked in at build time, an admin mirror " +
       "shared with T3 Code's policy, or a mock server.",
-    pattern: "const hasFeedConfig = yield* hasUpdateFeedConfig;",
-    replace: "const hasFeedConfig = (yield* hasUpdateFeedConfig) && false;",
+    pattern: {
+      context:
+        "({ hasUpdateFeedConfig: Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined })",
+      selector: "pair",
+    },
+    replace: "hasUpdateFeedConfig: false",
+  },
+  {
+    file: "apps/desktop/src/updates/DesktopUpdates.ts",
+    reason:
+      "An unpacked Linux AppImage checks its feed by hand and polls it whatever the disabled " +
+      "reason says; the branded app has no feed to check that way either.",
+    // Keeps both names in use so the copy still typechecks.
+    pattern: '(mockUpdates || officialFeed) && environment.platform === "linux"',
+    replace: '(mockUpdates || officialFeed) && false && environment.platform === "linux"',
+  },
+  {
+    file: "apps/desktop/src/backend/DesktopHomeOwner.ts",
+    reason:
+      "With a known home, the unknown-owner message tells people to run `t3 update`, " +
+      "`t3 service uninstall` and `npx t3@latest` with that home as a flag. Avalon Flow ships no " +
+      "`t3` command, so both forms say the same thing without one.",
+    pattern: "baseDir === null ? $WITHOUT_HOME : $WITH_HOME",
+    replace:
+      'm(msg("Another Avalon Flow server is using this data directory, or an older service is set up for it. Connect to the running server or ask its owner to stop it before you reopen Avalon Flow."))',
+  },
+  {
+    file: "apps/desktop/src/backend/DesktopHomeOwner.ts",
+    reason:
+      "The background-service message carries a `t3 service uninstall` command as a value; the " +
+      "server owner stops an Avalon Flow service, not that command.",
+    pattern: "if (owner.serviceManaged) { $$$BODY }",
+    replace:
+      "if (owner.serviceManaged) {\n" +
+      "        return owner.serverVersion\n" +
+      "          ? m(msg`The Avalon Flow background service is using this data directory (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Connect to the running server, or ask its owner to stop it before you reopen Avalon Flow.`)\n" +
+      "          : m(msg`The Avalon Flow background service is using this data directory (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Connect to the running server, or ask its owner to stop it before you reopen Avalon Flow.`);\n" +
+      "      }",
+  },
+  {
+    file: "apps/mobile/app.config.ts",
+    reason:
+      "The iOS launch screen is T3 Code's welcome frame, with its mark. Avalon Flow has no frame " +
+      "of its own yet, so its launch screen stays the plain background Android has.",
+    pattern: {
+      context:
+        "({ ios: { image: $LIGHT, resizeMode: $MODE, enableFullScreenImage_legacy: $LEGACY, dark: $DARK } })",
+      selector: "pair",
+    },
+    replace: "ios: {}",
   },
   {
     file: "apps/server/src/triage/TriageService.ts",

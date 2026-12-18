@@ -18,7 +18,7 @@ import {
   type KinWidgetsActInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { readKinAskInPlace, type KinAskInPlaceCard, type KinAsksGetResult } from "./kinAskRead.ts";
 import { kinChoiceActInput, kinChoiceCardState } from "./kinChoicePresentation.ts";
@@ -229,7 +229,7 @@ export function kinAskRefStatus(message: Pick<KinMessage, "askRef">): string | n
 }
 
 /** The asking chat's line for an owner card from there: what it asks, in the reader's language. */
-export function kinAskRefAskedLine(asked: KinAskRefAsked, resolve: M = mFallback): string {
+export function kinAskRefAskedLine(asked: KinAskRefAsked, resolve: M = mSource): string {
   const { agent } = asked;
   switch (asked.what) {
     case "payment":
@@ -395,7 +395,7 @@ export function kinAskEnded(
     readonly outcome: { readonly text: string; readonly refused: boolean } | null;
     readonly closedLine: string;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinAskEndedView {
   const by =
     view.answeredBy ?? (settled.answer === null ? null : { ...settled.answer, name: null });

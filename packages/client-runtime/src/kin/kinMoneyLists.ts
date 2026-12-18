@@ -15,7 +15,7 @@ import {
   type KinWorkListResult,
 } from "@t3tools/contracts";
 
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import { kinCount } from "./kinCount.ts";
 import { kinRowEstimate, type KinRates } from "./kinCurrency.ts";
 import { kinCivilDaysBetween } from "./kinDays.ts";
@@ -44,7 +44,7 @@ import { kinWorkDueLabel, kinWorkName } from "./kinWork.ts";
  * words and orders what one page of the list holds.
  */
 
-export function kinInvoiceEmpty(filter: KinListFilter, resolve: M = mFallback) {
+export function kinInvoiceEmpty(filter: KinListFilter, resolve: M = mSource) {
   const client = filter.party?.title;
   const search = filter.text.trim();
   const allClients =
@@ -132,7 +132,7 @@ export function kinListTabs(
   filter: KinListFilter,
   month: string,
   counts: KinListStateCounts | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinListTab> {
   const chips = kinMoneyListChips(def, filter, month, resolve) ?? kinListChips(def, filter);
   const countOf = (id: string): number | undefined => {

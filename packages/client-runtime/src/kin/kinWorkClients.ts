@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import {
   KIN_MARKETING,
   kinContactListOfClients,
@@ -441,7 +441,7 @@ export function kinLastContactLine(
   at: string | null | undefined,
   now: Date,
   zone: string | null = null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (at === undefined) return null;
   if (at === null) return resolve(msg("No personal contact logged."));
@@ -455,7 +455,7 @@ export function kinClientContactLine(
   latest: KinTouchView | undefined,
   now: Date,
   zone: string | null = null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const line = kinLastContactLine(party.lastContactAt, now, zone, resolve);
   return party.lastContactAt == null || latest === undefined ? line : `${line}: ${latest.title}`;
@@ -806,7 +806,7 @@ export function kinClientRow(
   row: KinPartyRow,
   names: KinWorkNames,
   now: Date,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinClientRowView {
   const prospect = row.prospect === true;
   const who = kinWorkName(row.owner, names);
@@ -893,7 +893,7 @@ export function kinClientsNothing(
   rest: string = KIN_CLIENTS.anyone,
   /** Whether this reader has prospects at all; without, nothing here names them. */
   prospects = true,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): {
   readonly title: string;
   readonly detail: string;
@@ -1137,7 +1137,7 @@ export function kinClientPageView(
   country?: string | null,
   /** How many projects show before "All N projects": the phone shows 3, the web 5. */
   projectsShown: number = KIN_CLIENT_PAGE_SHOWN,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinClientPageView {
   const india = country === undefined || country === "IN";
   const { party } = page;
@@ -1712,7 +1712,7 @@ export function kinProjectsByClient(
   rows: ReadonlyArray<KinProjectRow>,
   names: KinWorkNames,
   now: Date,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinProjectsGroupView> {
   const groups = new Map<
     string,
@@ -2035,7 +2035,7 @@ export function kinProjectPageView(
   now: Date,
   /** The company's sections: with Invoices and quotes off, the money it took leaves the page. */
   shell?: KinShell | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinProjectPageView {
   const { project, counts } = page;
   const invoices = kinSectionOn(shell, "invoices");

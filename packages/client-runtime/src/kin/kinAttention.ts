@@ -14,7 +14,7 @@ import {
   formatKinWhen,
   kinWhenParts,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 
 import { kinMoneyDraft, kinMoneyText, kinRecordName } from "./kinLists.ts";
@@ -723,7 +723,7 @@ export function kinAttentionMenu(
   row: Pick<KinAttentionRow, "factKey" | "record">,
   now: Date,
   zone: string | null = null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinAttentionMenu {
   return {
     later: {
@@ -751,7 +751,7 @@ export function kinAttentionMenu(
 }
 
 /** Labels for the "Pick a day" dialog/picker, matching whether the row holds a record. */
-export function kinPickDayCopy(allowUntilLifted: boolean, resolve: M = mFallback) {
+export function kinPickDayCopy(allowUntilLifted: boolean, resolve: M = mSource) {
   return allowUntilLifted
     ? {
         title: resolve(KIN_ATTENTION.setAsideTitle),

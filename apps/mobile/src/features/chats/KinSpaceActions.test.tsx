@@ -7,7 +7,7 @@ import {
   type KinSpaceList,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -262,7 +262,7 @@ function mount() {
       now: 0,
       amount: String,
       text: (_, value) => String(value),
-      m: mFallback,
+      m: mSource,
       openKey: null,
       owner: null,
       param: undefined,

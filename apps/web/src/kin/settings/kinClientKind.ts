@@ -1,7 +1,7 @@
 import type { AuthClientMetadata } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const KIND = {
   browser: msg("Browser"),
@@ -19,7 +19,7 @@ const KIND = {
  */
 export function kinClientKindLabel(
   client: Pick<AuthClientMetadata, "deviceType" | "browser">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): string | null {
   if (client.browser === "Electron") return resolve(KIND.app);
   if (client.browser !== undefined && client.deviceType !== "bot") return resolve(KIND.browser);
