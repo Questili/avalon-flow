@@ -59,6 +59,7 @@ import { useKinListPull } from "../components/useKinListPull";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { SettingsRow } from "../../settings/components/SettingsRow";
+import { SettingsSection } from "../../settings/components/SettingsSection";
 import {
   KinFoldSection,
   KinWorkLoading,
@@ -238,17 +239,22 @@ export function KinMailRulesSection(
 }
 
 /** Settings → Mail rules: for the owner level, and a teammate's own rules once they hold a company mailbox. */
-export function KinMailRulesSettingsRow(props: Target) {
+export function KinMailRulesSettingsRow(props: Target & { readonly sectionTitle?: string }) {
   const navigation = useNavigation();
   const { block, can } = useMailRules(props, undefined);
   if (!kinMailRulesShown(block, can)) return null;
-  return (
+  const row = (
     <SettingsRow
       labelWholeWords
       icon="envelope.badge"
       label={COPY.allTitle}
       onPress={() => navigation.navigate("KinMailRules", props)}
     />
+  );
+  return props.sectionTitle === undefined ? (
+    row
+  ) : (
+    <SettingsSection title={props.sectionTitle}>{row}</SettingsSection>
   );
 }
 

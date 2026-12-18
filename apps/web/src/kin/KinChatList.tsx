@@ -62,7 +62,17 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
+import {
+  BellIcon,
+  BellOffIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  BotIcon,
+  EllipsisIcon,
+  MailOpenIcon,
+  PinIcon,
+  PinOffIcon,
+} from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type MouseEvent as ReactMouseEvent, useEffect, useId, useState } from "react";
 import { flushSync } from "react-dom";
@@ -71,6 +81,7 @@ import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { useSidebar } from "../components/ui/sidebar";
 import { Skeleton } from "../components/ui/skeleton";
 import { toastManager } from "../components/ui/toast";
@@ -695,12 +706,33 @@ export function KinChatListItem(props: {
   );
   const canPin = useAtomValue(kinClient.pin.permissionAtom(props.environmentId));
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
+  const canMute = useAtomValue(kinClient.mute.permissionAtom(props.environmentId));
+  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
   const canMarkUnread = useAtomValue(kinClient.markUnread.permissionAtom(props.environmentId));
   const runMarkUnread = useAtomCommand(kinClient.markUnread, KIN_CHATS_UNREAD.failed);
+  const [menuOpen, setMenuOpen] = useState(false);
   const pinned = props.pinned === true;
   // The open chat reads itself straight back, so only another chat can be marked unread.
   const marksUnread = canMarkUnread && !props.active && kinChatListRowMarksUnread(row);
   const pins = canPin && props.pinnable === true;
+  // The Team room is muted for good: it offers no unmute.
+  const mutes = canMute && !row.teamRoom;
+  const hasActions = pins || mutes || marksUnread;
+  const togglePin = () =>
+    void runPin({
+      environmentId: props.environmentId,
+      input: { chatId: chat.chatId, pinned: !pinned },
+    });
+  const toggleMute = () =>
+    void runMute({
+      environmentId: props.environmentId,
+      input: { chatId: chat.chatId, muted: !view.muted },
+    });
+  const markUnread = () =>
+    void runMarkUnread({
+      environmentId: props.environmentId,
+      input: { chatId: chat.chatId },
+    });
   const api = readLocalApi();
   const showMenu = async (at: ReactMouseEvent) => {
     const clicked = await api?.contextMenu.show(
@@ -712,6 +744,13 @@ export function KinChatListItem(props: {
                 ? { id: "unpin" as const, label: messages(msg("Unpin")), icon: "pin-off" }
                 : { id: "pin" as const, label: messages(msg("Pin")), icon: "pin" },
             ]),
+        ...(!mutes
+          ? []
+          : [
+              view.muted
+                ? { id: "unmute" as const, label: messages(msg("Unmute")), icon: "bell" }
+                : { id: "mute" as const, label: messages(msg("Mute")), icon: "bell-off" },
+            ]),
         ...(!marksUnread
           ? []
           : [{ id: "unread" as const, label: messages(KIN_CHATS_UNREAD.mark), icon: "mail-open" }]),
@@ -721,21 +760,22 @@ export function KinChatListItem(props: {
     );
     if (clicked === undefined || clicked === null) return;
     if (clicked === "unread") {
-      await runMarkUnread({ environmentId: props.environmentId, input: { chatId: chat.chatId } });
+      markUnread();
       return;
     }
-    await runPin({
-      environmentId: props.environmentId,
-      input: { chatId: chat.chatId, pinned: clicked === "pin" },
-    });
+    if (clicked === "mute" || clicked === "unmute") {
+      toggleMute();
+      return;
+    }
+    togglePin();
   };
-  const openPinMenu =
-    (!pins && !marksUnread) || api === undefined
-      ? undefined
-      : (event: ReactMouseEvent) => {
-          event.preventDefault();
-          void showMenu(event);
-        };
+  const openPinMenu = !hasActions
+    ? undefined
+    : (event: ReactMouseEvent) => {
+        event.preventDefault();
+        if (api !== undefined) void showMenu(event);
+        else setMenuOpen(true);
+      };
   const statusLabel =
     row.needsYou || props.status === undefined
       ? null
@@ -752,7 +792,7 @@ export function KinChatListItem(props: {
     .filter((part) => part !== null)
     .join(" ");
   return (
-    <li>
+    <li className="group/chat-row relative">
       <Link
         to="/kin/$environmentId/$orgId/$chatId"
         params={{ environmentId: props.environmentId, orgId: chat.orgId, chatId: chat.chatId }}
@@ -868,6 +908,53 @@ export function KinChatListItem(props: {
           ) : null}
         </span>
       </Link>
+      {hasActions ? (
+        <span
+          className={cn(
+            "absolute top-1.5 right-1.5 rounded-md bg-sidebar/90 opacity-0 transition-opacity group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100",
+            menuOpen && "opacity-100",
+          )}
+        >
+          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={messages(msg("Chat actions"))}
+                />
+              }
+            >
+              <EllipsisIcon className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {pins ? (
+                <MenuItem onClick={togglePin}>
+                  {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
+                  {pinned ? messages(msg("Unpin")) : messages(msg("Pin"))}
+                </MenuItem>
+              ) : null}
+              {mutes ? (
+                <MenuItem onClick={toggleMute}>
+                  {view.muted ? (
+                    <BellIcon className="size-3.5" />
+                  ) : (
+                    <BellOffIcon className="size-3.5" />
+                  )}
+                  {view.muted ? messages(msg("Unmute")) : messages(msg("Mute"))}
+                </MenuItem>
+              ) : null}
+              {marksUnread ? (
+                <MenuItem onClick={markUnread}>
+                  <MailOpenIcon className="size-3.5" />
+                  {messages(KIN_CHATS_UNREAD.mark)}
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        </span>
+      ) : null}
     </li>
   );
 }

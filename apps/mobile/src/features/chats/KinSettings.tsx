@@ -350,9 +350,15 @@ export function KinSettings(props: {
           {disconnected ? phone : null}
           {sections.map((section) => {
             const items = section.items.filter((page) => page !== "stop");
+            const onlyMailRules =
+              section.id === "workspace" && items.length === 1 && items[0] === "mailRules";
             return (
               <Fragment key={section.id}>
-                {items.length === 0 && section.id !== "system" ? null : (
+                {onlyMailRules ? (
+                  here === null ? null : (
+                    <KinMailRulesSettingsRow {...here} sectionTitle={m(section.title)} />
+                  )
+                ) : items.length === 0 && section.id !== "system" ? null : (
                   <SettingsSection title={m(section.title)}>
                     {items.map(row)}
                     {section.id === "system" && !disconnected ? phoneRow : null}

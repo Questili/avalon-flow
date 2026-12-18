@@ -900,7 +900,9 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     answered === null &&
     pending === null &&
     kinSendEditOffered(choice, phase, canAct && canEdit);
-  const shownEdit = editable ? (editing ?? kinSendEditStart(choice, ack)) : null;
+  const shownEdit = editable
+    ? (editing ?? kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack))
+    : null;
   const dirty = kinChoiceInlineDirty(inline.content.editable, shownEdit?.draft ?? null);
   // The tick answers the press on screen: the editor's for the words typed, else the card's.
   const warnedView = kinSendEditWarned(choice, shownEdit, new Date(nowMs));

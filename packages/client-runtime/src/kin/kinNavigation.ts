@@ -559,6 +559,94 @@ export function kinSettingsSections(groups: ReadonlyArray<KinSettingsGroup>): {
   };
 }
 
+export type KinSettingsMenuId =
+  | "profile"
+  | "team"
+  | "rules"
+  | "workspace"
+  | "connections"
+  | "activity";
+
+export interface KinSettingsMenuEntry {
+  readonly id: KinSettingsMenuId;
+  readonly section: KinSettingsSection;
+  readonly title: string;
+  /** The pages this person may open, in order; never empty, at most 3 tabs. */
+  readonly pages: ReadonlyArray<KinSettingsPage>;
+  /** True when only one page is shown and it is not this entry's own namesake. */
+  readonly singleOther: boolean;
+}
+
+const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
+  readonly id: KinSettingsMenuId;
+  readonly section: KinSettingsSection;
+  readonly title: string;
+  readonly pages: ReadonlyArray<KinSettingsPage>;
+}> = [
+  {
+    id: "profile",
+    section: "account",
+    title: msg("Profile"),
+    pages: ["profile", "appearance", "notifications"],
+  },
+  {
+    id: "team",
+    section: "teamAgents",
+    title: msg("Team & agents"),
+    pages: ["team", "agents", "check-ins"],
+  },
+  {
+    id: "rules",
+    section: "teamAgents",
+    title: msg("Rules & memory"),
+    pages: ["rules", "memory", "recommendations"],
+  },
+  {
+    id: "workspace",
+    section: "workspace",
+    title: msg("Workspace"),
+    pages: ["company", "sections", "deals"],
+  },
+  {
+    id: "connections",
+    section: "workspace",
+    title: msg("Connections"),
+    pages: ["connections"],
+  },
+  {
+    id: "activity",
+    section: "system",
+    title: msg("Activity & host"),
+    pages: ["watches", "host"],
+  },
+];
+
+/**
+ * Web's Settings menu: four groups, at most six entries, at most three tabs in one. Every page
+ * keeps its own address; an entry lists only the pages this person may open, and an entry left
+ * with one non-namesake page goes by that page's name.
+ */
+export function kinSettingsMenuEntries(
+  groups: ReadonlyArray<KinSettingsGroup>,
+): ReadonlyArray<KinSettingsMenuEntry> {
+  const shown = new Set(groups.flatMap((group) => group.pages));
+  return KIN_SETTINGS_MENU_SPEC.flatMap((entry) => {
+    const pages = entry.pages.filter((page) => shown.has(page));
+    const [only] = pages;
+    if (only === undefined) return [];
+    const singleOther = pages.length === 1 && only !== entry.id;
+    return [
+      {
+        id: entry.id,
+        section: entry.section,
+        pages,
+        singleOther,
+        title: singleOther ? KIN_SETTINGS_PAGE_TITLES[only] : entry.title,
+      },
+    ];
+  });
+}
+
 /** The phone's Settings rows (`kinPhoneSettingsRows`) in the same four groups. */
 export function kinPhoneSettingsSections(
   rows: ReturnType<typeof kinPhoneSettingsRows>,

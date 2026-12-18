@@ -945,7 +945,9 @@ function KinChoiceCard(props: {
     answered === null &&
     pending === null &&
     kinSendEditOffered(choice, phase, canAct && canEdit);
-  const shownEdit = editable ? (editing ?? kinSendEditStart(choice, ack)) : null;
+  const shownEdit = editable
+    ? (editing ?? kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack))
+    : null;
   const dirty = kinChoiceInlineDirty(inline.content.editable, shownEdit?.draft ?? null);
   const undone = kinChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
 

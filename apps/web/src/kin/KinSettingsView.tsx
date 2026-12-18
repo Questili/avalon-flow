@@ -1,6 +1,6 @@
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
-import { msg, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
@@ -10,8 +10,10 @@ import {
   KIN_SETTINGS_SECTIONS,
   KIN_SETTINGS_SECTION_TITLES,
   kinSettingsGroups,
+  kinSettingsMenuEntries,
   kinSettingsPageOf,
   type KinSettingsGroup,
+  type KinSettingsMenuId,
   type KinSettingsPage,
   type KinSettingsSection as KinMenuSection,
 } from "@t3tools/client-runtime/kin/kinNavigation";
@@ -89,61 +91,14 @@ import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSetting
 import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
 
-/**
- * Settings' menu: the four groups, six entries at most, three tabs at most in one. Every page keeps
- * its own address; an entry lists only the pages this person may open, and an entry left with one
- * page goes by that page's name.
- */
-const MENU: ReadonlyArray<{
-  readonly id: string;
-  readonly section: KinMenuSection;
-  readonly title: string;
-  readonly icon: LucideIcon;
-  readonly pages: ReadonlyArray<KinSettingsPage>;
-}> = [
-  {
-    id: "profile",
-    section: "account",
-    title: msg("Profile"),
-    icon: CircleUserIcon,
-    pages: ["profile", "appearance", "notifications"],
-  },
-  {
-    id: "team",
-    section: "teamAgents",
-    title: msg("Team & agents"),
-    icon: UsersIcon,
-    pages: ["team", "agents", "check-ins"],
-  },
-  {
-    id: "rules",
-    section: "teamAgents",
-    title: msg("Rules & memory"),
-    icon: BrainIcon,
-    pages: ["rules", "memory", "recommendations"],
-  },
-  {
-    id: "workspace",
-    section: "workspace",
-    title: msg("Workspace"),
-    icon: Building2Icon,
-    pages: ["company", "sections", "deals"],
-  },
-  {
-    id: "connections",
-    section: "workspace",
-    title: msg("Connections"),
-    icon: PlugIcon,
-    pages: ["connections"],
-  },
-  {
-    id: "activity",
-    section: "system",
-    title: msg("Activity & host"),
-    icon: EyeIcon,
-    pages: ["watches", "host"],
-  },
-];
+const MENU_ICON: Readonly<Record<KinSettingsMenuId, LucideIcon>> = {
+  profile: CircleUserIcon,
+  team: UsersIcon,
+  rules: BrainIcon,
+  workspace: Building2Icon,
+  connections: PlugIcon,
+  activity: EyeIcon,
+};
 
 // An entry whose one page is not its namesake (a teammate's Deals) keeps that page's own icon.
 const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
@@ -154,7 +109,7 @@ const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
 };
 
 type KinMenuEntry = {
-  readonly id: string;
+  readonly id: KinSettingsMenuId;
   readonly section: KinMenuSection;
   readonly title: string;
   readonly icon: LucideIcon;
@@ -163,21 +118,15 @@ type KinMenuEntry = {
 };
 
 function kinSettingsMenu(groups: ReadonlyArray<KinSettingsGroup>): ReadonlyArray<KinMenuEntry> {
-  const shown = new Set(groups.flatMap((group) => group.pages));
-  return MENU.flatMap((entry) => {
-    const pages = entry.pages.filter((page) => shown.has(page));
-    const [only] = pages;
-    if (only === undefined) return [];
-    const single = pages.length === 1 && only !== entry.id;
-    return [
-      {
-        ...entry,
-        pages,
-        title: single ? KIN_SETTINGS_PAGE_TITLES[only] : entry.title,
-        icon: (single ? PAGE_ICON[only] : undefined) ?? entry.icon,
-      },
-    ];
-  });
+  return kinSettingsMenuEntries(groups).map((entry) => ({
+    id: entry.id,
+    section: entry.section,
+    title: entry.title,
+    pages: entry.pages,
+    icon:
+      (entry.singleOther && entry.pages[0] !== undefined ? PAGE_ICON[entry.pages[0]] : undefined) ??
+      MENU_ICON[entry.id],
+  }));
 }
 
 /**
