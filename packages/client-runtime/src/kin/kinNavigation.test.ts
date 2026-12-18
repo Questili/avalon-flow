@@ -14,11 +14,14 @@ import {
   kinDockSelection,
   kinDockShown,
   kinPhoneSettingsRows,
+  kinPhoneSettingsSections,
   kinPlaceInPlace,
   kinPrimaryLayout,
   kinSettingsGroups,
   kinSettingsHubOf,
   kinSettingsPageOf,
+  kinSettingsSectionOf,
+  kinSettingsSections,
 } from "./kinNavigation.ts";
 import { kinPlacesFromMe } from "./kinPlaces.ts";
 
@@ -504,5 +507,33 @@ describe("kinPrimaryLayout", () => {
       name: "Tasks",
       customized: false,
     });
+  });
+});
+
+describe("Settings in four groups", () => {
+  it("lists an owner's web hubs and phone rows under Account, Team & Agents, Workspace, System", () => {
+    const groups = kinSettingsGroups({
+      ownerLevel: true,
+      computer: true,
+      notifications: true,
+      recommendations: true,
+      rules: true,
+    });
+    const web = kinSettingsSections(groups);
+    expect(web.computer).toBe(true);
+    expect(web.sections.map((one) => [one.id, one.items.map((hub) => hub.id)])).toEqual([
+      ["account", ["profile", "notifications"]],
+      ["teamAgents", ["team", "agents"]],
+      ["workspace", ["workspace", "connections"]],
+      ["system", ["activity"]],
+    ]);
+    const phone = kinPhoneSettingsSections(kinPhoneSettingsRows({ ownerLevel: false }));
+    expect(phone.map((one) => [one.id, one.items])).toEqual([
+      ["account", ["profile", "notifications", "appearance", "mailbox"]],
+      ["workspace", ["mailRules"]],
+      ["system", ["watches"]],
+    ]);
+    // A deep link to an old page still lands, with its group known.
+    expect(kinSettingsSectionOf("memory")).toBe("teamAgents");
   });
 });

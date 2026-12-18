@@ -7,7 +7,18 @@ import {
   type KinAttentionRow,
 } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinReadFirst, type KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
-import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
+import {
+  kinChatListGroups,
+  kinChatListRows,
+  type KinChatListRow,
+} from "@t3tools/client-runtime/kin/kinChatListRows";
+import {
+  KIN_THREAD_GROUP_COPY,
+  KIN_WAITS_FOR_STALLED_MS,
+  selectKinInboxView,
+  type KinWaitsForGroup,
+} from "@t3tools/client-runtime/kin/kinInboxModel";
+import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOpenNeeds } from "@t3tools/client-runtime/kin/kinOpenList";
 import { kinDirectory, kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
@@ -27,7 +38,13 @@ import type { KinAskId, KinRecordKey } from "@t3tools/contracts";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
-import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
+import {
+  BanknoteIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -40,6 +57,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -195,18 +213,54 @@ function useKinNeedsRows(
     ...(split.moneyRow === null ? [] : [split.moneyRow]),
     ...(listed === null ? kinNeedsYouBeside(before, attention, attentionRead) : listed.needs),
   ];
+  const inboxDirectory = kinDirectory(inbox.host);
+  const orgWaitsFor = (inboxView?.waitsFor ?? []).flatMap((group) => {
+    const items = group.items.filter((item) => item.orgId === orgId);
+    return items.length === 0 ? [] : [{ ...group, items }];
+  });
+  const nowMs = now.getTime();
+  const isWaitsForStalled = (group: KinWaitsForGroup) =>
+    group.items.some((item) => {
+      const createdAt = Date.parse(item.createdAt);
+      return !Number.isNaN(createdAt) && nowMs - createdAt >= KIN_WAITS_FOR_STALLED_MS;
+    });
+  const orderedWaitsFor = [...orgWaitsFor].sort(
+    (a, b) => Number(isWaitsForStalled(b)) - Number(isWaitsForStalled(a)),
+  );
+  const orgInboxView =
+    inboxView === null
+      ? null
+      : {
+          ...inboxView,
+          rows: inboxView.rows.filter((row) => row.chat.orgId === orgId),
+          waiting: inboxView.waiting.filter((item) => item.orgId === orgId),
+          waitsFor: orderedWaitsFor,
+        };
+  const chatGroups =
+    orgInboxView === null
+      ? null
+      : kinChatListGroups(kinChatListRows(orgInboxView, inboxDirectory), orgInboxView, nowMs);
+  const waitingOnOthers: ReadonlyArray<{
+    readonly row: KinChatListRow;
+    readonly status: "stalled" | "covered";
+  }> =
+    chatGroups === null
+      ? []
+      : chatGroups.waitingOnOthers.flatMap((row) => {
+          const status = chatGroups.statuses.get(row);
+          return status === "stalled" || status === "covered" ? [{ row, status }] : [];
+        });
   return {
     problem,
     rows: {
       attention: split.rows,
       needs,
+      // Active/delegated chats waiting on agents or teammates, with stalled elevated above covered.
+      waitingOnOthers,
       // What waits on someone else the viewer may see, to look at only: a co-owner's view of the owner's.
-      waitsFor: (inboxView?.waitsFor ?? []).flatMap((group) => {
-        const items = group.items.filter((item) => item.orgId === orgId);
-        return items.length === 0 ? [] : [{ ...group, items }];
-      }),
+      waitsFor: orderedWaitsFor,
       chats: ready?.inbox.value.chats ?? [],
-      inboxDirectory: kinDirectory(inbox.host),
+      inboxDirectory,
       // Who answers an ask opened here: the viewer, not always the row's person.
       viewerPersonId: kinMeIn(inbox.host, orgId),
       // The questions Dismiss all would take: the viewer's own, not what waits on someone else.
@@ -376,6 +430,7 @@ function KinNeedsBlock(
     },
 ) {
   const { environmentId, orgId, handler, total } = props;
+  const m = useMessages();
   const navigate = useNavigate();
   const [ask, setAsk] = useState<KinAskId | null>(null);
   const rows: ReadonlyArray<KinNeedsYouRow> = props.needs;
@@ -468,11 +523,96 @@ function KinNeedsBlock(
       {total === 0 ? null : (
         <KinAttentionNotListed lines={props.notListed} onOpen={openAttention} />
       )}
-      <KinWaitsForFolds
-        groups={props.waitsFor}
-        chats={props.chats}
-        directory={props.inboxDirectory}
-      />
+      {props.waitingOnOthers.length === 0 && props.waitsFor.length === 0 ? null : (
+        <div className="flex flex-col gap-2 pt-2">
+          <SpaceHeading
+            className="px-1"
+            title={KIN_THREAD_GROUP_COPY.waitingOnOthers}
+            count={
+              props.waitingOnOthers.length +
+              props.waitsFor.reduce((sum, g) => sum + g.items.length, 0)
+            }
+          />
+          {props.waitingOnOthers.length === 0 ? null : (
+            <ul className={cn("flex flex-col gap-0.5 rounded-xl p-1", SPACE_RAISED)}>
+              {props.waitingOnOthers.map(({ row, status }) => {
+                const stalled = status === "stalled";
+                const subtitle = row.paused
+                  ? m(KIN_PAUSED_CHAT.label)
+                  : row.working
+                    ? "Working…"
+                    : row.author === null
+                      ? row.preview
+                      : `${row.author}: ${row.preview}`;
+                return (
+                  <li key={row.chat.chatId}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void navigate({
+                          to: "/kin/$environmentId/$orgId/$chatId",
+                          params: { environmentId, orgId, chatId: row.chat.chatId },
+                        })
+                      }
+                      className={cn(
+                        "flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start",
+                        SPACE_ROW_STATES,
+                      )}
+                    >
+                      {stalled ? (
+                        <CircleAlertIcon
+                          aria-hidden
+                          className="mt-0.5 size-4 shrink-0 text-warning-foreground"
+                        />
+                      ) : (
+                        <ClockIcon
+                          aria-hidden
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        />
+                      )}
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="truncate text-sm text-foreground">
+                          {row.view.title ?? row.chat.title}
+                        </span>
+                        <span
+                          className={cn(
+                            "truncate text-xs",
+                            stalled && row.working
+                              ? "text-warning-foreground"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          {subtitle}
+                        </span>
+                      </span>
+                      {stalled ? (
+                        <Badge size="sm" variant="warning">
+                          {KIN_THREAD_GROUP_COPY.stalled}
+                        </Badge>
+                      ) : (
+                        <span className="mt-0.5 inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                          <span
+                            aria-hidden
+                            className="size-1.5 rounded-full bg-muted-foreground/60"
+                          />
+                          {KIN_THREAD_GROUP_COPY.covered}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {props.waitsFor.length === 0 ? null : (
+            <KinWaitsForFolds
+              groups={props.waitsFor}
+              chats={props.chats}
+              directory={props.inboxDirectory}
+            />
+          )}
+        </div>
+      )}
       {ask === null ? null : (
         <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setAsk(null)}>
           <KinAskDialog

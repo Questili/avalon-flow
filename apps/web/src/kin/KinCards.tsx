@@ -1,11 +1,11 @@
 import { useKinTaskControls } from "@t3tools/client-runtime/kin/react/kinTaskControls";
 import { KIN_PLACE_PATH } from "./kinPlacePaths";
-import { kinSentences } from "@t3tools/client-runtime/kin/kinScreenState";
+import { KinReviewStatusLine } from "./KinReviewStatusLine";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
-import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
-import { msg, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_BILLS,
@@ -33,11 +33,9 @@ import {
   kinChoiceAccessibilityLabel,
   kinChoiceAnswered,
   kinChoiceDecidedLine,
-  createKinHeldPress,
-  kinDeviceTimers,
-  kinMailCancels,
-  KIN_MAIL_CANCEL_COPY,
-  KIN_MAIL_CANCEL_UNDO_MS,
+  kinChoiceInlineView,
+  kinChoiceInlineDirty,
+  KIN_CHOICE_INLINE_COPY,
   kinChoicePhase,
   kinChoiceUndoneLine,
   kinChoiceFailureNotice,
@@ -48,13 +46,11 @@ import {
   kinChoiceDismissible,
   kinSendEditControls,
   kinSendEditedLine,
-  kinSendEditBound,
   kinSendEditHeld,
   kinSendEditHeldKey,
   kinSendEditHold,
   kinSendEditLeaveSaves,
   kinSendEditOffered,
-  kinSendEditShown,
   kinSendEditStart,
   kinSendEditUnsaved,
   kinSendEditWarned,
@@ -79,7 +75,6 @@ import {
 import {
   kinHasAskBlocks,
   kinAskEnded,
-  kinAskEndedLong,
   kinAskForShown,
   KIN_ASK_SHARED_COPY,
   kinAskSharedShown,
@@ -138,6 +133,7 @@ import {
   type KinOrgId,
   type KinPersonId,
   KinRecordKey,
+  KIN_AGENT_INSTRUCTIONS_MAX,
   type KinSendTry,
   type KinWidget,
 } from "@t3tools/contracts";
@@ -148,7 +144,9 @@ import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { kinCardStopOptions } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { ChevronDownIcon, FileTextIcon } from "lucide-react";
@@ -217,6 +215,7 @@ const keepCardFocus = kinKeepFocus();
 
 export function CardFrame(props: {
   readonly eyebrow?: string;
+  readonly docked?: boolean | undefined;
   readonly label?: string;
   readonly children: ReactNode;
 }) {
@@ -225,7 +224,11 @@ export function CardFrame(props: {
       ref={keepCardFocus}
       tabIndex={-1}
       aria-label={props.label}
-      className="flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+      className={
+        props.docked
+          ? "flex flex-col gap-2 px-2 pb-1 text-sm"
+          : "flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+      }
     >
       {props.eyebrow === undefined ? null : (
         <p className="text-xs font-medium text-muted-foreground">{props.eyebrow}</p>
@@ -271,6 +274,7 @@ function useWidgetPost(environmentId: EnvironmentId) {
  */
 export const KinCard = memo(function KinCard(props: {
   readonly widget: KinWidget | undefined;
+  readonly docked?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: KinPersonId | null;
@@ -312,6 +316,8 @@ export const KinCard = memo(function KinCard(props: {
       return (
         <KinChoiceCard
           choice={view.choice}
+          closedAt={props.widget?.closedAt ?? props.widget?.updatedAt ?? null}
+          docked={props.docked}
           ask={kinHasAskBlocks(props.widget) ? kinAskWidgetView(props.widget, askViewer) : null}
           environmentId={props.environmentId}
           viewerPersonId={props.viewerPersonId}
@@ -892,11 +898,34 @@ function KinMoneyInCheckCard(props: { readonly check: KinMoneyInCheckView }) {
   );
 }
 
+// The feed and dock can both show this card. They must never show different mail drafts.
+const reviewState = Atom.family((key: string) =>
+  Atom.make<{
+    editing: KinSendEditing | null;
+    busy: KinSendEditBusy;
+    ack: KinSendEditAck | null;
+    lesson: string | null;
+    why: string | null;
+    feedback: string;
+    sentRevision: number | null;
+  }>({
+    editing: kinSendEditHeld(key),
+    busy: null,
+    ack: null,
+    lesson: null,
+    why: null,
+    feedback: "",
+    sentRevision: null,
+  }),
+);
+
 type KinMembersRead = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | null;
 const noMembersAtom: Atom.Atom<KinMembersRead> = Atom.make<KinMembersRead>(null);
 
 function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
+  readonly closedAt: string | null;
+  readonly docked?: boolean | undefined;
   /** The card as an ask; its blocks are drawn when this build knows them, and never for a mail. */
   readonly ask: KinAskView | null;
   readonly environmentId: EnvironmentId;
@@ -908,6 +937,7 @@ function KinChoiceCard(props: {
   readonly direct?: boolean | undefined;
   readonly chatId: KinChatId | null;
 }) {
+  const gt = useGT();
   const { choice, environmentId } = props;
   // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
   const membersAtom: Atom.Atom<KinMembersRead> =
@@ -939,10 +969,78 @@ function KinChoiceCard(props: {
   const sendEdited = useAtomCommand(kinClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(kinClient.connectionSaveEdited, { reportFailure: false });
   const heldKey = kinSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
-  const [editing, setEditing] = useState<KinSendEditing | null>(() => kinSendEditHeld(heldKey));
-  const [editBusy, setEditBusy] = useState<KinSendEditBusy>(null);
-  // Kept with the editor closed: Edit before the card's update binds to what the host took.
-  const [ack, setAck] = useState<KinSendEditAck | null>(null);
+  const atom = reviewState(heldKey);
+  const { editing, busy: editBusy, ack, lesson, why, feedback, sentRevision } = useAtomValue(atom);
+  const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
+    appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
+  const setEditing = (next: KinSendEditing | null) => updateReview({ editing: next });
+  const setWhy = (text: string | null) => updateReview({ why: text });
+  const setFeedback = (text: string) => updateReview({ feedback: text });
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const reply = useAtomCommand(kinClient.send, { reportFailure: false });
+  const saveInstructions = useAtomCommand(kinClient.instructionsSet, { reportFailure: false });
+  const inline = kinChoiceInlineView(choice);
+  const decline = inline.actions.decline;
+  const sendFeedback = async () => {
+    const body = feedback.trim();
+    if (busy || !body) return;
+    if (!appAtomRegistry.get(kinClient.send.permissionAtom(environmentId)))
+      return setFeedbackError(gt`This device can’t send feedback.`);
+    setSendingFeedback(true);
+    const result = await reply({
+      environmentId,
+      input: {
+        chatId: choice.chatId,
+        replyTo: choice.messageId,
+        clientMessageId: randomUUID(),
+        body,
+      },
+    });
+    setSendingFeedback(false);
+    setFeedbackError(
+      AsyncResult.isFailure(result)
+        ? kinFailure(squashAtomCommandFailure(result), gt`Couldn’t send feedback.`, undefined, m)
+            .text
+        : null,
+    );
+    if (AsyncResult.isSuccess(result)) setFeedback("");
+  };
+  const saveLesson = async (reason: string) => {
+    const failed = gt`Lesson not saved`;
+    const chat = appAtomRegistry.get(
+      kinClient.chat({ environmentId, input: { chatId: choice.chatId } }),
+    );
+    const author = Option.getOrNull(AsyncResult.value(chat))?.value.messages.find(
+      (message) => message.messageId === choice.messageId,
+    )?.author;
+    if (
+      author?._tag !== "agent" ||
+      !appAtomRegistry.get(kinClient.instructionsSet.permissionAtom(environmentId))
+    )
+      return updateReview({ lesson: failed });
+    const input = { orgId: choice.orgId, agentId: author.agentId };
+    const instructions = kinClient.instructions({ environmentId, input });
+    updateReview({ lesson: gt`Saving lesson…` });
+    appAtomRegistry.refresh(instructions);
+    const latest = await Effect.runPromiseExit(
+      AtomRegistry.getResult(appAtomRegistry, instructions, { suspendOnWaiting: true }).pipe(
+        Effect.timeout("10 seconds"),
+      ),
+    );
+    if (Exit.isFailure(latest)) return updateReview({ lesson: failed });
+    const note = `- ${reason.replace(/\s+/gu, " ")}`;
+    const prior = latest.value.body;
+    const body = prior.split("\n").includes(note)
+      ? prior
+      : [prior.trimEnd(), note].filter(Boolean).join("\n");
+    if (body.length > KIN_AGENT_INSTRUCTIONS_MAX) return updateReview({ lesson: failed });
+    const result = await saveInstructions({ environmentId, input: { ...input, body } });
+    updateReview({
+      lesson:
+        AsyncResult.isSuccess(result) && result.value.body === body ? gt`Lesson saved` : failed,
+    });
+  };
   const [lastStatus, setLastStatus] = useState<KinChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`kinSendTicked`).
@@ -955,10 +1053,12 @@ function KinChoiceCard(props: {
       : undefined;
 
   const sentLabel =
-    sentOption?.label ??
-    (status?.holding === true
-      ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
-      : null);
+    sentRevision === choice.revision
+      ? (inline.actions.confirm?.label ?? null)
+      : (sentOption?.label ??
+        (status?.holding === true
+          ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
+          : null));
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
   const cardFold = kinCardFold(answered === null && phase === "open");
   const sendTapOwner = kinSendTapOwner(choice, props.viewerPersonId);
@@ -967,14 +1067,32 @@ function KinChoiceCard(props: {
     answered === null &&
     pending === null &&
     kinSendEditOffered(choice, phase, canAct && canEdit);
-  const shownEdit = kinSendEditShown(editing, editable) ? editing : null;
+  const shownEdit = editable
+    ? (editing ?? kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack))
+    : null;
+  const dirty = kinChoiceInlineDirty(inline.content.editable, shownEdit?.draft ?? null);
   const undone = kinChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
-  const undoLineId = useId();
 
-  const editBound = shownEdit === null ? null : kinSendEditBound(shownEdit, choice);
   // The tick answers the press on screen: the editor's for the words typed, else the card's.
   const warnedView = kinSendEditWarned(choice, shownEdit, new Date(nowMs));
   const checked = kinSendTicked(warnedView, ticked) !== null;
+  const controls =
+    shownEdit === null
+      ? null
+      : kinSendEditControls(
+          shownEdit,
+          choice,
+          editBusy,
+          editable,
+          kinSendCheckPending(warnedView, ticked),
+        );
+  const busy = switching || pending !== null || editBusy !== null || sendingFeedback;
+  const choose = (id: string) => {
+    if (busy) return;
+    if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
+    if (id === inline.actions.confirm?.id && dirty) return void sendEdit();
+    void press(id);
+  };
 
   const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo } =
     kinChoiceCardActions({
@@ -984,24 +1102,47 @@ function KinChoiceCard(props: {
       taps,
       heldKey,
       state: { pending, switching, editing: shownEdit, editBusy, editable, ticked, nowMs },
-      commands: { post, setSendFrom, sendEdited, saveEdited },
+      commands: {
+        post,
+        setSendFrom,
+        saveEdited,
+        sendEdited: async (args) => {
+          const result = await sendEdited(args);
+          if (AsyncResult.isSuccess(result)) {
+            updateReview({ sentRevision: choice.revision });
+            props.onTapped?.();
+          }
+          return result;
+        },
+      },
       set: {
         pending: setPending,
-        lastStatus: setLastStatus,
+        lastStatus: (next) => {
+          setLastStatus(next);
+          if (next?.behind) props.onTapped?.();
+          if (!next?.holding) return;
+          if (next.optionId === decline?.id && why?.trim()) void saveLesson(why.trim());
+          if (choice.send !== null) {
+            kinSendEditHold(heldKey, null);
+            updateReview({ why: null, editing: null, feedback: "" });
+          }
+          props.onTapped?.();
+        },
         switching: setSwitching,
         switchProblem: setSwitchProblem,
-        editBusy: setEditBusy,
+        editBusy: (value) => updateReview({ busy: value }),
         editing: setEditing,
-        ack: setAck,
+        ack: (value) => updateReview({ ack: value }),
         ticked: setTicked,
       },
     });
   const leave = useEffectEvent(() => {
+    if (appAtomRegistry.get(atom).busy !== null) return;
     if (kinSendEditLeaveSaves(shownEdit, editBusy, editable)) void saveEdit(true);
     else if (shownEdit !== null && kinSendEditUnsaved(shownEdit))
       kinSendEditHold(heldKey, shownEdit);
   });
-  const editorOpen = shownEdit !== null;
+  const editorOpen = editing !== null && editable;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved words are kept when the tab is hidden or the chat is left.
   useEffect(() => {
     if (!editorOpen) return;
@@ -1016,27 +1157,6 @@ function KinChoiceCard(props: {
   }, [editorOpen]);
   const edited = kinSendEditedLine(choice, props.viewerPersonId);
   const decided = kinChoiceDecidedLine(choice, props.viewerPersonId);
-  // A mail's Cancel waits a few seconds for Undo before it is sent.
-  const [held, setHeld] = useState<string | null>(null);
-  const sendHeld = useEffectEvent(() => {
-    const optionId = held;
-    setHeld(null);
-    if (optionId !== null) void press(optionId);
-  });
-  const [heldPress] = useState(() =>
-    createKinHeldPress({
-      delayMs: KIN_MAIL_CANCEL_UNDO_MS,
-      send: () => sendHeld(),
-      timers: kinDeviceTimers,
-    }),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a held Cancel is sent when its card leaves the screen.
-  useEffect(() => () => heldPress.flush(), [heldPress]);
-  const choose = (optionId: string) => {
-    if (!kinMailCancels(choice, optionId)) return void press(optionId);
-    setHeld(optionId);
-    heldPress.hold();
-  };
   /** An ask's submit sends what its fields hold; its other buttons are the card's options. */
   const tapAsk = async (
     view: Extract<KinAskView, { kind: "blocks" }>,
@@ -1044,7 +1164,6 @@ function KinChoiceCard(props: {
   ) => {
     if (button.does !== "submit") {
       await press(button.id);
-      props.onTapped?.();
       return;
     }
     if (pending !== null) return;
@@ -1096,30 +1215,32 @@ function KinChoiceCard(props: {
     { pending, status },
   );
 
-  const undoBlock = (
-    <>
-      {undoOffer === null ? null : (
-        <div className="flex flex-col items-start gap-0.5 pt-1">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-describedby={undoLineId}
-            aria-busy={undoOffer.busy}
-            disabled={undoOffer.disabled}
-            onClick={() => void undo()}
-          >
-            {undoOffer.label}
-          </Button>
-          <p id={undoLineId} className="px-1 text-xs text-muted-foreground">
-            {undoOffer.line}
-          </p>
-          <CardNotice notice={undoOffer.notice} />
-        </div>
-      )}
-      {undone === null ? null : <p className="text-xs text-muted-foreground">{undone}</p>}
-    </>
-  );
-  // An ended ask is two quiet lines: what was asked, and what came of it.
+  const undoButton =
+    dismissed?.undo && canAct ? (
+      <Button
+        variant="ghost-muted"
+        size="xs"
+        aria-label={KIN_CHOICE_DISMISS_COPY.undoName}
+        aria-busy={pending !== null}
+        disabled={pending !== null}
+        onClick={() => void dismiss(true)}
+      >
+        {KIN_CHOICE_DISMISS_COPY.undo}
+      </Button>
+    ) : undoOffer === null ? null : (
+      <Button
+        variant="ghost-muted"
+        size="xs"
+        aria-label={undoOffer.label}
+        title={undoOffer.line}
+        aria-busy={undoOffer.busy}
+        disabled={undoOffer.disabled}
+        onClick={() => void undo()}
+      >
+        {undoOffer.label}
+      </Button>
+    );
+
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
       ? kinAskEnded(
@@ -1141,128 +1262,120 @@ function KinChoiceCard(props: {
           m,
         )
       : null;
-  if (ended !== null)
-    return (
-      <CardFrame label={kinSentences([ended.question, ended.outcome])}>
-        <KinAskEndedQuestion text={ended.question} />
-        <CardNotice notice={status?.notice} />
-        <div className="flex flex-wrap items-center gap-2">
-          <KinAskEndedOutcome text={ended.outcome} />
-          {choice.outcome?.open == null ? null : (
-            <KinChoiceOpenLink
-              open={choice.outcome.open}
+  const question = blocks?.question ?? choice.question;
+  const openForViewer =
+    phase === "open" &&
+    answered === null &&
+    canAct &&
+    sendTapOwner === null &&
+    status?.behind !== true;
+  const canReply =
+    props.viewerPersonId !== null &&
+    choice.awaiting.includes(props.viewerPersonId) &&
+    blocks?.mayTap !== false;
+  const declining = why !== null && decline !== null;
+  const prompt = declining ? m(KIN_CHOICE_INLINE_COPY.why) : gt`Reply in chat`;
+  const submit = () => (declining ? choose(decline.id) : void sendFeedback());
+  return (
+    <KinReviewStatusLine
+      choice={choice}
+      viewerPersonId={props.viewerPersonId}
+      now={new Date(nowMs)}
+      question={question}
+      outcome={undone ?? ended?.outcome ?? null}
+      undo={undoButton}
+      lesson={lesson}
+      notice={phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />}
+    >
+      <CardFrame
+        docked={props.docked}
+        label={kinChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}
+      >
+        <div
+          className={
+            props.docked
+              ? "flex max-h-[clamp(7rem,calc(42dvh-6.5rem),19rem)] flex-col gap-1.5 overflow-y-auto px-1"
+              : "contents"
+          }
+        >
+          {blocks === null ||
+          !kinAskForShown(
+            blocks.addressedTo,
+            props.viewerPersonId,
+            props.direct === true,
+          ) ? null : (
+            <KinAskFor
+              addressedTo={blocks.addressedTo}
               environmentId={environmentId}
               orgId={choice.orgId}
+              viewerPersonId={props.viewerPersonId}
             />
           )}
-        </div>
-        {props.ask?.told == null ? null : (
-          <p className="text-xs text-muted-foreground">{props.ask.told}</p>
-        )}
-        {undoBlock}
-      </CardFrame>
-    );
-
-  if (phase === "dismissed" && dismissed !== null)
-    return (
-      <section aria-label={kinSentences([dismissed.text, choice.question])} className="px-1">
-        <div className="flex min-h-6 items-center gap-2">
-          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            <span className="font-medium">{dismissed.text}</span> · {choice.question}
-          </p>
-          {dismissed.undo && canAct ? (
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              aria-label={KIN_CHOICE_DISMISS_COPY.undoName}
-              aria-busy={pending !== null}
-              disabled={pending !== null}
-              onClick={() => void dismiss(true)}
-            >
-              {KIN_CHOICE_DISMISS_COPY.undo}
-            </Button>
-          ) : null}
-        </div>
-        <CardNotice notice={status?.notice} />
-      </section>
-    );
-
-  return (
-    <CardFrame label={kinChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}>
-      {blocks === null ||
-      !kinAskForShown(blocks.addressedTo, props.viewerPersonId, props.direct === true) ? null : (
-        <KinAskFor
-          addressedTo={blocks.addressedTo}
-          environmentId={environmentId}
-          orgId={choice.orgId}
-          viewerPersonId={props.viewerPersonId}
-        />
-      )}
-      {choice.askedBy === null ? null : (
-        <p className="text-xs text-muted-foreground">{choice.askedBy}</p>
-      )}
-      <p className="font-medium text-foreground">{choice.question}</p>
-      {blocks !== null ? (
-        <KinAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
-      ) : choice.send !== null && shownEdit !== null ? (
-        <KinSendEditor
-          send={choice.send}
-          draft={shownEdit.draft}
-          busy={editBusy !== null}
-          problem={shownEdit.problem}
-          review={editBound?.review === true}
-          controls={kinSendEditControls(
-            shownEdit,
-            choice,
-            editBusy,
-            editable,
-            kinSendCheckPending(warnedView, ticked),
+          {choice.askedBy === null ? null : (
+            <p className="text-xs text-muted-foreground">{choice.askedBy}</p>
           )}
-          onChange={(draft) => setEditing({ ...shownEdit, draft })}
-          onSave={() => void saveEdit()}
-          onSend={() => void sendEdit()}
-          onDiscard={() => void discardEdit()}
-        />
-      ) : choice.send !== null ? (
-        <KinSendDetail
-          send={choice.send}
-          edited={edited}
-          pickFrom={
-            sendTapOwner === null &&
-            phase === "open" &&
-            canAct &&
-            answered === null &&
-            choice.send.fromChoices.length > 1
-              ? { busy: switching, problem: switchProblem, pick: (id) => void pickFrom(id) }
-              : null
-          }
-        />
-      ) : choice.draft !== null ? (
-        <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
-      ) : choice.detail === null ? null : (
-        <KinFoldText text={choice.detail} fold={cardFold}>
-          {(shown) => <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>}
-        </KinFoldText>
-      )}
-      {choice.image === null ? null : (
-        <KinChoiceImage environmentId={environmentId} image={choice.image} />
-      )}
-      {sendTapOwner !== null ||
-      warnedView.send?.mayHaveGone == null ||
-      answered !== null ||
-      phase !== "open" ? null : (
-        <KinSendMayHaveGone
-          line={warnedView.send.mayHaveGone.line}
-          checked={checked}
-          disabled={!canAct || pending !== null || editBusy !== null}
-          onChange={tick}
-        />
-      )}
-      {answered !== null && pending === null ? <CardNotice notice={status?.notice} /> : null}
-      {answered !== null ? (
-        answered.text === null ? null : (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-medium text-muted-foreground">{answered.text}</p>
+          <p className="font-medium text-foreground">{question}</p>
+          {blocks !== null ? (
+            <KinAskShows show={blocks.show} environmentId={environmentId} fold={cardFold} />
+          ) : choice.send !== null ? (
+            <KinSendDetail
+              send={choice.send}
+              edited={edited}
+              editor={
+                shownEdit === null ? null : (
+                  <KinSendEditor
+                    draft={shownEdit.draft}
+                    busy={busy}
+                    problem={shownEdit.problem}
+                    onChange={(draft) => setEditing({ ...shownEdit, draft })}
+                  />
+                )
+              }
+              pickFrom={
+                sendTapOwner === null &&
+                phase === "open" &&
+                canAct &&
+                answered === null &&
+                choice.send.fromChoices.length > 1
+                  ? { busy, problem: switchProblem, pick: (id) => void pickFrom(id) }
+                  : null
+              }
+            />
+          ) : choice.draft !== null ? (
+            <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
+          ) : choice.detail === null ? null : (
+            <KinFoldText text={choice.detail} fold={cardFold}>
+              {(shown) => (
+                <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
+              )}
+            </KinFoldText>
+          )}
+          {choice.image === null ? null : (
+            <KinChoiceImage environmentId={environmentId} image={choice.image} />
+          )}
+        </div>
+        {sendTapOwner !== null ||
+        warnedView.send?.mayHaveGone == null ||
+        answered !== null ||
+        phase !== "open" ? null : (
+          <KinSendMayHaveGone
+            line={warnedView.send.mayHaveGone.line}
+            checked={checked}
+            disabled={!canAct || pending !== null || editBusy !== null}
+            onChange={tick}
+          />
+        )}
+        {ended !== null || answered !== null || phase !== "open" ? (
+          <>
+            {phase === "open" ? <CardNotice notice={status?.notice} /> : null}
+            <p className="whitespace-pre-wrap text-xs font-medium wrap-anywhere text-muted-foreground">
+              {ended?.outcome ??
+                answered?.text ??
+                dismissed?.text ??
+                (phase === "expired"
+                  ? kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
+                  : null)}
+            </p>
             {choice.outcome?.open == null ? null : (
               <KinChoiceOpenLink
                 open={choice.outcome.open}
@@ -1270,177 +1383,228 @@ function KinChoiceCard(props: {
                 orgId={choice.orgId}
               />
             )}
-          </div>
-        )
-      ) : phase === "expired" ? (
-        <>
-          <CardNotice notice={status?.notice} />
-          <p className="text-xs text-muted-foreground">
-            {kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))}
-          </p>
-        </>
-      ) : sendTapOwner !== null ? (
-        <KinSendTapOwnerLine
-          personId={sendTapOwner}
-          environmentId={environmentId}
-          orgId={choice.orgId}
-        />
-      ) : !canAct ? (
-        <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
-      ) : shownEdit !== null ? null : held !== null ? (
-        <div className="flex items-center gap-2 pt-1">
-          <p role="status" className="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
-            {KIN_MAIL_CANCEL_COPY.held}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              heldPress.undo();
-              setHeld(null);
-            }}
-          >
-            {KIN_MAIL_CANCEL_COPY.undo}
-          </Button>
-        </div>
-      ) : blocks !== null ? (
-        <>
-          <CardNotice notice={status?.notice} />
-          {status?.behind === true ? null : (
-            <>
-              <KinAskInputs
-                ask={wordsOnTap === null ? blocks.ask : []}
-                filled={filled}
-                disabled={pending !== null || !blocks.mayTap}
-                environmentId={environmentId}
-                onFill={(id, value) =>
-                  setFilled((current) => {
-                    const next = { ...current };
-                    if (value === undefined) delete next[id];
-                    else next[id] = value;
-                    return next;
-                  })
-                }
-                onUploading={(id, busy) =>
-                  setUploading((current) => {
-                    const next = new Set(current);
-                    if (busy) next.add(id);
-                    else next.delete(id);
-                    return next;
-                  })
-                }
-              />
-              <KinAskButtons
-                buttons={blocks.buttons}
-                pending={pending}
-                disabled={uploading.size > 0}
-                opens={
-                  wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id, open: wordsOpen }
-                }
-                onTap={(button) =>
-                  button.id === wordsOnTap?.button.id
-                    ? setWordsOpen((open) => !open)
-                    : void tapAsk(blocks, button)
-                }
-                dismiss={
-                  dismissible ? (
+            {phase === "open" || props.closedAt === null ? null : (
+              <time className="text-xs text-muted-foreground" dateTime={props.closedAt}>
+                {new Date(props.closedAt).toLocaleString()}
+              </time>
+            )}
+          </>
+        ) : sendTapOwner !== null ? (
+          <KinSendTapOwnerLine
+            personId={sendTapOwner}
+            environmentId={environmentId}
+            orgId={choice.orgId}
+          />
+        ) : !canAct ? (
+          <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
+        ) : blocks !== null ? (
+          <>
+            <CardNotice notice={status?.notice} />
+            {status?.behind === true ? null : (
+              <>
+                <KinAskInputs
+                  ask={wordsOnTap === null ? blocks.ask : []}
+                  filled={filled}
+                  disabled={pending !== null || !blocks.mayTap}
+                  environmentId={environmentId}
+                  onFill={(id, value) =>
+                    setFilled((current) => {
+                      const next = { ...current };
+                      if (value === undefined) delete next[id];
+                      else next[id] = value;
+                      return next;
+                    })
+                  }
+                  onUploading={(id, busy) =>
+                    setUploading((current) => {
+                      const next = new Set(current);
+                      if (busy) next.add(id);
+                      else next.delete(id);
+                      return next;
+                    })
+                  }
+                />
+                <KinAskButtons
+                  buttons={blocks.buttons}
+                  pending={pending}
+                  disabled={uploading.size > 0}
+                  opens={
+                    wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id, open: wordsOpen }
+                  }
+                  onTap={(button) =>
+                    button.id === wordsOnTap?.button.id
+                      ? setWordsOpen((open) => !open)
+                      : void tapAsk(blocks, button)
+                  }
+                  dismiss={
+                    dismissible ? (
+                      <Button
+                        variant="ghost-muted"
+                        size="xs"
+                        aria-label={KIN_CHOICE_DISMISS_COPY.dismissName}
+                        disabled={pending !== null}
+                        onClick={() => void dismiss()}
+                      >
+                        {KIN_CHOICE_DISMISS_COPY.dismiss}
+                      </Button>
+                    ) : null
+                  }
+                >
+                  {wordsOnTap === null || !wordsOpen ? null : (
+                    <KinAskWordsBox
+                      label={wordsOnTap.input.label}
+                      value={filled[wordsOnTap.input.id] ?? ""}
+                      sending={pending === wordsOnTap.button.id}
+                      onChange={(value) =>
+                        setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
+                      }
+                      onCancel={() => setWordsOpen(false)}
+                      onSend={() => void tapAsk(blocks, wordsOnTap.button)}
+                    />
+                  )}
+                </KinAskButtons>
+              </>
+            )}
+            {blocks.status === null ? null : (
+              <p className="text-xs text-muted-foreground">{blocks.status}</p>
+            )}
+            {status?.behind === true || !kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
+              <p className="text-xs text-muted-foreground">{m(KIN_ASK_SHARED_COPY)}</p>
+            )}
+          </>
+        ) : (
+          <>
+            <CardNotice notice={status?.notice} />
+            {status?.behind ? null : (
+              <div className="flex flex-wrap items-center gap-2">
+                {stopOptions.map((option) => {
+                  const confirm = option.id === inline.actions.confirm?.id;
+                  const negative = choice.send !== null && option.id === decline?.id;
+                  if (declining && negative) return null;
+                  return (
+                    <Button
+                      key={option.id}
+                      variant={confirm ? "default" : "outline"}
+                      size="sm-multiline"
+                      title={option.action ?? undefined}
+                      aria-busy={pending === option.id || (confirm && editBusy === "sending")}
+                      disabled={
+                        busy ||
+                        declining ||
+                        (confirm && dirty
+                          ? controls?.send.disabled
+                          : kinSendCheckPending(choice, ticked, option.id))
+                      }
+                      onClick={() => choose(option.id)}
+                    >
+                      {confirm && dirty
+                        ? m(KIN_CHOICE_INLINE_COPY.confirmEdits)
+                        : negative
+                          ? gt`Decline`
+                          : option.label}
+                    </Button>
+                  );
+                })}
+                {dirty && controls !== null && !declining ? (
+                  <>
                     <Button
                       variant="ghost-muted"
                       size="xs"
-                      aria-label={KIN_CHOICE_DISMISS_COPY.dismissName}
-                      disabled={pending !== null}
-                      onClick={() => void dismiss()}
+                      disabled={busy || controls.save.disabled}
+                      onClick={() => void saveEdit(true)}
                     >
-                      {KIN_CHOICE_DISMISS_COPY.dismiss}
+                      {controls.save.label}
                     </Button>
-                  ) : null
-                }
-              >
-                {wordsOnTap === null || !wordsOpen ? null : (
-                  <KinAskWordsBox
-                    label={wordsOnTap.input.label}
-                    value={filled[wordsOnTap.input.id] ?? ""}
-                    sending={pending === wordsOnTap.button.id}
-                    onChange={(value) =>
-                      setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
-                    }
-                    onCancel={() => setWordsOpen(false)}
-                    onSend={() => void tapAsk(blocks, wordsOnTap.button)}
-                  />
-                )}
-              </KinAskButtons>
-            </>
-          )}
-          {blocks.status === null ? null : (
-            <p className="text-xs text-muted-foreground">{blocks.status}</p>
-          )}
-          {status?.behind === true || !kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
-            <p className="text-xs text-muted-foreground">{m(KIN_ASK_SHARED_COPY)}</p>
-          )}
-        </>
-      ) : (
-        <>
-          <CardNotice notice={status?.notice} />
-          <div className="flex flex-col gap-1.5 pt-1">
-            {(status?.behind === true ? [] : stopOptions).map((option) => (
-              <div key={option.id} className="flex flex-col gap-0.5">
-                <Button
-                  // The yes of a yes/no pair, a send card's Confirm, is the card's one main action.
-                  variant={option.kind === "yes" ? "default" : "outline"}
-                  size="sm-multiline"
-                  aria-busy={pending === option.id}
-                  disabled={
-                    pending !== null || switching || kinSendCheckPending(choice, ticked, option.id)
-                  }
-                  onClick={() => choose(option.id)}
-                >
-                  {option.label}
-                </Button>
-                {option.action === null ? null : (
-                  <p className="px-1 text-xs text-muted-foreground">{option.action}</p>
-                )}
+                    <Button
+                      variant="ghost-muted"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => void discardEdit()}
+                    >
+                      {controls.discard.label}
+                    </Button>
+                  </>
+                ) : null}
+                {dismissible ? (
+                  <Button
+                    variant="ghost-muted"
+                    size="xs"
+                    aria-label={KIN_CHOICE_DISMISS_COPY.dismissName}
+                    disabled={busy}
+                    onClick={() => void dismiss()}
+                  >
+                    {KIN_CHOICE_DISMISS_COPY.dismiss}
+                  </Button>
+                ) : null}
               </div>
-            ))}
-            {editable && status?.behind !== true ? (
+            )}
+          </>
+        )}
+        {openForViewer && (declining || (canReply && !wordsOpen)) ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                {declining ? null : <span className="h-px w-3 bg-border" />}
+                {declining ? prompt : gt`Or`}
+                {declining ? null : <span className="h-px w-3 bg-border" />}
+              </span>
+              <div className="min-w-24 flex-1">
+                <Input
+                  aria-label={prompt}
+                  size="sm"
+                  value={why ?? feedback}
+                  disabled={busy}
+                  maxLength={declining ? 240 : 1000}
+                  placeholder={declining ? m(KIN_CHOICE_INLINE_COPY.whyHint) : prompt}
+                  onChange={(event) =>
+                    declining ? setWhy(event.target.value) : setFeedback(event.target.value)
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      submit();
+                    }
+                    if (event.key === "Escape" && declining) setWhy(null);
+                  }}
+                />
+              </div>
               <Button
                 variant="outline"
-                size="sm-multiline"
-                disabled={switching}
-                onClick={() =>
-                  setEditing(kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack))
-                }
+                size="sm"
+                aria-busy={sendingFeedback || (declining && pending === decline.id)}
+                disabled={busy || (!declining && !feedback.trim())}
+                onClick={submit}
               >
-                {KIN_SEND_EDIT_COPY.edit}
+                {declining ? gt`Decline` : gt`Send`}
               </Button>
-            ) : null}
-          </div>
-          {dismissible ? (
-            <div className="flex">
-              <Button
-                variant="ghost-muted"
-                size="xs"
-                aria-label={KIN_CHOICE_DISMISS_COPY.dismissName}
-                aria-busy={
-                  pending !== null && choice.options.every((option) => option.id !== pending)
-                }
-                disabled={pending !== null || switching}
-                onClick={() => void dismiss()}
-              >
-                {KIN_CHOICE_DISMISS_COPY.dismiss}
-              </Button>
+              {declining ? (
+                <Button
+                  variant="ghost-muted"
+                  size="xs"
+                  disabled={busy}
+                  onClick={() => setWhy(null)}
+                >{gt`Back`}</Button>
+              ) : null}
             </div>
-          ) : null}
-        </>
-      )}
-      {decided === null ? null : <p className="text-xs text-muted-foreground">{decided}</p>}
-      {props.ask?.told == null ? null : (
-        <p className="text-xs text-muted-foreground">{props.ask.told}</p>
-      )}
-      {blocks?.status == null || openAsk ? null : (
-        <p className="text-xs text-muted-foreground">{blocks.status}</p>
-      )}
-      {undoBlock}
-    </CardFrame>
+            {feedbackError && !declining ? (
+              <p role="alert" className="text-xs text-destructive-foreground">
+                {feedbackError}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        {decided === null ? null : <p className="text-xs text-muted-foreground">{decided}</p>}
+        {props.ask?.told == null ? null : (
+          <p className="text-xs text-muted-foreground">{props.ask.told}</p>
+        )}
+        {blocks?.status == null || openAsk ? null : (
+          <p className="text-xs text-muted-foreground">{blocks.status}</p>
+        )}
+        {undone === null && undoOffer === null ? null : (
+          <p className="text-xs text-muted-foreground">{undone ?? undoOffer?.line}</p>
+        )}
+      </CardFrame>
+    </KinReviewStatusLine>
   );
 }
 
@@ -1468,191 +1632,54 @@ function KinSendTapOwnerLine(props: {
   );
 }
 
-/** An ended ask's question on one line; a press shows the whole of it. */
-function KinAskEndedQuestion(props: { readonly text: string }) {
-  const [whole, setWhole] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-expanded={whole}
-      onClick={() => setWhole((current) => !current)}
-      className={cn(
-        "min-w-0 rounded-sm text-start font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        whole ? "whitespace-normal" : "truncate",
-      )}
-    >
-      {props.text}
-    </button>
-  );
-}
-
-/**
- * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
- * before Confirm sits behind Show more; a settled long one shows its opening.
- */
-/** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
-function KinAskEndedOutcome(props: { readonly text: string }) {
-  const [whole, setWhole] = useState(false);
-  if (!kinAskEndedLong(props.text))
-    return (
-      <p className="min-w-0 max-w-full text-xs wrap-anywhere text-muted-foreground">{props.text}</p>
-    );
-  return (
-    <button
-      type="button"
-      aria-expanded={whole}
-      onClick={() => setWhole((current) => !current)}
-      className={cn(
-        "min-w-0 max-w-full rounded-sm text-start text-xs wrap-anywhere text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        whole ? "whitespace-pre-wrap" : "line-clamp-2",
-      )}
-    >
-      {props.text}
-    </button>
-  );
-}
-
-/**
- * A mail card's To, Cc, Subject and Body, editable in place; its From, quote and files go as
- * drawn and show here. Only the Send button sends, never Enter in a field.
- */
 function KinSendEditor(props: {
-  readonly send: NonNullable<KinChoiceCardView["send"]>;
   readonly draft: KinSendEditDraft;
   readonly busy: boolean;
   readonly problem: string | null;
-  /** The card changed under the editor: who it goes from now is shown again beside Send. */
-  readonly review: boolean;
-  readonly controls: ReturnType<typeof kinSendEditControls>;
   readonly onChange: (draft: KinSendEditDraft) => void;
-  readonly onSave: () => void;
-  readonly onSend: () => void;
-  readonly onDiscard: () => void;
 }) {
-  const { send, draft, busy, controls } = props;
+  const { draft, busy } = props;
   const id = useId();
-  const field = (name: keyof KinSendEditDraft, value: string) =>
-    props.onChange({ ...draft, [name]: value });
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted-foreground">{send.heading}</p>
-      {send.from.length === 0 ? null : <KinSendLines lines={send.from} />}
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-to`}>{KIN_SEND_EDIT_COPY.to}</Label>
-        <Input
-          id={`${id}-to`}
-          size="sm"
-          value={draft.to}
-          autoComplete="off"
-          aria-describedby={`${id}-addresses`}
-          disabled={busy}
-          onChange={(event) => field("to", event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-cc`}>{KIN_SEND_EDIT_COPY.cc}</Label>
-        <Input
-          id={`${id}-cc`}
-          size="sm"
-          value={draft.cc}
-          autoComplete="off"
-          aria-describedby={`${id}-addresses`}
-          disabled={busy}
-          onChange={(event) => field("cc", event.target.value)}
-        />
-        <p id={`${id}-addresses`} className="text-xs text-muted-foreground">
-          {KIN_SEND_EDIT_COPY.addresses}
-        </p>
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-subject`}>{KIN_SEND_EDIT_COPY.subject}</Label>
-        <Input
-          id={`${id}-subject`}
-          size="sm"
-          value={draft.subject}
-          autoComplete="off"
-          disabled={busy}
-          onChange={(event) => field("subject", event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-body`}>{KIN_SEND_EDIT_COPY.body}</Label>
-        <Textarea
-          id={`${id}-body`}
-          aria-label={KIN_SEND_EDIT_COPY.bodyName}
-          rows={8}
-          value={draft.body}
-          disabled={busy}
-          onChange={(event) => field("body", event.target.value)}
-        />
-      </div>
-      {send.quoted === null ? null : (
-        <div className="flex flex-col gap-1">
-          <KinSendMessage label={KIN_SEND_EDIT_COPY.quotedLabel} body={null} quoted={send.quoted} />
-          <p className="text-xs text-muted-foreground">{KIN_SEND_EDIT_COPY.quoted}</p>
-        </div>
-      )}
-      {send.attachments.length === 0 ? null : (
-        <div className="flex flex-col gap-1">
-          <ul className="flex flex-col gap-1">
-            {send.attachments.map((file) => (
-              <li key={file.name} className="flex items-start gap-2 text-xs">
-                <FileTextIcon
-                  aria-hidden
-                  className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+    <>
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 rounded-lg border border-border px-2 focus-within:border-ring">
+        {(["to", "cc", "subject", "body"] as const).map((key) => (
+          <Fragment key={key}>
+            <Label htmlFor={`${id}-${key}`}>{KIN_SEND_EDIT_COPY[key]}</Label>
+            <div className="min-w-0 rounded-md focus-within:bg-muted">
+              {key === "body" ? (
+                <Textarea
+                  unstyled
+                  id={`${id}-body`}
+                  aria-label={KIN_SEND_EDIT_COPY.bodyName}
+                  rows={3}
+                  size="sm"
+                  value={draft.body}
+                  disabled={busy}
+                  onChange={(event) => props.onChange({ ...draft, body: event.target.value })}
                 />
-                <span className="min-w-0 break-words text-foreground">{file.name}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">{KIN_SEND_EDIT_COPY.attachments}</p>
-        </div>
-      )}
+              ) : (
+                <Input
+                  unstyled
+                  id={`${id}-${key}`}
+                  size="sm"
+                  autoComplete="off"
+                  title={key === "subject" ? undefined : KIN_SEND_EDIT_COPY.addresses}
+                  value={draft[key]}
+                  disabled={busy}
+                  onChange={(event) => props.onChange({ ...draft, [key]: event.target.value })}
+                />
+              )}
+            </div>
+          </Fragment>
+        ))}
+      </div>
       {props.problem === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">
           {props.problem}
         </p>
       )}
-      {props.review && props.problem !== null && send.from.length > 0 ? (
-        <KinSendLines lines={send.from} />
-      ) : null}
-      {controls.notice === null ? null : (
-        <p role="status" className="text-xs text-muted-foreground">
-          {controls.notice}
-        </p>
-      )}
-      <div className="flex flex-col gap-1.5 pt-1">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm-multiline"
-          aria-busy={controls.save.label === KIN_SEND_EDIT_COPY.saving}
-          disabled={controls.save.disabled}
-          onClick={props.onSave}
-        >
-          {controls.save.label}
-        </Button>
-        <Button
-          type="button"
-          size="sm-multiline"
-          aria-busy={controls.send.label === KIN_SEND_EDIT_COPY.sending}
-          disabled={controls.send.disabled}
-          onClick={props.onSend}
-        >
-          {controls.send.label}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm-multiline"
-          aria-busy={controls.discard.label === KIN_SEND_EDIT_COPY.discarding}
-          disabled={controls.discard.disabled}
-          onClick={props.onDiscard}
-        >
-          {controls.discard.label}
-        </Button>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -1684,7 +1711,7 @@ function KinSendMayHaveGone(props: {
   );
 }
 
-/** A send card's labelled lines; `fromAction` sits at the end of its From line. */
+/** The From chip replaces the address only while it can be switched. */
 function KinSendLines(props: {
   readonly lines: NonNullable<KinChoiceCardView["send"]>["lines"];
   readonly fromAction?: ReactNode;
@@ -1696,10 +1723,13 @@ function KinSendLines(props: {
         <div key={line.label} className="contents">
           <dt className="text-muted-foreground">{line.label}</dt>
           <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span className="min-w-0 break-words text-foreground">
-              <AddressPieces value={line.value} />
-            </span>
-            {line.label === "From" ? props.fromAction : null}
+            {line.label === "From" && props.fromAction != null ? (
+              props.fromAction
+            ) : (
+              <span className="min-w-0 break-words text-foreground">
+                <AddressPieces value={line.value} />
+              </span>
+            )}
           </dd>
         </div>
       ))}
@@ -1882,6 +1912,7 @@ function KinSendDetail(props: {
   readonly send: NonNullable<KinChoiceCardView["send"]>;
   /** "Edited by you" while the words shown are a person's saved edit. */
   readonly edited: string | null;
+  readonly editor: ReactNode;
   /** Set while the owner may still switch From. */
   readonly pickFrom: {
     readonly busy: boolean;
@@ -1894,7 +1925,7 @@ function KinSendDetail(props: {
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
     <div className="flex flex-col gap-2">
-      {send.call === null ? (
+      {props.editor !== null && send.from.length > 0 ? null : send.call === null ? (
         <p className="text-xs text-muted-foreground">{send.heading}</p>
       ) : (
         <KinSendCallHead call={send.call} />
@@ -1912,21 +1943,25 @@ function KinSendDetail(props: {
         </div>
       )}
       <KinSendLines
-        lines={send.lines}
+        lines={props.editor === null ? send.lines : send.from}
         fromAction={
           pickFrom === null ? null : (
             <Menu>
               <MenuTrigger
                 render={
                   <Button
-                    size="xs"
-                    variant="link"
+                    size="sm-multiline"
+                    variant="outline"
+                    title="Change"
                     aria-busy={pickFrom.busy}
                     disabled={pickFrom.busy}
                   />
                 }
               >
-                {pickFrom.busy ? "Changing…" : "Change"}
+                <span className="min-w-0 wrap-anywhere">
+                  {pickFrom.busy ? "Changing…" : send.from[0]?.value}
+                </span>{" "}
+                <ChevronDownIcon />
               </MenuTrigger>
               <MenuPopup align="end" side="bottom">
                 <MenuRadioGroup
@@ -1956,11 +1991,15 @@ function KinSendDetail(props: {
           {pickFrom.problem}
         </p>
       )}
-      {send.call?.args == null ? (
-        <KinSendMessage label="Message" body={send.body} quoted={send.quoted} />
-      ) : send.call.args.length === 0 ? null : (
-        <KinSendArgs call={send.call} />
-      )}
+      {props.editor ??
+        (send.call?.args == null ? (
+          <KinSendMessage label="Message" body={send.body} quoted={send.quoted} />
+        ) : send.call.args.length === 0 ? null : (
+          <KinSendArgs call={send.call} />
+        ))}
+      {props.editor !== null && send.quoted !== null ? (
+        <KinSendMessage label={KIN_SEND_EDIT_COPY.quotedLabel} body={null} quoted={send.quoted} />
+      ) : null}
       {props.edited === null ? null : (
         <p className="text-xs text-muted-foreground">{props.edited}</p>
       )}

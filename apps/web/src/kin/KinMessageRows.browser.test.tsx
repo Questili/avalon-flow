@@ -171,6 +171,12 @@ describe("Kin's morning page in a chat", () => {
     await expect
       .element(page.getByRole("heading", { level: 2, name: "Good morning, Zoya" }))
       .toBeVisible();
+    // A brief opens on its first four lines; the rest is behind Read brief.
+    await expect
+      .element(page.getByText("Juniper launch", { exact: false }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Read brief" }).click();
+    await expect.element(page.getByRole("button", { name: "Collapse" })).toBeVisible();
     expect(
       page
         .getByRole("heading", { level: 3 })

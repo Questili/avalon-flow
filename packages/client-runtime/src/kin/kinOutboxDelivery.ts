@@ -48,6 +48,7 @@ export function createKinOutboxDelivery<R, ER>(platform: {
           body: record.body,
           ...(record.attachments === undefined ? {} : { attachments: record.attachments }),
           ...(record.refs === undefined ? {} : { refs: record.refs.map(kinDocRefInput) }),
+          ...(record.replyTo === undefined ? {} : { replyTo: record.replyTo }),
         },
       });
       return result._tag === "Success"

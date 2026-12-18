@@ -473,6 +473,187 @@ export function kinPhoneSettingsRows(input: {
   };
 }
 
+// Settings in four groups, on web and phone alike. The pages, hubs and rows above keep their
+// addresses; these only say which group lists each.
+
+export type KinSettingsSection = "account" | "teamAgents" | "workspace" | "system";
+
+export const KIN_SETTINGS_SECTIONS: ReadonlyArray<KinSettingsSection> = [
+  "account",
+  "teamAgents",
+  "workspace",
+  "system",
+];
+
+export const KIN_SETTINGS_SECTION_TITLES: Readonly<Record<KinSettingsSection, string>> = {
+  account: msg("Account"),
+  teamAgents: msg("Team & Agents"),
+  workspace: msg("Workspace"),
+  system: msg("System"),
+};
+
+const KIN_SETTINGS_HUB_SECTION: Readonly<Record<KinSettingsHub, KinSettingsSection>> = {
+  profile: "account",
+  notifications: "account",
+  team: "teamAgents",
+  agents: "teamAgents",
+  workspace: "workspace",
+  connections: "workspace",
+  activity: "system",
+};
+
+const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSection>> = {
+  profile: "account",
+  notifications: "account",
+  appearance: "account",
+  mailbox: "account",
+  team: "teamAgents",
+  agents: "teamAgents",
+  aiAccounts: "teamAgents",
+  rules: "teamAgents",
+  memory: "teamAgents",
+  company: "workspace",
+  sections: "workspace",
+  deals: "workspace",
+  mailRules: "workspace",
+  watches: "system",
+  host: "system",
+  stop: "system",
+};
+
+/** The group that lists a page, so a deep link opens with its group in view. */
+export const kinSettingsSectionOf = (page: KinSettingsPage): KinSettingsSection =>
+  KIN_SETTINGS_HUB_SECTION[kinSettingsHubOf(page)];
+
+export interface KinSettingsSectionEntry<Item> {
+  readonly id: KinSettingsSection;
+  readonly title: string;
+  /** Never empty: a group with nothing this person may open isn't listed. */
+  readonly items: ReadonlyArray<Item>;
+}
+
+function kinSections<Item>(
+  items: ReadonlyArray<Item>,
+  sectionOf: (item: Item) => KinSettingsSection,
+): ReadonlyArray<KinSettingsSectionEntry<Item>> {
+  return KIN_SETTINGS_SECTIONS.flatMap((id) => {
+    const held = items.filter((item) => sectionOf(item) === id);
+    return held.length === 0 ? [] : [{ id, title: KIN_SETTINGS_SECTION_TITLES[id], items: held }];
+  });
+}
+
+/**
+ * Web's Settings hub in four groups: each hub `kinSettingsGroups` gives this person, once, under
+ * its group. This computer's own settings, where the session may open them, sit under System.
+ */
+export function kinSettingsSections(groups: ReadonlyArray<KinSettingsGroup>): {
+  readonly sections: ReadonlyArray<KinSettingsSectionEntry<KinSettingsHubEntry>>;
+  readonly computer: boolean;
+} {
+  return {
+    sections: kinSections(
+      groups.flatMap((group) => group.hubs),
+      (hub) => KIN_SETTINGS_HUB_SECTION[hub.id],
+    ),
+    computer: groups.some((group) => group.id === "computer"),
+  };
+}
+
+export type KinSettingsMenuId =
+  | "profile"
+  | "team"
+  | "rules"
+  | "workspace"
+  | "connections"
+  | "activity";
+
+export interface KinSettingsMenuEntry {
+  readonly id: KinSettingsMenuId;
+  readonly section: KinSettingsSection;
+  readonly title: string;
+  /** The pages this person may open, in order; never empty, at most 3 tabs. */
+  readonly pages: ReadonlyArray<KinSettingsPage>;
+  /** True when only one page is shown and it is not this entry's own namesake. */
+  readonly singleOther: boolean;
+}
+
+const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
+  readonly id: KinSettingsMenuId;
+  readonly section: KinSettingsSection;
+  readonly title: string;
+  readonly pages: ReadonlyArray<KinSettingsPage>;
+}> = [
+  {
+    id: "profile",
+    section: "account",
+    title: msg("Profile"),
+    pages: ["profile", "appearance", "notifications"],
+  },
+  {
+    id: "team",
+    section: "teamAgents",
+    title: msg("Team & agents"),
+    pages: ["team", "agents", "check-ins"],
+  },
+  {
+    id: "rules",
+    section: "teamAgents",
+    title: msg("Rules & memory"),
+    pages: ["rules", "memory", "recommendations"],
+  },
+  {
+    id: "workspace",
+    section: "workspace",
+    title: msg("Workspace"),
+    pages: ["company", "sections", "deals"],
+  },
+  {
+    id: "connections",
+    section: "workspace",
+    title: msg("Connections"),
+    pages: ["connections"],
+  },
+  {
+    id: "activity",
+    section: "system",
+    title: msg("Activity & host"),
+    pages: ["watches", "host"],
+  },
+];
+
+/**
+ * Web's Settings menu: four groups, at most six entries, at most three tabs in one. Every page
+ * keeps its own address; an entry lists only the pages this person may open, and an entry left
+ * with one non-namesake page goes by that page's name.
+ */
+export function kinSettingsMenuEntries(
+  groups: ReadonlyArray<KinSettingsGroup>,
+): ReadonlyArray<KinSettingsMenuEntry> {
+  const shown = new Set(groups.flatMap((group) => group.pages));
+  return KIN_SETTINGS_MENU_SPEC.flatMap((entry) => {
+    const pages = entry.pages.filter((page) => shown.has(page));
+    const [only] = pages;
+    if (only === undefined) return [];
+    const singleOther = pages.length === 1 && only !== entry.id;
+    return [
+      {
+        id: entry.id,
+        section: entry.section,
+        pages,
+        singleOther,
+        title: singleOther ? KIN_SETTINGS_PAGE_TITLES[only] : entry.title,
+      },
+    ];
+  });
+}
+
+/** The phone's Settings rows (`kinPhoneSettingsRows`) in the same four groups. */
+export function kinPhoneSettingsSections(
+  rows: ReturnType<typeof kinPhoneSettingsRows>,
+): ReadonlyArray<KinSettingsSectionEntry<KinPhoneSettingsRow>> {
+  return kinSections([...rows.you, ...rows.company], (row) => KIN_PHONE_ROW_SECTION[row]);
+}
+
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const KIN_SET_UP_ON_COMPUTER = {
   line: "Connections, the daily limit, brand and templates, and an agent's character and model are set up in Avalon Flow on your computer.",

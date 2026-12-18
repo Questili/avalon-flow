@@ -127,7 +127,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
     case "memory_changes":
       return <KinMemoryChangesCard changes={view.changes} environmentId={props.environmentId} />;
     case "approval":
-      return <KinApprovalCard />;
+      return <KinApprovalCard approval={view.approval} />;
     case "doc":
       return props.widget === undefined ? null : (
         <KinDocCard

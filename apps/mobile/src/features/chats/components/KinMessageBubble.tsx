@@ -15,7 +15,15 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import { Atom } from "effect/reactivity";
-import { AccessibilityInfo, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  type GestureResponderEvent,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal";
@@ -85,7 +93,10 @@ import {
   kinMessageCopyText,
   kinMessageLayout,
   kinPageHead,
+  kinStreamLayout,
+  type KinMessageLayout,
 } from "@t3tools/client-runtime/kin/kinMessagePage";
+import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
 import { attachmentImageGallery } from "../../threads/messageImageGallery";
 import { sentImageHandoff } from "../../../lib/sentImageHandoff";
@@ -106,7 +117,12 @@ import { KinCardGroup } from "../widgets/KinCardGroup";
 import { KinAvatar } from "./KinAvatar";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 import { KinDocRefs } from "./KinDocRefs";
-import { KinLinkedText, KinMessagePage, useKinOpenTarget } from "./KinMessagePage";
+import {
+  KinLinkedText,
+  KinMessagePage,
+  useKinInlineImages,
+  useKinOpenTarget,
+} from "./KinMessagePage";
 
 type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
 type SystemRow = Extract<KinFeedRow, { readonly type: "system" }>;
@@ -125,6 +141,23 @@ const OWN_BUBBLE_CLASS_NAME = "rounded-[20px] bg-user-bubble px-4 py-2.5";
 const OTHER_BUBBLE_CLASS_NAME = "rounded-[20px] bg-grouped-card px-4 py-2.5";
 // An agent's progress update: in the column its next bubble's words take, with no fill.
 const UPDATE_CLASS_NAME = "px-4 py-1";
+// Words passed between chats: always on the left, on a neutral bordered surface, never a bubble's fill.
+const RELAY_CLASS_NAME = "rounded-[20px] border border-separator bg-subtle";
+/** A card that is one of a reply's figures, drawn as wide as the reply's page. */
+const kinFigureCard = (widget: KinWidget | undefined) =>
+  widget?.type === "chart" || widget?.type === KIN_VISUAL_CARD_TYPE;
+
+// The layout a streamed reply settled on, by row key: the posted message takes the draft row's key,
+// so it keeps that layout and never snaps when the stream ends.
+const streamLayouts = new Map<string, KinMessageLayout>();
+const STREAM_LAYOUTS_KEPT = 200;
+function kinHoldStreamLayout(key: string, layout: KinMessageLayout) {
+  streamLayouts.delete(key);
+  streamLayouts.set(key, layout);
+  const oldest = streamLayouts.keys().next();
+  if (streamLayouts.size > STREAM_LAYOUTS_KEPT && oldest.done !== true)
+    streamLayouts.delete(oldest.value);
+}
 // Tight inside one author's run, a clear step between authors.
 const rowSpacing = (continues: boolean) => (continues ? "pt-0.5" : "pt-3");
 
@@ -133,6 +166,122 @@ const renderImageAsText: MarkdownImageRenderer = (image) => (
     {kinImageText(image)}
   </Text>
 );
+
+/** The message a reply answers, quoted above it; tapping it brings that message into view. */
+export interface KinQuoted {
+  readonly author: string | null;
+  readonly line: string;
+  readonly onOpen: (() => void) | null;
+}
+
+export function KinReplyQuote(props: { readonly quote: KinQuoted; readonly own: boolean }) {
+  const gt = useGT();
+  const { author, line } = props.quote;
+  const label =
+    author === null ? gt`Replying to: ${{ line }}` : gt`Replying to ${{ author }}: ${{ line }}`;
+  const content = (
+    <View className="flex-row items-center gap-1.5">
+      <SymbolView
+        name="arrow.uturn.backward"
+        size={11}
+        tintColorClassName="accent-icon-muted"
+        type="monochrome"
+      />
+      <Text textRole="caption" numberOfLines={1} className="min-w-0 shrink text-foreground-muted">
+        {author === null ? line : `${author}: ${line}`}
+      </Text>
+    </View>
+  );
+  const className = cn(
+    "max-w-[85%] rounded-xl border border-separator bg-subtle px-2.5 py-1.5",
+    props.own ? "self-end" : "self-start",
+  );
+  return props.quote.onOpen === null ? (
+    <View accessible accessibilityLabel={label} className={className}>
+      {content}
+    </View>
+  ) : (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={4}
+      onPress={props.quote.onOpen}
+      className={cn(className, "active:opacity-60")}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+// A swipe this far left replies; the row springs back as soon as it does.
+const REPLY_SWIPE_WIDTH = 64;
+
+/**
+ * A message a swipe left answers: the swipe only fills the reply, nothing is sent. Only a clearly
+ * sideways drag claims the touch, so the feed still scrolls and the bubble's own press and long
+ * press still work; the row springs back either way.
+ */
+function KinReplySwipe(props: { readonly onReply: () => void; readonly children: ReactNode }) {
+  const [x] = useState(() => new Animated.Value(0));
+  // Where the touch began, read by the responder's handlers in the same gesture.
+  const startRef = useRef({ x: 0, y: 0 });
+  const dragged = (event: GestureResponderEvent) => ({
+    dx: event.nativeEvent.pageX - startRef.current.x,
+    dy: event.nativeEvent.pageY - startRef.current.y,
+  });
+  const settle = () =>
+    Animated.spring(x, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
+  return (
+    <View>
+      <Animated.View
+        pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+        className="absolute inset-y-0 right-0 items-center justify-center"
+        style={{
+          width: REPLY_SWIPE_WIDTH,
+          opacity: x.interpolate({
+            inputRange: [-REPLY_SWIPE_WIDTH, 0],
+            outputRange: [1, 0],
+            extrapolate: "clamp",
+          }),
+        }}
+      >
+        <SymbolView
+          name="arrow.uturn.backward"
+          size={18}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      </Animated.View>
+      <Animated.View
+        onStartShouldSetResponderCapture={(event) => {
+          startRef.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+          return false;
+        }}
+        onMoveShouldSetResponder={(event) => {
+          const { dx, dy } = dragged(event);
+          return dx < -12 && Math.abs(dx) > Math.abs(dy) * 2;
+        }}
+        onResponderMove={(event) =>
+          x.setValue(Math.max(-REPLY_SWIPE_WIDTH, Math.min(0, dragged(event).dx)))
+        }
+        onResponderRelease={(event) => {
+          if (dragged(event).dx <= -REPLY_SWIPE_WIDTH / 2) {
+            kinHaptics.selection();
+            props.onReply();
+          }
+          settle();
+        }}
+        onResponderTerminate={settle}
+        onResponderTerminationRequest={() => true}
+        style={{ transform: [{ translateX: x }] }}
+      >
+        {props.children}
+      </Animated.View>
+    </View>
+  );
+}
 
 const NO_PLAYBACK = () => undefined;
 // A reply still being written has no links yet.
@@ -215,6 +364,8 @@ function KinAuthorLine(props: {
   readonly label: string;
   readonly avatar: KinAvatarView;
   readonly onPress?: (() => void) | undefined;
+  /** When the message was sent, where the time changed since the line above. */
+  readonly time?: string | null;
 }) {
   const line = (
     <>
@@ -222,6 +373,11 @@ function KinAuthorLine(props: {
       <Text textRole="caption" className="font-t3-medium text-foreground-muted">
         {props.label}
       </Text>
+      {props.time == null ? null : (
+        <Text textRole="caption" className="text-foreground-tertiary">
+          {props.time}
+        </Text>
+      )}
     </>
   );
   return props.onPress === undefined ? (
@@ -333,10 +489,19 @@ function KinMessageBubbleRow(props: {
     readonly question: KinWidget | undefined;
     readonly tasks: ReadonlyArray<KinWidget | undefined>;
   };
+  /** When it was sent, shown quietly where the time changed since the message above. */
+  readonly time?: string | null;
+  /** The message this one answers. */
+  readonly replyQuote?: KinQuoted | null;
+  /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
+  readonly onReply?: (() => void) | null;
+  /** A long brief was folded back: the feed brings its top into view. */
+  readonly onJumpToStart?: () => void;
 }) {
   const { row, onReact, onOpenActions } = props;
   const onOpenTarget = useKinOpenTarget(props.environmentId, row.message.orgId);
   const m = useMessages();
+  const gt = useGT();
   const { message } = row;
   const deleted = message.status === "deleted";
   const suggested = message.status === "suggested";
@@ -349,7 +514,10 @@ function KinMessageBubbleRow(props: {
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const window = useWindowDimensions();
-  const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
+  const layout =
+    row.own || !hasBody || update
+      ? "bubble"
+      : (streamLayouts.get(row.key) ?? kinMessageLayout(message));
   // A wide table scrolls sideways; its bar shows only mid-swipe, so a line says so. The box is the
   // bubble's share of the screen less its padding, or the page's width beside the screen margins.
   const wideTable =
@@ -386,6 +554,7 @@ function KinMessageBubbleRow(props: {
           label: `${mine.has(emoji) ? "Remove" : "React"} ${KIN_REACTION_NAMES[emoji]}`,
         }))),
     ...(hasBody ? [{ name: "copy", label: "Copy" }] : []),
+    ...(props.onReply == null ? [] : [{ name: "reply", label: gt`Reply` }]),
     ...(openAsk === undefined ? [] : [{ name: "activate" }]),
   ];
 
@@ -436,6 +605,7 @@ function KinMessageBubbleRow(props: {
           onOpenTarget={onOpenTarget}
           head={kinPageHead(message, props.firstName ?? null)}
           foot={hasCard ? card : null}
+          onCollapse={props.onJumpToStart}
           // As in a bubble: the long press opens the sheet, not the system's text menu too.
           selectable={onOpenActions === null}
         />
@@ -484,6 +654,7 @@ function KinMessageBubbleRow(props: {
         onAccessibilityAction={(event) => {
           const name = event.nativeEvent.actionName;
           if (name === "activate") return openAsk?.();
+          if (name === "reply") return props.onReply?.();
           if (name === "copy") {
             copyTextWithHaptic(kinMessageCopyText(message), { target: "kin-message" });
             return;
@@ -591,7 +762,9 @@ function KinMessageBubbleRow(props: {
       </Pressable>
     );
   const framed = message.embeds?.some((embed) => embed._tag === "visual") === true;
-  return (
+  const time = props.time ?? null;
+  const authorLine = row.showAuthor && !props.direct && message.author._tag !== "system";
+  const content = (
     <View
       className={cn(
         "gap-1 px-4",
@@ -600,8 +773,19 @@ function KinMessageBubbleRow(props: {
         row.own ? "items-end" : "items-start",
       )}
     >
-      {row.showAuthor && !props.direct && message.author._tag !== "system" ? (
+      {time !== null && !authorLine ? (
+        <Text
+          textRole="caption"
+          className="px-1 text-foreground-tertiary"
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+        >
+          {time}
+        </Text>
+      ) : null}
+      {authorLine ? (
         <KinAuthorLine
+          time={time}
           label={row.authorLabel}
           avatar={kinAuthorAvatar(message.author)}
           onPress={
@@ -624,6 +808,7 @@ function KinMessageBubbleRow(props: {
           </Text>
         </View>
       )}
+      {props.replyQuote == null ? null : <KinReplyQuote quote={props.replyQuote} own={row.own} />}
       {attachments.length > 0 ? (
         <KinAttachments
           attachments={attachments}
@@ -667,7 +852,9 @@ function KinMessageBubbleRow(props: {
           {bubble}
         </Pressable>
       )}
-      {hasCard && page === null ? <View className="w-[85%]">{card}</View> : null}
+      {hasCard && page === null ? (
+        <View className={kinFigureCard(props.widget) ? "w-full" : "w-[85%]"}>{card}</View>
+      ) : null}
       {asking && askId !== undefined ? (
         <KinAskSheet
           askId={askId}
@@ -685,7 +872,7 @@ function KinMessageBubbleRow(props: {
       )}
       {props.reactions.length > 0 ? (
         <View
-          className={cn("flex-row flex-wrap gap-x-1.5 gap-y-5.5 px-1", row.own && "justify-end")}
+          className={cn("flex-row flex-wrap gap-x-1.5 gap-y-1.5 px-1", row.own && "justify-end")}
         >
           {props.reactions.map((chip) => (
             <Chip
@@ -712,6 +899,11 @@ function KinMessageBubbleRow(props: {
         </View>
       ) : null}
     </View>
+  );
+  return props.onReply == null ? (
+    content
+  ) : (
+    <KinReplySwipe onReply={props.onReply}>{content}</KinReplySwipe>
   );
 }
 
@@ -796,7 +988,15 @@ function KinDraftBubbleBody(props: {
       ? row.draft.text
       : (liveText ?? (lastLive?.draftId === row.draft.draftId ? lastLive.text : row.draft.text));
   const text = kinDraftMarkdown(rawText);
-  const page = kinPageShape(text) === "page" || text !== rawText;
+  // Decided once and held, so a streaming reply never changes width or type mid-stream.
+  const [held, setHeld] = useState<KinMessageLayout | null>(null);
+  const layout = kinStreamLayout(held ?? (text !== rawText ? "page" : null), rawText);
+  if (layout !== held) setHeld(layout);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the held layout to the message row that takes this row's key when the reply posts
+  useEffect(() => {
+    if (layout !== null) kinHoldStreamLayout(row.key, layout);
+  }, [row.key, layout]);
+  const page = layout === "page";
   return (
     <View className={cn("items-start gap-1 px-4", rowSpacing(row.continues))}>
       {row.showAuthor && !props.direct ? (
@@ -996,6 +1196,7 @@ function KinRelayBubbleBody(props: {
 }) {
   const { row } = props;
   const [expanded, setExpanded] = useState(false);
+  const renderImage = useKinInlineImages();
   const iconSubtleColor =
     StyleSheet.flatten(useResolveClassNames("text-icon-subtle"))?.color ?? "gray";
   const time = formatTime(row.message.createdAt);
@@ -1018,11 +1219,11 @@ function KinRelayBubbleBody(props: {
         <View
           accessible
           accessibilityLabel={`Sent by ${row.personLabel}, via ${row.agentLabel}, ${time}: ${words}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
-          className={cn(OTHER_WIDTH_CLASS_NAME, OTHER_BUBBLE_CLASS_NAME, "gap-1")}
+          className={cn(OTHER_WIDTH_CLASS_NAME, RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}
         >
           <View className="flex-row flex-wrap items-center gap-1.5">
             <SymbolView
-              name="bubble.left.and.bubble.right"
+              name="arrow.right"
               size={12}
               tintColorClassName="accent-icon-muted"
               type="monochrome"
@@ -1059,12 +1260,12 @@ function KinRelayBubbleBody(props: {
       textStyle={props.markdownStyle}
       preserveSoftBreaks
       onLinkPress={props.onLinkPress}
-      renderImage={renderImageAsText}
+      renderImage={renderImage}
       resolveImageSource={kinImageSource}
     />
   );
   const words = sent ? (
-    <Text textRole="body" selectable className="text-user-bubble-foreground">
+    <Text textRole="body" selectable className="text-foreground">
       {text}
     </Text>
   ) : row.discussionId === null ? (
@@ -1095,14 +1296,9 @@ function KinRelayBubbleBody(props: {
   // Folded as the thread feed folds a message from another thread: all of it is in its own chat.
   if (row.summary !== null)
     return (
-      <View className={cn("gap-1 px-4 pt-3", sent ? "items-end" : "items-start")}>
+      <View className="items-start gap-1 px-4 pt-3">
         <View
-          className={cn(
-            sent ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME,
-            "min-w-0 rounded-[20px]",
-            sent ? "bg-user-bubble" : "border border-separator",
-            expanded && "w-[85%]",
-          )}
+          className={cn(OTHER_WIDTH_CLASS_NAME, "min-w-0", RELAY_CLASS_NAME, expanded && "w-[85%]")}
         >
           <AgentMessageFoldHeader
             environmentId={props.environmentId}
@@ -1111,16 +1307,11 @@ function KinRelayBubbleBody(props: {
             expanded={expanded}
             onToggle={() => setExpanded((value) => !value)}
             iconSubtleColor={iconSubtleColor}
-            reply={!sent}
+            // Plain-surface colors both ways: the label says which way the words went.
+            reply
           />
           {row.afterReading === undefined ? null : (
-            <Text
-              textRole="footnote"
-              className={cn(
-                "px-3.5 pb-2",
-                sent ? "text-user-bubble-foreground opacity-80" : "text-foreground-muted",
-              )}
-            >
+            <Text textRole="footnote" className="px-3.5 pb-2 text-foreground-muted">
               {row.afterReading}
             </Text>
           )}
@@ -1133,17 +1324,12 @@ function KinRelayBubbleBody(props: {
   // Held open: a reply holding a card, a figure, or a question to answer.
   return (
     <View className="items-start gap-1 px-4 pt-3">
-      <View
-        className={cn(
-          OTHER_WIDTH_CLASS_NAME,
-          "gap-1 rounded-[20px] border border-separator px-4 py-2.5",
-        )}
-      >
+      <View className={cn(OTHER_WIDTH_CLASS_NAME, RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}>
         {/* One element for the words, so the link below stays its own for VoiceOver. */}
         <View accessible accessibilityLabel={`${label}, ${time}: ${text}`} className="gap-1">
           <View className="flex-row items-center gap-1.5">
             <SymbolView
-              name="arrow.uturn.backward"
+              name={sent ? "arrow.right" : "arrow.uturn.backward"}
               size={12}
               tintColorClassName="accent-icon-muted"
               type="monochrome"
@@ -1189,6 +1375,8 @@ export function KinPendingBubble(props: {
   readonly onDiscard: (canUndo: boolean) => void;
   /** Retry acts across chats, so only the head of this chat's queue offers it. */
   readonly queueHead: boolean;
+  /** The message it answers. */
+  readonly replyQuote?: KinQuoted | null;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -1269,6 +1457,7 @@ export function KinPendingBubble(props: {
   ) : null;
   return (
     <View className={cn("items-end gap-1 px-4", rowSpacing(props.continues))}>
+      {props.replyQuote == null ? null : <KinReplyQuote quote={props.replyQuote} own />}
       {attachments.length > 0 ? (
         <View className={failed ? undefined : "opacity-70"}>
           <KinAttachments

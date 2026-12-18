@@ -135,6 +135,32 @@ describe("kinOutbox", () => {
     expect(disk.saved()).toEqual([]);
   });
 
+  it("keeps the message a reply answers across a restart and sends it with the reply", async () => {
+    const host = makeHost();
+    const disk = makeStorage();
+    const first = setup(host, disk);
+    const replyTo = "m-asked" as KinMessageId;
+    await first.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Yes, Friday", replyTo });
+    await first.outbox.enqueue({ environmentId: ENV, chatId: CHAT, body: "Plain", replyTo: null });
+    expect(disk.saved().map((entry: KinOutboxRecord) => entry.replyTo)).toEqual([
+      replyTo,
+      undefined,
+    ]);
+
+    const sent: Array<KinOutboxRecord> = [];
+    const second = setup(host, disk, (record) => {
+      sent.push(record);
+      return host.send(record);
+    });
+    await second.outbox.load();
+    host.setOnline(true);
+    await second.outbox.deliver(ENV);
+    expect(sent.map((record) => [record.body, record.replyTo])).toEqual([
+      ["Yes, Friday", replyTo],
+      ["Plain", undefined],
+    ]);
+  });
+
   it("resends a send whose reply was lost under the same id, so the host keeps one row", async () => {
     const { host, outbox, chat } = setup();
     host.setOnline(true);

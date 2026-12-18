@@ -59,6 +59,7 @@ import { useKinListPull } from "../components/useKinListPull";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { SettingsRow } from "../../settings/components/SettingsRow";
+import { SettingsSection } from "../../settings/components/SettingsSection";
 import {
   KinFoldSection,
   KinWorkLoading,
@@ -69,7 +70,7 @@ import { kinClient, retryKinAccess } from "../state/kinClient";
 import { kinHookApp } from "../state/kinHookApp";
 import { kinHostConnected, useKinHostAt } from "../state/useKinHost";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { kinMailRulePhoneLines, kinPhoneBreakable } from "./kinMailRuleText";
+import { kinPhoneBreakable } from "./kinMailRuleText";
 import {
   decodeConnectionId,
   decodeConnectionsTarget,
@@ -157,10 +158,11 @@ function RuleRows(props: {
           <ListRow
             key={rule.ruleId}
             label={breakable(row.title)}
+            // One line: what it does. Its counts, maker and history are on its page.
             description={
               props.mailboxName === undefined
-                ? kinMailRulePhoneLines(row)
-                : `${props.mailboxName(rule.connectionId)}\n${kinMailRulePhoneLines(row)}`
+                ? row.does
+                : `${props.mailboxName(rule.connectionId)} · ${row.does}`
             }
             {...(row.state.tone === "ok" ? {} : { detail: row.state.label })}
             onPress={() =>
@@ -194,10 +196,7 @@ export function KinMailRulesSection(
   const listed = block._tag === "ready" || block._tag === "empty";
   return (
     <>
-      <ListSection
-        title={COPY.title}
-        footer={block._tag === "empty" ? COPY.empty : COPY.description}
-      >
+      <ListSection title={COPY.title} {...(block._tag === "empty" ? { footer: COPY.empty } : {})}>
         {block._tag === "loading" ? (
           <KinWorkLoading label={COPY.loading} />
         ) : block._tag === "failed" ? (
@@ -240,17 +239,22 @@ export function KinMailRulesSection(
 }
 
 /** Settings → Mail rules: for the owner level, and a teammate's own rules once they hold a company mailbox. */
-export function KinMailRulesSettingsRow(props: Target) {
+export function KinMailRulesSettingsRow(props: Target & { readonly sectionTitle?: string }) {
   const navigation = useNavigation();
   const { block, can } = useMailRules(props, undefined);
   if (!kinMailRulesShown(block, can)) return null;
-  return (
+  const row = (
     <SettingsRow
       labelWholeWords
       icon="envelope.badge"
       label={COPY.allTitle}
       onPress={() => navigation.navigate("KinMailRules", props)}
     />
+  );
+  return props.sectionTitle === undefined ? (
+    row
+  ) : (
+    <SettingsSection title={props.sectionTitle}>{row}</SettingsSection>
   );
 }
 
@@ -335,9 +339,6 @@ function AllRules(props: { readonly target: Target }) {
           }
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {COPY.allDescription}
-          </Text>
           {can.create &&
           connections !== null &&
           (block._tag === "empty" || block._tag === "ready") ? (
@@ -737,25 +738,6 @@ function RulePage(props: {
       )}
       {problem === null ? null : <ErrorBanner message={problem} />}
 
-      <ListSection title={COPY.matchesTitle}>
-        {view.facts.map((fact) =>
-          fact.label === COPY.facts.limit && actions.setLimit ? (
-            <ListRow
-              key={fact.label}
-              label={breakable(fact.value)}
-              description={fact.label}
-              detail={busy === "limit" ? COPY.limitSaving : COPY.limitChange}
-              disabled={busy !== null}
-              onPress={() => changeLimit()}
-            />
-          ) : (
-            <View key={fact.label} accessible className="bg-grouped-card">
-              <ListRowLayout label={breakable(fact.value)} description={fact.label} />
-            </View>
-          ),
-        )}
-      </ListSection>
-
       <ListSection title={COPY.pageWhat}>
         <View accessible className="bg-grouped-card px-4 py-3">
           <Text textRole="body" className="text-foreground">
@@ -786,7 +768,6 @@ function RulePage(props: {
             <ListActionRow
               tone="accent"
               label={COPY.pause}
-              description={COPY.pauseRow}
               loading={busy === "pause"}
               disabled={busy !== null}
               onPress={pause}
@@ -796,7 +777,6 @@ function RulePage(props: {
             <ListActionRow
               tone="accent"
               label={COPY.resume}
-              description={COPY.resumeRow}
               loading={busy === "resume"}
               disabled={busy !== null || leadId === null}
               onPress={resume}
@@ -865,8 +845,30 @@ function RulePage(props: {
         </ListSection>
       ) : null}
 
+      <ListSection title={COPY.matchesTitle}>
+        {view.facts.map((fact) =>
+          fact.label === COPY.facts.limit && actions.setLimit ? (
+            <ListRow
+              key={fact.label}
+              label={breakable(fact.value)}
+              description={fact.label}
+              detail={busy === "limit" ? COPY.limitSaving : COPY.limitChange}
+              disabled={busy !== null}
+              onPress={() => changeLimit()}
+            />
+          ) : (
+            <View key={fact.label} accessible className="bg-grouped-card">
+              <ListRowLayout label={breakable(fact.value)} description={fact.label} />
+            </View>
+          ),
+        )}
+      </ListSection>
+
       {actions.history ? (
-        <ListSection title={COPY.historyTitle}>
+        <KinFoldSection
+          title={COPY.historyTitle}
+          summary={history._tag === "Success" ? String(entries.length) : null}
+        >
           {history._tag === "Initial" ? (
             <KinWorkLoading label={COPY.loading} />
           ) : history._tag === "Failure" ? (
@@ -891,7 +893,7 @@ function RulePage(props: {
               ) : null}
             </>
           )}
-        </ListSection>
+        </KinFoldSection>
       ) : null}
     </>,
   );

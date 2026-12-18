@@ -29,8 +29,8 @@ import {
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react";
-import { Maximize2Icon, XIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { DownloadIcon, Maximize2Icon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useAssetUrlRefresh } from "../assets/assetUrls";
@@ -189,14 +189,47 @@ function KinVisualFrame(props: {
   );
 }
 
+async function downloadVisualHtml(src: string, title: string): Promise<boolean> {
+  try {
+    const response = await fetch(src, { credentials: "same-origin" });
+    if (!response.ok) return false;
+    const blob = await response.blob();
+    const url = URL.createObjectURL(new Blob([blob], { type: "text/html" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = htmlRenderFileName(title);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function KinVisualFullScreen(props: {
   readonly src: string;
+  /** The page's own address for saving, never a viewer's tap. */
+  readonly saveSrc: string;
   readonly title: string;
   readonly onClose: () => void;
   /** The notice a page that waits shows in place of the page, until this viewer has loaded it. */
   readonly waiting?: ReactNode;
 }) {
+  const gt = useGT();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [saving, setSaving] = useState(false);
+  const saveHtml = async () => {
+    if (saving) return;
+    setSaving(true);
+    const ok = await downloadVisualHtml(props.saveSrc, props.title);
+    if (!ok) {
+      toastManager.add({
+        type: "error",
+        title: KIN_CARD_COPY.saveFileFailed,
+      });
+    }
+    setSaving(false);
+  };
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
       <DialogPopup
@@ -212,6 +245,10 @@ function KinVisualFullScreen(props: {
             <p aria-hidden className="min-w-0 flex-1 truncate text-sm font-medium">
               {props.title}
             </p>
+            <Button size="xs" variant="ghost" disabled={saving} onClick={() => void saveHtml()}>
+              <DownloadIcon className="size-3.5" />
+              {saving ? gt`Saving…` : gt`Save HTML`}
+            </Button>
             <Button
               ref={closeRef}
               aria-label="Close"
@@ -402,6 +439,7 @@ export function KinVisual(props: {
     readonly heights?: ReadonlyArray<readonly [number, number]> | undefined;
   };
 }) {
+  const gt = useGT();
   const m = useMessages();
   const { attachmentId, title } = props.visual;
   const resource = {
@@ -522,7 +560,7 @@ export function KinVisual(props: {
             >
               <Maximize2Icon />
             </TooltipTrigger>
-            <TooltipPopup side="left">Open full screen</TooltipPopup>
+            <TooltipPopup side="left">{gt`Open full screen`}</TooltipPopup>
           </Tooltip>
         )}
       </div>
@@ -563,7 +601,7 @@ export function KinVisual(props: {
           </div>
         ) : (
           <p className="flex size-full items-center justify-center text-xs text-muted-foreground">
-            Loading…
+            {gt`Loading…`}
           </p>
         )}
       </div>
@@ -590,6 +628,7 @@ export function KinVisual(props: {
         <KinVisualFullScreen
           key={attempt}
           src={shown!}
+          saveSrc={loaded}
           title={title}
           onClose={() => setExpanded(false)}
           {...(waits ? { waiting: notice } : {})}
