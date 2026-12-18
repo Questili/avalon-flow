@@ -194,8 +194,6 @@ vi.mock("./components/KinPausedLine", () => stub());
 vi.mock("./components/KinPresenceLine", () => stub());
 vi.mock("./components/KinScreenState", () => stub());
 vi.mock("./components/KinTurnReceiptSheet", () => stub());
-vi.mock("./components/KinWaitingSheet", () => stub());
-vi.mock("./components/KinWorkingSheet", () => stub());
 vi.mock("./components/kinTaskDiscussWords", () => stub());
 vi.mock("./components/kinTextGrows", () => stub());
 vi.mock("./notifications/KinChatPushWatch", () => stub());
@@ -206,13 +204,29 @@ vi.mock("./state/kinChatOnly", () =>
 vi.mock("@t3tools/client-runtime/kin/react/kinWaitingHooks", () => ({
   useKinWaiting: () => ({ rows: [], stopped: () => {}, offered: false, count: 0 }),
 }));
+// The shared chat hooks read the mocked client and registry above, never the app's runtime.
+vi.mock("./state/kinHookApp", async () => {
+  const { kinClient } = await import("./state/kinClient");
+  const { appAtomRegistry } = await import("../../state/atom-registry");
+  return {
+    kinHookApp: {
+      kinClient,
+      kinReads: {},
+      registry: appAtomRegistry,
+      runtime: {},
+      useAtomCommand: () => async () => ({}),
+      kinHostConnected: () => true,
+      newId: () => "id",
+      useLiveActive: () => true,
+    },
+  };
+});
 vi.mock("./state/kinChatStack", () => stub());
 vi.mock("./state/kinHome", () => stub());
 vi.mock("./state/kinRescueDraft", () => stub());
 vi.mock("./state/kinWaiting", () => stub());
 vi.mock("./state/kinWaitingWatcher", () => stub());
 vi.mock("./state/useKinAgentRetire", () => stub());
-vi.mock("./state/useKinProfiles", () => stub());
 vi.mock("./state/useKinReconnect", () => stub());
 vi.mock("./state/useLocalDayStartMs", () => ({ useLocalDayStartMs: () => 0 }));
 vi.mock("./widgets/KinAskBlocks", () => stub());

@@ -134,6 +134,7 @@ vi.mock("./KinDocRefs", () => ({ KinDocRefs: () => <p>doc link</p> }));
 vi.mock("./KinMessagePage", () => ({
   KinLinkedText: nothing,
   KinMessagePage: nothing,
+  useKinInlineImages: () => nothing,
   useKinOpenTarget: () => () => {},
 }));
 

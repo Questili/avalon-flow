@@ -362,6 +362,7 @@ vi.mock("../components/KinDocRefs", () => ({ KinDocRefs: () => null }));
 vi.mock("../components/KinMessagePage", () => ({
   KinLinkedText: ({ markdown }: Props) => <span>{markdown as string}</span>,
   KinMessagePage: () => null,
+  useKinInlineImages: () => () => null,
   useKinOpenTarget: () => () => {},
 }));
 
