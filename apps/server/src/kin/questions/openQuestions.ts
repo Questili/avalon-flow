@@ -40,7 +40,7 @@ import {
   stampEvent,
   storedStamp,
 } from "../lead/OutsideContent.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
 import { holdFor, validZone } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
@@ -684,10 +684,10 @@ const changesFirst = Effect.fn("KinQuestions.changesFirst")(function* (
 });
 
 /**
- * The owner's Approve on a teammate's sent-up draft, in the tap's transaction, once per question
- * (`approved_at`) and only while he is the agent's owner. A proposal or client terms Kin writes
- * itself, word for word (`writeApproved`); any other kind is one turn of the agent in his own chat
- * with it, at his level (no origin), to make it (`sentUpDraft.ts`). Undefined when it did neither.
+ * An owner's or co-owner's Approve on a teammate's sent-up draft, in the tap's transaction, once
+ * per question (`approved_at`) and only while they are owner level. A proposal or client terms Kin
+ * writes itself, word for word (`writeApproved`); any other kind is one turn of the agent at owner
+ * level (no origin), to make it (`sentUpDraft.ts`). Undefined when it did neither.
  */
 const approveDraft = Effect.fn("KinQuestions.approveDraft")(function* (
   orgId: KinOrgId,
@@ -697,11 +697,10 @@ const approveDraft = Effect.fn("KinQuestions.approveDraft")(function* (
   queue: Pick<KinEventQueue.KinEventQueue["Service"], "enqueue">,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [agent] = yield* sql<{ owner: string; ownerChatId: string }>`SELECT
-      a.owner_person_id AS owner, l.owner_chat_id AS "ownerChatId" FROM kin_agents a
+  const [agent] = yield* sql`SELECT 1 FROM kin_agents a
     JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${row.agentId} AND a.retired_at IS NULL`;
-  if (agent?.owner !== row.personId || !(yield* ownerLevel(orgId, row.personId))) return undefined;
+  if (agent === undefined || !(yield* ownerLevel(orgId, row.personId))) return undefined;
   const marked = yield* sql`UPDATE kin_questions SET approved_at = ${now}
     WHERE org_id = ${orgId} AND question_id = ${row.questionId} AND state = 'answered'
       AND draft_json IS NOT NULL AND approved_at IS NULL
@@ -715,7 +714,7 @@ const approveDraft = Effect.fn("KinQuestions.approveDraft")(function* (
       made: yield* writeApproved(orgId, {
         questionId: row.questionId,
         agentId: row.agentId,
-        ownerChatId: agent.ownerChatId,
+        ownerChatId: row.chatId,
         draft: whole,
       }),
     };
@@ -797,7 +796,7 @@ export const waitingRedrafts = Effect.fn("KinQuestions.waitingRedrafts")(functio
     FROM kin_questions q
     JOIN kin_agents a ON a.org_id = q.org_id AND a.agent_id = q.agent_id AND a.retired_at IS NULL
     WHERE q.org_id = ${turn.orgId} AND q.agent_id = ${turn.agentId}
-      AND q.chat_id = ${chatId} AND q.person_id = a.owner_person_id
+      AND q.chat_id = ${chatId} AND ${sql.literal(ownerLevelSql("q.org_id", "q.person_id"))}
       AND q.draft_json IS NOT NULL AND q.state = 'answered' AND q.answer = ${CHANGES_FIRST}
       AND q.approved_at IS NULL AND q.for_chat_id IS NOT NULL AND q.for_person_id IS NOT NULL
     ORDER BY q.question_id`;
@@ -838,7 +837,8 @@ export const draftsOnHerCard = Effect.fn("KinQuestions.draftsOnHerCard")(functio
     FROM kin_questions q
     JOIN kin_agents a ON a.org_id = q.org_id AND a.agent_id = q.agent_id AND a.retired_at IS NULL
     WHERE q.org_id = ${turn.orgId} AND q.agent_id = ${turn.agentId}
-      AND q.chat_id = ${chatId} AND q.person_id = a.owner_person_id AND q.state = 'open'
+      AND q.chat_id = ${chatId} AND ${sql.literal(ownerLevelSql("q.org_id", "q.person_id"))}
+      AND q.state = 'open'
       AND q.draft_json IS NOT NULL AND q.for_chat_id IS NOT NULL AND q.for_person_id IS NOT NULL
     ORDER BY q.question_id`;
   return rows.flatMap((row) =>

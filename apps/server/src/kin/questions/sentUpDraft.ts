@@ -212,14 +212,12 @@ export const writeQueuedApproval = Effect.fn("KinSentUpDraft.writeQueued")(funct
   const approval = yield* approvedFor(turn);
   if (approval === undefined || !writtenOnApprove(approval.draft.kind)) return false;
   if (approval.made !== null) return true;
-  const [lead] = yield* sql<{ ownerChatId: string }>`SELECT owner_chat_id AS "ownerChatId"
-    FROM kin_leads WHERE org_id = ${turn.orgId} AND agent_id = ${approval.agentId}`;
-  if (lead === undefined) return false;
   yield* Effect.gen(function* () {
     const made = yield* writeApproved(turn.orgId, {
       questionId: approval.questionId,
       agentId: KinAgentId.make(approval.agentId),
-      ownerChatId: lead.ownerChatId,
+      // The approver's own chat, the owner's or a co-owner's, where the card was.
+      ownerChatId: approval.chatId,
       draft: approval.draft,
     });
     yield* tellMade(turn.orgId, { ...approval, made }, chat).pipe(
