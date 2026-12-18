@@ -70,7 +70,9 @@ import { kinClient, refreshKinAgents } from "./kinClient";
 import { KinAgentSection } from "./KinLeadAccess";
 import { KinAgentInstructions } from "./KinAgentInstructions";
 import { KinAgentReach } from "./KinReach";
+import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom } from "./kinLeadForm";
+import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import type { KinAgentPageTarget } from "./kinAgentPageLink";
 import { KinLoadFailed } from "./KinWorkParts";
@@ -361,6 +363,8 @@ function AgentPageBody(props: {
                 variant="outline"
                 onClick={() => {
                   props.onClose();
+                  appAtomRegistry.set(kinPeoplePickAtom, null);
+                  appAtomRegistry.set(kinGroupFormAtom, null);
                   appAtomRegistry.set(kinLeadFormAtom, { environmentId, orgId, lead });
                 }}
               >

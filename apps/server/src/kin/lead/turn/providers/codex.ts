@@ -153,11 +153,17 @@ const searchThrough = (provider: string | undefined): Readonly<Record<string, Js
     ? {}
     : { [`model_providers.${provider}.supports_standalone_web_search`]: true };
 
-/** The env a Claude agent's session gets (`sessionEnvironment`), the signing `gh` first on PATH. */
+/** Claude's own sign-in and model routing, which a Claude seat keeps and a Codex shell never needs. */
+const claudeModelVariable = /^(?:ANTHROPIC_|CLAUDE_|AWS_|VERTEX_REGION|CLOUD_ML_REGION$)/;
+
+/**
+ * The env a Claude agent's session gets (`sessionEnvironment`) less Claude's sign-in, the signing
+ * `gh` first on PATH.
+ */
 const shellEnvironment = (shell: KinShell) => ({
   "shell_environment_policy.inherit": "all",
   "shell_environment_policy.include_only": [
-    ...sessionVariablePatterns,
+    ...sessionVariablePatterns.filter((pattern) => !claudeModelVariable.test(pattern)),
     "KIN_AGENT_NAME",
     AGENT_THREAD_ENV,
   ],

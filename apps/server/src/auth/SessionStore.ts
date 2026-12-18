@@ -1207,12 +1207,13 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause })));
       if (revoked) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          next.delete(sessionId);
-          return next;
-        });
-        yield* emitRemoved(sessionId);
+        yield* sql.afterCommit(
+          Ref.update(connectedSessionsRef, (current) => {
+            const next = new Map(current);
+            next.delete(sessionId);
+            return next;
+          }).pipe(Effect.andThen(emitRemoved(sessionId))),
+        );
       }
       return revoked;
     },

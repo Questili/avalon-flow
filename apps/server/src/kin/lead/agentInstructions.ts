@@ -45,16 +45,24 @@ export const writeInstructions = Effect.fn("KinAgentInstructions.write")(functio
   personId: string,
   body: string,
   basedOn?: number,
+  appendLine?: string,
 ) {
-  const text = body.trim();
-  if (text.length > KIN_AGENT_INSTRUCTIONS_MAX) return yield* tooLong;
+  const line = appendLine?.trim();
   const sql = yield* SqlClient.SqlClient;
   const written = yield* sql.withTransaction(
     Effect.gen(function* () {
       const current = yield* instructionsOf(orgId, agentId, personId);
       if (basedOn !== undefined && (current?.updatedAt ?? 0) !== basedOn)
         return { outcome: "moved" as const, body: current?.body ?? "" };
-      if ((current?.body ?? "") === text) return { outcome: "unchanged" as const, body: text };
+      const prior = current?.body ?? "";
+      const text =
+        line !== undefined && line !== ""
+          ? prior.split("\n").includes(line)
+            ? prior
+            : [prior.trimEnd(), line].filter(Boolean).join("\n")
+          : body.trim();
+      if (text.length > KIN_AGENT_INSTRUCTIONS_MAX) return yield* tooLong;
+      if (prior === text) return { outcome: "unchanged" as const, body: text };
       if (text === "") {
         yield* sql`DELETE FROM kin_agent_instructions
           WHERE org_id = ${orgId} AND agent_id = ${agentId} AND person_id = ${personId}`;
@@ -107,9 +115,21 @@ export const ownInstructions = Effect.fn("KinAgentInstructions.own")(function* (
 /** Saves or clears the caller's own instructions for an agent, from its page. */
 export const setOwnInstructions = Effect.fn("KinAgentInstructions.setOwn")(function* (
   people: ReadonlyArray<PersonIdentity>,
-  input: { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly body: string },
+  input: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly body: string;
+    readonly appendLine?: string | undefined;
+  },
 ) {
   const personId = yield* callerAndAgent(people, input.orgId, input.agentId);
-  const written = yield* writeInstructions(input.orgId, input.agentId, personId, input.body);
+  const written = yield* writeInstructions(
+    input.orgId,
+    input.agentId,
+    personId,
+    input.body,
+    undefined,
+    input.appendLine,
+  );
   return { agentId: input.agentId, body: written.body };
 });

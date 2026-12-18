@@ -23,6 +23,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinGroupFormAtom } from "./kinGroupForm";
+import { kinLeadFormAtom } from "./kinLeadForm";
+import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { useKinListNew } from "./useKinMoney";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
@@ -38,7 +42,16 @@ export function KinListNewButton(
   if (!allowed) return null;
   return (
     <>
-      <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() => {
+          appAtomRegistry.set(kinPeoplePickAtom, null);
+          appAtomRegistry.set(kinGroupFormAtom, null);
+          appAtomRegistry.set(kinLeadFormAtom, null);
+          setOpen(true);
+        }}
+      >
         <PlusIcon />
         {m(COPY.newList)}
       </Button>

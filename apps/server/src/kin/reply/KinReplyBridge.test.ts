@@ -5944,6 +5944,61 @@ it.effect.each([true, false])(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([
+  { mode: null, level: "quiet", checkInOn: false, reaches: false },
+  { mode: null, level: "check_in", checkInOn: true, reaches: false },
+  { mode: "github_only", level: "quiet", checkInOn: true, reaches: false },
+  { mode: "github_only", level: "now", checkInOn: false, reaches: true },
+  { mode: "check_in", level: "quiet", checkInOn: false, reaches: true },
+] as const)(
+  "a github_only repo's routine turn reaches the owner only at level now ($mode, $level)",
+  ({ mode, level, checkInOn, reaches }) =>
+    Effect.gen(function* () {
+      const { bridge, owner, orgId, wakeupId, direct, sql, text, posted } = yield* setupSend({
+        event: () =>
+          Effect.succeed((base: WakeupEventBase): KinEvent => ({
+            ...base,
+            _tag: "github",
+            provenance: { _tag: "system" },
+            deliveryId: "poll:call:acme/site#3",
+            eventName: "issue_comment",
+            repo: "Acme/Site",
+            summary: "/kin on acme/site#3",
+            trigger: {
+              key: "call:acme/site#3",
+              kind: "call",
+              item: "issue",
+              number: 3,
+              url: "https://github.com/acme/site/issues/3",
+              title: "Broken footer",
+              author: "rhea-gh",
+              association: "OWNER",
+              inside: true,
+              text: "/kin fix the footer",
+            },
+          })),
+      });
+      if (mode !== null)
+        yield* sql`INSERT INTO kin_github_repo_prefs (org_id, repo, watched, mentions, notify_mode, updated_at)
+          VALUES (${orgId}, 'acme/site', 1, 0, ${mode}, 0)`;
+      if (checkInOn) yield* seedSendCheckIn(orgId, owner.personId, direct.chatId);
+      const sent = yield* bridge
+        .send({ orgId, wakeupId, text, level })
+        .pipe(Effect.flip, Effect.option);
+      assert.strictEqual(
+        Option.match(sent, { onNone: () => undefined, onSome: (error) => error.reason }),
+        reaches ? undefined : "github only",
+      );
+      assert.lengthOf(yield* posted, reaches ? 1 : 0);
+      assert.lengthOf(
+        yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false }),
+        0,
+      );
+      // Refused, the turn can still end cleanly.
+      if (!reaches) assert.isString(yield* bridge.skip({ orgId, wakeupId }));
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a check-in send in a turn private to someone posts quietly, never held", () =>
   Effect.gen(function* () {
     const { bridge, owner, orgId, wakeupId, direct, sql, text, posted } = yield* setupSend({});

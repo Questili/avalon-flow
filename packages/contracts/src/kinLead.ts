@@ -373,6 +373,7 @@ export const KinAgentInstructionsSetInput = Schema.Struct({
   orgId: KinOrgId,
   agentId: KinAgentId,
   body: TrimmedString.check(Schema.isMaxLength(20_000)),
+  appendLine: Schema.optional(TrimmedString.check(Schema.isMaxLength(2_000))),
 });
 export type KinAgentInstructionsSetInput = typeof KinAgentInstructionsSetInput.Type;
 export const KinAgentDefaultsInput = Schema.Struct({ orgId: KinOrgId });

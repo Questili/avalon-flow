@@ -7,11 +7,12 @@ with an invented company; no model is called and nothing leaves the machine.
 ## Run
 
 ```sh
-node verification/kin/ui/run.ts --out ~/kin-ui-fuzz-out          # every role, 3 minutes each
+node verification/kin/ui/run.ts --out ~/kin-ui-fuzz-out                       # desktop (1280x800), every role
+node verification/kin/ui/run.ts --out ~/kin-ui-fuzz-mobile --viewport mobile  # phone (390x844), every role
 node verification/kin/ui/run.ts --out <dir> --roles member,lead --time 90s --headed
 ```
 
-It needs the `bombadil` binary on `PATH` or in `BOMBADIL` (macOS arm64:
+It uses `BOMBADIL`, `~/.cache/kin-bombadil/bombadil` if present, or `bombadil` on `PATH` (macOS arm64:
 [release](https://github.com/antithesishq/bombadil/releases) asset `bombadil-aarch64-darwin`; check
 its sha256 against the digest GitHub shows for the asset). Bombadil drives its own headless Chrome.
 
@@ -35,17 +36,21 @@ For each role, `<out>/<role>/trace` holds Bombadil's trace and screenshots:
 
 Rhea Kapoor (owner), Arjun Mehta (co-owner), Dev Iyer (member who leads the Lumen Grove project),
 Zoya Sheikh (member, no Clients or Money place) and Kabir Rao (member with Clients and **Can see
-Money**). Three clients, three
-projects, milestones, tasks held by different people, an overdue invoice of ₹7,31,941
-(INV/26-27/731), two quotes, a contact with email and phone, and two owner-private tasks titled
-`CANARY-PRIVATE-…`. Leaks are detected by these strings.
+Money**), plus two live agents: **Chief of staff** (`chief-of-staff`, set as team agent) and
+**Finance** (`finance`). Three clients, three projects, milestones, tasks held by different people,
+an overdue invoice of ₹7,31,941 (INV/26-27/731), two quotes, a contact with email and phone, two
+owner-private tasks titled `CANARY-PRIVATE-…`, an owner direct chat with Chief of staff containing
+a collapsible morning Brief card, a pending Send/Confirm card and pending Question card (for
+`KinApprovalDock` `"1 of 2"` stepping and `Needs you`), a local-CSP inline HTML visual, and an
+owner-private chat canary (`CANARY-PRIVATE-CHAT-SECRET`), plus a shared group chat and member
+direct chats. Leaks are detected by these strings.
 
 ## Properties
 
 | Property                                                                                      | Meaning                                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `privacyMoney`                                                                                | A member without Can see Money sees no amount (₹, Rs, INR, 7,31,941-style numbers) and no invoice or quote number; one with it sees none of what isn't shared with the team. |
-| `privacyOwnerPrivate`                                                                         | Lead and members never see an owner-private `CANARY-PRIVATE` title.                                                                                                          |
+| `privacyOwnerPrivate`                                                                         | Lead and members never see an owner-private `CANARY-PRIVATE` title or `CANARY-PRIVATE-CHAT-SECRET` owner chat text.                                                          |
 | `privacyContact`                                                                              | A member without the Clients place never sees the contact's email or phone.                                                                                                  |
 | `noCouldntLoad`, `noGoneRecord`, `noSomethingWrong`, `noNotAvailable`                         | No screen reached by tapping what the app offered says it couldn't load, the thing is gone, something went wrong, or it is not available.                                    |
 | `enabledNeverRefused`                                                                         | A tapped control never brings up a refusal ("You can't do that here", "Only the owner … can") that wasn't on screen before it.                                               |
@@ -56,6 +61,9 @@ projects, milestones, tasks held by different people, an overdue invoice of ₹7
 | `noRecordInRecord`, `noSheetOnSheet`                                                          | Nothing deeper than dock tab → list → record → sheet: one record open at a time, one sheet at a time. Confirmation prompts and toasts don't count.                           |
 | `noBrokenValues`, `noATeammate`, `noInternalWords`, `noRawIds`                                | No `undefined`/`NaN`/`[object Object]`/`null`, no "A teammate", no internal words (widget, wake, deferral, L2, "lead agent", pulse, floor), no raw ids.                      |
 | `backClosesWhatOpened`                                                                        | Opening something and pressing Back returns to where you were.                                                                                                               |
+| `noDuplicateChatBubbles`                                                                      | Identical non-trivial message text from the same author/timestamp never renders twice consecutively in a chat feed.                                                          |
+| `noApprovalDockCrash`                                                                         | Expanding or stepping through `KinApprovalDock` or toggling `Read brief`/`Collapse` never triggers a blank screen, error notice, or stacked sheet.                           |
+| `inlineVisualSandboxed`                                                                       | Every rendered visual iframe carries `sandbox`, never combines `allow-same-origin` + `allow-scripts`, and never loads an external `src`.                                     |
 | `noUncaughtExceptions`, `noUnhandledPromiseRejections`, `noConsoleErrors`, `noHttpErrorCodes` | Bombadil's defaults: the console stays clean and no request fails.                                                                                                           |
 
 Each property reports its first failure per run, so the kinds are split to keep one leak from
@@ -65,10 +73,7 @@ hiding another.
 
 The walk only taps, scrolls and presses Back. It never types, so nothing is sent to an agent. The
 taps come from `spec.ts`'s own generator, which lists visible, enabled controls by their visible
-name and leaves out any whose name starts with Create, New agent, Add agent, Remove, Delete,
-Revoke, Retire, Sign out, Log out, Leave, Confirm, Send, Archive, Void, Pay, Approve, Reset,
-Disconnect, Turn off, Run now, Connect, Sign in, Hand back, Give back, Mark done, Reopen, Drop,
-Share, Unshare, Make private, Only me, Change, Upload, Attach, Download, Copy link, Switch to coding,
-Usage or Pull requests: they are irreversible, reach outside, create agents, or leave Avalon Flow. Outside
-`/kin` the walk only presses Back and no property is checked. The company has no agents, so chats
-and money or send cards are not exercised.
+name and leaves out destructive or outward actions (`Send`, `Confirm`, `Decline`, `Retire`,
+`Delete`, `Clear chat`, `Dismiss`, `Revoke`, `Sign out`, `Save HTML`, `Pause`, etc.) and empty-chat
+suggestion chips so seeded chats, briefs, visuals, and approval dock cards stay intact across the
+walk. Outside `/kin` the walk only presses Back and no property is checked.
