@@ -12,6 +12,7 @@ import {
   type KinDocDiff,
   type KinDocEditSectionInput,
   type KinDocEmbed,
+  type KinUiRef,
   type KinDocRenderInput,
   type KinDocFile,
   type KinDocKind,
@@ -35,7 +36,13 @@ import {
   kinSalesLead,
   kinWhenFormat,
 } from "@t3tools/contracts";
-import { kinDocBlockIndex, kinDocBlocks, kinDocParts } from "@t3tools/shared/kinDocBlocks";
+import {
+  kinDocBlockIndex,
+  kinDocBlocks,
+  kinDocParts,
+  kinMessageParts,
+  kinMessageEmbedFor,
+} from "@t3tools/shared/kinDocBlocks";
 import { kinDocCopyText } from "@t3tools/shared/kinDocCopyText";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -187,11 +194,40 @@ export function kinDocPieces(
   });
 }
 
+export type KinMessagePiece =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "embed"; readonly embed: KinDocEmbed | KinUiRef };
+
+/** Chat-only references are keyed by figure id, never by position among the doc embeds. */
+export function kinMessagePieces(
+  text: string,
+  message: Pick<KinDocDetail, "body" | "embeds"> & {
+    readonly ui?: readonly KinUiRef[] | undefined;
+  },
+): readonly KinMessagePiece[] {
+  if (!message.ui?.length) return kinDocPieces(text, message);
+  return kinMessageParts(text).map((part): KinMessagePiece => {
+    if (part.type === "text") return part;
+    const embed = kinMessageEmbedFor(message, part.block);
+    return embed && (embed._tag === part.block.kind || embed._tag === "broken")
+      ? { type: "embed", embed }
+      : {
+          type: "embed",
+          embed: {
+            _tag: "broken",
+            message: KIN_DOCS.undrawn[part.block.kind === "ui" ? "visual" : part.block.kind],
+          },
+        };
+  });
+}
+
 /** A piece's React key. A visual's frame keeps the first page it loads, so a new page gets a new one. */
-export const kinDocPieceKey = (piece: KinDocPiece, index: number) =>
-  piece.type === "embed" && piece.embed._tag === "visual"
-    ? `${index}:${piece.embed.attachmentId}`
-    : `${index}:${piece.type}`;
+export const kinDocPieceKey = (piece: KinMessagePiece, index: number) =>
+  piece.type === "embed" && piece.embed._tag === "ui"
+    ? piece.embed.figureId
+    : piece.type === "embed" && piece.embed._tag === "visual"
+      ? `${index}:${piece.embed.attachmentId}`
+      : `${index}:${piece.type}`;
 
 export const KIN_SEARCH = {
   title: "Search",

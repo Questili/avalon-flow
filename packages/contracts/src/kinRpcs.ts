@@ -309,6 +309,7 @@ export type KinSubscriptionRpcTag =
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
   | "kin.open.subscribe"
+  | "kin.ui.subscribe"
   | "kin.files.subscribe"
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const KinRpcs = [

@@ -157,10 +157,13 @@ features:
     phone: [tab:chats, KinChat, card:Question]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_ask, kin_widget_upsert, kin_chart, kin_visual, kin_ui]
+    rpcs: [kin.ui.subscribe, kin.ui.propose, kin.ui.confirm, kin.ui.cancel]
     proof:
       - apps/server/src/kin/widgets/registry.test.ts
       - apps/server/src/kin/visualSeal.test.ts
       - apps/server/src/kin/ui/KinUi.test.ts
+      - packages/client-runtime/src/kin/kinUiRuntime.test.ts
+      - apps/web/src/kin/KinUiBlock.browser.test.tsx
       - packages/client-runtime/src/kin/kinCardPresentation.test.ts
       - .agents/skills/verify-kin/scripts/card-gallery.sh
       - apps/web/src/kin/KinCards.browser.test.tsx
@@ -2632,10 +2635,6 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
-  "rpc:kin.ui.subscribe": Served; a kin_ui figure's live view for its reader. Web and phone screens come next.
-  "rpc:kin.ui.propose": Served; a kin_ui figure's edit, held for the reader's own Confirm. Web and phone screens come next.
-  "rpc:kin.ui.confirm": Served; runs a held kin_ui edit on the reader's own tap. Web and phone screens come next.
-  "rpc:kin.ui.cancel": Served; drops a held kin_ui edit. Web and phone screens come next.
   "rpc:kin.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
   "tool:kin_why_read": Agents can look up recorded reasons in chat; there is no separate screen.

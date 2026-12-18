@@ -12988,6 +12988,7 @@
   "6db1a671fe0d556c": "Charge de la machine",
   "a249c54a2e2de3b4": "Processeur",
   "15166c1be00d83be": "Indisponible",
+  "d605ce52721a5734": "Vérifiez la fiche avant toute nouvelle modification.",
   "9086c514bf648d6b": [
     [
       "count",
@@ -18614,6 +18615,10 @@
   "c95792dc16fc672f": "Supprimer le raccourci",
   "23c1cb8450787fa4": "Préparation des modifications…",
   "e5303c69b96c06dc": "Vérifier les modifications",
+  "8f34004b1bd34932": "Après",
+  "423bf0fb5c489b8d": "Confirmer",
+  "a30f97d7f85ecb99": "Sélectionné",
+  "dee17a45c4b4ac44": "Seules les lignes affichées ici sont prises en compte.",
   "c2ab637b0bf64772": "Connexion à votre bureau…",
   "a0b6b4d806b5ec1a": "Redémarrez T3 Code pour terminer la connexion de votre raccourci.",
   "85474a0da7454f91": "Utilisez le fichier de paramètres des raccourcis de votre bureau. Un --config personnalisé ou NIRI_CONFIG peut changer son emplacement.",

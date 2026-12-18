@@ -12909,6 +12909,7 @@
   "6db1a671fe0d556c": "Carga da máquina",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Indisponível",
+  "d605ce52721a5734": "Confira o registro antes de fazer outra alteração.",
   "9086c514bf648d6b": [
     [
       "count",
@@ -18528,6 +18529,10 @@
   "c95792dc16fc672f": "Remover atalho",
   "23c1cb8450787fa4": "Preparando as alterações…",
   "e5303c69b96c06dc": "Revisar alterações",
+  "8f34004b1bd34932": "Depois",
+  "423bf0fb5c489b8d": "Confirmar",
+  "a30f97d7f85ecb99": "Selecionado",
+  "dee17a45c4b4ac44": "Apenas as linhas exibidas aqui estão incluídas.",
   "c2ab637b0bf64772": "Conectando ao seu desktop…",
   "a0b6b4d806b5ec1a": "Reinicie o T3 Code para concluir a conexão do seu atalho.",
   "85474a0da7454f91": "Use o arquivo de configuração de atalhos do seu desktop. Um --config personalizado ou NIRI_CONFIG pode mudar o local dele.",
