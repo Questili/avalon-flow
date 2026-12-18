@@ -5,6 +5,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { it as effectIt } from "@effect/vitest";
 import { describe, expect, it } from "vite-plus/test";
 
+import { inheritOwnMailbox } from "../connections/privateCarry.ts";
+import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { WARM_SESSION_MS, type CarryFacts, carryFacts, decideCarry } from "./sessionCarry.ts";
 import { agentId, harness, orgId, seedCarry, selection, wake } from "./WakeupRunner.testkit.ts";
 import { provideDeterministicTestRuntime } from "../../../testkit/DeterministicRuntime.ts";
@@ -36,9 +38,11 @@ describe("decides carry only when every condition holds", () => {
     ["provider", { provider: "codex", ownerThread: false }],
     ["thread", { ownerThread: false, sameChat: false }],
     ["chat", { sameChat: false, previousCompleted: false }],
+    // Set for an approved draft's session, or an earlier outside read under the host's old rule.
     ["marked", { marked: true, previousCompleted: false }],
     ["chat_search", { endsCarry: "chat_search", audienceChanged: true }],
     ["sensitive_read", { endsCarry: "sensitive_read", audienceChanged: true }],
+    ["own_mailbox", { endsCarry: "own_mailbox", audienceChanged: true }],
     ["ended", { previousCompleted: false, foreignRun: true }],
     ["foreign_run", { foreignRun: true, gapMs: null }],
     ["model", { sameModel: false, sameInstructions: false }],
@@ -189,6 +193,22 @@ effectIt.effect("names the lane, mark source and ending behind a refusal", () =>
       endedDetail: undefined,
     });
     expect(marked.facts.marked).toBe(false);
+    // An earlier turn's outside read keeps the session; only the host's old rule ends it there.
+    yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+      VALUES (${orgId}, ${prior!.wakeupId}, 1, 'mail')`;
+    const readEarlier = yield* compare;
+    expect(readEarlier.diagnostics.markSource).toBeUndefined();
+    expect(readEarlier.facts.marked).toBe(false);
+    expect(decideCarry({ ...readEarlier.facts, enabled: true })).toEqual(
+      decideCarry({ ...marked.facts, enabled: true }),
+    );
+    const oldRule = yield* carryFacts(wakeup, { ...input, outsideEndsCarry: true });
+    expect(oldRule.diagnostics.markSource).toBe("earlier_outside_mid_turn");
+    expect(decideCarry({ ...oldRule.facts, enabled: true })).toEqual({
+      carry: false,
+      reason: "marked",
+    });
+    yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${prior!.wakeupId}`;
     yield* sql`UPDATE kin_events SET json = json_set(json, '$.subject', json('{"approved":true}'))
       WHERE org_id = ${orgId} AND wakeup_id = ${prior!.wakeupId}`;
     expect((yield* compare).diagnostics.markSource).toBe("approved_draft");
@@ -219,6 +239,20 @@ effectIt.effect("names the lane, mark source and ending behind a refusal", () =>
       carry: false,
       reason: "chat_search",
     });
+    yield* sql`UPDATE kin_wakeups SET carry_json = json_remove(carry_json, '$.endsCarry')
+      WHERE wakeup_id = ${prior!.wakeupId}`;
+    // A turn that read someone's own mailbox ends the carry too, and a run already going on its
+    // session is theirs.
+    yield* markPrivate({ orgId, wakeupId: prior!.wakeupId }, "person-zoya");
+    const ownMail = yield* compare;
+    expect(ownMail.facts.endsCarry).toBe("own_mailbox");
+    expect(decideCarry({ ...ownMail.facts, enabled: true })).toEqual({
+      carry: false,
+      reason: "own_mailbox",
+    });
+    yield* inheritOwnMailbox({ orgId, wakeupId }, [prior!.wakeupId]);
+    expect(yield* privateTo({ orgId, wakeupId })).toBe("person-zoya");
+    yield* sql`DELETE FROM kin_private_turns WHERE org_id = ${orgId}`;
     yield* sql`UPDATE kin_wakeups SET carry_json = json_remove(carry_json, '$.endsCarry')
       WHERE wakeup_id = ${prior!.wakeupId}`;
     yield* sql`UPDATE kin_wakeups SET status = 'completed',
