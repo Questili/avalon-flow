@@ -156,6 +156,19 @@ describe("kinClientRow", () => {
     expect(kinClientRow(row, names, now).line).toBe("");
   });
 
+  it("keeps a client's final period distinct with and without counts", () => {
+    for (const details of [row, { ...row, lastContactAt: null }]) {
+      const named = (name: string) => kinClientRow({ ...details, name }, names, now);
+      const dotted = named("Example Inc.");
+      const plain = named("Example Inc");
+      expect(dotted.name).toBe("Example Inc.");
+      expect(plain.name).toBe("Example Inc");
+      expect(dotted.accessibilityLabel).not.toBe(plain.accessibilityLabel);
+      expect(dotted.accessibilityLabel).toContain("Example Inc. · C-1");
+      expect(dotted.accessibilityLabel).not.toContain("..");
+    }
+  });
+
   it("says which contact the search found it through", () => {
     const found = kinClientRow({ ...row, lastContactAt: null, contact: "Ola" }, names, now);
     expect(found.line).toBe("Contact: Ola · Nothing open · No personal contact logged.");

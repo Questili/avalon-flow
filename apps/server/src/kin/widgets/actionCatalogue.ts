@@ -61,6 +61,7 @@ import { storedRows } from "../recommend/ledger.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { TapHandover } from "../work/tapHandover.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { paymentChange } from "../work/leadMoney.ts";
 import { type Lead, viewOf } from "../work/leadWork.ts";
@@ -83,7 +84,6 @@ import {
   proposalToCreate,
   proposedList,
   proposedNeedsOwner,
-  isInvoiceDraft,
   settledState,
 } from "../work/registers.ts";
 import { teamGuard, viewVisible } from "../work/teamView.ts";
@@ -178,6 +178,7 @@ import {
   markStalePlan,
   sealPlans,
 } from "./cardPlans.ts";
+import { amountCard, amountReceipt, amountShown, taxText } from "./invoiceAmountCard.ts";
 
 /*
  * The one catalogue of what a card's button can do, by name (`ASK_ACTIONS`). `prepare` seals a
@@ -927,7 +928,9 @@ const recordBillEntry = define({
     if (outcome !== undefined) return yield* new CardStale({ why: outcome.text, outcome });
   }),
   run: Effect.fn("KinActionCatalogue.runBill")(function* (plan: BillPlan, ctx: TapCtx) {
-    return yield* recordBill(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // `check` held the tap to the Books handover; keeping this bill is what the tap was let do.
+    const writer = { ...tapWriter(ctx), keepsOnTap: true as const };
+    return yield* recordBill(ctx.tap.orgId, plan, writer, ctx.records);
   }),
 });
 
@@ -1083,8 +1086,10 @@ const duplicateBillEntry = define({
     plan: DuplicateBillPlan,
     ctx: TapCtx,
   ) {
+    // `check` held the tap to the Books handover; inside this answer, holding it is enough.
     return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
       Effect.provideService(KinRecords, ctx.records),
+      Effect.provideService(TapHandover, CARD_HANDOVERS.bill_duplicate),
     );
   }),
 });
@@ -1597,81 +1602,11 @@ const AmountInput = Schema.Struct({
   target: KinTrimmedText.check(Schema.isMaxLength(200)),
   amount: KinTrimmedText.check(Schema.isMaxLength(40)),
 });
-const owedOn = (to: { readonly minor: number; readonly currency: string }, paidMinor: number) =>
-  formatMoney({ minor: to.minor - paidMinor, currency: to.currency });
-const wasAmount = (plan: Pick<InvoiceAmountPlan, "from">) =>
-  plan.from === null ? "no amount yet" : formatMoney(plan.from);
-const capitalised = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 /** An invoice's tax as Kin's records hold it: null for none. */
 const taxOf = (fieldsJson: string) => {
   const tax = parseFields(fieldsJson).tax;
   return tax != null && isMoney(tax) ? { minor: tax.minor, currency: tax.currency } : null;
 };
-/**
- * What else the tap changes, from the state Kin's record holds and the state the write leaves it
- * in (`settledState`, the write's own rule): Paid, owed again, staying Paid, or neither.
- */
-const amountStatus = (
-  plan: Pick<InvoiceAmountPlan, "to" | "paidMinor" | "receivedMinor" | "state" | "after">,
-) => {
-  const was = statusOf(plan.state);
-  const now = statusOf(plan.after);
-  const owed = owedOn(plan.to, plan.paidMinor);
-  // A credit note or TDS settles it without money coming in: "paid in full" is money received.
-  const paid =
-    (plan.receivedMinor ?? 0) >= plan.to.minor
-      ? "it is paid in full and marked Paid"
-      : "its balance is settled and it is marked Paid";
-  if (was !== now)
-    return {
-      text:
-        now === "Paid"
-          ? paid
-          : now === "Owed"
-            ? `it is owed again: ${owed}`
-            : `it becomes a ${now}`,
-      row: { value: now, was },
-    };
-  return now === "Paid"
-    ? { text: "it stays Paid", row: { value: "Paid, unchanged" } }
-    : now === "Draft"
-      ? { text: "it stays a Draft, owing nothing", row: { value: "Draft, unchanged" } }
-      : { text: `${owed} stays owed on it`, row: undefined };
-};
-/**
- * An invoice's status as Kin's record holds it, by the rule `owesIn` applies: Paid owes nothing,
- * a Draft (`isInvoiceDraft`) owes nothing, any other live state owes its balance.
- */
-const statusOf = (state: InvoiceAmountPlan["state"]) =>
-  state === "done"
-    ? ("Paid" as const)
-    : state !== undefined && isInvoiceDraft("invoices", state)
-      ? ("Draft" as const)
-      : ("Owed" as const);
-const taxable = (amount: { readonly minor: number; readonly currency: string }, tax: KinMoney) =>
-  formatMoney({ minor: amount.minor - tax.minor, currency: amount.currency });
-/** The tax the change leaves, and the taxable figure exports print (amount less tax), before and after. */
-const taxText = (plan: Pick<InvoiceAmountPlan, "from" | "to" | "tax">) => {
-  const tax = plan.tax ?? null;
-  if (tax === null) return undefined;
-  if (tax.currency !== plan.to.currency) return `tax stays ${formatMoney(tax)}`;
-  const was = plan.from === null ? undefined : taxable(plan.from, tax);
-  return `tax stays ${formatMoney(tax)} (taxable ${was === undefined ? "" : `${was} → `}${taxable(plan.to, tax)})`;
-};
-const amountShown = (plan: InvoiceAmountPlan) => {
-  const button = `Change ${plan.number} to ${formatMoney(plan.to)}`;
-  const tax = taxText(plan);
-  return {
-    button: button.length <= 80 ? button : `Change ${plan.key} to ${formatMoney(plan.to)}`,
-    line: capText(
-      `${plan.number}: ${wasAmount(plan)} becomes ${formatMoney(plan.to)}; ${amountStatus(plan).text}${
-        tax === undefined ? "" : `; ${tax}`
-      }`,
-      200,
-    ),
-  };
-};
-
 /** An issued invoice's amount, changed only by this tap; its number and history stay. */
 const invoiceAmountEntry = define({
   name: "money.invoice_amount",
@@ -1747,56 +1682,7 @@ const invoiceAmountEntry = define({
       after: settledState(def, row, to.minor) ?? row.state,
       draw: ctx.turn.drawn,
     };
-    const owedBefore = statusOf(plan.state) === "Owed";
-    const owedAfter = statusOf(plan.after) === "Owed";
-    const shown = amountShown(plan);
-    const status = amountStatus(plan).row;
-    return {
-      plan,
-      ...shown,
-      show: [
-        {
-          type: "table" as const,
-          rows: [
-            {
-              label: "Amount",
-              value: formatMoney(to),
-              was: from === null ? "No amount" : formatMoney(from),
-            },
-            // A Paid invoice or a Draft owes nothing by Kin's record, whatever its payments add up to.
-            ...(!owedBefore && !owedAfter
-              ? []
-              : [
-                  {
-                    label: "Still owed",
-                    value: owedAfter ? owedOn(to, row.paid) : "Nothing",
-                    was: owedBefore
-                      ? from === null
-                        ? "Nothing"
-                        : owedOn(from, row.paid)
-                      : `Nothing, it is ${statusOf(plan.state) === "Paid" ? "Paid" : "a Draft"}`,
-                  },
-                ]),
-            ...(status === undefined ? [] : [{ label: "Status", ...status }]),
-            ...(tax === null
-              ? []
-              : [
-                  { label: "Tax", value: `${formatMoney(tax)}, unchanged` },
-                  ...(tax.currency === to.currency
-                    ? [
-                        {
-                          label: "Taxable",
-                          value: taxable(to, tax),
-                          ...(from === null ? {} : { was: taxable(from, tax) }),
-                        },
-                      ]
-                    : []),
-                ]),
-          ],
-          fallback: shown.line,
-        },
-      ],
-    };
+    return { plan, ...amountCard(plan) };
   }),
   check: Effect.fn("KinActionCatalogue.checkAmount")(function* (
     plan: InvoiceAmountPlan,
@@ -1846,10 +1732,7 @@ const invoiceAmountEntry = define({
       { amount: plan.to },
       plan.rev,
     );
-    return {
-      title: "Amount changed",
-      text: `${plan.number} is ${formatMoney(plan.to)} now; it was ${wasAmount(plan)}. ${capitalised(amountStatus(plan).text)}.${tax === undefined ? "" : ` Its ${tax}.`}`,
-    };
+    return amountReceipt(plan, tax);
   }),
 });
 
@@ -1933,7 +1816,8 @@ const issueEntry = define({
         ? "No amount yet"
         : formatMoney({ minor: row.amountMinor, currency: row.currency });
     const zone = yield* ownerZone(orgId);
-    const day = dayText(dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone));
+    const shownDay = dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone);
+    const day = dayText(shownDay);
     const printed = yield* printedInputs(orgId, row.recordId);
     const client = row.partyTitle ?? billToNameOf(parseFields(row.fieldsJson)) ?? "No client";
     const stamp = yield* outsideStamp(lead);
@@ -1943,6 +1827,8 @@ const issueEntry = define({
       key: row.key,
       rev: row.rev,
       number,
+      // An undated draft is issued on the day its card shows, even when tapped after midnight.
+      ...(row.dateAt === null ? { day: shownDay } : {}),
       draw: ctx.turn.drawn,
     };
     const cell = (text: string) => capText(text, 200);
@@ -2010,12 +1896,12 @@ const issueEntry = define({
     const writer = tapWriter(ctx);
     const issued = yield* (
       made === undefined
-        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number)
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number, plan.day)
         : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
           ? Effect.fail(
               new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
             )
-          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number).pipe(
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number, plan.day).pipe(
               Effect.provideService(KinWorkspace, workspace.value),
               Effect.provideService(FileSystem.FileSystem, files.value),
               Effect.provideService(ServerConfig, config.value),
@@ -2023,7 +1909,7 @@ const issueEntry = define({
     ).pipe(Effect.provideService(KinRecords, ctx.records));
     return {
       title: "Issued",
-      text: `${plan.key} is issued as ${issued.number ?? plan.number}. Its documents are made again with the number.`,
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}.${made === undefined ? "" : " Its documents are being made again with the number."}`,
     };
   }),
 });

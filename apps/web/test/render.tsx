@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { vi } from "vite-plus/test";
 import { page, utils, type Locator, type LocatorSelectors } from "vite-plus/test/browser";
 
+import { ownTestRouter } from "../src/kin/kinTestRouter.testkit";
 import { DEFAULT_LOCALE } from "../src/i18n/locales";
 
 declare global {
@@ -85,11 +86,10 @@ export async function render(
 ): Promise<Screen> {
   if (!container.isConnected) document.body.append(container);
   const root = createRoot(container);
-  const router = path === false ? undefined : createTestRouter(path);
+  const owned = ownTestRouter(path, createTestRouter);
+  const router = owned?.router;
   // The router element is created once so a rerender updates the tree instead of remounting it.
   const routerElement = router && <RouterProvider router={router} />;
-  // Loaded first, so GT's provider renders the language at once instead of its fallback.
-  if (locale !== false) await getTranslationsSnapshot(locale);
   const wrap = (node: ReactNode) => {
     const routed = routerElement ? <RoutedUi value={node}>{routerElement}</RoutedUi> : node;
     // GT's hooks need its provider, as in the app.
@@ -113,12 +113,15 @@ export async function render(
       try {
         await unmount();
       } finally {
+        owned?.dispose();
         container.remove();
       }
     },
   };
 
   try {
+    // Loaded first, so GT's provider renders the language at once instead of its fallback.
+    if (locale !== false) await getTranslationsSnapshot(locale);
     await screen.rerender(ui);
   } catch (error) {
     await screen[Symbol.asyncDispose]();

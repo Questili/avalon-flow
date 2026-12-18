@@ -16,6 +16,7 @@ import type { EnvironmentId, KinMailRule, KinOrgId } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
+import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Input } from "../../components/ui/input";
@@ -174,6 +175,11 @@ function RuleDialog(
       onSubmit={() => void submit()}
       onClose={props.onClose}
     >
+      {draft.retired === true ? (
+        <Alert variant="warning">
+          <AlertDescription>{m(COPY.retired)}</AlertDescription>
+        </Alert>
+      ) : null}
       {editing === undefined && props.connectionId === undefined ? (
         <KinSettingsField
           name="connectionId"
@@ -272,7 +278,7 @@ function RuleDialog(
         />
         {m(COPY.withFile)}
       </label>
-      <KinSettingsField name="kinds" label={m(COPY.kinds)} help={m(COPY.kindsHelp)}>
+      <KinSettingsField name="kinds" label={m(COPY.kinds)} help={help("kinds", m(COPY.kindsHelp))}>
         {(ids) => (
           <ul aria-labelledby={ids.label} className="flex flex-col">
             {KIN_MAIL_RULE_KINDS.map((kind) => (

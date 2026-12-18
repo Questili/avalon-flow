@@ -62,6 +62,7 @@ import { OPEN_INVOICE_NOTE } from "./statementCard.ts";
 import { cashPosition } from "../moneyAnswers.ts";
 import { moneySummary } from "../moneyViews.ts";
 import * as OwnerMoney from "../ownerMoney.ts";
+import * as OwnerMoneyAnswers from "../ownerMoneyAnswers.ts";
 import * as OwnerStatements from "../ownerStatements.ts";
 import { defineList, listDef, PRESETS, presetDefinition } from "../registers.ts";
 import { REIMBURSEMENT, REPAID_ON } from "../reimbursement.ts";
@@ -3351,6 +3352,57 @@ describe("bank statement safety", () => {
         ],
       );
       assert.strictEqual((yield* reviewCardOf(result.statement)).card.status, "open");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  // A €12 debit once confirmed as €1,200: Undo takes back its matches and keeps the bank row, and
+  // the owner corrects the row's amount. Nothing else is left holding the wrong figure.
+  it.effect("a confirmed bank row with a wrong amount is corrected by Undo and an edit", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const records = yield* KinRecords.KinRecords;
+      const misread = new TextEncoder().encode(
+        [
+          "Currency: EUR",
+          "B/F;C/F",
+          "10000.00;8800.00",
+          "Date;Description;Debit;Credit",
+          "2026-11-10;Harbor;1200.00;",
+        ].join("\n"),
+      );
+      const result = opened(yield* read(1, "misread.csv", misread));
+      yield* OwnerStatements.apply(
+        people,
+        yield* confirmAll((yield* reviewCardOf(result.statement)).card),
+      );
+      const bank = sql<{ key: string; recordId: string; amount: number; state: string }>`SELECT key,
+          record_id AS "recordId", amount_minor AS amount, state FROM kin_records
+        WHERE org_id = ${orgId} AND register_id = 'bank_transactions' ORDER BY key`;
+      const links = (recordId: string) =>
+        sql`SELECT 1 FROM kin_record_links WHERE org_id = ${orgId} AND kind = 'record'
+          AND (record_id = ${recordId} OR target = ${recordId})`;
+      const [wrong] = yield* bank;
+      assert.strictEqual(wrong?.amount, 120_000);
+      assert.isNotEmpty(yield* links(wrong!.recordId));
+
+      yield* OwnerStatements.undo(people, { orgId, statementId: result.statement });
+      yield* records.update(orgId, owner, wrong!.key, {
+        amount: { minor: 1_200, currency: "EUR" },
+      });
+
+      assert.deepStrictEqual(
+        (yield* bank).map((one) => [one.key, one.amount, one.state]),
+        [[wrong!.key, 1_200, "open"]],
+      );
+      assert.lengthOf(yield* links(wrong!.recordId), 0);
+      const cash = yield* OwnerMoneyAnswers.cash(people, { orgId });
+      assert.deepStrictEqual(
+        (cash.recent ?? []).map((one) => [one.key, one.money, one.state]),
+        [[wrong!.key, { minor: -1_200, currency: "EUR" }, "unexplained"]],
+      );
+      // The undone statement's balance isn't of record, so no account total counts it.
+      assert.lengthOf(cash.accounts, 0);
     }).pipe(Effect.provide(layer)),
   );
 

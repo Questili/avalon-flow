@@ -28,6 +28,7 @@ import { mFallback, msg, type M } from "gt-i18n";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { KinAvatarView } from "./kinScreenState.ts";
 import { kinRoleLine } from "./kinProfiles.ts";
+import type { KinWorkChange } from "./kinWorkStream.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 import { kinSectionNamed } from "./kinShell.ts";
 
@@ -171,11 +172,13 @@ const kinLoadLine = (load: { readonly open: number; readonly late: number }) => 
  * A screen showing counts calls this with Work's task change number (null while Work isn't live);
  * true means read the profiles again. One per app, so screens stacked on each other read once.
  */
-export function kinOpenCountsFollower(): (key: string, seq: number | null) => boolean {
-  const read = new Map<string, number>();
-  return (key, seq) => {
-    if (seq === null || read.get(key) === seq) return false;
-    read.set(key, seq);
+export function kinOpenCountsFollower(): (key: string, change: KinWorkChange | null) => boolean {
+  const read = new Map<string, string>();
+  return (key, change) => {
+    if (change === null) return false;
+    const token = typeof change === "number" ? String(change) : `${change.epoch}:${change.seq}`;
+    if (read.get(key) === token) return false;
+    read.set(key, token);
     return true;
   };
 }

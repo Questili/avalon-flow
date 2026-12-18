@@ -63,6 +63,7 @@ const fail = (reason: KinChatError["reason"], message: string) =>
   new KinChatError({ reason, message });
 const notFound = fail("not_found", "Avalon Flow couldn't find that connection.");
 const notOwner = fail("not_allowed", REFUSAL_WORDS.manageConnections);
+const unavailable = fail("unavailable", "Avalon Flow couldn't reach its GitHub login.");
 const isChatError = Schema.is(KinChatError);
 
 /** The code and page in gh's sign-in output, in either way gh words it. */
@@ -150,9 +151,7 @@ const settle = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       (cause): cause is Exclude<E, KinChatError> => !isChatError(cause),
       (cause) =>
         Effect.logWarning("Kin's GitHub connection failed", { cause }).pipe(
-          Effect.andThen(
-            Effect.fail(fail("unavailable", "Avalon Flow couldn't reach its GitHub login.")),
-          ),
+          Effect.andThen(Effect.fail(unavailable)),
         ),
     ),
   );
@@ -226,7 +225,13 @@ export const make = Effect.fn("KinGitHubLogin.make")(function* (
       caller !== undefined &&
       (yield* ownerLevel(caller.orgId, caller.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orElseSucceed(() => false),
+        Effect.tapError((error) =>
+          Effect.logWarning("Kin couldn't check the owner level for GitHub sign-in", {
+            orgId,
+            error: error._tag,
+          }),
+        ),
+        Effect.mapError(() => unavailable),
       ));
     if (wanted !== orgId || !isOwner) return yield* notOwner;
   });

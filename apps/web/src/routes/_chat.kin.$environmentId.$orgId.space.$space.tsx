@@ -14,7 +14,7 @@ import {
   kinSpaceOwnerOf,
   kinSpaceOwnerParam,
   validatedSearch,
-} from "../kin/kinPlaces";
+} from "../kin/kinPlaceSearch";
 import { KinSpacePage } from "../kin/KinSpacePage";
 
 const isKey = Schema.is(KinRecordKey);

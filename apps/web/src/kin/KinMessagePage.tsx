@@ -22,7 +22,7 @@ import { type ChatMarkdownContextReference } from "../components/ChatMarkdown";
 import { KinMarkdown } from "./KinMarkdown";
 import { cn } from "../lib/utils";
 import { KinEmbedView } from "./KinEmbedView";
-import { openKinProfile } from "./KinProfileSheet";
+import { openKinProfile } from "./kinProfileState";
 import { kinRecordPlace } from "./kinPlaces";
 import { useKinChatOpen } from "./KinSidePanel";
 import { openKinSettings } from "./kinSettingsAddress";

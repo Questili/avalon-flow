@@ -11,8 +11,10 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
+import { defaultSelection } from "./statementCard.ts";
 import { readStatementFile, TOO_LARGE } from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
+import { provenTable } from "./statementReading.ts";
 import { READER_LIMITS, readerEnv, readIsolated, runReader } from "./statementReader.ts";
 import { checkBalances, currencyIn, parseAmount, parseDay, readTable } from "./statementTable.ts";
 
@@ -67,32 +69,44 @@ const zip = (parts: Record<string, string>) => {
   return new Uint8Array(Buffer.concat([...locals, directory, end]));
 };
 const SHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml";
-const xlsx = (rows: ReadonlyArray<ReadonlyArray<string | number>>) => {
+type SheetRows = ReadonlyArray<ReadonlyArray<string | number>>;
+const xlsx = (rows: SheetRows) => xlsxSheets([rows]);
+/** An XLSX with these sheets in order. */
+const xlsxSheets = (sheets: ReadonlyArray<SheetRows>) => {
   const strings: Array<string> = [];
-  const cells = rows
-    .map(
-      (row, r) =>
-        `<row r="${r + 1}">${row
-          .map((value, c) => {
-            const ref = `${String.fromCharCode(65 + c)}${r + 1}`;
-            if (typeof value === "number") return `<c r="${ref}"><v>${value}</v></c>`;
-            strings.push(value);
-            return `<c r="${ref}" t="s"><v>${strings.length - 1}</v></c>`;
-          })
-          .join("")}</row>`,
-    )
-    .join("");
-  return workbook(cells, strings);
+  const markup = (rows: SheetRows) =>
+    rows
+      .map(
+        (row, r) =>
+          `<row r="${r + 1}">${row
+            .map((value, c) => {
+              const ref = `${String.fromCharCode(65 + c)}${r + 1}`;
+              if (typeof value === "number") return `<c r="${ref}"><v>${value}</v></c>`;
+              strings.push(value);
+              return `<c r="${ref}" t="s"><v>${strings.length - 1}</v></c>`;
+            })
+            .join("")}</row>`,
+      )
+      .join("");
+  return workbook(sheets.map(markup), strings);
 };
-/** An XLSX whose one sheet holds this `sheetData` markup as it is. */
-const workbook = (cells: string, strings: ReadonlyArray<string> = []) => {
+/** An XLSX whose sheets hold this `sheetData` markup as it is. */
+const workbook = (cells: string | ReadonlyArray<string>, strings: ReadonlyArray<string> = []) => {
   const ns = "http://schemas.openxmlformats.org";
+  const sheets = typeof cells === "string" ? [cells] : cells;
+  const each = (part: (sheet: string, n: number) => string) =>
+    sheets.map((sheet, at) => part(sheet, at + 1)).join("");
   return zip({
-    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${SHEET}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${SHEET}.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${SHEET}.sharedStrings+xml"/></Types>`,
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${SHEET}.sheet.main+xml"/>${each((_, n) => `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${SHEET}.worksheet+xml"/>`)}<Override PartName="/xl/sharedStrings.xml" ContentType="${SHEET}.sharedStrings+xml"/></Types>`,
     "_rels/.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets><sheet name="Statement" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
-    "xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${cells}</sheetData></worksheet>`,
+    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets>${each((_, n) => `<sheet name="${sheets.length === 1 ? "Statement" : `Sheet${n}`}" sheetId="${n}" r:id="rId${n}"/>`)}</sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${ns}/package/2006/relationships">${each((_, n) => `<Relationship Id="rId${n}" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`)}<Relationship Id="rId${sheets.length + 1}" Type="${ns}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
+    ...Object.fromEntries(
+      sheets.map((sheet, at) => [
+        `xl/worksheets/sheet${at + 1}.xml`,
+        `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${sheet}</sheetData></worksheet>`,
+      ]),
+    ),
     "xl/sharedStrings.xml": `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="${ns}/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${strings.map((one) => `<si><t>${one.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</t></si>`).join("")}</sst>`,
   });
 };
@@ -1352,6 +1366,256 @@ describe("statement files", () => {
       );
       if (swapped._tag !== "read") return assert.fail(swapped._tag);
       assert.strictEqual(swapped.statement.check.status, "adds_up");
+    });
+  });
+
+  // A €12,00 debit was read as €1,200 with balances scaled alike, so "It adds up" and a match
+  // started ticked. Each amount now reads by its own marks alone; a lone "1,200" or "1.200" as before.
+  describe("a statement's decimal mark", () => {
+    const eur = (...lines: ReadonlyArray<string>) => text(["Currency: EUR", ...lines].join("\n"));
+    const forward = (balances: string, debit: string) =>
+      eur("B/F;C/F", balances, "Date;Description;Debit;Credit", `2026-11-20;Harbor;${debit};`);
+    const outcome = async (bytes: Uint8Array) => {
+      const read = await readStatementFile(bytes);
+      if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+      const { statement } = read;
+      return {
+        amounts: statement.rows.map((row) => row.amountMinor),
+        opening: statement.openingMinor,
+        closing: statement.closingMinor,
+        check: statement.check.status,
+        ticked: defaultSelection({
+          statement,
+          format: read.format,
+          source: "file",
+          known: new Map(),
+          matches: new Map(),
+        }).ticked,
+      };
+    };
+
+    it("reads a decimal comma as cents, balances included", async () => {
+      assert.deepStrictEqual(await outcome(forward("100,00;88,00", "12,00")), {
+        amounts: [1_200],
+        opening: 10_000,
+        closing: 8_800,
+        check: "adds_up",
+        ticked: "all",
+      });
+      assert.deepInclude(
+        await outcome(
+          text(
+            [
+              "Currency: EUR",
+              '"Opening Balance: 10.000,00, brought forward"',
+              '"Closing Balance: 8.765,44"',
+              "Date,Description,Debit,Credit,Balance",
+              '2026-11-20,Harbor,"1.234,56",,"8.765,44"',
+            ].join("\n"),
+          ),
+        ),
+        { amounts: [123_456], opening: 1_000_000, closing: 876_544, check: "adds_up" },
+      );
+    });
+
+    it("reads each amount by its own marks: main's reading, then this one", () => {
+      // [printed, the currency's minor digits, minor units on main, minor units now].
+      const cells: ReadonlyArray<
+        readonly [string, number, number | undefined, number | undefined]
+      > = [
+        // One comma and one or two digits: a decimal comma.
+        ["12,00", 2, 120_000, 1_200],
+        ["12,50", 2, 125_000, 1_250],
+        ["1,23", 2, 12_300, 123],
+        ["11,20", 2, 112_000, 1_120],
+        ["0,20", 2, 2_000, 20],
+        ["0,5", 2, undefined, 50],
+        ["1234,56", 2, undefined, 123_456],
+        ["(12,00)", 2, 120_000, 1_200],
+        ["12,00", 3, 1_200_000, 12_000],
+        ["12,50", 3, 1_250_000, 12_500],
+        ["1,23", 3, 123_000, 1_230],
+        // Three-digit point groups before one comma: a decimal comma.
+        ["1.234,56", 2, undefined, 123_456],
+        ["10.000,00", 2, undefined, 1_000_000],
+        ["1.234.567,89", 2, undefined, 123_456_789],
+        ["€ 1.234,56 Cr", 2, undefined, 123_456],
+        // Everything else as main: three digits after one comma, whatever comes before it.
+        ["0,880", 2, 88_000, 88_000],
+        ["0,001", 2, 100, 100],
+        ["0,250", 2, 25_000, 25_000],
+        ["0,880", 3, 880_000, 880_000],
+        ["0,001", 3, 1_000, 1_000],
+        ["0,250", 3, 250_000, 250_000],
+        ["1,200", 2, 120_000, 120_000],
+        ["0,00", 2, 0, 0],
+        ["1,25,000", 2, 12_500_000, 12_500_000],
+        ["1,234,56", 2, 12_345_600, 12_345_600],
+        ["1,234.56", 2, 123_456, 123_456],
+        ["0,12345", 2, undefined, undefined],
+        ["12,0000", 2, undefined, undefined],
+        ["1 234,56", 2, undefined, undefined],
+        // Points without a comma, as main.
+        ["1.200", 2, 120, 120],
+        ["1.234.567", 2, undefined, undefined],
+        ["123.456.789", 2, undefined, undefined],
+        ["100.200.300", 2, undefined, undefined],
+        ["12.345.678.901", 2, undefined, undefined],
+        ["20.11.2026", 2, undefined, undefined],
+        // Yen and won, as main.
+        ["12,00", 0, 1_200, 1_200],
+        ["12,50", 0, 1_250, 1_250],
+        ["0,880", 0, 880, 880],
+        ["1,200", 0, 1_200, 1_200],
+      ];
+      for (const [printed, digits, , now] of cells)
+        assert.strictEqual(parseAmount(printed, digits)?.minor, now, `${printed} (${digits})`);
+      assert.deepInclude(parseAmount("(12,00)", 2), { minor: 1_200, negative: true });
+    });
+
+    it("reads a lone 1,200 or 1.200, and a dated row that is no transaction, as before", async () => {
+      assert.deepInclude(await outcome(forward("100.00;98.80", "1.200")), {
+        amounts: [120],
+        check: "adds_up",
+      });
+      assert.deepInclude(await outcome(forward("10,000.00;8,800.00", "1,200")), {
+        amounts: [120_000],
+        check: "adds_up",
+      });
+      // Three digits after a comma read as main, a lone 0 before them too.
+      assert.deepStrictEqual(await outcome(forward("1,000;0,880", "0,120")), {
+        amounts: [12_000],
+        opening: 100_000,
+        closing: 88_000,
+        check: "adds_up",
+        ticked: "all",
+      });
+      // A memo's comma says nothing of another row's amount.
+      for (const [rent, minor] of [
+        ["1,234", 123_400],
+        ["1,200", 120_000],
+      ] as const)
+        assert.deepInclude(
+          await outcome(
+            eur(
+              "Date;Description;Debit;Credit;Balance",
+              `2026-11-20;Rent;${rent};;`,
+              "2026-11-21;Memo;;;0,20",
+            ),
+          ),
+          { amounts: [minor] },
+        );
+    });
+
+    it.live(
+      "checks a comma PDF's rows against its pages, in its reader process as in this one",
+      () =>
+        Effect.gen(function* () {
+          const bytes = pdf([
+            [
+              [{ x: 40, text: "Currency: EUR" }],
+              [{ x: 40, text: "Opening Balance : 100,00" }],
+              [
+                { x: 40, text: "Date" },
+                { x: 100, text: "Narration" },
+                { x: 330, text: "Withdrawal Amt." },
+                { x: 420, text: "Deposit Amt." },
+                { x: 500, text: "Closing Balance" },
+              ],
+              [
+                { x: 40, text: "20/11/2026" },
+                { x: 100, text: "Harbor" },
+                { x: 330, text: "12,00" },
+                { x: 500, text: "88,00" },
+              ],
+              [
+                { x: 40, text: "21/11/2026" },
+                { x: 100, text: "Quay" },
+                { x: 420, text: "1.234,56" },
+                { x: 500, text: "1.322,56" },
+              ],
+              [{ x: 40, text: "Closing Balance : 1.322,56" }],
+            ],
+          ]);
+          for (const read of [
+            yield* Effect.promise(() => readStatementFile(bytes)),
+            yield* readIsolated(bytes, "EUR"),
+          ]) {
+            if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+            assert.deepStrictEqual(
+              read.statement.rows.map((row) => row.amountMinor),
+              [1_200, 123_456],
+            );
+            assert.strictEqual(
+              provenTable(read.statement, read.pages ?? [])?.check.status,
+              "adds_up",
+            );
+          }
+        }),
+    );
+
+    it("keeps a PDF's number-shaped reference a reference, its amount in Debit or Credit", async () => {
+      for (const [reference, placement, x, balance] of [
+        ["123.456.789", "debit", 330, "88.00"],
+        ["123.456.789", "credit", 420, "112.00"],
+        ["2026,11", "debit", 330, "88.00"],
+        ["2026,11", "credit", 420, "112.00"],
+      ] as const) {
+        const read = await readStatementFile(
+          pdf([
+            [
+              [{ x: 40, text: "Currency: EUR" }],
+              [{ x: 40, text: "Opening Balance : 100.00" }],
+              [
+                { x: 40, text: "Date" },
+                { x: 100, text: "Description" },
+                { x: 220, text: "Reference" },
+                { x: 330, text: "Debit" },
+                { x: 420, text: "Credit" },
+                { x: 500, text: "Balance" },
+              ],
+              [
+                { x: 40, text: "20/11/2026" },
+                { x: 100, text: "Harbor" },
+                { x: 220, text: reference },
+                { x, text: "12.00" },
+                { x: 500, text: balance },
+              ],
+            ],
+          ]),
+        );
+        if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+        assert.deepInclude(read.statement.rows[0], {
+          reference,
+          amountMinor: 1_200,
+          direction: placement,
+        });
+        assert.strictEqual(read.statement.check.status, "adds_up");
+      }
+    });
+
+    it("finds a yen workbook's statement sheet behind its cover, as before", async () => {
+      const read = await readStatementFile(
+        xlsxSheets([
+          [["Statement of account"], ["Prepared for Invented Ambermill"]],
+          [
+            ["Currency: JPY"],
+            ["Opening balance", "3,080"],
+            ["Date", "Description", "Debit", "Credit", "Balance"],
+            ["20/11/2026", "Harbor", "1,000", "", "2,080"],
+            ["21/11/2026", "Kiln", "12,00", "", "0,880"],
+          ],
+        ]),
+      );
+      if (read._tag !== "read") return assert.fail(JSON.stringify(read));
+      assert.strictEqual(read.statement.currency, "JPY");
+      assert.deepStrictEqual(
+        read.statement.rows.map((row) => [row.amountMinor, row.direction]),
+        [
+          [1_000, "debit"],
+          [1_200, "debit"],
+        ],
+      );
     });
   });
 

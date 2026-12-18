@@ -5,7 +5,7 @@ import {
   kinPlaceOfWork,
   validatedSearch,
   validateKinPlaceSearch,
-} from "../kin/kinPlaces";
+} from "../kin/kinPlaceSearch";
 
 // Work was one page with a part per tab; its old addresses land on the place that took each part.
 export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/work")({

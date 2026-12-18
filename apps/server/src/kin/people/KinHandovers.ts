@@ -22,7 +22,7 @@ import { liveScopes } from "../access/liveScopes.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { Operations } from "../operations/Operations.ts";
+import * as Operations from "../operations/Operations.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
@@ -86,6 +86,19 @@ export const switchPlaces = Effect.fn("KinHandovers.switchPlaces")(
     const sql = yield* SqlClient.SqlClient;
     const refresh = yield* KinRefreshObserver;
     const records = yield* Effect.serviceOption(KinRecords);
+    const chatRepo = yield* Effect.serviceOption(KinChatRepository);
+    const chatHub = yield* Effect.serviceOption(KinChatHub);
+    if (places.money === false && (Option.isNone(chatRepo) || Option.isNone(chatHub))) {
+      const missing = [
+        ...(Option.isNone(chatRepo) ? ["KinChatRepository"] : []),
+        ...(Option.isNone(chatHub) ? ["KinChatHub"] : []),
+      ];
+      return yield* Effect.die(
+        new Error(
+          `KinHandovers.switchPlaces cannot take Money back without ${missing.join(" and ")}.`,
+        ),
+      );
+    }
     const flag = (on: boolean | undefined) => (on === undefined ? null : on ? 1 : 0);
     const changed = yield* sql`UPDATE kin_people SET
         sees_clients = COALESCE(${flag(places.clients)}, sees_clients),
@@ -98,7 +111,11 @@ export const switchPlaces = Effect.fn("KinHandovers.switchPlaces")(
       yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = ${personId}
         AND thing = 'books'`;
     yield* liveScopes(sql).syncMemberships(orgId);
-    if (places.money === false) yield* pruneTaskChatsForLostAccess(orgId, [personId], "all");
+    if (places.money === false && Option.isSome(chatRepo) && Option.isSome(chatHub))
+      yield* pruneTaskChatsForLostAccess(orgId, [personId], "all").pipe(
+        Effect.provideService(KinChatRepository, chatRepo.value),
+        Effect.provideService(KinChatHub, chatHub.value),
+      );
     if (Option.isSome(records)) yield* records.value.peopleMoved(orgId, [personId]);
     yield* refresh.touch(orgId, "people");
     // Their own screens read places and handovers from `kin.access.me`, which follows `leads`.
@@ -121,11 +138,11 @@ export const sessionActor = Effect.fn("KinHandovers.sessionActor")(function* (
   return { orgId, personId: caller.personId, via: "rpc" } satisfies KinHandoverActor;
 });
 
-/** Who gives or takes back, and how: their own tap in the app, or on a card. */
+/** Who gives or takes back, and how: their own tap in the app, on a card, or via import. */
 export interface KinHandoverActor {
   readonly orgId: KinOrgId;
   readonly personId: KinPersonId;
-  readonly via: "rpc" | "card";
+  readonly via: "rpc" | "card" | "import";
   readonly chatId?: KinChatId | undefined;
 }
 
@@ -149,12 +166,19 @@ export class KinHandovers extends Context.Service<
 
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const ops = yield* Operations;
-  const context = yield* Effect.context<SqlClient.SqlClient | KinChatRepository | KinChatHub>();
+  const ops = yield* Operations.resolve();
+  const refresh = yield* KinRefreshObserver;
+  const chatRepo = yield* Effect.serviceOption(KinChatRepository);
+  const chatHub = yield* Effect.serviceOption(KinChatHub);
   const records = yield* Effect.serviceOption(KinRecords);
   const withServices = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.provideContext(context), (e) =>
-      Option.isSome(records) ? Effect.provideService(e, KinRecords, records.value) : e,
+    effect.pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(KinRefreshObserver, refresh),
+      (e) =>
+        Option.isSome(chatRepo) ? Effect.provideService(e, KinChatRepository, chatRepo.value) : e,
+      (e) => (Option.isSome(chatHub) ? Effect.provideService(e, KinChatHub, chatHub.value) : e),
+      (e) => (Option.isSome(records) ? Effect.provideService(e, KinRecords, records.value) : e),
     );
 
   /** Read inside the write, so a removal or a change of level that lands first counts. */
@@ -189,6 +213,15 @@ export const make = Effect.gen(function* () {
   const change = (on: boolean) =>
     Effect.fnUntraced(
       function* (actor: KinHandoverActor, input: KinHandoverChangeInput) {
+        if (!on && (Option.isNone(chatRepo) || Option.isNone(chatHub))) {
+          const missing = [
+            ...(Option.isNone(chatRepo) ? ["KinChatRepository"] : []),
+            ...(Option.isNone(chatHub) ? ["KinChatHub"] : []),
+          ];
+          return yield* Effect.die(
+            new Error(`KinHandovers.takeBack cannot run without ${missing.join(" and ")}.`),
+          );
+        }
         const [named] = yield* sql<{ displayName: string }>`SELECT display_name AS "displayName"
         FROM kin_people WHERE org_id = ${actor.orgId} AND person_id = ${actor.personId}`;
         const write = Effect.gen(function* () {

@@ -59,10 +59,11 @@ VARIABLES
              \* triggers with kinTriggerSendOnly on, so only kin_send reaches anyone; else "text"
   nudges,    \* follow-ups this wake-up sent for unsent text (turnVoice.ts followUpFor "nudge")
   plain,     \* a triggered turn's plain text reached the chat in send voice
+  pageOwed,  \* the slots a send sent back for its page would answer (`pageAsked`), or {}
   session
 
 audience == <<joined, joins, noticed, aborted, moves, heldBack, toOld, demoted>>
-turn == <<held, ended, stopping, sent, voice, nudges>>
+turn == <<held, ended, stopping, sent, voice, nudges, pageOwed>>
 marks == <<stopped, stopPosted, partial, twoRings, early, letGo, trig, plain>>
 replyVars == <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
           worked, floor, presence, restarts, shown, asked, twice, diagnostic, audience, turn, marks>>
@@ -99,13 +100,13 @@ ReplyInit ==
   /\ held = [m \in Msgs |-> FALSE] /\ ended = "no" /\ stopping = FALSE /\ sent = FALSE
   /\ stopped = [m \in Msgs |-> FALSE] /\ stopPosted = FALSE /\ partial = FALSE
   /\ twoRings = FALSE /\ early = FALSE /\ letGo = [m \in Msgs |-> FALSE]
-  /\ trig = FALSE /\ voice = "text" /\ nudges = 0 /\ plain = FALSE
+  /\ trig = FALSE /\ voice = "text" /\ nudges = 0 /\ plain = FALSE /\ pageOwed = {}
 
 (* The wake-up is over: what lived in its memory goes with it. What only a running wake-up reads,
    and Claim sets afresh, is cleared too, so idle states that differ only in a finished turn's
    leftovers are one state; no step, rule or fairness condition reads it while idle. *)
 TurnOver == held' = [m \in Msgs |-> FALSE] /\ ended' = "no" /\ stopping' = FALSE /\ sent' = FALSE
-  /\ voice' = "text" /\ nudges' = 0
+  /\ voice' = "text" /\ nudges' = 0 /\ pageOwed' = {}
   /\ covered' = [m \in Msgs |-> FALSE] /\ worked' = FALSE /\ promise' = "none"
   /\ joined' = FALSE /\ noticed' = FALSE /\ aborted' = FALSE
 \* The part of the audience's record that outlives the wake-up.
@@ -149,8 +150,8 @@ Claim ==
   \* replyLane.ts laneFor: voiceFor over the claimed tags, with the switch on (its default).
   /\ voice' = IF \A m \in Msgs : ev[m] = "queued" => TrigMsg(m) THEN "send" ELSE "text"
   /\ UNCHANGED <<tries, replies, answered, notes, fails, thought, lost, floor, restarts, twice, diagnostic,
-                 joins, moves, heldBack, toOld, demoted, held, ended, stopping, sent, nudges, stopped,
-                 stopPosted, partial, twoRings, early, trig, plain>>
+                 joins, moves, heldBack, toOld, demoted, held, ended, stopping, sent, nudges, pageOwed,
+                 stopped, stopPosted, partial, twoRings, early, trig, plain>>
 
 (* KinEventQueue.steer: a message sent mid-turn joins the running wake-up with its own slot,
    until the run ends: in the run (steer), or as a run the wake-up adopts (queue), whose end is
@@ -171,7 +172,7 @@ Steer(m) ==
   /\ letGo' = [letGo EXCEPT ![m] = FALSE]
   /\ UNCHANGED <<tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged, lost,
                  worked, floor, presence, restarts, twice, diagnostic, audience, held, ended, sent,
-                 voice, nudges, stopped, stopPosted, partial, twoRings, early, trig, plain>>
+                 voice, nudges, pageOwed, stopped, stopPosted, partial, twoRings, early, trig, plain>>
 
 (* reply/KinReplyBridge.ts decide: the lead's text is held by slot (`outcome: "held"`) and
    nothing posts; its streaming draft is gone too. isAnswer keeps Claude thinking items out (only
@@ -184,7 +185,7 @@ LeadWrites ==
   /\ promise' \in IF promise = "none" THEN {"none", "open"} ELSE {promise}
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, notes, fails, thought, nudged, lost,
                  worked, floor, presence, restarts, shown, asked, twice, diagnostic, audience, ended,
-                 stopping, sent, voice, nudges, marks>>
+                 stopping, sent, voice, nudges, pageOwed, marks>>
 
 (* lead/mcp/handlers.ts kin_send → KinReplyBridge.send: the agent's own message is the turn's one
    message for every slot it covers: text held for them is journalled "Not sent" at the flush.
@@ -196,12 +197,14 @@ LeadWrites ==
    message (`storedSend`). A slot steered in after it posts as its own. A second, different send
    is refused, so is one after kin_skip, and the gate withholds one after a join. The model sends
    before any other visible work (text may be held before it), or after the nudge; after a tool
-   call it is the same step. The variant lets a send through after the Stop committed. *)
+   call it is the same step, as is the send after making the page a `PageOwed` asked for. The
+   variant lets a send through after the Stop committed. *)
 Sendable == {m \in Msgs : ~covered[m] /\ (ev[m] = "claimed" \/
                (Broken = "send-after-stop" /\ stopping /\ stopped[m] /\ ev[m] = "done"))}
 LeadSends ==
   /\ ReplyStep
-  /\ wake = "running" /\ ended = "no" /\ ~joined /\ ~sent /\ (~worked \/ nudges > 0)
+  /\ wake = "running" /\ ended = "no" /\ ~joined /\ ~sent
+  /\ ~worked \/ nudges > 0 \/ pageOwed # {}
   /\ ~stopping \/ Broken = "send-after-stop"
   /\ \A m \in Claimed : ~letGo[m]
   /\ Sendable # {}
@@ -215,7 +218,26 @@ LeadSends ==
   /\ stopPosted' = (stopPosted \/ \E m \in Sendable : stopped[m])
   /\ UNCHANGED <<ev, tries, wake, promise, notes, fails, thought, nudged, lost, floor, presence,
                  restarts, shown, asked, twice, diagnostic, audience, held, ended, stopping, voice,
-                 nudges, stopped, partial, early, letGo, trig, plain>>
+                 nudges, pageOwed, stopped, partial, early, letGo, trig, plain>>
+
+(* KinReplyBridge.send, a schedule's text with no page (`SEND_REFUSALS` "page owed"): in a turn
+   no person started, the first kin_send with no page and no file is refused once, after the same
+   Stop, receipt and skip checks, and its text is kept with the slots it would answer then
+   (`pageAsked`: the steer boundary, ordinal, words said and parts). Nothing posts and nothing is
+   answered. The agent may make the page and send again (`LeadSends`), the turn's one message, or
+   end, and RunEnds sends the kept text as first written; a kin_skip is refused while it waits.
+   The model may send back any send-voice turn's first send; the code only a scheduled turn's,
+   with no page yet and no failed kin_visual. *)
+PageOwed ==
+  /\ ReplyStep
+  /\ wake = "running" /\ ended = "no" /\ ~joined /\ ~sent /\ (~worked \/ nudges > 0)
+  /\ ~stopping /\ voice = "send" /\ pageOwed = {}
+  /\ \A m \in Claimed : ~letGo[m]
+  /\ \E m \in Claimed : ~covered[m]
+  /\ pageOwed' = {m \in Claimed : ~covered[m]}
+  /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
+                 lost, worked, floor, presence, restarts, shown, asked, twice, diagnostic, audience,
+                 held, ended, stopping, sent, voice, nudges, marks>>
 
 (* After a tool call, the lead writes its answer again, word for word. flushReplies keeps each
    exact paragraph once per slot (classify.ts uniqueParagraphs); the variant posts it twice. *)
@@ -309,8 +331,8 @@ PersonStops ==
   /\ stopping' = TRUE
   /\ UNCHANGED <<wake, covered, replies, answered, promise, notes, fails, thought, nudged,
                  lost, worked, floor, presence, restarts, shown, asked, twice, diagnostic, audience,
-                 held, ended, sent, voice, nudges, stopPosted, partial, twoRings, early, letGo, trig,
-                 plain>>
+                 held, ended, sent, voice, nudges, pageOwed, stopPosted, partial, twoRings, early,
+                 letGo, trig, plain>>
 
 (* lead/mcp/handlers.ts kin_skip → KinReplyBridge.skip: the agent ends its turn with nothing to
    send, its note kept in its journal only. Accepted when every message the wake-up claimed may go
@@ -319,11 +341,14 @@ PersonStops ==
    waiting on your answer") it changes nothing: the turn goes on, and its reply posts as usual. The
    variant accepts it, and counts it as the answer, for a message owed words. *)
 (* On a trigger's slot in a send-voice turn it is always accepted, text held or not: nothing
-   posts (`dropText`). After an accepted send it changes nothing. *)
+   posts (`dropText`). After an accepted send it changes nothing. While a send sent back for its
+   page waits (`PageOwed`) it is refused ("page owed"); the variant accepts it, and the kept text
+   is dropped with it. *)
 LetsGo(m) == ~covered[m] /\ (~held[m] \/ (TrigMsg(m) /\ voice = "send"))
 Skip ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no" /\ ~sent
+  /\ pageOwed = {} \/ Broken = "skip-drops-page"
   /\ \E m \in Claimed : LetsGo(m) /\ ~letGo[m]
   /\ \A m \in Claimed : QuietMsg(m) \/ TrigMsg(m) \/ held[m] \/ covered[m]
                          \/ Broken = "skip-silences"
@@ -340,33 +365,43 @@ Skip ==
    `~b2`.., so a retried flush finds its rows. A refused bubble rolls the group back
    (ReplyHeldBack after a join). Slots post in order, each its own transaction; the model posts
    them in one step, as nothing else it counts happens between them. *)
-Posts(P, mid) ==
-  /\ toOld' = (toOld \/ (joined /\ P # {}))
-  /\ replies' = [m \in Msgs |-> IF m \in P THEN replies[m] + 1 ELSE replies[m]]
-  /\ answered' = [m \in Msgs |-> answered[m] \/ m \in P]
-  /\ covered' = [m \in Msgs |-> covered[m] \/ m \in P]
-  /\ worked' = (worked \/ P # {})
-  /\ stopPosted' = (stopPosted \/ \E m \in P : stopped[m])
+\* K: the slots of a send that was sent back for its page and goes now (RunEnds), not reply text.
+PostsWith(P, K, mid) ==
+  /\ toOld' = (toOld \/ (joined /\ P \cup K # {}))
+  /\ replies' = [m \in Msgs |-> IF m \in P \cup K THEN replies[m] + 1 ELSE replies[m]]
+  /\ answered' = [m \in Msgs |-> answered[m] \/ m \in P \cup K]
+  /\ covered' = [m \in Msgs |-> covered[m] \/ m \in P \cup K]
+  /\ worked' = (worked \/ P \cup K # {})
+  /\ stopPosted' = (stopPosted \/ \E m \in P \cup K : stopped[m])
   /\ early' = (early \/ (P # {} /\ mid))
   \* The variant posts bubble 1 on its own commit, before the rest of the group.
   /\ partial' = (partial \/ (P # {} /\ Broken = "bubble-first"))
-  /\ twoRings' = (twoRings \/ (P # {} /\ Broken = "bubble-two-rings"))
+  /\ twoRings' = (twoRings \/ (P \cup K # {} /\ Broken = "bubble-two-rings"))
   /\ plain' = (plain \/ \E m \in P : TrigMsg(m) /\ voice = "send")
+Posts(P, mid) == PostsWith(P, {}, mid)
 
 \* After the join, LevelGate's destination is "moved" (or "aborted"): see ReplyHeldBack.
 Postable == IF ~joined \/ Broken = "reply-after-join" THEN Unposted ELSE {}
 
 (* The wake-up's run ends: completed, failed or timed out, and the flush posts what it held; or,
    after a Stop, interrupted, and nothing posts (WakeupRunner: `status`,
-   `stopped: status === "interrupted"`). *)
+   `stopped: status === "interrupted"`). A send sent back for its page with nothing sent since
+   goes first, as the agent first wrote it (`complete`'s `unanswered` → `send(asked)`): its kept
+   steer boundary and ordinal mark what it answers, the flush then posts nothing held for those
+   slots, and it is the turn's one send, so no nudge follows. Not after a skip (`skipped`) or a
+   join (the gate withholds it). *)
 RunEnds ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "no"
-  /\ IF stopping THEN ended' = "interrupted" /\ Posts({}, FALSE)
-     ELSE ended' \in {"completed", "failed"} /\ Posts(Postable, FALSE)
+  /\ IF stopping
+       THEN ended' = "interrupted" /\ Posts({}, FALSE) /\ UNCHANGED sent
+       ELSE LET K == IF ~sent /\ ~joined /\ ~(\E m \in Claimed : letGo[m]) THEN pageOwed ELSE {}
+            IN /\ ended' \in {"completed", "failed"}
+               /\ PostsWith(Postable \ K, K, FALSE)
+               /\ sent' = (sent \/ K # {})
   /\ UNCHANGED <<ev, tries, wake, promise, notes, fails, thought, nudged, lost, floor, presence,
                  restarts, shown, asked, twice, diagnostic, joined, joins, noticed, aborted, moves,
-                 heldBack, demoted, held, stopping, sent, voice, nudges, stopped, letGo, trig>>
+                 heldBack, demoted, held, stopping, voice, nudges, pageOwed, stopped, letGo, trig>>
 
 (* The flush again, for held text RunEnds left: after a resumed restart (only the variant forgets
    what it posted), mid-turn (variant `posts-mid-turn`), or after a Stop (`stop-flushes`). *)
@@ -511,7 +546,7 @@ Nudge ==
   /\ ended' = "no" /\ nudges' = nudges + 1
   /\ UNCHANGED <<ev, tries, wake, covered, replies, answered, promise, notes, fails, thought, nudged,
                  lost, worked, floor, presence, restarts, shown, asked, twice, diagnostic, audience,
-                 held, stopping, sent, voice, marks>>
+                 held, stopping, sent, voice, pageOwed, marks>>
 
 RunCompletes ==
   /\ ReplyStep
@@ -640,7 +675,7 @@ Restart ==
         /\ covered' = IF Broken = "requeue-reposts" \/ (Broken = "send-forgotten-on-restart" /\ sent)
                       THEN [m \in Msgs |-> FALSE] ELSE covered
         /\ sent' = (sent /\ Broken # "send-forgotten-on-restart")
-        /\ UNCHANGED <<ev, tries, wake, presence, held, ended, stopping, voice, nudges, worked, promise,
+        /\ UNCHANGED <<ev, tries, wake, presence, held, ended, stopping, voice, nudges, pageOwed, worked, promise,
                        joined, noticed, aborted>>
   /\ UNCHANGED <<replies, answered, notes, fails, thought, nudged, lost, floor, shown, asked, twice,
                  diagnostic, lasting, marks>>
@@ -895,6 +930,7 @@ Init == ReplyInit /\ session \in {ReplyBranch, SessionInit}
 Next ==
   \/ \E m \in Msgs : PersonSends(m) \/ TriggerFires(m) \/ Steer(m)
   \/ Claim \/ LeadWrites \/ LeadSends \/ LeadRepeats \/ LeadShows \/ LeadKeepsPromise \/ LeadThinks
+  \/ PageOwed
   \/ LeadNudgesAsker \/ LeadWorks \/ TerminalDiagnostic
   \/ FloorCloses \/ SomeoneJoins \/ JoinStops \/ MadeMember \/ PersonStops
   \/ Skip \/ RunEnds \/ Flush \/ ReplyHeldBack
@@ -950,5 +986,8 @@ EveryMessageAnswered ==
 TriggerOnlySends == ~plain
 \* A send-voice turn that wrote and didn't send is asked once, and never again.
 NudgeOnce == nudges <= 1
+\* A post a turn was sent back once for its page still goes, by the agent's next send or, once
+\* the run ends, as first written; only a Stop or a join ends it first.
+PageOwedPosts == (pageOwed # {} /\ ended \in {"completed", "failed"} /\ ~joined) => sent
 LineClears == presence = "on" ~> presence = "off"
 =============================================================================

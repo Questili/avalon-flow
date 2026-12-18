@@ -20,6 +20,7 @@ import type { KinPushSender } from "../push/KinPushSender.ts";
 import { aboutOf, noteAbout } from "../push/pushAbout.ts";
 import { factsStand } from "../pulse/factState.ts";
 import { reservedByCheckIn } from "../pulse/leftForCheckIn.ts";
+import { settleStranded } from "../pulse/told.ts";
 import { heldGivenBody, isGivenHeld, TASK_NEWS } from "../work/assignNotices.ts";
 import { makeTriggerPipeline, type SourceEvent } from "../runtime/TriggerPipeline.ts";
 import {
@@ -56,6 +57,7 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
   const now = yield* Clock.currentTimeMillis;
   yield* deliverNews(orgId, now, push);
   yield* deliverDms(orgId, now, push);
+  yield* settleStranded(orgId, now);
   const rows = yield* sql<{
     holdId: string;
     chatId: string;
@@ -100,10 +102,10 @@ export const deliverHeld = Effect.fn("KinQuiet.deliver")(function* (
       event: SourceEvent<HeldGroupPayload>,
     ) {
       const { first, ids, body } = event.payload;
-      // A withdrawal after grouping must skip the stale body before claiming the first hold's id.
+      // A withdrawal or check-in reservation after grouping makes the prepared body stale.
       const [pending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
         FROM kin_held_posts WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}
-          AND delivered_at IS NULL`;
+          AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql)}`;
       if (pending?.count !== ids.length) return;
       return {
         recipientId: first.personId,

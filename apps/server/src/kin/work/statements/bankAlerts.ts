@@ -30,6 +30,7 @@ import {
   companyAlertMailbox,
   encodeAccounts,
   HELD_ALERT_WINDOW,
+  heldSender,
   noteCandidate,
   sendersOf,
   type ApprovedSender,
@@ -389,7 +390,9 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
       ending: string | null;
       recId: string | null;
       unsure: number | null;
+      bound: string | null;
     }>`SELECT sender_address AS address, reference = ${UNSURE_ALERT_MARKER} AS unsure,
+      CASE WHEN outcome = 'unparsed' THEN bank END AS bound,
       CASE WHEN outcome = 'other_account' THEN account END AS ending,
       CASE WHEN outcome = 'other_account' THEN reference END AS "recId",
       (${retryable} AND thread_id = ${input.threadId}) AS retry FROM kin_bank_alerts
@@ -428,7 +431,7 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
       !senders.has(address) ||
       !(yield* bankAlertMailbox(orgId, input.connectionId))
         ? undefined
-        : (yield* sendersOf(orgId, address)).get(address);
+        : yield* heldSender(orgId, (yield* sendersOf(orgId, address)).get(address), seen?.bound);
     const hint =
       address !== undefined && address === input.candidate?.address
         ? input.candidate.hint
@@ -487,7 +490,10 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
         if (reading === "unread") unread = true;
         const seen = yield* seenAlert(alertId);
         if (skip(seen)) continue;
-        const authorized = address === undefined ? undefined : current.get(address);
+        const authorized =
+          address === undefined
+            ? undefined
+            : yield* heldSender(orgId, current.get(address), seen?.bound);
         const revoked =
           sender !== undefined &&
           (authorized?.bankKey !== sender.bankKey || authorized.bankName !== sender.bankName);
@@ -507,6 +513,8 @@ export const takeAlerts = Effect.fn("KinBankAlerts.take")(function* (
               seen_at: input.now,
               ...identity,
               outcome: "unparsed",
+              // The bank it arrived as, which it is counted to when it is read.
+              bank: sender?.bankName ?? null,
               reference: UNREAD_ALERT_MARKER,
             })}`;
             tally.rejected++;

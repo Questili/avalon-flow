@@ -157,12 +157,18 @@ export const withUpkeep = (core: FilesCore) => {
   });
   /**
    * Where Kin files a doc by role: the company's mail, money by month, its project, client,
-   * company, Unfiled. Mail saved from a person's own mailbox files as any doc of theirs would;
-   * one whose client or project is gone files in Unfiled.
+   * company, Unfiled. Mail saved from a person's own mailbox, or for a teammate from a company
+   * mailbox handed to them, files as any doc of theirs would; one whose client or project is gone
+   * files in Unfiled.
    */
   const homeOf = (doc: DocRow, file: KinDocFile | undefined) => {
     const month = iso(doc.versionAt).slice(0, 7);
-    if (file?.source?.kind === "mail" && file.source.privateTo === undefined) return "mail";
+    if (
+      file?.source?.kind === "mail" &&
+      file.source.privateTo === undefined &&
+      file.source.heldBy === undefined
+    )
+      return "mail";
     if (doc.gone === 1) return "unfiled";
     if (file !== undefined && doc.category === "quote") return `money.quotes:${month}`;
     if (file !== undefined && file.number !== null) return `money.invoices:${month}`;

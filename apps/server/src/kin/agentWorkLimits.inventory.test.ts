@@ -14,7 +14,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "arrivals/ArrivalStore.ts": "PARKED_PER_READ",
   "arrivals/mailGapCatchUp.ts": "SENDER_FAILURE_LIMIT",
   // A pulse event's outside list holds 200 lines (contract); the rest is counted, not dropped.
-  "arrivals/mailDigest.ts": "OUTSIDE_PER_EVENT",
+  // OWN_OWED_MAX bounds the mail ids an own-mail cursor keeps to retry: bookkeeping, not agent work.
+  "arrivals/mailDigest.ts": "OUTSIDE_PER_EVENT OWN_OWED_MAX",
   // The unauthenticated recovery redeem: a wire cap on a 34-character code, not agent work.
   "auth/recoveryHttp.ts": "MAX_BODY_BYTES",
   "blocks/KinBlocks.ts": "ATTEMPTS",

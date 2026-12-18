@@ -31,9 +31,7 @@ expect_not_in "$member" "Round $RUN" "Zoya's Settings list the owner's check-ins
 schedule="$(kv as owner rpc kin.checkIns.list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);process.stdout.write(r.checkIns.find(c=>c.title===process.argv[1])?.scheduleId??"")})' "Round $RUN")"
 [[ -n "$schedule" ]] || fail "kin.checkIns.list doesn't have the new check-in"
 task="$(rows "select task_id from kin_schedules where schedule_id = '$schedule'")"
-# Saved after its time today, the check-in runs today's slot at once as one the host slept through
-# (missedSlot has no test for a check-in made after its window opened). Let that turn finish, so
-# Run now isn't refused as already queued, and say so: it is a wake-up nobody asked for.
+# Let any work already queued on save settle before counting wakes separately from Run now.
 for _ in $(seq 1 120); do
   pending="$(rows "select 1 from kin_trigger_inbox where fire_id like 'ns:$task:%' and consumed_at is null
     union all select 1 from kin_events where agent_id = '$agent_id' and state in ('queued', 'claimed')")"
@@ -43,7 +41,7 @@ done
 [[ -z "$pending" ]] || fail "$AGENT still had a check-in queued a minute after it was saved"
 woken() { rows "select count(*) from kin_wakeups where agent_id = '$agent_id'"; }
 before="$(woken)"
-[[ "$before" == 0 ]] || known "saving the check-in woke $AGENT $before time(s) before Run now (a catch-up of today's passed slot)"
+[[ "$before" == 0 ]] || fail "saving the check-in woke $AGENT $before time(s) before Run now"
 kv as owner rpc kin.checkIns.act "{\"scheduleId\":\"$schedule\",\"action\":\"run_now\"}" >/dev/null
 # The wake-up Run now starts: the one that took the press's own slot.
 tapped() { rows "select w.status from kin_events e join kin_wakeups w on w.wakeup_id = e.wakeup_id

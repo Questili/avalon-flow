@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { KinChatView } from "../kin/KinChatView";
 import { KinChatWithPanel } from "../kin/KinSidePanel";
-import { validatedSearch } from "../kin/kinPlaces";
+import { validatedSearch } from "../kin/kinPlaceSearch";
 
 function KinChatRoute() {
   const { environmentId, orgId, chatId } = Route.useParams();

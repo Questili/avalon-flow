@@ -3,12 +3,13 @@ import {
   KinAgentId,
   KinOrgId,
   KinPersonId,
+  type KinRecordKey,
   type KinFileChange,
   type KinFileItem,
 } from "@t3tools/contracts";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const maya = KinPersonId.make("p-maya");
 const finance = KinAgentId.make("a-finance");
@@ -39,9 +40,15 @@ vi.mock(import("./useKinFiles"), async (importOriginal) => {
   const listed = Atom.make(() =>
     AsyncResult.success({ folder, path: [{ id: "F-0", name: "" }], items: state.items }),
   );
+  const rev = Atom.make(null);
   const none = Atom.make(() => AsyncResult.initial());
   return {
-    kinFiles: { list: () => listed, item: () => none, activity: () => none } as never,
+    kinFiles: {
+      rev: () => rev,
+      list: () => listed,
+      item: () => none,
+      activity: () => none,
+    } as never,
     useKinFilesChanges: (() => ({
       canChange: true,
       canEmpty: false,
@@ -122,6 +129,7 @@ import { ToastProvider } from "../components/ui/toast";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { Route as DocsRoute } from "../routes/_chat.kin.$environmentId.$orgId._places.docs";
 import { KinFileList } from "./KinFileList";
+import { KinDocPage } from "./KinDocPage";
 import { KinFilesPage } from "./KinFilesPage";
 import { KinFileVersionsPanel, KinFileViewer } from "./KinFileViewer";
 import { KinDocFileCard } from "./KinInvoice";
@@ -190,8 +198,12 @@ describe("Files replaces Docs", () => {
       "fetch",
       async () => new Response(new Blob(["%PDF-1.4"]), { status: 200 }),
     );
+    const { innerWidth, innerHeight } = window;
+    await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+    await page.viewport(390, 844);
     const opened: Array<string> = [];
     function Place() {
+      const [doc, setDoc] = useState<KinRecordKey | null>(null);
       const [file, setFile] = useState<string | null>(null);
       return (
         <div style={{ display: "flex", flexDirection: "column", height: 480 }}>
@@ -202,11 +214,29 @@ describe("Files replaces Docs", () => {
             trash={false}
             onOpenFolder={() => {}}
             onOpenTrash={() => {}}
-            onOpenDoc={(key) => opened.push(key)}
+            onOpenDoc={(key) => {
+              opened.push(key);
+              setDoc(key);
+            }}
             onOpenFile={setFile}
-            selected={file}
-            hidden={file !== null}
+            selected={doc ?? file}
+            hidden={file !== null || doc !== null}
           />
+          {doc === null ? null : (
+            <KinDocPage
+              environmentId={environmentId}
+              orgId={orgId}
+              directory={{ names } as never}
+              where={{ doc }}
+              onGo={(where) => setDoc(where?.doc ?? null)}
+              linkTo={() => ""}
+              placeTitle="Files"
+              inPane={false}
+              onOpenKey={() => {}}
+              onOpenClient={() => {}}
+              onOpenProject={() => {}}
+            />
+          )}
           {file === null ? null : (
             <KinFileViewer
               environmentId={environmentId}
@@ -227,8 +257,17 @@ describe("Files replaces Docs", () => {
         </ToastProvider>
       </AppAtomRegistryProvider>,
     );
-    await userEvent.click(screen.getByRole("button", { name: /^Proposal,/ }));
+    const proposal = screen.getByRole("button", { name: /^Proposal,/ });
+    await expect.element(proposal).toBeVisible();
+    (proposal.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
     expect(opened).toEqual(["D-3"]);
+    const back = screen.getByRole("button", { name: "Back to Files" });
+    await expect.element(back).toBeVisible();
+    await expect.element(back).toHaveFocus();
+    await userEvent.click(back);
+    await expect.element(proposal).toBeVisible();
+    await expect.element(proposal).toHaveFocus();
 
     const list = () =>
       screen.container.querySelector<HTMLElement>(".overflow-y-auto.scrollbar-gutter-both")!;
@@ -248,6 +287,7 @@ describe("Files replaces Docs", () => {
     await userEvent.click(screen.getByRole("button", { name: "Back to Files" }));
     await expect.element(screen.getByText("Harbourline")).toBeVisible();
     expect(list().scrollTop).toBe(left);
+    await expect.element(row).toHaveFocus();
   });
 
   it("reads a file's bytes again on Retry after a failed download", async () => {
@@ -305,21 +345,21 @@ describe("Files replaces Docs", () => {
       </AppAtomRegistryProvider>,
     );
     await userEvent.click(screen.getByRole("button", { name: "More actions for Brief.pdf" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: /Trash/ }));
-    const undo = screen.getByRole("button", { name: "Undo" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Move to Trash" }));
+    const undo = page.getByRole("button", { name: "Undo" });
     await expect.element(undo).toBeVisible();
     await userEvent.click(undo);
-    await expect.element(screen.getByText("More people would see this")).toBeVisible();
+    await expect.element(page.getByText("More people would see this")).toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: "Keep it owners only" }))
+      .element(page.getByRole("button", { name: "Keep it owners only" }))
       .not.toBeInTheDocument();
     // Cancel leaves it as it is, with Undo still there to try again.
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    const again = screen.getByRole("button", { name: "Undo" });
+    await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+    const again = page.getByRole("button", { name: "Undo" });
     await expect.element(again).toBeVisible();
     await userEvent.click(again);
-    await expect.element(screen.getByText("More people would see this")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Let them see it" }));
+    await expect.element(page.getByText("More people would see this")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Let them see it" }));
     await vi.waitFor(() => expect(state.undoPlans).toEqual([undefined, undefined, "plan-1"]));
     expect(state.undone).toEqual(["b-trash"]);
     state.undoAsks = false;

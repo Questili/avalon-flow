@@ -1,8 +1,8 @@
+import type { KinDeveloperFocus } from "@t3tools/client-runtime/kin/kinDeveloper";
 import {
   kinDeveloperSection,
-  type KinDeveloperFocus,
   type KinDeveloperSection,
-} from "@t3tools/client-runtime/kin/kinDeveloper";
+} from "@t3tools/client-runtime/kin/kinDeveloperSections";
 import type { KinBlockDays } from "@t3tools/client-runtime/kin/kinBlocks";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";

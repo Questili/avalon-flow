@@ -282,13 +282,18 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    name: Test
+    name: ${{ matrix.lane == 'tools' && 'Test tools and runtime' || 'Test' }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Only an all-package run needs two runners; targeted sets stay together.
+        lane: ${{ fromJSON(needs.changes.outputs.test_packages == '' && '["packages","tools"]' || '["packages"]') }}
     env:
-      TEST_DESKTOP: ${{ needs.changes.outputs.test_packages == '' || contains(format(' {0} ', needs.changes.outputs.test_packages), ' @t3tools/desktop ') }}
+      TEST_DESKTOP: ${{ matrix.lane == 'packages' && (needs.changes.outputs.test_packages == '' || contains(format(' {0} ', needs.changes.outputs.test_packages), ' @t3tools/desktop ')) }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -347,15 +352,15 @@ jobs:
         run: vp run --filter @t3tools/desktop ensure:electron
 
       - name: Test preview artifact validation
-        if: needs.changes.outputs.tier == 'full'
+        if: matrix.lane == 'packages' && needs.changes.outputs.tier == 'full'
         run: python3 -B .github/scripts/stage-preview-bundle.test.py
 
       - name: Test release checks
-        if: needs.changes.outputs.tier == 'full'
+        if: matrix.lane == 'packages' && needs.changes.outputs.tier == 'full'
         run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
 
       - name: Test CI selection
-        if: needs.changes.outputs.tier == 'full'
+        if: matrix.lane == 'packages' && needs.changes.outputs.tier == 'full'
         run: node --test .github/scripts/ci-changes.test.cjs
 
       - name: Finish installing browser secret helper build libraries
@@ -380,6 +385,7 @@ jobs:
       - name: Test
         if: needs.changes.outputs.test_packages != '@t3tools/mobile'
         env:
+          TEST_LANE: ${{ matrix.lane }}
           TEST_PACKAGES: ${{ needs.changes.outputs.test_packages }}
           T3CODE_CLIENT_WIRE_BENCHMARK_REPORT_PATH: ${{ runner.temp }}/t3code-client-wire-benchmark.md
           T3CODE_CLIENT_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/client-wire-benchmark.json
@@ -391,6 +397,15 @@ jobs:
             for package in $TEST_PACKAGES; do
               if [[ "$package" != '@t3tools/mobile' ]]; then filters+=(--filter "$package"); fi
             done
+          else
+            # These four suites account for about half the test time. Partition from one list.
+            tools=(@t3tools/scripts @t3tools/client-runtime @t3tools/evals @t3tools/oxlint-plugin-t3code)
+            if [[ "$TEST_LANE" == tools ]]; then
+              filters=()
+              for package in "${tools[@]}"; do filters+=(--filter "$package"); done
+            else
+              for package in "${tools[@]}"; do filters+=(--filter "!$package"); done
+            fi
           fi
           # The runner's trace writer can crash on surrogate pairs in test output.
           vp run --parallel --concurrency-limit 2 "${filters[@]}" test 2>&1 | python3 -u -c '
@@ -479,7 +494,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # Vitest reuses Chromium pages. Split before the renderer accumulates 80+ browser files.
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

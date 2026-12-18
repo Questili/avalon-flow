@@ -11,7 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { dayIn } from "../work/money.ts";
 import { isDeclineKey } from "./declines.ts";
-import { isLeftKey, settleLeft } from "./leftForCheckIn.ts";
+import { isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
 import { BANK_SENDER_WAITING, bankBriefLine, UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
 import { HOUR_MS, DAY_MS } from "./thresholds.ts";
 
@@ -124,6 +124,12 @@ export const reservedByFailures = Effect.fn("KinPulse.reservedByFailures")(funct
   return rows.filter((row) => !isLeftKey(row.key)).length;
 });
 
+/**
+ * A fact a notice only counted ("and 6 more"): not told, so it is named later, but not posted
+ * again the day it was counted (`untold`).
+ */
+const countedSig = (at: number, zone: string) => `counted:${dayIn(at, zone)}`;
+
 /** Pending and delivered events reserve their signature. Three terminal failures reserve it too. */
 export const untold = Effect.fn("KinPulse.untold")(function* (input: {
   readonly orgId: KinOrgId;
@@ -134,6 +140,8 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
   readonly anyState?: boolean | undefined;
   /** A pending or failed event does not stand in for a quiet delivery marker. */
   readonly deliveredOnly?: true;
+  /** What a notice counted earlier today is untold too: a notice going out anyway carries it. */
+  readonly carried?: true;
 }) {
   if (input.facts.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
@@ -148,6 +156,7 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       : sql`(t.event_id LIKE ${`${SHELL_QUIET_EVENT_PREFIX}%`}
           OR e.state IN ('queued', 'claimed', 'done'))`;
   const keys = input.facts.map((fact) => fact.key);
+  const countedToday = countedSig(input.at, input.zone);
   for (let start = 0; start < keys.length; start += 500) {
     const rows = yield* sql<{ key: string; sig: string; delivered: number }>`
       SELECT key, sig, delivered FROM (
@@ -161,6 +170,11 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       ) WHERE counted OR (${input.deliveredOnly !== true} AND failures >= ${MAX_FAILED_ATTEMPTS})
       ORDER BY key, told_at DESC, seq DESC`;
     for (const row of rows) {
+      if (row.sig.startsWith("counted:")) {
+        if (input.carried !== true && row.sig === countedToday)
+          told.set(row.key, (told.get(row.key) ?? new Set()).add(row.sig));
+        continue;
+      }
       if (row.delivered === 1 && !row.sig.startsWith("handled:")) heardLate.add(row.key);
       // The unreadable count can go down and back up while the same fact stays open.
       if (
@@ -177,7 +191,11 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
       const last = signatures?.values().next().value;
       if (last?.startsWith("count:") && Math.abs(Number(last.slice(6)) - fact.measure.value) < 10)
         return [];
-    } else if (signatures?.has(factSig(fact, input.at, input.zone))) return [];
+    } else if (
+      signatures?.has(factSig(fact, input.at, input.zone)) ||
+      signatures?.has(countedToday)
+    )
+      return [];
     return [
       lateBand(fact) > 0 && heardLate.has(fact.key)
         ? { ...fact, lateReminder: lateReminder(fact, input.zone) }
@@ -205,7 +223,7 @@ export const lateReminders = Effect.fn("KinPulse.lateReminders")(function* (
         LEFT JOIN kin_events e ON e.org_id = previous.org_id AND e.event_id = previous.event_id
         WHERE previous.org_id = t.org_id AND previous.person_id = t.person_id
           AND previous.fact_key = t.fact_key AND previous.rowid < t.rowid
-          AND previous.sig NOT GLOB 'handled:*'
+          AND previous.sig NOT GLOB 'handled:*' AND previous.sig NOT GLOB 'counted:*'
           AND (e.state = 'done' OR (e.event_id IS NULL
             AND previous.event_id NOT LIKE ${`${SHELL_QUIET_EVENT_PREFIX}%`}))
         ORDER BY previous.told_at DESC, previous.rowid DESC LIMIT 1) != t.sig
@@ -227,6 +245,23 @@ export const markTold = Effect.fn("KinPulse.markTold")(function* (input: {
     yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
       VALUES (${input.orgId}, ${input.personId}, ${fact.key}, ${input.eventId},
         ${factSig(fact, input.at, input.zone)}, ${input.at})
+      ON CONFLICT DO NOTHING`;
+});
+
+/** Facts notice `eventId` only counted: untold, and quiet for the rest of the day. */
+export const markCounted = Effect.fn("KinPulse.markCounted")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly personId: string;
+  readonly eventId: string;
+  readonly facts: ReadonlyArray<KinPulseFact>;
+  readonly at: number;
+  readonly zone: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  for (const fact of input.facts)
+    yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
+      VALUES (${input.orgId}, ${input.personId}, ${fact.key}, ${input.eventId},
+        ${countedSig(input.at, input.zone)}, ${input.at})
       ON CONFLICT DO NOTHING`;
 });
 
@@ -262,6 +297,32 @@ export const checkInHandling = Effect.fn("KinPulse.checkInHandling")(function* (
     RETURNING event_id`;
 });
 
+/** What a check-in's turn said in its own chat: the posts that tell what it was offered. */
+const checkInSaid = (
+  sql: SqlClient.SqlClient,
+  input: { readonly orgId: KinOrgId; readonly wakeupId: string; readonly chatId: string },
+) =>
+  sql<{ text: string; automated: number }>`WITH posts AS (
+      SELECT m.message_id, m.widget_id, m.body,
+        (COALESCE(m.client_message_id, '') GLOB '*kin-page:' || w.wakeup_id
+          OR COALESCE(m.client_message_id, '') GLOB '*kin-money:' || w.wakeup_id) AS automated
+      FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.author_agent_id = w.agent_id
+      WHERE w.org_id = ${input.orgId} AND w.wakeup_id = ${input.wakeupId}
+        AND m.chat_id = ${input.chatId} AND m.author_kind = 'agent' AND m.status = 'posted'
+        AND m.posting_wakeup_id = w.wakeup_id
+        AND COALESCE(m.client_message_id, '') NOT GLOB '*kin-week:' || w.wakeup_id || ':*'
+      ) SELECT body AS text, automated FROM posts WHERE trim(body) <> ''
+      UNION ALL
+      SELECT part.value AS text, p.automated FROM posts p JOIN kin_widgets g
+        ON g.org_id = ${input.orgId} AND g.chat_id = ${input.chatId}
+        AND (g.message_id = p.message_id OR g.widget_id = p.widget_id)
+      CROSS JOIN json_tree(g.state_json) part WHERE part.type = 'text' AND trim(part.value) <> ''
+      UNION ALL
+      SELECT json_extract(name.value, '$.key') AS text, p.automated FROM posts p JOIN kin_message_names n
+        ON n.org_id = ${input.orgId} AND n.message_id = p.message_id
+      CROSS JOIN json_each(n.names_json) name
+      ORDER BY text`;
+
 export const settleCheckInTold = Effect.fn("KinPulse.settleCheckInTold")(function* <E>(input: {
   readonly orgId: KinOrgId;
   readonly wakeupId: KinWakeupId;
@@ -282,26 +343,7 @@ export const settleCheckInTold = Effect.fn("KinPulse.settleCheckInTold")(functio
       AND json_extract(e.json, '$.checkIn') IS NOT NULL
     ORDER BY t.fact_key`;
   if (offered.length === 0) return;
-  const texts = yield* sql<{ text: string; automated: number }>`WITH posts AS (
-      SELECT m.message_id, m.widget_id, m.body,
-        (COALESCE(m.client_message_id, '') GLOB '*kin-page:' || w.wakeup_id
-          OR COALESCE(m.client_message_id, '') GLOB '*kin-money:' || w.wakeup_id) AS automated
-      FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.author_agent_id = w.agent_id
-      WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId}
-        AND m.chat_id = ${chatId} AND m.author_kind = 'agent' AND m.status = 'posted'
-        AND m.posting_wakeup_id = w.wakeup_id
-        AND COALESCE(m.client_message_id, '') NOT GLOB '*kin-week:' || w.wakeup_id || ':*'
-      ) SELECT body AS text, automated FROM posts WHERE trim(body) <> ''
-      UNION ALL
-      SELECT part.value AS text, p.automated FROM posts p JOIN kin_widgets g
-        ON g.org_id = ${orgId} AND g.chat_id = ${chatId}
-        AND (g.message_id = p.message_id OR g.widget_id = p.widget_id)
-      CROSS JOIN json_tree(g.state_json) part WHERE part.type = 'text' AND trim(part.value) <> ''
-      UNION ALL
-      SELECT json_extract(name.value, '$.key') AS text, p.automated FROM posts p JOIN kin_message_names n
-        ON n.org_id = ${orgId} AND n.message_id = p.message_id
-      CROSS JOIN json_each(n.names_json) name
-      ORDER BY text`;
+  const texts = yield* checkInSaid(sql, { orgId, wakeupId, chatId });
   const said = texts.filter((post) => !post.automated);
   const keys = new Set(offered.map((row) => row.key));
   const factKeys = new Set([...keys].filter((key) => !isLeftKey(key) && !isDeclineKey(key)));
@@ -359,6 +401,55 @@ export const settleCheckInTold = Effect.fn("KinPulse.settleCheckInTold")(functio
         yield* sql`UPDATE kin_pulse_told SET sig = 'handled:' || sig WHERE ${rows}
         AND fact_key IN ${sql.in(handled)} AND sig NOT GLOB 'handled:*'`;
       yield* settleLeft({ orgId, keys: left });
+    }),
+  );
+});
+
+/**
+ * Left lines a check-in reserved but never settled: its turn ended without settling (a restart
+ * after it posted, a stopped turn). Once that turn has truly ended, as settling would: told if it
+ * said something in its chat, else given back for the sweep or the next check-in.
+ */
+export const settleStranded = Effect.fn("KinPulse.settleStranded")(function* (
+  orgId: KinOrgId,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  // A stop marks its events done before the interrupt, which can fail and give the turn back.
+  const ended = sql`e.state = 'done' AND NOT EXISTS (SELECT 1 FROM kin_wakeups w
+    WHERE w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id AND w.status = 'running')`;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const rows = yield* sql<{
+        holdId: string;
+        eventId: string;
+        wakeupId: string | null;
+        chatId: string | null;
+      }>`SELECT h.hold_id AS "holdId", e.event_id AS "eventId", e.wakeup_id AS "wakeupId",
+          COALESCE(w.reply_chat_id, l.owner_chat_id) AS "chatId"
+        FROM kin_held_posts h
+        JOIN kin_pulse_told t ON t.org_id = h.org_id AND t.fact_key = ${LEFT} || h.hold_id
+        JOIN kin_events e ON e.org_id = t.org_id AND e.event_id = t.event_id
+        LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
+        LEFT JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
+        WHERE h.org_id = ${orgId} AND h.delivered_at IS NULL AND ${ended}
+        ORDER BY h.hold_id, e.event_id`;
+      const told = new Set<string>();
+      for (const row of rows)
+        if (
+          row.wakeupId !== null &&
+          row.chatId !== null &&
+          (yield* checkInSaid(sql, { orgId, wakeupId: row.wakeupId, chatId: row.chatId })).length >
+            0
+        )
+          told.add(row.holdId);
+      if (told.size > 0)
+        yield* sql`UPDATE kin_held_posts SET delivered_at = ${now}
+          WHERE org_id = ${orgId} AND hold_id IN ${sql.in([...told])} AND delivered_at IS NULL`;
+      for (const row of rows)
+        if (!told.has(row.holdId))
+          yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId} AND event_id = ${row.eventId}
+            AND fact_key = ${`${LEFT}${row.holdId}`}`;
     }),
   );
 });

@@ -370,12 +370,15 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
     if (row.status === "active") return yield* stale;
     if (yield* hasArchivedList(orgId, def))
       return yield* invalid("Restore the archived list before turning on this workflow.");
-    yield* validateInputs(orgId, def);
+    const { owners } = yield* validateInputs(orgId, def);
     yield* workflowSummary(person, def, "check");
     const conflict = yield* wonConflict(person, def, false);
     if (conflict) return yield* invalid(conflict);
-    yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now}
-      WHERE org_id=${orgId} AND process_id=${id}`;
+    // The narrower of what the person was shown and what the list allows now: a list shared
+    // while the dialog was open doesn't widen a yes to Only me tasks.
+    const audience = owners || (input.onlyMe === true && def.start.when === "date");
+    yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1,next_at=${schedule(def, now)},changed_at=${now},
+      audience=${audience ? "owners" : "team"} WHERE org_id=${orgId} AND process_id=${id}`;
     yield* notify(person);
     return RECEIPT.activate;
   }
@@ -386,7 +389,7 @@ export const control = Effect.fn("SpaceProcesses.control")(function* (
     const stopped =
       yield* sql`UPDATE kin_process_runs SET status='stopped',question=NULL,checkpoint=NULL,due_at=NULL,
       updated_at=${now},outcome=${action === "stop" ? "Stopped by you" : "Workflow removed"}
-      WHERE org_id=${orgId} AND process_id=${id} AND status IN ('queued','waiting','review') RETURNING run_id`;
+      WHERE org_id=${orgId} AND process_id=${id} AND (status IN ('queued','waiting','review') OR (status='failed' AND version=${row.version})) RETURNING run_id`;
     if (action === "stop" && !stopped.length) return yield* stale;
     yield* sql`UPDATE kin_space_processes SET status=${action === "remove" ? "removed" : row.status},
       rev=rev+1,next_at=NULL,changed_at=${now} WHERE org_id=${orgId} AND process_id=${id}`;

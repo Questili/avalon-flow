@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import {
   kinWaitingAskInput,
+  kinWaitingAskView,
   type KinWaitingAskView,
 } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -44,7 +45,8 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
 
 interface KinWaitingAskProps {
-  readonly ask: KinWaitingAskView;
+  readonly ask?: KinWaitingAskView;
+  readonly nowMs?: number;
   /** The row as the host last sent it; a new one is a fresh read. */
   readonly item: KinWaitingItem;
   /** Who answers: the viewer, not always the row's person (a co-owner's owner-level ask). */
@@ -56,13 +58,21 @@ interface KinWaitingAskProps {
   readonly onReread: () => void;
 }
 
+interface ResolvedKinWaitingAskProps extends Omit<KinWaitingAskProps, "ask" | "nowMs"> {
+  readonly ask: KinWaitingAskView;
+}
+
 /** An open question in Waiting on you: an ask by its id, else the question as before. */
 export function KinWaitingAsk(props: KinWaitingAskProps) {
+  const ask =
+    props.ask ?? (props.nowMs === undefined ? null : kinWaitingAskView(props.item, props.nowMs));
+  if (ask === null) return null;
+  const resolved: ResolvedKinWaitingAskProps = { ...props, ask };
   const askId = props.item.askId;
   return askId === undefined ? (
-    <KinWaitingQuestion {...props} />
+    <KinWaitingQuestion {...resolved} />
   ) : (
-    <KinWaitingOneAsk {...props} askId={askId} />
+    <KinWaitingOneAsk {...resolved} askId={askId} />
   );
 }
 
@@ -78,7 +88,7 @@ function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
  * The row above it is the way to the whole card (its chat, or the card in place). The card is
  * read once by id, as its in-place line reads it.
  */
-function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId }) {
+function KinWaitingOneAsk(props: ResolvedKinWaitingAskProps & { readonly askId: KinAskId }) {
   const { environmentId, item } = props;
   const gt = useGT();
   const m = useMessages();
@@ -235,7 +245,7 @@ export function KinAskDialog(props: {
  * and Dismiss. A tap answers it as the card's own would; the row leaves once the host settles it.
  * A tap the host refuses as settled or changed hides the answers and reads the list again.
  */
-function KinWaitingQuestion(props: KinWaitingAskProps) {
+function KinWaitingQuestion(props: ResolvedKinWaitingAskProps) {
   const { ask, environmentId } = props;
   const gt = useGT();
   const canAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));

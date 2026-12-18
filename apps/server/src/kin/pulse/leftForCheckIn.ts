@@ -22,7 +22,7 @@ import { teammateScheduleSql } from "../scheduled/personal.ts";
  */
 
 /** The told key a check-in reserves a left line by. */
-const LEFT = "left:";
+export const LEFT = "left:";
 export const isLeftKey = (key: string) => key.startsWith(LEFT);
 const holdOf = (key: string) => key.slice(LEFT.length);
 

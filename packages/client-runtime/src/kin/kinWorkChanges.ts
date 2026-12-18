@@ -734,20 +734,39 @@ export function createKinWorkItemWatch(options: {
   readonly reread: () => void;
 }) {
   let seen: number | null = null;
+  let seenEpoch: number | null = null;
+  let heldFromOldEpoch: number | null = null;
   return {
     /** Call with each state of Work and the task as held; `held` is null while it is first read. */
     changed: (
-      live: Pick<KinWorkLive, "changed" | "unnamed">,
+      live: Pick<KinWorkLive, "changed" | "unnamed"> & {
+        readonly epoch?: number | undefined;
+        readonly rows?: { readonly epoch: number } | null | undefined;
+      },
       held: { readonly seq?: number | undefined } | null,
     ) => {
+      const epoch = live.epoch ?? live.rows?.epoch ?? null;
       const named = live.changed[options.key] ?? 0;
       const at = Math.max(named, live.unnamed);
       const first = seen === null;
+      const epochChanged = epoch !== null && seenEpoch !== null && epoch !== seenEpoch;
+      if (epoch !== null && seenEpoch === null) seenEpoch = epoch;
+      if (epochChanged) {
+        seenEpoch = epoch;
+        seen = at;
+        heldFromOldEpoch = held?.seq ?? null;
+        return;
+      }
+      if (held !== null && heldFromOldEpoch !== null && held.seq !== heldFromOldEpoch) {
+        heldFromOldEpoch = null;
+      }
       if (seen !== null && at <= seen) return;
       seen = at;
       if (held === null) return;
       // On opening, only a change that names this task says the copy held is old.
-      const behind = held.seq === undefined ? !first : held.seq < (first ? named : at);
+      const behind =
+        heldFromOldEpoch !== null ||
+        (held.seq === undefined ? !first : held.seq < (first ? named : at));
       if (behind) options.reread();
     },
   };

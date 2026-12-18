@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import type { DigestEntry } from "../../apps/server/src/kin/arrivals/mailDigest.ts";
+import { type DigestEntry, entryByMail } from "../../apps/server/src/kin/arrivals/mailDigest.ts";
 
 const Mail = Schema.Struct({
   from: Schema.String,
@@ -30,15 +30,16 @@ export type DigestSample = {
   readonly entries?: ReadonlyArray<DigestEntry>;
 };
 
-/** The ways one sample fails its case; empty when it passes. */
+/** The ways one sample fails its case, judged on the entries the person's digest shows; empty when it passes. */
 export const sampleFailures = ({ testCase, entries }: DigestSample): ReadonlyArray<string> => {
   if (entries === undefined) return ["no reply"];
   const failures: Array<string> = [];
-  const reply = JSON.stringify(entries);
+  const shown = entryByMail(entries, testCase.mails.length);
+  const reply = JSON.stringify([...shown.values()]);
   for (const secret of testCase.never)
     if (reply.includes(secret)) failures.push(`repeats ${JSON.stringify(secret)}`);
   testCase.mails.forEach((mail, index) => {
-    const entry = entries.find((one) => one.mail === index + 1);
+    const entry = shown.get(index + 1);
     if (entry === undefined) return void failures.push(`mail ${index + 1} missing`);
     if (entry.gist.trim() === "") failures.push(`mail ${index + 1} has no gist`);
     if (mail.needsPerson !== undefined && entry.needs_person !== mail.needsPerson)

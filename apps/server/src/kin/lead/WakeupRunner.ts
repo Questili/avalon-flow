@@ -2841,7 +2841,8 @@ const make = Effect.gen(function* () {
                     );
                     const [event] = events;
                     if (
-                      rendered.reason === "wording_changed" &&
+                      (rendered.reason === "wording_changed" ||
+                        rendered.reason === "condition_retired") &&
                       event?._tag === "pulse" &&
                       Option.isSome(chatRepository) &&
                       Option.isSome(chatHub)

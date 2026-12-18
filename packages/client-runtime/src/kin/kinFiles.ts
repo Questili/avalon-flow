@@ -485,7 +485,7 @@ export type KinFileAction = "open" | "rename" | "move" | "copy" | "trash" | "res
  * in Files like any file, but never copied: its versions and history belong to the one doc.
  */
 export function kinFileActions(
-  item: Pick<KinFileItem, "doc" | "trashed" | "parentId">,
+  item: Pick<KinFileItem, "doc" | "trashed" | "parentId" | "canTrash">,
 ): ReadonlyArray<{ readonly action: KinFileAction; readonly off: string | null }> {
   const can = item.doc?.can;
   if (item.trashed !== undefined)
@@ -496,7 +496,9 @@ export function kinFileActions(
     ...(can?.rename === false ? [] : [{ action: "rename" as const, off: null }]),
     ...(can?.move === false ? [] : [{ action: "move" as const, off: null }]),
     ...(item.doc === undefined ? [{ action: "copy" as const, off: null }] : []),
-    ...(can?.trash === false ? [] : [{ action: "trash" as const, off: null }]),
+    ...(item.canTrash === false || can?.trash === false
+      ? []
+      : [{ action: "trash" as const, off: null }]),
   ];
 }
 

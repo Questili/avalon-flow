@@ -36,18 +36,18 @@ import {
 } from "../components/ui/menu";
 import { toastManager } from "../components/ui/toast";
 import { useKinSetBar } from "./kinNavSpaces";
-import { kinListsOf, useKinLists } from "./useKinMoney";
+import { useKinNavLists } from "./useKinNavLists";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
-import type { KinWorkTarget } from "./useKinWork";
+import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 
 type BarInput = Omit<Parameters<typeof kinBarLayout>[0], "lists">;
 
 export function useKinNavLayout(target: KinWorkTarget, input: BarInput) {
   const sections = kinListSections(input.shell).some((section) => section.on);
-  const lists = useKinLists(target, { enabled: sections });
+  const { lists, stateTag } = useKinNavLists(target, sections);
   return {
-    ...kinBarLayout({ ...input, lists: kinListsOf(lists) }),
-    listsState: sections ? lists.state._tag : "ready",
+    ...kinBarLayout({ ...input, lists }),
+    listsState: sections ? stateTag : "ready",
   };
 }
 
