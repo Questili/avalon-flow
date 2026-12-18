@@ -1,6 +1,4 @@
 import { useMessages } from "gt-react-native";
-import { KIN_MARKETING, kinContactListOfClients } from "@t3tools/client-runtime/kin/kinMarketing";
-import type { KinMarketing } from "@t3tools/contracts";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import {
   useKinClientsStart,
@@ -30,7 +28,6 @@ import {
   kinClientsSearchLabel,
   kinClientsChosenAtom,
   kinClientsChosenKey,
-  kinClientsQuery,
   kinClientsNothing,
   type KinClientsFilter,
   kinProjectsByClient,
@@ -95,7 +92,6 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useKinHostAt } from "./state/useKinHost";
 import { kinBarOneAdd } from "./kinBarAdds";
 import { KinDealsView, KinListPinned, kinScopeMenu } from "./KinDealsList";
-import { useKinExportList, useKinMarketing } from "./KinMarketing";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
 import { useKinSectionNamed, useKinSectionWords, useKinShell } from "./state/useKinShell";
 import { kinSectionNamedWords } from "@t3tools/client-runtime/kin/kinShell";
@@ -514,12 +510,11 @@ type Showing = {
   readonly view: KinProjectsFilter["view"];
 };
 
-/** Which clients, and for someone who sees them all, where they came from. */
+/** Which clients to show. */
 function clientsMenu(
   showing: Showing,
   onShow: (showing: Showing) => void,
   seesClients: boolean,
-  marketing: KinMarketing,
   named: (text: string) => string,
   prospects: boolean,
 ): AppBarMenu["items"] {
@@ -536,48 +531,6 @@ function clientsMenu(
         onPress: () => onShow({ ...showing, clients: { ...clients, show: one.id } }),
       })),
     },
-    ...(!seesClients
-      ? []
-      : [
-          {
-            id: "cameFrom",
-            title: KIN_MARKETING.cameFrom,
-            items: [
-              {
-                id: "cameFrom:anywhere",
-                title: KIN_MARKETING.cameFromAnywhere,
-                selected: clients.cameFrom == null,
-                onPress: () => onShow({ ...showing, clients: { ...clients, cameFrom: null } }),
-              },
-              ...marketing.cameFrom.map((one) => ({
-                id: `cameFrom:${one.source}`,
-                title: one.campaign ? `${one.label} (${KIN_MARKETING.campaign})` : one.label,
-                selected: clients.cameFrom === one.source,
-                onPress: () =>
-                  onShow({ ...showing, clients: { ...clients, cameFrom: one.source } }),
-              })),
-            ],
-          },
-          {
-            id: "tag",
-            title: KIN_MARKETING.tag,
-            items: [
-              {
-                id: "tag:any",
-                title: KIN_MARKETING.anyTag,
-                selected: clients.tag == null,
-                onPress: () => onShow({ ...showing, clients: { ...clients, tag: null } }),
-              },
-              ...marketing.tags.map((tag) => ({
-                id: `tag:${tag}`,
-                title: tag,
-                selected: clients.tag === tag,
-                onPress: () => onShow({ ...showing, clients: { ...clients, tag } }),
-              })),
-            ],
-          },
-        ]
-    ).filter((group) => group.items.length > 1 || !group.items[0]?.selected),
   ];
 }
 
@@ -587,7 +540,6 @@ function showMenu(
   showing: Showing,
   onShow: (showing: Showing) => void,
   seesClients: boolean,
-  marketing: KinMarketing,
   named: (text: string) => string,
   prospects: boolean,
 ): AppBarMenu {
@@ -596,7 +548,7 @@ function showMenu(
     icon: "line.3.horizontal.decrease.circle",
     items:
       tab === "clients"
-        ? clientsMenu(showing, onShow, seesClients, marketing, named, prospects)
+        ? clientsMenu(showing, onShow, seesClients, named, prospects)
         : KIN_PROJECT_VIEWS.map((view) => ({
             id: view.id,
             title: view.label,
@@ -689,11 +641,9 @@ function useClientsShowing(props: ListProps, tab: KinClientsTab) {
     if (next.clients !== showing.clients) appAtomRegistry.set(chosen, next.clients);
     setShown(next);
   };
-  const marketing = useKinMarketing(props);
   const prospects = useKinProspectsShown(props);
   const prospectsHome = useKinProspectsHome(props);
   const prospectsElsewhere = prospectsHome === true;
-  const exporter = useKinExportList(props);
   // Whatever changes, the side shown is kept with it.
   const clientsOf = (shown: KinMineSide) =>
     tab === "clients" ? { ...showing.clients, lookedAfter: lookedAfterOf(shown) } : showing.clients;
@@ -703,28 +653,9 @@ function useClientsShowing(props: ListProps, tab: KinClientsTab) {
       { ...showing, clients: clientsOf(shown) },
       setShowing,
       seesClients,
-      marketing,
       named,
       prospects,
     );
-  // Export sits beside the filter, not inside it: it acts on the list, it doesn't narrow it.
-  const exportFor = (shown: KinMineSide | null): AppBarAction | null =>
-    tab === "clients" && seesClients
-      ? {
-          accessibilityLabel: KIN_MARKETING.exportList,
-          icon: "square.and.arrow.up",
-          onPress: () =>
-            void exporter.run(
-              kinContactListOfClients(
-                kinClientsQuery(
-                  props.orgId,
-                  { ...(shown === null ? (held ?? start) : clientsOf(shown)), text: "" },
-                  { prospectsElsewhere },
-                ),
-              ),
-            ),
-        }
-      : null;
   const onSide = (next: KinMineSide) => {
     setSide(next);
     setShowing({ ...showing, clients: { ...showing.clients, lookedAfter: lookedAfterOf(next) } });
@@ -741,7 +672,6 @@ function useClientsShowing(props: ListProps, tab: KinClientsTab) {
     prospectsHome,
     prospectsElsewhere,
     menuFor,
-    exportFor,
   };
 }
 
@@ -918,7 +848,6 @@ function ClientsSides({
   const clients: ClientsProps = {
     ...props,
     menuFor: shown.menuFor,
-    exportFor: shown.exportFor,
     prospectsElsewhere: shown.prospectsElsewhere,
     showing: {
       show: showing.clients.show,
@@ -954,7 +883,6 @@ export function KinProjectsHome(
     { clients: { show: "open", lookedAfter: "anyone" }, view },
     (next) => setView(next.view),
     false,
-    { tags: [], cameFrom: [] },
     named,
     false,
   );
@@ -979,7 +907,6 @@ type ViewProps = ListProps &
 
 type ClientsProps = Omit<ViewProps, "menu"> & {
   readonly menuFor: (shown: KinMineSide) => AppBarMenu;
-  readonly exportFor: (shown: KinMineSide) => AppBarAction | null;
   readonly prospectsElsewhere: boolean;
   /** Which clients, whoever looks after them. */
   readonly showing: KinClientsFilter;
@@ -1123,8 +1050,7 @@ export function useKinClientsAdd(target: KinWorkTarget, canAdd: boolean) {
 export function useKinUnlistedClients(props: ListProps) {
   const clients = useClientsShowing(props, "clients");
   const { add, addMenu, bring } = useKinClientsAdd(props, clients.seesClients);
-  const share = clients.prospectsHome === null ? null : clients.exportFor(null);
-  return { add, addMenu, bring, share };
+  return { add, addMenu, bring, share: null };
 }
 
 const clientsCount = (list: ClientsList | null) =>
@@ -1243,7 +1169,7 @@ function ClientsView(
       add={add}
       addMenu={addMenu}
       bring={bring}
-      share={props.exportFor(opens ?? "mine")}
+      share={null}
       loading={named("Loading clients")}
       loadFailed={KIN_CLIENTS.loadFailed}
       onOpen={openClient}

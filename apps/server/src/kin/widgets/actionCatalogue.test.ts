@@ -538,45 +538,6 @@ const KIN_CARD_FIXTURES = {
   }),
   "facts.move_due": (env: Env) => milestoneDue(env, "move_due"),
   "facts.keep_due": (env: Env) => milestoneDue(env, "keep_due"),
-  "recommend.suggestion": Effect.fn("test.suggestion")(function* (env: Env) {
-    const limits = (leadUnits: number) =>
-      env.sql`INSERT INTO kin_budget_limits (org_id, limits_json)
-        VALUES (${orgId}, ${JSON.stringify({ leadUnits, workerUnits: 40 })})
-        ON CONFLICT (org_id) DO UPDATE SET limits_json = excluded.limits_json`;
-    yield* limits(100);
-    const recId = "rec-limit";
-    const plan = {
-      kind: "recommend" as const,
-      answer: "not_now" as const,
-      recId,
-      rule: "daily_limit",
-      subject: "daily_limit",
-      change: {
-        kind: "daily_limit" as const,
-        fromLeadUnits: 100,
-        fromWorkerUnits: 40,
-        fromName: "Usual",
-        toLeadUnits: 200,
-        toWorkerUnits: 80,
-        toName: "Twice usual",
-      },
-    };
-    const state = (to: string) =>
-      env.sql`UPDATE kin_recommendations SET state = ${to}
-        WHERE org_id = ${orgId} AND rec_id = ${recId}`;
-    yield* env.sql`INSERT INTO kin_recommendations (org_id, rec_id, rule, subject, widget_id,
-        change_json, noticed, state, posted_at)
-      VALUES (${orgId}, ${recId}, ${plan.rule}, ${plan.subject}, 'run-recommend.suggestion',
-        ${JSON.stringify(plan.change)}, 'The daily limit ran out on 4 of the last 7 days.',
-        'open', ${started})`;
-    return {
-      ready: { input: { plan }, ctx: hostCtx },
-      change: state("stale"),
-      again: state("open").pipe(Effect.as({ input: { plan }, ctx: hostCtx })),
-      witness: env.sql`SELECT state FROM kin_recommendations
-        WHERE org_id = ${orgId} AND rec_id = ${recId}`,
-    };
-  }),
 };
 
 /**
@@ -1208,7 +1169,6 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "facts.waited": ["turn_people", false],
       "facts.move_due": ["turn_people", false],
       "facts.keep_due": ["turn_people", false],
-      "recommend.suggestion": ["company", true],
       "task.done": ["turn_people", false],
       "task.drop": ["turn_people", false],
       "list.create": ["turn_people", false],

@@ -246,23 +246,21 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
           : [
               sharedPart(
                 "header",
-                ctx.inTeamRoom
-                  ? `This turn is in the Team room, chat ${encoded(ctx.input.lane.chatId)}.`
-                  : `Your reply goes to chat ${encoded(ctx.input.lane.chatId)}${
-                      ctx.laneChat == null
-                        ? ""
-                        : ctx.laneChat.kind === "direct"
-                          ? ctx.directWith === null
-                            ? ", your direct chat"
-                            : ctx.directWith?.access === "co_owner"
-                              ? ", your direct chat with a co-owner"
-                              : ctx.ownerOnly
-                                ? ", your direct chat with the owner"
-                                : ", your direct chat with a teammate"
-                          : ctx.laneChat.title === null
-                            ? ", a group"
-                            : `, the group ${encoded(ctx.laneChat.title)}`
-                    }.`,
+                `Your reply goes to chat ${encoded(ctx.input.lane.chatId)}${
+                  ctx.laneChat == null
+                    ? ""
+                    : ctx.laneChat.kind === "direct"
+                      ? ctx.directWith === null
+                        ? ", your direct chat"
+                        : ctx.directWith?.access === "co_owner"
+                          ? ", your direct chat with a co-owner"
+                          : ctx.ownerOnly
+                            ? ", your direct chat with the owner"
+                            : ", your direct chat with a teammate"
+                      : ctx.laneChat.title === null
+                        ? ", a group"
+                        : `, the group ${encoded(ctx.laneChat.title)}`
+                }.`,
               ),
               ...(ctx.laneChat === null
                 ? [
@@ -293,17 +291,12 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                   : [
                       sharedPart(
                         "header",
-                        ctx.groupLine(
-                          ctx.room,
-                          ctx.agentId,
-                          ctx.laneChat.leadAgentId ?? null,
-                          ctx.inTeamRoom,
-                        ),
+                        ctx.groupLine(ctx.room, ctx.agentId, ctx.laneChat.leadAgentId ?? null),
                       ),
                     ]),
               ...(pausedHere === undefined ? [] : [sharedPart("header", pausedHere)]),
               ...(setHere === undefined ? [] : [sharedPart("header", setHere)]),
-              ...(ctx.input.lane.mode === "reply" || ctx.inTeamRoom
+              ...(ctx.input.lane.mode === "reply"
                 ? []
                 : ctx.input.lane.voice === "send" && ctx.input.lane.quiet !== true
                   ? [
@@ -333,9 +326,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                     ? []
                     : [sharedPart("header", "Nobody is waiting on this turn.")]),
             ]),
-        ...(speaking === undefined || ctx.inTeamRoom
-          ? []
-          : [{ ...sharedPart("header", speaking), transient: true }]),
+        ...(speaking === undefined ? [] : [{ ...sharedPart("header", speaking), transient: true }]),
         ...(hasSpeaker ? mailboxLine : []),
         {
           ...sharedPart(
@@ -427,11 +418,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
     entries: Effect.fnUntraced(function* (ctx) {
       const seat = yield* ctx.getSeat();
-      if (
-        seat?.character === undefined ||
-        ctx.inTeamRoom ||
-        !(ctx.input.lane?.mode === "reply" || ctx.replyDue)
-      ) {
+      if (seat?.character === undefined || !(ctx.input.lane?.mode === "reply" || ctx.replyDue)) {
         return [];
       }
       return [partEntry(sharedPart("message", REPLY_SHAPE))];

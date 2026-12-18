@@ -1,5 +1,4 @@
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatId,
   KinPersonId,
   type KinEvent,
@@ -31,8 +30,6 @@ export type Lane = {
   readonly owed: boolean;
   readonly leadName: string;
   readonly direct?: true;
-  /** A Team-room turn: it speaks only through `team_say`, and passing says nothing. */
-  readonly team?: true;
   /**
    * Kin's own review of an outsider's pull request (Kin tells the owner from the post,
    * `askedFor.ts`), or bills read in the background: nothing the model writes reaches a chat.
@@ -134,23 +131,6 @@ export const laneFor = Effect.fn("KinReplyBridge.lane")(
         leadName: lead?.name ?? "Agent",
         quiet: true,
         bills: true,
-      });
-    // Only discussion turns Kin handed on in the Team room (`team:` keys), nothing else there.
-    const [team] = yield* sql<{ others: number }>`SELECT COUNT(e.event_id) FILTER (
-        WHERE e.dedupe_key IS NULL OR e.dedupe_key NOT LIKE 'team:%') AS others
-      FROM kin_events e JOIN kin_chats c ON c.org_id = e.org_id
-        AND c.chat_id = json_extract(e.json, '$.chatId') AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
-      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId}
-        AND e.wakeup_id = ${input.wakeupId} AND c.chat_id = ${chatId}
-      HAVING COUNT(e.event_id) > 0`;
-    if (team !== undefined && team.others === 0)
-      return Option.some<Lane>({
-        chatId: KinChatId.make(chatId),
-        mode: "notice",
-        voice,
-        owed: false,
-        leadName: lead?.name ?? "Agent",
-        team: true,
       });
     const mode = first !== undefined && first.asked === 1 ? "reply" : "notice";
     const waiting = yield* sql`SELECT 1 FROM kin_events e

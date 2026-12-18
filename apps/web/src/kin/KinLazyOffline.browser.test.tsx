@@ -47,7 +47,6 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ...real,
     kinClient: {
       ...real.kinClient,
-      recommendationAskAgain: granted(real.kinClient.recommendationAskAgain),
       memorySaveRules: granted(real.kinClient.memorySaveRules),
     },
   };

@@ -40,7 +40,6 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ...real,
     kinClient: {
       ...real.kinClient,
-      recommendationAskAgain: granted(real.kinClient.recommendationAskAgain),
       memorySaveRules: granted(real.kinClient.memorySaveRules),
     },
   };
@@ -56,7 +55,6 @@ import { KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { setKinDeveloperOn } from "./kinDeveloperState";
 import { KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 
 describe("Kin's Settings while its host is offline", () => {
@@ -103,18 +101,9 @@ describe("This computer in Kin's Settings", () => {
   const developerPages = ["Keyboard shortcuts", "Environments", "All app settings"];
 
   it("keeps pages only a developer reads out of the list", async () => {
-    setKinDeveloperOn(false);
     await using _screen = await open();
     for (const name of developerPages)
       expect(page.getByRole("link", { name }).elements()).toHaveLength(0);
     await expect.element(page.getByRole("link", { name: "Maintenance" })).toBeVisible();
-  });
-
-  it("lists them once Developer mode is on", async () => {
-    setKinDeveloperOn(true);
-    await using _screen = await open();
-    for (const name of developerPages)
-      await expect.element(page.getByRole("link", { name })).toBeVisible();
-    setKinDeveloperOn(false);
   });
 });

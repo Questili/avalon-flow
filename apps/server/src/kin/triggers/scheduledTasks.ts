@@ -1,4 +1,3 @@
-import { unlessSealed } from "../replay/sealed.ts";
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
 import { heldAfterOutside } from "../scheduled/controls.ts";
@@ -481,7 +480,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  yield* unlessSealed(KinSchedules.watchStrayTasks().pipe(Effect.forkScoped));
+  yield* KinSchedules.watchStrayTasks().pipe(Effect.forkScoped);
   const seeded = new Set<string>();
   const lastMinutely = new Map<string, number>();
   const lastScheduleZone = new Map<string, string>();

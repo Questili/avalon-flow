@@ -364,57 +364,46 @@ describe("makeKinClient", () => {
       ),
   );
 
-  it.effect(
-    "never reports a different workflow action or layout edit as saved in an active Space",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const gate = yield* Deferred.make<void>();
-          const started = yield* Deferred.make<void>();
-          const { kinClient, registry, count } = yield* setup({
-            "kin.spaces.shape": () =>
-              Deferred.succeed(started, undefined).pipe(
-                Effect.andThen(Deferred.await(gate)),
-                Effect.as({ ok: true, rev: 8 }),
-              ),
+  it.effect("never reports a different layout edit as saved in an active Space", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        const started = yield* Deferred.make<void>();
+        const { kinClient, registry, count } = yield* setup({
+          "kin.spaces.shape": () =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(gate)),
+              Effect.as({ ok: true, rev: 8 }),
+            ),
+        });
+        const shape = (input: KinSpaceShapeInput) =>
+          Effect.forkChild(
+            Effect.exit(kinClient.spaceShape.run(registry, { environmentId: env, input })),
+            { startImmediately: true },
+          );
+        const base = { orgId: org, space: "tasks", rev: 7 };
+        const first = yield* shape({ ...base, restore: 3 });
+        yield* Deferred.await(started);
+        const abandoned = yield* shape({ ...base, restore: 3 });
+        yield* Fiber.interrupt(abandoned);
+        // The original caller still owns the lane after a second screen stops waiting.
+        const pause = yield* shape({ ...base, archive: true });
+        const review = yield* shape({ ...base, restore: 2 });
+        const undo = yield* shape({ ...base, undo: true });
+        const duplicate = yield* shape({ restore: 3, ...base });
+        yield* Deferred.succeed(gate, undefined);
+        const activated = yield* Fiber.join(first);
+        expect(activated).toEqual(Exit.succeed({ ok: true, rev: 8 }));
+        expect(yield* Fiber.join(duplicate)).toEqual(activated);
+        for (const other of [pause, review, undo]) {
+          const rejected = yield* Fiber.join(other);
+          expect(Exit.isFailure(rejected) && Cause.squash(rejected.cause)).toMatchObject({
+            reason: "conflict",
           });
-          const shape = (input: KinSpaceShapeInput) =>
-            Effect.forkChild(
-              Effect.exit(kinClient.spaceShape.run(registry, { environmentId: env, input })),
-              { startImmediately: true },
-            );
-          const base = { orgId: org, space: "tasks", rev: 7 };
-          const action = {
-            id: "check-task",
-            rev: 1,
-            requestId: "request-1",
-            action: "activate",
-          } as const;
-          const first = yield* shape({ ...base, processAction: action });
-          yield* Deferred.await(started);
-          const abandoned = yield* shape({ ...base, processAction: action });
-          yield* Fiber.interrupt(abandoned);
-          // The original caller still owns the lane after a second screen stops waiting.
-          const pause = yield* shape({ ...base, processAction: { ...action, action: "pause" } });
-          const review = yield* shape({
-            ...base,
-            processAction: { ...action, action: "approve", run: "run-1" },
-          });
-          const undo = yield* shape({ ...base, undo: true });
-          const duplicate = yield* shape({ processAction: { ...action }, ...base });
-          yield* Deferred.succeed(gate, undefined);
-          const activated = yield* Fiber.join(first);
-          expect(activated).toEqual(Exit.succeed({ ok: true, rev: 8 }));
-          expect(yield* Fiber.join(duplicate)).toEqual(activated);
-          for (const other of [pause, review, undo]) {
-            const rejected = yield* Fiber.join(other);
-            expect(Exit.isFailure(rejected) && Cause.squash(rejected.cause)).toMatchObject({
-              reason: "conflict",
-            });
-          }
-          expect(count("kin.spaces.shape")).toBe(1);
-        }),
-      ),
+        }
+        expect(count("kin.spaces.shape")).toBe(1);
+      }),
+    ),
   );
 
   it.effect("creates one agent per org and name in flight, whatever the domain says", () =>

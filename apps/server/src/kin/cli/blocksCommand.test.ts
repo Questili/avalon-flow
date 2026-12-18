@@ -31,7 +31,7 @@ it.effect("prints grouped counts, scoped to a company and the requested days", (
       yield* runKinMigrations();
       yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Fixture', '1970-01-01')`;
       const { record } = yield* KinBlocks.KinBlocks;
-      const hit = { orgId, rule: "role", attempted: "kin.blocks.top", place: "member" } as const;
+      const hit = { orgId, rule: "role", attempted: "kin.host.status", place: "member" } as const;
       yield* record(hit);
       yield* TestClock.adjust(3 * DAY_MS);
       yield* record(hit);
@@ -59,7 +59,7 @@ it.effect("prints grouped counts, scoped to a company and the requested days", (
     ]);
     assert.deepStrictEqual(yield* TestConsole.logLines, [
       "Company\tRule\tDetail\tAttempted\tWhere\tCount",
-      "fixture\trole\t\tkin.blocks.top\tmember\t2",
+      "fixture\trole\t\tkin.host.status\tmember\t2",
       "fixture\ttool.other_machine\t\tdelegate_task\towner\t1",
     ]);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, TestConsole.layer, NetService.layer))),

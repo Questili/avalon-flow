@@ -1,4 +1,3 @@
-import { isSealed } from "../replay/sealed.ts";
 import { LOST_SETUP } from "./personal.ts";
 import {
   kinOwnerLevel,
@@ -45,7 +44,7 @@ import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
-import { followUpsMoved, LIVE_RUN_STATES, scheduledMoved } from "./wait.ts";
+import { LIVE_RUN_STATES, scheduledMoved } from "./wait.ts";
 
 const absent = new KinChatError({
   reason: "not_found",
@@ -53,7 +52,6 @@ const absent = new KinChatError({
 });
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-const replayReadOnly = refused("Scheduled is read-only in a sealed replay.");
 const isChatError = Schema.is(KinChatError);
 const asChatError = (error: unknown) =>
   isChatError(error)
@@ -75,8 +73,8 @@ type Viewer = { readonly personId: string; readonly access: KinPersonAccess };
 
 const CHECK_IN_CONTROLS = "Turn check-ins off or on, or run one now, in Settings → Check-ins.";
 
-function permissions(viewer: Viewer, row: SourceRow, sealed: boolean) {
-  if (sealed || row.checkIn === 1)
+function permissions(viewer: Viewer, row: SourceRow) {
+  if (row.checkIn === 1)
     return { pause: false, resume: false, delete: false, runNow: false, edit: false };
   const own = viewer.personId === row.ownerId;
   const owner = kinOwnerLevel(viewer.access);
@@ -184,7 +182,6 @@ export class KinScheduled extends Context.Service<
 >()("t3/kin/scheduled/KinScheduled") {}
 
 const make = Effect.gen(function* () {
-  const sealed = yield* isSealed;
   const sql = yield* SqlClient.SqlClient;
   const cards = {
     sql,
@@ -245,7 +242,7 @@ const make = Effect.gen(function* () {
     const viewer = yield* viewerOf(actor, input.orgId);
     const [row] = yield* visibleRows(viewer, input.orgId, input.id);
     if (row === undefined) return yield* absent;
-    return { row, viewer, can: permissions(viewer, row, sealed) };
+    return { row, viewer, can: permissions(viewer, row) };
   });
 
   const present = Effect.fn("KinScheduled.present")(function* (
@@ -320,11 +317,9 @@ const make = Effect.gen(function* () {
       lastRun,
       ...(row.runState === null ? {} : { runState: row.runState }),
       can: {
-        ...permissions(viewer, row, sealed),
+        ...permissions(viewer, row),
         edit:
-          native !== undefined &&
-          permissions(viewer, row, sealed).edit &&
-          schedule.type === "fixed_time",
+          native !== undefined && permissions(viewer, row).edit && schedule.type === "fixed_time",
       },
     };
   });
@@ -393,7 +388,6 @@ const make = Effect.gen(function* () {
 
   const pause = Effect.fn("KinScheduled.pause")(
     function* (actor: PersonIdentity, input: KinScheduledPause) {
-      if (sealed) return yield* replayReadOnly;
       const { row, viewer, can } = yield* lookup(actor, input);
       if (!can.pause) {
         if (paused(row)) return;
@@ -419,7 +413,6 @@ const make = Effect.gen(function* () {
 
   const resume = Effect.fn("KinScheduled.resume")(
     function* (actor: PersonIdentity, input: KinScheduledKey) {
-      if (sealed) return yield* replayReadOnly;
       const { row, viewer, can } = yield* lookup(actor, input);
       if (!paused(row)) return;
       if (!can.resume) {
@@ -447,7 +440,6 @@ const make = Effect.gen(function* () {
 
   const remove = Effect.fn("KinScheduled.delete")(
     function* (actor: PersonIdentity, input: KinScheduledKey) {
-      if (sealed) return yield* replayReadOnly;
       const { row, can } = yield* lookup(actor, input);
       if (!can.delete)
         return yield* refused(
@@ -484,7 +476,6 @@ const make = Effect.gen(function* () {
             closed: "cancelled",
             restartable: true,
           });
-          yield* followUpsMoved(orgId);
         }
       }
       const triggers = row.kind === "once" ? [row.id, `deferral:${row.itemId}:heads_up`] : [row.id];
@@ -502,7 +493,6 @@ const make = Effect.gen(function* () {
 
   const runNow = Effect.fn("KinScheduled.runNow")(
     function* (actor: PersonIdentity, input: KinScheduledKey) {
-      if (sealed) return yield* replayReadOnly;
       const { row, can } = yield* lookup(actor, input);
       if (!can.runNow)
         return yield* refused(
@@ -563,7 +553,6 @@ const make = Effect.gen(function* () {
     actor: PersonIdentity,
     input: KinScheduledEdit,
   ) {
-    if (sealed) return yield* replayReadOnly;
     const { row, can } = yield* lookup(actor, input);
     if (row.checkIn === 1) return yield* refused(CHECK_IN_CONTROLS);
     if (row.ownerId !== actor.personId)
@@ -608,7 +597,6 @@ const make = Effect.gen(function* () {
   const attach = Effect.fn("KinScheduled.attach")(function* (
     service: Native.KinSchedules["Service"],
   ) {
-    if (sealed) return;
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         native = service;

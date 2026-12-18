@@ -40,7 +40,7 @@ import {
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { BrainIcon, ChevronRightIcon, PencilIcon, ScrollTextIcon } from "lucide-react";
+import { BrainIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { KinMarkdown } from "./KinMarkdown";
@@ -81,7 +81,7 @@ import { useNowMinuteMs } from "./useKinClock";
 import { Skeleton } from "../components/ui/skeleton";
 
 type KinAgentOpenSettings = (
-  section: "check-ins" | "connections" | "memory" | "watches",
+  section: "check-ins" | "connections" | "memory",
   find?: string,
 ) => void;
 
@@ -487,10 +487,6 @@ function AgentPageBody(props: {
               />
             )}
             <div className="flex flex-wrap gap-1">
-              <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("watches")}>
-                <ScrollTextIcon />
-                {KIN_SETTINGS_PAGE_TITLES.watches}
-              </Button>
               <Button
                 size="xs"
                 variant="ghost"

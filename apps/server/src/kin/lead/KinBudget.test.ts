@@ -1,4 +1,3 @@
-import * as KinWhy from "../why/KinWhy.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   KinAgentId,
@@ -95,14 +94,6 @@ describe("KinBudget", () => {
       const [row] = yield* sql<{ notified: number | null }>`SELECT exhausted_notified_at AS notified
         FROM kin_budget WHERE org_id = ${orgId}`;
       assert.strictEqual(row?.notified !== null, limited);
-      // The developer panel's allowances show a limit only while one holds work.
-      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
-      const health = (yield* diagnostics.health({ orgId })).entries;
-      for (const kind of ["agent_units", "teammate_units", "delegated_units"])
-        assert.include(
-          health.find((entry) => entry.kind === kind),
-          { code: "allowance", limit: limited ? 0 : null },
-        );
     }).pipe(Effect.provide(budgetLayer.pipe(Layer.provideMerge(workLimitsForTest(limited))))),
   );
   it.effect(
@@ -720,11 +711,6 @@ describe("KinBudget", () => {
       yield* budget.charge({ orgId, wakeupId: own, usage });
       assert.include(yield* budget.get(orgId), { ownerUnits: 55.5, teammateUnits: 111 });
       assert.strictEqual((yield* budget.admit(orgId, "P3", "owner")).remaining, 44.5 / 100);
-      const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
-      assert.include(
-        (yield* diagnostics.health({ orgId })).entries.find(({ kind }) => kind === "agent_units"),
-        { used: 55.5, limit: 100 },
-      );
       // A co-owner's request spends as the owner's, not the teammates'.
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access) VALUES ('asha', ${orgId}, 'asha', 'Asha', '1970-01-01T00:00:00.000Z', 'co_owner')`;
       const asked = {

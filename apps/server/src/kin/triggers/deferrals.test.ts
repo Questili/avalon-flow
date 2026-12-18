@@ -1,4 +1,4 @@
-import * as KinWhy from "../why/KinWhy.ts";
+import * as KinWhy from "../agentReasons/KinWhy.ts";
 import * as Handler from "../handler/KinHandler.ts";
 import { KinDeferralSweep } from "../handler/kinds/deferral.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";

@@ -4,7 +4,6 @@ import {
   IsoDateTime,
   KIN_ASK_BLOCKS_VERSION,
   KIN_CHOICE_DISMISS_ACTION,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAskBlocks,
   decodeKinAskBlocks,
   type KinAskId,
@@ -798,7 +797,6 @@ const make = Effect.gen(function* () {
         readonly via: "tap" | "words";
         readonly clientActionId: string | null;
       };
-      readonly showOutcome?: boolean;
       readonly replacedBy?: KinWidgetId;
       /** Ends it with no agent told: a retired agent's, or the host's own close. */
       readonly retiring?: true;
@@ -821,9 +819,7 @@ const make = Effect.gen(function* () {
       const widget = stored.value;
       const card = yield* decodeCard(widget.state);
       const line =
-        answer === undefined || extra?.showOutcome
-          ? ""
-          : answerLine(answer.saved, decodeKinAskBlocks(card.blocks));
+        answer === undefined ? "" : answerLine(answer.saved, decodeKinAskBlocks(card.blocks));
       const updated = yield* repo.updateWidget({
         ...widget,
         audience: "chat",
@@ -1235,7 +1231,6 @@ const make = Effect.gen(function* () {
       asked !== undefined &&
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
-      askerChat.teamId !== KIN_TEAM_ROOM_TEAM_ID &&
       !isPrivateOnlyAsk(card) &&
       outside === undefined &&
       privatePerson === null;
@@ -1858,8 +1853,6 @@ const make = Effect.gen(function* () {
       plan?.kind === "mail_send" &&
       (yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending";
     yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
-      // A button label in answerWords would hide the live replay count on both clients.
-      showOutcome: plan?.kind === "recommend" && plan.change.kind === "bank_ending",
       ...(awaitSend ? { awaitSend: true as const } : {}),
       answer: {
         saved,

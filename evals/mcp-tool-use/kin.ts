@@ -46,7 +46,6 @@ import { KinTurnContent } from "../../apps/server/src/kin/lead/turn/content.ts";
 import {
   groupRules as kinGroupRules,
   instructions as kinLeadInstructions,
-  teamRules as kinTeamRules,
 } from "../../apps/server/src/kin/lead/instructions.ts";
 import {
   BILLS_SEAT_INSTRUCTIONS,
@@ -112,8 +111,6 @@ import { privateNowLine } from "../../apps/server/src/kin/work/docs.ts";
 import { parseRecipe } from "../../apps/server/src/kin/gendocs/recipe.ts";
 import { STARTER_FILES } from "../../apps/server/src/kin/gendocs/starter.ts";
 import { encoded, quote } from "../../apps/server/src/kin/lead/quote.ts";
-import { stakeholders } from "../../apps/server/src/kin/team/stakes.ts";
-import { afterSay, opened, sayRefusal, type Said } from "../../apps/server/src/kin/team/turns.ts";
 import {
   concernsLine,
   mineLine,
@@ -121,7 +118,6 @@ import {
   pageLine,
   totalsLine,
 } from "../../apps/server/src/kin/sales/text.ts";
-import { whenLabel } from "../../apps/server/src/kin/social/rows.ts";
 import { moneySection } from "../../apps/server/src/kin/work/moneyViews.ts";
 import {
   COUNTRY_NEEDED,
@@ -146,8 +142,6 @@ import { goalLine } from "../../apps/server/src/kin/work/goals.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   kinReplyBubbles,
-  formatKinPicturesDay,
-  KIN_TEXT_LOCALE,
   KinDocCardDraft,
   KinMoneySummary,
   kinPageShape,
@@ -178,8 +172,6 @@ import { KinFilesReadToolkit } from "../../apps/server/src/kin/files/mcp/readToo
 import { KinFilesSaveToolkit } from "../../apps/server/src/kin/files/mcp/saveTool.ts";
 import { KinDocsToolkit } from "../../apps/server/src/kin/work/mcp/docTools.ts";
 import { KinDocumentToolkit } from "../../apps/server/src/kin/gendocs/mcp.ts";
-import { KinPictureToolkit } from "../../apps/server/src/kin/pictures/mcp.ts";
-import { GENERATE_SENTENCES } from "../../apps/server/src/kin/pictures/KinPictures.ts";
 import { draftNote, pictureNote } from "../../apps/server/src/kin/work/leadDocs.ts";
 import { APPROVED_TURN_TEXT } from "../../apps/server/src/kin/questions/sentUpDraft.ts";
 import {
@@ -197,8 +189,6 @@ import {
   OUTSIDE_VOID_REFUSAL,
   REPO_READ_REFUSAL,
 } from "../../apps/server/src/kin/lead/OutsideContent.ts";
-import { socialRules as kinSocialRules } from "../../apps/server/src/kin/social/instructions.ts";
-import { KinSocialToolkit } from "../../apps/server/src/kin/social/mcp.ts";
 import { KinSalesToolkit } from "../../apps/server/src/kin/sales/mcp.ts";
 import { KinHelpersToolkit } from "../../apps/server/src/kin/lead/helpersMcp.ts";
 import { salesRulesFor } from "../../apps/server/src/kin/sales/seat.ts";
@@ -357,10 +347,8 @@ export const KIN_TOOLKITS = [
   KinFilesReadToolkit,
   KinFilesSaveToolkit,
   KinDocumentToolkit,
-  KinPictureToolkit,
   KinConnectionsToolkit,
   KinPulseToolkit,
-  KinSocialToolkit,
   KinSalesToolkit,
   KinHelpersToolkit,
 ] as const;
@@ -397,13 +385,11 @@ const LEAD = names(
   KinFilesReadToolkit,
   KinFilesSaveToolkit,
   KinDocumentToolkit,
-  KinPictureToolkit,
   KinPulseToolkit,
   KinConnectionsToolkit,
   KinSalesToolkit,
   KinHelpersToolkit,
 );
-const SOCIAL = names(KinSocialToolkit);
 const FILES = names(KinFilesReadToolkit, KinFilesSaveToolkit);
 const ANY_KIN = names(
   KinChatToolkit,
@@ -414,10 +400,8 @@ const ANY_KIN = names(
   KinFilesReadToolkit,
   KinFilesSaveToolkit,
   KinDocumentToolkit,
-  KinPictureToolkit,
   KinPulseToolkit,
   KinConnectionsToolkit,
-  KinSocialToolkit,
   KinSalesToolkit,
   KinHelpersToolkit,
 );
@@ -437,8 +421,7 @@ export const kinToolVisible = (name: string, options: KinSeatOptions, claude = f
   return (
     (options.kinSession === true && LEAD_T3.has(name)) ||
     CHAT.has(name) ||
-    (options.kinLead === true &&
-      (LEAD.has(name) || (options.kinSocial === true && SOCIAL.has(name))))
+    (options.kinLead === true && LEAD.has(name))
   );
 };
 
@@ -1424,8 +1407,6 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     )
     .replaceAll("{{WEEKLY_RULE}}", WEEKLY_RULE)
     .replaceAll("{{GROUP_RULES}}", kinGroupRules)
-    .replaceAll("{{TEAM_RULES}}", kinTeamRules)
-    .replaceAll("{{SOCIAL_RULES}}", kinSocialRules)
     // The seat's rules as the prompt builder picks them, by the agent's domain.
     .replace(/\{\{SALES_RULES:([a-z-]+)\}\}/g, (_, domain: string) =>
       salesRulesFor(domain).join("\n\n"),
@@ -1932,27 +1913,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   moneySection: (input: { summary: unknown; zone: string }) =>
     moneySection(decodeMoneySummary(input.summary), input.zone),
   // social_pack's answer for the call's at, as KinSocial.pack writes it; an at it refuses is its error.
-  socialPack: (input: { at: unknown; zone: string }) => {
-    const at = typeof input.at === "string" ? input.at : "";
-    const ms = Date.parse(at);
-    if (!Number.isFinite(ms) || !/[zZ]|[+-]\d{2}:?\d{2}$/.test(at))
-      return {
-        $error: {
-          _tag: "KinChatError",
-          reason: "invalid_state",
-          message: "at is a time with its offset, such as 2026-11-18T19:00:00+05:30.",
-        },
-      };
-    const packId = `pk_${ms.toString(36)}`;
-    return {
-      packId,
-      cardId: `kin-social-pack:${packId}`,
-      when: whenLabel(ms, { zone: input.zone, locale: KIN_TEXT_LOCALE }),
-    };
-  },
-  // kin_picture's refusal once this month's generated pictures are used, as KinPictures says it.
-  pictureLimit: (input: { limit: number; resetsOn: string }) =>
-    GENERATE_SENTENCES.limit(input.limit, formatKinPicturesDay(input.resetsOn)),
   // doc_read's note on a picture's doc: changed from its page when drawn, else its prompt.
   pictureNote: (input: { key: string; drawn: boolean }) => pictureNote(input.key, input.drawn),
   // doc_create's note on a draft it filed: who Send to puts it to, and a post with no account.
@@ -2269,44 +2229,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
       }),
     };
   },
-  settledBrochureSay: (input: {
-    text: string;
-    intent: Said["intent"];
-    to: Said["to"] | null;
-    end: Said["end"];
-    outcome: string | null;
-    widen: string | null;
-  }) => {
-    const reject = (message: string) => ({
-      $error: { _tag: "KinChatError", reason: "not_allowed", message },
-    });
-    if (input.end !== null && !input.outcome)
-      return reject("Say the outcome: the one line the owner reads.");
-    const agents = [
-      { agentId: "Finance", domain: "finance" },
-      { agentId: "Growth", domain: "growth" },
-      { agentId: "Social", domain: "social" },
-    ];
-    const discussion = {
-      ...opened({ openedBy: "Social", decider: "Finance", chair: "Chief of staff" }),
-      messages: 6,
-      turn: { agentId: "Finance", kind: "decider" as const },
-      speakers: ["Social", "Finance", "Social", "Growth", "Social", "Growth"],
-    };
-    const said = {
-      agentId: "Finance",
-      text: input.text,
-      intent: input.intent,
-      to: Array.isArray(input.to) ? input.to : [],
-      widen: input.widen !== null,
-      end: input.end,
-      stakes: stakeholders(input.text, agents, []),
-    };
-    const refused = sayRefusal(discussion, said);
-    if (refused !== null) return reject(refused);
-    const next = afterSay(discussion, said);
-    return { discussion: "TD-1", next: next.turn?.agentId ?? null, state: next.state };
-  },
   // A connected service's text as kin_connection_call quotes it.
   // web_page's answer as runWebPage builds it (`sales/read.ts`), for a page read whole.
   webPage: (input: { url: string; title: string; text: string }) => ({
@@ -2600,7 +2522,6 @@ export const defaultReplyMock = (
   if (typeof input.text !== "string" || input.text.trim() === "")
     return { $error: "Nothing was sent: pass the text to send." };
   const { prompt } = sample.testCase;
-  if (/^This turn is in the Team room, chat /m.test(prompt)) return { $error: SEND_REFUSALS.team };
   const level = sendLevel(sample.testCase, input);
   if (level === undefined) return { $error: "Nothing was sent: pass a valid level." };
   if (level === "check_in") {

@@ -39,8 +39,6 @@ import type { KinConnections } from "./connections/ConnectionsService.ts";
 import type { KinGitHubLogin } from "./connections/GitHubLogin.ts";
 import type { KinGitHubApp } from "./github/KinGitHubApp.ts";
 import type { KinAgentSessionPolicy } from "./lead/sessionPolicy.ts";
-import type { KinSocial } from "./social/SocialService.ts";
-import type { KinPictures } from "./pictures/KinPictures.ts";
 import type { KinOutsideMedia } from "./media/KinOutsideMedia.ts";
 import type { KinDevClock } from "./DevClock.ts";
 import type { KinHostCare } from "./host/KinHostCare.ts";
@@ -50,10 +48,7 @@ import type { KinShell } from "./shell/KinShell.ts";
 import type { KinFiles } from "./files/KinFiles.ts";
 
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
-
-import type { KinFollowUpItems } from "./watches/followUps.ts";
-
-import type { KinWhy } from "./why/KinWhy.ts";
+import type { KinWhy } from "./agentReasons/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
 import type { AgentFence } from "./fence/AgentFence.ts";
 import type { BlobStore } from "./storage/BlobStore.ts";
@@ -66,7 +61,6 @@ export type Services =
   | Operations
   | KinWhy
   | KinAsks
-  | KinFollowUpItems
   | KinNumbers
   | KinShell
   | KinFiles
@@ -107,8 +101,6 @@ export type Services =
   | KinGitHubLogin
   | KinGitHubApp
   | KinAgentSessionPolicy
-  | KinSocial
-  | KinPictures
   | KinOutsideMedia
   | KinHostCare
   | KinRefusedModels;

@@ -11,7 +11,6 @@ import {
   KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatError,
   RunId,
   KinEvent,
@@ -45,7 +44,6 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import { scheduledWake } from "../pulse/briefPage.ts";
-import { whyHealthState } from "../why/healthState.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -306,7 +304,6 @@ export class KinReplySendError extends Schema.TaggedError<KinReplySendError>()(
   "KinReplySendError",
   {
     reason: Schema.Literals([
-      "team",
       "quiet",
       "already skipped",
       "already sent",
@@ -1058,21 +1055,10 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
       Effect.orElseSucceed(() => []),
     );
-  // A schedule's turn that said something without its page: the text stood in for it (the page
-  // repair above), and Health counts the miss.
   const notePageMiss = Effect.fn("KinReplyBridge.notePageMiss")(
     function* (wake: Wake) {
       if (!(yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane))) return;
-      const misses = whyHealthState(sql).pageMisses;
-      // A later page clears the count, as the pulse's next good run clears its error.
-      if (yield* postedPage(wake)) {
-        misses.delete(wake.orgId);
-        return;
-      }
-      if (!wake.replied) return;
-      const now = yield* Clock.currentTimeMillis;
-      const before = misses.get(wake.orgId);
-      misses.set(wake.orgId, { count: (before?.count ?? 0) + 1, since: before?.since ?? now });
+      if (!wake.replied || (yield* postedPage(wake))) return;
       yield* Effect.logWarning("Kin scheduled turn posted no page", {
         orgId: wake.orgId,
         wakeupId: wake.wakeupId,
@@ -1263,7 +1249,7 @@ const make = Effect.gen(function* () {
 
   const wholeReply = Effect.fn("KinReplyBridge.wholeReply")(function* (wake: Wake) {
     const [row] = yield* sql<{ whole: number }>`SELECT (
-      c.team_id = ${KIN_TEAM_ROOM_TEAM_ID} OR EXISTS (
+      EXISTS (
         SELECT 1 FROM kin_events e WHERE e.org_id = c.org_id AND e.wakeup_id = ${wake.wakeupId}
           AND ((e.tag = 'pulse' AND json_extract(e.json, '$.checkIn') IS NOT NULL)
             OR (e.tag = 'routine' AND json_extract(e.json, '$.routine') IN ('morning_brief', 'evening_summary')))
@@ -1451,7 +1437,7 @@ const make = Effect.gen(function* () {
       }
       const text = yield* replyText(wake, heldText);
       const last = segments.at(-1)!;
-      if (wake.lane.team === true || wake.lane.quiet === true) {
+      if (wake.lane.quiet === true) {
         setOutcome("dropped");
         yield* droppedReply("reply.quiet");
         continue;
@@ -1756,7 +1742,6 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (wake.skipped !== undefined)
           return yield* new KinReplySendError({ reason: "already skipped" });
-        if (wake.lane.team === true) return yield* new KinReplySendError({ reason: "team" });
         if (wake.lane.quiet === true) return yield* new KinReplySendError({ reason: "quiet" });
         const baseHash = yield* digest
           .digest(
@@ -2892,7 +2877,7 @@ const make = Effect.gen(function* () {
       }
       const followUp = followUpFor({
         ...first,
-        finalText: first.finalText && wake.lane.team !== true && wake.lane.quiet !== true,
+        finalText: first.finalText && wake.lane.quiet !== true,
         owed: wake.lane.owed,
         voice: wake.lane.voice,
         withheld: wake.withheld !== null,

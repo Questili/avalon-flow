@@ -1650,14 +1650,14 @@ describe("Kin streams", () => {
       }),
   );
 
-  it.effect("rereads the leads when a group or the Team room starts or stops working", () =>
+  it.effect("rereads the leads when a group starts or stops working", () =>
     Effect.gen(function* () {
       const provide = yield* provider(
         yield* SubscriptionRef.make<Option.Option<RpcSession>>(Option.none()),
         new Map(),
       );
       const group = (working: boolean) =>
-        ({ ...summary("team-room"), kind: "team_group", working }) as KinChatSummary;
+        ({ ...summary("launch-group"), kind: "team_group", working }) as KinChatSummary;
       const view = (...chats: ReadonlyArray<KinChatSummary>) =>
         ({ value: { chats } }) as unknown as KinSynced<KinInboxState>;
       const rereads: Array<ReadonlyArray<string>> = [];
@@ -1707,7 +1707,7 @@ describe("Kin streams", () => {
         ...(progress === true ? { progress: true as const } : {}),
       }) as unknown as KinMessage;
     const visibleKeys = (state: KinChatState) =>
-      buildKinFeedRows(state.messages, viewer, new Set(), undefined, [], false, state.clearUpdates)
+      buildKinFeedRows(state.messages, viewer, undefined, [], state.clearUpdates)
         .filter((row) => row.type === "message")
         .map((row) => row.key);
 

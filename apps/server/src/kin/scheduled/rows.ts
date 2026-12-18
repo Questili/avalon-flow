@@ -1,4 +1,3 @@
-import { isSealed } from "../replay/sealed.ts";
 import { nativeSetupMissing, reminderSetupMissing, teammateScheduleSql } from "./personal.ts";
 import {
   type KinScheduledId,
@@ -146,7 +145,6 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
     readonly includeCheckIns?: boolean;
   } = {},
 ) {
-  const nativeTable = (yield* isSealed) ? "kin_replay_native_schedules" : "scheduled_tasks";
   // One set in a turn private to its person (`private_to`): anyone else reads only that it exists.
   const hidden =
     filter.reader === undefined
@@ -172,7 +170,7 @@ export const scheduleRows = Effect.fn("KinScheduled.rows")(function* (
       s.check_in = 1 AND NOT ${teammateScheduleSql(sql)} AS check_in,
       s.source_event LIKE 'kin-seed:%'
         OR (s.check_in = 1 AND s.schedule_id IN ${sql.in(SEEDED_CHECK_IN_IDS)}) AS seeded
-    FROM kin_schedules s JOIN ${sql.literal(nativeTable)} n ON n.task_id = s.task_id
+    FROM kin_schedules s JOIN scheduled_tasks n ON n.task_id = s.task_id
     WHERE s.org_id = ${orgId} AND s.deleted_at IS NULL
       AND (((s.check_in = 0 OR ${teammateScheduleSql(sql)}) AND (s.source_event NOT LIKE 'kin-settings:%'
         OR s.source_event = 'kin-settings:scheduled:' || s.org_id || ':' || s.schedule_id))

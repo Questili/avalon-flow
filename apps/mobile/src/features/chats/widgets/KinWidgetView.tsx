@@ -22,7 +22,6 @@ import {
   kinCardView,
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { useKinModelName } from "../state/useKinModelName";
-import { KinApprovalCard } from "./KinApprovalCard";
 import { KinBillBatchCard } from "./KinBillBatchCard";
 import { KinChart } from "./KinChart";
 import { KinChoiceCard } from "./KinChoiceCard";
@@ -34,7 +33,6 @@ import { KinHostTroubleCard } from "./KinHostTroubleCard";
 import { KinMailRuleCard } from "./KinMailRuleCard";
 import { KinMemoryChangesCard } from "./KinMemoryChangesCard";
 import { KinMoneyInCheckCard } from "./KinMoneyInCheckCard";
-import { KinSocialPackCard, KinSocialWeekCard } from "./KinSocialCards";
 import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
 import { KinTaskCard } from "./KinTaskCard";
 import { KinVisual } from "./KinVisual";
@@ -126,8 +124,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
       return <KinDigestCard digest={view.digest} onOpenLink={props.onOpenLink} />;
     case "memory_changes":
       return <KinMemoryChangesCard changes={view.changes} environmentId={props.environmentId} />;
-    case "approval":
-      return <KinApprovalCard approval={view.approval} />;
     case "doc":
       return props.widget === undefined ? null : (
         <KinDocCard
@@ -158,10 +154,6 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
       );
     case "money_in_check":
       return <KinMoneyInCheckCard check={view.check} />;
-    case "social_week":
-      return <KinSocialWeekCard week={view.week} environmentId={props.environmentId} />;
-    case "social_pack":
-      return <KinSocialPackCard pack={view.pack} environmentId={props.environmentId} />;
     case "host_trouble":
       return <KinHostTroubleCard widget={view.widget} environmentId={props.environmentId} />;
     case "mail_rule":

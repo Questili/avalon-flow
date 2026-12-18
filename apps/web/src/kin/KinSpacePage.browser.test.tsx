@@ -8,10 +8,6 @@ import {
   KinOrgId,
   KinPersonId,
   KinRecordKey,
-  KinRecordId,
-  kinSpaceStarterEntries,
-  type KinRecordDetail,
-  type KinProjectPage,
   type KinSpaceBlock,
   type KinSpaceView,
 } from "@t3tools/contracts";
@@ -27,7 +23,6 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { ToastProvider } from "../components/ui/toast";
 import { KinSpacePage } from "./KinSpacePage";
 import { kinClient } from "./kinClient";
-import { kinHookApp } from "./kinHookApp";
 import { makeSpaceTestRegistry, SPACE_TEST_ZOYA } from "./space/space.testkit";
 
 const composedSpace = (space: string, blocks: ReadonlyArray<KinSpaceBlock>): KinSpaceView => ({
@@ -350,105 +345,17 @@ it("keeps a Space mounted on a shell rename but clears it when a section is swit
   await expect.element(heading).not.toBeInTheDocument();
 });
 
-it("explains which private workflows will pause and that restore does not resume them", async () => {
-  for (const privateArchived of [false, true]) {
-    await using _route = await renderSpace(
-      {
-        ...composedSpace("mine-inventedrota00001", []),
-        privateArchived,
-        processes: privateArchived
-          ? []
-          : [
-              {
-                id: "flow-1",
-                name: "Check the new rota",
-                rev: 2,
-                status: "active",
-                summary: "When a task starts, send me a message.",
-                manual: false,
-              },
-            ],
-      },
-      privateArchived ? "restore" : "archive",
-    );
-    await page.getByRole("button", { name: "Your layout" }).click();
-    const name = privateArchived ? "Restore space" : "Archive space";
-    await page.getByRole("menuitem", { name }).click();
-    const dialog = page.getByRole("dialog", { name });
-    await expect
-      .element(dialog.getByText(privateArchived ? /Workflows stay paused/ : /Check the new rota/))
-      .toBeVisible();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
-  }
-});
-
-it("lists active team workflows on team Space archive, including peers’, and shows no list when none", async () => {
-  const baseTeam: KinSpaceView = {
-    ...composedSpace("team-inventedrota00001", []),
-    body: {
-      name: "Team rota",
-      version: 1,
-      composed: true,
-      pages: [{ id: "home", blocks: [] }],
-    },
-    from: "starter",
-    team: { rev: 1, edit: true, manage: true, shown: true },
-  };
-  {
-    await using _route = await renderSpace(
-      {
-        ...baseTeam,
-        processes: [
-          {
-            id: "flow-1",
-            name: "Check the weekly rota",
-            rev: 2,
-            status: "active",
-            summary: "When a task starts, send me a message.",
-            manual: false,
-          },
-          {
-            id: "flow-2",
-            name: "Notify ops on urgent tasks",
-            rev: 1,
-            status: "active",
-            otherMaker: "Meera",
-            summary: "",
-            manual: false,
-          },
-          {
-            id: "flow-3",
-            name: "Paused draft workflow",
-            rev: 1,
-            status: "paused",
-            summary: "",
-            manual: false,
-          },
-        ],
-      },
-      "team-archive-with-active",
-    );
-    await page.getByRole("button", { name: "Team layout" }).click();
-    await page.getByRole("menuitem", { name: "Team layout" }).click();
-    await page.getByRole("button", { name: "Archive space" }).click();
-    const dialog = page.getByRole("dialog", { name: "Archive space" });
-    await expect.element(dialog.getByText(/These workflows will pause:/)).toBeVisible();
-    await expect.element(dialog.getByText(/Check the weekly rota/)).toBeVisible();
-    await expect.element(dialog.getByText(/Notify ops on urgent tasks/)).toBeVisible();
-    await expect.element(dialog.getByText(/Paused draft workflow/)).not.toBeInTheDocument();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-  }
-  {
-    await using _route = await renderSpace({ ...baseTeam, processes: [] }, "team-archive-none");
-    await page.getByRole("button", { name: "Team layout" }).click();
-    await page.getByRole("menuitem", { name: "Team layout" }).click();
-    await page.getByRole("button", { name: "Archive space" }).click();
-    const dialog = page.getByRole("dialog", { name: "Archive space" });
-    await expect.element(dialog.getByText("Nothing runs from this Space.")).toBeVisible();
-    await expect.element(dialog.getByText(/These workflows will pause:/)).not.toBeInTheDocument();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-  }
+it("says what archiving a private Space keeps", async () => {
+  await using _mine = await renderSpace(
+    { ...composedSpace("mine-inventedrota00001", []), privateArchived: false },
+    "archive-private",
+  );
+  await page.getByRole("button", { name: "Your layout" }).click();
+  await page.getByRole("menuitem", { name: "Archive space" }).click();
+  const mine = page.getByRole("dialog", { name: "Archive space" });
+  await expect.element(mine.getByText(/Your records and layout stay intact/)).toBeVisible();
+  await mine.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(mine).not.toBeInTheDocument();
 });
 
 /** Sheets and dialogs on screen, counted as the UI walk's one-sheet rule counts them. */
@@ -493,186 +400,3 @@ it("opens Add field in place of Team layout, and Cancel brings Team layout back"
   await expect.poll(overlaysShown).toBe(1);
   await expect.element(page.getByRole("button", { name: "Add field" })).toHaveFocus();
 });
-
-it("offers only the matching workflow on the opened record", async () => {
-  const key = KinRecordKey.make("T-7");
-  const view = composedSpace("tasks", []);
-  const flow = {
-    id: "follow-up",
-    name: "Schedule follow-up",
-    rev: 2,
-    status: "active",
-    manual: false,
-    summary: "Create a follow-up task.",
-    recordList: "work",
-  } as const;
-  await using space = await renderSpace(
-    {
-      ...view,
-      body: {
-        ...view.body,
-        name: "Studio tasks",
-        pages: [
-          ...view.body.pages,
-          {
-            id: "account",
-            param: "key",
-            blocks: [{ type: "record", id: "task", list: "work", fields: ["title", "state"] }],
-          },
-        ],
-      },
-      lists: [
-        {
-          list: "work",
-          fields: [
-            { name: "title", label: "Title", kind: "text", writes: false },
-            { name: "state", label: "Status", kind: "text", writes: false },
-          ],
-          rows: [],
-          more: 1,
-        },
-      ],
-      opened: [
-        {
-          list: "work",
-          row: {
-            key,
-            rev: 1,
-            values: { title: "Prepare studio tour", state: "Open" },
-            can: { edit: false, remove: false },
-          },
-        },
-      ],
-      processes: [flow, { ...flow, id: "other", recordList: "projects", name: "Review project" }],
-    },
-    "record-workflow",
-  );
-  await space.go({ page: "account", open: key });
-  await expect.element(page.getByText("Prepare studio tour").first()).toBeVisible();
-  expect(page.getByRole("button", { name: "Review project" }).query()).toBeNull();
-  await expect.element(page.getByRole("button", { name: flow.name })).toBeVisible();
-});
-
-it.each(["tasks", "projects"] as const)(
-  "runs a workflow on the built-in %s detail, not its list",
-  async (home) => {
-    const task = home === "tasks";
-    const key = KinRecordKey.make(task ? "W-8" : "P-4");
-    const title = task ? "Book the studio" : "Spring exhibition";
-    const name = task ? "Schedule follow-up" : "Prepare project update";
-    const flow = {
-      id: "follow-up",
-      name,
-      rev: 2,
-      status: "active",
-      manual: false,
-      summary: "Check the next steps.",
-      recordList: task ? "work" : "projects",
-    } as const;
-    const view = {
-      ...composedSpace(home, []),
-      from: "starter" as const,
-      body: {
-        name: task ? "Tasks" : "Projects",
-        version: 1 as const,
-        pages: [{ id: "home", blocks: [kinSpaceStarterEntries(home)] }],
-      },
-      processes: [
-        flow,
-        { ...flow, id: "paused", name: "Send reminder", status: "paused" as const },
-      ],
-    };
-    const time = "2026-12-14T10:00:00.000Z";
-    const owner = { _tag: "person", personId: SPACE_TEST_ZOYA } as const;
-    const base = {
-      recordId: KinRecordId.make("studio"),
-      key,
-      owner,
-      state: "open",
-      sensitive: false,
-      rev: 7,
-      createdAt: time,
-      updatedAt: time,
-      closedAt: null,
-      seq: 1,
-    } as const;
-
-    using shape = vi
-      .spyOn(kinClient.spaceShape, "run")
-      .mockImplementation(() =>
-        Effect.succeed({ ok: true as const, rev: 1, receipt: "Run requested." }),
-      );
-    await using space = await renderSpace(view, "builtin-" + home, (environmentId, orgId) => {
-      const target = { environmentId, input: { orgId, key } };
-      return task
-        ? [
-            Atom.initialValue(
-              kinClient.workItem(target),
-              AsyncResult.success<KinRecordDetail>({
-                ...base,
-                orgId,
-                title,
-                waitingOn: null,
-                category: null,
-                side: "ours",
-                dueAt: null,
-                dueAllDay: false,
-                late: false,
-                confirmed: true,
-                shared: true,
-                working: false,
-                pullRequest: null,
-                notes: "Reserve the room for Friday.",
-                source: { chatId: null, messageId: null },
-                assignedBy: null,
-                assignedAt: null,
-                createdBy: owner,
-                links: [],
-                changes: [],
-              }),
-            ),
-          ]
-        : [
-            Atom.initialValue(
-              kinClient.workProject(target),
-              AsyncResult.success<KinProjectPage>({
-                project: {
-                  ...base,
-                  name: title,
-                  party: null,
-                  targetAt: null,
-                  targetAllDay: true,
-                  open: 0,
-                  late: 0,
-                  health: "on_track",
-                  sensitiveInherited: false,
-                  notes: "",
-                  repos: [],
-                  healthBecause: { targetPassed: false, late: 0, waitingOverAWeek: 0 },
-                },
-                counts: { open: 0, doing: 0, waiting: 0, done: 0, dropped: 0, late: 0 },
-                blocked: [],
-                nextDue: null,
-                pullRequests: [],
-                changedThisWeek: { items: [], total: 0 },
-                seq: 1,
-                asOf: time,
-              }),
-            ),
-          ];
-    });
-    const button = page.getByRole("button", { name, exact: true });
-    expect(button.query()).toBeNull();
-    await space.go({ page: task ? "task" : "project", open: key });
-    await expect.element(page.getByText(title, { exact: true }).first()).toBeVisible();
-    expect(page.getByRole("button", { name: "Send reminder" }).query()).toBeNull();
-    await expect.element(button).toBeVisible();
-    using _online = vi.spyOn(kinHookApp, "kinHostConnected").mockReturnValue(true);
-    await userEvent.click(button);
-    await expect.element(page.getByText(`Started · Workflows → ${name}`)).toBeVisible();
-    expect(shape.mock.calls[0]?.[1].input).toMatchObject({
-      space: home,
-      processAction: { id: flow.id, rev: 2, action: "run", record: { key, rev: 7 } },
-    });
-  },
-);

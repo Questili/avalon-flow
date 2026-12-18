@@ -10,10 +10,8 @@ import {
   KinChatError,
   KinChatId,
   KinInviteId,
-  KinMemberId,
   KinMessageId,
   KIN_TEXT_LOCALE,
-  KIN_TEAM_ROOM_TEAM_ID,
   formatKinWhen,
   kinDeviceLinkedOwnerNotice,
   kinDeviceRemovedNotice,
@@ -119,12 +117,10 @@ import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { companyMoney, companyName, countryNeeded } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
-import { TEAM_ROOM_MUTED } from "../team/teamRoom.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
-import { activeSharedWorkflows, tellOwnersOrphaned } from "../spaces/programs/message.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import * as Handovers from "./KinHandovers.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
@@ -1690,8 +1686,6 @@ export const make = Effect.gen(function* () {
           const removedAt = before ?? now;
           const leftAt = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
           if (before === null) {
-            const paused =
-              gone.access === "co_owner" ? yield* workflowsOn(input.orgId, input.personId) : [];
             // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
             yield* sql`UPDATE kin_people SET removed_access_json = json_object('access', access,
                 'clients', sees_clients, 'money', sees_money),
@@ -1712,7 +1706,7 @@ export const make = Effect.gen(function* () {
                 })
                 .pipe(Effect.mapError(sqlError("KinPeople.removeAccessAsks")));
             yield* viewMoved(input.orgId, input.personId);
-            if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone, paused);
+            if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone);
             if (Option.isSome(records))
               yield* noteTasks(records.value, caller.personId, input, "accessRemoved");
             if (Option.isSome(chats))
@@ -1921,7 +1915,6 @@ export const make = Effect.gen(function* () {
   const closeStranded = Effect.fn("KinPeople.closeStranded")(function* (
     orgId: KinOrgId,
     gone: Pick<KinPerson, "personId" | "displayName">,
-    paused: ReadonlyArray<{ readonly id: string; readonly rev: number; readonly name: string }>,
   ) {
     const why = `${gone.displayName} is no longer an owner here, so this needs asking again.`;
     const now = yield* Clock.currentTimeMillis;
@@ -1936,18 +1929,7 @@ export const make = Effect.gen(function* () {
         widgetId: KinWidgetId.make(widgetId),
         outcome: { title: "Closed", text: `Closed: ${why}` },
       });
-    yield* tellOwnersOrphaned(orgId, gone, paused).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(KinChatService, chats.value),
-      Effect.mapError(toPersistenceSqlError("KinPeople.orphanedWorkflows")),
-    );
   });
-  /** Read before the change that takes their owner level, which pauses these (K300). */
-  const workflowsOn = (orgId: KinOrgId, personId: KinPersonId) =>
-    activeSharedWorkflows(orgId, personId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(toPersistenceSqlError("KinPeople.workflowsOn")),
-    );
   const setGithubLogin = Effect.fn("KinPeople.setGithubLogin")(function* (
     session: AuthenticatedSession,
     input: KinPeopleSetGithubLoginInput,
@@ -2032,10 +2014,6 @@ export const make = Effect.gen(function* () {
           if (before === input.access || (before === "owner" && input.access === "co_owner"))
             return was;
           if (kinOwnerLevel(before)) yield* keepOwner(input.orgId, input.personId);
-          const paused =
-            before === "co_owner" && input.access === "member"
-              ? yield* workflowsOn(input.orgId, input.personId)
-              : [];
           yield* sql`UPDATE kin_people SET access = ${input.access}
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND access IS NOT 'owner'`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.setAccess")),
@@ -2047,7 +2025,7 @@ export const make = Effect.gen(function* () {
             );
           yield* viewMoved(input.orgId, input.personId);
           if (before === "co_owner" && input.access === "member") {
-            yield* closeStranded(input.orgId, was, paused);
+            yield* closeStranded(input.orgId, was);
             // A member can't invite: what they sent as a co-owner and nobody used goes, from any
             // of their sessions, ended ones too.
             yield* sql`UPDATE kin_people_invites SET revoked_at = ${yield* Clock.currentTimeMillis}
@@ -2057,59 +2035,6 @@ export const make = Effect.gen(function* () {
                   WHERE org_id = ${input.orgId} AND person_id = ${input.personId})`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.demoteInvites")),
             );
-          }
-          if (input.access === "co_owner") {
-            const joinedAt = DateTime.formatIso(
-              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-            ) as never;
-            const rooms = yield* sql<{
-              chatId: string;
-              memberId: string | null;
-              leftAt: string | null;
-              mutedUntil: string | null;
-            }>`
-              SELECT c.chat_id AS "chatId", m.member_id AS "memberId",
-                m.left_at AS "leftAt", m.muted_until AS "mutedUntil"
-              FROM kin_chats c
-              LEFT JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
-              WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
-                AND c.archived_at IS NULL
-              ORDER BY c.chat_id, m.member_id`.pipe(
-              Effect.mapError(toPersistenceSqlError("KinPeople.teamAccess")),
-            );
-            for (const room of rooms) {
-              if (room.memberId !== null && room.leftAt === null) {
-                yield* gainedChat(
-                  { ...input, chatId: room.chatId, memberId: room.memberId },
-                  false,
-                );
-                continue;
-              }
-              const added = yield* repo.addMember({
-                orgId: input.orgId,
-                chatId: KinChatId.make(room.chatId),
-                memberId: KinMemberId.make(room.memberId ?? NodeCrypto.randomUUID()),
-                principal: { _tag: "person", personId: input.personId },
-                role: "member",
-                joinedAt,
-                leftAt: null,
-                mutedUntil: (room.mutedUntil ?? TEAM_ROOM_MUTED) as never,
-              });
-              yield* settleSharedChat({
-                orgId: input.orgId,
-                chatId: room.chatId,
-                personId: input.personId,
-              });
-              yield* sql.afterCommit(
-                hub.publish({
-                  type: "member.updated",
-                  orgId: input.orgId,
-                  chatId: added.chatId,
-                  member: added,
-                }),
-              );
-            }
           }
           // A co-owner talks to every agent in their own chat with it, never in the owner's.
           if (input.access === "co_owner" && Option.isSome(chats)) {
@@ -2159,37 +2084,8 @@ export const make = Effect.gen(function* () {
               );
             }
           // A member writes only to the leads they were let message; after the aborts, so
-          // what those turns held is dropped too, not queued again. Also leave the Team room so
-          // agent turns there stay owner-only.
+          // what those turns held is dropped too, not queued again.
           if (before === "co_owner" && input.access === "member") {
-            const leftAt = DateTime.formatIso(
-              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-            ) as never;
-            const teamRows = yield* sql<{ chatId: string; memberId: string }>`
-              SELECT c.chat_id AS "chatId", m.member_id AS "memberId"
-              FROM kin_chats c JOIN kin_chat_members m USING (org_id, chat_id)
-              WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
-                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
-                AND m.left_at IS NULL
-              ORDER BY c.chat_id, m.member_id`.pipe(
-              Effect.mapError(toPersistenceSqlError("KinPeople.teamLeave")),
-            );
-            for (const room of teamRows) {
-              const target = {
-                orgId: input.orgId,
-                chatId: KinChatId.make(room.chatId),
-                memberId: KinMemberId.make(room.memberId),
-              };
-              for (const item of yield* repo.leaveChat({ ...target, leftAt }))
-                yield* sql.afterCommit(
-                  hub.publish({ type: "waiting.updated", orgId: input.orgId, item }),
-                );
-              const gone = yield* repo.getMember(target);
-              if (Option.isSome(gone))
-                yield* sql.afterCommit(
-                  hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
-                );
-            }
             yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );

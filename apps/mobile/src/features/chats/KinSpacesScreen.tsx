@@ -75,7 +75,6 @@ import {
   useKinSpaceDrafting,
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
-import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { KinSpaceRows } from "./KinSpaceRows";
 import { KinSpaceNarrowed } from "./KinSpaceListParts";
 import { kinSpaceReaderMenu } from "./kinSpacePageMenu";
@@ -341,7 +340,6 @@ function ReadySpace({
   const locale = useLocale();
   const { names } = useKinWorkDirectory(target, true);
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(target.environmentId));
-  const processRequests = useKinSpaceProcessRequests();
   const [editingTeam, setEditingTeam] = useState(false);
   const prospects = openKey === null && view.lists.some((list) => list.list === "deals");
   const seesClients = useKinSeesClients(prospects ? target.environmentId : null);
@@ -630,12 +628,6 @@ function ReadySpace({
         clearAccessibilityLabel: m(copy.clear),
       }
     : undefined;
-  // Workflows that wait on this reader stay first; the rest follow the page's own work.
-  const reviews = openKey ? undefined : view.processes?.filter((one) => one.review);
-  const running = openKey || focus.focus ? undefined : view.processes?.filter((one) => !one.review);
-  const processes = (shown: typeof view.processes) => (
-    <KinSpaceProcesses processes={shown} send={send} canAct={canShape} requests={processRequests} />
-  );
   const top = (
     <>
       <KinSpaceSwitcher>
@@ -670,7 +662,6 @@ function ReadySpace({
       ) : null}
       <KinSpaceNarrowed kit={kit} plan={plan} focus={focus} />
       <KinSpaceAddDraft kit={kit} />
-      {processes(reviews)}
     </>
   );
   const dealFieldsOnPage = parts.some((part) => part.type === "record" && part.list === "deals");
@@ -695,7 +686,7 @@ function ReadySpace({
   };
   const narrowed = filter && (filter.party || filter.project || filter.person || filter.view);
   const empty =
-    content.length === 0 && !(openKey === null && view.processes?.length) ? (
+    content.length === 0 ? (
       <EmptyState
         variant="plain"
         title={m(openKey ? copy.notOpen : copy.nothing)}
@@ -740,7 +731,6 @@ function ReadySpace({
             {blocks}
           </>
         }
-        footer={processes(running)}
         onRefresh={refresh}
       />
     );
@@ -751,7 +741,6 @@ function ReadySpace({
         {top}
         {!layout.money.length ? empty : null}
         {blocks}
-        {processes(running)}
       </MoneyFrame>
     );
   }
@@ -779,16 +768,6 @@ function ReadySpace({
         {removal.undo ?? (
           <KinSpaceHeading.Provider value={heading}>{blocks}</KinSpaceHeading.Provider>
         )}
-        {identity && !removal.undo && (
-          <KinSpaceProcesses
-            processes={view.processes}
-            record={identity}
-            send={send}
-            canAct={canShape}
-            requests={processRequests}
-          />
-        )}
-        {processes(running)}
       </Activity>
     </KinSpaceFrame>
   );

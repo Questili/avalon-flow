@@ -207,22 +207,10 @@ const MEMBER = [
   "kin.triggers.getTimeZone",
   // A tap on a page the member sees; the server checks they may see it.
   "kin.visuals.outside.load",
-  // What Kin keeps watch on: the service shows and acts on only the watches this person may see.
-  "kin.watches.again",
-  "kin.watches.followUps",
-  "kin.watches.list",
-  "kin.watches.log",
-  "kin.watches.look",
-  "kin.watches.removeFollowUp",
-  "kin.watches.startFollowUp",
-  "kin.watches.stop",
-  "kin.watches.stopFollowUp",
   "kin.widgets.act",
   "kin.work.assign",
   "kin.work.changeChatPromise",
   "kin.work.chatPromises",
-  // Marketing's reads: `ownerMarketing.ts` shows what they see in Clients and refuses Clients off.
-  "kin.work.contactList",
   "kin.work.create",
   // The light CRM's: the gate lets a person through, and `ownerClients.ts` decides the rest.
   "kin.work.createContact",
@@ -239,7 +227,6 @@ const MEMBER = [
   "kin.work.deals",
   "kin.work.defineList",
   "kin.work.discuss",
-  "kin.work.exportContacts",
   "kin.work.get",
   "kin.work.handBack",
   "kin.work.handOver",
@@ -250,7 +237,6 @@ const MEMBER = [
   "kin.work.lists",
   "kin.work.logTouch",
   "kin.work.looked",
-  "kin.work.marketing",
   "kin.work.money",
   "kin.work.moveDeal",
   "kin.work.nudge",
@@ -348,7 +334,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.isFalse(yield* allowed("meera", "kin.work.issue"));
         yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'meera'`;
-        for (const daily of ["kin.host.cacheDaily", "kin.host.qualityDaily"] as const) {
+        {
+          const daily = "kin.host.cacheDaily";
           assert.include(table.owner, daily);
           assert.notInclude(table.member, daily);
           assert.strictEqual(yield* allowed("stranger", daily), false);
@@ -365,15 +352,11 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           yield* authorizeRpc([AuthDiagnosticsReadScope], daily, {});
         }
         const companyRows = [
-          "kin.recommendations.list",
-          "kin.recommendations.askAgain",
           "kin.app.builds",
           "kin.work.setCompanyProfile",
           "kin.goals.save",
           "kin.numbers.definitions",
           "kin.host.status",
-          "kin.why.turns",
-          "kin.blocks.top",
         ] as const;
         const ownerLevelRows = [
           "kin.taskCard.cancel",
@@ -382,7 +365,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.memory.saveRules",
           "kin.work.exportLink",
           "kin.host.cacheDaily",
-          "kin.host.qualityDaily",
           "kin.refreshes.announce",
           "kin.work.statementApply",
           "kin.work.statementUndo",
@@ -626,11 +608,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.isTrue(yield* allowed("meera", "kin.connections.sendEdited"));
         assert.isTrue(yield* allowed("meera", "kin.connections.saveEdited"));
         assert.isTrue(yield* allowed("meera", "kin.connections.moveMailbox"));
-        // The picture service's key and monthly limit spend the company's money: owner level only.
-        for (const method of ["kin.pictures.get", "kin.pictures.set"]) {
-          assert.isFalse(yield* allowed("ravi", method));
-          assert.isTrue(yield* allowed("meera", method));
-        }
         yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
           VALUES (${orgId}, 'ravi', 'connections', 'kin-default-owner', 1)`;
         for (const method of [
@@ -638,8 +615,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.connections.update",
           "kin.connections.moveMailbox",
           "kin.github.repos.set",
-          "kin.pictures.set",
-          "kin.social.list",
         ])
           assert.isTrue(yield* allowed("ravi", method), method);
         for (const method of [
@@ -650,7 +625,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.connections.setSignInClient",
           "kin.connections.sendEdited",
           "kin.github.connect.start",
-          "kin.social.check",
         ])
           assert.isFalse(yield* allowed("ravi", method), method);
         yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = 'ravi' AND thing = 'connections'`;
@@ -684,14 +658,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.host.backUpNow",
           "kin.host.retry",
           "kin.host.restartHandled",
-          "kin.blocks.top",
-          "kin.blocks.recent",
-          "kin.why.turns",
-          "kin.why.health",
-          "kin.why.held",
-          "kin.why.push",
-          "kin.why.chat",
-          "kin.why.triggers",
         ]) {
           assert.isTrue(yield* allowed("kin-default-owner", method));
           assert.isTrue(yield* allowed("meera", method));
@@ -804,10 +770,7 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
     const wire = yield* socketGroupWithFiles;
     const restricted = RpcGroup.make(
       ...[...wire.requests.values()].filter(
-        (rpc) =>
-          rpc._tag === "kin.host.cacheDaily" ||
-          rpc._tag === "kin.host.qualityDaily" ||
-          rpc._tag === "kin.refreshes.announce",
+        (rpc) => rpc._tag === "kin.host.cacheDaily" || rpc._tag === "kin.refreshes.announce",
       ),
     );
     const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
@@ -822,7 +785,6 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
         Layer.mergeAll(
           restricted.toLayer({
             "kin.host.cacheDaily": () => reached,
-            "kin.host.qualityDaily": () => reached,
             "kin.refreshes.announce": () => reached,
           }),
           rpcAuthorizationLayer(session("ravi").scopes),
@@ -832,11 +794,7 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
     );
 
     const failures: Record<string, unknown> = {};
-    const methods = [
-      "kin.host.cacheDaily",
-      "kin.host.qualityDaily",
-      "kin.refreshes.announce",
-    ] as const;
+    const methods = ["kin.host.cacheDaily", "kin.refreshes.announce"] as const;
     for (const [index, tag] of methods.entries()) {
       yield* server.write(0, {
         _tag: "Request",
@@ -851,7 +809,6 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
     }
     assert.deepStrictEqual(failures, {
       "kin.host.cacheDaily": rpcAuthorizationError(AuthDiagnosticsReadScope),
-      "kin.host.qualityDaily": rpcAuthorizationError(AuthDiagnosticsReadScope),
       "kin.refreshes.announce": rpcAuthorizationError(AuthOrchestrationOperateScope),
     });
   }),

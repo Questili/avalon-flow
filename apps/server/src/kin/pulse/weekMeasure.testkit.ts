@@ -166,11 +166,8 @@ export const seedMeasuredWeek = Effect.gen(function* () {
     if (asked === true) yield* humanPost("follow-up", at + 3);
   }
   const dueAt = from + 8 * hour;
-  yield* sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, about, closes_when,
-      audience, why, set_by_kind, latest_by, next_look_at, interval_ms, state, closed_at, created_at, updated_at)
-    VALUES (${orgId}, 'watch', 'work', 'promise', 'watch', 'Check draft', 'When finished',
-      'owner', 'Due today', 'agent', ${dueAt}, ${dueAt}, ${hour}, 'closed', ${dueAt}, ${from}, ${dueAt})`;
   yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due, snapshot_json, updated_at)
-    VALUES (${orgId}, 'late', 'started', ${dueAt}, 'start', '{}', ${dueAt + hour}),
+    VALUES (${orgId}, 'kept', 'started', ${dueAt}, 'start', '{}', ${dueAt}),
+      (${orgId}, 'late', 'started', ${dueAt}, 'start', '{}', ${dueAt + hour}),
       (${orgId}, 'missed', 'armed', ${dueAt}, 'start', '{}', ${from})`;
 });

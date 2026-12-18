@@ -88,7 +88,6 @@ export const KIN_CODING_SETTING_ROWS: ReadonlySet<string> = new Set([
 const KIN_APP_KEYS: ReadonlySet<string> = new Set([
   "commandPalette.toggle",
   "kin.switchList",
-  "kin.developer",
   "sidebar.toggle",
   "navigation.back",
   "navigation.forward",
@@ -122,10 +121,6 @@ export function kinSettingHidden(id: string | undefined, kinOnly = KIN_WEB_ONLY)
 /** Whether Keybindings lists this command in the app; the Kin web app lists only `KIN_APP_KEYS`. */
 export const kinKeyShown = (command: string, kinOnly = KIN_WEB_ONLY): boolean =>
   !kinSettingHidden(`${KEYBINDING_ANCHOR}${command}`, kinOnly);
-
-/** The developer panel's shortcut does nothing for someone who can't open the panel, so it isn't listed. */
-export const kinKeyListed = (command: string, developer: boolean, kinOnly = KIN_WEB_ONLY) =>
-  kinKeyShown(command, kinOnly) && (developer || command !== "kin.developer");
 
 const codingSetting = (item: { readonly id?: string; readonly to: string }) =>
   KIN_CODING_SETTINGS.has(item.to) || kinSettingHidden(item.id, true);

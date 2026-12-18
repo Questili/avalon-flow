@@ -1,13 +1,10 @@
-import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
-import * as SocialMcp from "../social/mcp.ts";
 import * as HelpersMcp from "./helpersMcp.ts";
 import * as HelperBatch from "./helperBatch.ts";
 import * as SalesMcp from "../sales/mcp.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
-import * as SealedScheduler from "../replay/sealedScheduler.ts";
 import * as Routines from "../triggers/routines.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
@@ -45,7 +42,6 @@ import { makeDecisionOutsideStampRepairRunner } from "../memory/repairDecisionOu
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
-import { whyHealthState } from "../why/healthState.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Cause from "effect/Cause";
@@ -63,8 +59,6 @@ import { handlers as placeHandlers, KinPlaceToolkit } from "../featureMap/placeT
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { handlers as documentHandlers, KinDocumentToolkit } from "../gendocs/mcp.ts";
-import { handlers as pictureHandlers, KinPictureToolkit } from "../pictures/mcp.ts";
-import * as PictureRenderer from "../pictures/renderer.ts";
 import * as Render from "../gendocs/render.ts";
 import * as Workspace from "../gendocs/workspace.ts";
 import { handlers as docHandlers } from "../work/mcp/docHandlers.ts";
@@ -76,9 +70,6 @@ import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import * as FollowUps from "../watches/followUps.ts";
-import * as KinWatchRounds from "../watches/KinWatchRounds.ts";
-import * as KinRecommend from "../recommend/KinRecommend.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
 import { importWork } from "../work/importWork.ts";
 import { fillDraftAmounts, reportIssuedWithoutAmount } from "../gendocs/amounts.ts";
@@ -96,7 +87,6 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as DreamRunner from "../dreaming/DreamRunner.ts";
 import * as DreamSession from "../dreaming/DreamSession.ts";
 import * as Handoff from "./Handoff.ts";
-import * as Team from "../team/KinTeam.ts";
 import * as GitHubWatch from "../github/GitHubWatch.ts";
 import * as TaskWake from "./TaskWake.ts";
 import * as DelegatedTasks from "./DelegatedTasks.ts";
@@ -136,8 +126,6 @@ const routineRuntime = Layer.mergeAll(
   SessionUpkeep.layer,
   KinPulse.layer,
   ArrivalFeed.liveLayer,
-  KinWatchRounds.layer,
-  KinRecommend.layer,
 ).pipe(
   Layer.provideMerge(LeadDelivery.sweepLayer),
   Layer.provideMerge(TriggerScheduler.layer),
@@ -151,7 +139,7 @@ const routineRuntime = Layer.mergeAll(
         const initialPass = yield* OfflineCatchUp.InitialPass;
         return initialPass?.observe(scheduler) ?? scheduler;
       }),
-    ).pipe(Layer.provide(SealedScheduler.layer)),
+    ).pipe(Layer.provide(Scheduler.layer)),
   ),
 );
 const dreamRuntime = DreamRunner.layer.pipe(
@@ -259,9 +247,8 @@ const runner = Layer.effectDiscard(
     const native = yield* Effect.serviceOption(KinSchedules.KinSchedules);
     const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
     const hub = yield* KinChatHub;
-    const team = yield* Effect.serviceOption(Team.KinTeam);
     // A cleared chat's messages are gone, so are the words memory quoted from them.
-    if (!(yield* isSealed) && Option.isSome(writer))
+    if (Option.isSome(writer))
       yield* (yield* hub.subscribeAll).pipe(
         Stream.filter((event) => event.type === "chat.cleared"),
         Stream.runForEach((event) => stripQuotes(writer.value, event.orgId)),
@@ -292,11 +279,6 @@ const runner = Layer.effectDiscard(
         "kin-memory-maintenance",
         yield* memoryMaintenance(writer),
       );
-      if (Option.isSome(team))
-        yield* Context.get(context, Scheduler.Scheduler).register(
-          "kin-team-sweep",
-          team.value.sweep(),
-        );
       yield* Context.get(context, Scheduler.Scheduler).register("kin-bills", billsSweep());
       yield* Layer.build(dreamRuntime.pipe(Layer.provide(Layer.succeedContext(context)))).pipe(
         Effect.catchCause((cause) => Effect.logError("Kin dreams unavailable", { cause })),
@@ -319,7 +301,7 @@ const runner = Layer.effectDiscard(
           runner.start.pipe(Effect.provideContext(context), Effect.withSpan("WakeupRunner.start")),
         ),
       );
-      yield* unlessSealed(startRunner);
+      yield* startRunner;
     }).pipe(Effect.withSpan("KinLead.activate"), forkParked);
   }),
 ).pipe(
@@ -332,8 +314,7 @@ const ownerNotices = OwnerNotices.layer.pipe(Layer.provide(KinChatRepository.lay
 export const memoryLayer = Memory.layer.pipe(
   Layer.provide(ownerNotices),
   Layer.provide(
-    FollowUps.rememberSnapshots.pipe(
-      Layer.provide(TriggerService.syncHooksLayer),
+    TriggerService.syncHooksLayer.pipe(
       Layer.provide(TriggerService.layer),
       Layer.provide(KinChatRepository.layer),
     ),
@@ -353,7 +334,6 @@ const withServices = <A, E, R>(entry: Layer.Layer<A, E, R>) =>
   );
 
 const registration = Layer.mergeAll(
-  SocialMcp.registration,
   HelpersMcp.registration,
   SalesMcp.registration,
   registerLeadToolkit(KinLeadToolkit, handlers),
@@ -363,11 +343,9 @@ const registration = Layer.mergeAll(
   registerLeadToolkit(KinStatementToolkit, statementHandlers),
   registerLeadToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
   registerLeadToolkit(KinDocumentToolkit, documentHandlers),
-  registerLeadToolkit(KinPictureToolkit, pictureHandlers),
   registerLeadToolkit(KinPulseToolkit, pulseHandlers),
 );
-// The owner's Undo on a memory change card and a decided discussion's save run on this writer.
-// Attached below the Team room, so a save its scope waits for at a stop still finds it.
+// The owner's Undo on a memory change card and a card decision's save run on this writer.
 const memoryWriter = Layer.effectDiscard(
   Effect.gen(function* () {
     const writer = yield* Writer.MemoryWriter;
@@ -410,13 +388,10 @@ export const layer = withServices(
   Layer.merge(runner, ChatWake.layer).pipe(Layer.provide(ReplyBridge.layer)),
 ).pipe(Layer.provide(memoryLayer), Layer.provide(GithubReaders.layer));
 // Documents render on this server; agents' own files and recipe drafts come through it too.
-const documents = Layer.merge(Render.layer, PictureRenderer.layer).pipe(
-  Layer.provideMerge(Workspace.layer),
-);
+const documents = Render.layer.pipe(Layer.provideMerge(Workspace.layer));
 // Once per item, at every start: what leads tracked before Work existed becomes entries.
 const workImport = Layer.effectDiscard(
   Effect.gen(function* () {
-    if (yield* isSealed) return;
     const memory = yield* Memory.Memory;
     const { repositories } = yield* MemoryConfig.MemoryConfig;
     yield* Effect.forEach(
@@ -446,7 +421,6 @@ const workImport = Layer.effectDiscard(
 // written (`gendocs/amounts.ts`).
 const issuedAmounts = Layer.effectDiscard(
   Effect.gen(function* () {
-    if (yield* isSealed) return;
     const sql = yield* SqlClient.SqlClient;
     // A startup scan across orgs: only those holding such an invoice not yet named.
     const orgs = yield* sql<{ orgId: KinOrgId }>`SELECT DISTINCT n.org_id AS "orgId"
@@ -484,36 +458,32 @@ const issuedAmounts = Layer.effectDiscard(
 );
 // At every start: a draft with a document and no amount takes its document's (`gendocs/amounts.ts`).
 const draftAmounts = Layer.effectDiscard(
-  unlessSealed(
-    fillDraftAmounts().pipe(
-      Effect.tap((filled) =>
-        filled === 0
-          ? Effect.void
-          : Effect.logInfo("Kin gave drafts their documents' amounts", { filled }),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          "Kin couldn't give drafts their documents' amounts; the next start tries again",
-          {
-            cause: Cause.pretty(cause),
-          },
-        ),
-      ),
-      forkParked,
+  fillDraftAmounts().pipe(
+    Effect.tap((filled) =>
+      filled === 0
+        ? Effect.void
+        : Effect.logInfo("Kin gave drafts their documents' amounts", { filled }),
     ),
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "Kin couldn't give drafts their documents' amounts; the next start tries again",
+        {
+          cause: Cause.pretty(cause),
+        },
+      ),
+    ),
+    forkParked,
   ),
 );
 // Once per project, at every start: Kin's projects from before it archived them at creation.
 const earlierProjects = Layer.effectDiscard(
-  unlessSealed(
-    archiveEarlierKinProjects().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't archive its earlier projects; the next start tries again", {
-          cause: Cause.pretty(cause),
-        }),
-      ),
-      forkParked,
+  archiveEarlierKinProjects().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin couldn't archive its earlier projects; the next start tries again", {
+        cause: Cause.pretty(cause),
+      }),
     ),
+    forkParked,
   ),
 );
 const production = withServices(
@@ -531,7 +501,6 @@ const production = withServices(
   ).pipe(
     Layer.provide(ReplyBridge.layer),
     Layer.provideMerge(documents),
-    Layer.provideMerge(Team.layer),
     Layer.provideMerge(Handoff.layer),
     Layer.provideMerge(toolkit),
     Layer.provide(OfflineCatchUp.layer),
@@ -551,18 +520,7 @@ const configured = <R, R2>(
   type WithMemory = ReturnType<typeof withMemory>;
   type Runtime = Layer.Layer<never, Layer.Error<WithMemory>, Layer.Services<WithMemory> | R2>;
   const selected = Effect.gen(function* () {
-    if (yield* isSealed) return withMemory(MemoryConfig.layer([]));
     const repositories = yield* MemoryConfig.configuredRepositories;
-    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    if (Option.isSome(sql)) {
-      const orgs = yield* sql.value<{
-        orgId: KinOrgId;
-      }>`SELECT org_id AS "orgId" FROM kin_orgs`.pipe(Effect.orElseSucceed(() => []));
-      whyHealthState(sql.value).memory = new Set([
-        ...orgs.map((row) => row.orgId),
-        ...repositories.map((repo) => repo.orgId),
-      ]);
-    }
     return withMemory(MemoryConfig.layer(repositories));
   }).pipe(Effect.map((layer): Runtime => layer));
   return Layer.unwrap(selected).pipe(

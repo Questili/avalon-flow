@@ -1,4 +1,3 @@
-import { whyHealthState } from "../why/healthState.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -7,7 +6,6 @@ import {
   AuthSessionId,
   EnvironmentId,
   KIN_DOC_CARD,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinWidgetId,
   ProviderInstanceId,
   KIN_CHOICE_CARD_ACTION,
@@ -297,7 +295,6 @@ const setup = Effect.fn("test.setup")(function* (input: {
    * shared with `mate` before the ask, and the wake-up a shared turn begun after.
    */
   readonly lane?: "direct" | "group" | "own-group" | "shared-group" | "teammate";
-  readonly teamRoom?: true;
   readonly reaction?: "👍";
   readonly changedFrom?: "👎";
   /** Runs as the agent's reply is written onto a message it already posted, before the write. */
@@ -404,10 +401,6 @@ const setup = Effect.fn("test.setup")(function* (input: {
       ...(input.changedFrom === undefined ? {} : { changedFrom: input.changedFrom }),
     }),
   );
-  if (input.teamRoom === true) {
-    yield* sql`UPDATE kin_chats SET team_id = ${KIN_TEAM_ROOM_TEAM_ID} WHERE chat_id = ${chatId}`;
-    yield* sql`UPDATE kin_events SET dedupe_key = 'team:send-test' WHERE wakeup_id = ${wakeupId}`;
-  }
   const [row] = yield* sql<{ runId: string; startedAt: number }>`
     SELECT run_id AS "runId", started_at AS "startedAt" FROM kin_wakeups WHERE wakeup_id = ${wakeupId}`;
   const fake: Fake = {
@@ -1187,17 +1180,11 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["heading", "long page", "long line", "indented code", "Team room"] as const)(
+it.effect.each(["heading", "long page", "long line", "indented code"] as const)(
   "keeps the whole reply in the right shape for a %s",
   (scenario) =>
     Effect.gen(function* () {
-      const { fake, runId, complete, posted, sql, chatId } = yield* setup(
-        scenario === "Team room"
-          ? { ask: "What's the plan?", lane: "own-group" }
-          : { ask: "What's the plan?" },
-      );
-      if (scenario === "Team room")
-        yield* sql`UPDATE kin_chats SET team_id = ${KIN_TEAM_ROOM_TEAM_ID} WHERE chat_id = ${chatId}`;
+      const { fake, runId, complete, posted } = yield* setup({ ask: "What's the plan?" });
       const first = "Opening.";
       const final = "Closing.";
       const page =
@@ -1950,7 +1937,6 @@ it.effect.each<{
       row.stored,
     );
     // Plain text reaches the chat here (no send-only voice), so no turn was told to post a page.
-    assert.isUndefined(whyHealthState(sql).pageMisses.get(owner.orgId));
     // As the clients draw it: the first a page under the greeting, never a bubble; all after it
     // ordinary messages under it. Beside its own page, the takeaway is no page of its own.
     if (row.scheduleId === "checkin-morning" && row.page !== true)
@@ -2039,12 +2025,9 @@ it.effect.each([
     });
     if (row.measured === true) {
       const due = Date.UTC(1969, 11, 24);
-      yield* sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, about,
-          closes_when, audience, why, set_by_kind, latest_by, next_look_at, interval_ms,
-          state, closed_at, created_at, updated_at)
-        VALUES (${owner.orgId}, 'follow-up', 'work', 'promise', 'follow-up', 'Follow up',
-          'When finished', 'owner', 'Promised', 'agent', ${due}, ${due}, 3600000,
-          'closed', ${due}, ${due - 1}, ${due})`;
+      yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+          snapshot_json, updated_at)
+        VALUES (${owner.orgId}, 'follow-up', 'started', ${due}, 'start', '{}', ${due})`;
     }
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
@@ -5088,10 +5071,6 @@ it.effect.each([
     "group",
     "Not shown: updates go only to a direct chat. Carry on; here your reply is the one message.",
   ],
-  [
-    "Team room",
-    "Not shown: updates go only to a direct chat. Carry on; here your reply is the one message.",
-  ],
   ["quiet", "Not shown: this turn posts to no chat."],
   ["already sent", "Not shown: this turn's reply is already sent. End the turn."],
   ["same", "Not shown: that update is already in the chat. Carry on with the work."],
@@ -5106,25 +5085,17 @@ it.effect.each([
   ["not running", "Not shown: this turn is no longer running."],
 ] as const)("refuses a progress update in %j", ([scenario, words]) =>
   Effect.gen(function* () {
-    const { bridge, orgId, wakeupId, complete, sql, posted } = yield* setupSend(
+    const { bridge, orgId, wakeupId, complete, posted } = yield* setupSend(
       scenario === "trigger"
         ? { event: WAKE_KINDS["task.finished"].event! }
         : scenario === "quiet"
           ? { event: WAKE_KINDS["bills.read"].event! }
-          : scenario === "group" || scenario === "Team room"
-            ? {
-                lane: "own-group",
-                ask: "Is the loading slot booked?",
-                ...(scenario === "Team room" ? { teamRoom: true as const } : {}),
-              }
+          : scenario === "group"
+            ? { lane: "own-group", ask: "Is the loading slot booked?" }
             : { ask: "Is the loading slot booked?" },
     );
     const body = "Checking the loading slot.";
     const update = (text: string) => bridge.update({ orgId, wakeupId, text });
-    if (scenario === "Team room") {
-      yield* sql`UPDATE kin_events SET dedupe_key = NULL WHERE wakeup_id = ${wakeupId}`;
-      yield* bridge.steered(orgId, wakeupId);
-    }
     if (scenario === "already sent")
       yield* bridge.send({ orgId, wakeupId, text: "The slot is booked.", level: "now" });
     if (scenario === "same") yield* update(body);
@@ -5143,11 +5114,7 @@ it.effect.each([
     );
     assert.strictEqual(
       refused.reason,
-      scenario === "group" || scenario === "Team room"
-        ? "not direct"
-        : scenario === "page"
-          ? "too long"
-          : scenario,
+      scenario === "group" ? "not direct" : scenario === "page" ? "too long" : scenario,
     );
     assert.strictEqual(refused.message, words);
     assert.deepStrictEqual(yield* posted, before);
@@ -5257,7 +5224,6 @@ it.effect.each([
   { kind: "answered question", ask: "Is the loading slot booked?" },
   { kind: "trigger" },
   { kind: "private trigger" },
-  { kind: "team", ask: "The loading slot is booked.", teamRoom: true as const },
   { kind: "quiet", event: WAKE_KINDS["bills.read"].event! },
 ])("a quiet call respects the $kind lane", ({ kind, ...input }) =>
   Effect.gen(function* () {
@@ -5273,11 +5239,7 @@ it.effect.each([
       fake,
       owner,
       text: reply,
-    } = yield* setupSend({
-      ...input,
-      journalLines,
-      ...(kind === "team" ? { lane: "own-group" } : {}),
-    });
+    } = yield* setupSend({ ...input, journalLines });
     const skip = bridge.skip({ orgId, wakeupId, note: "No update." });
     if (kind === "private trigger") yield* markPrivate({ orgId, wakeupId }, owner.personId);
     if (kind === "trigger" || kind === "private trigger") {
@@ -5484,7 +5446,6 @@ it.effect.each(["mixed", "steered"] as const)(
       assert.strictEqual(yield* endingOf(sql, wakeupId), "text");
       assert.lengthOf(fake.prompts, 0);
       // Someone spoke in it: the turn answers them, and isn't judged on a page.
-      assert.isUndefined(whyHealthState(sql).pageMisses.get(orgId));
     }).pipe(Effect.provide(layer)),
 );
 
@@ -5516,8 +5477,6 @@ it.effect.each([
       const send = (words: string) => bridge.send({ orgId, wakeupId, text: words, level: "now" });
       if (go === "its page first") {
         yield* page;
-        // An earlier miss: this check-in's page clears it.
-        whyHealthState(sql).pageMisses.set(orgId, { count: 2, since: 0 });
         yield* send(text);
       } else if (go === "kin_visual refused") {
         yield* bridge.pageFailed(threadId);
@@ -5570,8 +5529,6 @@ it.effect.each([
               : headed,
         ],
       );
-      const paged = go === "its page first" || go === "its page on the second go";
-      assert.strictEqual(whyHealthState(sql).pageMisses.get(orgId)?.count, paged ? undefined : 1);
       assert.lengthOf(fake.prompts, 0);
     }).pipe(Effect.provide(layer)),
 );
@@ -5742,28 +5699,26 @@ it.effect("an explicit send repeating an already posted message names the repeat
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["team", "quiet", "non-owner check-in", "no check-in"] as const)(
+it.effect.each(["quiet", "non-owner check-in", "no check-in"] as const)(
   "refuses an explicit send: %s",
   (reason) =>
     Effect.gen(function* () {
       const { bridge, orgId, wakeupId, posted, text } = yield* setupSend(
-        reason === "team"
-          ? { lane: "own-group", ask: "How is the loading slot?", teamRoom: true }
-          : reason === "quiet"
-            ? { event: WAKE_KINDS["bills.read"].event! }
-            : reason === "non-owner check-in"
-              ? {
-                  lane: "own-group",
-                  event: () =>
-                    Effect.succeed((base) => ({
-                      ...base,
-                      _tag: "pulse",
-                      provenance: { _tag: "system" },
-                      chatId: KinChatId.make("group"),
-                      factKeys: ["task_late:W-1:due=0"],
-                    })),
-                }
-              : {},
+        reason === "quiet"
+          ? { event: WAKE_KINDS["bills.read"].event! }
+          : reason === "non-owner check-in"
+            ? {
+                lane: "own-group",
+                event: () =>
+                  Effect.succeed((base) => ({
+                    ...base,
+                    _tag: "pulse",
+                    provenance: { _tag: "system" },
+                    chatId: KinChatId.make("group"),
+                    factKeys: ["task_late:W-1:due=0"],
+                  })),
+              }
+            : {},
       );
       const send = bridge.send({
         orgId,

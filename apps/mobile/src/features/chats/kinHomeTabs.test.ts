@@ -6,7 +6,6 @@ import {
   kinAllSpacesModel,
   kinBarChoiceSymbol,
   kinBarChoiceTitle,
-  kinBarSpaceNeedsYou,
   kinBarSpaceTitle,
   kinDockBadges,
   kinDockIcons,
@@ -451,7 +450,7 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
     expect(kinBarChoiceSymbol("list:visits")).toBe("list.bullet");
   });
 
-  it("builds one Spaces list in pin order with icons, needsYou badges, shared markers, and archived spaces", () => {
+  it("builds one Spaces list in pin order with icons, the Tasks badge, shared markers, and archived spaces", () => {
     const spaces = [
       { id: "tasks", name: "Tasks" },
       { id: "money", name: "Ledger", customized: true as const },
@@ -463,7 +462,6 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
         name: "Proof studio",
         icon: "stamp" as const,
         shared: true as const,
-        needsYou: 2,
       },
       { id: "studio-desk", name: "Studio desk", icon: "wrench" as const },
       {
@@ -535,8 +533,8 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
       icon: "stamp",
       symbol: KIN_SPACE_SYMBOL.stamp,
       shared: true,
-      needsYou: 2,
-      badge: "2",
+      needsYou: 0,
+      badge: null,
       pinned: true,
     });
     expect(model.spaces[6]).toMatchObject({
@@ -563,37 +561,13 @@ describe("mobile All spaces model, icons, badges, and personal pinning", () => {
     ]);
   });
 
-  it("merges chats, tasks, and pinned Space needsYou counts for dock badges", () => {
-    const spaceNeedsYou = kinBarSpaceNeedsYou([
-      { id: "tasks", name: "Tasks", needsYou: 1 },
-      { id: "proof-studio", name: "Proof studio", needsYou: 2 },
-      { id: "busy-space", name: "Busy", needsYou: 120 },
-      { id: "archived-space", name: "Archived", needsYou: 5, archived: true },
-    ]);
-    expect(spaceNeedsYou).toEqual({
-      tasks: 1,
-      "space:proof-studio": 2,
-      "space:busy-space": 120,
-    });
-    expect(
-      kinDockBadges({
-        base: { chats: "4" },
-        tasksNeedsYou: 3,
-        spaceNeedsYou,
-      }),
-    ).toEqual({
+  it("merges chats and Tasks' Needs you count for dock badges", () => {
+    expect(kinDockBadges({ base: { chats: "4" }, tasksNeedsYou: 3 })).toEqual({
       chats: "4",
-      tasks: "4",
-      "space:proof-studio": "2",
-      "space:busy-space": "99+",
+      tasks: "3",
     });
-    expect(
-      kinDockBadges({
-        base: undefined,
-        tasksNeedsYou: null,
-        spaceNeedsYou: {},
-      }),
-    ).toEqual({});
+    expect(kinDockBadges({ base: undefined, tasksNeedsYou: null })).toEqual({});
+    expect(kinDockBadges({ base: undefined, tasksNeedsYou: 120 })).toEqual({ tasks: "99+" });
   });
 
   it("gives each dock tab its Space's chosen icon", () => {

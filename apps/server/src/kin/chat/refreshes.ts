@@ -57,10 +57,8 @@ const same = (a: KinRefreshes, b: KinRefreshes) =>
   a.budget === b.budget &&
   a.connections === b.connections &&
   a.workLists === b.workLists &&
-  a.recommendations === b.recommendations &&
   a.imports === b.imports &&
   a.stop === b.stop &&
-  a.watches === b.watches &&
   a.pins === b.pins &&
   a.shell === b.shell &&
   a.numbers === b.numbers &&
@@ -194,12 +192,10 @@ export const subscribeRefreshes = (
               // Only a signal: open charts load again under the owner's new rule. The list itself
               // stays the owner level's read.
               visualHosts: now.visualHosts,
-              // Moves say "read again"; the reads show a teammate only their own watches.
-              watches: now.watches,
               pins: now.pins,
               shell: now.shell,
               numbers,
-              // Like watches: the reads show a teammate only their own items.
+              // The reads show a teammate only their own items.
               scheduled: now.scheduled,
               // Only a company that waited on its country: no other gains a byte.
               ...(waited ? { company } : {}),

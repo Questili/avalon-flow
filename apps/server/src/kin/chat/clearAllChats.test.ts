@@ -13,7 +13,6 @@ import {
   AuthStandardClientScopes,
   CommandId,
   EnvironmentId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatId,
   KinMemberId,
@@ -40,7 +39,6 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerOwnership from "../../serverOwnership.ts";
-import * as Audit from "../audit/Audit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { managedRoots, runClearAllChats } from "../cli/chatsCommand.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -155,8 +153,7 @@ const NOT_CHAT_POINTERS: Record<string, string> = {
     "NOT NULL history: the message a bill came in; bills.ts finds it by join and does without",
   "kin_bill_reads.widget_id":
     "NOT NULL history: always bills:<batch>; bills.ts looks the card up and stops when it is gone",
-  "kin_recommendations.widget_id":
-    "NOT NULL history: the per-chat clear keeps it the same way; KinRecommend checks the card exists",
+  "kin_recommendations.widget_id": "NOT NULL history of retired recommendations; nothing reads it",
   "kin_kept_files.attachment_id": "the kept names of files, checked by the text walk below",
   "kin_file_changes.chat_id":
     "kept as written: Files' record of where a change was made; nothing reads it",
@@ -398,7 +395,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     VALUES ('held-1', ${orgId}, ${benChat.chatId}, ${owner.personId}, 'reply',
       'Held until morning', 'owner', ${at}, ${at + 3_600_000})`;
 
-  // A teammate, a group a mail rule posts to, another group, the Team room and a task's chat.
+  // A teammate, a group a mail rule posts to, another group and a task's chat.
   const tara = { ...owner, personId: KinPersonId.make("tara") };
   yield* repo.insertPerson({
     ...tara,
@@ -462,9 +459,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     ["person", "tara"],
     ["agent", ana],
   ]);
-  const room = yield* makeChat("team-room", "team_group", { teamId: KIN_TEAM_ROOM_TEAM_ID }, [
-    ["person", owner.personId],
-  ]);
   const taskChat = yield* makeChat("task-chat", "team_group", { title: "Fix the gate" }, [
     ["person", owner.personId],
     ["person", "tara"],
@@ -486,7 +480,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     body: "Invoices go here",
     clientMessageId: "o5",
   });
-  yield* service.send(owner, { chatId: room.chatId, body: "Morning all", clientMessageId: "o4" });
   yield* service.send(tara, { chatId: taskChat.chatId, body: "Gate fixed", clientMessageId: "t4" });
   // Text that names a group only keeps it where the row will still post there: a reminder, an
   // open ping and a GitHub delivery still to run do; a handled event, a stopped ping and a
@@ -538,7 +531,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
       material_from, material_until, material_from_seqs, material_until_seqs, started_at, ended_at)
     VALUES (${orgId}, '2026-01-04', 'dream-1', 0, 'succeeded', 'dream/1', 'abc', 0, ${at},
       ${marks}, ${marks}, ${at}, ${at})`;
-  // Two people's own chat stays, emptied, as the Team room does.
+  // Two people's own chat stays, emptied.
   const pair = yield* makeChat(
     "owner-tara",
     "team_group",
@@ -660,9 +653,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
       target, status)
     VALUES (${orgId}, 'ask-send', ${at}, 'send_mail', 'send', 'agent', ${ana}, 'mcp',
       'client@invented.invalid', 'held')`;
-  const audit = yield* Audit.make;
-  yield* audit.append({ orgId, event: "key_registered" });
-  yield* audit.append({ orgId, event: "key_registered" });
   yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id, source_event,
       said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
     VALUES ('sched-1', ${orgId}, 'weekly', ${ana}, ${anaChat.chatId}, 'src', ${owner.personId},
@@ -983,7 +973,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
       taraChat,
       routed,
       group,
-      room,
       taskChat,
       standup,
       releaseChat,
@@ -1074,7 +1063,6 @@ const WRITTEN = new Set([
   "kin_session_seen",
   "kin_push_about",
   "kin_push_sent",
-  "kin_audit",
   "kin_records",
   "kin_connection_asks",
   "kin_operations",
@@ -1192,7 +1180,6 @@ describe("clearing every chat in a company", () => {
         for (const [who, chatId] of [
           [owner, chats.anaChat.chatId],
           [owner, chats.benChat.chatId],
-          [owner, chats.room.chatId],
           [owner, chats.routed.chatId],
           [tara, chats.taraChat.chatId],
         ] as const) {
@@ -1215,7 +1202,6 @@ describe("clearing every chat in a company", () => {
             chats.benChat,
             chats.taraChat,
             chats.routed,
-            chats.room,
             chats.standup,
             chats.releaseChat,
             chats.pair,
@@ -1258,11 +1244,6 @@ describe("clearing every chat in a company", () => {
           })),
         );
         assert.deepStrictEqual(after.kin_mail_rules, before.kin_mail_rules);
-        assert.deepStrictEqual(
-          after.kin_audit!.slice(0, before.kin_audit!.length),
-          before.kin_audit,
-        );
-        assert.deepInclude(yield* (yield* Audit.make).verify({ orgId }), { ok: true });
         // Decided proposals stay without their card; undecided ones went with it.
         for (const [table, key, kept] of [
           ["kin_list_proposals", "proposal_id", ["lp-decided"]],

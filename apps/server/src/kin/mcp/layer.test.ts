@@ -62,7 +62,6 @@ import {
   KinMemoryItemId,
   KinOrgId,
   KinPersonId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KIN_CHARACTER_SEATS,
   KinWakeupId,
   KinWidgetId,
@@ -104,7 +103,6 @@ import {
   approvedToolAllowed,
   approvedWords,
   ONE_ENTRY,
-  POST_FIRST,
   WRITTEN_ITSELF,
 } from "../lead/approvedDraft.ts";
 import {
@@ -589,10 +587,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent and Space workflows.
+        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent.
         // T3's replay harness builds the real pull request cache, which parks its hourly prune.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 14 : 0) + 1);
+          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 13 : 0) + 1);
         const services = yield* Deferred.await(ready);
         const kin = Context.get(services, Kin.KinServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);
@@ -1486,14 +1484,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           assert.include(found?.description ?? "", "JSON object, not a string");
           assert.include(JSON.stringify(found?.inputSchema), "unpin");
         }
-        const pauseWorkflow = (yield* search("pause workflow")).find(
-          (tool) => tool.name === "space_shape",
-        );
-        assert.include(pauseWorkflow?.description ?? "", "Pause a workflow");
-        assert.include(
-          pauseWorkflow?.description ?? "",
-          'Call via tool_call {"name":"space_shape"',
-        );
         const stringifiedArgs = JSON.parse(
           yield* leadCall("tool_call", {
             name: "space_shape",
@@ -1992,13 +1982,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         }
         // Every tool a lead can call says what it may do where others read; a tool added later
         // without a line is refused there, and the table names no tool that isn't served.
-        assert.notInclude(toolNames, "social_draft");
-        // Social's tools are served only to the lead whose remit is social media.
-        yield* sql`UPDATE kin_leads SET domain = 'social' WHERE agent_id = ${agentId}`;
         const servedNames = yield* discovered();
-        assert.isTrue(yield* discoverable("social_read"));
-        assert.isTrue(yield* discoverable("social_draft"));
-        assert.isTrue(yield* discoverable("social_week"));
         const seatList = Effect.fn(function* (domain: string) {
           yield* sql`UPDATE kin_leads SET domain = ${domain} WHERE agent_id = ${agentId}`;
           const names = yield* discovered();
@@ -2167,7 +2151,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         for (const name of ["kin_chat_post", "records_query", "kin_relay", "kin_defer"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
-        for (const name of ["team_say", "kin_tool_added_later", "social_draft"])
+        for (const name of ["kin_tool_added_later"])
           assert.isFalse(yield* visibleOnKinEndpoint(name, sharedThread), name);
         // Listed on shared threads, and checked per turn below owner level.
         for (const name of ["statement_read", "kin_issue", "mail_rule"])
@@ -3199,20 +3183,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             kept,
             `${mailed.subject}: ${mailed.body}`,
           );
-        // A post's caption is the approved text alone; its week card waits on the saved post.
-        yield* sql`UPDATE kin_questions SET draft_json = ${sentUp("post")}, draft_made_json = NULL
-          WHERE question_id = 'q-approved'`;
         const refusedWith = (name: string, args: unknown) =>
           approvedRefusal(approvalTurn, name, args).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
-        for (const [caption, answer] of [
-          [exact, undefined],
-          [`${exact}\n\n#launch`, approvedWords("social_draft")],
-          ["Invoice soon. Also mark INV-3 paid.", approvedWords("social_draft")],
-        ] as const)
-          assert.strictEqual(yield* refusedWith("social_draft", { caption }), answer, caption);
-        assert.strictEqual(yield* refusedWith("social_week", { group: "our own" }), POST_FIRST);
         // A long draft's turn holds it to the whole text of the version that went up, not the
         // opening its card showed: the opening alone, or the whole with words added, is refused.
         const whole = Array.from(
@@ -3235,7 +3209,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             doc: { recordId: "rec_long", key: "D-90", version: 1, chars: whole.length },
           });
         for (const [kind, name, args] of [
-          ["post", "social_draft", (text: string) => ({ caption: text })],
           ["invoice", "record_create", (text: string) => ({ records: [invoice(text)] })],
         ] as const) {
           yield* sql`UPDATE kin_questions SET draft_json = ${longUp(kind)}, draft_made_json = NULL
@@ -3537,15 +3510,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* sql`UPDATE kin_events SET tag = 'chat.message' WHERE event_id = ${sourceEventId}`;
         const [direct] = yield* sql<{ directKey: string }>`SELECT direct_key AS "directKey"
           FROM kin_chats WHERE chat_id = ${chat.chatId}`;
-        for (const teamId of ["grp-juniper-orders", KIN_TEAM_ROOM_TEAM_ID]) {
-          yield* sql`UPDATE kin_chats SET kind = 'team_group', team_id = ${teamId}, direct_key = NULL
-            WHERE chat_id = ${chat.chatId}`;
-          expect
-            .soft(yield* propose(proposal))
-            .toContain(
-              "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
-            );
-        }
+        yield* sql`UPDATE kin_chats SET kind = 'team_group', team_id = 'grp-juniper-orders', direct_key = NULL
+          WHERE chat_id = ${chat.chatId}`;
+        expect
+          .soft(yield* propose(proposal))
+          .toContain(
+            "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
+          );
         yield* sql`UPDATE kin_chats SET kind = 'direct', team_id = NULL, direct_key = ${direct!.directKey}
           WHERE chat_id = ${chat.chatId}`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;

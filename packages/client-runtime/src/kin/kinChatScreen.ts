@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- A chat's first view cuts at the reader's local midnight.
 import { kinIsChiefOfStaff } from "./kinSetUp.ts";
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   kinComputerNoticeId,
   type KinChatId,
   type KinChatMembersResult,
@@ -88,12 +87,9 @@ export function kinChatReads(input: {
 /** Who a chat is with and what its screen offers, from what the client has read so far. */
 export function kinChatScreen(input: {
   readonly chatId: KinChatId | null;
-  readonly orgId: string;
   readonly viewer: KinFeedViewer;
   /** The inbox's chats; null until it is read. */
   readonly chats: ReadonlyArray<KinChatSummary> | null;
-  /** The org's Team room id when already extracted from the inbox. */
-  readonly teamRoomId?: KinChatId | null;
   /** As `kinChatReads` asks; null until read or when not asked. */
   readonly leads: KinLeadsListResult | null;
   readonly group: KinChatMembersResult | null;
@@ -105,12 +101,6 @@ export function kinChatScreen(input: {
 }) {
   const { viewer, leads, group } = input;
   const summary = input.chats?.find((chat) => chat.chatId === input.chatId);
-  const teamRoomId =
-    input.teamRoomId !== undefined
-      ? input.teamRoomId
-      : (input.chats?.find(
-          (chat) => chat.orgId === input.orgId && chat.teamId === KIN_TEAM_ROOM_TEAM_ID,
-        )?.chatId ?? null);
   const ownedAgentId = summary === undefined ? null : kinOwnedLeadAgentId(summary, viewer.personId);
   const isGroup = summary !== undefined && summary.kind !== "direct";
   const lead =
@@ -150,7 +140,6 @@ export function kinChatScreen(input: {
   return {
     summary,
     isGroup,
-    teamRoomId,
     ownedAgentId,
     lead,
     contact,
@@ -251,16 +240,11 @@ type KinChatFeedInput = {
   readonly exhausted: boolean;
   readonly outbox: ReadonlyArray<KinOutboxEntry>;
   readonly viewer: KinFeedViewer;
-  readonly expandedRuns: ReadonlySet<string>;
   /** The start of today, local time, for day dividers. */
   readonly dayStart: Date;
-  readonly teamRoomId: KinChatId | null;
   readonly direct: boolean;
   readonly formatTime: (iso: string) => string;
-  /**
-   * A message the chat was opened on (a notification's, a waiting row's, a task's card), or a
-   * Team-room discussion's id, which opens on its first row.
-   */
+  /** A message the chat was opened on (a notification's, a waiting row's, a task's card). */
   readonly landOn: string | null;
   /**
    * The stream has answered since the chat opened. Until then only the saved copy shows, which
@@ -344,7 +328,7 @@ const NEW_LINE_LABEL = "New";
 const LAND_VIEW_POSITION = 0.3;
 const NEW_LINE_VIEW_POSITION = 0.08;
 
-/** Where a chat opens once its rows have loaded: a requested message/discussion, or its "New" line. */
+/** Where a chat opens once its rows have loaded: a requested message, or its "New" line. */
 export type KinChatOpenRow = {
   readonly kind: "land" | "new-line";
   /** Stable id for "opened once": the requested `landOn` id, or `"new-line"`. */
@@ -360,8 +344,6 @@ function kinChatRowSeq(row: KinChatRow): number {
     case "system":
     case "relay":
       return row.message.seq;
-    case "fold":
-      return row.lastSeq;
     case "cards":
       return Math.max(
         row.first.message.seq,
@@ -423,10 +405,8 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
   const feedRows = buildKinFeedRows(
     kinFeedMessages(recentMessages, widgets),
     input.viewer,
-    input.expandedRuns,
     input.dayStart,
     live.drafts,
-    input.chatId === input.teamRoomId,
     live.clearUpdates,
   );
   const display = kinFeedDisplay({
@@ -468,11 +448,9 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
       ? -1
       : rows.findIndex((row) =>
           row.type === "message"
-            ? row.message.messageId === landOn || row.message.discussionId === landOn
-            : row.type === "fold"
-              ? row.discussionId === landOn
-              : row.type === "cards" &&
-                [row.question, ...row.tasks].some((card) => card?.message.messageId === landOn),
+            ? row.message.messageId === landOn
+            : row.type === "cards" &&
+              [row.question, ...row.tasks].some((card) => card?.message.messageId === landOn),
         );
   const openRow: KinChatOpenRow | null =
     landOn !== null

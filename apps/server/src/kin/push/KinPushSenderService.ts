@@ -11,7 +11,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
 
-import type { PushDecision } from "../why/pushDecisions.ts";
+import type { PushDecision } from "../agentReasons/pushDecisions.ts";
 import type { KinPushNotification, KinPushOutcome } from "./KinPushSender.ts";
 import type { KinPushSettled } from "./KinPushTopics.ts";
 

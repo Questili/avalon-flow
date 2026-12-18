@@ -65,12 +65,9 @@ describe("Settings search for a check-in by any of its old names", () => {
 
 describe("Kin's Settings pages found by name", () => {
   it.each([
-    ["what avalon flow checked", "What Avalon Flow checked", "watches"],
-    ["watch log", "What Avalon Flow checked", "watches"],
     ["memory", "Memory", "memory"],
     ["standing rules", "Standing rules", "rules"],
     ["avalon flow's computer", "Avalon Flow's computer", "host"],
-    ["recommendations", "Recommendations", "recommendations"],
   ])("%s finds %s, which opens Kin's Settings on %s", (query, title, page) => {
     expect(firstFound(query)).toBe(title);
     const id = rows.find((row) => row.title === title)?.value.slice("setting:".length) ?? "";

@@ -70,7 +70,6 @@ import { LeadMemory } from "../lead/LeadMemory.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import * as Reach from "../lead/Reach.ts";
-import * as Team from "../team/KinTeam.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { signed } from "./agentMark.ts";
 import {
@@ -204,12 +203,7 @@ const harness = (config: Record<string, unknown> = {}, options: { readonly app?:
   const kinServices = Layer.unwrap(
     Effect.gen(function* () {
       const services = Option.getOrThrow((yield* Kin.KinServer).services);
-      return Layer.mergeAll(
-        Handoff.layer,
-        Team.layer,
-        People.layer,
-        Layer.mock(LeadMemory)({}),
-      ).pipe(
+      return Layer.mergeAll(Handoff.layer, People.layer, Layer.mock(LeadMemory)({})).pipe(
         Layer.provideMerge(Layer.succeedContext(services)),
         Layer.provide(
           Layer.mock(SessionStore)({ cookieName: "fixture", legacyCookieName: undefined }),

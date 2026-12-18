@@ -1,13 +1,10 @@
-import { KIN_TEAM_ROOM_TEAM_ID } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { buildTeamIndex } from "../../memory/buildIndex.ts";
 import { reaching, shareable } from "../../memory/sensitivity.ts";
 import { salesRulesFor } from "../../sales/seat.ts";
-import { socialRules } from "../../social/instructions.ts";
-import { isSocialDomain } from "../../social/seat.ts";
-import { groupRules, teamRules } from "../instructions.ts";
+import { groupRules } from "../instructions.ts";
 import { quote } from "../quote.ts";
 import { PROMPT_HEADINGS, QUOTE_LABELS, promptSectionPlaces } from "./constants.ts";
 import {
@@ -108,17 +105,6 @@ export const memoryAndRulesProviders: ReadonlyArray<LeadContextProvider> = [
     ),
   },
   {
-    id: "rules.social",
-    priority: 140,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
-    entries: (ctx) =>
-      Effect.succeed(
-        ctx.charter !== undefined && isSocialDomain(ctx.charter.domain)
-          ? [partEntry(ownerPart("standing", socialRules))]
-          : [],
-      ),
-  },
-  {
     id: "rules.sales",
     priority: 150,
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
@@ -134,14 +120,7 @@ export const memoryAndRulesProviders: ReadonlyArray<LeadContextProvider> = [
     entries: (ctx) =>
       Effect.succeed(
         ctx.laneChat != null && ctx.laneChat.kind !== "direct"
-          ? [
-              partEntry(
-                sharedPart(
-                  "standing",
-                  ctx.laneChat.teamId === KIN_TEAM_ROOM_TEAM_ID ? teamRules : groupRules,
-                ),
-              ),
-            ]
+          ? [partEntry(sharedPart("standing", groupRules))]
           : [],
       ),
   },

@@ -65,16 +65,19 @@ import {
   type Usage,
 } from "./run.ts";
 
-// USD per million tokens for Gemini API models (standard <=200k context tier).
+// Standard text rates per million tokens: https://ai.google.dev/gemini-api/docs/pricing
 export const GEMINI_PRICES: Readonly<Record<string, Prices>> = {
-  "gemini-2.5-pro": { input: 1.25, output: 10, cacheWrite: 1.25, cacheRead: 0.3125 },
-  "gemini-2.5-flash": { input: 0.3, output: 2.5, cacheWrite: 0.3, cacheRead: 0.075 },
-  "gemini-2.5-flash-lite": { input: 0.1, output: 0.4, cacheWrite: 0.1, cacheRead: 0.025 },
-  "gemini-3-pro": { input: 2, output: 12, cacheWrite: 2, cacheRead: 0.5 },
-  "gemini-3-flash": { input: 0.5, output: 3, cacheWrite: 0.5, cacheRead: 0.125 },
+  "gemini-4-neon": { input: 3, output: 15, cacheWrite: 3, cacheRead: 0.15 },
+  "gemini-4-carbon": { input: 4, output: 20, cacheWrite: 4, cacheRead: 0.2 },
+  // Argon global standard rates: https://cloud.google.com/model-garden/pricing
+  "gemini-4-argon": { input: 4, output: 20, cacheWrite: 4, cacheRead: 0.2 },
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheWrite: 1.5, cacheRead: 0.075 },
+  "gemini-helium": { input: 1.5, output: 7.5, cacheWrite: 1.5, cacheRead: 0.075 },
+  // Flash promotional rates through December 2026.
+  "gemini-3.8-flash": { input: 0.75, output: 3.75, cacheWrite: 0.75, cacheRead: 0.075 },
 };
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-pro";
+export const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
 const DEFAULT_BASE_TEMPLATE_MODEL = "claude-opus-5-5" as const;
 const PREFIX_RE = /^mcp__(?:t3-code|avalon-flow)__/;
 
@@ -926,7 +929,7 @@ export const formatGeminiEstimate = (
   sizes: ReadonlyArray<{ readonly prefixChars: number; readonly messageChars: number }>,
   options: { readonly samples: number; readonly concurrency: number },
 ) => {
-  const models = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
+  const models = Object.keys(GEMINI_PRICES);
   const rows = models.map((model) =>
     estimate(model, GEMINI_PRICES[model]!, sizes, {
       samples: options.samples,

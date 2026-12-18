@@ -526,7 +526,6 @@ describe("kin_place", () => {
       "social-accounts",
       "Settings › Connections › Social accounts",
     ],
-    ["where is developer mode?", "developer-panel", "Settings › Developer"],
     ["how do I stop all agents?", "stop-switch", "Settings › Agents › All agents"],
     [
       "where is my github username?",
@@ -547,7 +546,6 @@ describe("kin_place", () => {
       "check-ins",
       "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
     ],
-    ["workflow pause please", "space-workflows", "Spaces › Workflows"],
     ["remove my coding agent keys", "coding-agent-keys", "Profile › Coding agent keys"],
     ["daily limit set", "daily-limit", "Settings › Company details › Daily limit"],
     [

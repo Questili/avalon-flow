@@ -1,6 +1,5 @@
 import { useMessages } from "gt-react-native";
 import { KIN_PROMISES } from "@t3tools/client-runtime/kin/kinPromises";
-import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -118,7 +117,6 @@ import {
 } from "./state/useKinShell";
 import { KinWorkPlacePicker } from "./components/KinWorkPlacePicker";
 import { KinProjectPeoplePicker } from "./KinProjectPeopleScreen";
-import { KinCameFromFields, KinTagFields, useKinMarketing } from "./KinMarketing";
 import { kinWorkRefParam, type KinWorkParams } from "./state/kinWorkParams";
 import { useKinIsOwnerLevel, useKinPlaceReach, useKinSeesClients } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
@@ -330,7 +328,6 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
   const prospects = useKinProspectsShown(props);
   const shell = useKinShell(environmentId);
   const india = kinIndiaFields(useKinCompanyCountry(props));
-  const marketing = useKinMarketing(props);
   const create = useAtomCommand(kinClient.workClientCreate, { reportFailure: false });
   const createWithDeal = useAtomCommand(kinClient.workPartyWithDealCreate, {
     reportFailure: false,
@@ -432,14 +429,13 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
     if ("dealLeftOut" in made) Dialog.alert("Client saved", `Deal left out: ${made.dealLeftOut}`);
   };
   const sourceField = (
-    <KinCameFromFields
+    <KinWorkTextField
       label={COPY.party.source}
       value={draft.source}
-      choices={marketing.cameFrom}
       disabled={state.saving}
       placeholder={COPY.party.sourcePlaceholder}
       moved={moved.source}
-      onChange={(source) => form.edit({ source })}
+      onChangeText={(source) => form.edit({ source })}
     />
   );
   const tagsField = (
@@ -947,7 +943,6 @@ function ContactForm(
           }),
     reread,
   });
-  const marketing = useKinMarketing(props);
   const { draft } = state;
   const moved = kinWorkFormMoved(state);
   const busy = state.saving || aside.busy;
@@ -1035,12 +1030,6 @@ function ContactForm(
           />
         </ListSection>
       ) : null}
-      <KinTagFields
-        tags={draft.tags ?? []}
-        company={marketing.tags}
-        disabled={busy}
-        onChange={(tags) => form.edit({ tags })}
-      />
       <ListSection>
         <KinWorkTextField
           label={COPY.contact.notes}
@@ -1223,7 +1212,6 @@ function ProjectForm(
 ) {
   const navigation = useNavigation();
   const { detailsOnly, environmentId, orgId, editing } = props;
-  const named = useKinSectionNamed(environmentId);
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const reach = useKinPlaceReach(environmentId);
   // A project's notes carry its terms, which the host keeps for Money; its shared note stays.
@@ -1241,7 +1229,6 @@ function ProjectForm(
   const [requestId] = useState(uuidv4);
   const [key] = useState(() => editing?.project.key ?? null);
   const [opened] = useState(() => new Date());
-  const marketing = useKinMarketing(props);
   const home = useKinHomeCurrency(props);
   const { state, form } = useKinWorkForm(environmentId, {
     noun: "project",
@@ -1433,47 +1420,6 @@ function ProjectForm(
           />
         )}
       </ListSection>
-      {detailsOnly && !draft.campaign ? null : (
-        <ListSection footer={draft.campaign ? KIN_MARKETING.audienceHint : undefined}>
-          {detailsOnly ? null : (
-            <KinWorkToggleRow
-              icon="tag"
-              label={KIN_MARKETING.campaign}
-              description={named(KIN_MARKETING.campaignHint)}
-              value={draft.campaign}
-              disabled={state.saving}
-              onValueChange={(campaign) => form.edit({ campaign })}
-            />
-          )}
-          {draft.campaign ? (
-            <>
-              <KinWorkTextField
-                label={KIN_MARKETING.audience}
-                value={draft.audience}
-                disabled={state.saving}
-                maxLength={60}
-                placeholder={KIN_MARKETING.audiencePlaceholder}
-                moved={moved.audience}
-                onChangeText={(audience) => form.edit({ audience })}
-              />
-              {marketing.tags.length === 0 ? null : (
-                <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 px-4 pb-3">
-                  {marketing.tags.slice(0, 12).map((tag) => (
-                    <Chip
-                      key={tag}
-                      label={tag}
-                      size="small"
-                      selected={draft.audience === tag}
-                      disabled={state.saving}
-                      onPress={() => form.edit({ audience: tag })}
-                    />
-                  ))}
-                </View>
-              )}
-            </>
-          ) : null}
-        </ListSection>
-      )}
       <ListSection>
         <KinWorkTextField
           label={COPY.project.repos}

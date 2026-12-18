@@ -86,7 +86,7 @@ export type KinWaitingChat =
   | { readonly kind: "other" }
   | null;
 
-/** A direct chat's agent, from its summary; a group, the Team room or a chat with a person is other. */
+/** A direct chat's agent, from its summary; a group or a chat with a person is other. */
 export function kinWaitingChat(summary: KinChatSummary | undefined): KinWaitingChat {
   if (summary === undefined) return null;
   if (summary.kind !== "direct") return { kind: "other" };

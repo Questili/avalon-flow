@@ -230,7 +230,7 @@ features:
       saved as that connection's key, so no file and no agent ever holds it. Any other value goes
       to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within
       25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value):
-      the agent points them to Settings → Connections. Refused in a group, the Team room, a task's
+      the agent points them to Settings → Connections. Refused in a group, a task's
       chat, words Kin copied from a group, a scheduled run or a coding agent's message.
     proof:
       - apps/server/src/kin/lead/secretRequestGate.test.ts
@@ -286,23 +286,7 @@ features:
       - apps/server/src/kin/contract/relay.kin-contract.test.ts
       - .agents/skills/verify-kin/scripts/relay-owner-to-member.sh
       - .agents/skills/verify-kin/scripts/member-request-to-owner.sh
-      - .agents/skills/verify-kin/scripts/team-room-discussion.sh
       - .agents/skills/verify-kin/scripts/relay-marked.sh
-    walk: [web, phone]
-
-  - id: team-room
-    name: Agents settle something in the Team room and tell the owner once
-    tab: chats
-    web: [home, chat]
-    phone: [tab:chats, KinChat]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [team_open, team_say]
-    note: Not listed in Chats. Only owners and co-owners can open the discussion history from its outcome.
-    proof:
-      - apps/server/src/kin/team/KinTeam.test.ts
-      - apps/server/src/kin/team/turns.property.test.ts
-      - verification/kin/discussion/Discussion.tla
-      - .agents/skills/verify-kin/scripts/team-room-discussion.sh
     walk: [web, phone]
 
   - id: coding-tasks
@@ -1820,22 +1804,6 @@ features:
     proof:
       - apps/web/src/kin/settings/KinStatementPasswordsSection.browser.test.tsx
 
-  - id: developer-panel
-    name: Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen
-    tab: settings
-    web: [settings, section:Developer]
-    phone: [SettingsKin, KinDeveloper]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [kin_why_read]
-    note: >-
-      Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut
-      and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.
-      On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.
-    proof:
-      - apps/web/src/kin/KinDeveloper.browser.test.tsx
-      - apps/mobile/src/features/chats/KinDeveloperScreen.test.tsx
-      - packages/client-runtime/src/kin/kinDeveloper.test.ts
-
   - id: kins-computer
     name: Avalon Flow's computer, its space and backups, what stops agents now, and the fixes
     tab: settings
@@ -1851,8 +1819,7 @@ features:
       backup, turns running and what fails with its cause, the version and the last restart, with
       Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in
       the owner's chat with Chief of staff, which closes itself when the cause clears. A server that
-      is not an Avalon Flow host hides Free up space now and Backups. The web developer panel's
-      Allowances header links here.
+      is not an Avalon Flow host hides Free up space now and Backups.
     proof:
       - apps/server/src/kin/readRpcs.test.ts
       - apps/web/src/kin/settings/KinHostStatusPart.browser.test.tsx
@@ -1910,23 +1877,6 @@ features:
       - apps/web/src/kin/KinStopSetting.browser.test.tsx
       - apps/mobile/src/features/chats/KinStopRows.test.tsx
 
-  - id: recommendations
-    name: Recommendations, a setting Avalon Flow suggests changing
-    tab: settings
-    web: [settings, section:Recommendations]
-    roles: { owner: web, co_owner: web, lead: none, member: none }
-    note: >-
-      When the same hold-up keeps happening and a setting would end it, Avalon Flow puts one silent card in
-      the owner's chat with Chief of staff (so it waits in Needs you); Do it makes the same change
-      the setting's own control makes: a teammate's access to an agent, the daily limit one step up,
-      resuming a paused connection or agent, or counting a bank alert address's mail. On web, the
-      owner and co-owners can see each suggestion and its outcome in Settings. A done one opens its
-      setting. A put-off one can be asked again, except a bank alert address, which must be added
-      again. The cards still come to the owner's Needs you on web and phone.
-    proof:
-      - apps/server/src/kin/recommend/KinRecommend.test.ts
-      - apps/web/src/kin/KinRecommendations.browser.test.tsx
-
   - id: check-ins
     name: Add, change or pause a check-in
     synonyms:
@@ -1979,25 +1929,6 @@ features:
       - packages/client-runtime/src/kin/kinCheckIns.test.ts
       - apps/web/src/kin/KinBriefs.browser.test.tsx
       - apps/mobile/src/features/chats/KinScheduledScreen.test.tsx
-
-  - id: watches
-    name: Avalon Flow keeps watch, the line on a watched record and What Avalon Flow checked
-    tab: settings
-    web: [settings, section:What Avalon Flow checked]
-    phone: [SettingsKin, KinWatchLog]
-    roles: { owner: both, co_owner: both, lead: both, member: both }
-    note: >-
-      The line sits under a watched record's header (invoices and other entries, tasks, clients,
-      deals, docs) with Look now, Stop watching or Watch again, and opens the log too. A teammate
-      sees only watches on their own things, never money; their log says when there are none. The
-      log shows today in full; Earlier adds each day before as one counted row that opens in place.
-      When Avalon Flow's computer doesn't answer, the last list this device had stays, with when it is
-      from and Try again.
-    proof:
-      - apps/server/src/kin/watches/KinWatches.test.ts
-      - packages/client-runtime/src/kin/kinWatches.test.ts
-      - packages/client-runtime/src/kin/kinNavigation.test.ts
-    walk: [web, phone]
 
   - id: connections
     name: Mail and tool connections
@@ -2489,17 +2420,6 @@ features:
       - apps/web/src/kin/KinSpacePage.browser.test.tsx
     walk: [phone]
 
-  - id: space-workflows
-    name: Space workflows
-    synonyms: [Workflows, Pause workflow, Resume workflow, Run workflow]
-    tab: chats
-    web: [home, "section:Spaces", "section:Workflows"]
-    phone: [SettingsKin, KinBarPlaces, KinSpace, "section:Workflows"]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    proof:
-      - apps/mobile/src/features/chats/KinSpaceActions.test.tsx
-      - apps/web/src/kin/KinSpaceProcesses.browser.test.tsx
-
   - id: appearance
     name: Theme and text size on the phone
     tab: settings
@@ -2639,7 +2559,6 @@ features:
         restore_doc_version,
         undo_memory_change,
         budgets,
-        restart_watch,
         save_goal,
       ]
     note: >-
@@ -2648,7 +2567,7 @@ features:
       screens let them do, through the same service methods, and every write is marked as from their
       coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry
       links, pin a project note, restore document versions, undo a shareable memory change, read
-      budgets, restart watches and save goals using the app's permissions. It can read chats and
+      budgets and save goals using the app's permissions. It can read chats and
       posted replies to agent requests, read the full cards waiting on the person, send a marked
       message in an existing teammate or group chat, and search what the person can see in the app.
       Its messages never count as the person's own words or answer a card. Task tools follow the
@@ -2714,6 +2633,7 @@ features:
 unlisted:
   "rpc:kin.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
+  "tool:kin_why_read": Agents can look up recorded reasons in chat; there is no separate screen.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "phone:KinRecordLanding": Landing for a notification about a task, client, project or deal; draws the record's own screen with its Space under it.
@@ -2726,7 +2646,6 @@ unlisted:
   "phone:KinBillsAdd": Scan bills on a shared photo or PDF's landing (KinSharedFile); it opens the chat bills are added in at once.
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
-  # /settings/approvals is only a compatibility redirect to Kin Settings.
   "web:settings/company": The app's old address; opens Avalon Flow's Settings → Company details.
   "web:settings/check-ins": The app's old address; opens Avalon Flow's Settings → Check-ins.
   "web:settings/kin-connections": The app's old address; opens Avalon Flow's Settings → Connections.
@@ -2744,17 +2663,6 @@ unlisted:
   "rpc:kin.lead.access.list": Served; no client shows an agent's access grants yet.
   "rpc:kin.lead.access.grant": Served; no client grants an agent access yet.
   "rpc:kin.lead.access.revoke": Served; no client revokes an agent's access yet.
-  "rpc:kin.approvals.list": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.get": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.challenge": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.submitGrant": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.reject": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.keyChallenge": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.registerKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.revokeKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.listKeys": Retired; returns empty keys and activity to an old phone during the same compatibility window.
-  "rpc:kin.audit.list": Served behind owner-level check; lists entries from kin_audit's sealed hash chain.
-  "rpc:kin.audit.verify": Served behind owner-level check; verifies kin_audit's per-company hash chain.
   "rpc:kin.levels.get": Served; no client shows levels yet.
   "rpc:kin.levels.lower": Served; no client changes levels yet.
   "rpc:kin.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.

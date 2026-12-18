@@ -199,7 +199,6 @@ export interface LeadContext {
   readonly replyDue: boolean;
   readonly stored: { readonly domain: string; readonly charter: string } | undefined;
   readonly charter: { readonly domain: string; readonly charter: string } | undefined;
-  readonly inTeamRoom: boolean;
   readonly memoryReader: string | undefined;
   readonly ownLevel: boolean;
   readonly ownRows: ReadonlyArray<LeadConnectionRow> | null;
@@ -255,7 +254,6 @@ export interface LeadContext {
     room: ReadonlyArray<LeadRoomMember>,
     self: KinAgentId,
     leadAgentId: KinAgentId | null,
-    inTeamRoom: boolean,
   ) => string;
   readonly ownerClock: (at: number, timeZone: string | undefined) => string;
   readonly chatClock: (at: number, now: number, zone: string | undefined) => string;

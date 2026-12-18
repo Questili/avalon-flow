@@ -102,13 +102,6 @@ const rowOf = Effect.fn("ActionGatewayTest.rowOf")(function* (opId: string) {
 
 const hashOf = ActionGateway.payloadHashOf;
 
-const auditCount = Effect.fn("ActionGatewayTest.auditCount")(function* (opId: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ n: number }>`SELECT count(*) AS n FROM kin_audit
-    WHERE org_id = ${orgId} AND entry_json LIKE ${`%${opId}%`}`;
-  return row?.n ?? 0;
-});
-
 const heldOf = <A>(outcome: ActionGateway.ProposeOutcome<A>) => {
   assert.strictEqual(outcome._tag, "held");
   return outcome as Extract<ActionGateway.ProposeOutcome<A>, { _tag: "held" }>;
@@ -341,7 +334,6 @@ describe("ActionGateway", () => {
         tappedBy: ownerId,
         error: null,
       });
-      assert.strictEqual(yield* auditCount(held.opId), 1);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -417,7 +409,6 @@ describe("ActionGateway", () => {
           tappedBy: ownerId,
           error: ending.error,
         });
-        assert.strictEqual(yield* auditCount(held.opId), 1);
       }
     }).pipe(Effect.provide(testLayer)),
   );
@@ -444,7 +435,7 @@ describe("ActionGateway", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("settles and audits a confirm whose action fails, dies or is interrupted", () =>
+  it.effect("settles a confirm whose action fails, dies or is interrupted", () =>
     Effect.gen(function* () {
       yield* seed();
       const gateway = yield* ActionGateway.ActionGateway;
@@ -482,7 +473,6 @@ describe("ActionGateway", () => {
             tappedBy: ownerId,
             error: ending.error,
           });
-          assert.isAbove(yield* auditCount(held.opId), 0);
         }
       }
 
@@ -509,7 +499,6 @@ describe("ActionGateway", () => {
         tappedBy: ownerId,
         error: "Stopped before it finished.",
       });
-      assert.isAbove(yield* auditCount(held.opId), 0);
     }).pipe(Effect.provide(testLayer)),
   );
 

@@ -1,5 +1,4 @@
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   type KinAgentId,
   type KinChatId,
   type KinOrgId,
@@ -62,12 +61,7 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
     WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId} AND c.archived_at IS NULL
       AND m.principal_kind = 'agent' AND m.agent_id = ${input.agentId} AND m.left_at IS NULL
     LIMIT 1`;
-  if (
-    meta === undefined ||
-    meta.kind === "direct" ||
-    meta.teamId === KIN_TEAM_ROOM_TEAM_ID ||
-    meta.joinedSeq <= 0
-  ) {
+  if (meta === undefined || meta.kind === "direct" || meta.joinedSeq <= 0) {
     return undefined;
   }
   const [posted] = yield* sql<{ ok: number }>`

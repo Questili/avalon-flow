@@ -34,8 +34,6 @@ import * as Docs from "../work/ownerDocs.ts";
 import * as Money from "../work/ownerMoney.ts";
 import * as MoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import * as Goals from "../work/goals.ts";
-import * as Watches from "../watches/KinWatches.ts";
-import { watchReader } from "../watches/readRpcs.ts";
 import * as Work from "../work/ownerWork.ts";
 import * as Operations from "../operations/Operations.ts";
 import * as Comments from "../work/workComments.ts";
@@ -620,32 +618,6 @@ export const restoreDocVersion = Effect.fn("KinTasksKeyActs.restoreDocVersion")(
         requestIdOf(holder, "restore-doc", input),
       );
       return { key: doc.key, version: doc.version.version };
-    }),
-  );
-});
-
-export const restartWatch = Effect.fn("KinTasksKeyActs.restartWatch")(function* (
-  holder: TasksKeyHolder,
-  watchId: string,
-) {
-  return yield* keyed(holder, (people) =>
-    Effect.gen(function* () {
-      const reader = yield* watchReader(people, holder.orgId);
-      const ops = yield* Operations.resolve();
-      const outcome = yield* ops.run(
-        "watches.again",
-        {
-          orgId: holder.orgId,
-          actor: { kind: "person", personId: holder.personId },
-          via: `key:${holder.sessionId}`,
-        },
-        {
-          target: watchId,
-          args: { watchId },
-          execute: () => Watches.again(holder.orgId, reader, watchId),
-        },
-      );
-      return { watchId: outcome.value.watch.watchId, state: outcome.value.watch.state };
     }),
   );
 });

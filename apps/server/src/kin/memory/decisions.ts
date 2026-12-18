@@ -1,7 +1,6 @@
 import {
   KinChoiceCardState,
   KinMemoryItemId,
-  type KinAgentId,
   type KinChatId,
   type KinMessageId,
   type KinOrgId,
@@ -17,8 +16,8 @@ import type { KinDecision } from "./MemoryWriter.ts";
 
 /**
  * Decisions saved to memory by code, with no model in the path: the card's own question and the
- * chosen answer, or the discussion's recorded outcome. Each id comes from the card or the
- * discussion, so the same decision is saved once however often it is seen.
+ * chosen answer. Each id comes from the card, so the same decision is saved once however often it
+ * is seen.
  */
 
 const TITLE_MAX = 240;
@@ -63,33 +62,3 @@ export const cardDecision = (input: {
     ...(input.outsideSource === undefined ? {} : { outsideSource: input.outsideSource }),
   };
 };
-
-/** A Team-room discussion that ended decided: its topic and the outcome its decider recorded. */
-export const discussionDecision = (input: {
-  readonly orgId: KinOrgId;
-  readonly discussionId: string;
-  readonly topic: string;
-  readonly question: string;
-  readonly outcome: string;
-  readonly decider: KinAgentId;
-  readonly chatId: KinChatId;
-  /** The discussion's last message: the decider's own words. */
-  readonly messageId: KinMessageId;
-  /** Outside-read stamp carried into the decision, if any. */
-  readonly outsideSource?: string;
-}): KinDecision => ({
-  itemId: idOf(input.orgId, `discussion:${input.discussionId}`),
-  title: oneLine(input.topic).slice(0, TITLE_MAX),
-  body: [
-    oneLine(input.outcome),
-    ...(oneLine(input.question) === oneLine(input.topic) ? [] : ["", oneLine(input.question)]),
-    "",
-    `Decided in the Team room (${input.discussionId}).`,
-  ].join("\n"),
-  saidBy: input.decider,
-  trust: "agent",
-  source: chatSource(input.chatId, input.messageId),
-  chat: input.chatId,
-  link: `discussion:${input.discussionId}`,
-  ...(input.outsideSource === undefined ? {} : { outsideSource: input.outsideSource }),
-});

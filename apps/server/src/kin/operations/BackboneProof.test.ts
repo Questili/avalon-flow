@@ -72,7 +72,6 @@ import {
   stripToolAnnotations,
   toolMarksView,
 } from "../connections/marking.ts";
-import * as Audit from "../audit/Audit.ts";
 import { makeKinConnectionHandlers } from "../connections/rpcHandlers.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import { turnAskerIsOwnerLevel } from "../lead/Audience.ts";
@@ -80,11 +79,8 @@ import { leadProjectId } from "../lead/leadProject.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { heldResultShown } from "../lead/cardTapDeliveries.ts";
 import * as KinShell from "../shell/KinShell.ts";
-import { restartWatch } from "../tasksKey/acts.ts";
-import type { TasksKeyHolder } from "../tasksKey/TasksKeys.ts";
 import * as KinTriggerSink from "../triggers/KinTriggerSink.ts";
 import { KIN_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
-import { makeKinWatchHandlers } from "../watches/rpcHandlers.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
@@ -649,186 +645,132 @@ describe("Spaces Backbone Step 1 proofs", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "records scheduled check-in fires, watch restarts (RPC + key), and stays within DB write budget",
-    () =>
-      Effect.gen(function* () {
-        const fakeMcp = yield* makeFakeMcp([]);
-        yield* Effect.gen(function* () {
-          const { orgId, ownerId, agentId } = yield* seedOrgAndLead();
-          const sql = yield* SqlClient.SqlClient;
-          const identity = yield* KinIdentity;
+  it.effect("records scheduled check-in fires and stays within DB write budget", () =>
+    Effect.gen(function* () {
+      const fakeMcp = yield* makeFakeMcp([]);
+      yield* Effect.gen(function* () {
+        const { orgId, ownerId, agentId } = yield* seedOrgAndLead();
+        const sql = yield* SqlClient.SqlClient;
+        const identity = yield* KinIdentity;
 
-          // 1. Scheduled check-in fire through KinTriggerSink
-          const scheduleId = "sched-1";
-          const taskId = `${KIN_SCHEDULE_TASK_PREFIX}${scheduleId}`;
-          const projectId = leadProjectId(orgId, agentId);
-          const inboxThreadId = ThreadId.make("inbox-thread-1");
-          const prompt = "Morning standup check-in";
-          yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+        // 1. Scheduled check-in fire through KinTriggerSink
+        const scheduleId = "sched-1";
+        const taskId = `${KIN_SCHEDULE_TASK_PREFIX}${scheduleId}`;
+        const projectId = leadProjectId(orgId, agentId);
+        const inboxThreadId = ThreadId.make("inbox-thread-1");
+        const prompt = "Morning standup check-in";
+        yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at, check_in)
           VALUES (${taskId}, ${orgId}, ${scheduleId}, ${agentId}, 'owner-chat',
             'evt-1', ${ownerId}, 'owner_only', 'sha', ${inboxThreadId}, 0, 0, 1)`;
-          yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+        yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
             project_id, workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
             created_by, creation_source, created_at, updated_at, last_run_status, run_count, next_run_at, thread_mode)
           VALUES (${taskId}, 'Standup', ${prompt}, 1, '{"type":"fixed_time","timeOfDay":"09:00"}',
             ${projectId}, '{}', '{}', 'approval-required', 'plan',
             'system', 'server', ${at}, ${at}, 'never', 0, '2026-11-15T09:00:00.000Z', 'new_thread')`;
-          const innerLaunch = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-            launch: () => Effect.die("should not reach inner launch"),
-          });
-          const threadsLayer = Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadProjection: () =>
-              Effect.succeed({
-                thread: {
-                  id: inboxThreadId,
-                  projectId,
-                  title: "Standup",
-                  deletedAt: null,
-                },
-              } as never),
-          });
-          const sinkLayer = KinTriggerSink.wrapTaskDispatch(innerLaunch, threadsLayer).pipe(
-            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-          );
-          const launcher = yield* ThreadLaunchService.ThreadLaunchService.pipe(
-            Effect.provide(sinkLayer),
-          );
-          yield* launcher.launch({
-            commandId: CommandId.make(`scheduled-task:${taskId}:1763197200000:manual`),
-            projectId,
-            title: "Standup",
-            modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "test" },
-            runtimeMode: "approval-required",
-            interactionMode: "plan",
-            workspaceStrategy: { type: "root" },
-            initialMessage: { text: prompt, attachments: [], scheduledTaskId: taskId },
-            createdBy: "system",
-            creationSource: "server",
-          } as never);
-          const [schedOp] = yield* sql<{
-            operation: string;
-            actorKind: string;
-            actorId: string | null;
-            via: string;
-            target: string | null;
-            status: string;
-          }>`SELECT operation, actor_kind AS "actorKind", actor_id AS "actorId", via, target, status
+        const innerLaunch = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          launch: () => Effect.die("should not reach inner launch"),
+        });
+        const threadsLayer = Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadProjection: () =>
+            Effect.succeed({
+              thread: {
+                id: inboxThreadId,
+                projectId,
+                title: "Standup",
+                deletedAt: null,
+              },
+            } as never),
+        });
+        const sinkLayer = KinTriggerSink.wrapTaskDispatch(innerLaunch, threadsLayer).pipe(
+          Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+        );
+        const launcher = yield* ThreadLaunchService.ThreadLaunchService.pipe(
+          Effect.provide(sinkLayer),
+        );
+        yield* launcher.launch({
+          commandId: CommandId.make(`scheduled-task:${taskId}:1763197200000:manual`),
+          projectId,
+          title: "Standup",
+          modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "test" },
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          workspaceStrategy: { type: "root" },
+          initialMessage: { text: prompt, attachments: [], scheduledTaskId: taskId },
+          createdBy: "system",
+          creationSource: "server",
+        } as never);
+        const [schedOp] = yield* sql<{
+          operation: string;
+          actorKind: string;
+          actorId: string | null;
+          via: string;
+          target: string | null;
+          status: string;
+        }>`SELECT operation, actor_kind AS "actorKind", actor_id AS "actorId", via, target, status
           FROM kin_operations WHERE org_id = ${orgId} AND operation = 'schedule.fire'`;
-          assert.deepStrictEqual(schedOp, {
-            operation: "schedule.fire",
-            actorKind: "system",
-            actorId: "scheduler",
-            via: `schedule:${scheduleId}`,
-            target: scheduleId,
-            status: "ok",
-          });
+        assert.deepStrictEqual(schedOp, {
+          operation: "schedule.fire",
+          actorKind: "system",
+          actorId: "scheduler",
+          via: `schedule:${scheduleId}`,
+          target: scheduleId,
+          status: "ok",
+        });
 
-          // 2. Watch restart via RPC and programmatic key (recorded in kin_operations + sealed in kin_audit)
-          const watchTask = yield* Work.create([identity.owner], {
-            orgId,
-            clientRequestId: "watch-task",
-            title: "Watch subject",
-          });
-          yield* sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, record_id,
-            about, closes_when, audience, why, set_by_kind, next_look_at, interval_ms, state,
-            created_at, updated_at)
-          VALUES (${orgId}, 'w-rpc', 'task_out', 'task', 'w-rpc', ${watchTask.recordId},
-            'Watch RPC', 'Task done', 'owner', 'Reason', 'code', 100, 100, 'stopped', 0, 0),
-                 (${orgId}, 'w-key', 'task_out', 'task', 'w-key', ${watchTask.recordId},
-            'Watch Key', 'Task done', 'owner', 'Reason', 'code', 100, 100, 'stopped', 0, 0)`;
-          const ctx = yield* Effect.context<
-            | Operations.Operations
-            | KinIdentity
-            | KinRecords
-            | KinShell.KinShell
-            | KinChatService
-            | SqlClient.SqlClient
-          >();
-          const kinServer = Layer.succeed(KinServer, {
-            taskCardUpdater: Layer.empty,
-            services: Option.some(ctx as unknown as import("effect/Context").Context<Services>),
-            subscribeForViewer: Option.none(),
-          });
-          const watchRpc = yield* makeKinWatchHandlers(ownerSession).pipe(
-            Effect.provide(kinServer),
-          );
-          yield* watchRpc["kin.watches.again"]({ orgId, watchId: "w-rpc" });
+        // 2. Deterministic DB-write budget: Operations.run adds at most its kin_operations row.
+        const ops = yield* Operations.Operations;
+        const task = yield* Work.create([identity.owner], {
+          orgId,
+          clientRequestId: "budget-task",
+          title: "Budget check",
+        });
+        const totalChanges = () =>
+          sql<{ n: number }>`SELECT total_changes() AS n`.pipe(Effect.map((r) => r[0]!.n));
+        const b1 = yield* totalChanges();
+        const afterRaw = yield* Work.update([identity.owner], {
+          orgId,
+          key: task.key,
+          rev: task.rev,
+          state: "doing",
+        });
+        const rawWrites = (yield* totalChanges()) - b1;
+        const b2 = yield* totalChanges();
+        yield* ops.run(
+          "work.update",
+          { orgId, actor: { kind: "person", personId: ownerId }, via: "rpc" },
+          {
+            target: task.key,
+            args: { key: task.key, state: "open" },
+            execute: () =>
+              Work.update([identity.owner], {
+                orgId,
+                key: task.key,
+                rev: afterRaw.rev,
+                state: "open",
+              }),
+          },
+        );
+        const runnerWrites = (yield* totalChanges()) - b2;
+        assert.isAtMost(runnerWrites - rawWrites, 1);
 
-          const keyId = AuthSessionId.make("watch-key-1");
-          yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
-          VALUES (${keyId}, 'kin-coding-agent', '["kin:tasks"]', 'bearer-access-token', ${at}, '2099-01-01T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at, made_by_session_id)
-          VALUES (${keyId}, ${orgId}, ${ownerId}, 'Key', 0, ${Date.parse("2099-01-01T00:00:00.000Z")}, ${ownerSession.sessionId})`;
-          const holder: TasksKeyHolder = { orgId, personId: ownerId, sessionId: keyId };
-          yield* restartWatch(holder, "w-key");
-
-          const watchOps = yield* sql<{ target: string | null; via: string; status: string }>`
-          SELECT target, via, status FROM kin_operations
-          WHERE org_id = ${orgId} AND operation = 'watches.again' ORDER BY rowid`;
-          assert.deepStrictEqual(watchOps, [
-            { target: "w-rpc", via: "rpc", status: "ok" },
-            { target: "w-key", via: `key:${keyId}`, status: "ok" },
-          ]);
-          const audit = yield* Audit.make;
-          const verified = yield* audit.verify({ orgId });
-          assert.strictEqual(verified.ok, true);
-          assert.isAtLeast(verified.checked, 3);
-
-          // 3. Deterministic DB-write budget: Operations.run adds at most 2 SQLite write rows
-          //    (1 working row in kin_operations + 1 sealed row in kin_audit).
-          const ops = yield* Operations.Operations;
-          const task = yield* Work.create([identity.owner], {
-            orgId,
-            clientRequestId: "budget-task",
-            title: "Budget check",
-          });
-          const totalChanges = () =>
-            sql<{ n: number }>`SELECT total_changes() AS n`.pipe(Effect.map((r) => r[0]!.n));
-          const b1 = yield* totalChanges();
-          const afterRaw = yield* Work.update([identity.owner], {
-            orgId,
-            key: task.key,
-            rev: task.rev,
-            state: "doing",
-          });
-          const rawWrites = (yield* totalChanges()) - b1;
-          const b2 = yield* totalChanges();
-          yield* ops.run(
-            "work.update",
-            { orgId, actor: { kind: "person", personId: ownerId }, via: "rpc" },
-            {
-              target: task.key,
-              args: { key: task.key, state: "open" },
-              execute: () =>
-                Work.update([identity.owner], {
-                  orgId,
-                  key: task.key,
-                  rev: afterRaw.rev,
-                  state: "open",
-                }),
-            },
-          );
-          const runnerWrites = (yield* totalChanges()) - b2;
-          assert.isAtMost(runnerWrites - rawWrites, 2);
-
-          // Nit 2: owner-set tool with no stored marks reports unsure (never all "no" / source "code").
-          const unjudgedOwner = toolMarksView(
-            null,
-            JSON.stringify({ mode: "read", setAt: 100, digest: "d1" }),
-            "d1",
-          );
-          assert.deepStrictEqual(unjudgedOwner, {
-            sendsMoney: "unsure",
-            sendsMail: "unsure",
-            changesAccess: "unsure",
-            irreversibleDelete: "unsure",
-            unsure: true,
-            ownerSet: true,
-          });
-        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
-      }).pipe(Effect.scoped),
+        // Nit 2: owner-set tool with no stored marks reports unsure (never all "no" / source "code").
+        const unjudgedOwner = toolMarksView(
+          null,
+          JSON.stringify({ mode: "read", setAt: 100, digest: "d1" }),
+          "d1",
+        );
+        assert.deepStrictEqual(unjudgedOwner, {
+          sendsMoney: "unsure",
+          sendsMail: "unsure",
+          changesAccess: "unsure",
+          irreversibleDelete: "unsure",
+          unsure: true,
+          ownerSet: true,
+        });
+      }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
+    }).pipe(Effect.scoped),
   );
 
   it.effect(

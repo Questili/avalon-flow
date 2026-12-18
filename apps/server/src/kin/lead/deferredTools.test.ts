@@ -8,11 +8,9 @@ import { KinPlaceToolkit } from "../featureMap/placeTool.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { inputPropertyPaths } from "../mcp/inputPropertyPaths.testHelper.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
-import { KinPictureToolkit } from "../pictures/mcp.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
-import { KinSocialToolkit } from "../social/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
@@ -42,10 +40,8 @@ const kinTools = [
   KinFilesReadToolkit,
   KinFilesSaveToolkit,
   KinDocumentToolkit,
-  KinPictureToolkit,
   KinConnectionsToolkit,
   KinPulseToolkit,
-  KinSocialToolkit,
   KinSalesToolkit,
 ].flatMap((toolkit) => Object.values(toolkit.tools) as Array<Tool.Any>);
 

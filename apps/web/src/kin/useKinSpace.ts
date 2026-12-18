@@ -8,6 +8,5 @@ export const {
   useKinProspectsShown,
   useKinProspectsHome,
   useKinSpace,
-  useKinWorkProcesses,
   useKinSpaceSend,
 } = makeKinSpaceHooks(kinHookApp);

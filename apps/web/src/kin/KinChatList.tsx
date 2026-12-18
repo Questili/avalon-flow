@@ -96,7 +96,6 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { cn } from "../lib/utils";
 import { kinChatRowWords } from "./kinChatRowTime";
 import { useKinPageVisible } from "./KinSinceLookedLine";
-import { ApproveOnPhone } from "./ApproveOnPhone";
 import { KinRestoreButton, useKinRestore } from "./KinAgentRetire";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
@@ -715,8 +714,7 @@ export function KinChatListItem(props: {
   // The open chat reads itself straight back, so only another chat can be marked unread.
   const marksUnread = canMarkUnread && !props.active && kinChatListRowMarksUnread(row);
   const pins = canPin && props.pinnable === true;
-  // The Team room is muted for good: it offers no unmute.
-  const mutes = canMute && !row.teamRoom;
+  const mutes = canMute;
   const hasActions = pins || mutes || marksUnread;
   const togglePin = () =>
     void runPin({
@@ -896,12 +894,6 @@ export function KinChatListItem(props: {
               </span>
             ) : null}
             {unread ? <Badge size="sm">{view.unread}</Badge> : null}
-            {row.quietNew ? (
-              <span
-                aria-hidden
-                className="size-2 shrink-0 rounded-full bg-sidebar-muted-foreground"
-              />
-            ) : null}
           </span>
           {row.company && props.me !== undefined ? (
             <KinRoomLine environmentId={props.environmentId} chat={chat} me={props.me} />
@@ -1072,7 +1064,6 @@ export function KinWaiting(props: {
                 {row.asking === null ? null : (
                   <span className="text-xs text-muted-foreground">{row.asking}</span>
                 )}
-                {item.reason === "approval" ? <ApproveOnPhone /> : null}
               </>
             );
             return (

@@ -50,7 +50,6 @@ import { KinLiveAccessEndedGate, KinOwnerSessionGate } from "../kin/KinAccessEnd
 import { KinChatOnlyRoot, isKinTeammateGate, routeKinSession } from "../kin/KinChatOnlyRoot";
 import { KinCodingHosts } from "../kin/KinCodingHosts";
 import { kinRootLanding } from "../kin/kinRootLanding";
-import { KinReplayFrame } from "../kin/KinReplayBanner";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -121,7 +120,6 @@ export const Route = createRootRoute({
       authGateState,
     };
   },
-  shellComponent: KinReplayFrame,
   component: RootRouteView,
   errorComponent: RootRouteErrorView,
   notFoundComponent: RootRouteNotFoundView,

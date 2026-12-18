@@ -2,15 +2,13 @@
 
 The code keeps the earlier name "Kin" in its identifiers (commands, file and folder names, environment variables, tool names), and this document writes them as they are.
 
-An Avalon Flow release is a commit on `main` that runs on the host. The release check runs every Avalon Flow check we have on this Mac and compares the result with the last release, so only new findings need a decision. Deploying stays a manual step.
+An Avalon Flow release is a commit on `main` that runs on the host. Deploying stays a manual step.
 
 ## Steps
 
-1. On a clean checkout of the commit you want to ship: `KIN_RELEASE_CHECK_DIR=~/code/kin-lane-a/release-check BOMBADIL=<path to bombadil> node scripts/kin-release-check.ts --full`. Use `--quick` (under 10 minutes) for a small fix.
-2. Read `summary.md` or `report.html` in the folder it prints. NEW findings block the release. STILL PRESENT ones were already there at the last release. FIXED ones are gone. NOT CHECKED ones belong to a stage that didn't run to the end, so nobody knows.
-3. Before deploying the host, check `KIN_REQUIRED_PHONE_LEVEL` in `apps/server/src/kin/appRequirement.ts` against what is currently running on the host. If the commit raises it, verify a phone build carrying that level (`KIN_APP_LEVEL` in `packages/client-runtime/src/kin/kinAppLevel.ts`) is already published and installable before running `update.sh` (see [Minimum phone app](../../ops/kin/host/README.md#minimum-phone-app)); otherwise older phones will be turned away as soon as the host restarts.
-4. Deploy the commit you checked: `ssh` to the host, then `sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>`; `summary.md` ends with the line only when every stage of the mode ran to the end and passed; a partial run says which stages it didn't check and why, and has no such line. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/kin/host/README.md#update).
-5. Mark it: `node scripts/kin-release-check.ts --mark-released <commit>`, then `node scripts/kin-release-check.ts --add-release <commit>` to store its fixture, and commit `ops/kin/releases.json` and `ops/kin/release-fixtures/` to `main`.
+1. Verify the commit on a clean checkout and review CI results.
+2. Before deploying the host, check `KIN_REQUIRED_PHONE_LEVEL` in `apps/server/src/kin/appRequirement.ts` against what is currently running on the host. If the commit raises it, verify a phone build carrying that level (`KIN_APP_LEVEL` in `packages/client-runtime/src/kin/kinAppLevel.ts`) is already published and installable before running `update.sh` (see [Minimum phone app](../../ops/kin/host/README.md#minimum-phone-app)); otherwise older phones will be turned away as soon as the host restarts.
+3. Deploy the commit you checked: `ssh` to the host, then `sudo -iu kin ./t3code/ops/kin/host/update.sh <commit>`. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/kin/host/README.md#update).
 
 ## Cut a desktop release
 
@@ -105,44 +103,11 @@ To roll back to earlier code rather than the installed bundle, check out the ear
 
 **Expo-hosted alternative.** Expo's [code signing documentation](https://docs.expo.dev/eas-update/code-signing/) requires a paid Production or Enterprise plan. With `KIN_UPDATES_URL` unset in the native build, set `KIN_EAS_PROJECT_ID` and the signing certificate instead. Set up the Expo channel to point to the same-named branch. Publish with `--feed expo`, an exported `EXPO_TOKEN`, and the same certificate and key checks. Run with `--print-only` first; removing that flag publishes through EAS rather than staging a Vercel directory.
 
-## The release check
-
-| Stage                | Runs                                                                                                         | Mode  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------ | ----- |
-| `static`             | `vp run check:changed <last release>`, including the Avalon Flow rules in `docs/kin/RULES.md`                | quick |
-| `models`             | `node scripts/kin-model.ts` for `send`, `reply` and `checkin`                                                | quick |
-| `properties`         | the `*.property.test.ts` files beside Avalon Flow's pure rules                                               | quick |
-| `restore`            | an invented company backed up with `backup.sh`, restored into an empty home with `restore.sh`, then compared | quick |
-| `lifecycle`          | every verify-kin lifecycle script (`run-all.sh --list`), shared across parallel instances                    | quick |
-| `connector-journeys` | the standing connector and mailbox journey grid on a fresh instance, reconciled with its known gaps          | quick |
-| `migrate`            | each of the last three releases' company databases, started on this build, then checked                      | full  |
-| `ui-fuzz`            | Bombadil as owner, co-owner, lead and member, 2 minutes each (`--fuzz-time`)                                 | full  |
-
-- Every failure becomes a finding with a fingerprint built from the stage, check, step, role and normalised message, so the same failure matches across runs. `findings.json` holds them.
-- By default a run is compared with the last eligible release in `ops/kin/releases.json` with recorded findings. `--against <commit|findings.json>` picks another eligible baseline. Runs that omit stages or stop short are ineligible. Skipping restore off Linux or migration without a prior release is allowed. A finding that is not in the baseline is NEW.
-- The exit is non-zero on any finding from a deterministic stage, and on a NEW fuzz finding. A deterministic failure stops the later stages unless you pass `--keep-going`. `--only <stage,…>` runs a subset; such a run is labelled partial in the summary, the report and `findings.json`, and a name that is no stage is an error. A run in which no stage ran to the end exits non-zero.
-- A stage that stopped short of its result (its runner missing or crashed, a script that never ran, a capture that failed) fails the run, and the findings it owned from the baseline are NOT CHECKED rather than FIXED.
-- No model is called. Provider CLIs are stubbed on `PATH` for every stage, and the fuzz runner fails if any agent turn produced a token.
-- `restore` seeds the invented company `scripts/kin-restore.test.ts` uses (the database, an attachment, Files and memory blobs, a secret, settings, a recipe and a memory file, `environment-id` and `service.env`), backs it up with the real `backup.sh`, and restores it with `restore.sh --no-start` into an empty home against this build's migrations. It fails unless the restored database passes `integrity_check` and `foreign_key_check` with the original's migration heads and row counts in every table, and every file comes back byte for byte. A backup `restore.sh` refuses is a finding with its reason; `KIN_RELEASE_RESTORE_BREAK=blob`, `db` or `attachment` damages the copy first, to watch it fail. The scripts need Linux's GNU tools, so on a Mac the stage is skipped and says why, which makes the run partial: run the check on a Linux machine ([below](#running-it-on-a-second-machine)) to cover it.
-- `lifecycle` splits the scripts across `--lifecycle-workers N` instances (default: a third of the cores, at most 4), each taking the next script left. A script that needs another's state lives in that script, so order across workers doesn't matter.
-- `migrate` takes the last three releases in `ops/kin/releases.json` (fewer when fewer exist) one at a time. It starts this build on a copy of each release's fixture and fails a release unless both migration heads reach this build's, `integrity_check` and `foreign_key_check` pass, no table has fewer rows than before (a table a migration empties on purpose goes in `TRIMMED_BY_MIGRATION` in the script), `doctor` passes, and two lifecycle scripts pass. Each finding names its release (`from <commit>`). A release with no fixture is a finding. Three releases take about eight minutes.
-- A fixture is `ops/kin/release-fixtures/<commit>.tar.gz`, made by `--add-release <commit> [--date YYYY-MM-DD]`. That command checks the commit out beside this checkout and seeds kin-verify's invented lifecycle company with that commit's own `kin-verify up`. It packs the database, the fake mail sign-ins and `seed.json` with machine paths replaced (about 250 KB), and appends the entry if it is missing. List releases in the order the host ran them. An entry it added has no findings, so it is never the comparison baseline. A `--full` run also keeps `<dir>/<commit>/fixture`, the first lifecycle instance's company, which `migrate` uses for a release with no committed fixture. Fuzz traces are deleted after summarising, unless you pass `--keep-traces`.
-
 ## What update.sh does on the host
 
 Only after the build passes does it stop `kin-server` and take a `sqlite3 .backup` of `~/.t3/userdata/statev2.sqlite` into `~/kin-update-backups` (or `$KIN_UPDATE_BACKUPS`). It keeps the 10 newest (3 while the nightly backup last succeeded within 36 hours) and never touches files it didn't name. It refuses to start when a disk it writes to lacks room for that copy, twice the database and 1 GiB to spare. Then it switches `~/kin-current` and starts the server. The build is healthy when the service is up with no restarts, the server answers on its port, and the database's T3 and Avalon Flow migrations have reached the build's highest. If any of those fails, it switches back to the previous build. If the failed build had already migrated the database, it also restores the backup. The migrated copy stays beside it as `statev2.sqlite.failed-<sha>`. The restore copies the backup beside the database and checks it before renaming it into place. If that fails, it starts nothing: `kin-server` stays stopped with its data intact, and the last line names the backup, where the migrated copy is, and the command that finishes the restore. A failure after the stop but before the new build starts puts back the previous env file, units and link and starts the previous build. It keeps the 3 newest builds, about 7 GB each. `scripts/kin-update.test.ts` runs these paths against a fake host.
 
 A host backup, this one or the nightly one, holds everything, every person's own mail cards and the connection keys included, and is for the operator only.
-
-## Running it on a second machine
-
-A full check takes over an hour on a laptop. A faster machine you can reach over ssh can run it instead. This is optional: when that machine is off, asleep, busy with another run, or can't fetch the commit, the check runs on this one, and the result is the same either way.
-
-1. On the second machine: a clone of this repo with `vp i`, Java 21, `fd`, `rg` and `lsof` on `PATH`, Chromium for Playwright (`node <playwright-core>/cli.js install --with-deps chromium` from `scripts/`), and Bombadil with `BOMBADIL` pointing at it. Run it as a normal user: as root, the server tests that expect a permission error fail, so `static` reports findings this machine wouldn't. kin-verify's browsers are headless unless `KIN_VERIFY_HEADLESS=0`.
-2. Give it a command that sets that environment and runs `bash <clone>/scripts/kin-release-remote.sh "$@"`.
-3. Here, set `KIN_RELEASE_REMOTE` to the ssh host (an alias in your `~/.ssh/config`) and `KIN_RELEASE_REMOTE_COMMAND` to that command. The commit must be pushed. Pass `--here` to run locally anyway.
-
-The findings, summary and (on `--full`) the new fixture come back into the usual folder here, with the full output in `remote.log`. A `--full` run sends the last release's fixture there first, so `migrate` checks the same thing on either machine. No credentials go to the second machine: no stage needs one.
 
 ## Pictures on the host
 
@@ -150,7 +115,7 @@ Avalon Flow draws each picture in a browser held in a user systemd scope (1 GB o
 
 ## Agent work limits
 
-Discretionary caps on agent work (daily unit budgets, per-day/per-hour/per-turn quotas, cooldowns, and Team-room spend caps) are off by default. Spend recording, access checks, person-tapped approvals, and failure handling (retry ceilings, delivery fallbacks, and automatic pauses after repeated failures) stay on either way. To turn discretionary limits back on for a host, set `KIN_AGENT_WORK_LIMITS=true` in the server's environment (for example `~/.t3/service.env`) and restart `kin-server`.
+Discretionary caps on agent work (daily unit budgets, per-day/per-hour/per-turn quotas and cooldowns) are off by default. Spend recording, access checks, person-tapped approvals, and failure handling (retry ceilings, delivery fallbacks, and automatic pauses after repeated failures) stay on either way. To turn discretionary limits back on for a host, set `KIN_AGENT_WORK_LIMITS=true` in the server's environment (for example `~/.t3/service.env`) and restart `kin-server`.
 
 ## Security checks in CI
 

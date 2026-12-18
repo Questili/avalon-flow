@@ -31,8 +31,6 @@ import {
   KinProjectNoteInput,
   KinDocRestoreInput,
   KinGoalSaveInput,
-  KinWatchActInput,
-  KinWatchState,
   KinMoneyBudgets,
   KinMemoryUndoInput,
   KinMemoryItemId,
@@ -1184,17 +1182,6 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.Destructive, false)
     .annotate(Tool.Idempotent, true)
     .annotate(Tool.OpenWorld, false),
-  Tool.make("restart_watch", {
-    ...shared,
-    description:
-      "Start a stopped watch again. The person gives the watch ID from Avalon Flow; no tool here lists watches. Avalon Flow can look again right away.",
-    parameters: KinWatchActInput.mapFields(Struct.omit(["orgId"])),
-    success: Schema.Struct({ watchId: Schema.String, state: KinWatchState }),
-  })
-    .annotate(Tool.Readonly, false)
-    .annotate(Tool.Destructive, false)
-    .annotate(Tool.Idempotent, true)
-    .annotate(Tool.OpenWorld, false),
   Tool.make("save_goal", {
     ...shared,
     description:
@@ -1817,11 +1804,6 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
   restore_doc_version: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.restore_doc_version")((input) =>
       asHolder((holder) => Acts.restoreDocVersion(holder, input)),
-    ),
-  ),
-  restart_watch: McpToolAccess.reads(
-    Effect.fn("KinTasksKeyTools.restart_watch")((input) =>
-      asHolder((holder) => Acts.restartWatch(holder, input.watchId)),
     ),
   ),
   save_goal: McpToolAccess.reads(

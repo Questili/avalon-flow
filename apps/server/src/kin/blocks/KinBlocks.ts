@@ -20,7 +20,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { CHAT_ANSWER_TAGS } from "../lead/Audience.ts";
 import type { RecordedToolAttempt } from "../lead/AgentSession.ts";
-import { isSealed } from "../replay/sealed.ts";
 
 const ATTEMPTS = {
   "item/commandExecution/requestApproval": "shell",
@@ -116,7 +115,6 @@ export const heldBlocks = Context.Reference<Array<BlockHit> | undefined>(
 
 export const record = Effect.fn("KinBlocks.record")(
   function* (hit: BlockHit) {
-    if (yield* isSealed) return;
     const held = yield* heldBlocks;
     if (held !== undefined) {
       held.push(hit);

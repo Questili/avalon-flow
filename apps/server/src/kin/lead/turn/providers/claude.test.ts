@@ -218,10 +218,7 @@ it.effect("every seat's options match Kin byte for byte", () =>
       services: Option.some(Context.add(services, SqlClient.SqlClient, sql)),
       subscribeForViewer: Option.none(),
     };
-    for (const [domain, tool] of [
-      ["marketing", "social_read"],
-      ["engineering", "delegate_task"],
-    ]) {
+    for (const [domain, tool] of [["engineering", "delegate_task"]]) {
       yield* sql`UPDATE kin_leads SET domain = ${domain} WHERE org_id = ${orgId}`;
       for (const id of [parent, fork])
         assert.isTrue(

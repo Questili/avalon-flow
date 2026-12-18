@@ -7,7 +7,6 @@ import { startWakeupRun, authorityLayer } from "./WakeupAuthority.testkit.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   KinOrgId,
   KinPersonId,
   KinAgentId,
@@ -420,16 +419,6 @@ describe("KinChatRepository", () => {
         waitingId: KinWaitingId.make("waiting:ordinary"),
       });
       assert.deepStrictEqual(Option.getOrThrow(ordinary).ordinaryTurnAsk, { agentId, wakeupId });
-      yield* sql`UPDATE kin_chats SET team_id = ${KIN_TEAM_ROOM_TEAM_ID} WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
-      const team = yield* repo.resume({ ...scope, afterSeq: 0 });
-      assert.isUndefined(
-        team.messages.find((row) => row.messageId === "ordinary")?.ordinaryTurnAsk,
-      );
-      assert.isUndefined(
-        (yield* repo.listOpenWaiting({ orgId, personId })).find(
-          (row) => row.waitingId === "waiting:ordinary",
-        )?.ordinaryTurnAsk,
-      );
     }).pipe(Effect.provide(layer)),
   );
 

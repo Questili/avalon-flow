@@ -1,6 +1,5 @@
 import {
   KIN_INVOICE_CHAT_TEAM_PREFIX,
-  KIN_TEAM_ROOM_TEAM_ID,
   kinIsPeopleChat,
   type KinChat,
   type KinMessage,
@@ -116,10 +115,7 @@ export const advanceSharedFloor = Effect.fn("KinChatSharing.advanceSharedFloor")
       AND ${sql.literal(nonOwnerMemberSql("other"))})`;
   const preserveOwner = input.preserveOwnerFloor === true;
   const groupGuard =
-    input.groupOnly === true
-      ? sql`AND c.kind <> 'direct' AND c.task_record_id IS NULL
-          AND (c.team_id IS NULL OR c.team_id <> ${KIN_TEAM_ROOM_TEAM_ID})`
-      : sql``;
+    input.groupOnly === true ? sql`AND c.kind <> 'direct' AND c.task_record_id IS NULL` : sql``;
   // A demoted co-owner may have created the group (role = 'owner'), so `nonOwnerMemberSql` alone
   // identifies them; a join also allows a co-owner to initialize `shared_from_seq` on a fresh chat.
   const memberGuard =
@@ -134,7 +130,6 @@ export const advanceSharedFloor = Effect.fn("KinChatSharing.advanceSharedFloor")
         (c.shared_from_seq IS NULL AND c.task_record_id IS NULL
           AND (${input.groupOnly === true ? sql`NOT ${otherActiveNonOwner}` : sql`1 = 1`}))
         OR (c.kind <> 'direct' AND c.task_record_id IS NULL
-          AND (c.team_id IS NULL OR c.team_id <> ${KIN_TEAM_ROOM_TEAM_ID})
           AND NOT ${otherActiveNonOwner}
           AND (${preserveOwner ? 0 : 1} = 1 OR EXISTS (SELECT 1 FROM kin_chat_members nm
             WHERE nm.org_id = c.org_id AND nm.chat_id = c.chat_id
@@ -296,7 +291,6 @@ export const visibleToPeople = (sql: SqlClient.SqlClient, alias = "kin_messages"
     )}))`;
 
 export const isAgentHandoff = (message: KinMessage) =>
-  message.discussionId === undefined &&
   message.relay?.personId === undefined &&
   handoffPrefixes.some((prefix) => message.messageId.startsWith(prefix));
 

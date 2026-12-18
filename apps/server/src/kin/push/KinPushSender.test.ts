@@ -61,9 +61,8 @@ import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { didVisibleWork } from "../lead/KinEventQueue.ts";
 import { tellOnTasks } from "../work/assignNotices.ts";
 import { byId } from "../work/recordRows.ts";
-import * as KinWhy from "../why/KinWhy.ts";
+import * as KinWhy from "../agentReasons/KinWhy.ts";
 import * as Sender from "./KinPushSender.ts";
-import { KinSealed } from "../replay/sealed.ts";
 import { kinTopicCollapseId, prunePushSent } from "./KinPushTopics.ts";
 
 const decodePushData = Schema.decodeUnknownSync(KinPushData);
@@ -3913,65 +3912,6 @@ describe("KinPushSender to Android phones", () => {
     }).pipe(Effect.provide(build(makeApns(), fcm)));
   });
 
-  it.effect("a sealed replay sends neither a new banner nor a pending withdrawal", () => {
-    const apns = makeApns();
-    const fcm = makeFcm("ready");
-    return Effect.gen(function* () {
-      const { notify, sql, devices, sender } = yield* seedAndroid;
-      yield* devices.register(caller("sess-owner-phone", owner), {
-        orgId,
-        token: ownerPhone,
-        platform: "ios",
-        apsEnvironment: "development",
-        withdraws: true,
-      });
-      yield* devices.register(caller("sess-owner-android", owner), {
-        orgId,
-        token: androidPhone,
-        platform: "android",
-        apsEnvironment: "production",
-        withdraws: true,
-      });
-      const old = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
-        chatId: "chat_dm",
-      });
-      yield* sql`INSERT INTO kin_push_sent (org_id, person_id, topic, chat_id, message_id, seq, sent_at)
-        VALUES (${orgId}, ${owner}, 'c:chat_dm', 'chat_dm', ${old}, 1, ${NOW})`;
-      yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
-        VALUES (${orgId}, 'chat_dm', 'm_owner_dm', 1, ${T})`;
-      yield* Layer.build(Sender.recoverLayer);
-      const fresh = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
-        chatId: "chat_dm",
-      });
-      assert.deepStrictEqual(yield* notify({ _tag: "message", orgId, messageId: fresh }), {
-        status: "ready",
-        sent: 0,
-        suppressed: 0,
-        failed: 0,
-      });
-      yield* sender.noteDecision({
-        orgId,
-        personId: owner,
-        chatId: KinChatId.make("chat_dm"),
-        messageId: fresh,
-        outcome: "suppressed",
-        reason: "watching_chat",
-      });
-      yield* sender.drainDecisions;
-      assert.isEmpty(yield* sql`SELECT seq FROM kin_push_outcomes WHERE org_id = ${orgId}`);
-      yield* TestClock.adjust("8 days");
-      assert.deepStrictEqual(apns.sent, []);
-      assert.deepStrictEqual(fcm.sent, []);
-      const [pending] =
-        yield* sql`SELECT withdrawn_at FROM kin_push_sent WHERE topic = 'c:chat_dm'`;
-      assert.isNull(pending?.withdrawn_at);
-    }).pipe(
-      // Loops on, so the seal alone is what stops recovery.
-      Effect.provide(buildOn(apns, makeMigratedSqliteLayer({ backgroundLoops: true }), fcm)),
-      Effect.provideService(KinSealed, { takenAt: NOW }),
-    );
-  });
-
   it.effect("an Android phone gets each banner the iPhone gets, in its kind's channel", () => {
     const apns = makeApns();
     const fcm = makeFcm("ready");
@@ -5370,36 +5310,6 @@ it.effect(
       apns.sent.length = 0;
       const corrupt = yield* postWidget(sql, "choice", { broken: true }, [owner, member], "");
       yield* notify({ _tag: "widget", orgId, widgetId: corrupt });
-      assert.deepStrictEqual(
-        apns.sent.map((push) => push.token).toSorted(),
-        [ownerPhone, ownerTablet].toSorted(),
-      );
-    }).pipe(Effect.provide(build(apns)));
-  },
-);
-
-it.effect(
-  "a demoted co-owner with a lingering Team-room membership row gets no push from the Team room, while owner still does",
-  () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { notify, sql } = yield* seed;
-      yield* sql`UPDATE kin_people SET access = CASE person_id WHEN ${owner} THEN 'owner' ELSE 'member' END
-        WHERE org_id = 'org_01'`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
-        VALUES ('chat_team_room', 'org_01', 'team_group', 'Team', 'team-room', 0, '2026-11-12T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_chat_members
-        (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
-        VALUES
-          ('m_tr_owner', 'org_01', 'chat_team_room', 'person', ${owner}, 'owner', '2026-11-12T00:00:00.000Z', NULL),
-          ('m_tr_demoted', 'org_01', 'chat_team_room', 'person', ${member}, 'member', '2026-11-12T00:00:00.000Z', NULL)`;
-      apns.sent.length = 0;
-      const msgId = yield* postMessage(sql, { agentMemberId: "m_fin" }, "posted", {
-        chatId: "chat_team_room",
-        body: "@owner @member Team room update for owners.",
-        mentions: ["m_tr_owner", "m_tr_demoted"],
-      });
-      yield* notify({ _tag: "message", orgId, messageId: msgId });
       assert.deepStrictEqual(
         apns.sent.map((push) => push.token).toSorted(),
         [ownerPhone, ownerTablet].toSorted(),

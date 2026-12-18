@@ -80,7 +80,6 @@ export const kinLintOverrides = [
     excludeFiles: [
       "**/*.test.{ts,tsx}",
       "packages/client-runtime/src/kin/kinAnswers.ts",
-      "packages/client-runtime/src/kin/kinApprovalPresentation.ts",
       "packages/client-runtime/src/kin/kinJoin.ts",
       "apps/mobile/src/features/chats/approvals/**",
     ],

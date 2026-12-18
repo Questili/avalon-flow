@@ -28,7 +28,6 @@ import { KinEnabled, layer as kinEnabledLayer } from "../../KinEnabled.ts";
 import { KinServer } from "../../KinServer.ts";
 import { KinFiles } from "../../files/KinFiles.ts";
 import { KinMemoryChanges } from "../../memory/MemoryChanges.ts";
-import { whyHealthState } from "../../why/healthState.ts";
 import { wakeupOfActiveRun, wakeupOfRuns } from "../../chat/wakeupRuns.ts";
 import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
@@ -431,12 +430,6 @@ export class KinSessions extends Context.Service<
         Option.isSome(kinMemoryChanges) && kinMemoryChanges.value.currentItems !== undefined
           ? { currentItems: kinMemoryChanges.value.currentItems }
           : undefined;
-      if (Option.isSome(diagnostics))
-        whyHealthState(diagnostics.value).guard = Option.isNone(policy)
-          ? "not_configured"
-          : Result.isSuccess(guard) && guard.success
-            ? "ready"
-            : "unavailable";
       const shellOf = Effect.fn("KinSessions.shell")(function* (
         sessions: KinAgentSessionPolicy["Service"],
         thread: ThreadId,

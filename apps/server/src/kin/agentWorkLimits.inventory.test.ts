@@ -108,9 +108,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "open/KinOpen.ts": "ROW_CAP FACT_CAP",
   "people/leaver.ts": "LABEL_MAX",
   "persistence/migrations/K210_PartnerReimbursements.ts": "MAX_FIELDS",
-  "pictures/KinPictures.ts": "MAX_PROMPT MAX_SIDE",
-  "pictures/OpenAiImages.ts": "MAX_RESPONSE_BYTES",
-  "pictures/renderer.ts": "PICTURE_LIMITS",
   "pulse/KinPulse.ts": "READ_CAP",
   "pulse/checkIn.ts": "OUTSIDE_CAP CONVERSATION_HOLD_CAP_MS",
   "pulse/clientHistory.ts": "CAP",
@@ -127,9 +124,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "push/retryPush.ts": "PUSH_RETRY_AFTER_MAX",
   "push/turnAsks.ts": "MAX_TURNS",
   "questions/openQuestions.ts": "TELL_PER_PASS",
-  "recommend/KinRecommend.ts": "LIST_CAP",
-  "recommend/card.ts": "LABEL_MAX DAILY_LIMIT_LABEL",
-  "recommend/rules.ts": "DAILY_LIMIT LIMIT_DAYS LIMIT_WINDOW_DAYS",
   "reply/KinReplyBridge.ts": "LINE_MAX",
   "reply/classify.ts": "NOTE_MAX_CHARS LABEL_MAX_CHARS",
   // Per-call batch size safety bounds; not discretionary agent work caps.
@@ -144,11 +138,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "textLimits.ts": "MAIL_BODY_MAX NOTES_MAX",
   "triggers/githubReaders.ts": "ITEMS_PER_QUERY",
   "triggers/nativeTap.ts": "HANDOFF_LIMIT_MS",
-  "watches/kinds/taskOut.ts": "FIND_CAP",
-  "watches/kinds/turnFailed.ts": "FIND_CAP",
   "widgets/cardActions.ts": "LABEL_MAX",
   // How many reasons one answer carries and how far back it reads: answer size, not work.
-  "why/agentRead.ts": "WHY_READ_CAP WHY_SEARCH_CAP MAX_HOURS",
+  "agentReasons/agentRead.ts": "WHY_READ_CAP WHY_SEARCH_CAP MAX_HOURS",
   "work/KinImport.ts": "MAX_ROWS MAX_LINE_CHARS MAX_FILE_BYTES MAX_LISTED",
   "work/KinRecords.ts": "MOVE_ROWS_CAP",
   "work/billCutterProtocol.ts": "MAX_BILL_BOXES TILE_MAX_PIXELS",
@@ -184,12 +176,6 @@ const exceptions: Readonly<Record<string, string>> = {
   // Screen layout: one primary add and three more, not a cap on agent calls or changes.
   "spaces/layoutQuality.ts": "MAX_COMMANDS_PER_PAGE",
   "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
-  // Hard parser, deterministic execution and field bounds; no model calls or discretionary agent activity.
-  "spaces/programs/model.ts": "PROCESS_LIMITS",
-  "spaces/programs/validate.ts":
-    "MAX_BYTES MAX_STEPS MAX_STEP_DEPTH MAX_FOR_EACH_DEPTH MAX_FOR_EACH_ITEMS MAX_TERM_DEPTH MAX_CALC_VALUES MAX_ROUTINES MAX_ROUTINE_DEPTH MAX_EXPANDED_STEPS MAX_TRANSITIONS MAX_FIGURES MAX_ENTRY_FIELDS MAX_STRING_LENGTH MAX_NAME_LENGTH MAX_MINUTES MAX_NODES",
-  // TEAMMATE_TASKS_PER_DAY guards teammates from one workflow's flood; past it the maker gets the task.
-  "spaces/programs/work.ts": "TITLE_MAX NOTES_MAX TEAMMATE_TASKS_PER_DAY",
   // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
   "storage/ScopedMemoryStore.ts":
     "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",
@@ -217,8 +203,6 @@ const wired = [
   ["pulse/factCards.ts", "NOTICE_CARDS_PER_PASS", "pulse/factCards.ts"],
   ["pulse/prepareSenses.ts", "HEAD_STARTS_PER_DAY", "pulse/KinPulse.ts"],
   ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
-  ["team/turns.ts", "TEAM_UNITS_CAP", "team/KinTeam.ts"],
-  ["team/turns.ts", "TEAM_DAILY_SHARE", "team/KinTeam.ts"],
   ["work/billMail/billSenderCards.ts", "DAILY_CARDS", "work/billMail/billSenderCards.ts"],
 ] as const;
 

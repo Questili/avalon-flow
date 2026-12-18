@@ -39,7 +39,6 @@ type Listed = {
   shared?: true;
   archived?: true;
   icon?: string;
-  needsYou?: number;
 };
 
 const fixture = vi.hoisted(() => ({
@@ -397,7 +396,6 @@ describe("KinNav's Spaces", () => {
       mine: false,
       shared: true,
       icon: "stamp",
-      needsYou: 2,
     },
     { id: "studio-desk", name: "Studio desk", dock: true, rev: 1, mine: true, icon: "wrench" },
     { id: "old-desk", name: "Old desk", dock: false, rev: 4, mine: false, archived: true },
@@ -504,7 +502,6 @@ describe("KinNav's Spaces", () => {
     await expect.element(studio).toHaveAttribute("aria-current", "page");
     await expect.element(studio).toHaveAttribute("href", placesPath("space/proof-studio"));
     await expect.element(studio).toHaveAccessibleName(/shared with the team/);
-    await expect.element(nav.getByLabelText("2 need you")).toBeVisible();
     await expect.element(nav.getByLabelText("3 need you")).toBeVisible();
     await expect
       .element(nav.getByRole("link", { name: "Studio desk" }))
@@ -570,7 +567,7 @@ describe("KinNav's Spaces", () => {
       spaces: [
         DEFAULT_SPACES[0]!,
         DEFAULT_SPACES[1]!,
-        { id: "projects", name: "Projects", dock: true, rev: 0, mine: false, needsYou: 1 },
+        { id: "projects", name: "Projects", dock: true, rev: 0, mine: false },
         { id: "prospects", name: "Prospects", dock: false, rev: 0, mine: false },
       ],
       bar: { team: { rev: 1, tabs: ["clients"] }, personal: { rev: 0, tabs: null } },
@@ -594,10 +591,9 @@ describe("KinNav's Spaces", () => {
     const projects = nav.getByRole("link", { name: /Projects/ });
     await expect.element(projects).toHaveAttribute("data-kin-destination", "clients");
     await expect.element(projects).toHaveAttribute("href", placesPath("space/projects"));
-    await expect.element(nav.getByLabelText("1 need you")).toBeVisible();
     expect(
       [...nav.element().querySelectorAll('[aria-current="page"]')].map((one) => one.textContent),
-    ).toEqual(["Projects1"]);
+    ).toEqual(["Projects"]);
 
     using _commands = {
       [Symbol.dispose]: registerKinListCommands(screen.router!, appAtomRegistry),
