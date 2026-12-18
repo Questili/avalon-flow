@@ -1,5 +1,6 @@
 import { formatKinChartValue, kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import {
+  KIN_UI_COPY,
   kinUiAction,
   kinUiSelected,
   kinUiSelections,
@@ -13,7 +14,7 @@ import type {
   KinUiRow,
   KinUiSubscribeInput,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { use, useRef, useState, type ComponentRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -71,12 +72,13 @@ export function KinUiBlock(props: {
 
 function Review({ view }: { readonly view: Figure }) {
   const gt = useGT();
+  const m = useMessages();
   const { review, settle } = view;
   if (review.phase === "idle") return null;
   if (review.phase === "error")
     return (
       <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
-        {gt`Check the record before making another change.`}
+        {m(KIN_UI_COPY.checkRecordBeforeChange)}
       </Text>
     );
   if (review.phase !== "reviewing" && review.phase !== "confirming")
@@ -232,6 +234,7 @@ function Rows({
   readonly node: Extract<KinUiNode, { kind: "table" | "spaceView" }>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const data = view.projection.data.get(node.data);
   const columns = !data
     ? []
@@ -336,10 +339,9 @@ function Rows({
         </ScrollView>
       )}
       {rows.some((row) => row.key !== undefined) ? (
-        <Text
-          textRole="caption"
-          className="text-foreground-muted"
-        >{gt`Only the rows shown here are included.`}</Text>
+        <Text textRole="caption" className="text-foreground-muted">
+          {m(KIN_UI_COPY.shownRowsOnly)}
+        </Text>
       ) : null}
     </View>
   );

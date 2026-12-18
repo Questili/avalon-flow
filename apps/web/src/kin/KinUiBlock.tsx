@@ -1,5 +1,6 @@
 import { formatKinChartValue, kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import {
+  KIN_UI_COPY,
   kinUiSelections,
   kinUiAction,
   kinUiSelected,
@@ -13,7 +14,7 @@ import type {
   KinUiCell,
   KinUiRow,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
@@ -77,6 +78,7 @@ export function KinUiBlock(props: {
 
 function Review({ view }: { readonly view: View }) {
   const gt = useGT();
+  const m = useMessages();
   const { review, settle } = view;
   if (review.phase === "done")
     return (
@@ -86,10 +88,9 @@ function Review({ view }: { readonly view: View }) {
     );
   if (review.phase === "error")
     return (
-      <p
-        role="alert"
-        className="text-destructive"
-      >{gt`Check the record before making another change.`}</p>
+      <p role="alert" className="text-destructive">
+        {m(KIN_UI_COPY.checkRecordBeforeChange)}
+      </p>
     );
   if (review.phase !== "reviewing" && review.phase !== "confirming")
     return review.phase === "idle" ? null : <p role="status">{gt`Loading…`}</p>;
@@ -197,6 +198,7 @@ function Rows({
   readonly node: Extract<KinUiNode, { kind: "table" | "spaceView" }>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const data = view.projection.data.get(node.data);
   if (!data) return <p className="text-muted-foreground">{gt`Unavailable`}</p>;
   const rows = view.projection.tables.get(node.id) ?? data.rows;
@@ -227,7 +229,7 @@ function Rows({
   if (rows.length === 0) return <p className="text-muted-foreground">{gt`No results`}</p>;
   if (!columns.length) return <p className="text-muted-foreground">{gt`Unavailable`}</p>;
   const scope = rows.some((row) => row.key !== undefined) ? (
-    <p className="text-xs text-muted-foreground">{gt`Only the rows shown here are included.`}</p>
+    <p className="text-xs text-muted-foreground">{m(KIN_UI_COPY.shownRowsOnly)}</p>
   ) : null;
   if (node.kind === "spaceView" && node.layout === "summary")
     return (

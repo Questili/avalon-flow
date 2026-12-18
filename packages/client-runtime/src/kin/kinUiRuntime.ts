@@ -1,3 +1,4 @@
+import { msg } from "gt-i18n";
 import {
   KIN_UI_LIMITS,
   type KinUiAction,
@@ -12,6 +13,11 @@ import {
   type KinUiStateSlot,
   type KinUiSubscribeInput,
 } from "@t3tools/contracts";
+
+export const KIN_UI_COPY = {
+  checkRecordBeforeChange: msg("Check the record before making another change."),
+  shownRowsOnly: msg("Only the rows shown here are included."),
+} as const;
 
 export type KinUiReady = Extract<KinUiSnapshot, { _tag: "ready" }>;
 type Rows = Extract<KinUiBoundData, { _tag: "rows" }>;
