@@ -32,11 +32,9 @@ All Avalon Flow work is on branch `main` of `Questili/avalon-flow`, a public for
 | `apps/server/src/kin/social/`          | Social posts through a provider, their cards and previews                                                                                                         |
 | `apps/server/src/kin/connections/`     | Mail, Google and GitHub sign-ins, inbound mail, the outbound guard                                                                                                |
 | `apps/server/src/kin/gendocs/`         | Documents an agent makes: quotes, invoices, receipts and their numbering                                                                                          |
-| `apps/server/src/kin/recommend/`       | Recommendations: what Avalon Flow suggests to the owner                                                                                                           |
 | `apps/server/src/kin/memory/`          | Memory reads, scoped writes, change cards and legacy import                                                                                                       |
 | `apps/server/src/kin/dreaming/`        | The nightly dream                                                                                                                                                 |
 | `apps/server/src/kin/triggers/`        | Time triggers, deferrals, routines, watchdogs, pings, GitHub readers, the trigger inbox                                                                           |
-| `apps/server/src/kin/audit/`           | Append-only audit chain; old approval RPC replies live at `apps/server/src/kin/retiredApprovals.ts`                                                               |
 | `apps/server/src/kin/levels/`          | Gated reads and lowering of stored agent levels and chat caps                                                                                                     |
 | `apps/server/src/kin/github/`          | The owner's GitHub watch, its triggers, signed replies and `kin_github_*` tools                                                                                   |
 | `apps/server/src/kin/widgets/`         | Chat cards: tasks, choices, charts, reminders and their actions                                                                                                   |

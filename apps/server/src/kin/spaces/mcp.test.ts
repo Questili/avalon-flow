@@ -2558,7 +2558,6 @@ it.effect(
       (SELECT COUNT(*) FROM kin_process_runs) AS runs,
       (SELECT COUNT(*) FROM kin_record_changes) AS changes,
       (SELECT COUNT(*) FROM kin_messages) AS messages,
-      (SELECT COUNT(*) FROM kin_audit) AS audit,
       (SELECT COUNT(*) FROM kin_operations WHERE operation = 'space.workflow.draft') AS drafts`;
       const readSummary = Schema.decodeUnknownEffect(Schema.Struct({ summary: Schema.String }));
       const won = {

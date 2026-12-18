@@ -20,7 +20,6 @@ import { cutText, quoteLine } from "../text.ts";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { routeShown, runRoute } from "../lead/routeCard.ts";
-import { recommendShown, runRecommend } from "../recommend/card.ts";
 import { quietShown, runQuiet } from "../lead/quietRunCard.ts";
 import { ruleHeldShown, runRuleHeld } from "../arrivals/ruleHeldCard.ts";
 import { characterShown, runCharacterCard } from "../lead/characterCard.ts";
@@ -162,8 +161,6 @@ const labelOf = (plan: PresentedPlan): string => {
     }
     case "let_talk":
       return routeShown(plan).label;
-    case "recommend":
-      return recommendShown(plan).label;
     case "bill_sender":
       return BillSenders.decisionLabel(plan.state);
     case "leaver":
@@ -237,8 +234,6 @@ const lineOf = (plan: PresentedPlan): string => {
     }
     case "let_talk":
       return routeShown(plan).line;
-    case "recommend":
-      return recommendShown(plan).line;
     case "bill_sender":
       return `${BillSenders.decisionLabel(plan.state)} · ${plan.address}`;
     case "leaver":
@@ -369,7 +364,6 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
   const sealed = source.final;
   if (
     sealed?.kind === "let_talk" ||
-    sealed?.kind === "recommend" ||
     sealed?.kind === "filing" ||
     sealed?.kind === "agent_create" ||
     sealed?.kind === "space_archive" ||
@@ -528,7 +522,6 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
 ) {
   if (
     sealed.kind === "let_talk" ||
-    sealed.kind === "recommend" ||
     sealed.kind === "filing" ||
     sealed.kind === "agent_create" ||
     sealed.kind === "space_archive" ||
@@ -684,7 +677,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   deps: RunDeps,
 ) {
   if (plan.kind === "let_talk") return yield* runRoute(tap, plan);
-  if (plan.kind === "recommend") return yield* runRecommend(tap, plan);
   if (plan.kind === "filing") return yield* notAllowed("Answer on the Files card.");
   if (plan.kind === "agent_create") return yield* notAllowed("Answer on the new agent card.");
   if (plan.kind === "space_archive") return yield* notAllowed("Answer on the archive card.");

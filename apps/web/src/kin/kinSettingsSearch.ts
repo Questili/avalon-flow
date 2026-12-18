@@ -227,12 +227,6 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
   },
   // Pages the app's Settings never had: each is found by name and opens in Kin's Settings.
   {
-    id: "kin-watch-log",
-    title: KIN_SETTINGS_PAGE_TITLES.watches,
-    to: "/settings/company",
-    searchTerms: ["kin watch log watches watching checked monitor history activity"],
-  },
-  {
     id: "kin-memory",
     title: KIN_SETTINGS_PAGE_TITLES.memory,
     to: "/settings/company",
@@ -249,12 +243,6 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: KIN_SETTINGS_PAGE_TITLES.host,
     to: "/settings/company",
     searchTerms: ["kin host computer server machine backup update version runs"],
-  },
-  {
-    id: "kin-recommendations",
-    title: KIN_SETTINGS_PAGE_TITLES.recommendations,
-    to: "/settings/company",
-    searchTerms: ["kin recommendations suggestions suggested tips ask again"],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 

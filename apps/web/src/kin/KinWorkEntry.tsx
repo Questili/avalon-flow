@@ -4,7 +4,6 @@ import { weekStartsOn } from "../timestampFormat";
 import { KinAsideNote } from "./KinAttention";
 import { useKinAttention } from "./useKinAttention";
 import { KinRecordFields } from "./space/RecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, scrollIntoViewRespectingMotion } from "./KinSinceLookedLine";
 import type { KinSinceLookedView } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { kinPersonChoices } from "@t3tools/client-runtime/kin/kinMoneyForms";
@@ -1023,7 +1022,6 @@ export function KinListEntry(
           <Frame.Description>{invoiceHead?.quiet ?? entry.heading}</Frame.Description>
           <Frame.Title>{invoiceHead?.title ?? creditNote?.heading ?? item.title}</Frame.Title>
           <KinAsideNote {...props} record={item.key} names={props.directory.names} />
-          <KinWatchLine environmentId={environmentId} orgId={props.orgId} recordKey={item.key} />
           <KinSinceLookedLine
             view={props.sinceLooked ?? null}
             onOpen={() => scrollIntoViewRespectingMotion(historyRef.current)}

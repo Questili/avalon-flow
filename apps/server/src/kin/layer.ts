@@ -108,7 +108,6 @@ import * as KinScopes from "./access/KinScopes.ts";
 import * as BlobStore from "./storage/BlobStore.ts";
 import * as FilesSandbox from "./storage/FilesSandbox.ts";
 import * as SandboxMaterializer from "./storage/SandboxMaterializer.ts";
-import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
 import { fenceLayer } from "./fence/scope.ts";
@@ -305,7 +304,6 @@ const enabled = Layer.effect(
       Layer.merge(Operations.layer),
       Layer.merge(KinFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(KinScheduled.layer),
-      Layer.merge(FollowUps.itemsLayer),
       Layer.merge(KinNumbers.layer),
       Layer.merge(OwnerNotices.layer),
       Layer.merge(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),

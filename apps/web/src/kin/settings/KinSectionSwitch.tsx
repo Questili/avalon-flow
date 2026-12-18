@@ -22,12 +22,10 @@ import {
 } from "@t3tools/client-runtime/kin/kinShell";
 import { kinFailureText, kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinListName } from "@t3tools/client-runtime/kin/kinLists";
-import { kinHeldFollowUps, kinHeldFollowUpsLine } from "@t3tools/client-runtime/kin/kinWatches";
 import { KIN_SET_UP, kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_SET_UP_MESSAGE_PREFIX, type EnvironmentId, type KinShell } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useState, type ReactNode } from "react";
 
@@ -52,15 +50,12 @@ import { KinSettingsField, KinSettingsFormDialog } from "./KinSettingsControls";
 import { KinSettingsLoading, KinSettingsRow, KinSettingsSection } from "./KinSettingsLayout";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import {
-  kinFollowUpsAtom,
   useKinHeldShell,
   type KinHeldShell,
 } from "@t3tools/client-runtime/kin/react/kinShellHooks";
 
 function useHeldShell(target: KinWorkTarget) {
-  return useKinHeldShell(useKinShell(target.environmentId), useKinSectionSet(target), () =>
-    appAtomRegistry.refresh(kinFollowUpsAtom(kinClient, target)),
-  );
+  return useKinHeldShell(useKinShell(target.environmentId), useKinSectionSet(target));
 }
 
 /** One section's switch row in its own card, with its failure said under it, in place. */
@@ -70,8 +65,6 @@ function KinSectionRow(props: {
   readonly shell: KinShell;
   /** The section's own name as the title (Sections), or its switch's sentence (its own page). */
   readonly titled: "name" | "sentence";
-  /** How many follow-ups this section holds back while off (Sections only). */
-  readonly waiting?: string | null;
   readonly children?: ReactNode;
 }) {
   const m = useMessages();
@@ -98,16 +91,7 @@ function KinSectionRow(props: {
       <KinSettingsRow
         title={title}
         wrap
-        detail={
-          on || props.waiting == null ? (
-            detail
-          ) : (
-            <>
-              {detail}
-              <span className="block">{props.waiting}</span>
-            </>
-          )
-        }
+        detail={detail}
         control={
           <Switch
             aria-label={title}
@@ -277,11 +261,6 @@ function KinSectionRenameDialog(props: {
 export function KinSectionsSettings(props: KinWorkTarget) {
   const may = useKinSectionCanSet(props.environmentId);
   const held = useHeldShell(props);
-  // A failed read says nothing extra; the switches still work.
-  const waiting = kinHeldFollowUps(
-    Option.getOrNull(AsyncResult.value(useAtomValue(kinFollowUpsAtom(kinClient, props))))
-      ?.followUps ?? [],
-  );
   // The host sets sections for the owner level only; anyone else reaching the address sees none.
   if (!may) return null;
   if (held.held === undefined)
@@ -301,14 +280,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
       ) : (
         <>
           {KIN_SWITCHABLE_SECTIONS.map((id) => (
-            <KinSectionRow
-              key={id}
-              id={id}
-              held={held}
-              shell={shell}
-              titled="name"
-              waiting={kinHeldFollowUpsLine(waiting[id])}
-            >
+            <KinSectionRow key={id} id={id} held={held} shell={shell} titled="name">
               {id === "clients" ? <KinSectionRenameRow held={held} shell={shell} /> : null}
             </KinSectionRow>
           ))}

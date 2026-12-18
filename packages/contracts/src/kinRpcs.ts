@@ -58,9 +58,7 @@ import { KinRefreshRpcs, KIN_REFRESH_RPC_SCOPES } from "./kinRefresh.ts";
 import { KinPulseRpcs, KIN_PULSE_RPC_SCOPES } from "./kinPulse.ts";
 import { KinOpenRpcs, KIN_OPEN_RPC_SCOPES } from "./kinOpen.ts";
 import { KinBankSenderRpcs, KIN_BANK_SENDER_RPC_SCOPES } from "./kinBankSenders.ts";
-import { KinRecommendationRpcs, KIN_RECOMMENDATION_RPC_SCOPES } from "./kinRecommendations.ts";
 import { KinHostRpcs, KIN_HOST_RPC_SCOPES } from "./kinHostCare.ts";
-import { KinWatchRpcs, KIN_WATCH_RPC_SCOPES } from "./kinWatches.ts";
 import { KinBlocksRpcs, KIN_BLOCKS_RPC_SCOPES } from "./kinBlocks.ts";
 import { KinWhyRpcs, KIN_WHY_RPC_SCOPES } from "./kinWhy.ts";
 import { KinBillRpcs, KIN_BILL_RPC_SCOPES } from "./kinBills.ts";
@@ -274,11 +272,9 @@ export const KinRpcs = [
   ...KinRefreshRpcs,
   ...KinPulseRpcs,
   ...KinOpenRpcs,
-  ...KinRecommendationRpcs,
   ...KinBankSenderRpcs,
   ...KinBillSenderRpcs,
   ...KinHostRpcs,
-  ...KinWatchRpcs,
   ...KinBlocksRpcs,
   ...KinWhyRpcs,
   ...KinBillRpcs,
@@ -322,9 +318,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_REFRESH_RPC_SCOPES,
   ...KIN_PULSE_RPC_SCOPES,
   ...KIN_OPEN_RPC_SCOPES,
-  ...KIN_RECOMMENDATION_RPC_SCOPES,
   ...KIN_HOST_RPC_SCOPES,
-  ...KIN_WATCH_RPC_SCOPES,
   ...KIN_BLOCKS_RPC_SCOPES,
   ...KIN_WHY_RPC_SCOPES,
   ...KIN_BILL_RPC_SCOPES,
@@ -473,8 +467,6 @@ const KIN_RPC_ACCESS = {
   "kin.approvals.registerKey": "owner_level",
   "kin.approvals.listKeys": "owner_level",
   "kin.approvals.revokeKey": "owner_level",
-  "kin.audit.list": "owner_level",
-  "kin.audit.verify": "owner_level",
   "kin.levels.get": kinHandoverAccess("agents"),
   "kin.levels.lower": kinHandoverAccess("agents"),
   "kin.levels.raise": kinHandoverAccess("agents"),
@@ -698,8 +690,6 @@ const KIN_RPC_ACCESS = {
   "kin.billSenders.add": "owner_level",
   "kin.billSenders.readSince": "owner_level",
   // The service limits a Company holder to suggestions about company settings.
-  "kin.recommendations.list": kinHandoverAccess("company"),
-  "kin.recommendations.askAgain": kinHandoverAccess("company"),
   "kin.host.cacheDaily": "owner_level",
   "kin.host.qualityDaily": "owner_level",
   "kin.host.status": kinHandoverAccess("company"),
@@ -716,16 +706,6 @@ const KIN_RPC_ACCESS = {
   "kin.host.backUpNow": "owner_level",
   "kin.host.retry": "owner_level",
   "kin.host.restartHandled": "owner_level",
-  // What Kin keeps watch on: the service shows and acts on only the watches this person may see.
-  "kin.watches.list": "person",
-  "kin.watches.followUps": "person",
-  "kin.watches.log": "person",
-  "kin.watches.look": "person",
-  "kin.watches.stop": "person",
-  "kin.watches.stopFollowUp": "person",
-  "kin.watches.startFollowUp": "person",
-  "kin.watches.removeFollowUp": "person",
-  "kin.watches.again": "person",
   "kin.goals.list": "person",
   "kin.goals.save": kinHandoverAccess("company"),
   "kin.numbers.list": "person",
@@ -879,8 +859,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.billSenders.remove": "kin-work",
   "kin.billSenders.add": "kin-work",
   "kin.billSenders.readSince": "kin-work",
-  "kin.recommendations.list": "kin-recommendations",
-  "kin.recommendations.askAgain": "kin-recommendations",
   "kin.host.cacheDaily": "kin-host",
   "kin.host.qualityDaily": "kin-host",
   "kin.host.status": "kin-host",
@@ -897,15 +875,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.host.backUpNow": "kin-host",
   "kin.host.retry": "kin-host",
   "kin.host.restartHandled": "kin-host",
-  "kin.watches.list": "kin-watches",
-  "kin.watches.followUps": "kin-watches",
-  "kin.watches.log": "kin-watches",
-  "kin.watches.look": "kin-watches",
-  "kin.watches.stop": "kin-watches",
-  "kin.watches.stopFollowUp": "kin-watches",
-  "kin.watches.startFollowUp": "kin-watches",
-  "kin.watches.removeFollowUp": "kin-watches",
-  "kin.watches.again": "kin-watches",
   "kin.goals.list": "kin-pulse",
   "kin.goals.save": "kin-pulse",
   "kin.numbers.list": "kin-pulse",
@@ -994,8 +963,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.approvals.registerKey": "kin-approvals",
   "kin.approvals.listKeys": "kin-approvals",
   "kin.approvals.revokeKey": "kin-approvals",
-  "kin.audit.list": "kin-approvals",
-  "kin.audit.verify": "kin-approvals",
   "kin.levels.get": "kin-levels",
   "kin.levels.lower": "kin-levels",
   "kin.levels.raise": "kin-levels",

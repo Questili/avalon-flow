@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
-import * as Audit from "../audit/Audit.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { deferralTriggerId } from "../triggers/deferrals.ts";
@@ -93,8 +92,6 @@ const stateCounts = Effect.fn("KinClearAllChats.stateCounts")(function* (orgId: 
       AS "sends cancelled",
     (SELECT COUNT(*) FROM kin_waiting WHERE org_id = ${orgId} AND resolved_at IS NULL)
       AS "waiting items closed",
-    (SELECT COUNT(*) FROM kin_recommendations WHERE org_id = ${orgId} AND state = 'open'
-      AND ended_at IS NULL) AS "suggestions ended",
     (SELECT COUNT(*) FROM kin_events WHERE org_id = ${orgId} AND state IN ('queued', 'claimed'))
       AS "queued events dropped",
     (SELECT COUNT(*) FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running')
@@ -449,12 +446,10 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
 ) {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
-  const audit = yield* Audit.make;
   const nowMs = yield* Clock.currentTimeMillis;
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
   const before = yield* tableCounts();
   const problemsBefore = yield* foreignKeyProblems();
-  const chainBefore = yield* audit.verify({ orgId });
   const statesBefore = yield* stateCounts(orgId);
   const [sending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
     FROM kin_connection_asks WHERE org_id = ${orgId} AND state = 'sending'`;
@@ -511,8 +506,6 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
   yield* sql`UPDATE kin_waiting SET message_id = NULL, widget_id = NULL,
       resolved_at = COALESCE(resolved_at, ${nowIso}), resolution = COALESCE(resolution, 'cancelled')
     WHERE org_id = ${orgId} AND resolved_at IS NULL`;
-  yield* sql`UPDATE kin_recommendations SET ended_at = ${nowMs}
-    WHERE org_id = ${orgId} AND state = 'open' AND ended_at IS NULL`;
   yield* sql`DELETE FROM kin_receipt_proposals WHERE org_id = ${orgId} AND state = 'open'`;
   yield* sql`DELETE FROM kin_profile_changes WHERE org_id = ${orgId}
     AND applied_at IS NULL AND declined_at IS NULL`;
@@ -582,11 +575,6 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
   if (added.length > 0)
     return yield* new ClearAllChatsError({
       message: `The clear would leave ${added.length} rows pointing at rows it removed (${added.slice(0, 3).join(", ")}). Nothing was changed.`,
-    });
-  const chainAfter = yield* audit.verify({ orgId });
-  if (chainBefore.ok && !chainAfter.ok)
-    return yield* new ClearAllChatsError({
-      message: `The clear would break the audit chain at entry ${chainAfter.firstBadSeq}. Nothing was changed.`,
     });
 
   const after = yield* tableCounts();

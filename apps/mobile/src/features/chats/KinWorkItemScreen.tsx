@@ -191,7 +191,6 @@ import { KinScrollView } from "./components/KinScrollView";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinWorkProcesses } from "./KinSpaceProcesses";
 import { KinRecordFields } from "./KinRecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
 import { KinTaskWithRow } from "./components/KinTaskWithRow";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
@@ -1082,7 +1081,6 @@ function KinWorkItemBody(props: ItemTarget) {
           </Text>
         ))}
       </View>
-      <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={itemKey} />
       <KinSinceLookedLine view={sinceLooked} onPress={jumpToHistory} className="px-1" />
       {edit === null || !retitling ? null : (
         <View className="gap-3">

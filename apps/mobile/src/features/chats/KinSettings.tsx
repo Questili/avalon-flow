@@ -51,7 +51,6 @@ import { kinClient } from "./state/kinClient";
 import { KinQuietHoursRows } from "./KinQuietHoursRows";
 import { useKinIsHome } from "./state/kinHome";
 import { openKinNotificationSettings } from "./notifications/installKinNotifications";
-import { KIN_WATCH_HISTORY } from "./kinOnlyCopy";
 import { KinStopRows } from "./KinStopRows";
 import { useKinConnectionLabel } from "./KinThisPhoneScreen";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
@@ -86,7 +85,6 @@ const COMPANY_ROWS: Partial<
         | "KinMemory"
         | "KinCompany"
         | "KinSections"
-        | "KinWatchLog"
         | "KinHost";
       readonly title: string;
     }
@@ -101,7 +99,6 @@ const COMPANY_ROWS: Partial<
     route: "KinSections",
     title: KIN_SETTINGS_PAGE_TITLES.sections,
   },
-  watches: { icon: "eye", route: "KinWatchLog", title: KIN_WATCH_HISTORY },
   host: { icon: "server.rack", route: "KinHost", title: KIN_SETTINGS_PAGE_TITLES.host },
 };
 
@@ -158,7 +155,6 @@ export function KinSettings(props: {
   const companyPages = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
   const checkIns = useAtomValue(kinClient.checkInSave.permissionAtom(environmentId));
   const scheduled = useAtomValue(kinScheduled.listRead.permissionAtom(environmentId));
-  // What Kin checked is everyone's: a teammate's holds the watches on their own things.
   const here =
     host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
   const attention = useKinComputerAttention(kinClient, here);

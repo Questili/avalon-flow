@@ -1,4 +1,4 @@
-import { followUpsMoved, scheduledMoved } from "../scheduled/wait.ts";
+import { scheduledMoved } from "../scheduled/wait.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { reminderLateNoteMs } from "../handler/stale.ts";
 import {
@@ -283,7 +283,6 @@ export const stopIfRestarterLeft = Effect.fn("Deferrals.stopIfRestarterLeft")(fu
       restartable: true,
     });
     yield* scheduledMoved(input.orgId);
-    yield* followUpsMoved(input.orgId);
   }
   return true;
 });

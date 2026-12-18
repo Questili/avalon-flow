@@ -51,7 +51,6 @@ import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
 import { KinDecisionModel } from "./connections/marking.ts";
 import { makeKinBillSenderHandlers } from "./work/billMail/rpcHandlers.ts";
 import { makeKinBankSenderHandlers } from "./work/statements/bankSenderRpcHandlers.ts";
-import { makeKinRecommendHandlers } from "./recommend/rpcHandlers.ts";
 import { makeKinHostHandlers } from "./host/rpcHandlers.ts";
 import { makeKinWorkHandlers } from "./work/rpcHandlers.ts";
 import { makeKinFilesHandlers } from "./files/rpcHandlers.ts";
@@ -60,7 +59,6 @@ import { makeKinNumbersHandlers } from "./numbers/rpcHandlers.ts";
 import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinSpaceHandlers } from "./spaces/rpcHandlers.ts";
-import { makeKinWatchHandlers } from "./watches/rpcHandlers.ts";
 import { makeKinBlocksHandlers } from "./blocks/rpcHandlers.ts";
 import { makeKinWhyHandlers } from "./why/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
@@ -206,7 +204,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinNumbersHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
     ...(yield* makeKinChatHandlers(session)),
-    ...(yield* makeKinRetiredApprovalHandlers(session, services)),
+    ...(yield* makeKinRetiredApprovalHandlers(session)),
     ...(yield* makeKinMemoryHandlers(session)),
     ...(yield* makeKinWorkHandlers(session)),
     ...(yield* makeKinFilesHandlers(session)),
@@ -217,11 +215,9 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinSocialHandlers(session)),
     ...(yield* makeKinPicturesHandlers(session)),
     ...(yield* makeKinOutsideMediaHandlers(session)),
-    ...(yield* makeKinRecommendHandlers(session)),
     ...(yield* makeKinBankSenderHandlers(session)),
     ...(yield* makeKinBillSenderHandlers(session)),
     ...(yield* makeKinHostHandlers(session, usage)),
-    ...(yield* makeKinWatchHandlers(session)),
     ...(yield* makeKinBlocksHandlers(session)),
     ...(yield* makeKinWhyHandlers(session)),
     ...(yield* makeKinAppHandlers(app)),

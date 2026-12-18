@@ -36,7 +36,6 @@ import * as Pulse from "../pulse/people.ts";
 import * as Open from "../open/people.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
-import { withWatch } from "../watches/readRpcs.ts";
 import * as CountryAsk from "./countryAsk.ts";
 import * as Goals from "./goals.ts";
 import * as Clients from "./ownerClients.ts";
@@ -133,9 +132,7 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => Work.list(people, input));
       }),
       "kin.work.get": Effect.fn("KinWork.rpc.get")(function* (input) {
-        return yield* call((people) =>
-          Work.get(people, input).pipe(Effect.flatMap((detail) => withWatch(people, detail))),
-        );
+        return yield* call((people) => Work.get(people, input));
       }),
       "kin.work.looked": Effect.fn("KinWork.rpc.looked")(function* (input) {
         return yield* call((people) => Work.looked(people, input));

@@ -29,10 +29,8 @@ export const KIN_REFRESH_TOPICS = [
   "pulse",
   "budget",
   "workLists",
-  "recommendations",
   "imports",
   "stop",
-  "watches",
   "pins",
   "shell",
   "numbers",
@@ -62,14 +60,10 @@ export const KinRefreshes = Schema.Struct({
   budget: Schema.optional(NonNegativeInt),
   /** A list's definition: made, renamed, archived, its fields or numbering. Absent from older hosts. */
   workLists: Schema.optional(NonNegativeInt),
-  /** What Kin suggested to the owner and what came of each. Absent from older hosts. */
-  recommendations: Schema.optional(NonNegativeInt),
   /** Imports and undos of a file going on and done (`kin.import.runs`). Absent from older hosts. */
   imports: Schema.optional(NonNegativeInt),
   /** The company stop switch (`kin.org.get`), for every member. Absent from older hosts. */
   stop: Schema.optional(NonNegativeInt),
-  /** What Kin keeps watch on and its looks (`kin.watches.*`). Absent from older hosts. */
-  watches: Schema.optional(NonNegativeInt),
   /** Live cards pinned in chats. Absent from older hosts. */
   pins: Schema.optional(NonNegativeInt),
   shell: Schema.optional(NonNegativeInt),

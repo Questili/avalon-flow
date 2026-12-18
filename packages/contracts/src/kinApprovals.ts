@@ -366,48 +366,6 @@ export const KinGrant = Schema.Struct({
 });
 export type KinGrant = typeof KinGrant.Type;
 
-export const KinAuditEvent = Schema.Literals([
-  "action_requested",
-  "action_refreshed",
-  "grant_accepted",
-  "grant_rejected",
-  "action_rejected",
-  "action_cancelled",
-  "action_expired",
-  "action_voided",
-  "execution_started",
-  "execution_finished",
-  "execution_reconciled",
-  "execution_held",
-  "key_registered",
-  "key_confirmed",
-  "key_revoked",
-  "credential_check_failed",
-  "watch_restarted",
-]);
-export type KinAuditEvent = typeof KinAuditEvent.Type;
-
-export const KinAuditEntry = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  orgId: KinOrgId,
-  seq: PositiveInt,
-  at: CanonicalUtcTimestamp,
-  event: KinAuditEvent,
-  actionId: Schema.optional(KinActionId),
-  kind: Schema.optional(KinActionKind),
-  target: Schema.optional(KinActionTarget),
-  headSha: Schema.optional(Sha40),
-  grantJti: Schema.optional(KinText),
-  keyThumbprint: Schema.optional(KinKeyThumbprint),
-  deviceLabel: Schema.optional(KinText),
-  sessionId: Schema.optional(AuthSessionId),
-  provenance: Schema.optional(KinProvenance),
-  result: Schema.optional(KinText),
-  prevHash: Hex64,
-  hash: Hex64,
-});
-export type KinAuditEntry = typeof KinAuditEntry.Type;
-
 /** What `get` and `list` show. Non-owners get the redacted card and never a challenge. */
 export const KinApprovalView = Schema.Union([
   Schema.TaggedStruct("full", {
@@ -538,30 +496,6 @@ export const KinApprovalsListKeysResult = Schema.Struct({
 });
 export type KinApprovalsListKeysResult = typeof KinApprovalsListKeysResult.Type;
 
-export const KinAuditListInput = Schema.Struct({
-  orgId: KinOrgId,
-  afterSeq: Schema.optional(NonNegativeInt),
-  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(200)),
-});
-export type KinAuditListInput = typeof KinAuditListInput.Type;
-/** A stored row that no longer decodes; `kin.audit.verify` reports where the chain breaks. */
-export const KinAuditCorruptEntry = Schema.Struct({
-  seq: PositiveInt,
-  corrupt: Schema.Literal(true),
-});
-export type KinAuditCorruptEntry = typeof KinAuditCorruptEntry.Type;
-export const KinAuditListResult = Schema.Struct({
-  entries: Schema.Array(Schema.Union([KinAuditEntry, KinAuditCorruptEntry])),
-  hasMore: Schema.Boolean,
-});
-export type KinAuditListResult = typeof KinAuditListResult.Type;
-export const KinAuditVerifyResult = Schema.Struct({
-  ok: Schema.Boolean,
-  checked: NonNegativeInt,
-  firstBadSeq: Schema.NullOr(PositiveInt),
-});
-export type KinAuditVerifyResult = typeof KinAuditVerifyResult.Type;
-
 export class KinApprovalError extends Schema.TaggedError<KinApprovalError>()("KinApprovalError", {
   reason: Schema.Union([
     KinGrantRejectionReason,
@@ -595,8 +529,6 @@ export const KIN_APPROVAL_WS_METHODS = {
   registerKey: "kin.approvals.registerKey",
   listKeys: "kin.approvals.listKeys",
   revokeKey: "kin.approvals.revokeKey",
-  auditList: "kin.audit.list",
-  auditVerify: "kin.audit.verify",
 } as const;
 
 const error = Schema.Union([KinApprovalError, EnvironmentAuthorizationError]);
@@ -648,16 +580,6 @@ export const KinApprovalRpcs = [
     success: KinApproverKey,
     error,
   }),
-  Rpc.make(KIN_APPROVAL_WS_METHODS.auditList, {
-    payload: KinAuditListInput,
-    success: KinAuditListResult,
-    error,
-  }),
-  Rpc.make(KIN_APPROVAL_WS_METHODS.auditVerify, {
-    payload: KinApprovalsOrgInput,
-    success: KinAuditVerifyResult,
-    error,
-  }),
 ] as const;
 
 /** The outer gate only; person, key and signature checks are the real ones. */
@@ -671,8 +593,6 @@ export const KIN_APPROVAL_RPC_SCOPES = {
   [KIN_APPROVAL_WS_METHODS.registerKey]: AuthKinChatScope,
   [KIN_APPROVAL_WS_METHODS.listKeys]: AuthKinChatScope,
   [KIN_APPROVAL_WS_METHODS.revokeKey]: AuthKinChatScope,
-  [KIN_APPROVAL_WS_METHODS.auditList]: AuthKinChatScope,
-  [KIN_APPROVAL_WS_METHODS.auditVerify]: AuthKinChatScope,
 } as const satisfies Record<
   (typeof KIN_APPROVAL_WS_METHODS)[keyof typeof KIN_APPROVAL_WS_METHODS],
   AuthEnvironmentScope

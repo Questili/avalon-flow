@@ -207,16 +207,6 @@ const MEMBER = [
   "kin.triggers.getTimeZone",
   // A tap on a page the member sees; the server checks they may see it.
   "kin.visuals.outside.load",
-  // What Kin keeps watch on: the service shows and acts on only the watches this person may see.
-  "kin.watches.again",
-  "kin.watches.followUps",
-  "kin.watches.list",
-  "kin.watches.log",
-  "kin.watches.look",
-  "kin.watches.removeFollowUp",
-  "kin.watches.startFollowUp",
-  "kin.watches.stop",
-  "kin.watches.stopFollowUp",
   "kin.widgets.act",
   "kin.work.assign",
   "kin.work.changeChatPromise",
@@ -365,8 +355,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           yield* authorizeRpc([AuthDiagnosticsReadScope], daily, {});
         }
         const companyRows = [
-          "kin.recommendations.list",
-          "kin.recommendations.askAgain",
           "kin.app.builds",
           "kin.work.setCompanyProfile",
           "kin.goals.save",

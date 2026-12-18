@@ -2410,23 +2410,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "recommendations",
-    "name": "Recommendations, a setting Avalon Flow suggests changing",
-    "web": [
-      "settings",
-      "section:Recommendations"
-    ],
-    "phone": [],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "When the same hold-up keeps happening and a setting would end it, Avalon Flow puts one silent card in the owner's chat with Chief of staff (so it waits in Needs you); Do it makes the same change the setting's own control makes: a teammate's access to an agent, the daily limit one step up, resuming a paused connection or agent, or counting a bank alert address's mail. On web, the owner and co-owners can see each suggestion and its outcome in Settings. A done one opens its setting. A put-off one can be asked again, except a bank alert address, which must be added again. The cards still come to the owner's Needs you on web and phone.",
-    "form": false
-  },
-  {
     "id": "check-ins",
     "name": "Add, change or pause a check-in",
     "synonyms": [
@@ -2483,26 +2466,6 @@ export const KIN_PLACES = [
     },
     "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and web's Check-ins lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
     "form": true
-  },
-  {
-    "id": "watches",
-    "name": "Avalon Flow keeps watch, the line on a watched record and What Avalon Flow checked",
-    "web": [
-      "settings",
-      "section:What Avalon Flow checked"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinWatchLog"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The line sits under a watched record's header (invoices and other entries, tasks, clients, deals, docs) with Look now, Stop watching or Watch again, and opens the log too. A teammate sees only watches on their own things, never money; their log says when there are none. The log shows today in full; Earlier adds each day before as one counted row that opens in place. When Avalon Flow's computer doesn't answer, the last list this device had stays, with when it is from and Try again.",
-    "form": false
   },
   {
     "id": "connections",
@@ -3314,7 +3277,7 @@ export const KIN_PLACES = [
       "lead": "web",
       "member": "web"
     },
-    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets, restart watches and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. At most three live keys, 30 days each. Settings → Profile on the web shows the same section.",
+    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. At most three live keys, 30 days each. Settings → Profile on the web shows the same section.",
     "form": false
   },
   {

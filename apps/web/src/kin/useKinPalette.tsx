@@ -119,11 +119,6 @@ export function useKinPalette(input: {
   const company = useAtomValue(
     kinClient.companyRead.permissionAtom(kinNewLead?.environmentId ?? null),
   );
-  const canSeeKinRecommendations = useAtomValue(
-    kinNewLead === null
-      ? noKinLeadPermissionAtom
-      : kinClient.recommendationAskAgain.permissionAtom(kinNewLead.environmentId),
-  );
   // A teammate's Deals page goes with Clients, as Settings lists it (`useKinSettingsGroups`).
   const seesKinClients =
     kinSeesClients(useKinAccessMeAt(kinNewLead?.environmentId ?? null)) || ownerLevel;
@@ -135,7 +130,6 @@ export function useKinPalette(input: {
       company,
       computer: false,
       notifications: true,
-      recommendations: canSeeKinRecommendations,
       deals: seesKinClients && kinDealsOn,
       agents: canCreateKinLead,
       rules: canEditKinRules,

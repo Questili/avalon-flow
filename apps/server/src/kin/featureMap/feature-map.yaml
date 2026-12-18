@@ -1910,23 +1910,6 @@ features:
       - apps/web/src/kin/KinStopSetting.browser.test.tsx
       - apps/mobile/src/features/chats/KinStopRows.test.tsx
 
-  - id: recommendations
-    name: Recommendations, a setting Avalon Flow suggests changing
-    tab: settings
-    web: [settings, section:Recommendations]
-    roles: { owner: web, co_owner: web, lead: none, member: none }
-    note: >-
-      When the same hold-up keeps happening and a setting would end it, Avalon Flow puts one silent card in
-      the owner's chat with Chief of staff (so it waits in Needs you); Do it makes the same change
-      the setting's own control makes: a teammate's access to an agent, the daily limit one step up,
-      resuming a paused connection or agent, or counting a bank alert address's mail. On web, the
-      owner and co-owners can see each suggestion and its outcome in Settings. A done one opens its
-      setting. A put-off one can be asked again, except a bank alert address, which must be added
-      again. The cards still come to the owner's Needs you on web and phone.
-    proof:
-      - apps/server/src/kin/recommend/KinRecommend.test.ts
-      - apps/web/src/kin/KinRecommendations.browser.test.tsx
-
   - id: check-ins
     name: Add, change or pause a check-in
     synonyms:
@@ -1979,25 +1962,6 @@ features:
       - packages/client-runtime/src/kin/kinCheckIns.test.ts
       - apps/web/src/kin/KinBriefs.browser.test.tsx
       - apps/mobile/src/features/chats/KinScheduledScreen.test.tsx
-
-  - id: watches
-    name: Avalon Flow keeps watch, the line on a watched record and What Avalon Flow checked
-    tab: settings
-    web: [settings, section:What Avalon Flow checked]
-    phone: [SettingsKin, KinWatchLog]
-    roles: { owner: both, co_owner: both, lead: both, member: both }
-    note: >-
-      The line sits under a watched record's header (invoices and other entries, tasks, clients,
-      deals, docs) with Look now, Stop watching or Watch again, and opens the log too. A teammate
-      sees only watches on their own things, never money; their log says when there are none. The
-      log shows today in full; Earlier adds each day before as one counted row that opens in place.
-      When Avalon Flow's computer doesn't answer, the last list this device had stays, with when it is
-      from and Try again.
-    proof:
-      - apps/server/src/kin/watches/KinWatches.test.ts
-      - packages/client-runtime/src/kin/kinWatches.test.ts
-      - packages/client-runtime/src/kin/kinNavigation.test.ts
-    walk: [web, phone]
 
   - id: connections
     name: Mail and tool connections
@@ -2639,7 +2603,6 @@ features:
         restore_doc_version,
         undo_memory_change,
         budgets,
-        restart_watch,
         save_goal,
       ]
     note: >-
@@ -2648,7 +2611,7 @@ features:
       screens let them do, through the same service methods, and every write is marked as from their
       coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry
       links, pin a project note, restore document versions, undo a shareable memory change, read
-      budgets, restart watches and save goals using the app's permissions. It can read chats and
+      budgets and save goals using the app's permissions. It can read chats and
       posted replies to agent requests, read the full cards waiting on the person, send a marked
       message in an existing teammate or group chat, and search what the person can see in the app.
       Its messages never count as the person's own words or answer a card. Task tools follow the
@@ -2753,8 +2716,6 @@ unlisted:
   "rpc:kin.approvals.registerKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.revokeKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.listKeys": Retired; returns empty keys and activity to an old phone during the same compatibility window.
-  "rpc:kin.audit.list": Served behind owner-level check; lists entries from kin_audit's sealed hash chain.
-  "rpc:kin.audit.verify": Served behind owner-level check; verifies kin_audit's per-company hash chain.
   "rpc:kin.levels.get": Served; no client shows levels yet.
   "rpc:kin.levels.lower": Served; no client changes levels yet.
   "rpc:kin.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.

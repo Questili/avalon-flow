@@ -148,7 +148,6 @@ import { useKinGate } from "./state/useKinHost";
 import { KinGateView } from "./components/KinWorkPieces";
 import type { KinSinceLookedView } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { KinRecordFields } from "./KinRecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine } from "./components/KinSinceLookedLine";
 
 const NO_PLAYBACK = () => {};
@@ -984,7 +983,6 @@ export function KinListEntryBody(
         <Notice message={changes.problem} tone="danger" onDismiss={changes.dismiss} />
       )}
       <KinAsideNote environmentId={environmentId} orgId={orgId} record={item.key} names={names} />
-      <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={item.key} />
       <KinSinceLookedLine
         view={props.sinceLooked ?? null}
         onPress={() => props.onOpenSinceLooked?.()}

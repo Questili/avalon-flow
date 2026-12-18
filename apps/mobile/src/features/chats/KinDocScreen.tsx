@@ -119,7 +119,6 @@ import {
   type KinWorkTarget,
 } from "./state/useKinWork";
 import { KinEmbedView } from "./widgets/KinEmbedView";
-import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
 
 export type KinDocParams = {
@@ -805,7 +804,6 @@ function KinDocBody(
                 />
               </ListSection>
             ) : null}
-            <KinWatchLine {...target} recordKey={doc.key} />
             {previous === null ? null : (
               <Pressable
                 accessibilityRole="button"

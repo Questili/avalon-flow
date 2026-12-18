@@ -18,7 +18,6 @@ import { KinBankSenderAddScreen } from "./KinBankSenders";
 import { KinBillSenderAddScreen } from "./KinBillSenders";
 import { KinCompanyScreen } from "./KinCompanyScreen";
 import { KinHostScreen } from "./KinHostScreen";
-import { KinWatchLogScreen } from "./KinWatchLogScreen";
 import { KinDeveloperScreen } from "./KinDeveloperScreen";
 import { KinDealEditScreen } from "./KinDealEditScreen";
 import { KinDealNewScreen } from "./KinDealNewScreen";
@@ -265,11 +264,6 @@ export const KIN_SCREENS = {
   KinRates: createNativeStackScreen({
     screen: KinRatesScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinWatchLog: createNativeStackScreen({
-    screen: KinWatchLogScreen,
-    linking: "kin/:environmentId/:orgId/watches",
-    options: pageRoute({ title: "What Avalon Flow checked" }),
   }),
   KinDeveloper: createNativeStackScreen({
     screen: KinDeveloperScreen,

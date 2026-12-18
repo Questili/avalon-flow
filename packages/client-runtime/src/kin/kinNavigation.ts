@@ -13,7 +13,6 @@ import { msg } from "gt-i18n";
 
 import { kinSectionName, kinSectionOn } from "./kinShell.ts";
 import { KIN_RULES_COPY } from "./kinRules.ts";
-import { KIN_WATCH_LOG_TITLE } from "./kinWatches.ts";
 
 export type KinDestination = "chats" | "tasks" | "money" | "clients" | "files";
 
@@ -201,15 +200,13 @@ export type KinSettingsPage =
   | "team"
   | "agents"
   | "check-ins"
-  | "watches"
   | "connections"
   | "sections"
   | "deals"
   | "memory"
   | "rules"
   | "company"
-  | "host"
-  | "recommendations";
+  | "host";
 
 const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "profile",
@@ -218,7 +215,6 @@ const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "team",
   "agents",
   "check-ins",
-  "watches",
   "connections",
   "sections",
   "deals",
@@ -226,7 +222,6 @@ const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "rules",
   "company",
   "host",
-  "recommendations",
 ];
 
 export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>> = {
@@ -236,7 +231,6 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>>
   team: "Team",
   agents: "Agents",
   "check-ins": "Check-ins",
-  watches: KIN_WATCH_LOG_TITLE,
   connections: "Connections",
   sections: "Sections",
   deals: "Deals",
@@ -244,7 +238,6 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>>
   rules: KIN_RULES_COPY.title,
   company: "Company details",
   host: "Avalon Flow's computer",
-  recommendations: "Recommendations",
 };
 
 /**
@@ -264,10 +257,10 @@ const KIN_SETTINGS_HUB_PAGES: Readonly<Record<KinSettingsHub, ReadonlyArray<KinS
   profile: ["profile", "appearance"],
   notifications: ["notifications"],
   team: ["team"],
-  agents: ["agents", "check-ins", "rules", "memory", "recommendations"],
+  agents: ["agents", "check-ins", "rules", "memory"],
   workspace: ["company", "sections", "deals"],
   connections: ["connections"],
-  activity: ["watches", "host"],
+  activity: ["host"],
 };
 
 const KIN_SETTINGS_HUB_TITLES: Readonly<Record<KinSettingsHub, string>> = {
@@ -339,14 +332,13 @@ function kinSettingsGroup(
 /**
  * What Settings holds for this person. Everyone has You and their permitted Company pages. This
  * computer (the app's own settings) shows only where the session can open them. `notifications`
- * says whether this surface has Kin notifications to set; `recommendations` whether they may see
- * what Kin suggested; `rules` whether they may change the standing rules.
+ * says whether this surface has Kin notifications to set; `rules` whether they may change the
+ * standing rules.
  */
 export function kinSettingsGroups(input: {
   readonly ownerLevel: boolean;
   readonly computer: boolean;
   readonly notifications: boolean;
-  readonly recommendations: boolean;
   readonly company?: boolean;
   /** The company's deal stages: the owner level changes them, a teammate with Clients on reads. */
   readonly deals?: boolean;
@@ -360,19 +352,16 @@ export function kinSettingsGroups(input: {
     "appearance",
     ...(input.notifications ? (["notifications"] as const) : []),
   ]);
-  // A teammate's What Kin checked holds the watches on their own things, or says there are none;
-  // their Connections holds only their own mailbox.
+  // A teammate's Connections holds only their own mailbox.
   if (!input.ownerLevel)
     return [
       you,
       kinSettingsGroup("company", [
         ...(input.team === true ? (["team"] as const) : []),
         ...(input.company === true ? (["company", "host"] as const) : []),
-        ...(input.recommendations ? (["recommendations"] as const) : []),
         ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
         ...(input.rules === true ? (["rules"] as const) : []),
         ...(input.deals === true ? (["deals"] as const) : []),
-        "watches",
         "connections",
       ]),
     ];
@@ -384,12 +373,10 @@ export function kinSettingsGroups(input: {
       "check-ins",
       ...(input.rules === true ? (["rules"] as const) : []),
       "memory",
-      ...(input.recommendations ? (["recommendations"] as const) : []),
       "company",
       "sections",
       "deals",
       "connections",
-      "watches",
       "host",
     ]),
     ...(input.computer
@@ -418,7 +405,6 @@ export type KinPhoneSettingsRow =
   | "company"
   | "sections"
   | "deals"
-  | "watches"
   | "mailRules"
   | "host"
   | "mailbox"
@@ -426,8 +412,8 @@ export type KinPhoneSettingsRow =
 
 /**
  * The phone's Settings rows above its briefs (You) and below them (Company). A teammate has You,
- * What Kin checked, their own mail rules (shown only to a mailbox holder) and the pages of what an
- * owner handed them, gated as `kinSettingsGroups` gates them on web. Set-up pages live on the computer.
+ * their own mail rules (shown only to a mailbox holder) and the pages of what an owner handed them,
+ * gated as `kinSettingsGroups` gates them on web. Set-up pages live on the computer.
  */
 export function kinPhoneSettingsRows(input: {
   readonly ownerLevel: boolean;
@@ -456,7 +442,6 @@ export function kinPhoneSettingsRows(input: {
           "company",
           "sections",
           "deals",
-          "watches",
           "mailRules",
           "host",
           "stop",
@@ -466,7 +451,6 @@ export function kinPhoneSettingsRows(input: {
           ...(input.agents === true ? (["agents"] as const) : []),
           ...(input.rules === true ? (["rules"] as const) : []),
           ...(input.company === true ? (["company"] as const) : []),
-          "watches",
           "mailRules",
           ...(input.company === true ? (["host", "stop"] as const) : []),
         ],
@@ -516,7 +500,6 @@ const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSec
   sections: "workspace",
   deals: "workspace",
   mailRules: "workspace",
-  watches: "system",
   host: "system",
   stop: "system",
 };
@@ -599,7 +582,7 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
     id: "rules",
     section: "teamAgents",
     title: msg("Rules & memory"),
-    pages: ["rules", "memory", "recommendations"],
+    pages: ["rules", "memory"],
   },
   {
     id: "workspace",
@@ -617,7 +600,7 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
     id: "activity",
     section: "system",
     title: msg("Activity & host"),
-    pages: ["watches", "host"],
+    pages: ["host"],
   },
 ];
 

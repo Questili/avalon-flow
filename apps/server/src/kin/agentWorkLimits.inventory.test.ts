@@ -127,9 +127,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "push/retryPush.ts": "PUSH_RETRY_AFTER_MAX",
   "push/turnAsks.ts": "MAX_TURNS",
   "questions/openQuestions.ts": "TELL_PER_PASS",
-  "recommend/KinRecommend.ts": "LIST_CAP",
-  "recommend/card.ts": "LABEL_MAX DAILY_LIMIT_LABEL",
-  "recommend/rules.ts": "DAILY_LIMIT LIMIT_DAYS LIMIT_WINDOW_DAYS",
   "reply/KinReplyBridge.ts": "LINE_MAX",
   "reply/classify.ts": "NOTE_MAX_CHARS LABEL_MAX_CHARS",
   // Per-call batch size safety bounds; not discretionary agent work caps.
@@ -144,8 +141,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "textLimits.ts": "MAIL_BODY_MAX NOTES_MAX",
   "triggers/githubReaders.ts": "ITEMS_PER_QUERY",
   "triggers/nativeTap.ts": "HANDOFF_LIMIT_MS",
-  "watches/kinds/taskOut.ts": "FIND_CAP",
-  "watches/kinds/turnFailed.ts": "FIND_CAP",
   "widgets/cardActions.ts": "LABEL_MAX",
   // How many reasons one answer carries and how far back it reads: answer size, not work.
   "why/agentRead.ts": "WHY_READ_CAP WHY_SEARCH_CAP MAX_HOURS",

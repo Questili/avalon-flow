@@ -138,7 +138,6 @@ it("no agent, MCP tool or model-reachable path can reach bank sender decisions",
     );
   const importers = (target: string) => files.filter((file) => imports(file).includes(target));
   assert.deepStrictEqual(importers("kin/work/statements/bankSenders.ts"), [
-    "kin/recommend/card.ts", // Only the active owner's sealed answer calls approve or decline.
     "kin/work/statements/bankAlerts.testkit.ts", // Invented mail fixtures opt in explicitly.
     "kin/work/statements/bankSenderRpcHandlers.ts", // Authenticated owner-level Settings only.
   ]);

@@ -115,7 +115,6 @@ import { KinRecordFields } from "./KinRecordFields";
 import { kinBarOneAdd } from "./kinBarAdds";
 import { useKinSpaceHeading, type KinSpaceKit } from "./state/kinSpaceKit";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
-import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 import { useKinProspectsShown } from "./state/useKinSpaces";
 
@@ -720,7 +719,6 @@ function KinClientBody(
         <KinRecordFields target={props} record={view.key} list="clients" />
       )}
       <KinAsideNote {...target} record={view.key} names={names} />
-      <KinWatchLine {...target} recordKey={view.key} />
       {main === null && balance === undefined ? null : (
         <ListSection>
           {main === null ? null : (
