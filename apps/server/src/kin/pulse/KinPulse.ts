@@ -842,6 +842,13 @@ const tellHolders = Effect.fn("KinPulse.tellHolders")(function* (
     for (const group of batch) {
       yield* markTold({ orgId, personId: group.to, eventId, facts: group.facts, at, zone });
       for (const fact of group.facts) told.push({ agentId, to: group.to, key: fact.key });
+      if (!group.to.startsWith("agent:")) continue;
+      // Its owner hears it from this agent, so another agent's check-in doesn't tell it again;
+      // what its turn never names is handed back (`settleCheckInTold`).
+      const [owner] = yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId"
+        FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${agentId} ORDER BY agent_id`;
+      if (owner !== undefined)
+        yield* markTold({ orgId, personId: owner.personId, eventId, facts: group.facts, at, zone });
     }
   }
   return told;

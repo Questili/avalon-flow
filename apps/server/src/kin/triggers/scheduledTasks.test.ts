@@ -823,6 +823,19 @@ it.effect.each([
     }
     yield* TestClock.setTime(opens + DAY_MS);
     yield* reconcileNative;
+    if (checkIn) {
+      // A day late, a check-in is past its day: skipped, never sent, nothing to tell.
+      assert.deepStrictEqual(yield* fire, [
+        {
+          attempts: 6,
+          retryAt: null,
+          outcome: '{"outcome":"skipped","reason":"Nothing new to report","code":"past_its_day"}',
+        },
+      ]);
+      assert.isEmpty(yield* runs);
+      assert.isEmpty(yield* notices);
+      return;
+    }
     assert.deepStrictEqual(yield* fire, [
       { attempts: 7, retryAt: opens + DAY_MS + 1, outcome: null },
     ]);
@@ -2442,6 +2455,9 @@ it.effect(
         );
         if (task !== null)
           yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id = 'invented-task'`;
+        // It ran: one still waiting would go with the next one's news instead (`heldPast`).
+        yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND tag = 'pulse'
+          AND state = 'queued'`;
       }
 
       const [first, second] = yield* summaries;

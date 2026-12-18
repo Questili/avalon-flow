@@ -178,7 +178,7 @@ export const RelayInput = Schema.Struct({
   ),
   checkIn: Schema.optional(Schema.Boolean).annotate({
     description:
-      "true: not now but at the owner's next check-in with you, which Avalon Flow gives it to tell them once. Only to the owner.",
+      "true: not now but at their next check-in, whichever agent runs it, which Avalon Flow gives it to tell them once. Only to someone a check-in reaches.",
   }),
   files: Schema.optional(FilesToSend),
 });
@@ -192,13 +192,13 @@ export const RelayResult = Schema.Struct({
   // After an outside read: what it went with, as this turn may name it.
   source: Schema.optional(Schema.String),
 });
-/** What the agent tells the asker of a line left for the owner's check-in (`leftForCheckIn.ts`). */
+/** What the agent tells the asker of a line left for a person's check-in (`leftForCheckIn.ts`). */
 export const leftNote = (
   name: string,
   next: { readonly title: string; readonly when: string },
   asker: string,
 ) =>
-  `Left for ${name}'s next check-in with you (${next.title}, ${next.when} on the company's clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell ${asker} ${name} hears it then.`;
+  `Left for ${name}'s next check-in (${next.title}, ${next.when} on ${name}'s clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell ${asker} ${name} hears it then.`;
 /** What `relay` posts with: the gate's message to one person (`KinLevelGate.postTo`). */
 type PostTo = KinLevelGate["Service"]["postTo"];
 
@@ -970,15 +970,12 @@ const make = Effect.gen(function* () {
       WHERE l.org_id = ${ctx.orgId} AND l.agent_id = ${ctx.agentId} ORDER BY l.agent_id`;
     if (self === undefined) return yield* missing();
     const hash = shortHash(to.personId, 16);
+    // Any agent's check-in that reaches them takes it (`leftOpen`).
     const next =
-      input.checkIn === true ? yield* nextCheckIn(ctx.orgId, ctx.agentId).pipe(access) : undefined;
-    if (input.checkIn === true && to.personId !== self.owner)
-      return yield* refuse(
-        `Only the owner has check-ins with you: leave out checkIn to send it to ${to.name} now.`,
-      );
+      input.checkIn === true ? yield* nextCheckIn(ctx.orgId, to.personId).pipe(access) : undefined;
     if (input.checkIn === true && next === undefined)
       return yield* refuse(
-        `None of your check-ins with ${to.name} is on: leave out checkIn to send it now.`,
+        `No check-in that reaches ${to.name} is on: leave out checkIn to send it now.`,
       );
     const fileIds = input.files ?? [];
     if (fileIds.length > 0 && input.checkIn === true)

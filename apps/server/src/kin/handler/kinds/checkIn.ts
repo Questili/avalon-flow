@@ -14,12 +14,12 @@ import * as RoutineContent from "../../lead/RoutineContent.ts";
 import { queueCheckIn } from "../../pulse/checkIn.ts";
 import { fromConnections, noOutside } from "../../pulse/outside.ts";
 import { NOTHING_TO_REPORT } from "../../scheduled/runs.ts";
-import { hostTimeZone } from "../../triggers/kinSchedules.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { alertsOnMail } from "../../work/statements/alertMail.ts";
 
-const clockTime = (ms: number, locale: string) =>
-  formatKinWhen(ms, "time", { zone: hostTimeZone(), locale });
+/** On its person's clock (`anchorZone`), as they read the card. */
+const clockTime = (ms: number, zone: string, locale: string) =>
+  formatKinWhen(ms, "time", { zone, locale });
 
 export const makeCheckIn = Effect.fn("KinHandler.makeCheckIn")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -57,8 +57,13 @@ export const makeCheckIn = Effect.fn("KinHandler.makeCheckIn")(function* () {
         Effect.provideService(KinEventQueue.KinEventQueue, queue),
         Effect.provideService(SqlClient.SqlClient, sql),
       );
+      const skipped =
+        result._tag === "nothing_new" ||
+        result._tag === "folded" ||
+        result._tag === "past_its_day" ||
+        result._tag === "unread";
       yield* settleCard(
-        result._tag === "nothing_new" || result._tag === "folded" || result._tag === "past_its_day"
+        skipped
           ? {
               at,
               status: "skipped",
@@ -69,26 +74,25 @@ export const makeCheckIn = Effect.fn("KinHandler.makeCheckIn")(function* () {
                     : "The morning brief covers it today."
                   : result._tag === "past_its_day"
                     ? "Its day is over by then, so it isn't sent."
-                    : "Nothing untold since the last check-in.",
+                    : result._tag === "unread"
+                      ? "The last check-in there isn't read yet; its news waits for the next one."
+                      : "Nothing untold since the last check-in.",
             }
           : {
               at,
               status: "posted",
               note: `${result.facts} open facts, ${result.outside} new outside; at ${clockTime(
                 result.notBefore,
+                result.zone,
                 yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
               )}.`,
             },
       );
       const afterCommit = outsideSource.seen(orgId, outside.seen);
-      if (
-        result._tag === "nothing_new" ||
-        result._tag === "folded" ||
-        result._tag === "past_its_day"
-      )
+      if (skipped)
         return {
           outcome: "skipped",
-          code: result._tag,
+          code: result._tag === "unread" ? "nothing_new" : result._tag,
           reason: NOTHING_TO_REPORT,
           afterCommit,
         } as const;

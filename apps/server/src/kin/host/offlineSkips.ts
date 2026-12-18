@@ -15,6 +15,8 @@ export type SkipReason =
   | "over_the_count"
   | "time_passed"
   | "outside_hours"
+  /** A check-in caught up together with a later one for the same person, which told its news. */
+  | "folded"
   | "catch_up_failed";
 
 /** Records what Kin passed over; the same thing (kind and ref) is kept once. */

@@ -2220,8 +2220,12 @@ const make = Effect.gen(function* () {
             );
           if (input.replaces === id) return yield* invalid("`replaces` names this same item.");
           // The native task is the record; its prompt is the instruction, its row the authority.
-          // Said in the owner's time; the native task runs on the host's (`followOwnerZone`).
-          const zone = yield* ownerZone(ctx.orgId).pipe(provideSql);
+          // Said in its person's time: a teammate's own, else the agent owner's. The native task
+          // runs on the host's (`followOwnerZone`).
+          const zone = yield* KinSchedules.anchorZone(ctx.orgId, {
+            agentId: ctx.agentId,
+            personId: member,
+          }).pipe(provideSql);
           const days = [...new Set(input.days)].toSorted((a, b) => a - b);
           // Set in a turn that read someone's own mailbox: its words are theirs alone.
           const secret = yield* privateTo(ctx).pipe(provideSql);
@@ -2247,7 +2251,7 @@ const make = Effect.gen(function* () {
                   title: input.title ?? capText(input.what, 120),
                   prompt: input.what,
                   every: onHostClock(input.at, days, zone, KinSchedules.hostTimeZone(), now),
-                  ownerTime: { at: input.at, days },
+                  ownerTime: { at: input.at, days, zone },
                   around: input.around ?? (kept !== undefined && kept.looseAt !== null),
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
                   ...(secret === null ? {} : { privateTo: secret }),

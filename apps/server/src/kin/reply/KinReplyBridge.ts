@@ -1558,7 +1558,7 @@ const make = Effect.gen(function* () {
           AND c.direct_key = ${directKey(lead.ownerPersonId, wake.agentId)}`;
       if (owner === undefined)
         return yield* new KinReplySendError({ reason: "non-owner check-in" });
-      const next = yield* nextCheckIn(wake.orgId, wake.agentId).pipe(
+      const next = yield* nextCheckIn(wake.orgId, lead.ownerPersonId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       if (next === undefined) return yield* new KinReplySendError({ reason: "no check-in" });
@@ -1591,6 +1591,28 @@ const make = Effect.gen(function* () {
       SqlError: () => Effect.fail(new KinReplySendError({ reason: "not posted" })),
     }),
   );
+
+  /**
+   * A turn only GitHub started, for no one who asked, in the agent's chat with its owner while a
+   * check-in reaches the owner: its quiet line waits for that check-in with the rest.
+   */
+  const routineGitHub = Effect.fn("KinReplyBridge.routineGitHub")(function* (wake: Wake) {
+    if (wake.startedByPerson) return false;
+    const [row] = yield* sql<{ owner: KinPersonId }>`SELECT a.owner_person_id AS owner
+      FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
+      WHERE l.org_id = ${wake.orgId} AND l.agent_id = ${wake.agentId}
+        AND l.owner_chat_id = ${wake.lane.chatId}
+        AND EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = l.org_id
+          AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'github')
+        AND NOT EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = l.org_id
+          AND e.wakeup_id = ${wake.wakeupId}
+          AND (e.tag <> 'github' OR json_extract(e.json, '$.askedBy') IS NOT NULL))`;
+    if (row === undefined) return false;
+    const next = yield* nextCheckIn(wake.orgId, row.owner).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    return next !== undefined;
+  });
 
   const storedSend = Effect.fn("KinReplyBridge.storedSend")(function* (
     wake: Pick<Wake, "orgId" | "wakeupId" | "agentId">,
@@ -1802,12 +1824,16 @@ const make = Effect.gen(function* () {
               const level =
                 wake.startedByPerson || reminder !== undefined || paged
                   ? "now"
-                  : requestedLevel === "check_in" &&
-                      (yield* privateTo(wake).pipe(
-                        Effect.provideService(SqlClient.SqlClient, sql),
-                      )) !== null
-                    ? "quiet"
-                    : requestedLevel;
+                  : requestedLevel === "quiet" &&
+                      (attachments?.length ?? 0) === 0 &&
+                      (yield* routineGitHub(wake))
+                    ? "check_in"
+                    : requestedLevel === "check_in" &&
+                        (yield* privateTo(wake).pipe(
+                          Effect.provideService(SqlClient.SqlClient, sql),
+                        )) !== null
+                      ? "quiet"
+                      : requestedLevel;
               if (stored !== undefined) {
                 if (!stored.held || level !== "check_in") return yield* alreadySent;
                 return {
