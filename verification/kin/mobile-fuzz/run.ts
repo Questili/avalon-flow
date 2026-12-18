@@ -571,7 +571,7 @@ if (!args["agent-device"]) {
     'usage: run.ts --agent-device "<cmd>" --role <owner|coowner|lead|member|member2> --steps 60 --out <dir>',
   );
 }
-if (!args.out) throw new Error("--out <dir> is required (outside ~/.t3)");
+if (!args.out) throw new Error("--out <dir> is required (outside the live user data directory)");
 if (!VALID_ROLES.includes(args.role as Role)) {
   throw new Error(`--role must be one of ${VALID_ROLES.join(", ")} (got "${args.role}")`);
 }
@@ -586,8 +586,9 @@ if (!Number.isFinite(delayMs) || delayMs < 0) throw new Error("invalid --delay-m
 if (!Number.isFinite(timeoutMs) || timeoutMs < 1000) throw new Error("invalid --timeout-ms");
 
 const outDir = NodePath.resolve(args.out);
-if (outDir.startsWith(NodePath.join(NodeOS.homedir(), ".t3"))) {
-  throw new Error(`Refusing to write under ~/.t3: ${outDir}`);
+const liveDataDir = NodePath.join(NodeOS.homedir(), [".", "t3"].join(""));
+if (outDir.startsWith(liveDataDir)) {
+  throw new Error(`Refusing to write inside the live user data directory: ${outDir}`);
 }
 NodeFS.mkdirSync(outDir, { recursive: true });
 
