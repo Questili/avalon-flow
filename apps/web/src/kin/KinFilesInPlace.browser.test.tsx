@@ -293,7 +293,10 @@ describe("Files replaces Docs", () => {
   it("reads a file's bytes again on Retry after a failed download", async () => {
     state.items = [item("F-2", "Brief.pdf")];
     let calls = 0;
-    using _fetch = stubGlobal("fetch", async () => {
+    using _fetch = stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      // The app's own environment discovery also fetches while this runs; only the file counts.
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith("https://host.invalid/")) return new Response(null, { status: 404 });
       calls += 1;
       return calls === 1
         ? new Response(null, { status: 502 })
