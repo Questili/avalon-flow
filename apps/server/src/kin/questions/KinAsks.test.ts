@@ -46,7 +46,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
-import { turnAudience } from "../lead/Audience.ts";
+import { turnAsker, turnAudience } from "../lead/Audience.ts";
 import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { cardText } from "../tasksKey/cardText.ts";
@@ -724,6 +724,15 @@ it.effect(
         json_extract(json, '$.subject.receipt') AS receipt
         FROM kin_events WHERE tag = 'deferral.due' AND json_extract(json, '$.chatId') = ${groupId}`;
       assert.deepStrictEqual(queued, [{ receipt: null }]);
+      // That turn carries on Zoya's answer, so it is her request kin_relay may pass on.
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+        VALUES (${orgId}, 'group-wake', ${agentId}, 'test', 0, 'completed', '[]')`;
+      yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'group-wake'
+        WHERE tag = 'deferral.due' AND json_extract(json, '$.chatId') = ${groupId}`;
+      assert.strictEqual(
+        yield* turnAsker({ orgId, agentId, wakeupId: "group-wake" }),
+        zoya.personId,
+      );
     }).pipe(Effect.provide(layer)),
 );
 
