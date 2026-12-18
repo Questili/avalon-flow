@@ -35,7 +35,7 @@ import {
 } from "../auth/RpcAuthorization.ts";
 import {
   RpcInstrumentation,
-  rpcInstrumentationLayer,
+  makeRpcInstrumentationLayer,
 } from "../observability/RpcInstrumentation.ts";
 import { layerKinAuthTest, pairSession } from "./auth/ProofKeySessions.testkit.ts";
 import { KinIdentity, KinIdentityConfig } from "./chat/KinIdentity.ts";
@@ -815,7 +815,7 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
             "kin.refreshes.announce": () => reached,
           }),
           rpcAuthorizationLayer(session("ravi").scopes),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
     );

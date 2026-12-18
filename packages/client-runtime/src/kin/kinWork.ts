@@ -36,7 +36,7 @@ import {
   kinOwnerLevel,
   kinWhenFormat,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -803,7 +803,7 @@ export const kinWorkStatusText = (
   names: KinWorkNames | null,
 ): string =>
   record.mistaken
-    ? mFallback(msg("Recorded by mistake"))
+    ? mSource(msg("Recorded by mistake"))
     : record.state === "waiting" && record.waitingOn !== null && names !== null
       ? `Waiting on ${kinWorkName(record.waitingOn, names, "you")}`
       : KIN_TASK_STATE_WORDS[record.state];
@@ -1897,7 +1897,7 @@ export function kinWorkItemView(
   now: Date,
   changesCap: number,
   place: KinWorkPlace,
-  m: M = mFallback,
+  m: M = mSource,
 ): KinWorkItemView {
   const row = kinWorkRow(item, names, now);
   const category = item.category === null ? null : CATEGORY_LABEL[item.category];

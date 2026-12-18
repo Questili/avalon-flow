@@ -8,7 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import { provideDeterministicTestRuntime as provideRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime as provideRuntime } from "../../../testkit/DeterministicRuntime.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";

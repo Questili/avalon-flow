@@ -4,7 +4,7 @@ import {
   parsePairingUrlFields,
   parseRemotePairingFields,
 } from "../components/settings/ConnectionsSettings.logic";
-import { m } from "../i18n/messages";
+import { mSource as m } from "gt-react";
 import { readPastedKinJoin } from "./kinPastedJoinLink";
 
 const pairingUrl = "https://team.example.test/kin/invite#org.invite.secret";

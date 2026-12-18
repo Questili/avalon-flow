@@ -16,7 +16,7 @@ import {
 } from "@t3tools/contracts";
 import {
   AcpSessionShaper,
-  type AcpAdapterV2RuntimeInput,
+  type AcpAdapterRuntimeInput,
   type AcpMakeRuntime,
 } from "@t3tools/provider-acp/server/adapter";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -38,7 +38,7 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../config.ts";
-import * as ClaudeAdapterV2 from "../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { kinSecretVariables } from "../../claudeConfinement.testkit.ts";
 import { KinServer, type Services as KinServices } from "../../KinServer.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
@@ -230,14 +230,14 @@ it.effect.each([false, true, "defect"] as const)(
       if (writeFails) {
         assert.isTrue(Result.isFailure(plan), "an unguarded shell seat must not start");
         if (Result.isFailure(plan)) assert.match(String(plan.failure), /GitHub command guard/);
-        const Runner = ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+        const Runner = ClaudeAdapter.ClaudeAgentSdkQueryRunner;
         const failure = yield* Effect.gen(function* () {
           const runner = yield* Runner;
           return yield* runner
             .open({
               threadId: ThreadId.make("kin:tech"),
               providerSessionId: ProviderSessionId.make("session-fixture"),
-              options: ClaudeAdapterV2.makeClaudeQueryOptions({
+              options: ClaudeAdapter.makeClaudeQueryOptions({
                 modelSelection: {
                   instanceId: ProviderInstanceId.make("claudeAgent"),
                   model: "fixture",
@@ -715,7 +715,7 @@ it.effect(
             runtimePolicy: { cwd },
             mcpServers: [{ name: "t3-code" }],
             clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
-          } as unknown as AcpAdapterV2RuntimeInput;
+          } as unknown as AcpAdapterRuntimeInput;
           const runtime = yield* Effect.gen(function* () {
             const shape = yield* AcpSessionShaper;
             return yield* shape(

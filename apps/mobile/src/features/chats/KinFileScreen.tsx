@@ -376,7 +376,7 @@ function KinFileView(
         }}
         onOpenError={(cause) => {
           setAgain(null);
-          setProblem(nativeViewerErrorMessage(cause));
+          setProblem(nativeViewerErrorMessage(cause, m));
         }}
       />
     </KinFileFrame>

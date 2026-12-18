@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
@@ -695,7 +695,7 @@ describe("KIN_DEAD_END", () => {
         copy.action,
         copy.linkFrom,
         copy.linkFromBrowser,
-      ].flatMap((text) => (text === undefined ? [] : [mFallback(text)]));
+      ].flatMap((text) => (text === undefined ? [] : [mSource(text)]));
       for (const text of words) expect(text).not.toMatch(/environment|T3|Codex|Claude|\bpair/i);
     },
   );

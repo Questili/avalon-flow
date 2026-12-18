@@ -55,7 +55,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
@@ -532,7 +532,7 @@ const KIN_ISSUED_LISTS: ReadonlySet<string> = new Set(["quotes", "invoices"]);
 export const kinSuggestionText = (
   record: Pick<KinRecord, "confirmed" | "state" | "list">,
   label: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) =>
   !kinSuggestion(record)
     ? label
@@ -546,7 +546,7 @@ const kinDayLabel = (
   notIssued: boolean,
 ) =>
   notIssued && def.states.some((state) => kinListStateLabel(def, state) === def.dateLabel)
-    ? mFallback(KIN_DAY)
+    ? mSource(KIN_DAY)
     : def.dateLabel;
 const kinDayLabelText = (
   def: Pick<KinListDefinition, "list" | "dateLabel" | "states" | "stateLabels">,
@@ -565,7 +565,7 @@ const kinLateShown = (record: Pick<KinRecord, "late" | "confirmed" | "list">) =>
 const kinSuggestionStateLabel = (
   def: (Pick<KinListDefinition, "stateLabels"> & { readonly list?: string }) | null,
   record: Pick<KinRecord, "confirmed" | "state" | "list">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) =>
   kinSuggestionText(
     record,
@@ -872,7 +872,7 @@ export interface KinListChip {
 export function kinListChips(
   def: KinListDefinition,
   filter: KinListFilter,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinListChip> {
   const plain = !filter.late;
   return [
@@ -1328,7 +1328,7 @@ const kinFieldLabel = (list: string | undefined, field: Pick<KinListField, "key"
 export function kinListColumns(
   def: KinListDefinition,
   records: ReadonlyArray<KinRecord>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinListColumn> {
   const text = (id: string, label: string): KinListColumn => ({ id, label, numeric: false });
   return [
@@ -1606,7 +1606,7 @@ export function kinListEntryView(
   item: KinRecordDetail,
   def: KinListDefinition | null,
   context: KinListContext,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinListEntryView {
   const { names, now } = context;
   const closed = kinWorkClosed(item.state);

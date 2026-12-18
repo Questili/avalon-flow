@@ -4,7 +4,7 @@ import {
   type KinListNewFieldType as FieldType,
   type KinOrgId,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { KIN_LIST_ACCEPT } from "./kinLists.ts";
 
@@ -128,7 +128,7 @@ const sameKey = (label: string) => label.toLowerCase().split(/\s+/u).join(" ");
 export function kinListNewCheck(
   orgId: KinOrgId,
   draft: KinListNewDraft,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ):
   | { readonly ok: true; readonly input: KinListDefineInput }
   | { readonly ok: false; readonly problems: KinListNewProblems } {

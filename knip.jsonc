@@ -63,7 +63,6 @@
         "smoke-desktop-app.ts",
         "verify-windows-desktop-artifact.ts",
       ],
-      "ignoreDependencies": ["esbuild"],
       // The `t3` npm package's files: copied into the package, never imported.
       "ignore": ["npm-launcher/**"],
     },
@@ -91,7 +90,10 @@
         "graphql.config.ts",
       ],
       // The generated operations export every selection's class.
-      "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
+      "ignoreIssues": {
+        "**/*.graphql.ts": ["exports", "types", "namespaceMembers"],
+        "src/provider/acp/AntigravityChildWork.ts": ["exports"], // Kin loads it through its seat profile.
+      },
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
       // Native and disk-loaded provider packages stay external to the bundle; the
@@ -143,6 +145,8 @@
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
       "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      // T3's CI runs it; Avalon Flow budgets startup bytes instead (scripts/kin-bundle-budget.ts).
+      "ignore": ["scripts/verify-eager-chunks.ts"],
     },
     "apps/docs": {
       // The blume CLI loads its config and component overrides by file name.
@@ -199,10 +203,16 @@
     "infra/relay": {
       // Alchemy loads src/worker.ts as the Worker entry and reads its default export.
       "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
+      "vitest": { "entry": ["{src,stories}/**/*.{test,story}.ts"] },
     },
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/shared": {
+      "includeEntryExports": true,
+      // The HTML render generator bundles these entries by path.
+      "entry": ["src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage}.js!"],
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

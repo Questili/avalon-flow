@@ -30,7 +30,7 @@ import {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { kinFailureText } from "./kinAnswers.ts";
@@ -351,7 +351,7 @@ export const kinSocialWeekEyebrow = (group: KinSocialWeekGroup, shell?: KinShell
 /** The week's posts for one group, in the owner's zone, with only the taps that still work. */
 export function kinSocialWeekView(
   widget: KinWidget,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinSocialWeekView | null {
   if (widget.type !== KIN_SOCIAL_WEEK_CARD) return null;
   const decoded = decodeWeek(widget.state);

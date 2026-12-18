@@ -1,6 +1,7 @@
 import { ProviderInstanceId, type ServerSettings } from "@t3tools/contracts";
 import { compileClaudeModelSelection } from "../../apps/server/src/claudeModelOptions.ts";
-import { CLAUDE_PROVIDER } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
+import { CLAUDE_PROVIDER } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -408,7 +409,21 @@ export const prepareEvalCase = Effect.fn("evaluateMcpToolUse.prepareCase")(funct
     setup.priorTurns = yield* Effect.forEach(setup.priorTurns ?? [], loadTurn);
   else
     setup.carry = { ...setup.carry, earlier: yield* Effect.forEach(setup.carry.earlier, loadTurn) };
-  return { ...testCase, expect: expectationsForLayout(testCase, arm), setup };
+  const question = setup.remoteQuestion;
+  return {
+    ...testCase,
+    prompt:
+      question === undefined
+        ? testCase.prompt
+        : remoteQuestionNotice(
+            question.taskId,
+            question.environmentId,
+            question.threadId,
+            question.requestId,
+          ),
+    expect: expectationsForLayout(testCase, arm),
+    setup,
+  };
 });
 
 export const requestEffort = (base: Base, explicit?: string) =>

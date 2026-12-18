@@ -1,6 +1,6 @@
+import { mSource as m } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
-import { m } from "../../i18n/messages";
 import { KIN_SIGNED_OUT } from "./kinOnlyCopy";
 
 it("tells a phone signed out on purpose to ask the owner to let it back in from Settings", () => {

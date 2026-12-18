@@ -13,7 +13,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Atom, type AtomRegistry } from "effect/reactivity";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 /** `KinMessagesSendInput.body`'s max length; longer bodies would be refused for good. */
 export const KIN_MESSAGE_MAX_LENGTH = KIN_MESSAGE_BODY_MAX_LENGTH;
@@ -212,7 +212,7 @@ export function kinPendingStatus(
   entry: KinOutboxEntry,
   connected: boolean,
   now: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): KinPendingStatus {
   if (entry.state === "failed")
     return {

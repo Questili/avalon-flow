@@ -11,7 +11,7 @@ import {
   type KinScheduledId,
   type KinScheduledRow,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { kinFailure } from "./kinAnswers.ts";
@@ -121,7 +121,7 @@ export const kinScheduledSaidShown = (said: KinScheduledSaid | null, item: KinSc
     : null;
 
 /** A change that didn't happen, in the host's own words where it gave a sentence. */
-export const kinScheduledRefusal = (cause: unknown, resolve: M = mFallback) =>
+export const kinScheduledRefusal = (cause: unknown, resolve: M = mSource) =>
   kinFailure(cause, resolve(KIN_SCHEDULED.changeFailed)).text;
 
 /**
@@ -136,7 +136,7 @@ export const kinScheduledAllowance = (
     readonly limited?: boolean | undefined;
   },
   now: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) =>
   allowance.limited === false
     ? null
@@ -145,13 +145,13 @@ export const kinScheduledAllowance = (
       );
 
 /** The edit form's note on whose clock its time is. */
-export const kinScheduledZoneNote = (zone: string, resolve: M = mFallback, locale?: string) =>
+export const kinScheduledZoneNote = (zone: string, resolve: M = mSource, locale?: string) =>
   resolve(msg`Times are in ${{ zone: kinZoneLabel(zone, locale) }}.`);
 
 /** Name the most common clock once; rows on another clock name their own. */
 export function kinScheduledListZone(
   items: ReadonlyArray<KinScheduledRow>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   locale?: string,
 ) {
   const counts = new Map<string, number>();
@@ -204,7 +204,7 @@ export function kinScheduledSorted(items: ReadonlyArray<KinScheduledRow>) {
 export function kinScheduledRepeat(
   row: Pick<KinScheduledRow, "schedule" | "around" | "timeZone">,
   listZone: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   locale?: string,
 ): string {
   const line = repeat(row.schedule, row.around, resolve, locale);
@@ -244,10 +244,7 @@ export type KinScheduledStatus =
   | { readonly tone: "failed"; readonly text: string }
   | null;
 
-export function kinScheduledStatus(
-  row: KinScheduledRow,
-  resolve: M = mFallback,
-): KinScheduledStatus {
+export function kinScheduledStatus(row: KinScheduledRow, resolve: M = mSource): KinScheduledStatus {
   if (row.pause !== null) return { tone: "paused", text: scheduledPauseLabel(row.pause) };
   if (row.waitsUntil !== null) return { tone: "waits", text: scheduledText.waits };
   if (row.runState !== undefined)
@@ -266,7 +263,7 @@ export function kinScheduledStatus(
 export function kinScheduledWhen(
   row: KinScheduledRow,
   now: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   locale?: string,
 ): { readonly text: string; readonly full: string | null } {
   if (row.completed) return { text: resolve(KIN_SCHEDULED.done), full: null };
@@ -328,7 +325,7 @@ export function kinScheduledDraft(row: KinScheduledRow, words: string): KinSched
 /** Why the draft can't be saved yet, or null. */
 export function kinScheduledDraftProblem(
   draft: KinScheduledDraft,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (draft.title.trim() === "") return resolve(KIN_SCHEDULED.editNoTitle);
   if (draft.words.trim() === "") return resolve(KIN_SCHEDULED.editNoWords);

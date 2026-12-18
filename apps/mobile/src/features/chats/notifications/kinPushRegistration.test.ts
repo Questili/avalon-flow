@@ -1,4 +1,5 @@
 import { EnvironmentId, KinOrgId, KinPersonId, KinPushError } from "@t3tools/contracts";
+import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -132,22 +133,28 @@ describe("leaving a host", () => {
       { computer: "Studio desktop", outcome: "confirmed" },
       { computer: "Old laptop", outcome: "nothing" },
     ] as const;
-    expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "teammate", left })).toBeNull();
+    expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "teammate", left }, mSource)).toBeNull();
     const silent = [
       ...left,
       { computer: "Spare (10.0.0.4:3773)", outcome: "unconfirmed" },
       { computer: "Spare (10.0.0.5:3773)", outcome: "unconfirmed" },
     ] as const;
-    expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "teammate", left: silent })).toEqual({
+    expect(
+      kinPushLeaveNotice({ team: "Ambermill", leaver: "teammate", left: silent }, mSource),
+    ).toEqual({
       title: "Ambermill may still notify this phone",
       detail:
         "You're signed out on this phone. Spare (10.0.0.4:3773) and Spare (10.0.0.5:3773) didn't confirm that alerts stopped. Ask your team owner to remove this phone from your devices.",
     });
     const one = [...left, { computer: "Spare", outcome: "unconfirmed" }] as const;
-    expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "owner", left: one })?.detail).toBe(
+    expect(
+      kinPushLeaveNotice({ team: "Ambermill", leaver: "owner", left: one }, mSource)?.detail,
+    ).toBe(
       "You're signed out on this phone. Spare didn't confirm that alerts stopped. On another device, open Your devices and remove this phone.",
     );
-    expect(kinPushLeaveNotice({ team: "Ambermill", leaver: "coOwner", left: one })?.detail).toBe(
+    expect(
+      kinPushLeaveNotice({ team: "Ambermill", leaver: "coOwner", left: one }, mSource)?.detail,
+    ).toBe(
       "You're signed out on this phone. Spare didn't confirm that alerts stopped. On another device, open Your devices and remove this phone.",
     );
   });

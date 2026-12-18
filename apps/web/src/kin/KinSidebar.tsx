@@ -39,6 +39,7 @@ export function KinSidebar() {
       </SidebarContent>
       <KinComputerAttention value={attention}>
         <SidebarChromeFooter
+          isElectron={hasDesktopWindowChrome}
           openSettings={() => openKinSettings(router.history)}
           hostWarnings={!isChatOnlySession()}
         />

@@ -6,8 +6,16 @@ import { expect, it, vi } from "vite-plus/test";
 
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
+const alerts: Array<ReadonlyArray<unknown>> = [];
+
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
+  Pressable: ({ children, onPress }: Props) => (
+    <div role="button" onClick={onPress as () => void}>
+      {children}
+    </div>
+  ),
+  Alert: { alert: (...said: ReadonlyArray<unknown>) => alerts.push(said) },
 }));
 vi.mock("../../components/ui/AppSymbol", () => ({
   SymbolView: ({ name }: Props) => <i data-symbol={JSON.stringify(name)} />,
@@ -62,6 +70,12 @@ function draw(item: object) {
   );
   return {
     text: () => host.textContent ?? "",
+    /** What tapping the card's short privacy line says. */
+    note: () => {
+      alerts.length = 0;
+      act(() => host.querySelector<HTMLElement>("[role=button]")?.click());
+      return alerts;
+    },
     host,
     [Symbol.dispose]: () => act(() => root.unmount()),
   };
@@ -74,9 +88,10 @@ it("asks with Save, and says before the answer what the answered card will say",
     "Save",
     "Decline",
   ]);
-  expect(card.text()).toContain(
-    "Goes into a file the agent can read for 24 hours. Not shown in chat.",
-  );
+  expect(card.text()).toContain("Agent access for 24h");
+  expect(card.note()).toEqual([
+    [asked.label, "Goes into a file the agent can read for 24 hours. Not shown in chat."],
+  ]);
   expect(card.text()).not.toMatch(/secur|privat/i);
 });
 
@@ -118,8 +133,9 @@ it("a connection's key card names its one use, before and after the answer", () 
   const words = "Used once to replace ShipBob's key. Not stored in chat.";
   using pending = draw({ ...key, secretStatus: "pending" });
   expect(pending.host.querySelector("input[type=password]")).not.toBeNull();
-  expect(pending.text()).toContain(words);
-  expect(pending.text()).not.toMatch(/24 hours|the agent can read|secur|privat/i);
+  expect(pending.text()).toContain("Hidden from agent");
+  expect(pending.note()).toEqual([["ShipBob key", words]]);
+  expect(pending.text()).not.toMatch(/24 hours|24h|the agent can read|secur|privat/i);
   using answered = draw({ ...key, secretStatus: "saved" });
   expect(answered.text()).toContain(`ShipBob key · ${words}`);
   expect(answered.host.querySelector("input")).toBeNull();
@@ -128,9 +144,14 @@ it("a connection's key card names its one use, before and after the answer", () 
 it("a company reply's file says it goes when the reply ends, or within 25 hours", () => {
   const file = { ...asked, lifetime: "reply" } as const;
   using pending = draw({ ...file, secretStatus: "pending" });
-  expect(pending.text()).toContain(
-    "Goes into a file on the company's computer for this reply, deleted when it ends or within 25 hours. Not shown in chat.",
-  );
+  expect(pending.text()).toContain("Agent access for this reply");
+  expect(pending.text()).not.toMatch(/24h/);
+  expect(pending.note()).toEqual([
+    [
+      asked.label,
+      "Goes into a file on the company's computer for this reply, deleted when it ends or within 25 hours. Not shown in chat.",
+    ],
+  ]);
   using answered = draw({ ...file, secretStatus: "saved" });
   expect(answered.text()).toContain(
     `${asked.label} · Saved to a file on the company's computer for that reply, deleted when it ends or within 25 hours. Not shown in chat.`,

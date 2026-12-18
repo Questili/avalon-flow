@@ -23,7 +23,7 @@ import {
   type KinRecordKey,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { type M, mFallback, msg } from "gt-i18n";
+import { type M, mSource, msg } from "gt-i18n";
 
 import { kinTotalsEstimate, type KinRates } from "./kinCurrency.ts";
 import { kinHostLacksCall } from "./kinHost.ts";
@@ -779,7 +779,7 @@ const concernLabels = (text: string | null) =>
 export function kinDealValueRead(
   typed: string,
   currency: string | null | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const text = typed.trim();
   if (text === "") return { money: null, bad: false, hint: KIN_DEALS.valueHint };

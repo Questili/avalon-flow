@@ -8,7 +8,7 @@ import type {
   KinShell,
 } from "@t3tools/contracts";
 
-import { mFallback, msg, type M, type Msg } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 import { kinBilledName } from "./kinBillTo.ts";
 import { KIN_CREATE_CHIEF_LABEL } from "./kinNavCopy.ts";
 import {
@@ -186,7 +186,7 @@ export interface KinMoneyMonthView {
 export function kinReportMonths(
   months: ReadonlyArray<KinMoneyMonthView>,
   expanded: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const active = months.filter((month) => !month.empty);
   const count = months.length - active.length;
@@ -584,7 +584,7 @@ export function kinMoneyListChips(
   def: KinListDefinition,
   filter: KinListFilter,
   month: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinListChip> | null {
   const tabs = MONEY_TABS[def.list];
   if (tabs === undefined) return null;

@@ -1,6 +1,6 @@
 import type { KinCacheDailyResult } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M as MFunctionType } from "gt-i18n";
 
 import { KIN_RETRY } from "./kinAnswers.ts";
@@ -97,7 +97,7 @@ export const kinCacheLabel = (day: KinCacheDay) =>
 export function kinCacheDayLine(
   day: KinCacheDay,
   figure: KinCacheDailyResult,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = mSource,
 ) {
   const label = kinCacheLabel(day);
   const parts: string[] = [];
@@ -218,7 +218,7 @@ function grouped(
  */
 export function kinCacheDayBreakdown(
   figure: KinCacheDailyResult,
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = mSource,
 ) {
   const wakes = grouped(
     (figure.byWake ?? []).map((wake) => ({

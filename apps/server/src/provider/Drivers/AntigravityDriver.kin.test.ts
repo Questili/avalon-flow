@@ -148,7 +148,7 @@ const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (scope: Sc
       Effect.gen(function* () {
         const threadId = ThreadId.make(`thread-${name}`);
         const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "kin-ag-seat-" });
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: workspace,

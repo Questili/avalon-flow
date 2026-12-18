@@ -1,5 +1,5 @@
 import { kinOwnerLevel, type KinPersonAccess } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** What shows where a limit's control was while the host switches limits off, on web and phone. */
@@ -16,7 +16,7 @@ export const kinLimitsOn = (view: { readonly limitsOn?: boolean | undefined } | 
 /** The line in the control's place, and for the owner where limits are switched on. */
 export function kinLimitsOffLines(
   viewer: KinPersonAccess | null | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<string> {
   const line = resolve(KIN_LIMITS_OFF.line);
   return kinOwnerLevel(viewer ?? undefined) ? [line, resolve(KIN_LIMITS_OFF.where)] : [line];

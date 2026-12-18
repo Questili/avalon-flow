@@ -549,6 +549,7 @@ export const replayOtherColumns = new Map([
     "auth_sessions",
     "client_app_version client_browser client_device_type client_ip_address client_label client_os client_surface client_user_agent expires_at issued_at last_connected_at method proof_key_thumbprint revoked_at scopes session_id subject",
   ],
+  ["home_widgets", "created_at elements_json thread_id title updated_at widget_id"],
   ["issue_tracker_accounts", "account_id created_at tracker"],
   ["issue_tracker_bindings", "account_id additional_scopes project_id scope tracker updated_at"],
   [
@@ -729,7 +730,7 @@ export const replayOtherColumns = new Map([
   ["scheduled_task_webhook_replay_keys", "delivery_id expires_at replay_key task_id"],
   [
     "scheduled_tasks",
-    "created_at created_by creation_source enabled gate_script interaction_mode last_run_at last_run_error last_run_status last_run_webhook_delivery_id model_selection_json next_run_at pending_outcome_message_id pending_outcome_thread_id project_id prompt run_count runtime_mode schedule_json task_id thread_id thread_mode title updated_at webhook_secret webhook_token workspace_strategy_json",
+    "created_at created_by creation_source enabled gate_script interaction_mode last_run_at last_run_error last_run_queued last_run_status last_run_webhook_delivery_id model_selection_json next_run_at pending_outcome_message_id pending_outcome_thread_id project_id prompt run_count runtime_mode schedule_json send_mode task_id thread_id thread_mode title updated_at webhook_secret webhook_token workspace_strategy_json",
   ],
   [
     "task_folders",

@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import { kinFailureText } from "./kinAnswers.ts";
 import {
   KIN_AGENT_PAUSED_REFUSAL_END,
@@ -126,8 +126,13 @@ export const KIN_DEFERRAL_ACTIONS: Record<KinDeferralActionId, KinDeferralAction
   },
   start_again: {
     id: "start_again",
-    label: mFallback(msg("Start again")),
-    accessibilityLabel: mFallback(msg("Start this follow-up again")),
+    // Getters: GT refuses to resolve text while this file loads, before the app sets it up.
+    get label() {
+      return mSource(msg("Start again"));
+    },
+    get accessibilityLabel() {
+      return mSource(msg("Start this follow-up again"));
+    },
     tone: "secondary",
   },
   done: {
@@ -526,7 +531,7 @@ export function kinActionFailureNotice(
       if (cause.message === KIN_START_AGAIN_REFUSAL)
         return {
           kind: "error",
-          text: mFallback(
+          text: mSource(
             msg(
               "Only the person who set it or stopped it, or an owner in its chat, can start it again.",
             ),
@@ -535,18 +540,18 @@ export function kinActionFailureNotice(
       if (cause.message === KIN_SETTER_LEFT_REFUSAL)
         return {
           kind: "error",
-          text: mFallback(msg("The person who set this has left, so no one can start it again.")),
+          text: mSource(msg("The person who set this has left, so no one can start it again.")),
         };
       if (cause.message === KIN_START_AGAIN_REACH_REFUSAL)
         return {
           kind: "error",
-          text: mFallback(
+          text: mSource(
             msg("You can't start this again: it runs with an agent you don't work with."),
           ),
         };
       return {
         kind: "error",
-        text: mFallback(
+        text: mSource(
           msg("Avalon Flow didn't take that answer. Tell your agent in the chat instead."),
         ),
       };
@@ -555,7 +560,7 @@ export function kinActionFailureNotice(
         kind: "error",
         text: cause.message.endsWith(KIN_AGENT_PAUSED_REFUSAL_END)
           ? cause.message
-          : mFallback(msg("This card can't take that answer any more.")),
+          : mSource(msg("This card can't take that answer any more.")),
       };
     default:
       return { kind: "error", text: kinFailureText(cause, KIN_SEND_FAILED_TEXT) };
@@ -648,7 +653,9 @@ const SERVER_DONE: Partial<Record<KinDeferralActionId, string>> = {
   run_now: "Starting a run now.",
   monday: "Moved to Monday.",
   cancel: "Cancelled.",
-  start_again: mFallback(msg("Started again.")),
+  get start_again() {
+    return mSource(msg("Started again."));
+  },
   pause: "Paused.",
   resume: "Resumed.",
   delete: "Deleted.",

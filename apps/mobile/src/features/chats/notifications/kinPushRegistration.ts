@@ -8,8 +8,7 @@ import {
   type KinPushRegisterDeviceInput,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-
-import { m } from "../../../i18n/messages";
+import type { M } from "gt-react-native";
 
 const isKinPushError = Schema.is(KinPushError);
 
@@ -133,11 +132,14 @@ export type KinPushLeave = "nothing" | "confirmed" | "unconfirmed";
  * The one notice after leaving a team's computers: none unless one that names this person's org
  * didn't take the phone's notices back. One that never named an org can't notify, so says nothing.
  */
-export function kinPushLeaveNotice(input: {
-  readonly team: string;
-  readonly leaver: KinPhoneLeaver;
-  readonly left: ReadonlyArray<{ readonly computer: string; readonly outcome: KinPushLeave }>;
-}): { readonly title: string; readonly detail: string } | null {
+export function kinPushLeaveNotice(
+  input: {
+    readonly team: string;
+    readonly leaver: KinPhoneLeaver;
+    readonly left: ReadonlyArray<{ readonly computer: string; readonly outcome: KinPushLeave }>;
+  },
+  m: M,
+): { readonly title: string; readonly detail: string } | null {
   const computers = input.left
     .filter((one) => one.outcome === "unconfirmed")
     .map((one) => one.computer);

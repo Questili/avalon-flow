@@ -98,8 +98,8 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as ProviderRegistryMock from "../../provider/testUtils/providerRegistryMock.ts";
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import { CodexProviderCapabilitiesV2 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 
 export const orgId = KinOrgId.make("org");
 export const agentId = KinAgentId.make("lead");
@@ -263,7 +263,7 @@ type HarnessOptions = {
   readonly hold?: Deferred.Deferred<void>;
   readonly entered?: Deferred.Deferred<void>;
   readonly failed?: boolean;
-  readonly beforeTurn?: ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"];
+  readonly beforeTurn?: ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"];
   readonly replyText?: string | ((runOrdinal: number, threadId: ThreadId) => string | undefined);
   readonly toolOutputs?:
     | ReadonlyArray<{ readonly tool: string; readonly output: string }>
@@ -314,7 +314,7 @@ type HarnessOptions = {
   readonly onSteer?: (input: {
     readonly runId: string;
     readonly providerTurnId: string;
-  }) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+  }) => Effect.Effect<void, ProviderAdapter.ProviderAdapterError>;
   /** Building steer text fails, so no steer reaches the thread. */
   readonly steerFails?: boolean;
   /** Completes when the runner builds steer text, under the lock its send holds. */
@@ -395,24 +395,24 @@ function parts(options: HarnessOptions, database: Database) {
   const claude = options.claude ?? true;
   const driver = ProviderDriverKind.make(claude ? "claudeAgent" : "codex");
   const instanceId = ProviderInstanceId.make(claude ? "claudeAgent" : "codex");
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (session) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         // Buffered as a real adapter's are, so a turn's events wait for T3's session pump to read them.
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         const open = new Map<
           string,
-          Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>[0]
+          Parameters<ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"]>[0]
         >();
         let toolCalls = 0;
         // The turn's tool calls, one per item `work` gives, while `live` says it is still open.
         const working = (
-          input: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+          input: Parameters<ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"]>[0],
           providerTurnId: ProviderTurnId,
           live: () => boolean,
         ) =>
@@ -448,7 +448,7 @@ function parts(options: HarnessOptions, database: Database) {
             }
             return yield* Effect.never;
           });
-        const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+        const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId,
           driver,
           providerSessionId: session.providerSessionId,
@@ -459,7 +459,7 @@ function parts(options: HarnessOptions, database: Database) {
             status: "ready",
             cwd: "/private/tmp",
             model: selection.model,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,

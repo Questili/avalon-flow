@@ -1,4 +1,4 @@
-import type * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import type * as ClaudeAdapter from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 
 /** What a lead must never inherit from the server's environment (`~/.t3/service.env`, the unit). */
 export const kinSecretVariables = [
@@ -26,7 +26,7 @@ export const kinSecretVariables = [
 
 /** Runs the session's PreToolUse hooks the way Claude Code would: the first refusal, with its reason. */
 export const hookDecision = async (
-  options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined,
+  options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined,
   tool_name: string,
   tool_input: unknown,
 ): Promise<"allowed" | { readonly refused: string | undefined }> => {
@@ -57,7 +57,7 @@ export const hookDecision = async (
 
 /** `true` when no PreToolUse hook denies the call. */
 export const hookAllows = async (
-  options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined,
+  options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined,
   tool_name: string,
   tool_input: unknown,
 ) => (await hookDecision(options, tool_name, tool_input)) === "allowed";

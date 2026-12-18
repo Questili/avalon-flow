@@ -20,7 +20,7 @@ import { Command, Flag, GlobalFlag } from "effect/cli";
 import { authLocationFlags, resolveCliAuthConfig } from "../../cli/config.ts";
 import * as ServerConfig from "../../config.ts";
 import { rebuildMessageSearch } from "../../orchestration-v2/messageSearchIndex.ts";
-import { hasPendingMigrations } from "../../persistence/Migrations.ts";
+import { BUILD_MIGRATION_HEAD, checkMigrations } from "../../persistence/Migrations.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerOwnership from "../../serverOwnership.ts";
@@ -68,7 +68,12 @@ const requireCurrentSchema = Effect.fn("kin.chats.requireCurrentSchema")(functio
   const newest = kinMigrations.at(-1)?.[0] ?? 0;
   const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_schema
     WHERE type = 'table' AND name IN ('kin_kept_files', 'kin_kept_file_readers')`;
-  if ((yield* hasPendingMigrations()) || (kin?.latest ?? 0) !== newest || tables.length !== 2)
+  // A history this build cannot run (written by a newer or different build) is not current either.
+  const t3Pending = yield* checkMigrations().pipe(
+    Effect.map(({ latest, preview }) => preview || latest < BUILD_MIGRATION_HEAD),
+    Effect.catchTags({ MigrationError: () => Effect.succeed(true) }),
+  );
+  if (t3Pending || (kin?.latest ?? 0) !== newest || tables.length !== 2)
     return yield* fail(
       "This database isn't at this build's version. Start Avalon Flow once on this build so it updates its database, stop it, then run this again. Nothing was changed.",
     );

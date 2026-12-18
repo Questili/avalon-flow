@@ -1,4 +1,4 @@
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 /** What a Kin client calls the thing it runs on, in sentences about that device. */
 export type KinDevice = "browser" | "phone";
@@ -61,7 +61,7 @@ export const KIN_THIS_PHONE_COPY = {
         ? "To come back, ask your team owner for a new join link: it brings back your chats and tasks."
         : `To come back, connect this phone again from ${input.computers[0]}.`)
     }`,
-  offlineWarning: (leaver: KinPhoneLeaver, resolve: M = mFallback) =>
+  offlineWarning: (leaver: KinPhoneLeaver, resolve: M = mSource) =>
     `${resolve(msg("This phone may still get alerts."))} ${resolve(stopPhoneAlerts[leaver])}`,
   stillNotifiesTitle: (team: string) => msg`${{ team }} may still notify this phone`,
   stillNotifiesDetail: (
@@ -69,7 +69,7 @@ export const KIN_THIS_PHONE_COPY = {
       readonly computers: ReadonlyArray<string>;
       readonly leaver: KinPhoneLeaver;
     },
-    resolve: M = mFallback,
+    resolve: M = mSource,
   ) => {
     const names = kinNameList(input.computers);
     const status = resolve(

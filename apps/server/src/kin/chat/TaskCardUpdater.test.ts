@@ -25,8 +25,8 @@ import {
 import * as Context from "effect/Context";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import { CodexProviderCapabilitiesV2 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
@@ -518,17 +518,17 @@ it.effect.each(["completed", "missing"] as const)(
 it.effect("streams a real delegated child state change through kin.chat.subscribe", () =>
   Effect.gen(function* () {
     const adapterContext = yield* Layer.build(
-      Layer.mock(ProviderAdapter.ProviderAdapterV2)({
+      Layer.mock(ProviderAdapter.ProviderAdapter)({
         instanceId,
         driver: ProviderDriverKind.make("codex"),
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
       }),
     );
     const database = makeMigratedSqliteLayer();
     const runtime = ProviderReplayHarness.layerWithRegistry(
       { name: "kin-task-card" },
       ProviderAdapterRegistry.layerSingle(
-        Context.get(adapterContext, ProviderAdapter.ProviderAdapterV2),
+        Context.get(adapterContext, ProviderAdapter.ProviderAdapter),
       ),
       { runEffectWorker: false, databaseLayer: database },
     ).pipe(Layer.provideMerge(database));
@@ -584,7 +584,7 @@ it.effect("streams a real delegated child state change through kin.chat.subscrib
               NodeCrypto.layer,
               ServerSettings.layerTest(),
               ProviderAdapterRegistry.layerSingle(
-                Context.get(adapterContext, ProviderAdapter.ProviderAdapterV2),
+                Context.get(adapterContext, ProviderAdapter.ProviderAdapter),
               ),
               ProviderRegistryMock.layer([
                 {

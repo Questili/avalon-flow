@@ -27,7 +27,7 @@ import {
   type KinSpaceView,
 } from "@t3tools/contracts";
 import * as Stream from "effect/Stream";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { subscribe } from "../rpc/index.ts";
 import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStreams.ts";
@@ -293,7 +293,7 @@ export function kinSpaceMorph(
 }
 
 /** Older saved layouts can omit a title. Never display the internal part key in its place. */
-export function kinSpaceBlockTitle(block: KinSpaceBlock | KinSpaceContainer, m: M = mFallback) {
+export function kinSpaceBlockTitle(block: KinSpaceBlock | KinSpaceContainer, m: M = mSource) {
   if (block.type === "slot" && kinSpaceIsCommand(block.slot)) return KIN_SPACE_COMMANDS[block.slot];
   if (block.type === "slot" && kinSpaceIsRecordSlot(block.slot))
     return KIN_SPACE_RECORD_SLOTS[block.slot];

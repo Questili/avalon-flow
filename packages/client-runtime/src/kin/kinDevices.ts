@@ -10,7 +10,7 @@ import {
   type ManagedPolicySummary,
   type SessionGrantInput,
 } from "@t3tools/contracts";
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { kinFailureText } from "./kinAnswers.ts";
 import type { KinDevice } from "./kinDevice.ts";
@@ -60,7 +60,7 @@ export const KIN_DEVICE_BACK_IN = {
 } as const;
 
 /** The confirm's title before a device is let back in. */
-export const kinLetBackInTitle = (device: KinPersonDevice, resolve: M = mFallback) =>
+export const kinLetBackInTitle = (device: KinPersonDevice, resolve: M = mSource) =>
   resolve(msg`Let ${{ name: kinDeviceLabel(device) }} back in?`);
 
 /** Signed out on purpose and still kept out: the rows that offer Let back in. */
@@ -97,7 +97,7 @@ export function kinDeviceLabel(device: KinPersonDevice): string {
 
 // oxlint-disable effecttsgo/global-date -- the shared clock-and-day labels take a Date.
 /** "Linked 3 Nov · Last connected 9:41 · Signs out 1 Dec if unused" */
-export function kinDeviceLine(device: KinPersonDevice, now: Date, resolve: M = mFallback): string {
+export function kinDeviceLine(device: KinPersonDevice, now: Date, resolve: M = mSource): string {
   const linked = new Date(device.boundAt);
   const day =
     linked.toDateString() === now.toDateString() ? "today" : formatKinWhen(linked, "date");
@@ -136,7 +136,7 @@ export function kinDeviceJustLinked(
 }
 
 /** The teammate join links a device sent that nobody used, which end with it; null when none. */
-const kinInvitesEndLine = (count: number, resolve: M = mFallback): string | null =>
+const kinInvitesEndLine = (count: number, resolve: M = mSource): string | null =>
   count === 0
     ? null
     : resolve(
@@ -153,7 +153,7 @@ const kinInvitesEndLine = (count: number, resolve: M = mFallback): string | null
 export function kinRemoveDeviceCopy(
   device: KinPersonDevice,
   mine: boolean,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly title: string; readonly detail: string } {
   const keys = device.keysMade ?? 0;
   const invites = kinInvitesEndLine(device.invitesMade ?? 0, resolve);
@@ -246,7 +246,7 @@ export function kinOwnerSignOutDetail(
     /** A phone adds where it can be linked again from. */
     readonly device?: KinDevice;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const phone = input.device === "phone";
   // Until the list has loaded, say the careful thing.
@@ -284,7 +284,7 @@ export function kinOwnerSignOutDetail(
 }
 
 /** The sign-out's words for the device it runs on. */
-export const kinOwnerSignOutCopy = (device: KinDevice, resolve: M = mFallback) => ({
+export const kinOwnerSignOutCopy = (device: KinDevice, resolve: M = mSource) => ({
   button: resolve(KIN_OWNER_DEVICE_COPY.signOut[device]),
   title: resolve(KIN_OWNER_DEVICE_COPY.signOutTitle[device]),
 });

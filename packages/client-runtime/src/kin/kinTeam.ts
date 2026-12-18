@@ -23,7 +23,7 @@ import {
 import { inspectKinJoinLink, KIN_INVITE_LINK_PATH } from "@t3tools/shared/kinJoinLink";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import type { KinAvatarView } from "./kinScreenState.ts";
@@ -304,7 +304,7 @@ export function kinTeamView(
   list: KinTeamList,
   edits: KinTeamEdits,
   ownerPersonId: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<KinTeammate> {
   const joined = new Set<string>(list.joined);
   const soleOwner = list.people.filter((p) => kinOwnerLevel(p.access)).length === 1;
@@ -562,9 +562,9 @@ export const KIN_INVITE_PHONE_NOTE =
 export const KIN_INVITE_QR_COPY = {
   scan: msg("Scan this code with their phone, or send them the link below."),
   waiting: msg("Waiting for them to join…"),
-  qrTitle: (name: string, resolve: M = mFallback) => resolve(msg`Join code for ${{ name }}`),
-  joinedTitle: (name: string, resolve: M = mFallback) => resolve(msg`${{ name }} has joined`),
-  joinedDetail: (name: string, resolve: M = mFallback) =>
+  qrTitle: (name: string, resolve: M = mSource) => resolve(msg`Join code for ${{ name }}`),
+  joinedTitle: (name: string, resolve: M = mSource) => resolve(msg`${{ name }} has joined`),
+  joinedDetail: (name: string, resolve: M = mSource) =>
     resolve(
       msg`${{ name }} is now signed in to Avalon Flow. This invite link can't be used again.`,
     ),
@@ -603,7 +603,7 @@ export function kinInviteSharePayload(
     readonly workspaceName?: string | null | undefined;
     readonly inviterName?: string | null | undefined;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): {
   readonly title: string;
   readonly text: string;

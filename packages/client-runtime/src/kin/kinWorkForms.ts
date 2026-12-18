@@ -1,4 +1,4 @@
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import {
   KIN_CAMPAIGN_SOURCE,
   KIN_CONTACT_DETAILS_MAX,
@@ -681,7 +681,7 @@ export const kinProjectTargetHint = (target: string | null): string | null => {
 
 export const kinProjectDraftCheck = (
   draft: KinProjectDraft,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null => {
   if (draft.name.trim() === "") return "Give the project a name.";
   const repos = reposOf(draft.repos);
@@ -951,7 +951,7 @@ export interface KinWorkFormState<D> {
 
 export function kinClientNamesake(
   { draft, problem }: KinWorkFormState<KinClientDraft>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const matches = problem?.kind === "duplicate" ? problem.matches : undefined;
   const key = matches?.[0]?.key ?? draft.distinctFrom;

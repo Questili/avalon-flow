@@ -1,5 +1,5 @@
 import type { KinChatMembersResult, KinMessage } from "@t3tools/contracts";
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 /** Typing indicators expire on the client 6 seconds after the last event. */
 export const KIN_TYPING_TTL_MS = 6_000;
@@ -82,7 +82,7 @@ export function kinSeenByView(names: ReadonlyArray<string>): KinSeenByView {
 }
 
 /** "Seen by Meera", "Seen by Meera and Sam", "Seen by 3"; empty when nobody has. */
-export function kinSeenByText(view: KinSeenByView, resolve: M = mFallback): string {
+export function kinSeenByText(view: KinSeenByView, resolve: M = mSource): string {
   switch (view.kind) {
     case "none":
       return "";
@@ -135,7 +135,7 @@ export function kinTypingView(input: {
 }
 
 /** "Meera is typing", "Meera and Sam are typing", "3 people are typing"; empty for none. */
-export function kinTypingText(view: KinTypingView, resolve: M = mFallback): string {
+export function kinTypingText(view: KinTypingView, resolve: M = mSource): string {
   switch (view.kind) {
     case "none":
       return "";

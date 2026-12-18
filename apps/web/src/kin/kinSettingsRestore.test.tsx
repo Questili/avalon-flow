@@ -20,7 +20,7 @@ vi.mock(import("gt-react"), async (importOriginal) => {
   return {
     ...actual,
     useGT: () => sourceGT as unknown as ReturnType<typeof actual.useGT>,
-    useMessages: () => actual.mFallback as unknown as ReturnType<typeof actual.useMessages>,
+    useMessages: () => actual.mSource as unknown as ReturnType<typeof actual.useMessages>,
   };
 });
 

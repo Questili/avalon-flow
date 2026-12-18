@@ -20,7 +20,7 @@ import {
   kinBarPersonalMutation,
 } from "@t3tools/client-runtime/kin/kinBar";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import {
   KIN_PROSPECTS_NAME,
   kinDockNativeTab,
@@ -232,7 +232,7 @@ describe("the phone's bottom bar", () => {
     expect(noProspects.choices).toContainEqual({ id: "deals", team: true });
   });
   it("names Deals as the Prospects it opens, in All spaces, on the bar and on the pushed page", () => {
-    const labels = { ...kinDockNativeTitles(undefined), prospects: mFallback(KIN_PROSPECTS_NAME) };
+    const labels = { ...kinDockNativeTitles(undefined), prospects: mSource(KIN_PROSPECTS_NAME) };
     const titled = (input: Parameters<typeof kinBarLayout>[0]) => {
       const { choices } = kinBarLayout(input);
       const deals = choices.find((choice) => choice.id === "deals")!;

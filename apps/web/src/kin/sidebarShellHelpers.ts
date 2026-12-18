@@ -4,7 +4,9 @@ import {
   type ThreadListStatusInput,
 } from "@t3tools/client-runtime/state/thread-status";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource } from "gt-react";
+
+import type { MessageResolver } from "../i18n/messages";
 
 export function orderItemsByPreferredIds<TItem, TId>(input: {
   items: readonly TItem[];
@@ -48,7 +50,7 @@ export function orderItemsByPreferredIds<TItem, TId>(input: {
 /** What the window title says the open thread is doing, in the words its announcer uses. */
 export function resolveWindowTitleThreadStatus(
   thread: ThreadListStatusInput,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   // A guest waiting doesn't hide that the agent is still working.
   switch (resolveThreadListStatus({ ...thread, pendingGuestMessageCount: 0 })) {

@@ -75,7 +75,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import { kinAuthorAvatar, kinSystemLineText } from "@t3tools/client-runtime/kin/kinGroups";
 import { msg, useGT, useMessages, type M } from "gt-react-native";
-import { m as resolveNow } from "../../../i18n/messages";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptOpen, kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -1381,13 +1380,14 @@ export function useKinOutboxAnnouncements(
   echoedKey: string,
 ) {
   const heard = useRef<ReadonlyMap<string, KinOutboxHeard> | null>(null);
+  const resolve = useMessages();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the platform screen reader after the change commits
   useEffect(() => {
     const echoed = echoedKey === "" ? [] : echoedKey.split("\n");
-    const next = kinOutboxAnnouncement(heard.current, outbox, echoed, resolveNow);
+    const next = kinOutboxAnnouncement(heard.current, outbox, echoed, resolve);
     heard.current = next.heard;
     if (next.say !== null) AccessibilityInfo.announceForAccessibility(next.say);
-  }, [outbox, echoedKey]);
+  }, [outbox, echoedKey, resolve]);
 }
 
 function KinPendingRetry({ environmentId }: { readonly environmentId: EnvironmentId }) {

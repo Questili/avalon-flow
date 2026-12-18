@@ -5,7 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { KIN_ATTACHMENT_ID_PREFIX } from "../attachmentStore.ts";
-import type * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import type * as ClaudeAdapter from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 
 /** What a Kin session's built-in tools may touch. `root` is a real path; without one, nothing. */
@@ -352,7 +352,7 @@ export const permits = Effect.fn("KinClaudeConfinement.permits")(function* (
 
 /** Adds the confinement hook after any the session already runs; a deny from any hook wins. */
 export const withConfinementHook = (
-  hooks: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["hooks"],
+  hooks: ClaudeAdapter.ClaudeAgentSdkQueryOptions["hooks"],
   matcher: HookCallbackMatcher,
 ) => ({ ...hooks, PreToolUse: [...(hooks?.PreToolUse ?? []), matcher] });
 
@@ -454,7 +454,7 @@ export type AuthSettings = {
  * file: user settings also carry hooks, plugins and env that a Kin session must not inherit.
  */
 const ownerAuth = Effect.fn("KinClaudeConfinement.ownerAuth")(function* (
-  env: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["env"],
+  env: ClaudeAdapter.ClaudeAgentSdkQueryOptions["env"],
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -481,7 +481,7 @@ export const makeConfiner = Effect.fn("KinClaudeConfinement.makeConfiner")(funct
       cwd === undefined
         ? Effect.undefined
         : fs.realPath(cwd).pipe(Effect.orElseSucceed(() => undefined)),
-    ownerAuth: (env: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["env"]) =>
+    ownerAuth: (env: ClaudeAdapter.ClaudeAgentSdkQueryOptions["env"]) =>
       ownerAuth(env).pipe(Effect.provide(context)),
     /**
      * A `PreToolUse` hook runs in this process before Claude Code's permission modes, so its deny

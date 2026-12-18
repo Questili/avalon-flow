@@ -14,7 +14,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -119,16 +119,14 @@ describe("KinAgentModelPicker cost advice", () => {
     pickerState.kinNonClaudeAgents = false;
     pickerState.entries = [entryOf("claudeAgent")];
     await using _screen = await render(picker("claude-opus-5-5", "background"));
-    await expect
-      .element(page.getByText(mFallback(KIN_MODEL_COST.heavyRoutine)))
-      .toBeInTheDocument();
+    await expect.element(page.getByText(mSource(KIN_MODEL_COST.heavyRoutine))).toBeInTheDocument();
   });
 
   it("notes the cost of a heavy model on an agent's own work and points at the lighter seat", async () => {
     pickerState.kinNonClaudeAgents = false;
     pickerState.entries = [entryOf("claudeAgent")];
     await using _screen = await render(picker("claude-opus-5-5"));
-    await expect.element(page.getByText(mFallback(KIN_MODEL_COST.heavyAgent))).toBeInTheDocument();
+    await expect.element(page.getByText(mSource(KIN_MODEL_COST.heavyAgent))).toBeInTheDocument();
   });
 
   it("says nothing about cost for a lighter model", async () => {
@@ -160,9 +158,9 @@ describe("KinAgentModelPicker signed-in providers", () => {
     );
     expect(pickerState.renderedEntries).toBeNull();
     await expect
-      .element(page.getByText(mFallback(KIN_LEAD_MODELS.none), { exact: false }))
+      .element(page.getByText(mSource(KIN_LEAD_MODELS.none), { exact: false }))
       .toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: mFallback(KIN_LEAD_MODELS.signIn) }));
+    await userEvent.click(page.getByRole("button", { name: mSource(KIN_LEAD_MODELS.signIn) }));
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe("/settings/providers"),
     );
@@ -175,9 +173,7 @@ describe("KinAgentModelPicker signed-in providers", () => {
       picker("claude-sonnet-4-6", undefined, [providerOf("claudeAgent", "unauthenticated")], []),
     );
     expect(pickerState.renderedEntries).toBeNull();
-    await expect.element(page.getByText(mFallback(KIN_LEAD_MODELS.askOwner))).toBeVisible();
-    expect(
-      page.getByRole("button", { name: mFallback(KIN_LEAD_MODELS.signIn) }).query(),
-    ).toBeNull();
+    await expect.element(page.getByText(mSource(KIN_LEAD_MODELS.askOwner))).toBeVisible();
+    expect(page.getByRole("button", { name: mSource(KIN_LEAD_MODELS.signIn) }).query()).toBeNull();
   });
 });

@@ -11,7 +11,7 @@ import {
   type KinChatSummary,
   type KinPersonProfile,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { KIN_RETIRED_LABEL, kinRetiredDirectAgentId } from "./kinAgentRetire.ts";
@@ -377,7 +377,7 @@ export function kinChatDraftLine(
     readonly text: string;
     readonly attachments: ReadonlyArray<{ readonly type: string }>;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const line = draft.text
     .split("\n")

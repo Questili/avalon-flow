@@ -83,6 +83,7 @@ regexes = [
   '''kin-default\.[A-Za-z0-9_.-]+''',
   '''arr_gap01JDCXF''',
   '''API_KEY=abc123''',
+  '''aW1hZ2UtYnl0ZXMtbXVzdC1uZXZlci1yZWFjaC1jbGllbnRz''',
   '''api/vendor/lib''',
 ]
 
@@ -94,3 +95,11 @@ paths = [
   '''^infra/task-cache/src/NativeClients\.test\.ts$''',
   '''^packages/provider-opencode/src/server/status\.test\.ts$''',
 ]
+
+[[allowlists]]
+description = "Relay story test kit keys generated at run time: the assignment reads a fresh key pair, no literal"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+paths = ['''^infra/relay/testkit/story/Crypto\.ts$''']
+regexes = ['''cloudMintPrivateKey = ed25519\.privateKey''']

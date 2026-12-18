@@ -1,5 +1,5 @@
 import { KinListId, type KinListDefinition, type KinSpaceView } from "@t3tools/contracts";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -86,7 +86,7 @@ describe("kinSpaceArchiveImpact", () => {
         { id: "p4", name: "Draft handoff", rev: 1, status: "draft", summary: "", manual: false },
       ],
     });
-    expect(kinSpaceArchiveImpact(view, mFallback)).toBe(
+    expect(kinSpaceArchiveImpact(view, mSource)).toBe(
       "These workflows will pause:\nChase open invoices\nNotify ops on urgent tasks",
     );
   });
@@ -97,7 +97,7 @@ describe("kinSpaceArchiveImpact", () => {
         { id: "p1", name: "Paused flow", rev: 1, status: "paused", summary: "", manual: false },
       ],
     });
-    expect(kinSpaceArchiveImpact(view, mFallback)).toBe("Nothing runs from this Space.");
+    expect(kinSpaceArchiveImpact(view, mSource)).toBe("Nothing runs from this Space.");
   });
 
   it("names paused workflows with waiting runs, alone and alongside active workflows", () => {
@@ -115,7 +115,7 @@ describe("kinSpaceArchiveImpact", () => {
         { id: "p2", name: "Idle paused", rev: 1, status: "paused", summary: "", manual: false },
       ],
     });
-    expect(kinSpaceArchiveImpact(waitingOnly, mFallback)).toBe(
+    expect(kinSpaceArchiveImpact(waitingOnly, mSource)).toBe(
       "Waiting runs on these paused workflows will stop:\nWeekly digest",
     );
 
@@ -141,7 +141,7 @@ describe("kinSpaceArchiveImpact", () => {
         { id: "p3", name: "Idle paused", rev: 1, status: "paused", summary: "", manual: false },
       ],
     });
-    expect(kinSpaceArchiveImpact(both, mFallback)).toBe(
+    expect(kinSpaceArchiveImpact(both, mSource)).toBe(
       "These workflows will pause:\nChase open invoices\n\nWaiting runs on these paused workflows will stop:\nWeekly digest",
     );
   });
@@ -167,24 +167,24 @@ describe("kinSpaceArchiveImpact", () => {
       privateArchived: false,
       team: undefined,
     });
-    expect(kinSpaceArchiveImpact(active, mFallback)).toBe(
+    expect(kinSpaceArchiveImpact(active, mSource)).toBe(
       "These workflows will pause:\nCheck the new rota",
     );
-    expect(kinSpaceArchiveImpact(empty, mFallback)).toBe("Nothing runs from this Space.");
+    expect(kinSpaceArchiveImpact(empty, mSource)).toBe("Nothing runs from this Space.");
   });
 });
 
 it("uses the archive result, including names with punctuation, and preserves older host receipts", () => {
   const result = { ok: true as const, rev: 2, receipt: "Host receipt" };
-  expect(kinSpaceArchiveReceipt(result, true, mFallback)).toBe("Host receipt");
-  expect(kinSpaceArchiveReceipt({ ...result, pausedWorkflows: [] }, false, mFallback)).toBe(
+  expect(kinSpaceArchiveReceipt(result, true, mSource)).toBe("Host receipt");
+  expect(kinSpaceArchiveReceipt({ ...result, pausedWorkflows: [] }, false, mSource)).toBe(
     "Space archived.",
   );
   expect(
     kinSpaceArchiveReceipt(
       { ...result, pausedWorkflows: ['Send "Thanks"', "Check, then file"] },
       true,
-      mFallback,
+      mSource,
     ),
   ).toBe('Team space archived. Paused: Send "Thanks", Check, then file');
 });

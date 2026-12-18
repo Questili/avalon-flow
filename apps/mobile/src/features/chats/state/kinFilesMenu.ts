@@ -8,7 +8,7 @@ import {
 import type { KinFileItem } from "@t3tools/contracts";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 
-import { m, type MessageResolver } from "../../../i18n/messages";
+import type { MessageResolver } from "../../../i18n/messages";
 
 /** Open and Restore live on the row, never in its menu; "Owners only" is the web menu's switch. */
 export function kinFileMenuActions(
@@ -32,7 +32,7 @@ export function kinFileMenuActions(
     readonly post?: boolean;
     readonly busy: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ) {
   const offered = kinFileActions(item)
     .filter((one) => may.change && one.action !== "open" && one.action !== "restore")

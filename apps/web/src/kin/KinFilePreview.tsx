@@ -4,11 +4,10 @@ import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AtomRegistry } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { getMessages, useGT } from "gt-react";
 import { createContext, use, useSyncExternalStore } from "react";
 
 import { Button } from "../components/ui/button";
-import { m } from "../i18n/messages";
 import {
   Dialog,
   DialogDescription,
@@ -105,7 +104,7 @@ async function readKinDoc(
       ? { _tag: "words" }
       : { _tag: "file", file: exit.value.version.file };
   // The dialog's title says what didn't happen; this says why.
-  const failure = kinFailure(exit.cause, "", undefined, m);
+  const failure = kinFailure(exit.cause, "", undefined, await getMessages());
   return { _tag: "failed", text: failure.text.trim(), retry: failure.retry };
 }
 

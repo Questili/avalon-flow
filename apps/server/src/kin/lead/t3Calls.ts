@@ -19,6 +19,7 @@ import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
 import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
 import { WorkflowToolkit } from "../../mcp/toolkits/workflow/tools.ts";
+import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 
 const T3_TOOLKITS = [
   OrchestratorToolkit,
@@ -38,6 +39,7 @@ const T3_TOOLKITS = [
   FeedbackToolkit,
   WorkflowToolkit,
   ToolSearchToolkit,
+  HomeWidgetToolkit,
 ];
 const t3Tools: ReadonlyMap<string, Tool.Any> = new Map(
   T3_TOOLKITS.flatMap((toolkit) => Object.entries(toolkit.tools as Record<string, Tool.Any>)),

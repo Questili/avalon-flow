@@ -10,7 +10,7 @@ import {
   type KinDealsInput,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -126,7 +126,7 @@ vi.mock("./KinDealsList", () => ({
 function useKit(allowed: boolean, rows?: KinSpaceKit["send"]["rows"]) {
   const [owner, narrowTo] = useState<KinWorkPrincipal | null>(null);
   const kit: KinSpaceKit = {
-    m: mFallback,
+    m: mSource,
     target: { environmentId: EnvironmentId.make("host"), orgId: KinOrgId.make("company") },
     now: 0,
     param: undefined,

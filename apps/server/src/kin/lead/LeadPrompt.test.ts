@@ -65,7 +65,7 @@ import { billTurnText } from "../work/billTurn.ts";
 import { feedTurnText } from "../numbers/words.ts";
 import { isEveningCheckIn, isMorningCheckIn, WEEKLY_RULE, wantsWeekly } from "../pulse/weekly.ts";
 import { MONEY_RULE, WITHDRAWN_WORK, WORK_RULE } from "../work/workPrompt.ts";
-import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { cachedOpeningPrompt } from "./turn/providers/claudeOpeningBlock.ts";
 import {
   CARRIED_TURN_NOTE,
@@ -1849,7 +1849,7 @@ it.effect(
       };
       const mapFresh = (text: string) => {
         const mapper = cachedOpeningPrompt(instructionBlock, undefined)!();
-        const mapped = mapper(ClaudeAdapterV2.makeClaudeUserMessage({ text })).message.content;
+        const mapped = mapper(ClaudeAdapter.makeClaudeUserMessage({ text })).message.content;
         if (!Array.isArray(mapped)) throw new Error("expected content block array");
         return mapped;
       };

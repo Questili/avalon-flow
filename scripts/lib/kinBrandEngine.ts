@@ -102,8 +102,9 @@ export const LEAK_PATTERNS = [
 /** Upstream identity left in literals; new hits since the baseline fail `--check`. */
 const DRIFT_PATTERN = /T3 Code|t3code|com\.t3tools|(?:^|[~/])\.t3(?:$|\/)/;
 
+// Stories are test files too: the test runner includes `*.story.*` alongside `*.test.*`.
 const TEST_PATH =
-  /(^|\/)(test|tests|__tests__|testkit|fixtures)\/|\.(test|spec|testkit|fixture)\.[^/]+$/;
+  /(^|\/)(test|tests|__tests__|testkit|fixtures)\/|\.(test|spec|story|testkit|fixture)\.[^/]+$/;
 export const isTestPath = (file: string) => TEST_PATH.test(file);
 
 type SourceKind = "script" | "html" | "json";

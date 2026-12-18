@@ -12,7 +12,7 @@ import {
   type KinPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { KIN_ACCESS_LABELS, kinNamesakeHandle } from "./kinTeam.ts";
 import { KIN_RETIRED_LABEL } from "./kinAgentRetire.ts";
@@ -37,7 +37,7 @@ export function kinSystemLineText(
     readonly message: Pick<KinMessage, "groupManager" | "askRef" | "toolLapsed">;
     readonly text: string;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const manager = row.message.groupManager;
   if (manager !== undefined) {
@@ -181,7 +181,7 @@ export function kinGroupMemberViews(
   group: KinChatMembersResult,
   me: string | null,
   retiredAgents: ReadonlySet<string> = NO_AGENTS,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   people: ReadonlyArray<Pick<KinPerson, "personId" | "displayName" | "handle" | "access">> = [],
 ): ReadonlyArray<KinGroupMemberView> {
   const directory = new Map(people.map((person) => [person.personId, person]));
@@ -408,7 +408,7 @@ export function kinMentionTargets(
 }
 
 /** Under a suggestion whose name is shared: "Names both" or "Names all 3". */
-export function kinMentionSharedText(names: number, resolve: M = mFallback): string {
+export function kinMentionSharedText(names: number, resolve: M = mSource): string {
   return names === 2 ? resolve(msg("Names both")) : resolve(msg`Names all ${{ count: names }}`);
 }
 

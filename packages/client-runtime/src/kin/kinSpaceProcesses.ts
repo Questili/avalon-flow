@@ -6,7 +6,7 @@ import type {
   KinSpaceShapeResult,
   KinSpaceView,
 } from "@t3tools/contracts";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { KIN_CHECK_CONNECTION, kinWonConflictName } from "./kinAnswers.ts";
 import type { KinListOutcome } from "./kinLists.ts";
@@ -99,7 +99,7 @@ const otherPerson = msg(
 const reopened = msg("The deal was reopened before the task was made.");
 const unavailable = msg("The deal is no longer available for this task.");
 
-export function kinSpaceProcessMessage(text: string, resolve: M = mFallback) {
+export function kinSpaceProcessMessage(text: string, resolve: M = mSource) {
   if (text === reopened || text === unavailable || text === otherPerson) return resolve(text);
   const name = kinWonConflictName(text);
   return name ? resolve(msg`A Won rule is already on. Change “${{ name }}” instead.`) : text;
@@ -324,7 +324,7 @@ export async function runKinSpaceProcessAction(
       input: Pick<KinSpaceShapeInput, "processAction">,
     ) => Promise<KinListOutcome<KinSpaceShapeResult>>;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
   record?: ProcessAction["record"],
 ): Promise<{ readonly done: true } | { readonly done: false; readonly problem: string }> {
   const out = await send

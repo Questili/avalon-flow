@@ -1,5 +1,5 @@
 import type { KinSpaceActions, KinSpaceField, KinSpaceView } from "@t3tools/contracts";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { spaceAddPlan, spaceAddValues } from "./kinSpaceAdd.ts";
@@ -45,7 +45,7 @@ const view: Pick<KinSpaceView, "lists" | "people"> = {
   ],
 };
 const why = (plan: ReturnType<typeof spaceAddPlan>) =>
-  plan._tag === "refused" ? mFallback(plan.why) : plan._tag;
+  plan._tag === "refused" ? mSource(plan.why) : plan._tag;
 
 describe("spaceAddPlan", () => {
   it("runs plain clients, vendors and owner hand-offs that the host's writer takes", () => {

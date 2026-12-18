@@ -7,7 +7,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import type { AcpAdapterV2RuntimeInput } from "@t3tools/provider-acp/server/adapter";
+import type { AcpAdapterRuntimeInput } from "@t3tools/provider-acp/server/adapter";
 import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
@@ -28,7 +28,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../../config.ts";
-import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { ProviderAdapterRegistryV2 } from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinServer, type Services as KinServices } from "../KinServer.ts";
@@ -176,10 +176,10 @@ describe("Kin provider hooks fence a delegated launch", () => {
     Effect.gen(function* () {
       const { scope, fence, fenced } = recording();
       const closed: Array<true> = [];
-      // As ClaudeAdapterV2's open: the scope read and called inside the open itself.
+      // As ClaudeAdapter's open: the scope read and called inside the open itself.
       const runner = Layer.succeed(
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-        ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+        ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
           allocateSessionId: Effect.succeed("session"),
           open: Effect.fn("test.claudeOpen")(function* (input) {
             const path = input.options.pathToClaudeCodeExecutable;
@@ -192,7 +192,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
               });
             return {
               close: Effect.sync(() => void closed.push(true)),
-            } as unknown as ClaudeAdapterV2.ClaudeAgentSdkQuerySession;
+            } as unknown as ClaudeAdapter.ClaudeAgentSdkQuerySession;
           }),
           forkSession: () => Effect.die("unused"),
           subagentLaunchToolUseId: () => Effect.die("unused"),
@@ -201,7 +201,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
         }),
       );
       const options = {
-        ...ClaudeAdapterV2.makeClaudeQueryOptions({
+        ...ClaudeAdapter.makeClaudeQueryOptions({
           modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "m" },
           nativeThreadId: "native",
           resume: false,
@@ -211,9 +211,9 @@ describe("Kin provider hooks fence a delegated launch", () => {
           mcpServers: {},
         }),
         pathToClaudeCodeExecutable: binary,
-      } as ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
+      } as ClaudeAdapter.ClaudeAgentSdkQueryOptions;
       const exit = yield* Effect.gen(function* () {
-        return yield* (yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner).open({
+        return yield* (yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner).open({
           threadId: thread,
           providerSessionId: ProviderSessionId.make("session"),
           options,
@@ -273,7 +273,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
           cwd: "/work/scratch",
           runtimePolicy: { cwd: "/work/scratch" },
           clientCapabilities: {},
-        } as unknown as AcpAdapterV2RuntimeInput);
+        } as unknown as AcpAdapterRuntimeInput);
       }).pipe(
         Effect.provideService(AgentScopeThreadId, thread),
         Effect.provide(
@@ -312,11 +312,11 @@ describe("Kin provider hooks fence a delegated launch", () => {
       Effect.gen(function* () {
         const ownerThread = ThreadId.make("kin:owner-lead");
         const { scope, fence, fenced } = recording();
-        let capturedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+        let capturedOptions: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined;
         let capturedWrapEnv: NodeJS.ProcessEnv | undefined;
         const runner = Layer.succeed(
-          ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-          ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+          ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+          ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
             allocateSessionId: Effect.succeed("session"),
             open: Effect.fn("test.claudeOwnerOpen")(function* (input) {
               capturedOptions = input.options;
@@ -330,7 +330,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
               });
               return {
                 close: Effect.void,
-              } as unknown as ClaudeAdapterV2.ClaudeAgentSdkQuerySession;
+              } as unknown as ClaudeAdapter.ClaudeAgentSdkQuerySession;
             }),
             forkSession: () => Effect.die("unused"),
             subagentLaunchToolUseId: () => Effect.die("unused"),
@@ -339,7 +339,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
           }),
         );
         const options = {
-          ...ClaudeAdapterV2.makeClaudeQueryOptions({
+          ...ClaudeAdapter.makeClaudeQueryOptions({
             modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "m" },
             nativeThreadId: "native",
             resume: false,
@@ -360,9 +360,9 @@ describe("Kin provider hooks fence a delegated launch", () => {
               ANTHROPIC_AUTH_TOKEN: "sk-ant-from-settings",
             },
           },
-        } as ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
+        } as ClaudeAdapter.ClaudeAgentSdkQueryOptions;
         const exit = yield* Effect.gen(function* () {
-          return yield* (yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner).open({
+          return yield* (yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner).open({
             threadId: ownerThread,
             providerSessionId: ProviderSessionId.make("session"),
             options,
@@ -416,8 +416,8 @@ describe("Kin provider hooks fence a delegated launch", () => {
         const { scope, fence } = recording();
         let capturedWrapEnv: NodeJS.ProcessEnv | undefined;
         const runner = Layer.succeed(
-          ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
-          ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+          ClaudeAdapter.ClaudeAgentSdkQueryRunner,
+          ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
             allocateSessionId: Effect.succeed("session"),
             open: Effect.fn("test.claudePrecedenceOpen")(function* (input) {
               capturedWrapEnv = input.options.env;
@@ -430,7 +430,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
               });
               return {
                 close: Effect.void,
-              } as unknown as ClaudeAdapterV2.ClaudeAgentSdkQuerySession;
+              } as unknown as ClaudeAdapter.ClaudeAgentSdkQuerySession;
             }),
             forkSession: () => Effect.die("unused"),
             subagentLaunchToolUseId: () => Effect.die("unused"),
@@ -439,7 +439,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
           }),
         );
         const options = {
-          ...ClaudeAdapterV2.makeClaudeQueryOptions({
+          ...ClaudeAdapter.makeClaudeQueryOptions({
             modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "m" },
             nativeThreadId: "native",
             resume: false,
@@ -459,9 +459,9 @@ describe("Kin provider hooks fence a delegated launch", () => {
               ANTHROPIC_API_KEY: "sk-ant-from-settings-override",
             },
           },
-        } as ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
+        } as ClaudeAdapter.ClaudeAgentSdkQueryOptions;
         const exit = yield* Effect.gen(function* () {
-          return yield* (yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner).open({
+          return yield* (yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner).open({
             threadId: ownerThread,
             providerSessionId: ProviderSessionId.make("session"),
             options,
@@ -514,9 +514,9 @@ describe("Kin provider hooks fence a delegated launch", () => {
                     openSession: (input: { readonly threadId: ThreadId }) =>
                       Effect.sync(() => {
                         opened.push(`${driver}:${input.threadId}`);
-                        return {} as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+                        return {} as ProviderAdapter.ProviderAdapterSessionRuntime;
                       }),
-                  } as unknown as ProviderAdapter.ProviderAdapterV2["Service"]),
+                  } as unknown as ProviderAdapter.ProviderAdapter["Service"]),
               }),
             ),
           ).pipe(Layer.provide(policyLayer));

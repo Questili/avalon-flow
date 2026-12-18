@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 
-import * as ClaudeAdapterV2 from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { ServerSettingsService } from "../../../../serverSettings.ts";
 import {
   type AuthSettings,
@@ -38,7 +38,7 @@ import { isKinUnfencedLaunch, KinUnfencedLaunch, launchInFence } from "../../../
 import type { KinProvider } from "./provider.ts";
 
 const DRIVER = "claudeAgent";
-/** The entries ClaudeAdapterV2 runs through node instead of its agent scope. */
+/** The entries ClaudeAdapter runs through node instead of its agent scope. */
 const CLAUDE_SCRIPT_ENTRY = /\.(?:[cm]?js|tsx?|jsx)$/;
 
 /** Claude Code's built-ins by what they do (`claude-agent-sdk`). */
@@ -106,7 +106,7 @@ const NO_PROVIDER_FOOTER = {
   includeCoAuthoredBy: false,
 } as const;
 
-type Options = ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
+type Options = ClaudeAdapter.ClaudeAgentSdkQueryOptions;
 
 const nativeTools = (plan: KinSessionPlan) => {
   if (plan.seat === "delegated") return undefined;
@@ -501,7 +501,7 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
 });
 
 /** Kin wouldn't open the session: its own words, not the SDK's generic failure. */
-class ClaudeKinSessionRefused extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError {
+class ClaudeKinSessionRefused extends ClaudeAdapter.ClaudeAgentSdkQueryRunnerError {
   override get message() {
     if (isKinUnfencedLaunch(this.cause)) return this.cause.message;
     return Predicate.isTagged(this.cause, "KinEndedThread")
@@ -510,11 +510,11 @@ class ClaudeKinSessionRefused extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerE
   }
 }
 
-const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunner, E, R>) =>
+const install = <E, R>(base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner, E, R>) =>
   Layer.effect(
-    ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
+    ClaudeAdapter.ClaudeAgentSdkQueryRunner,
     Effect.gen(function* () {
-      const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+      const runner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner;
       const sessions = yield* KinSessions;
       if (!sessions.enabled) return runner;
       const confiner = yield* makeConfiner();
@@ -526,7 +526,7 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
       const cache = cacheSessionsOf(Option.getOrUndefined(yield* Effect.serviceOption(KinServer)));
       let reportedMissingContext = false;
       const runHook = Effect.runPromiseWith(yield* Effect.context<never>());
-      return ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.of({
+      return ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
         ...runner,
         open: Effect.fn("KinClaude.open")(function* (input) {
           const forkThread = input.threadId.startsWith(OWNER_FORK_THREAD_PREFIX);
@@ -700,4 +700,4 @@ export const claude = {
   promptCache: claudePromptCache,
   capabilities,
   install,
-} satisfies KinProvider<ClaudeAdapterV2.ClaudeAgentSdkQueryRunner, SDKMessage>;
+} satisfies KinProvider<ClaudeAdapter.ClaudeAgentSdkQueryRunner, SDKMessage>;
