@@ -52,10 +52,9 @@ const closeSocket = (device: Device) => {
   }
 };
 
-// KinPeople.revokeDevice. The owner's own devices (L1449-1499) commit, then SessionStore.revoke
-// publishes `clientRemoved`. Anyone else's (L1500-1549) revoke inside `sql.withTransaction`, so the
-// event (SessionStore.ts L1209-1216, not `afterCommit`) reaches the socket's watcher before the
-// commit, and its WAL reader (AuthSessions.getById, `readOnly`) still sees the session live.
+// KinPeople.revokeDevice. Both owner (L1449-1499) and member (L1500-1549) paths publish
+// `clientRemoved` via `sql.afterCommit` in SessionStore.revoke (L1209-1217), matching
+// `revokeByProofKey`, so the socket watcher only wakes once the WAL reader sees the commit.
 /** SQLite has one writer: a second removal waits, then its `deviceLive` check (L1510-1515) sees it. */
 export const beginRevoke = (caller: Device, target: Device, path: Path) => {
   if (caller === target || socket[caller] !== "open") return;
@@ -63,17 +62,18 @@ export const beginRevoke = (caller: Device, target: Device, path: Path) => {
   if (path === "owner") {
     removal[target] = "committed";
     revision = Math.min(MAX_REVISION, revision + 1);
+    if (socket[target] === "open") watcherWoken[target] = true;
   } else {
     removal[target] = "open";
   }
-  if (socket[target] === "open") watcherWoken[target] = true;
 };
 
-/** The member path's transaction commits; `refresh.touch("people")` bumps after commit (L1544). */
+/** The member path's transaction commits; `sql.afterCommit` wakes the watcher and `refresh.touch("people")` bumps. */
 export const commitRevoke = (target: Device) => {
   if (removal[target] !== "open") return;
   removal[target] = "committed";
   revision = Math.min(MAX_REVISION, revision + 1);
+  if (socket[target] === "open") watcherWoken[target] = true;
 };
 
 /** The woken watcher reads the rows (awaitInvalidation L1307-1312); uncommitted, it sleeps again. */
@@ -191,6 +191,7 @@ export const activeDeviceContinuesAfterOtherRevoked = () =>
   (!staleReconnectRefused.web || removal.web === "committed") &&
   (!staleReconnectRefused.phone || removal.phone === "committed");
 
-// Stricter, and false today: no stream event after the commit (`!eventAfterCommit.web && ...`).
-// beginRevoke (member) -> watcherReads (uncommitted) -> commitRevoke -> deliver: the removed device
-// hears the org until SESSION_RECHECK_INTERVAL (SessionStore.ts L498, one minute) closes it.
+/** SessionStore.revoke emits via sql.afterCommit, so the watcher never wakes on an uncommitted tx. */
+export const watcherNeverWakesBeforeCommit = () =>
+  (!watcherWoken.web || removal.web === "committed") &&
+  (!watcherWoken.phone || removal.phone === "committed");
