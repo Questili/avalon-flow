@@ -1,5 +1,7 @@
 # Avalon Flow: roadmap
 
+> Status: phase 1 (task ids CHAT-n to MOB-n in [specs/](specs/)) is historical. The wave tables below are the open roadmap; their **Merged**, **Retired** and **Deferred** marks record outcomes.
+
 The code keeps the earlier name "Kin" in its identifiers (commands, file and folder names, environment variables, tool names), and this document writes them as they are.
 
 The road from today's Avalon Flow to [VISION.md](VISION.md), in waves. The task ids (CHAT-n, LEAD-n, APPR-n, TRIG-n, MOB-n) in the [specs](specs/) record how phase 1 was built. New work is tracked by the wave ids below.

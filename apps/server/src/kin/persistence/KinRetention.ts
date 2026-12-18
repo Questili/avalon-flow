@@ -5,7 +5,7 @@ import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
-import { WEEK_MS } from "../durations.ts";
+import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { prunePushSent } from "../push/KinPushTopics.ts";
 import { pruneHeldAlerts } from "../work/statements/bankSenderRows.ts";
 import { pruneLooks } from "../watches/KinWatches.ts";
@@ -47,6 +47,12 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
     const gone = yield* sql`DELETE FROM kin_gate_hits WHERE rowid IN (
       SELECT rowid FROM kin_gate_hits WHERE at < ${now - WEEK_MS}
       ORDER BY at, rowid LIMIT ${BATCH}) RETURNING 1`;
+    if (gone.length < BATCH) break;
+  }
+  for (let batch = 0; batch < BATCHES; batch++) {
+    const gone = yield* sql`DELETE FROM kin_quality_events WHERE id IN (
+      SELECT id FROM kin_quality_events WHERE at < ${now - 30 * DAY_MS}
+      ORDER BY id LIMIT ${BATCH}) RETURNING 1`;
     if (gone.length < BATCH) break;
   }
   // What Kin checked keeps 30 days (`watches/KinWatches.ts`).

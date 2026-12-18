@@ -2,7 +2,7 @@
 
 The code keeps the earlier name "Kin" in its identifiers (commands, file and folder names, environment variables, tool names), and this document writes them as they are.
 
-An Avalon Flow agent runs on a T3 provider (Claude, Codex, an ACP agent). Avalon Flow decides what each session is once, for every provider, and each provider only applies that decision to its own protocol. Read this before you add a provider or a capability.
+An Avalon Flow agent runs on one of four first-class harnesses: Claude Code, Codex, Antigravity and OpenCode. An ACP agent is dev-only. Avalon Flow decides what each session is once, for every provider, and each provider only applies that decision to its own protocol. Read this before you add a provider or a capability.
 
 ## The shared layer
 
@@ -22,9 +22,9 @@ One descriptor in [`lead/turn/providers/`](../../apps/server/src/kin/lead/turn/p
 - `capabilities`: its names for each built-in Avalon Flow knows (shell, files, web, images, sub-agents). One it lacks is left out, and its row in the providers table must list it under `lacks`.
 - `install(base)`: wraps the T3 seam its adapter opens sessions through and applies `KinSessions.plan` to each session it opens. Claude wraps `ClaudeAgentSdkQueryRunner`, Codex `CodexAppServerClientFactory`, and ACP the `AcpSessionShaper` reference. Protocol plumbing stays here, and nothing else does.
 
-Antigravity and the ACP registry share one installed shaper. The adapter supplies the session's driver; an unlisted ACP driver gets the registry plan. Antigravity is dev-only and requires the host's Agents on other providers switch until its native pre-call hook is proven. On Avalon Flow owner and confined seats, Avalon Flow's instructions replace T3's session system-prompt append when `agy` advertises it, or replace the orchestration block in the prompt otherwise.
+Antigravity and the ACP registry share one installed shaper. The adapter supplies the session's driver; an unlisted ACP driver gets the registry plan. The ACP registry is dev-only; Antigravity is a first-class harness. On Avalon Flow owner and confined seats, Avalon Flow's instructions replace T3's session system-prompt append when `agy` advertises it, or replace the orchestration block in the prompt otherwise.
 
-Then add a fake to `conformance.test.ts`: a recording stand-in for the provider process that reports what the session got in Avalon Flow's words (`conformance.testkit.ts`). The suite runs the same cases on every provider: the owner's chat, a refused turn, a teammate's chat, a delegated task, and a thread that isn't Avalon Flow's. A provider with any `limits` must be `devOnly`, so it never reaches a real owner.
+Then add a fake to `conformance.test.ts`: a recording stand-in for the provider process that reports what the session got in Avalon Flow's words (`conformance.testkit.ts`). The suite runs the same cases on every provider: the owner's chat, a refused turn, a teammate's chat, a delegated task, and a thread that isn't Avalon Flow's. A provider that isn't `devOnly` may not declare `hostEnvironment` or `ownConfigLoads`, so it never reaches a real owner with the host's secrets or a person's config. Only Antigravity may declare `ownToolsStay`.
 
 ## Adding one
 
@@ -38,5 +38,5 @@ T3's own adapters stay as they are. When a seam is missing, add the smallest hoo
 ## What stays provider-specific
 
 - Dreams run on Claude only ([`DreamIsolation.ts`](../../apps/server/src/kin/dreaming/DreamIsolation.ts)). Codex can't confine a checkout's reads.
-- Codex lacks a background shell and page fetch. ACP agents bring their own tools, config and environment, so Avalon Flow reaches only what they ask for and what T3 serves them.
+- Codex lacks a background shell and page fetch. OpenCode lacks a background shell and sub-agents. Antigravity lacks all the built-ins Avalon Flow checks, and its own tools can't be held back in a chat others read (`ownToolsStay`). ACP agents bring their own tools, config and environment, so Avalon Flow reaches only what they ask for and what T3 serves them.
 - A delegated task on Codex runs T3's MCP tools without a per-call ask, so after a refusal only its shell and edits are checked. On Claude, its T3 tools are checked too.

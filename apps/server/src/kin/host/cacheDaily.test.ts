@@ -563,8 +563,10 @@ it.effect("the daily log line carries yesterday's figure, once, even when paused
       yield* wake("yesterday");
       yield* wake("today", { at: Date.parse("2026-11-28T18:31:00Z") });
       const logs: unknown[] = [];
+      const quality: unknown[] = [];
       const logger = Logger.make(({ message }) => {
         if (Array.isArray(message) && message[0] === "kin.cache.daily") logs.push(message[1]);
+        if (Array.isArray(message) && message[0] === "kin.quality.daily") quality.push(message[1]);
       });
       const jobs: Effect.Effect<void>[] = [];
       const scheduler = Scheduler.Scheduler.of({
@@ -598,6 +600,8 @@ it.effect("the daily log line carries yesterday's figure, once, even when paused
       yield* tick;
       yield* tick; // Rebuilds the job with the same marker, as on a restart.
       assert.deepStrictEqual(logs, [yield* figure]);
+      assert.lengthOf(quality, 1);
+      assert.include(quality[0], { localDate, totalWakeups: 1 });
       yield* TestClock.adjust(24 * 3_600_000);
       yield* tick;
       yield* TestClock.adjust(24 * 3_600_000);

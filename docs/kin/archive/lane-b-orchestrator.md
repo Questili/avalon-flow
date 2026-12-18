@@ -1,5 +1,7 @@
 # Lane B orchestrator: historical startup prompt
 
+> Archived phase-1 history, not a current brief. The live roadmap is [PLAN.md](../PLAN.md).
+
 This records the original Lane B kickoff. Do not reuse it as a current brief: it includes the phone-signed approvals work, which was later retired.
 
 ## One-time setup

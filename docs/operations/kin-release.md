@@ -107,22 +107,21 @@ To roll back to earlier code rather than the installed bundle, check out the ear
 
 ## The release check
 
-| Stage        | Runs                                                                                                         | Mode  |
-| ------------ | ------------------------------------------------------------------------------------------------------------ | ----- |
-| `static`     | `vp run check:changed <last release>`, including the Avalon Flow rules in `docs/kin/RULES.md`                | quick |
-| `models`     | `node scripts/kin-model.ts` for `send`, `reply` and `checkin`                                                | quick |
-| `properties` | the `*.property.test.ts` files beside Avalon Flow's pure rules                                               | quick |
-| `restore`    | an invented company backed up with `backup.sh`, restored into an empty home with `restore.sh`, then compared | quick |
-| `lifecycle`  | every verify-kin lifecycle script (`run-all.sh --list`), shared across parallel instances                    | quick |
-| `migrate`    | each of the last three releases' company databases, started on this build, then checked                      | full  |
-| `ui-fuzz`    | Bombadil as owner, co-owner, lead and member, 2 minutes each (`--fuzz-time`)                                 | full  |
-| `lookbook`   | the [look book](kin-lookbook.md) captured and compared with the owner's accepted set                         | full  |
+| Stage                | Runs                                                                                                         | Mode  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ | ----- |
+| `static`             | `vp run check:changed <last release>`, including the Avalon Flow rules in `docs/kin/RULES.md`                | quick |
+| `models`             | `node scripts/kin-model.ts` for `send`, `reply` and `checkin`                                                | quick |
+| `properties`         | the `*.property.test.ts` files beside Avalon Flow's pure rules                                               | quick |
+| `restore`            | an invented company backed up with `backup.sh`, restored into an empty home with `restore.sh`, then compared | quick |
+| `lifecycle`          | every verify-kin lifecycle script (`run-all.sh --list`), shared across parallel instances                    | quick |
+| `connector-journeys` | the standing connector and mailbox journey grid on a fresh instance, reconciled with its known gaps          | quick |
+| `migrate`            | each of the last three releases' company databases, started on this build, then checked                      | full  |
+| `ui-fuzz`            | Bombadil as owner, co-owner, lead and member, 2 minutes each (`--fuzz-time`)                                 | full  |
 
 - Every failure becomes a finding with a fingerprint built from the stage, check, step, role and normalised message, so the same failure matches across runs. `findings.json` holds them.
-- By default a run is compared with the last eligible release in `ops/kin/releases.json` with recorded findings. `--against <commit|findings.json>` picks another eligible baseline. Runs that omit stages or stop short are ineligible. Skipping restore off Linux, lookbook without an accepted set or migration without a prior release is allowed. A finding that is not in the baseline is NEW.
+- By default a run is compared with the last eligible release in `ops/kin/releases.json` with recorded findings. `--against <commit|findings.json>` picks another eligible baseline. Runs that omit stages or stop short are ineligible. Skipping restore off Linux or migration without a prior release is allowed. A finding that is not in the baseline is NEW.
 - The exit is non-zero on any finding from a deterministic stage, and on a NEW fuzz finding. A deterministic failure stops the later stages unless you pass `--keep-going`. `--only <stage,…>` runs a subset; such a run is labelled partial in the summary, the report and `findings.json`, and a name that is no stage is an error. A run in which no stage ran to the end exits non-zero.
 - A stage that stopped short of its result (its runner missing or crashed, a script that never ran, a capture that failed) fails the run, and the findings it owned from the baseline are NOT CHECKED rather than FIXED.
-- `lookbook` makes each changed, new, missing or uncaptured screen a finding, so a release with a screen the owner hasn't seen fails until he accepts the set (`kin-lookbook accept`). It compares with `~/.kin-lookbook/accepted` (or `$KIN_LOOKBOOK_ACCEPTED`) and skips, saying so, on a machine that has none.
 - No model is called. Provider CLIs are stubbed on `PATH` for every stage, and the fuzz runner fails if any agent turn produced a token.
 - `restore` seeds the invented company `scripts/kin-restore.test.ts` uses (the database, an attachment, Files and memory blobs, a secret, settings, a recipe and a memory file, `environment-id` and `service.env`), backs it up with the real `backup.sh`, and restores it with `restore.sh --no-start` into an empty home against this build's migrations. It fails unless the restored database passes `integrity_check` and `foreign_key_check` with the original's migration heads and row counts in every table, and every file comes back byte for byte. A backup `restore.sh` refuses is a finding with its reason; `KIN_RELEASE_RESTORE_BREAK=blob`, `db` or `attachment` damages the copy first, to watch it fail. The scripts need Linux's GNU tools, so on a Mac the stage is skipped and says why, which makes the run partial: run the check on a Linux machine ([below](#running-it-on-a-second-machine)) to cover it.
 - `lifecycle` splits the scripts across `--lifecycle-workers N` instances (default: a third of the cores, at most 4), each taking the next script left. A script that needs another's state lives in that script, so order across workers doesn't matter.
