@@ -74,6 +74,7 @@ export const KinListField = Schema.Struct({
   /** What a link field points at. */
   link: Schema.optional(Schema.Literals(["clients", "projects", "list"])),
   linkList: Schema.optional(Schema.String),
+  contact: Schema.optional(Schema.Boolean),
   /** Money fields always are. */
   sensitive: Schema.Boolean,
   retired: Schema.optional(Schema.Literal(true)),
@@ -108,7 +109,23 @@ export const KinListCheck = Schema.Struct({
 });
 export type KinListCheck = typeof KinListCheck.Type;
 
+export const KinRegisterVisibility = Schema.Struct({
+  place: Schema.Literals(["clients", "money", "docs", "none"]),
+  contactFields: Schema.Array(KinListFieldKey),
+  requiresBooks: Schema.Boolean,
+  neverTeam: Schema.Boolean,
+});
+export type KinRegisterVisibility = typeof KinRegisterVisibility.Type;
+export const KinListRollup = Schema.Struct({
+  name: KinListFieldKey,
+  from: KinListId,
+  via: KinListFieldKey,
+  sum: Schema.optional(KinListFieldKey),
+});
+
 export const KinListDefinition = Schema.Struct({
+  visibility: Schema.optional(KinRegisterVisibility),
+  rollups: Schema.optional(Schema.Array(KinListRollup).check(Schema.isMaxLength(10))),
   list: KinListId,
   name: Label,
   /** Singular noun for one entry ("task", "invoice", "leave request"); optional for older hosts. */
@@ -356,7 +373,10 @@ export const KinListDefineInput = Schema.Struct({
   fields: Schema.Array(
     Schema.Struct({
       label: Label,
-      type: KinListNewFieldType,
+      type: Schema.Union([KinListNewFieldType, Schema.Literal("link")]),
+      link: KinListField.fields.link,
+      linkList: Schema.optional(KinListId),
+      contact: KinListField.fields.contact,
       choices: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
     }),
   ).check(Schema.isMaxLength(20)),

@@ -80,6 +80,10 @@ export const typedFields = Effect.fn("KinWorkTools.typedFields")(function* (
       text: string,
       list: "clients" | "projects",
     ) => Effect.Effect<string, KinChatError | SqlError, SqlClient.SqlClient>;
+    readonly list?: (
+      text: string,
+      register: string,
+    ) => Effect.Effect<string, KinChatError | SqlError, SqlClient.SqlClient>;
     readonly files: () => Effect.Effect<
       ReadonlyArray<{ readonly id: string; readonly name: string }>,
       KinChatError | SqlError,
@@ -115,8 +119,10 @@ export const typedFields = Effect.fn("KinWorkTools.typedFields")(function* (
         break;
       }
       case "link":
-        if (spec.link === "list") return yield* wrong;
-        out[key] = yield* resolve.ref(text, spec.link ?? "clients");
+        if (spec.link === "list") {
+          if (!spec.linkList || !resolve.list) return yield* wrong;
+          out[key] = yield* resolve.list(text, spec.linkList);
+        } else out[key] = yield* resolve.ref(text, spec.link ?? "clients");
         break;
       case "money": {
         const parsed = parseAmount(text, def.currency);
