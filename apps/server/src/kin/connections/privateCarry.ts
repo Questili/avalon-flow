@@ -122,4 +122,7 @@ export const inheritOwnMailbox = Effect.fn("KinPrivateCarry.inheritOwnMailbox")(
   const now = yield* Clock.currentTimeMillis;
   yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at, from_history)
     VALUES (${turn.orgId}, ${turn.wakeupId}, ${own.personId}, ${now}, 1) ON CONFLICT DO NOTHING`;
+  // As `markPrivate`: a connection call the run made before this is theirs in the owner's log.
+  yield* sql`UPDATE kin_operations SET private_to = ${own.personId}
+    WHERE org_id = ${turn.orgId} AND via = ${`turn:${turn.wakeupId}`} AND private_to IS NULL`;
 });
