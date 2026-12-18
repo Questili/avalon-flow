@@ -8,6 +8,9 @@ import {
 } from "@t3tools/contracts";
 
 import {
+  KIN_BRIEF_PREVIEW_LINES,
+  kinBriefFold,
+  kinStreamLayout,
   kinDraftMarkdown,
   kinLinkedMarkdown,
   kinLinkTitle,
@@ -352,5 +355,35 @@ describe("kinLinkedMarkdown", () => {
 
   it("leaves a body with no links as written", () => {
     expect(kinLinkedMarkdown("INV-1", undefined)).toBe("INV-1");
+  });
+});
+
+describe("calm briefs", () => {
+  it("folds a brief after its first four worded lines, leaving out the greeting", () => {
+    const body = [
+      "Good morning Rhea.",
+      "",
+      "## Today",
+      "- Pay Tidewater",
+      "",
+      "- Call Anita",
+      "- Send INV-0433",
+      "- Book the van",
+    ].join("\n");
+    const fold = kinBriefFold(body);
+    expect(KIN_BRIEF_PREVIEW_LINES).toBe(4);
+    expect(fold).toEqual({
+      preview: ["## Today", "- Pay Tidewater", "", "- Call Anita", "- Send INV-0433"].join("\n"),
+      hidden: 1,
+    });
+    expect(kinBriefFold("One line.\nTwo.")).toEqual({ preview: "One line.\nTwo.", hidden: 0 });
+  });
+
+  it("decides a streaming draft's layout once and never snaps it mid-stream", () => {
+    expect(kinStreamLayout(null, "")).toBeNull();
+    expect(kinStreamLayout(null, "Sure, I can")).toBeNull();
+    expect(kinStreamLayout(null, "## Plan\nFirst")).toBe("page");
+    expect(kinStreamLayout(null, "Done, sent it.\n")).toBe("bubble");
+    expect(kinStreamLayout("bubble", "Done.\n## Then a heading\n")).toBe("bubble");
   });
 });

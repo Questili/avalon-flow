@@ -37,6 +37,9 @@ import {
   kinChoiceUndoInput,
   kinChoiceUndoOffer,
   kinChoiceClosedLine,
+  kinChoiceInlineDirty,
+  kinChoiceInlineView,
+  kinReviewStatusLine,
   createKinHeldPress,
   kinMailCancels,
   kinQuotedInZone,
@@ -925,6 +928,80 @@ describe("choice cards", () => {
         { warn: false, text: "Its answer is in Mira's own chat with Chief." },
       ],
     ]);
+  });
+
+  it("folds a settled card to one status line, and shows an open one in three parts", () => {
+    const at = new Date(posted + 60_000);
+    const meera = "meera" as never;
+    const answered = (optionId: string, send?: Record<string, unknown>) =>
+      choice({
+        revision: 2,
+        state: {
+          ...choiceState({
+            optionId,
+            personId: "rhea",
+            via: "tap",
+            emoji: null,
+            answeredAt: "2026-11-08T09:05:00.000Z",
+          }),
+          decidedBy: { personId: "rhea", name: "Rhea Rao" },
+          ...(send === undefined ? {} : { send }),
+        },
+      });
+    const mail = {
+      service: "Gmail",
+      action: "email",
+      from: "rhea@ambermill.example",
+      to: ["anita@orbitdental.example"],
+      cc: [],
+      subject: "Invoice",
+      body: "Attached.",
+      attachments: [],
+      outcome: null,
+    };
+    expect(kinReviewStatusLine(choice(), meera, at)).toBeNull();
+    expect(
+      [
+        answered("option-1"),
+        answered("option-2"),
+        answered("option-2", mail),
+        answered("option-1", { ...mail, outcome: { state: "failed", reason: null, at: "x" } }),
+        choice({
+          closedAt: "2026-11-08T10:00:00.000Z",
+          state: {
+            ...choiceState(),
+            dismissed: { personId: "rhea", name: "Rhea Rao", at: "2026-11-08T10:00:00.000Z" },
+          },
+        }),
+        choice({
+          closedAt: "2026-11-08T10:00:00.000Z",
+          state: { ...choiceState(), replaced: true },
+        }),
+      ].map((view) => kinReviewStatusLine(view, meera, at)),
+    ).toEqual([
+      { tone: "done", text: "Rhea Rao chose “Ship it”." },
+      { tone: "declined", text: "Rhea Rao chose “Wait”." },
+      { tone: "declined", text: "Rhea Rao chose not to send it." },
+      { tone: "failed", text: expect.stringMatching(/^Not sent/u) },
+      { tone: "dismissed", text: "Dismissed by Rhea Rao" },
+      { tone: "lapsed", text: "Replaced by a newer one." },
+    ]);
+
+    const confirm = choice({ state: { ...choiceState(), send: mail } });
+    const inline = kinChoiceInlineView(confirm);
+    expect([inline.ask.question, inline.ask.heading !== null]).toEqual(["Ship today?", true]);
+    expect([inline.actions.confirm?.label, inline.actions.decline?.label]).toEqual([
+      "Ship it",
+      "Wait",
+    ]);
+    const words = inline.content.editable!;
+    expect(kinChoiceInlineDirty(words, { ...words })).toBe(false);
+    expect(kinChoiceInlineDirty(words, { ...words, subject: "Invoice 0433" })).toBe(true);
+    expect(kinChoiceInlineView(choice()).content).toEqual({
+      lines: [],
+      text: null,
+      editable: null,
+    });
   });
 
   it("offers a mail's own words to edit before it goes, and hands them over as typed", () => {

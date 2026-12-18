@@ -17,7 +17,12 @@ import type { M } from "gt-i18n";
 import { KIN_RETIRED_LABEL, kinRetiredDirectAgentId } from "./kinAgentRetire.ts";
 import { kinAttachmentSummary } from "./kinAttachments.ts";
 import { kinNoAgentNoticeOver } from "./kinChatFeed.ts";
-import type { KinInboxView } from "./kinInboxModel.ts";
+import {
+  kinThreadGroups,
+  kinThreadStatus,
+  type KinInboxView,
+  type KinThreadStatus,
+} from "./kinInboxModel.ts";
 import { kinMessageableAgents, kinPeopleChatWith, type KinNewChatAgent } from "./kinPeopleChat.ts";
 import {
   kinChatRowLabel,
@@ -182,6 +187,33 @@ export function kinChatListRows(
     ...live.filter(settled),
     ...rows.filter((row) => row.retired),
   ];
+}
+
+/**
+ * The list as Needs you and Waiting on others (stalled above covered), then everything else, with
+ * each row's status. A retired agent's chat is never waited on.
+ */
+export function kinChatListGroups(
+  rows: ReadonlyArray<KinChatListRow>,
+  inbox: Pick<KinInboxView, "rows" | "waitsFor">,
+  now: number,
+) {
+  const waiting = new Map(inbox.rows.map((one) => [one.chat.chatId, one.waitingCount]));
+  const statuses = new Map(
+    rows.map((row): [KinChatListRow, KinThreadStatus] => [
+      row,
+      row.retired
+        ? "quiet"
+        : kinThreadStatus({
+            chat: row.chat,
+            waitingCount: waiting.get(row.chat.chatId) ?? (row.needsYou ? 1 : 0),
+            working: row.working,
+            waitsFor: inbox.waitsFor,
+            now,
+          }),
+    ]),
+  );
+  return { ...kinThreadGroups(rows, (row) => statuses.get(row)!), statuses };
 }
 
 /** The list with no chat up still shows this many of the newest, so it never opens on a fold. */
