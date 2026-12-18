@@ -67,7 +67,6 @@ import {
 import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
 import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
-import { socialPostsFor } from "./exportSocial.ts";
 import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
 import {
   connectionsFor,
@@ -115,8 +114,6 @@ export const EXPORT_READS = [
   "kin_process_versions",
   "kin_schedules",
   "kin_scheduled_memory",
-  "kin_social_groups",
-  "kin_social_posts",
   "kin_number_series",
   "kin_record_changes",
   "kin_trigger_settings",
@@ -125,7 +122,6 @@ export const EXPORT_READS = [
   "kin_space_bars",
   "kin_space_editors",
   "kin_budget_limits",
-  "kin_picture_settings",
   "kin_agent_defaults",
   "kin_agent_instructions",
   "kin_team_agents",
@@ -1332,7 +1328,6 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("statements", statementsFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
-      Stream.concat(section("social-posts", socialPostsFor(orgId))),
       Stream.concat(
         section("project-members", projectMembersFor(orgId)).pipe(
           Stream.concat(section("assignments", assignmentsFor(orgId))),

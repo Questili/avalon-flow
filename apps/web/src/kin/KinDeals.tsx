@@ -1,5 +1,4 @@
 import { KIN_CLIENT_PAGE } from "@t3tools/client-runtime/kin/kinWorkClients";
-import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import {
   KIN_DEALS,
   kinDealMoves,
@@ -320,7 +319,7 @@ export function KinCampaignDealsDialog(
               <KinLoadFailed what={KIN_DEALS.loadFailed} cause={state.cause} onRetry={refresh} />
             )
           ) : state.value.deals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{KIN_MARKETING.dealsEmpty}</p>
+            <p className="text-sm text-muted-foreground">{KIN_DEALS.noneYet}</p>
           ) : (
             <ul className="-mx-2 flex flex-col">
               {state.value.deals.map((deal) => (

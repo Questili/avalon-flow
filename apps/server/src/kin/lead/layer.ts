@@ -1,6 +1,5 @@
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
-import * as SocialMcp from "../social/mcp.ts";
 import * as HelpersMcp from "./helpersMcp.ts";
 import * as HelperBatch from "./helperBatch.ts";
 import * as SalesMcp from "../sales/mcp.ts";
@@ -60,8 +59,6 @@ import { handlers as placeHandlers, KinPlaceToolkit } from "../featureMap/placeT
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { handlers as documentHandlers, KinDocumentToolkit } from "../gendocs/mcp.ts";
-import { handlers as pictureHandlers, KinPictureToolkit } from "../pictures/mcp.ts";
-import * as PictureRenderer from "../pictures/renderer.ts";
 import * as Render from "../gendocs/render.ts";
 import * as Workspace from "../gendocs/workspace.ts";
 import { handlers as docHandlers } from "../work/mcp/docHandlers.ts";
@@ -350,7 +347,6 @@ const withServices = <A, E, R>(entry: Layer.Layer<A, E, R>) =>
   );
 
 const registration = Layer.mergeAll(
-  SocialMcp.registration,
   HelpersMcp.registration,
   SalesMcp.registration,
   registerLeadToolkit(KinLeadToolkit, handlers),
@@ -360,7 +356,6 @@ const registration = Layer.mergeAll(
   registerLeadToolkit(KinStatementToolkit, statementHandlers),
   registerLeadToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
   registerLeadToolkit(KinDocumentToolkit, documentHandlers),
-  registerLeadToolkit(KinPictureToolkit, pictureHandlers),
   registerLeadToolkit(KinPulseToolkit, pulseHandlers),
 );
 // The owner's Undo on a memory change card and a decided discussion's save run on this writer.
@@ -407,9 +402,7 @@ export const layer = withServices(
   Layer.merge(runner, ChatWake.layer).pipe(Layer.provide(ReplyBridge.layer)),
 ).pipe(Layer.provide(memoryLayer), Layer.provide(GithubReaders.layer));
 // Documents render on this server; agents' own files and recipe drafts come through it too.
-const documents = Layer.merge(Render.layer, PictureRenderer.layer).pipe(
-  Layer.provideMerge(Workspace.layer),
-);
+const documents = Render.layer.pipe(Layer.provideMerge(Workspace.layer));
 // Once per item, at every start: what leads tracked before Work existed becomes entries.
 const workImport = Layer.effectDiscard(
   Effect.gen(function* () {

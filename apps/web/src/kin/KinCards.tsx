@@ -189,7 +189,6 @@ import { Textarea } from "../components/ui/textarea";
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
 import { KinChart } from "./KinChart";
 import { KinCountryCard } from "./KinCountryCard";
-import { KinSocialPackCard, KinSocialWeekCard } from "./KinSocialCards";
 import { KinHostTroubleCard } from "./KinHostTroubleCard";
 import { Breakable } from "./KinBreakable";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -374,10 +373,6 @@ export const KinCard = memo(function KinCard(props: {
       );
     case "money_in_check":
       return <KinMoneyInCheckCard check={view.check} />;
-    case "social_week":
-      return <KinSocialWeekCard week={view.week} environmentId={props.environmentId} />;
-    case "social_pack":
-      return <KinSocialPackCard pack={view.pack} environmentId={props.environmentId} />;
     case "host_trouble":
       return <KinHostTroubleCard widget={view.widget} environmentId={props.environmentId} />;
     case "mail_rule":

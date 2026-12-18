@@ -37,7 +37,6 @@ import {
   kinClientsTabShown,
   type KinClientsTab,
 } from "@t3tools/client-runtime/kin/kinWorkClients";
-import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import {
   KinOrgId,
@@ -55,7 +54,7 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { ArrowLeftIcon, DownloadIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -119,7 +118,6 @@ import { KinLoadingLine } from "./KinPageLine";
 import { useKinNextTaskCode } from "./kinNextCode";
 import { cn } from "../lib/utils";
 import { KinLazy } from "./KinLazy";
-import { useKinExportClients } from "./space/ClientsExport";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "./space/surfaces";
 import { KinTaskOpening } from "./KinTaskOpening";
 import {
@@ -767,7 +765,6 @@ export function KinPlaceView({
   const moneyPageTitle = useKinMoneyPageTitle(props, moneyWhere);
   const moneyHomeScroll = useRef<number | null>(null);
 
-  const clientsExport = useKinExportClients(props, directory.names.me);
   const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
   const importing =
     dialog === "import" && place === "clients" && ownerLevel && hostClients && canImport;
@@ -887,18 +884,6 @@ export function KinPlaceView({
             </Button>
           ) : place === "clients" && addClient !== null && addProject !== null ? (
             <>
-              {ownerLevel && tab === "clients" ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={KIN_MARKETING.exportThisList}
-                  disabled={clientsExport.busy}
-                  onClick={() => void clientsExport.run()}
-                >
-                  <DownloadIcon />
-                  <span className="max-sm:hidden">{KIN_MARKETING.exportThisList}</span>
-                </Button>
-              ) : null}
               <Menu>
                 <MenuTrigger render={<Button size="sm" />}>
                   <PlusIcon />

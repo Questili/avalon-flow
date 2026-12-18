@@ -2673,10 +2673,6 @@ it.effect(
         "kin.work.updateContact",
         "kin.work.logTouch",
         "kin.work.removeTouch",
-        // Reads of what they see in Clients, refused with it off (`ownerMarketing.ts`, crm tests).
-        "kin.work.marketing",
-        "kin.work.contactList",
-        "kin.work.exportContacts",
         // A team list is anyone's; the service keeps its money, private and section parts with
         // owners (`ownerMoney.ts`).
         "kin.work.defineList",

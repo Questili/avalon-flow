@@ -148,7 +148,6 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
       "apps/server/src/kin/host/sessionUpkeep.test.ts",
       "apps/server/src/kin/reply/KinReplyBridge.test.ts",
       "apps/server/src/kin/tasksKey/mcp.test.ts",
-      "apps/server/src/kin/pictures/picture.test.ts",
       "apps/server/src/kin/lead/sharedChatTools.test.ts",
     );
   if (files.includes("packages/client-runtime/src/kin/kinOutbox.ts"))

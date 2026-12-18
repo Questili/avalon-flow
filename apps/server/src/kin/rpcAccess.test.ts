@@ -221,8 +221,6 @@ const MEMBER = [
   "kin.work.assign",
   "kin.work.changeChatPromise",
   "kin.work.chatPromises",
-  // Marketing's reads: `ownerMarketing.ts` shows what they see in Clients and refuses Clients off.
-  "kin.work.contactList",
   "kin.work.create",
   // The light CRM's: the gate lets a person through, and `ownerClients.ts` decides the rest.
   "kin.work.createContact",
@@ -239,7 +237,6 @@ const MEMBER = [
   "kin.work.deals",
   "kin.work.defineList",
   "kin.work.discuss",
-  "kin.work.exportContacts",
   "kin.work.get",
   "kin.work.handBack",
   "kin.work.handOver",
@@ -250,7 +247,6 @@ const MEMBER = [
   "kin.work.lists",
   "kin.work.logTouch",
   "kin.work.looked",
-  "kin.work.marketing",
   "kin.work.money",
   "kin.work.moveDeal",
   "kin.work.nudge",
@@ -624,11 +620,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.isTrue(yield* allowed("meera", "kin.connections.sendEdited"));
         assert.isTrue(yield* allowed("meera", "kin.connections.saveEdited"));
         assert.isTrue(yield* allowed("meera", "kin.connections.moveMailbox"));
-        // The picture service's key and monthly limit spend the company's money: owner level only.
-        for (const method of ["kin.pictures.get", "kin.pictures.set"]) {
-          assert.isFalse(yield* allowed("ravi", method));
-          assert.isTrue(yield* allowed("meera", method));
-        }
         yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
           VALUES (${orgId}, 'ravi', 'connections', 'kin-default-owner', 1)`;
         for (const method of [
@@ -636,8 +627,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.connections.update",
           "kin.connections.moveMailbox",
           "kin.github.repos.set",
-          "kin.pictures.set",
-          "kin.social.list",
         ])
           assert.isTrue(yield* allowed("ravi", method), method);
         for (const method of [
@@ -648,7 +637,6 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.connections.setSignInClient",
           "kin.connections.sendEdited",
           "kin.github.connect.start",
-          "kin.social.check",
         ])
           assert.isFalse(yield* allowed("ravi", method), method);
         yield* sql`DELETE FROM kin_handovers WHERE org_id = ${orgId} AND person_id = 'ravi' AND thing = 'connections'`;

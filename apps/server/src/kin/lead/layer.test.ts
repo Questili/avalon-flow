@@ -25,16 +25,11 @@ import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { ProcessRunner } from "../../processRunner.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import { KinServer } from "../KinServer.ts";
-import { KinSocial } from "../social/SocialService.ts";
-import { KinPictures } from "../pictures/KinPictures.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
-import { zernio } from "../social/Zernio.ts";
-import { KinSocialToolkit } from "../social/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinToolchain } from "../gendocs/toolchain.ts";
-import { KinPictureToolkit } from "../pictures/mcp.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
@@ -83,8 +78,6 @@ const external = Layer.mergeAll(
     subscribeForViewer: Option.none(),
     taskCardUpdater: Layer.empty,
   }),
-  Layer.mock(KinSocial)({ provider: zernio }),
-  Layer.mock(KinPictures)({}),
   Layer.mock(KinToolchain)({}),
   Layer.mock(PreviewBrowser.PreviewBrowser)({}),
   Layer.mock(ProcessRunner)({}),
@@ -201,9 +194,7 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
         KinDocsToolkit,
         KinStatementToolkit,
         KinDocumentToolkit,
-        KinPictureToolkit,
         KinPulseToolkit,
-        KinSocialToolkit,
         KinSalesToolkit,
       ])
         for (const name of Object.keys(toolkit.tools)) assert.isTrue(registered.has(name), name);

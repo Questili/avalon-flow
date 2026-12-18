@@ -5,8 +5,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { buildTeamIndex } from "../../memory/buildIndex.ts";
 import { reaching, shareable } from "../../memory/sensitivity.ts";
 import { salesRulesFor } from "../../sales/seat.ts";
-import { socialRules } from "../../social/instructions.ts";
-import { isSocialDomain } from "../../social/seat.ts";
 import { groupRules, teamRules } from "../instructions.ts";
 import { quote } from "../quote.ts";
 import { PROMPT_HEADINGS, QUOTE_LABELS, promptSectionPlaces } from "./constants.ts";
@@ -106,17 +104,6 @@ export const memoryAndRulesProviders: ReadonlyArray<LeadContextProvider> = [
         Effect.logWarning("Kin team memory unavailable; leaving it out", cause).pipe(Effect.as([])),
       ),
     ),
-  },
-  {
-    id: "rules.social",
-    priority: 140,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
-    entries: (ctx) =>
-      Effect.succeed(
-        ctx.charter !== undefined && isSocialDomain(ctx.charter.domain)
-          ? [partEntry(ownerPart("standing", socialRules))]
-          : [],
-      ),
   },
   {
     id: "rules.sales",

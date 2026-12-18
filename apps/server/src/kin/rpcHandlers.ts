@@ -37,8 +37,6 @@ import { makeMemberSessionTouch } from "./auth/sessionHooks.ts";
 import { KinIdentity } from "./chat/KinIdentity.ts";
 import { makeKinChatHandlers } from "./chat/rpcHandlers.ts";
 import { makeKinConnectionHandlers } from "./connections/rpcHandlers.ts";
-import { makeKinSocialHandlers } from "./social/rpcHandlers.ts";
-import { makeKinPicturesHandlers } from "./pictures/rpcHandlers.ts";
 import { makeKinOutsideMediaHandlers } from "./media/rpcHandlers.ts";
 import { makeKinMemoryHandlers } from "./memory/rpcHandlers.ts";
 import { KinServer, type Services } from "./KinServer.ts";
@@ -212,8 +210,6 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinPushHandlers(session)),
     ...(yield* makeKinConnectionHandlers(session)),
     ...(yield* makeKinMailRuleHandlers(session)),
-    ...(yield* makeKinSocialHandlers(session)),
-    ...(yield* makeKinPicturesHandlers(session)),
     ...(yield* makeKinOutsideMediaHandlers(session)),
     ...(yield* makeKinRecommendHandlers(session)),
     ...(yield* makeKinBankSenderHandlers(session)),

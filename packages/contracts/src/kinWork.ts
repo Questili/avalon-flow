@@ -2032,75 +2032,6 @@ export const KinProjectPeopleResult = Schema.Struct({
 });
 export type KinProjectPeopleResult = typeof KinProjectPeopleResult.Type;
 
-/** The tags and the places "Came from" offers, as far as the reader sees them in Clients. */
-export const KinMarketingInput = Schema.Struct({ orgId: KinOrgId });
-export type KinMarketingInput = typeof KinMarketingInput.Type;
-export const KinCameFrom = Schema.Struct({
-  /** As stored: the company's own words, or `campaign:<key>`. */
-  source: Source,
-  /** As read: a campaign by its name. */
-  label: KinTrimmedText,
-  campaign: Schema.Boolean,
-});
-export type KinCameFrom = typeof KinCameFrom.Type;
-export const KinMarketing = Schema.Struct({
-  /** Each tag once, as the company first spelled it, by name. */
-  tags: Schema.Array(KinPartyTag),
-  /** Open campaigns first, newest first, then the company's own words by name. */
-  cameFrom: Schema.Array(KinCameFrom),
-});
-export type KinMarketing = typeof KinMarketing.Type;
-
-/** The Clients filter as a list asks for it: the contacts at the clients it shows. */
-const KinPartiesFilter = Schema.Struct({
-  kind: Schema.optional(KinPartyKind),
-  prospect: Schema.optional(Schema.Literal(true)),
-  withoutProspects: Schema.optional(Schema.Literal(true)),
-  owner: Schema.optional(KinWorkPrincipal),
-  active: Schema.optional(Schema.Boolean),
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  source: Schema.optional(Source),
-  tag: Schema.optional(KinPartyTag),
-});
-/**
- * A list: a saved filter, read again each time, never a stored copy. The open contacts carrying a
- * tag, a campaign's audience, or the contacts at the clients and prospects a Clients filter shows;
- * or every contact of one client, closed ones too, as its page counts them.
- */
-export const KinContactListInput = Schema.Union([
-  Schema.Struct({ orgId: KinOrgId, tag: KinPartyTag }),
-  Schema.Struct({ orgId: KinOrgId, campaign: KinRecordKey }),
-  Schema.Struct({ orgId: KinOrgId, parties: KinPartiesFilter }),
-  Schema.Struct({ orgId: KinOrgId, party: KinRecordKey }),
-]);
-export type KinContactListInput = typeof KinContactListInput.Type;
-export const KIN_CONTACT_LIST_SHOWN = 200;
-/** How many rows one export carries. */
-export const KIN_CONTACT_EXPORT_MAX = 20_000;
-export const KinContactListRow = Schema.Struct({
-  ...KinContact.fields,
-  /** Who looks after its client, by name. */
-  lookedAfterBy: KinTrimmedText,
-});
-export type KinContactListRow = typeof KinContactListRow.Type;
-export const KinContactList = Schema.Struct({
-  /** By client, then by name; at most `KIN_CONTACT_LIST_SHOWN`. */
-  contacts: Schema.Array(KinContactListRow),
-  total: NonNegativeInt,
-  /** The list's name: the tag, or the campaign's name; absent for a Clients filter. */
-  title: Schema.optional(KinTrimmedText),
-  /** False for a reader who gets names only: no emails, phones or tags. */
-  details: Schema.Boolean,
-});
-export type KinContactList = typeof KinContactList.Type;
-/** The same list as a CSV file, one row per contact, made by the host. */
-export const KinContactExport = Schema.Struct({
-  filename: TrimmedNonEmptyString,
-  csv: Schema.String,
-  rows: NonNegativeInt,
-});
-export type KinContactExport = typeof KinContactExport.Type;
-
 const ChatPromiseState = Schema.Literals(["open", "done", "dropped", "mistake"]);
 export const KinChatPromise = Schema.Struct({
   chatId: KinChatId,
@@ -2175,9 +2106,6 @@ export const KIN_WORK_WS_METHODS = {
   linkAdd: "kin.work.linkAdd",
   linkRemove: "kin.work.linkRemove",
   projectNote: "kin.work.projectNote",
-  marketing: "kin.work.marketing",
-  contactList: "kin.work.contactList",
-  exportContacts: "kin.work.exportContacts",
 } as const;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
@@ -2352,21 +2280,6 @@ export const KinWorkRpcs = [
     success: KinTouchRemoveResult,
     error,
   }),
-  Rpc.make(KIN_WORK_WS_METHODS.marketing, {
-    payload: KinMarketingInput,
-    success: KinMarketing,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.contactList, {
-    payload: KinContactListInput,
-    success: KinContactList,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.exportContacts, {
-    payload: KinContactListInput,
-    success: KinContactExport,
-    error,
-  }),
 ] as const;
 
 export const KIN_WORK_RPC_SCOPES = {
@@ -2410,8 +2323,4 @@ export const KIN_WORK_RPC_SCOPES = {
   [KIN_WORK_WS_METHODS.projectPeople]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.logTouch]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.removeTouch]: AuthKinChatScope,
-  // Reads; the service shows each person only what they see in Clients.
-  [KIN_WORK_WS_METHODS.marketing]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.contactList]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.exportContacts]: AuthKinChatScope,
 } as const;

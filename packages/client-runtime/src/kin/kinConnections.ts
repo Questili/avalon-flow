@@ -1504,8 +1504,6 @@ export const KIN_CONNECTIONS_LIST = {
   notConnected: msg("Not connected"),
   connected: msg("Connected"),
   githubDetail: msg("Code and pull requests"),
-  socialDetail: msg("Posts agents draft for you"),
-  picturesDetail: msg("Pictures agents make for you"),
   stale: (time: string, resolve: M = mSource) =>
     resolve(msg`Avalon Flow's computer hasn't answered since ${{ time }}`),
   staleDetail: msg(

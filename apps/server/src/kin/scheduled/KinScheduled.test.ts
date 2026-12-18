@@ -1447,7 +1447,6 @@ it.effect.each([
         ["record_comment", {}],
         ["doc_edit", {}],
         ["files_save", {}],
-        ["social_draft", {}],
         ["project_note", {}],
         ["number_record", {}],
         ["kin_send", { text: "My results", level: "quiet" }],

@@ -17,7 +17,6 @@ import {
   ProviderInstanceId,
   KinWakeupId,
   KinRoutine,
-  KinSocialPostState,
   KinTriggerSchedule,
   KinTriggerSubject,
   KinWatchdog,
@@ -4157,6 +4156,16 @@ it.effect("every kind of schedule the server stores reaches the check-in prompt"
       ?.map((value) => value.slice(1, -1));
     expect(socialKinds?.toSorted()).toEqual(["pack", "post"]);
 
+    const socialPostStates = [
+      "proposed",
+      "removed",
+      "scheduling",
+      "scheduled",
+      "undoing",
+      "cancelled",
+      "posted",
+      "failed",
+    ] as const;
     const socialStates = {
       proposed: "Waiting for Confirm.",
       removed: "Removed from the card.",
@@ -4169,8 +4178,11 @@ it.effect("every kind of schedule the server stores reaches the check-in prompt"
       draft: "A draft date is a plan.",
       discarded: "Discarded before Confirm.",
       ready: "A pack is for someone to post by hand.",
-    } satisfies Record<KinSocialPostState | "draft" | "discarded" | "ready", string | null>;
-    for (const state of [...KinSocialPostState.literals, "draft", "discarded", "ready"] as const) {
+    } satisfies Record<
+      (typeof socialPostStates)[number] | "draft" | "discarded" | "ready",
+      string | null
+    >;
+    for (const state of [...socialPostStates, "draft", "discarded", "ready"] as const) {
       const id = `social-${state}`;
       yield* sql`INSERT INTO kin_social_posts (org_id, post_id, kind, caption, at_ms, state, agent_id,
           created_at, updated_at)

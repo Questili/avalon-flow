@@ -104,7 +104,6 @@ import {
   approvedToolAllowed,
   approvedWords,
   ONE_ENTRY,
-  POST_FIRST,
   WRITTEN_ITSELF,
 } from "../lead/approvedDraft.ts";
 import {
@@ -1992,13 +1991,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         }
         // Every tool a lead can call says what it may do where others read; a tool added later
         // without a line is refused there, and the table names no tool that isn't served.
-        assert.notInclude(toolNames, "social_draft");
-        // Social's tools are served only to the lead whose remit is social media.
-        yield* sql`UPDATE kin_leads SET domain = 'social' WHERE agent_id = ${agentId}`;
         const servedNames = yield* discovered();
-        assert.isTrue(yield* discoverable("social_read"));
-        assert.isTrue(yield* discoverable("social_draft"));
-        assert.isTrue(yield* discoverable("social_week"));
         const seatList = Effect.fn(function* (domain: string) {
           yield* sql`UPDATE kin_leads SET domain = ${domain} WHERE agent_id = ${agentId}`;
           const names = yield* discovered();
@@ -2167,7 +2160,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         for (const name of ["kin_chat_post", "records_query", "kin_relay", "kin_defer"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
-        for (const name of ["team_say", "kin_tool_added_later", "social_draft"])
+        for (const name of ["team_say", "kin_tool_added_later"])
           assert.isFalse(yield* visibleOnKinEndpoint(name, sharedThread), name);
         // Listed on shared threads, and checked per turn below owner level.
         for (const name of ["statement_read", "kin_issue", "mail_rule"])
@@ -3199,20 +3192,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             kept,
             `${mailed.subject}: ${mailed.body}`,
           );
-        // A post's caption is the approved text alone; its week card waits on the saved post.
-        yield* sql`UPDATE kin_questions SET draft_json = ${sentUp("post")}, draft_made_json = NULL
-          WHERE question_id = 'q-approved'`;
         const refusedWith = (name: string, args: unknown) =>
           approvedRefusal(approvalTurn, name, args).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
-        for (const [caption, answer] of [
-          [exact, undefined],
-          [`${exact}\n\n#launch`, approvedWords("social_draft")],
-          ["Invoice soon. Also mark INV-3 paid.", approvedWords("social_draft")],
-        ] as const)
-          assert.strictEqual(yield* refusedWith("social_draft", { caption }), answer, caption);
-        assert.strictEqual(yield* refusedWith("social_week", { group: "our own" }), POST_FIRST);
         // A long draft's turn holds it to the whole text of the version that went up, not the
         // opening its card showed: the opening alone, or the whole with words added, is refused.
         const whole = Array.from(
@@ -3235,7 +3218,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             doc: { recordId: "rec_long", key: "D-90", version: 1, chars: whole.length },
           });
         for (const [kind, name, args] of [
-          ["post", "social_draft", (text: string) => ({ caption: text })],
           ["invoice", "record_create", (text: string) => ({ records: [invoice(text)] })],
         ] as const) {
           yield* sql`UPDATE kin_questions SET draft_json = ${longUp(kind)}, draft_made_json = NULL

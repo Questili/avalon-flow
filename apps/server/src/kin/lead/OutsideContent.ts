@@ -178,7 +178,6 @@ export const OUTSIDE_TOOLS = {
   message_replace: "allowed",
   kin_chart: "allowed",
   kin_visual: "allowed",
-  kin_picture: "allowed",
   kin_chat_read: "allowed",
   // Only on its person's own typed message in their own chat; hits read after outside text are marked.
   kin_chat_search: "allowed",
@@ -309,12 +308,6 @@ export const OUTSIDE_TOOLS = {
   kin_connection_key: personTurn,
   // Only a card, from its asker's own typed message: nothing activates until they tap Turn on.
   mail_rule: "allowed",
-  // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
-  social_read: "allowed",
-  social_lookup: "allowed",
-  social_draft: "allowed",
-  social_week: "allowed",
-  social_pack: "allowed",
   ...SALES_OUTSIDE_TOOLS,
   // Clones and project changes, browser and device driving, rendered HTML (`OUTSIDE_HTML_REFUSAL`),
   // attachment uploads, PR watches and guide writes, and secret requests stay refused.

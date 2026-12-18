@@ -1,7 +1,6 @@
 import { capText } from "../text.ts";
 import {
   KIN_DOC_CARD,
-  KIN_SOCIAL_PLATFORM_LABELS,
   KinAgentId,
   KinChatError,
   KinChoiceCardState,
@@ -12,7 +11,6 @@ import {
   KinPersonId,
   KinRecordId,
   KinRecordKey,
-  type KinSocialPlatform,
   KinWakeupId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -30,7 +28,7 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import { destinationRefusal, DRAFT_WORDS, draftDetail, draftLine } from "../questions/approval.ts";
 import { sendUpFromCard } from "../questions/askPerson.ts";
 import { askedBy } from "../questions/openQuestions.ts";
-import { postsTo } from "../social/rows.ts";
+import { platformLabel } from "../textLimits.ts";
 import { draftOnCard, isLongDraft } from "./draftOpening.ts";
 import type { Lead } from "./leadWork.ts";
 import { iso, unavailable } from "./recordRows.ts";
@@ -57,7 +55,7 @@ const cardHolds = Schema.is(KinChoiceCardState.fields.detail);
  */
 export const draftCardOf = Effect.fn("KinDraftCards.of")(function* (
   lead: Lead,
-  draft: { readonly kind: KinDraftKind; readonly on?: KinSocialPlatform | undefined },
+  draft: { readonly kind: KinDraftKind; readonly on?: string | undefined },
   doc: {
     readonly text: string;
     readonly partyId: string | null;
@@ -91,7 +89,6 @@ export const draftCardOf = Effect.fn("KinDraftCards.of")(function* (
           record_id AS "recordId", key, title FROM kin_records
         WHERE org_id = ${lead.orgId} AND record_id = ${doc.partyId} AND register_id = 'clients'`;
   const on = draft.kind === "post" ? draft.on : undefined;
-  const posts = draft.kind !== "post" || (yield* postsTo(lead.orgId, on, client?.recordId ?? null));
   const sendTo = own && by !== undefined ? by : undefined;
   const { text, whole } = { whole: undefined, ...draftOnCard(doc.text, doc.version, doc.key) };
   const [names] =
@@ -115,14 +112,6 @@ export const draftCardOf = Effect.fn("KinDraftCards.of")(function* (
           },
         }),
     ...(sendTo === undefined ? {} : { sendTo }),
-    ...(!posts && by !== undefined
-      ? {
-          noAccount: {
-            service: on === undefined ? "social media" : KIN_SOCIAL_PLATFORM_LABELS[on],
-            by,
-          },
-        }
-      : {}),
     ...(whole === undefined ? {} : { whole }),
   } satisfies KinDocCardDraft;
   return {
@@ -134,7 +123,7 @@ export const draftCardOf = Effect.fn("KinDraftCards.of")(function* (
           text: doc.text.trim(),
           line: draftLine(
             draft.kind,
-            on === undefined ? undefined : KIN_SOCIAL_PLATFORM_LABELS[on],
+            on === undefined ? undefined : platformLabel(on),
             client?.title,
           ),
         }),
@@ -230,7 +219,7 @@ export const sendUp = Effect.fn("KinDraftCards.sendUp")(
     const tooLong = destinationRefusal(
       draft.kind,
       long ? doc.body : draft.text,
-      draft.on === undefined ? undefined : KIN_SOCIAL_PLATFORM_LABELS[draft.on],
+      draft.on === undefined ? undefined : platformLabel(draft.on),
     );
     if (tooLong !== undefined)
       return yield* new KinChatError({ reason: "invalid_state", message: tooLong });
@@ -255,7 +244,7 @@ export const sendUp = Effect.fn("KinDraftCards.sendUp")(
         ...(long
           ? { doc: { recordId: card.recordId, key: doc.key, version: doc.version, text: doc.body } }
           : {}),
-        ...(draft.on === undefined ? {} : { on: KIN_SOCIAL_PLATFORM_LABELS[draft.on] }),
+        ...(draft.on === undefined ? {} : { on: platformLabel(draft.on) }),
         madeIn: docCardTurn(row.clientMessageId),
       },
       {

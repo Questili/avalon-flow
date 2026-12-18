@@ -317,10 +317,6 @@ vi.mock("./KinHostTroubleCard", () => ({ KinHostTroubleCard: () => null }));
 vi.mock("./KinMailRuleCard", () => ({ KinMailRuleCard: () => null }));
 vi.mock("./KinMemoryChangesCard", () => ({ KinMemoryChangesCard: () => null }));
 vi.mock("./KinMoneyInCheckCard", () => ({ KinMoneyInCheckCard: () => null }));
-vi.mock("./KinSocialCards", () => ({
-  KinSocialPackCard: () => null,
-  KinSocialWeekCard: () => null,
-}));
 vi.mock("./KinStatementCards", () => ({
   KinStatementPasswordCard: () => null,
   KinStatementReviewCard: () => null,

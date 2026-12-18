@@ -7,7 +7,6 @@ import { KinNextPageCursor, KinPageInputFields, KinRequestId } from "./kinSchema
 import { KinConnectionId } from "./kinConnections.ts";
 import { KinEmbed } from "./kinEmbed.ts";
 import { KinMemoryItemId, KinWorkerId } from "./kinLead.ts";
-import { KinSocialPlatform } from "./kinSocial.ts";
 import {
   KinAgentId,
   KinChatError,
@@ -637,7 +636,7 @@ export const KinDocCardDraft = Schema.Struct({
   /** The draft as filed, in markdown; Copy text takes it without the marks. */
   text: KinText,
   /** For a post: where it goes. */
-  on: Schema.optional(KinSocialPlatform),
+  on: Schema.optional(KinTrimmedText),
   /** The client it was filed for; Send to sends it for this client only. */
   client: Schema.optional(KinRecordRef),
   /** Who "Send to" sends it up to: set only in a teammate's own chat with the agent. */
