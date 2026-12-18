@@ -238,7 +238,6 @@ const ownersKeep: Condition = () => Effect.succeed(false);
 // A shared thread lists these tools. Each call checks everyone behind this particular turn.
 const ownerLevelTools = {
   agent_update: "agents",
-  team_open: "agents",
   memory_label: "agents",
   kin_github_watch: "connections",
   payment_record: "books",
@@ -313,8 +312,6 @@ export const SHARED_TOOLS = {
   kin_relay: "allowed",
   // Only a card, to the owners when a teammate asks; their tap applies it. Listing is everyone's.
   handover: "allowed",
-  // Speaking needs the agent's discussion turn, not just an owner-level asker.
-  team_say: "refused",
   memory_search: "team_memory",
   memory_read: "team_memory",
   memory_write: "team_memory",

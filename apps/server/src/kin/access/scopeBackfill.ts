@@ -183,7 +183,7 @@ export interface ChatScopeFacts {
 
 /**
  * One person's chat with an agent is theirs alone. A group's sight is its members', which no
- * compartment names, and the Team room is the owner level's: both start in `owners`.
+ * compartment names, so it starts in `owners`.
  */
 export const chatScope = (facts: ChatScopeFacts): KinScopeId => {
   const [only, ...others] = new Set(facts.people);

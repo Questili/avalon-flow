@@ -715,8 +715,7 @@ export function KinChatListItem(props: {
   // The open chat reads itself straight back, so only another chat can be marked unread.
   const marksUnread = canMarkUnread && !props.active && kinChatListRowMarksUnread(row);
   const pins = canPin && props.pinnable === true;
-  // The Team room is muted for good: it offers no unmute.
-  const mutes = canMute && !row.teamRoom;
+  const mutes = canMute;
   const hasActions = pins || mutes || marksUnread;
   const togglePin = () =>
     void runPin({
@@ -896,12 +895,6 @@ export function KinChatListItem(props: {
               </span>
             ) : null}
             {unread ? <Badge size="sm">{view.unread}</Badge> : null}
-            {row.quietNew ? (
-              <span
-                aria-hidden
-                className="size-2 shrink-0 rounded-full bg-sidebar-muted-foreground"
-              />
-            ) : null}
           </span>
           {row.company && props.me !== undefined ? (
             <KinRoomLine environmentId={props.environmentId} chat={chat} me={props.me} />

@@ -183,25 +183,15 @@ export const ownerSessionWake = Effect.fn("KinSessionAudience.ownerWake")(functi
         json_extract(e.json, '$.chatId') = ${chatId} AND json_type(e.json, '$.origin') IS NULL
         AND m.chat_id = ${chatId} AND m.status = 'posted' AND m.origin_json IS NULL AND m.relay_json IS NULL
         AND NOT ${sql.literal(takenPrivateSql("m"))} AND ${visibleToPeople(sql, "m")}
-        AND (m.discussion_id IS NULL OR EXISTS (SELECT 1 FROM kin_discussions d
-          WHERE d.org_id = m.org_id AND d.discussion_id = m.discussion_id
-            AND d.chat_id = m.chat_id
-            AND (d.ask_chat_id = m.chat_id OR EXISTS (SELECT 1 FROM kin_messages asked
-              WHERE asked.org_id = d.org_id AND asked.chat_id = d.chat_id
-                AND d.open_key = 'message:' || asked.message_id
-                AND asked.discussion_id = d.discussion_id AND asked.author_kind = 'human'
-                AND asked.author_person_id = ${scope.owner}
-                AND asked.origin_json IS NULL AND asked.relay_json IS NULL))))
-        AND ((json_extract(e.json, '$.provenance._tag') = 'human'
-          AND json_extract(e.json, '$.provenance.personId') = ${scope.owner}
-          AND EXISTS (SELECT 1 FROM kin_chat_members member
-            WHERE member.org_id = e.org_id AND member.chat_id = ${chatId}
-              AND member.principal_kind = 'person' AND member.left_at IS NULL
-              AND member.person_id = ${scope.owner}
-              AND member.member_id = json_extract(e.json, '$.provenance.memberId'))
-          AND (e.tag = 'chat.reaction' OR (m.author_kind = 'human' AND m.author_person_id = ${scope.owner})))
-        OR (e.tag = 'chat.message' AND m.discussion_id IS NOT NULL AND m.author_kind = 'agent'
-          AND m.author_agent_id = json_extract(e.json, '$.provenance.agentId')))
+        AND m.discussion_id IS NULL
+        AND json_extract(e.json, '$.provenance._tag') = 'human'
+        AND json_extract(e.json, '$.provenance.personId') = ${scope.owner}
+        AND EXISTS (SELECT 1 FROM kin_chat_members member
+          WHERE member.org_id = e.org_id AND member.chat_id = ${chatId}
+            AND member.principal_kind = 'person' AND member.left_at IS NULL
+            AND member.person_id = ${scope.owner}
+            AND member.member_id = json_extract(e.json, '$.provenance.memberId'))
+        AND (e.tag = 'chat.reaction' OR (m.author_kind = 'human' AND m.author_person_id = ${scope.owner}))
         THEN 1 ELSE 0 END
       WHEN e.tag = 'task.finished' AND EXISTS (SELECT 1 FROM kin_agent_threads t
         WHERE t.org_id = e.org_id AND t.agent_id = e.agent_id AND t.chat_id = ${chatId}

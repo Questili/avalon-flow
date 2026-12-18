@@ -41,7 +41,6 @@ import { KinServer } from "../../KinServer.ts";
 import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
 import { KinHandoff } from "../Handoff.ts";
 import { KinEventQueue } from "../KinEventQueue.ts";
-import { KinTeam } from "../../team/KinTeam.ts";
 import { KinLevelGate } from "../LevelGate.ts";
 import { LeadMemory, resolveLead } from "../LeadMemory.ts";
 import { readPeople } from "../peopleRead.ts";
@@ -114,8 +113,7 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
           isKinChatError(error) && error.reason === "not_found"
             ? new KinChatError({
                 reason: "not_found",
-                message:
-                  "No schedule or check-in matches that. If it's a workflow in a Space (space_read without space lists them by Space), pause, resume or run it with space_shape: space and workflow {action, target}.",
+                message: "No schedule or check-in matches that.",
               })
             : error,
         ),
@@ -228,16 +226,6 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
         postTo,
         Option.getOrUndefined(bridge)?.recordRelayAttempt,
       );
-    }),
-  ),
-  team_open: McpToolAccess.actsAsCaller(
-    Effect.fn("KinLeadToolkit.teamOpen")(function* (input) {
-      return yield* (yield* KinTeam).open(yield* McpInvocationContext, input);
-    }),
-  ),
-  team_say: McpToolAccess.actsAsCaller(
-    Effect.fn("KinLeadToolkit.teamSay")(function* (input) {
-      return yield* (yield* KinTeam).say(yield* McpInvocationContext, input);
     }),
   ),
   kin_ask: McpToolAccess.actsAsCaller(

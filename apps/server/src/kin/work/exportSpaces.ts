@@ -30,7 +30,6 @@ export const spacesFor = (viewer: PersonIdentity) =>
               rev,
               from,
               team,
-              processes = [],
               history: firstHistory,
               historyBefore,
               people,
@@ -81,29 +80,6 @@ export const spacesFor = (viewer: PersonIdentity) =>
               });
             }
             const editors = (team?.editors ?? []).map((pid) => names.get(`person:${pid}`) ?? pid);
-            const workflows = processes.map(
-              ({
-                id,
-                name,
-                rev,
-                status,
-                summary,
-                otherMaker,
-                manual,
-                recordList,
-                listArchived,
-              }) => ({
-                id,
-                name,
-                rev,
-                status,
-                summary,
-                ...(otherMaker === undefined ? {} : { otherMaker }),
-                ...(manual ? { manual: true } : {}),
-                ...(recordList === undefined ? {} : { recordList }),
-                ...(listArchived ? { listArchived: true } : {}),
-              }),
-            );
             return {
               row: {
                 id,
@@ -113,7 +89,6 @@ export const spacesFor = (viewer: PersonIdentity) =>
                 body,
                 fields: team?.fields,
                 ...(editors.length > 0 ? { editors } : {}),
-                workflows,
                 ...(history.length > 0 ? { history } : {}),
                 ...(namedTeamHistory.length > 0 ? { teamHistory: namedTeamHistory } : {}),
               },
@@ -124,10 +99,6 @@ export const spacesFor = (viewer: PersonIdentity) =>
                   page.title ?? page.id,
                   ...blockLines(page.blocks),
                 ]),
-                ...workflows.map(
-                  (flow) =>
-                    `Workflow: ${flow.name} (${flow.status}${flow.otherMaker ? `, by ${flow.otherMaker}` : ""})${flow.summary ? `\n${flow.summary}` : ""}`,
-                ),
                 ...history.map(
                   (note) =>
                     `Layout rev ${note.rev} (${note.at}) by ${note.by} (${note.via})${note.why ? `: ${note.why}` : ""}`,

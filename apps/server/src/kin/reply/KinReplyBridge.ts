@@ -11,7 +11,6 @@ import {
   KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatError,
   RunId,
   KinEvent,
@@ -306,7 +305,6 @@ export class KinReplySendError extends Schema.TaggedError<KinReplySendError>()(
   "KinReplySendError",
   {
     reason: Schema.Literals([
-      "team",
       "quiet",
       "already skipped",
       "already sent",
@@ -1263,7 +1261,7 @@ const make = Effect.gen(function* () {
 
   const wholeReply = Effect.fn("KinReplyBridge.wholeReply")(function* (wake: Wake) {
     const [row] = yield* sql<{ whole: number }>`SELECT (
-      c.team_id = ${KIN_TEAM_ROOM_TEAM_ID} OR EXISTS (
+      EXISTS (
         SELECT 1 FROM kin_events e WHERE e.org_id = c.org_id AND e.wakeup_id = ${wake.wakeupId}
           AND ((e.tag = 'pulse' AND json_extract(e.json, '$.checkIn') IS NOT NULL)
             OR (e.tag = 'routine' AND json_extract(e.json, '$.routine') IN ('morning_brief', 'evening_summary')))
@@ -1451,7 +1449,7 @@ const make = Effect.gen(function* () {
       }
       const text = yield* replyText(wake, heldText);
       const last = segments.at(-1)!;
-      if (wake.lane.team === true || wake.lane.quiet === true) {
+      if (wake.lane.quiet === true) {
         setOutcome("dropped");
         yield* droppedReply("reply.quiet");
         continue;
@@ -1756,7 +1754,6 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (wake.skipped !== undefined)
           return yield* new KinReplySendError({ reason: "already skipped" });
-        if (wake.lane.team === true) return yield* new KinReplySendError({ reason: "team" });
         if (wake.lane.quiet === true) return yield* new KinReplySendError({ reason: "quiet" });
         const baseHash = yield* digest
           .digest(
@@ -2892,7 +2889,7 @@ const make = Effect.gen(function* () {
       }
       const followUp = followUpFor({
         ...first,
-        finalText: first.finalText && wake.lane.team !== true && wake.lane.quiet !== true,
+        finalText: first.finalText && wake.lane.quiet !== true,
         owed: wake.lane.owed,
         voice: wake.lane.voice,
         withheld: wake.withheld !== null,

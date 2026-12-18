@@ -66,7 +66,7 @@ export const inAskTurn = Effect.fn("KinAskTool.inTurn")(function* <A, E, R>(
 ) {
   const lead = { ...caller, wakeupId: KinWakeupId.make(caller.wakeupId) };
   const lane = yield* laneFor(lead);
-  if (Option.isNone(lane) || lane.value.quiet || lane.value.team)
+  if (Option.isNone(lane) || lane.value.quiet)
     return yield* denied("Ask in the chat that needs the answer, not from this turn.");
   const chatId = lane.value.chatId;
   const gate = yield* KinLevelGate;

@@ -96,7 +96,6 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as DreamRunner from "../dreaming/DreamRunner.ts";
 import * as DreamSession from "../dreaming/DreamSession.ts";
 import * as Handoff from "./Handoff.ts";
-import * as Team from "../team/KinTeam.ts";
 import * as GitHubWatch from "../github/GitHubWatch.ts";
 import * as TaskWake from "./TaskWake.ts";
 import * as DelegatedTasks from "./DelegatedTasks.ts";
@@ -259,7 +258,6 @@ const runner = Layer.effectDiscard(
     const native = yield* Effect.serviceOption(KinSchedules.KinSchedules);
     const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
     const hub = yield* KinChatHub;
-    const team = yield* Effect.serviceOption(Team.KinTeam);
     // A cleared chat's messages are gone, so are the words memory quoted from them.
     if (!(yield* isSealed) && Option.isSome(writer))
       yield* (yield* hub.subscribeAll).pipe(
@@ -292,11 +290,6 @@ const runner = Layer.effectDiscard(
         "kin-memory-maintenance",
         yield* memoryMaintenance(writer),
       );
-      if (Option.isSome(team))
-        yield* Context.get(context, Scheduler.Scheduler).register(
-          "kin-team-sweep",
-          team.value.sweep(),
-        );
       yield* Context.get(context, Scheduler.Scheduler).register("kin-bills", billsSweep());
       yield* Layer.build(dreamRuntime.pipe(Layer.provide(Layer.succeedContext(context)))).pipe(
         Effect.catchCause((cause) => Effect.logError("Kin dreams unavailable", { cause })),
@@ -366,8 +359,7 @@ const registration = Layer.mergeAll(
   registerLeadToolkit(KinPictureToolkit, pictureHandlers),
   registerLeadToolkit(KinPulseToolkit, pulseHandlers),
 );
-// The owner's Undo on a memory change card and a decided discussion's save run on this writer.
-// Attached below the Team room, so a save its scope waits for at a stop still finds it.
+// The owner's Undo on a memory change card and a card decision's save run on this writer.
 const memoryWriter = Layer.effectDiscard(
   Effect.gen(function* () {
     const writer = yield* Writer.MemoryWriter;
@@ -531,7 +523,6 @@ const production = withServices(
   ).pipe(
     Layer.provide(ReplyBridge.layer),
     Layer.provideMerge(documents),
-    Layer.provideMerge(Team.layer),
     Layer.provideMerge(Handoff.layer),
     Layer.provideMerge(toolkit),
     Layer.provide(OfflineCatchUp.layer),

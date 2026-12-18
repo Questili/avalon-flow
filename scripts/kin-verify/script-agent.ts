@@ -156,7 +156,7 @@ function filler(before: string, prompt: string) {
   const events = (text: string) => [...text.matchAll(/"event"\s*:\s*"([^"]+)"/g)].at(-1)?.[1];
   // A mail rule's marker is in its quoted words, which may come before the event it woke on.
   const eventId = events(before) ?? events(prompt);
-  const chatId = /(?:Your reply goes to chat|in the Team room, chat) "([^"]+)"/.exec(prompt)?.[1];
+  const chatId = /Your reply goes to chat "([^"]+)"/.exec(prompt)?.[1];
   const fill = (value: unknown): unknown =>
     value === "$event"
       ? eventId
@@ -275,55 +275,6 @@ async function callAll(
   return results;
 }
 
-/**
- * A Team-room discussion played from `<verify dir>/team-play.json`: `{steps: [{agent, calls} |
- * {agent, pass: true}]}` in the order Kin should wake them. Each Team-room turn takes the next
- * step: run its calls if the step is this agent's, else pass and log a mismatch, so a wrong turn
- * order fails the script instead of drifting. `team-play.log.jsonl` gets one line per turn.
- */
-async function teamTurn(host: TurnHost, prompt: string): Promise<Turn | undefined> {
-  const { directory, connect } = host;
-  const playPath = NodePath.join(directory, "team-play.json");
-  if (!/Team room turn/.test(prompt) || !NodeFS.existsSync(playPath)) return undefined;
-  const play = JSON.parse(NodeFS.readFileSync(playPath, "utf8")) as {
-    steps: ReadonlyArray<{
-      agent: string;
-      pass?: boolean;
-      calls?: ReadonlyArray<Call>;
-    }>;
-  };
-  const logPath = NodePath.join(directory, "team-play.log.jsonl");
-  const done = NodeFS.existsSync(logPath)
-    ? NodeFS.readFileSync(logPath, "utf8").split("\n").filter(Boolean).length
-    : 0;
-  if (connect === undefined) return { reply: "No MCP server." };
-  const client = await connect();
-  const leads = (await client.call("kin_leads", {})) as {
-    result?: { structuredContent?: { leads?: ReadonlyArray<{ name: string; you: boolean }> } };
-  };
-  const me = leads.result?.structuredContent?.leads?.find((lead) => lead.you)?.name ?? "unknown";
-  const step = play.steps[done];
-  const log = (entry: object) =>
-    NodeFS.appendFileSync(logPath, `${JSON.stringify({ step: done, agent: me, ...entry })}\n`);
-  if (step === undefined || step.agent !== me) {
-    log({ did: "mismatch", expected: step?.agent ?? "no more steps" });
-    return { reply: "Pass." };
-  }
-  if (step.pass === true) {
-    log({ did: "passed" });
-    return { reply: "Pass." };
-  }
-  log({
-    did: "ran",
-    results: await callAll(
-      { ...host, connect: async () => client },
-      step.calls ?? [],
-      filler(prompt, prompt),
-    ),
-  });
-  return { reply: "Said." };
-}
-
 /** A pulse can share a turn with a new message. Markers in chat history and pulse facts are old. */
 function turnEvents(prompt: string) {
   let pulse: { scheduleId?: string } | undefined;
@@ -382,9 +333,6 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
   const { directory, connect, signal } = host;
   await capture(host, prompt).catch(() => undefined);
   if (signal?.aborted) return { reply: "" };
-  const team = await teamTurn(host, prompt);
-  if (signal?.aborted) return { reply: "" };
-  if (team !== undefined) return team;
   const trigger = /^This turn was started by .+, not by a person[.,]/m.test(prompt);
   const { pulse, marker, ruled } = turnEvents(prompt);
   const checkIn = pulse?.scheduleId;

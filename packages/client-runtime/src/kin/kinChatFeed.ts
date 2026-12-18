@@ -5,7 +5,6 @@ import { KIN_FOLD_MESSAGE, kinFoldStart } from "./kinFold.ts";
 import { kinMessageText } from "./kinMessagePage.ts";
 import {
   EnvironmentAuthorizationError,
-  KIN_TEXT_LOCALE,
   KinChatError,
   KIN_REPLY_FAILURE_PREFIX,
   type KinMessagesRetryInput,
@@ -32,7 +31,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 
-import { formatConjunctionList } from "../listFormat.ts";
 import { kinAttachmentSummary } from "./kinAttachments.ts";
 import { kinMessageOnMyClock } from "./kinAway.ts";
 import { kinHostLink, type KinRouteHost } from "./kinHost.ts";
@@ -276,12 +274,10 @@ export type KinFeedRow =
       readonly retry: KinMessagesRetryInput | null;
       /** The task or project a hand-off notice is about, to open from the line; null for none. */
       readonly open: KinNoticeOpen | null;
-      /** The Team-room discussion the line names, to open from it; null for none. */
-      readonly discussionId: string | null;
     }
   /**
    * Words carried into this chat (`relay`): `sent_by` what one agent asked another, `reply_from`
-   * the answer or a Team-room outcome (`discussionId` links it). With `personLabel`, a person's
+   * the answer. With `personLabel`, a person's
    * words an agent passed on ("Sent by Rhea, via Chief of staff"), `text` their words alone.
    * `summary` is the one line an agent's row folds to; null keeps the row open (`kinRelaySummary`).
    */
@@ -291,7 +287,6 @@ export type KinFeedRow =
       readonly message: KinMessage;
       readonly relay: "sent_by" | "reply_from";
       readonly agentLabel: string;
-      readonly discussionId: string | null;
       readonly summary: string | null;
       readonly personLabel?: string;
       readonly text?: string;
@@ -302,39 +297,7 @@ export type KinFeedRow =
    * A centred time divider: it starts each local day and any message after a quiet gap
    * (`KIN_TIME_GAP_MS`). `label` is relative to the day the rows were built on.
    */
-  | { readonly type: "day"; readonly key: string; readonly label: string }
-  | {
-      readonly type: "fold";
-      readonly key: string;
-      readonly runId: string;
-      readonly count: number;
-      readonly authors: ReadonlyArray<string>;
-      /** The run's last `decision` message body, if it reached one. */
-      readonly decision: string | null;
-      /** The Team-room discussion the run is, or null for any other run. */
-      readonly discussionId: string | null;
-      /** The discussion is still going, as its host last said; false for any other run. */
-      readonly open: boolean;
-      readonly expanded: boolean;
-      /** The run's latest seq, seen once the fold is on screen. */
-      readonly lastSeq: number;
-    };
-
-type KinFoldFeedRow = Extract<KinFeedRow, { readonly type: "fold" }>;
-
-/** "Tech lead and Agent talked it over": who a folded run's agents are, and whether they still are. */
-export const kinFoldTalk = (row: Pick<KinFoldFeedRow, "authors" | "open">) =>
-  `${row.authors.length === 0 ? "Agents" : formatConjunctionList(row.authors, KIN_TEXT_LOCALE)} ${row.open ? "are still talking it over" : "talked it over"}`;
-
-/** A folded run's decision, as its first line in plain text; the decision itself is markdown. */
-export const kinFoldDecision = (row: Pick<KinFoldFeedRow, "decision">) =>
-  row.decision === null
-    ? null
-    : (row.decision
-        .split("\n")
-        .find((line) => line.trim().length > 0)
-        ?.replace(/[*_`#>]/g, "")
-        .trim() ?? "");
+  | { readonly type: "day"; readonly key: string; readonly label: string };
 
 function kinAuthorLabel(message: KinMessage, viewer: KinFeedViewer): string {
   const { author } = message;
@@ -463,13 +426,6 @@ const noticeText = (body: string, hasRetry: boolean) =>
     "'s reply didn't arrive.",
   );
 
-// Only Team-room discussions fold multi-agent turns; parallel named replies in a group stay visible.
-const foldRunId = (message: KinMessage) =>
-  message.author._tag === "agent" &&
-  (message.discussionId !== undefined || message.floorRunId?.startsWith("team:") === true)
-    ? message.floorRunId
-    : null;
-
 type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
 
 // A bridged reply shares its draft's key, so the list keeps the bubble when the message lands.
@@ -543,24 +499,10 @@ const authorKey = (message: KinMessage) =>
 // What one agent passed another is that agent's input: a device may still hold rows sent before.
 const handoffPrefixes = ["kin-handoff:", "kin-handoff-back:"] as const;
 const isAgentHandoff = (message: KinMessage) =>
-  message.discussionId === undefined &&
   message.relay?.personId === undefined &&
   handoffPrefixes.some((prefix) => message.messageId.startsWith(prefix));
 
 type FeedEntry = KinMessage | KinHeldDraft;
-
-const FLOOR_RUN_ID = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
-
-// A Team-room ask spends a floor grant; team_say writes into the discussion's synthetic run.
-function teamCardScope(card: KinMessage, reply: KinMessage) {
-  return (
-    card.discussionId === undefined &&
-    card.floorRunId !== null &&
-    FLOOR_RUN_ID.test(card.floorRunId) &&
-    reply.discussionId !== undefined &&
-    reply.floorRunId === `team:${reply.discussionId}`
-  );
-}
 
 function sameCardTurn(card: KinMessage, entry: FeedEntry) {
   if (entry.sourceWakeupId === undefined || entry.sourceWakeupId !== card.sourceWakeupId)
@@ -569,8 +511,7 @@ function sameCardTurn(card: KinMessage, entry: FeedEntry) {
     return (
       card.author._tag === "agent" &&
       card.author.agentId === entry.agentId &&
-      card.floorRunId === null &&
-      card.discussionId === undefined
+      card.floorRunId === null
     );
   return (
     entry.kind === "text" &&
@@ -582,10 +523,7 @@ function sameCardTurn(card: KinMessage, entry: FeedEntry) {
     entry.orgId === card.orgId &&
     entry.chatId === card.chatId &&
     // A card Kin posts for the turn spends no floor run, as while its reply is still a draft.
-    ((entry.discussionId === card.discussionId &&
-      (entry.floorRunId === card.floorRunId ||
-        (card.floorRunId === null && card.discussionId === undefined))) ||
-      teamCardScope(card, entry)) &&
+    (entry.floorRunId === card.floorRunId || card.floorRunId === null) &&
     entry.relay === undefined
   );
 }
@@ -610,7 +548,6 @@ function replyBeforeCards(
   const entries: ReadonlyArray<FeedEntry> =
     drafts.length === 0 ? messages : [...messages, ...drafts];
   const ordered: FeedEntry[] = [];
-  const teamCardRuns = new Map<KinMessage, string>();
   let cards: KinMessage[] = [];
   for (const entry of entries) {
     const draft = "draftId" in entry;
@@ -623,17 +560,10 @@ function replyBeforeCards(
       cards = [];
     }
     if (card) cards.push(entry);
-    else {
-      ordered.push(entry);
-      if (!draft && cards.length > 0 && teamCardScope(cards[0]!, entry)) {
-        for (const held of cards) teamCardRuns.set(held, entry.floorRunId!);
-        ordered.push(...cards);
-        cards = [];
-      }
-    }
+    else ordered.push(entry);
   }
   ordered.push(...cards);
-  return { ordered: placeDeferredAsks(ordered), teamCardRuns };
+  return placeDeferredAsks(ordered);
 }
 
 // An unrelated row can break the ordinary grouping; only these asks still belong below their words.
@@ -710,7 +640,6 @@ function continuesReply(previous: KinMessage, next: KinMessage) {
     previous.body.trim() === "" ||
     next.body.trim() === "" ||
     previous.floorRunId !== next.floorRunId ||
-    previous.discussionId !== next.discussionId ||
     !sameCardTurn(previous, next)
   )
     return false;
@@ -764,7 +693,7 @@ function cardFooterAnchors(rows: ReadonlyArray<KinFeedRow>) {
   return anchors;
 }
 
-// Do this after folding: neither a collapsed discussion nor an intervening row lends out footers.
+// An intervening row lends out no footers.
 function placeReplyFooters(rows: ReadonlyArray<KinFeedRow>) {
   const anchors = cardFooterAnchors(rows);
   const footers = new Map<number, ReplyFooterRow[]>();
@@ -817,21 +746,12 @@ function repliedTurns(messages: ReadonlyArray<KinMessage>) {
   return turns;
 }
 
-/**
- * A floor run of two or more consecutive messages from more than one agent folds into one line;
- * an expanded run lists its messages after that line. One agent's run shows as grouped bubbles.
- */
+/** A chat's rows: messages, held drafts, notices and time dividers, in reading order. */
 export function buildKinFeedRows(
   messages: ReadonlyArray<KinMessage>,
   viewer: KinFeedViewer,
-  expandedRuns: ReadonlySet<string>,
   now: Date = kinNow(),
   drafts: ReadonlyArray<KinHeldDraft> = [],
-  /**
-   * The Team room, where discussions are the point: each opens by default under its line, and
-   * `expandedRuns` lists the ones the viewer closed.
-   */
-  openRuns = false,
   /** The host's `clearUpdates`: a turn's progress updates go once its reply is posted. */
   clearUpdates = false,
 ): ReadonlyArray<KinFeedRow> {
@@ -851,10 +771,8 @@ export function buildKinFeedRows(
         message.kind !== "widget_action",
     )
     .map((message) => kinMessageOnMyClock(message));
-  const { ordered, teamCardRuns } = replyBeforeCards(visible, drafts);
-  const runOf = (message: KinMessage) => teamCardRuns.get(message) ?? foldRunId(message);
+  const ordered = replyBeforeCards(visible, drafts);
   const rows: KinFeedRow[] = [];
-  const foldKeys = new Set<string>();
   let previousAuthor: string | null = null;
   let previousDay: string | null = null;
   let previousAt: string | null = null;
@@ -892,7 +810,6 @@ export function buildKinFeedRows(
         message,
         relay: "sent_by",
         agentLabel: viewer.agentNames.get(passedOn.agentId) ?? kinAuthorLabel(message, viewer),
-        discussionId: null,
         summary: null,
         personLabel: passedOn.personName ?? "A teammate",
         text: kinRelayWords(message.body),
@@ -908,7 +825,6 @@ export function buildKinFeedRows(
         message,
         relay: message.relay.kind,
         agentLabel: viewer.agentNames.get(message.relay.agentId) ?? "Another agent",
-        discussionId: message.discussionId ?? null,
         summary: kinRelaySummary(message, message.relay.kind),
         ...kinRelayAfterReading(message.relay),
       });
@@ -944,7 +860,6 @@ export function buildKinFeedRows(
         openAgents: noAgent,
         retry,
         open: kinNoticeOpen(message),
-        discussionId: message.discussionId ?? null,
       });
       previousAuthor = null;
       return;
@@ -989,61 +904,9 @@ export function buildKinFeedRows(
     previousAuthor = author;
   };
 
-  for (let index = 0; index < ordered.length;) {
-    const first = ordered[index]!;
-    if ("draftId" in first) {
-      pushDraft(first);
-      index += 1;
-      continue;
-    }
-    const runId = runOf(first);
-    if (runId === null) {
-      pushMessage(first);
-      index += 1;
-      continue;
-    }
-    const run: KinMessage[] = [first];
-    let end = index + 1;
-    while (end < ordered.length) {
-      const entry = ordered[end]!;
-      if ("draftId" in entry || runOf(entry) !== runId) break;
-      run.push(entry);
-      end += 1;
-    }
-    if (new Set(run.map(authorKey)).size < 2) {
-      run.forEach(pushMessage);
-      index = end;
-      continue;
-    }
-    startDay(first);
-    const authors = [...new Set(run.map((message) => kinAuthorLabel(message, viewer)))];
-    const decision =
-      run.findLast((message) => message.intent === "decision" && message.status !== "deleted")
-        ?.body ?? null;
-    const last = run.reduce((latest, message) => (message.seq > latest.seq ? message : latest));
-    const expanded = expandedRuns.has(runId) !== openRuns;
-    // Keyed by run so a page prepended into the run keeps the row; a run split by another
-    // author falls back to its first message.
-    const key = foldKeys.has(`fold:${runId}`)
-      ? `fold:${runId}:${first.messageId}`
-      : `fold:${runId}`;
-    foldKeys.add(key);
-    rows.push({
-      type: "fold",
-      key,
-      runId,
-      count: run.length,
-      authors,
-      decision,
-      discussionId: last.discussionId ?? null,
-      open: last.discussionId !== undefined && last.discussionOpen === true,
-      expanded,
-      lastSeq: last.seq,
-    });
-    previousAuthor = null;
-    if (expanded) run.forEach(pushMessage);
-    else previousAt = last.createdAt;
-    index = end;
+  for (const entry of ordered) {
+    if ("draftId" in entry) pushDraft(entry);
+    else pushMessage(entry);
   }
   return placeReplyFooters(
     superseded.size === 0 ? rows : rows.filter((_, index) => !superseded.has(index)),
@@ -1394,8 +1257,6 @@ export function kinRowSeq(row: KinFeedRow): number {
     case "system":
     case "relay":
       return row.message.seq;
-    case "fold":
-      return row.lastSeq;
     case "day":
     case "draft":
     case "footer":
@@ -1495,10 +1356,9 @@ export function kinSeqToMarkRead(input: {
   return input.latestSeq;
 }
 
-/** What a chat has left to mark read: the Team room shows no count, but its "new" dot clears on read. */
-export const kinUnreadToMark = (
-  summary: { readonly unread: number; readonly fresh?: boolean | undefined } | undefined,
-) => (summary === undefined ? null : summary.fresh === true ? 1 : summary.unread);
+/** What a chat has left to mark read. */
+export const kinUnreadToMark = (summary: { readonly unread: number } | undefined) =>
+  summary === undefined ? null : summary.unread;
 
 /** Whether a refused mark may be retried: the reader came back online or back to the chat. */
 export const kinMarkReadRearms = (

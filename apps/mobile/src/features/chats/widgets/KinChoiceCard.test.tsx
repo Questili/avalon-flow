@@ -1497,7 +1497,6 @@ it("a withheld group card notice renders as a system line with its ended status 
       onRetry={null}
       retryDisabled={false}
       onOpen={() => {}}
-      onOpenDiscussion={null}
       onLinkPress={() => {}}
       onOpenAgents={() => {}}
       askContext={{

@@ -4,7 +4,6 @@ import {
   IsoDateTime,
   KIN_ASK_BLOCKS_VERSION,
   KIN_CHOICE_DISMISS_ACTION,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAskBlocks,
   decodeKinAskBlocks,
   type KinAskId,
@@ -1235,7 +1234,6 @@ const make = Effect.gen(function* () {
       asked !== undefined &&
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
-      askerChat.teamId !== KIN_TEAM_ROOM_TEAM_ID &&
       !isPrivateOnlyAsk(card) &&
       outside === undefined &&
       privatePerson === null;

@@ -565,7 +565,7 @@ export const KIN_AGENTS_COPY = {
 
 /**
  * The agents on a live run, from the chat list's live rows, whose `working` follows each run: a
- * direct chat with an agent says it is working. A group's or the Team room's row names only the
+ * direct chat with an agent says it is working. A group's row names only the
  * viewer, so while one works the leads list's own flag says which agents are on a run; it is
  * reread whenever a row's flag flips (`onKinDirectChatsChange`), and trusted only then.
  */

@@ -86,7 +86,7 @@ const fixture = vi.hoisted(() => {
         },
       },
     },
-    chats: [chat("chat-chief", "direct", null), chat("chat-team-room", "group", "Team room")],
+    chats: [chat("chat-chief", "direct", null), chat("chat-launch-room", "group", "Launch room")],
     /** What the host says of the viewer: null until it answers. */
     me: null as unknown,
   };
@@ -279,11 +279,11 @@ describe("Kin's rows in the command palette", () => {
     );
 
     await userEvent.clear(page.getByRole("combobox"));
-    await userEvent.type(page.getByRole("combobox"), "Team room");
-    await userEvent.click(page.getByRole("option", { name: /^Team roomChat$/ }));
+    await userEvent.type(page.getByRole("combobox"), "Launch room");
+    await userEvent.click(page.getByRole("option", { name: /^Launch roomChat$/ }));
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe(
-        `/kin/${target.environmentId}/${target.orgId}/chat-team-room`,
+        `/kin/${target.environmentId}/${target.orgId}/chat-launch-room`,
       ),
     );
   });

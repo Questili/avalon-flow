@@ -184,12 +184,6 @@ const exceptions: Readonly<Record<string, string>> = {
   // Screen layout: one primary add and three more, not a cap on agent calls or changes.
   "spaces/layoutQuality.ts": "MAX_COMMANDS_PER_PAGE",
   "spaces/KinSpaces.ts": "CACHE_MAX_VIEWERS CACHE_MAX_QUERIES",
-  // Hard parser, deterministic execution and field bounds; no model calls or discretionary agent activity.
-  "spaces/programs/model.ts": "PROCESS_LIMITS",
-  "spaces/programs/validate.ts":
-    "MAX_BYTES MAX_STEPS MAX_STEP_DEPTH MAX_FOR_EACH_DEPTH MAX_FOR_EACH_ITEMS MAX_TERM_DEPTH MAX_CALC_VALUES MAX_ROUTINES MAX_ROUTINE_DEPTH MAX_EXPANDED_STEPS MAX_TRANSITIONS MAX_FIGURES MAX_ENTRY_FIELDS MAX_STRING_LENGTH MAX_NAME_LENGTH MAX_MINUTES MAX_NODES",
-  // TEAMMATE_TASKS_PER_DAY guards teammates from one workflow's flood; past it the maker gets the task.
-  "spaces/programs/work.ts": "TITLE_MAX NOTES_MAX TEAMMATE_TASKS_PER_DAY",
   // Read sizes for one memory call: bounded queries and a prompt-size ceiling, not agent work.
   "storage/ScopedMemoryStore.ts":
     "MEMORY_LIST_LIMIT MEMORY_INDEX_LIMIT MEMORY_HISTORY_LIMIT MEMORY_SNAPSHOT_MAX_CHARS",
@@ -217,8 +211,6 @@ const wired = [
   ["pulse/factCards.ts", "NOTICE_CARDS_PER_PASS", "pulse/factCards.ts"],
   ["pulse/prepareSenses.ts", "HEAD_STARTS_PER_DAY", "pulse/KinPulse.ts"],
   ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
-  ["team/turns.ts", "TEAM_UNITS_CAP", "team/KinTeam.ts"],
-  ["team/turns.ts", "TEAM_DAILY_SHARE", "team/KinTeam.ts"],
   ["work/billMail/billSenderCards.ts", "DAILY_CARDS", "work/billMail/billSenderCards.ts"],
 ] as const;
 

@@ -1,7 +1,6 @@
 import type { KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -125,19 +124,12 @@ const countCaughtUp = Effect.fn("KinOfflineCatchUp.countCaughtUp")(function* (
   { from, to }: { readonly from: number; readonly to: number },
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const fromIso = DateTime.formatIso(DateTime.makeUnsafe(from));
-  const toIso = DateTime.formatIso(DateTime.makeUnsafe(to));
   const [row] = yield* sql<{ total: number }>`
     WITH caught_chat(message_id) AS (
       SELECT json_extract(json, '$.messageId')
       FROM kin_events WHERE org_id = ${orgId} AND tag IN ('chat.message', 'widget.action')
         AND received_at > ${from} AND received_at <= ${to} AND queued_at >= ${to}
         AND state <> 'expired'
-      UNION
-      SELECT m.message_id FROM kin_discussions d
-      JOIN kin_messages m ON m.org_id = d.org_id AND m.message_id = SUBSTR(d.open_key, 9)
-      WHERE d.org_id = ${orgId} AND d.open_key LIKE 'message:%' AND d.created_at >= ${to}
-        AND m.created_at > ${fromIso} AND m.created_at <= ${toIso}
     )
     SELECT (SELECT COUNT(message_id) FROM caught_chat)
       + (SELECT COUNT(*) FROM kin_arrivals

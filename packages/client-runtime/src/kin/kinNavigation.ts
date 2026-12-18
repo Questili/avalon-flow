@@ -667,15 +667,6 @@ export const KIN_SET_UP_ON_COMPUTER = {
 /** The first tap can request permission instead of opening system settings. */
 export const KIN_NOTIFICATIONS_OPENS = "Allow alerts or change them in your phone’s settings.";
 
-/** Who is in the Team room, said plainly on its details page; the company chat holds everyone. */
-export const KIN_TEAM_ROOM_TEAMMATES = {
-  title: "Teammates",
-  notIn:
-    "Teammates aren't in the Team room. It's where you and your agents talk things over. To talk with everyone, open the company chat to teammates.",
-  companyOn: (agent: string) =>
-    `Teammates aren't in the Team room. They talk with you and your agents in the company chat, where ${agent} answers.`,
-} as const;
-
 /** A Settings address this person may open, a page or a hub; anything else lands on their profile. */
 export function kinSettingsPageOf(
   raw: string | undefined,

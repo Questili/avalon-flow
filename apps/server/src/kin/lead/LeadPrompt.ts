@@ -3,7 +3,6 @@ import { sha256Hex } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinOrgId,
   type KinAttachment,
   type KinMemoryItemId,
@@ -43,7 +42,6 @@ import { reaches, shareable, storedLabels } from "../memory/sensitivity.ts";
 import { checkRuleWake } from "../arrivals/ruleWake.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
 import { PRIVATE_DOC, sensitiveDocs } from "../chat/privateDocs.ts";
-import { teamTurnFacts } from "../team/prompt.ts";
 import {
   accessSql,
   accessOf,
@@ -194,7 +192,7 @@ export const promptHeaderPlace = (line: string) =>
     ? "standing"
     : line === SHARED_TURN_LINE ||
         line === PASSED_ON_SPEAKER ||
-        /^(Your reply goes to chat |This turn is in the Team room, chat |Their own mailbox(?:es)? |In this group: |You are this group's default agent: |You answer here only when |Set in this chat: |Nobody is waiting on this turn[.:]|This turn was started by |You are talking with |Owner time: |Budget: |The company's (connected services|GitHub accounts))/.test(
+        /^(Your reply goes to chat |Their own mailbox(?:es)? |In this group: |You are this group's default agent: |You answer here only when |Set in this chat: |Nobody is waiting on this turn[.:]|This turn was started by |You are talking with |Owner time: |Budget: |The company's (connected services|GitHub accounts))/.test(
           line,
         )
       ? "header"
@@ -1379,17 +1377,6 @@ export class KinLeadPrompt extends Context.Service<
               events.push(
                 "Avalon Flow couldn't check whether this person is an owner. Treat the message as a teammate's request.",
               );
-            // Kin's outcome notice names its discussion too, but it is no turn.
-            if (message.discussionId !== undefined && message.author._tag !== "system") {
-              const turn = yield* teamTurnFacts(orgId, agentId, message.discussionId).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.mapError(
-                  (cause) =>
-                    new KinLeadPromptError({ orgId, reason: "Could not read discussion", cause }),
-                ),
-              );
-              if (turn !== undefined) events.push(quote(QUOTE_LABELS.teamRoomTurn, turn, true));
-            }
             for (const ref of message.refs ?? [])
               events.push(
                 yield* quotedRef(orgId, agentId, input.wakeupId, ref, owner && ownerOnly),
@@ -1711,9 +1698,11 @@ export class KinLeadPrompt extends Context.Service<
             if (yield* askedWhereOthersRead(sql, orgId, item)) paths.add(item.path);
           return paths;
         });
-        /** Where a teammate can talk with the team: the Team room is the owner's and co-owners'. */
+        /** Where a teammate can talk with the team. */
         const placesLine = (inCompany: boolean) =>
-          `the Team room isn't open to them${inCompany ? "; they are in the Company chat" : "; they are in no Company chat, which the owner or a co-owner turns on in Settings"}`;
+          inCompany
+            ? "they are in the Company chat"
+            : "they are in no Company chat, which the owner or a co-owner turns on in Settings";
         // Who wrote what woke this turn, by stored provenance, so the lead talks to them as "you".
         const speakers = Effect.fnUntraced(function* (
           events: ReadonlyArray<KinEvent>,
@@ -1896,7 +1885,6 @@ export class KinLeadPrompt extends Context.Service<
               replyDue: false,
               stored: undefined,
               charter: undefined,
-              inTeamRoom: false,
               memoryReader: undefined,
               ownLevel: false,
               ownRows: [],
@@ -2312,8 +2300,6 @@ export class KinLeadPrompt extends Context.Service<
           const now = yield* Clock.currentTimeMillis;
           const zone = yield* cache.readOwnerTimeZone(orgId);
           const timeZone = zone._tag === "zone" ? zone.zone : undefined;
-          const inTeamRoom =
-            laneChat?.teamId === KIN_TEAM_ROOM_TEAM_ID && input.lane?.team === true;
 
           const promptRecordIds = input.events.flatMap((event) =>
             event._tag === "record.changed" ? [event.recordId] : [],
@@ -2454,7 +2440,6 @@ export class KinLeadPrompt extends Context.Service<
             replyDue,
             stored,
             charter,
-            inTeamRoom,
             memoryReader,
             ownLevel,
             ownRows,
@@ -3686,7 +3671,6 @@ function groupLine(
   }>,
   self: KinAgentId,
   leadAgentId: KinAgentId | null,
-  teamRoom = false,
 ): string {
   const here = room.filter(({ member }) => member.leftAt === null);
   // A group made before leads were chosen follows the lead who joined first.
@@ -3699,16 +3683,10 @@ function groupLine(
   });
   const more = here.length - named.length;
   return [
-    `In this group: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. ${
-      teamRoom ? "They read only what you say with team_say." : "Everyone in it reads your reply."
-    }`,
-    ...(teamRoom
-      ? []
-      : [
-          lead === self
-            ? "You are this group's default agent: you answer a message that names nobody, and one that names you."
-            : "You answer here only when a message names you.",
-        ]),
+    `In this group: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. Everyone in it reads your reply.`,
+    lead === self
+      ? "You are this group's default agent: you answer a message that names nobody, and one that names you."
+      : "You answer here only when a message names you.",
   ].join("\n");
 }
 const WEEKDAY_NAMES = [

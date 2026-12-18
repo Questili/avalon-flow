@@ -1,7 +1,6 @@
 import {
   KIN_INVOICE_CHAT_TEAM_PREFIX,
   kinInvoiceChatRecordId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatId,
   KinMemberId,
   KinOrgId,
@@ -85,9 +84,6 @@ export const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
   teamId: string | null,
   taskRecordId: string | null,
 ) {
-  if (identity._tag === "person" && teamId === KIN_TEAM_ROOM_TEAM_ID)
-    return yield* ownerLevel(identity.orgId, identity.personId);
-
   const invoiceId = kinInvoiceChatRecordId(teamId);
   if (invoiceId !== null) {
     const people =
@@ -123,9 +119,9 @@ export const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
 
 /**
  * Canonical sight check for any actor (person or agent) on a chat, always from the chat's stored
- * row so no caller can skip the Team room rule. A membership row grants no sight of its own: only
- * owner-level people see the Team room, people must see a task chat's task now, and agents must
- * act only for people who all see the task on this turn.
+ * row so no caller can skip its rules. A membership row grants no sight of its own: people must
+ * see a task chat's task now, and agents must act only for people who all see the task on this
+ * turn.
  */
 export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(function* (
   identity: PersonIdentity | AgentIdentity,
@@ -225,8 +221,8 @@ export const personVisibleTaskRecords = Effect.fn("KinChatMembers.personVisibleT
 );
 
 /**
- * Batched sight for one person: drops the Team room unless they are owner-level and task chats
- * whose task they don't see; every other chat is kept.
+ * Batched sight for one person: drops task chats whose task they don't see and invoice chats
+ * they can't read; every other chat is kept.
  */
 export const visibleChatsForPerson = Effect.fn("KinChatMembers.visibleChatsForPerson")(function* (
   identity: PersonIdentity,
@@ -246,8 +242,7 @@ export const visibleChatsForPerson = Effect.fn("KinChatMembers.visibleChatsForPe
       ) ELSE 1 END AS member
     FROM kin_chats c
     WHERE c.org_id = ${identity.orgId} AND c.chat_id IN ${sql.in([...new Set(chatIds)])}
-      AND (task_record_id IS NOT NULL OR team_id = ${KIN_TEAM_ROOM_TEAM_ID}
-        OR team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"})`.pipe(
+      AND (task_record_id IS NOT NULL OR team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"})`.pipe(
     Effect.mapError(toPersistenceSqlError("KinChatMembers.visibleChatsForPerson")),
   );
   const allowed = new Set(chatIds);
@@ -261,8 +256,7 @@ export const visibleChatsForPerson = Effect.fn("KinChatMembers.visibleChatsForPe
   const tasks = linked.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]));
   const seen = yield* personVisibleTaskRecords(identity.orgId, identity.personId, tasks);
   for (const row of linked) {
-    if (row.teamId === KIN_TEAM_ROOM_TEAM_ID) allowed.delete(row.chatId);
-    else if (row.taskRecordId !== null && !seen.has(row.taskRecordId)) allowed.delete(row.chatId);
+    if (row.taskRecordId !== null && !seen.has(row.taskRecordId)) allowed.delete(row.chatId);
   }
   return allowed;
 });

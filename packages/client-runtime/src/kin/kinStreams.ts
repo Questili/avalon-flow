@@ -328,7 +328,7 @@ const throttledSave = Effect.fnUntraced(function* <A, R>(
 /**
  * Tells `reread` when the direct chats or the viewer's place in them change: being let message
  * a lead adds its chat, and losing that leaves the chat read-only. Also when a row that names no
- * agent (a group, the Team room) starts or stops working, so the leads list's `working` is fresh
+ * agent (a group) starts or stops working, so the leads list's `working` is fresh
  * for `kinWorkingAgents`. The first snapshot is the starting point and says nothing.
  */
 export const onKinDirectChatsChange =

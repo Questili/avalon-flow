@@ -86,7 +86,7 @@ import { kinAuthorAvatar, kinSystemLineText } from "@t3tools/client-runtime/kin/
 import { msg, useGT, useMessages, type M } from "gt-react-native";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptOpen, kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
-import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { kinCardDraws } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinAskInPlace, kinAskRefStatus } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import {
   kinDraftMarkdown,
@@ -1044,8 +1044,6 @@ export function KinSystemLine(props: {
   readonly retryDisabled: boolean;
   /** Opens the task or project the line names, when it names one. */
   readonly onOpen: (open: KinNoticeOpen) => void;
-  /** Opens the Team-room discussion the line names; null when there is no room to open. */
-  readonly onOpenDiscussion: ((discussionId: string) => void) | null;
   /** Opens a web address in the line, as one in an agent's message opens. */
   readonly onLinkPress: (href: string) => void;
   /** Opens Agents, for the notice that no agent is running. */
@@ -1057,8 +1055,7 @@ export function KinSystemLine(props: {
     readonly direct: boolean | undefined;
   };
 }) {
-  const { open, discussionId, title } = props.row;
-  const onOpenDiscussion = props.onOpenDiscussion;
+  const { open, title } = props.row;
   const resolve = useMessages();
   const [asking, setAsking] = useState(false);
   const inPlace =
@@ -1136,13 +1133,6 @@ export function KinSystemLine(props: {
           onPress={() => props.onOpen(open)}
         />
       )}
-      {discussionId === null || onOpenDiscussion === null ? null : (
-        <Chip
-          label={KIN_CARD_COPY.openDiscussion}
-          icon="bubble.left.and.bubble.right"
-          onPress={() => onOpenDiscussion(discussionId)}
-        />
-      )}
       {props.onRetry === null ? null : (
         <Chip
           label={KIN_RETRY}
@@ -1191,8 +1181,6 @@ function KinRelayBubbleBody(props: {
   readonly markdownStyle: NativeMarkdownTextStyle;
   readonly onLinkPress: (href: string) => void;
   readonly onPressPreview: (source: FilePreviewSource) => void;
-  /** Opens the Team room; null when there is none to open. */
-  readonly onOpenDiscussion: (() => void) | null;
 }) {
   const { row } = props;
   const [expanded, setExpanded] = useState(false);
@@ -1251,12 +1239,13 @@ function KinRelayBubbleBody(props: {
   const body = row.message.body;
   const sent = row.relay === "sent_by";
   const label = sent ? `Sent by ${row.agentLabel}` : `${row.agentLabel} replied`;
-  // A Team-room outcome is its decision line, then "Done: …"; split before plain text joins them.
-  const [line = "", ...rest] = body.split("\n");
-  const done = row.discussionId === null ? "" : kinPlainText(rest.join("\n")).trim();
-  const markdown = (source: string) => (
+  const words = sent ? (
+    <Text textRole="body" selectable className="text-foreground">
+      {text}
+    </Text>
+  ) : (
     <SelectableMarkdownText
-      markdown={kinBodyMarkdown(kinLinkHostsShown(source, kinMessageOutsideMedia(row.message)))}
+      markdown={kinBodyMarkdown(kinLinkHostsShown(body, kinMessageOutsideMedia(row.message)))}
       textStyle={props.markdownStyle}
       preserveSoftBreaks
       onLinkPress={props.onLinkPress}
@@ -1264,35 +1253,6 @@ function KinRelayBubbleBody(props: {
       resolveImageSource={kinImageSource}
     />
   );
-  const words = sent ? (
-    <Text textRole="body" selectable className="text-foreground">
-      {text}
-    </Text>
-  ) : row.discussionId === null ? (
-    markdown(body)
-  ) : (
-    <>
-      {markdown(line)}
-      {done === "" ? null : (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {done}
-        </Text>
-      )}
-    </>
-  );
-  const seeHow =
-    row.discussionId === null || props.onOpenDiscussion === null ? null : (
-      <Pressable
-        accessibilityRole="link"
-        hitSlop={8}
-        className="min-h-8 justify-center self-start"
-        onPress={props.onOpenDiscussion}
-      >
-        <Text textRole="footnote" className="text-foreground-muted underline">
-          {KIN_CARD_COPY.seeHow}
-        </Text>
-      </Pressable>
-    );
   // Folded as the thread feed folds a message from another thread: all of it is in its own chat.
   if (row.summary !== null)
     return (
@@ -1316,7 +1276,6 @@ function KinRelayBubbleBody(props: {
             </Text>
           )}
           {expanded ? <View className="gap-1 px-3.5 pb-2.5">{words}</View> : null}
-          {seeHow === null ? null : <View className="px-3.5 pb-1.5">{seeHow}</View>}
         </View>
         {files}
       </View>
@@ -1325,7 +1284,6 @@ function KinRelayBubbleBody(props: {
   return (
     <View className="items-start gap-1 px-4 pt-3">
       <View className={cn(OTHER_WIDTH_CLASS_NAME, RELAY_CLASS_NAME, "gap-1 px-4 py-2.5")}>
-        {/* One element for the words, so the link below stays its own for VoiceOver. */}
         <View accessible accessibilityLabel={`${label}, ${time}: ${text}`} className="gap-1">
           <View className="flex-row items-center gap-1.5">
             <SymbolView
@@ -1338,7 +1296,7 @@ function KinRelayBubbleBody(props: {
               {label} · {time}
             </Text>
           </View>
-          {row.discussionId === null && kinPageShape(body) === "page" ? (
+          {kinPageShape(body) === "page" ? (
             // Its figures draw in place, as they do in the chat it came from.
             <KinMessagePage
               body={body}
@@ -1354,7 +1312,6 @@ function KinRelayBubbleBody(props: {
             words
           )}
         </View>
-        {seeHow}
       </View>
       {files}
     </View>

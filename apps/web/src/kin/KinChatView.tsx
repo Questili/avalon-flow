@@ -167,7 +167,6 @@ import {
   formatKinMessageTime,
   KinDayRow,
   KinDraftRow,
-  KinFoldRow,
   KinRelayRow,
   KinMessageRow,
   KinReplyFooter,
@@ -683,7 +682,6 @@ function KinChatFeed(props: {
     canLoadEarlier,
     loadEarlier,
     showHeld,
-    toggleRun,
     followsEnd,
     unseen,
     followRef,
@@ -700,7 +698,6 @@ function KinChatFeed(props: {
     connected,
     viewer: props.viewer,
     members,
-    teamRoomId: screen.teamRoomId,
     direct: session.direct,
     landOn: props.landOn,
     ownsLead: screen.ownedAgentId !== null,
@@ -1068,16 +1065,6 @@ function KinChatFeed(props: {
               open={
                 item.open === null ? null : { target: item.open, environmentId, orgId: props.orgId }
               }
-              discussion={
-                item.discussionId === null || screen.teamRoomId === null
-                  ? null
-                  : {
-                      discussionId: item.discussionId,
-                      teamRoomId: screen.teamRoomId,
-                      environmentId,
-                      orgId: props.orgId,
-                    }
-              }
             />
             {inPlace.kind === "card" ? (
               <div className="mx-auto w-full max-w-4xl px-4 pb-1">
@@ -1097,15 +1084,12 @@ function KinChatFeed(props: {
           </>
         );
       }
-      case "fold":
-        return <KinFoldRow row={item} onToggle={() => toggleRun(item.runId)} />;
       case "relay":
         return (
           <KinRelayRow
             row={item}
             environmentId={environmentId}
             orgId={props.orgId}
-            teamRoomId={screen.teamRoomId}
             previewKey={previewKey}
           />
         );

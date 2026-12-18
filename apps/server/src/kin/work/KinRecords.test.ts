@@ -8234,7 +8234,7 @@ it.effect(
         amount: { minor: 70000, currency: "INR" },
         fields: { price: { minor: 70000, currency: "INR" }, note: "Front desk" },
       });
-      // As the agent writes in the company chat, or a Space workflow: kept for the team.
+      // As the agent writes in the company chat: kept for the team.
       const kept = yield* book("Kept", { team: true });
       const seen = (who: typeof arjun) => OwnerWork.list([who], bookings).pipe(Effect.map(keysOf));
       assert.deepStrictEqual(yield* seen(arjun), [after.key, kept.key]);

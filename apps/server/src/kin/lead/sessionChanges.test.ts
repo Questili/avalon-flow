@@ -598,8 +598,6 @@ it.effect(
         handover: {
           uncovered: "who holds what is read fresh on each call; giving or taking back is a card",
         },
-        team_open: "write-only",
-        team_say: "write-only",
         kin_ask: "write-only",
         money_propose: "ends carry: sensitive read",
         kin_chart: "write-only",

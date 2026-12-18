@@ -344,7 +344,7 @@ const redoChat = Effect.fn("KinQuestions.redoChat")(function* (turn: {
   if ((yield* effectiveAudience(turn)) !== "owner_only") return undefined;
   if ((yield* approvalOf(turn))._tag !== "none") return undefined;
   const lane = yield* laneFor(turn);
-  if (Option.isNone(lane) || lane.value.team === true) return undefined;
+  if (Option.isNone(lane)) return undefined;
   // Only a turn answering the owner's own words there redoes: never a routine or a check-in.
   const [agent] = yield* sql<{ owner: KinPersonId }>`SELECT owner_person_id AS owner
     FROM kin_agents WHERE org_id = ${turn.orgId} AND agent_id = ${turn.agentId}`;
@@ -497,14 +497,14 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
           ? yield* sql<{ chatId: KinChatId }>`SELECT chat_id AS "chatId" FROM kin_chats
               WHERE org_id = ${orgId} AND chat_id = ${own.chatId} AND kind = 'direct'
                 AND archived_at IS NULL AND direct_key = ${directKey(own.personId, agentId)}`
-          : lane === null || lane._tag === "None" || lane.value.team === true
+          : lane === null || lane._tag === "None"
             ? []
             : yield* sql<{ chatId: KinChatId }>`SELECT chat_id AS "chatId" FROM kin_chats
                 WHERE org_id = ${orgId} AND chat_id = ${lane.value.chatId} AND kind = 'direct'
                   AND archived_at IS NULL`;
       if (here === undefined)
         return yield* refuse(
-          "Only a direct chat with one person asks someone else for them, never a group or the Team room.",
+          "Only a direct chat with one person asks someone else for them, never a group.",
         );
       const found = yield* personNamed(orgId, input.to);
       if (found._tag !== "found") return yield* refuse(personMiss(input.to, found));

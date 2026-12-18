@@ -44,12 +44,9 @@ import {
   kinMessageLabel,
   kinMessageLinks,
   kinNoteParts,
-  kinFoldDecision,
-  kinFoldTalk,
   kinMarkReadRearms,
   kinRowSeq,
   kinSeqToMarkRead,
-  kinUnreadToMark,
   kinNewLineSeq,
   kinNextNewLineHold,
   kinOwnReadSeq,
@@ -198,142 +195,12 @@ const messageRows = (...args: Parameters<typeof buildKinFeedRows>) =>
   buildKinFeedRows(...args).filter((row) => row.type !== "day");
 
 describe("rows", () => {
-  it("folds a run of agent messages into one line after the message before it", () => {
-    // Seqs 22-24 of the fixture are one three-message floor run.
-    const rows = messageRows(all.slice(19, 26), viewer, new Set());
-    expect(rows.map((row) => row.type)).toEqual([
-      "message",
-      "message",
-      "fold",
-      "message",
-      "message",
-    ]);
-    const fold = rows[2]!;
-    expect(fold).toMatchObject({
-      count: 3,
-      decision: "Settled on a fixed timeout.",
-      expanded: false,
-      discussionId: null,
-      open: false,
-    });
-    expect(fold.type === "fold" && fold.authors).toEqual(["Tech lead", "Agent"]);
-    expect(fold.type === "fold" && [kinFoldTalk(fold), kinFoldDecision(fold)]).toEqual([
-      "Tech lead and Agent talked it over",
-      "Settled on a fixed timeout.",
-    ]);
-    expect(fold.key).toBe("fold:team:run-0");
-    // On screen, a folded run counts as seen through its last message.
-    expect(kinRowSeq(fold)).toBe(24);
-  });
-
-  it.each([
-    [true, true],
-    [false, false],
-    [undefined, false],
-  ])("a Team-room discussion's fold is still going while its host says so (%s)", (said, open) => {
-    const messages = all.slice(19, 26).map((m) =>
-      m.floorRunId === "team:run-0"
-        ? {
-            ...m,
-            discussionId: "TD-1" as KinMessage["discussionId"],
-            ...(said === undefined ? {} : { discussionOpen: m.seq === 24 ? said : true }),
-          }
-        : m,
-    );
-    expect(messageRows(messages, viewer, new Set())[2]).toMatchObject({
-      type: "fold",
-      discussionId: "TD-1",
-      open,
-    });
-  });
-
-  it("keeps the Team-room card with its own reply inside the discussion fold", () => {
-    const discussionId = "TD-1" as NonNullable<KinMessage["discussionId"]>;
-    const discussion = { floorRunId: `team:${discussionId}`, discussionId };
-    const sourceWakeupId = KinWakeupId.make("standup-ask");
-    const person = { ...ownMessage(1), body: "Work out Monday's standup with the team." };
-    const card = agentMessage(2, {
-      floorRunId: "6379903d-38e8-455d-8100-f0b1e845a6f9",
-      sourceWakeupId,
-      body: "",
-      widgetId: KinWidgetId.make("choice"),
-    });
-    const reply = agentMessage(3, {
-      ...discussion,
-      sourceWakeupId,
-      body: "Monday's agenda is written. Pick a time for standup.",
-    });
-    const peer = agentMessage(4, {
-      ...discussion,
-      sourceWakeupId: KinWakeupId.make("finance-answer"),
-      author: { ...reply.author, agentId: KIN_FIXTURE_QA } as KinMessage["author"],
-      body: "The Orbit Dental Care invoice is ready for review.",
-    });
-    const closing = agentMessage(5, {
-      ...discussion,
-      sourceWakeupId: KinWakeupId.make("standup-close"),
-      intent: "decision",
-      body: "Calling it for Monday.",
-    });
-    const order = (messages: ReadonlyArray<KinMessage>, closed = false) =>
-      messageRows(
-        messages,
-        viewer,
-        closed ? new Set([discussion.floorRunId]) : new Set(),
-        new Date(person.createdAt),
-        [],
-        true,
-      ).map((row) => row.key);
-    const rows = [person, card, reply, peer, closing];
-    const fold = `fold:${discussion.floorRunId}`;
-    expect([
-      order(rows, true),
-      order(rows),
-      order([person, card, { ...peer, sourceWakeupId }, reply, closing]),
-      order([person, card, { ...reply, floorRunId: "unrelated" }, peer, closing]),
-    ]).toEqual([
-      [person.messageId, fold],
-      [person.messageId, fold, reply.messageId, card.messageId, peer.messageId, closing.messageId],
-      [person.messageId, card.messageId, fold, peer.messageId, reply.messageId, closing.messageId],
-      [person.messageId, card.messageId, reply.messageId, fold, peer.messageId, closing.messageId],
-    ]);
-  });
-
-  it("keeps a deleted agent message inside its run's fold", () => {
-    const messages = all
-      .slice(19, 26)
-      .map((m) => (m.seq === 23 ? { ...m, status: "deleted" as const } : m));
-    const rows = messageRows(messages, viewer, new Set());
-    expect(rows.map((row) => row.type)).toEqual([
-      "message",
-      "message",
-      "fold",
-      "message",
-      "message",
-    ]);
-    expect(rows[2]).toMatchObject({ count: 3 });
-  });
-
   it("reuses unchanged rows when a message arrives", () => {
     const messages = all.slice(0, 20);
-    const before = buildKinFeedRows(messages, viewer, new Set());
-    const after = buildKinFeedRows([...messages, all[20]!], viewer, new Set());
+    const before = buildKinFeedRows(messages, viewer);
+    const after = buildKinFeedRows([...messages, all[20]!], viewer);
     expect(after).toHaveLength(before.length + 1);
     before.forEach((row, index) => expect(after[index]).toBe(row));
-  });
-
-  it("lists an expanded run's messages right after its fold line", () => {
-    const rows = messageRows(all.slice(19, 26), viewer, new Set(["team:run-0"]));
-    expect(rows.map((row) => (row.type === "message" ? row.message.seq : row.type))).toEqual([
-      20,
-      21,
-      "fold",
-      22,
-      23,
-      24,
-      25,
-      26,
-    ]);
   });
 
   it("does not fold parallel named agent replies on the same group floor run", () => {
@@ -362,7 +229,6 @@ describe("rows", () => {
         }),
       ],
       viewer,
-      new Set(),
     );
     expect(rows.map((row) => row.type)).toEqual([
       "message",
@@ -382,11 +248,7 @@ describe("rows", () => {
 
   it("does not fold a single run message or a run broken by another author", () => {
     const run = { floorRunId: "r" };
-    const rows = messageRows(
-      [agentMessage(1, run), ownMessage(3), agentMessage(4, run)],
-      viewer,
-      new Set(),
-    );
+    const rows = messageRows([agentMessage(1, run), ownMessage(3), agentMessage(4, run)], viewer);
     expect(rows.every((row) => row.type === "message")).toBe(true);
   });
 
@@ -394,7 +256,6 @@ describe("rows", () => {
     const rows = messageRows(
       [ownMessage(1), agentMessage(2), agentMessage(3), ownMessage(5), agentMessage(6)],
       viewer,
-      new Set(),
     );
     expect(
       rows.map((row) => row.type === "message" && [row.own, row.showAuthor, row.continues]),
@@ -412,19 +273,13 @@ describe("rows", () => {
       authorRole: "member",
     } as KinMessage;
     const label = (names?: ReadonlyMap<string, string>) =>
-      messageRows(
-        [teammate],
-        names === undefined ? viewer : { ...viewer, memberNames: names },
-        new Set(),
-      ).map((row) => row.type === "message" && row.authorLabel);
+      messageRows([teammate], names === undefined ? viewer : { ...viewer, memberNames: names }).map(
+        (row) => row.type === "message" && row.authorLabel,
+      );
     expect(label()).toEqual(["Member"]);
     expect(label(new Map([["m-ravi", "Ravi"]]))).toEqual(["Ravi"]);
     // Whoever runs a group holds its `owner` role, a teammate too: never shown as the owner.
-    const runner = messageRows(
-      [{ ...teammate, authorRole: "owner" } as KinMessage],
-      viewer,
-      new Set(),
-    );
+    const runner = messageRows([{ ...teammate, authorRole: "owner" } as KinMessage], viewer);
     expect(runner.map((row) => row.type === "message" && row.authorLabel)).toEqual(["Member"]);
   });
 
@@ -473,7 +328,6 @@ describe("rows", () => {
         typed,
       ],
       viewer,
-      new Set(),
     );
     expect(rows.map((row) => row.type === "message" && row.message.messageId)).toEqual(["typed"]);
   });
@@ -517,7 +371,6 @@ describe("rows", () => {
         }),
       ],
       viewer,
-      new Set(),
     );
     expect(rows.map((row) => row.type === "message" && row.showAuthor)).toEqual([
       true,
@@ -569,15 +422,12 @@ describe("rows", () => {
             personName: "Zoya",
           },
         }),
-        handoff(6, "kin-handoff:d4", { discussionId: "d-1" as KinMessage["discussionId"] }),
       ],
       viewer,
-      new Set(),
     );
     expect(rows.flatMap((row) => ("message" in row ? [row.message.messageId] : []))).toEqual([
       "m1",
       "kin-handoff:c3",
-      "kin-handoff:d4",
     ]);
   });
 
@@ -589,7 +439,7 @@ describe("rows", () => {
       createdAt: localIso(2, 8),
       body: "Clients:\n- Follow-ups today: 1.\n- Corran rollout for Corran Tiles has no next step.",
     });
-    const rows = messageRows([agentMessage(1), page], viewer, new Set());
+    const rows = messageRows([agentMessage(1), page], viewer);
     const row = rows.find((one) => "message" in one && one.message.seq === 3);
     expect(row).toMatchObject({ type: "message", authorLabel: "Avalon Flow" });
     expect(kinMessageLayout(page)).toBe("page");
@@ -599,7 +449,7 @@ describe("rows", () => {
     ]);
   });
 
-  it("draws one agent's words in another's chat by who sent or answered them, and opens Team-room runs", () => {
+  it("draws one agent's words in another's chat by who sent or answered them", () => {
     const system = { kind: "system" as const, author: { _tag: "system" as const } };
     const rows = messageRows(
       [
@@ -616,7 +466,6 @@ describe("rows", () => {
           ...system,
           body: "Kept the March run\nDone: Pristine runs (changed)",
           relay: { kind: "reply_from", agentId: KIN_FIXTURE_AGENT },
-          discussionId: "TD-1" as KinMessage["discussionId"],
         }),
         agentMessage(3, {
           ...system,
@@ -635,7 +484,6 @@ describe("rows", () => {
         }),
       ],
       viewer,
-      new Set(),
     ).filter((row) => row.type === "relay");
     // Both directions fold to their first line; a reply ending on a question or holding a figure
     // stays open, so nothing to answer or look at hides behind the fold.
@@ -643,14 +491,12 @@ describe("rows", () => {
       {
         relay: "sent_by",
         agentLabel: "Tech lead",
-        discussionId: null,
         summary: "Keep both Pristine runs?",
         afterReading: "Sent after reading: mail from lena@brightwell.example: New bank details",
       },
       {
         relay: "reply_from",
         agentLabel: "Tech lead",
-        discussionId: "TD-1",
         summary: "Kept the March run.",
       },
       { relay: "reply_from", summary: "Cash." },
@@ -690,7 +536,6 @@ describe("rows", () => {
         }),
       ],
       viewer,
-      new Set(),
     );
     expect(passed).toMatchObject([
       {
@@ -709,19 +554,6 @@ describe("rows", () => {
       { type: "relay", personLabel: "Arjun Rao and Zoya Sheikh" },
     ]);
     expect("afterReading" in passed[0]!).toBe(false);
-    // In the Team room a discussion is open under its line until the viewer closes it.
-    const room = all.slice(19, 26);
-    const open = (closed: ReadonlySet<string>) =>
-      buildKinFeedRows(room, viewer, closed, new Date(0), [], true).filter(
-        (row) => row.type !== "day",
-      );
-    expect(
-      open(new Set()).map((row) => (row.type === "message" ? row.message.seq : row.type)),
-    ).toEqual([20, 21, "fold", 22, 23, 24, 25, 26]);
-    // Closed, it reads as a run does anywhere else.
-    expect(open(new Set(["team:run-0"])).map((row) => row.key)).toEqual(
-      messageRows(room, viewer, new Set(), new Date(0)).map((row) => row.key),
-    );
   });
 
   it("offers retry only for the identified failed request, never for neighboring words", () => {
@@ -734,7 +566,7 @@ describe("rows", () => {
         body: "The reply didn't arrive. It won't try again on its own.",
       });
     const systemRows = (messages: ReadonlyArray<KinMessage>) =>
-      messageRows(messages, viewer, new Set()).filter((row) => row.type === "system");
+      messageRows(messages, viewer).filter((row) => row.type === "system");
 
     const failure = {
       ...notice(6, "kin-failed:subject:original"),
@@ -882,7 +714,6 @@ describe("rows", () => {
         agentMessage(6, { createdAt: localIso(8, 9, 50) }),
       ],
       viewer,
-      new Set(),
     );
     expect(
       rows.map((row) =>
@@ -901,7 +732,7 @@ describe("rows", () => {
       new Date(at),
     );
     const messages = [agentMessage(1, { createdAt: at })];
-    const dayOf = (now: Date) => buildKinFeedRows(messages, viewer, new Set(), now)[0];
+    const dayOf = (now: Date) => buildKinFeedRows(messages, viewer, now)[0];
     const today = dayOf(new Date(2026, 10, 8, 12));
     expect(dayOf(new Date(2026, 10, 8, 23))).toBe(today);
     expect(today).toMatchObject({ key: "day:2026-11-08", label: `Today ${time}` });
@@ -909,25 +740,6 @@ describe("rows", () => {
       key: "day:2026-11-08",
       label: `Yesterday ${time}`,
     });
-  });
-
-  it("puts a fold under the day its run starts on", () => {
-    const run = { floorRunId: "team:r" };
-    const qa = {
-      ...all[1]!.author,
-      agentId: KIN_FIXTURE_QA,
-      memberId: "member-qa",
-    } as KinMessage["author"];
-    const rows = buildKinFeedRows(
-      [
-        agentMessage(1, { createdAt: localIso(7, 9) }),
-        agentMessage(2, { ...run, createdAt: localIso(8, 9) }),
-        agentMessage(3, { ...run, author: qa, createdAt: localIso(8, 10) }),
-      ],
-      viewer,
-      new Set(),
-    );
-    expect(rows.map((row) => row.type)).toEqual(["day", "message", "day", "fold"]);
   });
 });
 
@@ -951,7 +763,6 @@ describe("streaming replies", () => {
     const rows = messageRows(
       [ownMessage(1), reply(2, "a", "First."), reply(3, "b", "Second.")],
       viewer,
-      new Set(),
     );
     expect(shape(rows)).toEqual([
       ["fixture-1", false],
@@ -991,7 +802,7 @@ describe("streaming replies", () => {
     };
     const live = applyKinChatEvent(feed([prior, question, doc]), delta, text.createdAt);
     const order = (rows: ReadonlyArray<KinMessage>, drafts = emptyKinChat.drafts) =>
-      shape(messageRows(rows, viewer, new Set(), streamingAt, drafts)).map((row) =>
+      shape(messageRows(rows, viewer, streamingAt, drafts)).map((row) =>
         typeof row === "string" ? row : row[0],
       );
     expect([
@@ -1067,9 +878,7 @@ describe("streaming replies", () => {
         exhausted: true,
         outbox: [],
         viewer,
-        expandedRuns: new Set(),
         dayStart: streamingAt,
-        teamRoomId: null,
         direct: true,
         formatTime: () => "",
         landOn: null,
@@ -1122,7 +931,7 @@ describe("streaming replies", () => {
       },
     });
     const footer = `footer:${text.messageId}`;
-    const draw = (messages: ReadonlyArray<KinMessage>) => messageRows(messages, viewer, new Set());
+    const draw = (messages: ReadonlyArray<KinMessage>) => messageRows(messages, viewer);
     expect(draw([question, doc, text]).map((row) => row.key)).toEqual([
       text.messageId,
       question.messageId,
@@ -1166,7 +975,7 @@ describe("streaming replies", () => {
       });
     const first = named(2, "`Lumen Grove Clinics` first.", base);
     const second = named(3, "## Lumen Grove Clinics\n\nSecond.", `${base}~b2`);
-    const rows = messageRows([first, second], viewer, new Set());
+    const rows = messageRows([first, second], viewer);
     expect(rows.map((row) => row.type)).toEqual(["message", "message"]);
     for (const row of rows) expect(row).not.toHaveProperty("buttons");
     const changed = named(4, "Done.", `${base}~b3`, {
@@ -1190,7 +999,7 @@ describe("streaming replies", () => {
       body: "",
       widgetId: KinWidgetId.make("doc"),
     });
-    const withReceipt = messageRows([docCard, first, second, changed], viewer, new Set());
+    const withReceipt = messageRows([docCard, first, second, changed], viewer);
     expect(withReceipt.at(-1)).toEqual({
       type: "footer",
       key: `footer:${changed.messageId}`,
@@ -1200,18 +1009,18 @@ describe("streaming replies", () => {
 
   it("keeps a draft's key and author line when its message lands, so the bubble stays put", () => {
     const before = [ownMessage(1), reply(2, "a", "First.")];
-    const streaming = messageRows(before, viewer, new Set(), streamingAt, [draft(3, "b", "Sec")]);
-    const landed = messageRows([...before, reply(3, "b", "Second.")], viewer, new Set());
+    const streaming = messageRows(before, viewer, streamingAt, [draft(3, "b", "Sec")]);
+    const landed = messageRows([...before, reply(3, "b", "Second.")], viewer);
     expect(shape(streaming)).toEqual(shape(landed));
     expect(streaming[2]).toMatchObject({ type: "draft", authorLabel: "Tech lead" });
     expect(kinRowSeq(streaming[2]!)).toBe(0);
     // The first reply of a turn carries the author line while streaming and after.
-    expect(
-      shape(messageRows([ownMessage(1)], viewer, new Set(), streamingAt, [draft(2, "a", "Fi")])),
-    ).toEqual([
-      ["fixture-1", false],
-      ["reply:a", true],
-    ]);
+    expect(shape(messageRows([ownMessage(1)], viewer, streamingAt, [draft(2, "a", "Fi")]))).toEqual(
+      [
+        ["fixture-1", false],
+        ["reply:a", true],
+      ],
+    );
   });
 });
 
@@ -1235,9 +1044,7 @@ describe("progress updates", () => {
   const first = update(2, "Reading the bank feed and November's invoices first.");
   const second = update(4, "Found 3 mismatches; checking which are timing.");
   const keys = (messages: ReadonlyArray<KinMessage>, clearUpdates: boolean) =>
-    messageRows(messages, viewer, new Set(), undefined, [], false, clearUpdates).map(
-      (row) => row.key,
-    );
+    messageRows(messages, viewer, undefined, [], clearUpdates).map((row) => row.key);
 
   // Viewers get the keys stripped (`messageForViewer`), so both shapes must draw alike.
   it.each([
@@ -1290,7 +1097,7 @@ describe("progress updates", () => {
       links: [{ text: "INV-0433", to: { _tag: "record", key: "INV-12", kind: "doc" }, note: null }],
     });
     const reply = bubble(3, "INV-0433 is short by $120.", undefined);
-    const rows = messageRows([linked, reply], viewer, new Set());
+    const rows = messageRows([linked, reply], viewer);
     expect(rows.map((row) => row.type)).toEqual(["message", "message"]);
     expect(rows[0]).not.toHaveProperty("footerInFeed");
     expect(rows[1]).toMatchObject({ continues: true });
@@ -1392,12 +1199,12 @@ describe("kinDayLabel", () => {
 
 describe("message labels", () => {
   const row = (overrides: Partial<KinMessage>) =>
-    messageRows([agentMessage(1, overrides)], viewer, new Set())[0] as Extract<
+    messageRows([agentMessage(1, overrides)], viewer)[0] as Extract<
       KinFeedRow,
       { type: "message" }
     >;
   const ownRow = (body: string) =>
-    messageRows([{ ...ownMessage(1), body }], viewer, new Set())[0] as Extract<
+    messageRows([{ ...ownMessage(1), body }], viewer)[0] as Extract<
       KinFeedRow,
       { type: "message" }
     >;
@@ -1685,11 +1492,6 @@ describe("kinSeqToMarkRead", () => {
     ["marks before the inbox has counted unread", { ...base, unread: null }, 9],
     ["doesn't resend a seq the host refused", { ...base, attemptedSeq: 9 }, null],
     ["sends a seq that arrived after a refusal", { ...base, attemptedSeq: 7 }, 9],
-    [
-      "clears the Team room's new dot, which shows no count",
-      { ...base, unread: kinUnreadToMark({ unread: 0, fresh: true }) },
-      9,
-    ],
   ] as const)("%s", (_name, input, seq) => {
     expect(kinSeqToMarkRead(input)).toBe(seq);
   });
@@ -1925,7 +1727,6 @@ describe("withheld ask system notices", () => {
         personId: "arjun" as KinPersonId,
         agentNames: new Map(),
       },
-      new Set(),
       new Date("2026-11-08T10:00:00.000Z"),
     );
     const systemRows = rows.filter((r) => r.type === "system");

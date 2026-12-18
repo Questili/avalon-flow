@@ -487,7 +487,6 @@ export const shown = Effect.fn("KinDocTools.shown")(function* (
   const lane = yield* laneFor(turn);
   if (Option.isNone(lane)) return false;
   if (card === "answer") {
-    if (lane.value.team === true) return false;
     if (lane.value.mode !== "reply") {
       const sql = yield* SqlClient.SqlClient;
       const checkIn = yield* sql`SELECT 1 FROM kin_events

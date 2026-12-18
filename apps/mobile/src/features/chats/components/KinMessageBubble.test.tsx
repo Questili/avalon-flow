@@ -352,11 +352,10 @@ describe("an agent's message it put new words in after reading a mail, on the ph
       editedAt: "2026-11-16T04:30:00.000Z",
       ...(afterReading === undefined ? {} : { afterReading }),
     } as unknown as KinMessage;
-    const [row] = buildKinFeedRows(
-      [message],
-      { personId: "zoya" as never, agentNames: new Map() },
-      new Set(),
-    ).filter((one) => one.type === "message");
+    const [row] = buildKinFeedRows([message], {
+      personId: "zoya" as never,
+      agentNames: new Map(),
+    }).filter((one) => one.type === "message");
     if (row?.type !== "message") throw new Error("no message row");
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
@@ -419,11 +418,10 @@ describe("a file an agent passed on with someone's words, on the phone", () => {
         },
       ],
     } as unknown as KinMessage;
-    const row = buildKinFeedRows(
-      [relayed],
-      { personId: "zoya" as never, agentNames: new Map([["chief" as never, "Chief of staff"]]) },
-      new Set(),
-    ).find((one) => one.type === "relay");
+    const row = buildKinFeedRows([relayed], {
+      personId: "zoya" as never,
+      agentNames: new Map([["chief" as never, "Chief of staff"]]),
+    }).find((one) => one.type === "relay");
     if (row?.type !== "relay") throw new Error("no relay row");
     const opened: Array<unknown> = [];
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -437,7 +435,6 @@ describe("a file an agent passed on with someone's words, on the phone", () => {
           markdownStyle={{} as never}
           onLinkPress={() => {}}
           onPressPreview={(source) => opened.push(source)}
-          onOpenDiscussion={null}
         />,
       ),
     );

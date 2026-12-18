@@ -1,7 +1,4 @@
 import { chiefLayoutProblems } from "./layoutQuality.ts";
-import * as Processes from "./programs/store.ts";
-import { control, propose, onlyPreview } from "./programs/lifecycle.ts";
-import { tellMakerPaused } from "./programs/message.ts";
 import * as NodeUtil from "node:util";
 import { isSpaceRegister } from "./customRegisterSource.ts";
 import { customFor, customSpec, customValues, editFields } from "./customFields.ts";
@@ -28,7 +25,6 @@ import {
   KinWorkCreateInput,
   KinWorkUpdateInput,
   kinSpaceAggregate,
-  type KinSpaceArchiveWorkflows,
   kinSpaceBlockKit,
   kinSpaceCanChoose,
   kinSpaceBlocks,
@@ -1133,9 +1129,12 @@ export const personCaller = (
   };
 };
 
-export const checkProcessSpace = Effect.fn("KinSpaces.checkProcessSpace")(function* (
-  person: Processes.Person,
-) {
+/** The open, unarchived Space's revision, for an owner-level person; refused otherwise. */
+export const checkSpaceOpen = Effect.fn("KinSpaces.checkSpaceOpen")(function* (person: {
+  readonly orgId: KinOrgId;
+  readonly personId: KinPersonId;
+  readonly space: string;
+}) {
   const { orgId, personId, space } = person;
   const held = yield* current(orgId, space, personId);
   if (held.archived)
@@ -1143,53 +1142,6 @@ export const checkProcessSpace = Effect.fn("KinSpaces.checkProcessSpace")(functi
   if (!(yield* homeOpenTo(orgId, { _tag: "ownerLevel" }, space))) return yield* notHere;
   return held.rev;
 });
-
-export const workflow = Effect.fn("KinSpaces.workflow")(function* (
-  actor: Processes.Actor,
-  wakeupId: string,
-  data: unknown,
-) {
-  const { orgId, agentId, personId, space } = actor;
-  const ops = yield* Operations.resolve();
-  const outcome = yield* ops.run(
-    "space.shape",
-    {
-      orgId,
-      actor: { kind: "agent", agentId, personId },
-      via: "turn:" + wakeupId,
-      wakeupId,
-    },
-    {
-      operation: "space.workflow.draft",
-      writeRow: !onlyPreview(data),
-      target: space,
-      args: { space },
-      execute: Effect.fn("KinSpaces.propose")(function* () {
-        if (
-          (yield* CodingAgentCall) !== undefined ||
-          !(yield* chiefRequest({ orgId, agentId, wakeupId }, personId))
-        )
-          return yield* notHere;
-        yield* checkProcessSpace(actor);
-        return yield* propose(actor, wakeupId, data);
-      }),
-    },
-  );
-  const id = outcome.value.workflow?.id;
-  if (id !== undefined) yield* pausedNotice(actor, id);
-  return outcome.value;
-}, settled);
-
-/** After a pause commits, its maker hears who paused it when that was someone else. */
-const pausedNotice = (person: Processes.Person, id: string) =>
-  current(person.orgId, person.space, TEAM).pipe(
-    Effect.flatMap((now) =>
-      tellMakerPaused({ orgId: person.orgId, by: person.personId, id, space: now.body.name }),
-    ),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Kin couldn't name a paused workflow's Space", { cause }),
-    ),
-  );
 
 const viaOf = (via: string) =>
   via === "rpc"
@@ -1251,26 +1203,6 @@ const archiveAllowed = Effect.fn("KinSpaces.archiveAllowed")(function* (
   if (team && !(yield* ownerLevel(person.orgId, person.personId))) return yield* notHere;
 });
 
-const archiveWorkflows = Effect.fn("KinSpaces.archiveWorkflows")(function* (
-  person: PersonIdentity,
-  space: string,
-) {
-  const workflows: Array<KinSpaceArchiveWorkflows[number]> = [];
-  for (const row of yield* Processes.saved({ ...person, space }, undefined, "owners")) {
-    const id = row.process_id;
-    const pending = row.status === "paused" && (yield* Processes.hasWaitingRuns(person.orgId, id));
-    if (row.status !== "active" && !pending) continue;
-    const { name } = yield* Processes.decode(row.body);
-    workflows.push({ id, name, rev: row.rev, ...(pending ? { pending: true as const } : {}) });
-  }
-  return workflows;
-});
-
-export function archiveAddsWorkflow(shown: readonly string[], current: KinSpaceArchiveWorkflows) {
-  const ids = new Set(shown);
-  return current.some((flow) => !flow.pending && !ids.has(flow.id));
-}
-
 export const retirement = Effect.fn("KinSpaces.retirement")(function* (
   person: PersonIdentity,
   space: string,
@@ -1282,33 +1214,10 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
   const now = yield* current(orgId, space, team ? TEAM : personId);
   if (!(yield* spaceOpenTo(person, yield* viewerFor([person], orgId), now)))
     return yield* unknownSpace;
-  const workflows = now.archived ? [] : yield* archiveWorkflows(person, space);
-  const rows = now.archived ? yield* Processes.saved({ orgId, personId, space }) : [];
-  const mine = rows.filter((row) => row.status === "paused");
-  const canResume =
-    now.archived &&
-    Option.isSome(
-      yield* Effect.findFirst(mine, (row) =>
-        Effect.gen(function* () {
-          yield* Processes.authorize({ orgId, personId, agentId: row.agent_id });
-          return !(yield* Processes.hasArchivedList(orgId, yield* Processes.decode(row.body)));
-        }).pipe(Effect.catchTags({ KinChatError: () => Effect.succeed(false) })),
-      ),
-    );
-  const active = workflows.filter((flow) => !flow.pending);
-  const waiting = workflows.filter((flow) => flow.pending);
   return {
-    canResume,
     card: {
       question: `Archive “${now.body.name}”${team ? " for everyone" : ""}?`,
-      detail: [
-        active.length ? "These workflows will pause:" : "No workflows will pause.",
-        ...active.map((flow) => "• " + flow.name),
-        ...(waiting.length
-          ? ["Paused workflows with waiting runs:", ...waiting.map((flow) => "• " + flow.name)]
-          : []),
-        "Records stay. Restore from Spaces → Archived.",
-      ].join("\n"),
+      detail: "Records stay. Restore from Spaces → Archived.",
       yes: "Archive space",
       no: "Keep space",
     },
@@ -1318,7 +1227,6 @@ export const retirement = Effect.fn("KinSpaces.retirement")(function* (
       rev: now.rev,
       name: now.body.name,
       archived: now.archived,
-      workflows: active,
     },
   };
 }, settled);
@@ -1394,35 +1302,6 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     !(authoring && input.archive === false)
   )
     return yield* notHere;
-  if (input.processAction) {
-    if (
-      !screenPerson ||
-      authoring ||
-      Object.keys(input).some(
-        (key) => !["orgId", "space", "processAction", "team"].includes(key),
-      ) ||
-      (team && !(yield* ownerLevel(orgId, personId)))
-    )
-      return yield* notHere;
-    const button = input.processAction;
-    const outcome = yield* ops.run("space.shape", caller.operations, {
-      operation: "space.workflow." + button.action,
-      target: space,
-      args: button,
-      execute: Effect.fn("KinSpaces.workflowControl")(function* () {
-        const person = { orgId, personId, space };
-        const rev = yield* checkProcessSpace(person);
-        const result: KinSpaceShapeResult = {
-          ok: true,
-          rev,
-          receipt: yield* control(person, button),
-        };
-        return result;
-      }),
-    });
-    if (button.action === "pause") yield* pausedNotice({ orgId, personId, space }, button.id);
-    return outcome.value;
-  }
   if (input.hiddenParts !== undefined && !screenPerson) return yield* notHere;
   const outcome = yield* ops.run("space.shape", caller.operations, {
     target: space,
@@ -1589,8 +1468,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               },
         );
         const rev = added ? 1 : now.rev + 1;
-        let pausedWorkflows: string[] | undefined;
-        let receipt = !team
+        const receipt = !team
           ? input.archive
             ? "Space archived"
             : "Space restored"
@@ -1602,27 +1480,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         yield* sql`INSERT INTO kin_space_shapes
           (org_id,space_id,person_id,rev,body_json,undo_to,set_by,via,set_at,why)
           VALUES (${orgId},${target},${audience},${rev},${json},${added ? 0 : now.rev},${"person:" + personId},${caller.operations.via},${at},${receipt})`;
-        if (input.archive) {
-          // Only the caller's receipt, never shared layout history, can include workflow names.
-          const showNames = screenPerson && (yield* seesWorkflows(viewer, caller.person));
-          const paused = yield* sql<{ name: string | null }>`UPDATE kin_space_processes
-            SET status='paused',rev=rev+1,next_at=NULL,changed_at=${at}
-            WHERE org_id=${orgId} AND space_id=${target} AND status='active'
-            ${team ? sql`` : sql`AND person_id=${personId}`}
-            ${
-              showNames
-                ? sql`RETURNING (SELECT json_extract(v.body, '$.name') FROM kin_process_versions v
-              WHERE v.org_id=kin_space_processes.org_id AND v.process_id=kin_space_processes.process_id
-                AND v.version=kin_space_processes.version) AS name`
-                : sql``
-            }`;
-          if (screenPerson) {
-            pausedWorkflows = paused.flatMap(({ name }) => (name ? [name] : [])).toSorted();
-            if (pausedWorkflows.length) receipt += ". Paused: " + pausedWorkflows.join(", ");
-          }
-        }
         yield* refresh.touch(orgId, "shell");
-        return { ok: true as const, rev, receipt, ...(pausedWorkflows ? { pausedWorkflows } : {}) };
+        return { ok: true as const, rev, receipt };
       }
       if (now.archived) return yield* notHere;
       if (input.editor !== undefined) {
@@ -1820,7 +1679,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
             { code: "bad_value", message: "There is nothing to undo; this is the starter layout." },
           ]);
         // Restoration repeats the previous layout. Undo skips both the copy and the
-        // archived revision so it cannot retire a Space without pausing its workflows.
+        // archived revision so it never archives a Space.
         const visited = new Set<number>([now.rev]);
         let stepRev = now.stored.undoTo;
         let back = yield* rawAt(orgId, space, audience, stepRev);
@@ -1918,7 +1777,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           });
       }
       if (space.startsWith("mine-") && parsedOf(next.json).archived)
-        return yield* invalid("Use Archive space to pause its workflows.");
+        return yield* invalid("Use Archive space to archive it.");
       if (team && space.startsWith("team-") && (next.body === null || parsedOf(next.json).archived))
         return yield* invalid("Only an owner can archive a team space.");
       if (team && (input.undo || input.restore !== undefined)) {
@@ -2696,17 +2555,12 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     const openedSensitive = opened.some((one) => one.row.sensitive === true);
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
-  const processes =
-    !now$.archived && (!forOutline || authoring) && (yield* seesWorkflows(viewer, person))
-      ? yield* Processes.cards({ orgId, personId: person.personId, space: input.space }, "owners")
-      : [];
   return {
     hasSensitive,
     archived: now$.archived,
     bodyHash: visible === body ? bodyHash : viewHash(yield* encodeBody(visible)),
     view: {
       space: input.space,
-      ...(processes.length ? { processes } : {}),
       ...(input.space.startsWith("mine-") ? { privateArchived: now$.archived } : {}),
       ...((!forOutline || authoring?.team) &&
       (Object.hasOwn(KIN_SPACE_PRESETS, input.space) || now$.teamRev > 0)
@@ -3032,19 +2886,6 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
 ) {
   const person = yield* personIn(people, orgId);
   const spaces = [];
-  const needsYou = new Map<string, number>();
-  if (viewer._tag === "ownerLevel" && !viewer.keyed && !options.all) {
-    const sql = yield* SqlClient.SqlClient;
-    const pending = yield* sql<{
-      space: string;
-      n: number;
-    }>`SELECT p.space_id AS space,COUNT(*) AS n
-      FROM kin_space_processes p JOIN kin_process_runs r
-        ON r.org_id = p.org_id AND r.process_id = p.process_id AND r.version = p.version
-      WHERE p.org_id = ${orgId} AND p.person_id = ${person.personId}
-        AND p.status = 'active' AND r.status = 'review' GROUP BY p.space_id`;
-    for (const { space, n } of pending) needsYou.set(space, n);
-  }
   const clientsAllowed = yield* viewerSeesClients(orgId, viewer);
   const candidates = [];
   for (const id of yield* spaceIds(orgId, person.personId)) {
@@ -3093,7 +2934,6 @@ const listedSpaces = Effect.fn("KinSpaces.listedSpaces")(function* (
       ...(fieldPages.length ? { fieldPages } : {}),
       name: body.name,
       ...(body.icon ? { icon: body.icon } : {}),
-      ...(needsYou.has(id) && !archived ? { needsYou: needsYou.get(id)! } : {}),
       rev: held.rev,
       mine: held.from === "mine",
       ...(options.all !== true &&
@@ -3118,21 +2958,6 @@ export const list = Effect.fn("KinSpaces.list")(function* (
   const { person, spaces } = yield* listedSpaces(people, orgId, yield* viewerFor(people, orgId));
   return { spaces, bar: yield* Bar.forViewer(person, spaces) };
 }, settled);
-
-/**
- * Whether a Space shows this person its workflows: owner level sees every shared one there with
- * its maker (`Processes.saved` "owners"); anyone else sees none. Their Chief reads the same set.
- */
-export const seesWorkflows = Effect.fn("KinSpaces.seesWorkflows")(function* (
-  viewer: KinViewer,
-  person: PersonIdentity,
-) {
-  return (
-    viewer._tag === "ownerLevel" &&
-    !viewer.keyed &&
-    (yield* ownerLevel(person.orgId, person.personId))
-  );
-});
 
 export const openSpacesFor = Effect.fn("KinSpaces.openSpacesFor")(function* (
   people: ReadonlyArray<PersonIdentity>,

@@ -51,13 +51,6 @@ import { toolNamesOf } from "../work/toolNames.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
 import { workFields, workRows } from "./workSources.ts";
-import { propose } from "./programs/lifecycle.ts";
-import type { Process } from "./programs/model.ts";
-import {
-  actor as workflowActor,
-  drain as drainWorkflow,
-  run as runWorkflow,
-} from "./programs/workflow.testkit.ts";
 
 // Invented company, people, prospects and deals only.
 const orgId = KinOrgId.make("org");
@@ -4796,7 +4789,7 @@ const seedWorkClientFixture = (opts: {
     };
   });
 
-describe("KinSpaceNarrow.focus and pending workflow reviews", () => {
+describe("KinSpaceNarrow.focus", () => {
   it.effect(
     "isolates cached CRM lists from unfiltered and other-reader focus reads without narrowing figures on the same list",
     () =>
@@ -4971,161 +4964,6 @@ describe("KinSpaceNarrow.focus and pending workflow reviews", () => {
         assert.deepStrictEqual(devRows.rows, []);
         assert.strictEqual(devRows.total, 0);
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "counts needsYou on KinSpaces.list per active current-version pending workflow review for its owner only, cleared on approval",
-    () =>
-      runWorkflow((ctx) =>
-        Effect.gen(function* () {
-          yield* ctx.sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-            VALUES ('meera', ${ctx.orgId}, 'meera', 'Meera', ${at}, 'co_owner'),
-              ('dev', ${ctx.orgId}, 'dev', 'Dev', ${at}, NULL)`;
-          yield* scopesNamed(ctx.orgId);
-
-          const ownerPeople = [
-            { _tag: "person" as const, orgId: ctx.orgId, personId: ctx.personId },
-          ];
-          const coOwnerPeople = [
-            { _tag: "person" as const, orgId: ctx.orgId, personId: id("meera") },
-          ];
-          const devPeople = [{ _tag: "person" as const, orgId: ctx.orgId, personId: id("dev") }];
-          const ownerCaller = KinSpaces.personCaller(ownerPeople, ctx.orgId, "kin.spaces.shape");
-          if (isChatError(ownerCaller)) return yield* ownerCaller;
-
-          const reviewFlow = (name: string): Process => ({
-            name,
-            start: { when: "button" },
-            steps: [
-              { action: "requestApproval", with: { question: `Approve ${name}?` } },
-              { action: "createTask", with: { title: `Invented: ${name}` } },
-            ],
-          });
-          const needsYouFor = (
-            people: ReadonlyArray<{
-              readonly _tag: "person";
-              readonly orgId: KinOrgId;
-              readonly personId: KinPersonId;
-            }>,
-            space = "tasks",
-          ) =>
-            KinSpaces.list(people, ctx.orgId).pipe(
-              Effect.map((res) => res.spaces.find((one) => one.id === space)?.needsYou),
-            );
-          const act = (processAction: NonNullable<KinSpaceShapeInput["processAction"]>) =>
-            KinSpaces.shape(ownerCaller, {
-              orgId: ctx.orgId,
-              space: "tasks",
-              processAction,
-            });
-          const pendingRunOf = (flowId: string) =>
-            KinSpaces.view(ownerPeople, { orgId: ctx.orgId, space: "tasks" }).pipe(
-              Effect.map((view) => view.processes?.find((one) => one.id === flowId)?.review?.run),
-            );
-
-          const first = yield* propose(workflowActor(ctx), "wake-needs-you-1", {
-            draft: reviewFlow("Invented first review"),
-          });
-          const second = yield* propose(workflowActor(ctx), "wake-needs-you-2", {
-            draft: reviewFlow("Invented second review"),
-          });
-          const firstId = first.workflow.id!;
-          const secondId = second.workflow.id!;
-
-          // Draft workflows never surface needsYou.
-          assert.isUndefined(yield* needsYouFor(ownerPeople));
-
-          // Activate and run the first workflow through the real runner until it enters review.
-          assert.isTrue(
-            (yield* act({ id: firstId, rev: first.rev, action: "activate", requestId: "act-1" }))
-              .ok,
-          );
-          assert.isTrue(
-            (yield* act({ id: firstId, rev: 2, action: "run", requestId: "run-1" })).ok,
-          );
-          yield* drainWorkflow(ctx.orgId);
-
-          const review1 = yield* pendingRunOf(firstId);
-          assert.isDefined(review1);
-          assert.strictEqual(yield* needsYouFor(ownerPeople), 1);
-          const ownerListed = yield* KinSpaces.list(ownerPeople, ctx.orgId);
-          assert.isTrue(
-            ownerListed.spaces
-              .filter((one) => one.id !== "tasks")
-              .every((one) => one.needsYou === undefined),
-          );
-          // Bound strictly to the workflow's owner: neither a co-owner nor a member sees it.
-          assert.isUndefined(yield* needsYouFor(coOwnerPeople));
-          assert.isUndefined(yield* needsYouFor(devPeople));
-
-          // A second active workflow entering review increments the space's count to 2.
-          assert.isTrue(
-            (yield* act({ id: secondId, rev: second.rev, action: "activate", requestId: "act-2" }))
-              .ok,
-          );
-          assert.isTrue(
-            (yield* act({ id: secondId, rev: 2, action: "run", requestId: "run-2" })).ok,
-          );
-          yield* drainWorkflow(ctx.orgId);
-          assert.isDefined(yield* pendingRunOf(secondId));
-          assert.strictEqual(yield* needsYouFor(ownerPeople), 2);
-          assert.isUndefined(yield* needsYouFor(coOwnerPeople));
-
-          // Pausing the second workflow drops its pending review from needsYou (only active count).
-          assert.isTrue(
-            (yield* act({ id: secondId, rev: 2, action: "pause", requestId: "pause-2" })).ok,
-          );
-          assert.strictEqual(yield* needsYouFor(ownerPeople), 1);
-
-          // Approving the first review clears needsYou immediately.
-          assert.isTrue(
-            (yield* act({
-              id: firstId,
-              rev: 2,
-              action: "approve",
-              run: review1!,
-              requestId: "approve-1",
-            })).ok,
-          );
-          assert.isUndefined(yield* needsYouFor(ownerPeople));
-          yield* drainWorkflow(ctx.orgId);
-          assert.isUndefined(yield* needsYouFor(ownerPeople));
-
-          // Advancing to version 2 via real services counts the new current-version review and clears on approval.
-          assert.isTrue(
-            (yield* act({ id: firstId, rev: 2, action: "pause", requestId: "pause-1" })).ok,
-          );
-          const v2 = yield* propose(workflowActor(ctx), "wake-needs-you-1-v2", {
-            id: firstId,
-            rev: 3,
-            draft: reviewFlow("Invented first review v2"),
-          });
-          assert.strictEqual(v2.workflow.version, 2);
-          assert.isTrue(
-            (yield* act({ id: firstId, rev: v2.rev, action: "activate", requestId: "act-1-v2" }))
-              .ok,
-          );
-          assert.isTrue(
-            (yield* act({ id: firstId, rev: v2.rev + 1, action: "run", requestId: "run-1-v2" })).ok,
-          );
-          yield* drainWorkflow(ctx.orgId);
-          const reviewV2 = yield* pendingRunOf(firstId);
-          assert.isDefined(reviewV2);
-          assert.strictEqual(yield* needsYouFor(ownerPeople), 1);
-          assert.isUndefined(yield* needsYouFor(coOwnerPeople));
-
-          assert.isTrue(
-            (yield* act({
-              id: firstId,
-              rev: v2.rev + 1,
-              action: "approve",
-              run: reviewV2!,
-              requestId: "approve-1-v2",
-            })).ok,
-          );
-          assert.isUndefined(yield* needsYouFor(ownerPeople));
-        }),
-      ),
   );
 });
 

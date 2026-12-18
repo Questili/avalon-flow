@@ -3,7 +3,6 @@ import {
   KIN_RECORD_CHANGES_CAP,
   KinAgentId,
   KinChatError,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatId,
   KinMessageId,
   KinPersonId,
@@ -41,7 +40,7 @@ import type * as Statement from "effect/sql/Statement";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { keptFileId } from "../chat/attachmentIds.ts";
 import { typedBy } from "../chat/keySent.ts";
-import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevelPeople } from "../people/KinAccess.ts";
 import { billedParty, billingClientFromProject } from "./billTo.ts";
 import { fieldList, fieldText, listNameOf, parseFields } from "./lists.ts";
 import {
@@ -1037,7 +1036,7 @@ const linksOf = Effect.fn("KinRecords.linksOf")(function* (orgId: KinOrgId, reco
 
 /**
  * A record's chat links as `personId` may follow them, by the rule a chat opens by (an active
- * member; the Team room only owner-level). A chat they can't open keeps no id or label, only the
+ * member). A chat they can't open keeps no id or label, only the
  * agent it was with; a source in one is not theirs.
  */
 export const chatLinksFor = Effect.fn("KinRecords.chatLinksFor")(function* <
@@ -1060,9 +1059,7 @@ export const chatLinksFor = Effect.fn("KinRecords.chatLinksFor")(function* <
   const rows = yield* sql<{ chatId: string; open: number; agent: string | null }>`
     SELECT c.chat_id AS "chatId",
       EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
-          AND m.principal_kind = 'person' AND m.person_id = me.person_id AND m.left_at IS NULL)
-        AND (c.team_id IS NOT ${KIN_TEAM_ROOM_TEAM_ID}
-          OR ${sql.literal(ownerLevelSql("me.org_id", "me.person_id"))}) AS open,
+          AND m.principal_kind = 'person' AND m.person_id = me.person_id AND m.left_at IS NULL) AS open,
       (SELECT CASE WHEN COUNT(DISTINCT a.agent_id) = 1 THEN MIN(a.display_name) END
         FROM kin_chat_members m JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
         WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'agent') AS agent

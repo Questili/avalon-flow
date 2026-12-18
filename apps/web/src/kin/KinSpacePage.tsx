@@ -72,7 +72,6 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { kinClient, retryKinAccess } from "./kinClient";
 import { toastKinDone, toastKinUndo } from "./kinUndoToast";
 import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
-import { KinSpaceProcesses, useKinSpaceProcessRequests } from "./KinSpaceProcesses";
 import { shapeProblem, UNDO_FOR, useKit, type Send, type SpaceNativeFilter } from "./space/kit";
 import {
   CompactTip,
@@ -436,7 +435,6 @@ function ReadySpace(
       ? props.form
       : null;
   const canShape = useAtomValue(kinClient.spaceShape.permissionAtom(props.environmentId));
-  const processRequests = useKinSpaceProcessRequests();
   const homeKit = {
     ...kit,
     // A composed layout's own slots and commands never open it: `SpaceFormIntent` does, once.
@@ -465,39 +463,22 @@ function ReadySpace(
         }
       : {}),
   };
-  // Every home draws `extras`, so the processes stay on each section and on a blank layout.
-  // The records lead; a workflow waiting on someone's review comes first so it isn't missed.
-  const reviewFirst = props.view.processes?.some((process) => process.review) === true;
-  const processes = props.view.processes?.length ? (
-    <KinSpaceProcesses
-      processes={props.view.processes}
-      send={props.send}
-      canAct={canShape}
-      requests={processRequests}
-    />
-  ) : null;
   const plain = !layout.work && !narrowed && !layout.money.length;
   // A page of adds alone, which the header carries, still says there is nothing to show yet.
-  const onlyAdds = plain && !processes && home !== undefined && !home.blocks.some(spaceBlockShows);
+  const onlyAdds = plain && home !== undefined && !home.blocks.some(spaceBlockShows);
   const blocks =
     narrowed && composed?.narrows ? null : home?.blocks.length ? (
       <>
         <SpaceBlocks page={home} kit={{ ...homeKit, openKey: null }} />
         {onlyAdds ? <SpaceNote>{kit.m(KIN_SPACE_COPY.nothing)}</SpaceNote> : null}
       </>
-    ) : !processes && plain ? (
+    ) : plain ? (
       <p className="text-sm text-muted-foreground">
         {kit.m(canShape && layout.choices.length ? HOME_COPY.empty : KIN_SPACE_COPY.nothing)}
       </p>
     ) : null;
-  const extras =
-    processes || blocks ? (
-      <>
-        {reviewFirst ? processes : null}
-        {blocks}
-        {reviewFirst || (small && focus?.focus) ? null : processes}
-      </>
-    ) : null;
+  // Every home draws `extras`, so a blank layout still says there is nothing to show.
+  const extras = blocks;
   const opened =
     props.openKey === null
       ? undefined
@@ -757,15 +738,6 @@ function ReadySpace(
                         kit={detailKit}
                       />
                     </RecordPanelFields>
-                    {identity && (
-                      <KinSpaceProcesses
-                        processes={props.view.processes}
-                        record={identity}
-                        send={props.send}
-                        canAct={canShape}
-                        requests={processRequests}
-                      />
-                    )}
                   </div>
                 )}
               </aside>

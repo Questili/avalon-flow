@@ -144,11 +144,9 @@ const page8 = {
 
 describe("Kin's morning page in a chat", () => {
   it("reads Good morning, Zoya over real headings and lists, never ## or hyphens", async () => {
-    const [row] = buildKinFeedRows(
-      [page8],
-      { personId: zoya, agentNames: new Map() },
-      new Set(),
-    ).filter((one) => one.type === "message");
+    const [row] = buildKinFeedRows([page8], { personId: zoya, agentNames: new Map() }).filter(
+      (one) => one.type === "message",
+    );
     expect(row?.type).toBe("message");
     if (row?.type !== "message") return;
     await using _screen = await render(
@@ -219,11 +217,9 @@ describe("an agent's reply opens what it names from its words, never from button
     ],
   });
   const drawn = async (message: KinMessage) => {
-    const [row] = buildKinFeedRows(
-      [message],
-      { personId: zoya, agentNames: new Map() },
-      new Set(),
-    ).filter((one) => one.type === "message");
+    const [row] = buildKinFeedRows([message], { personId: zoya, agentNames: new Map() }).filter(
+      (one) => one.type === "message",
+    );
     if (row?.type !== "message") throw new Error("no message row");
     return render(
       <KinMessageRow
@@ -408,11 +404,9 @@ describe("a private ask's line in a group chat", () => {
     updatedAt: "2026-11-30T08:00:00.000Z",
   } as unknown as KinWidget;
   const rowFor = (personId: KinPersonId, message: KinMessage = line) => {
-    const [row] = buildKinFeedRows(
-      [message],
-      { personId, agentNames: new Map() },
-      new Set(),
-    ).filter((one) => one.type === "message");
+    const [row] = buildKinFeedRows([message], { personId, agentNames: new Map() }).filter(
+      (one) => one.type === "message",
+    );
     if (row?.type !== "message") throw new Error("no message row");
     return (
       <AppAtomRegistryProvider>
@@ -551,11 +545,9 @@ describe("an agent's message it put new words in after reading a mail", () => {
     ...(afterReading === undefined ? {} : { afterReading }),
   });
   const drawn = async (message: KinMessage) => {
-    const [row] = buildKinFeedRows(
-      [message],
-      { personId: zoya, agentNames: new Map() },
-      new Set(),
-    ).filter((one) => one.type === "message");
+    const [row] = buildKinFeedRows([message], { personId: zoya, agentNames: new Map() }).filter(
+      (one) => one.type === "message",
+    );
     if (row?.type !== "message") throw new Error("no message row");
     return render(
       <KinMessageRow
@@ -636,11 +628,10 @@ describe("a file an agent passed on with someone's words", () => {
         },
       ],
     };
-    const row = buildKinFeedRows(
-      [relayed],
-      { personId: zoya, agentNames: new Map([[KinAgentId.make("chief"), "Chief of staff"]]) },
-      new Set(),
-    ).find((one) => one.type === "relay");
+    const row = buildKinFeedRows([relayed], {
+      personId: zoya,
+      agentNames: new Map([[KinAgentId.make("chief"), "Chief of staff"]]),
+    }).find((one) => one.type === "relay");
     if (row?.type !== "relay") throw new Error("no relay row");
     await using screen = await render(
       <>
@@ -648,7 +639,6 @@ describe("a file an agent passed on with someone's words", () => {
           row={row}
           environmentId={EnvironmentId.make("env-1")}
           orgId="ambermill"
-          teamRoomId={null}
           previewKey="relay"
         />
         <KinFilePreviewHost />

@@ -442,14 +442,6 @@
       "desc": 667,
       "schema": 502
     },
-    "team_open": {
-      "desc": 447,
-      "schema": 642
-    },
-    "team_say": {
-      "desc": 528,
-      "schema": 1309
-    },
     "touch_log": {
       "desc": 362,
       "schema": 581
@@ -466,8 +458,7 @@
     "pulse": 3761,
     "scheduled": 4009,
     "reminder": 3635,
-    "groupReply": 3108,
-    "teamRoom": 2874
+    "groupReply": 3108
   },
   "kinToolIndexBytes": 9615,
   "kinTurnStartBytes": {

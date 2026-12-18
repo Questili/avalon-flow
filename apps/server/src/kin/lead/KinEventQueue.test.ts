@@ -469,39 +469,6 @@ describe("KinEventQueue", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("an owner's post in the Team room keeps the discussion's own order of turns", () =>
-    Effect.gen(function* () {
-      yield* seed();
-      const queue = yield* KinEventQueue.KinEventQueue;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = 'person-lead-a'`;
-      const said = yield* event("said", "chat.message");
-      const turns = ["named", "decider", "closing", "pitch_in", "objection", "chair_check"];
-      for (const kind of turns)
-        yield* queue.enqueue({
-          ...said,
-          eventId: KinEventId.make(`team-${kind}`),
-          dedupeKey: `team:TD-1:4:lead-a:${kind}`,
-        });
-      assert.deepStrictEqual(
-        yield* sql<{ key: string; priority: string }>`SELECT dedupe_key AS key, priority
-          FROM kin_events WHERE dedupe_key LIKE 'team:%' ORDER BY rowid`,
-        turns.map((kind, n) => ({
-          key: `team:TD-1:4:lead-a:${kind}`,
-          priority: n < 3 ? "P1" : "P2",
-        })),
-      );
-      // A claim leaves them so.
-      yield* TestClock.adjust("20 seconds");
-      yield* Effect.scoped(queue.claim(input("team")));
-      assert.deepStrictEqual(
-        yield* sql<{ priority: string }>`SELECT priority FROM kin_events
-          WHERE dedupe_key LIKE 'team:%' AND priority = 'P0'`,
-        [],
-      );
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("selects a ready lead ahead of a deferred lead and notifies retirement", () =>
     Effect.gen(function* () {
       yield* seed();

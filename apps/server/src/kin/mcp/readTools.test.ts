@@ -41,7 +41,6 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
 import * as SalesMcp from "../sales/mcp.ts";
-import * as Team from "../team/KinTeam.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Docs from "../work/docs.ts";
 import { defineList, PRESETS, presetDefinition } from "../work/registers.ts";
@@ -95,7 +94,6 @@ const kinServices = Layer.unwrap(
     const services = Option.getOrThrow((yield* Kin.KinServer).services);
     return Layer.mergeAll(
       Handoff.layer,
-      Team.layer,
       // Memory lives in files; client_read's relationship notes come from it.
       Layer.mock(LeadMemory)({ search: () => Effect.succeed([]) }),
     ).pipe(Layer.provideMerge(Layer.succeedContext(services)));

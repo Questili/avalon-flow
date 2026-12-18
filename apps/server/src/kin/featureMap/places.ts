@@ -285,7 +285,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "T3's own request_secret and its card, drawn in the owner's or a co-owner's own chat with the agent on a turn their own typed message or tap started, waiting on them alone. Only their session can answer it; anyone else is told it doesn't exist. A connection's key goes through kin_connection_key: the card's one-use reference is spent by Avalon Flow in the same call and saved as that connection's key, so no file and no agent ever holds it. Any other value goes to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within 25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value): the agent points them to Settings → Connections. Refused in a group, the Team room, a task's chat, words Kin copied from a group, a scheduled run or a coding agent's message.",
+    "note": "T3's own request_secret and its card, drawn in the owner's or a co-owner's own chat with the agent on a turn their own typed message or tap started, waiting on them alone. Only their session can answer it; anyone else is told it doesn't exist. A connection's key goes through kin_connection_key: the card's one-use reference is spent by Avalon Flow in the same call and saved as that connection's key, so no file and no agent ever holds it. Any other value goes to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within 25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value): the agent points them to Settings → Connections. Refused in a group, a task's chat, words Kin copied from a group, a scheduled run or a coding agent's message.",
     "form": false
   },
   {
@@ -329,26 +329,6 @@ export const KIN_PLACES = [
       "member": "both"
     },
     "note": "A relay reads as the person's, carried by the agent (\"Sent by Rhea Kapoor\", via Chief of staff; the push says \"Rhea, via Chief of staff\"), both ways.",
-    "form": false
-  },
-  {
-    "id": "team-room",
-    "name": "Agents settle something in the Team room and tell the owner once",
-    "web": [
-      "home",
-      "chat"
-    ],
-    "phone": [
-      "tab:chats",
-      "KinChat"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Not listed in Chats. Only owners and co-owners can open the discussion history from its outcome.",
     "form": false
   },
   {
@@ -3153,35 +3133,6 @@ export const KIN_PLACES = [
       "member": "both"
     },
     "note": "For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.",
-    "form": false
-  },
-  {
-    "id": "space-workflows",
-    "name": "Space workflows",
-    "synonyms": [
-      "Workflows",
-      "Pause workflow",
-      "Resume workflow",
-      "Run workflow"
-    ],
-    "web": [
-      "home",
-      "section:Spaces",
-      "section:Workflows"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinBarPlaces",
-      "KinSpace",
-      "section:Workflows"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
     "form": false
   },
   {

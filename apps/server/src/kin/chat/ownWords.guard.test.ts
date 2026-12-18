@@ -53,7 +53,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/lead/quietRunCard.ts": [0, 1, 0, ROUTINE],
   "kin/lead/routeCard.ts": [1, 0, 0, TAP],
   "kin/lead/secretAddressee.ts": [0, 2, 0, OWN_WORD],
-  "kin/lead/sessionAudience.ts": [3, 8, 0, AUDIENCE],
+  "kin/lead/sessionAudience.ts": [2, 8, 0, AUDIENCE],
   "kin/lead/workFor.ts": [4, 0, 0, SHOWN],
   "kin/people/KinAccess.ts": [0, 7, 0, OWN_WORD],
   // A key's task change or comment has no message row: its event says it.
@@ -71,8 +71,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/scheduled/rows.ts": [0, 2, 0, SHOWN],
   "kin/shell/setUp.ts": [2, 0, 0, SHOWN],
   "kin/tasksKey/chat.ts": [1, 0, 0, SHOWN],
-  "kin/team/KinTeam.ts": [2, 0, 0, WAKES],
-  "kin/team/prompt.ts": [1, 0, 0, SHOWN],
   "kin/triggers/deferralOrigin.ts": [0, 3, 0, SHOWN],
   "kin/triggers/ownerCheck.ts": [1, 3, 0, TAP],
   "kin/why/KinWhy.ts": [3, 1, 0, SHOWN],

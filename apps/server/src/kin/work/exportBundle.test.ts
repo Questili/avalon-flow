@@ -554,7 +554,7 @@ describe("Download everything", () => {
         for (const [, body] of zip) assert.notInclude(body.toString(), CANARY);
       }).pipe(Effect.provide(layer)),
   );
-  it.effect("exports the viewer’s Space layout and workflow, not a colleague’s private copy", () =>
+  it.effect("exports the viewer’s Space layout, not a colleague’s private copy", () =>
     Effect.gen(function* () {
       yield* org(from, "Invented Studio", owner);
       const sql = yield* SqlClient.SqlClient;
@@ -572,18 +572,6 @@ describe("Download everything", () => {
         };
         yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
           VALUES (${from}, ${space}, ${person}, 1, ${JSON.stringify(body)}, ${"person:" + person},'rpc',1)`;
-        const flow = {
-          name: name + " workflow",
-          start: { when: "button" },
-          steps: [
-            { action: "requestApproval", with: { question: "Open a task?" } },
-            { action: "createTask", with: { title: "Invented work" } },
-          ],
-        };
-        yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
-          VALUES (${from},${space},${space},${person},'chief',2,1,'active','button',1)`;
-        yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
-          VALUES (${from},${space},1,${JSON.stringify(flow)},1)`;
       }
       const zip = yield* unzip(
         Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
@@ -591,8 +579,6 @@ describe("Download everything", () => {
       for (const format of ["jsonl", "txt"]) {
         const data = zip.get("spaces." + format)!.toString();
         assert.include(data, "Daily layout");
-        assert.include(data, "Daily desk workflow");
-        assert.include(data, "Open a task?");
         assert.notInclude(data, CANARY);
       }
     }).pipe(Effect.provide(layer)),
@@ -1644,8 +1630,6 @@ ${body}`;
         "kin_record_links",
         "kin_widgets",
         "kin_space_shapes",
-        "kin_space_processes",
-        "kin_process_versions",
         "kin_schedules",
         "kin_scheduled_memory",
         "kin_social_groups",
@@ -1766,7 +1750,7 @@ ${body}`;
     }).pipe(Effect.provide(layer)),
   );
   it.effect(
-    "exports company settings, mail rules, connections without secrets, promises, workflow states and file undo history",
+    "exports company settings, mail rules, connections without secrets, promises, Space history and file undo history",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
@@ -1908,7 +1892,7 @@ ${body}`;
             (${from}, ${owner}, 'pmsg-2', 0, ${"Rotate ghp_INVENTED" + "P".repeat(28)}, 'open'),
             (${from}, ${coOwner}, 'pmsg-3', 0, ${`Meera private promise ${CANARY}`}, 'open')`;
 
-        // 5. Space workflow on/off state (paused + peer owner on team space) & Space layout undo history.
+        // 5. Space editors & layout undo history.
         const teamSpace = "team-ops01";
         const teamBody = {
           version: 1,
@@ -1921,22 +1905,6 @@ ${body}`;
             (${from}, ${teamSpace}, '', 3, ${JSON.stringify(teamBody)}, 'agent:chief', 'turn:w1', 'Added ops list', ${NOW})`;
         yield* sql`INSERT INTO kin_space_editors (org_id, space_id, person_id)
           VALUES (${from}, ${teamSpace}, ${member})`;
-        const ownerFlow = {
-          name: "Paused ops workflow",
-          start: { when: "button" },
-          steps: [{ action: "createTask", with: { title: "Check inventory" } }],
-        };
-        const peerFlow = {
-          name: "Meera team workflow",
-          start: { when: "button" },
-          steps: [{ action: "requestApproval", with: { question: `Peer secret ${CANARY}?` } }],
-        };
-        yield* sql`INSERT INTO kin_space_processes (org_id, process_id, space_id, person_id, agent_id, rev, version, status, event, changed_at)
-          VALUES (${from}, 'flow-paused', ${teamSpace}, ${owner}, 'chief', 1, 1, 'paused', 'button', ${NOW}),
-            (${from}, 'flow-peer', ${teamSpace}, ${coOwner}, 'chief', 1, 1, 'active', 'button', ${NOW})`;
-        yield* sql`INSERT INTO kin_process_versions (org_id, process_id, version, body, created_at)
-          VALUES (${from}, 'flow-paused', 1, ${JSON.stringify(ownerFlow)}, ${NOW}),
-            (${from}, 'flow-peer', 1, ${JSON.stringify(peerFlow)}, ${NOW})`;
 
         // 6. Files undo / activity history: visible file change appears, another person's private mail file change stays out.
         yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
@@ -2088,12 +2056,9 @@ ${body}`;
           "promises  1 item did not pass the secret check",
         );
 
-        // Space workflows on/off state, peer owner metadata without private summary, editors & layout history.
+        // Space editors & layout history.
         for (const ext of ["jsonl", "txt"]) {
           const spaces = zip.get("spaces." + ext)!.toString();
-          assert.include(spaces, "Paused ops workflow");
-          assert.include(spaces, "paused");
-          assert.include(spaces, "Meera team workflow");
           assert.include(spaces, "Meera");
           assert.include(spaces, "Zoya");
         }
@@ -2115,10 +2080,6 @@ ${body}`;
         assert.notInclude(zip.get("spaces.txt")!.toString(), "by you");
         assert.include(zip.get("spaces.txt")!.toString(), "by Meera");
         assert.include(zip.get("spaces.txt")!.toString(), "by Owner");
-        assert.strictEqual(
-          opsRow.workflows.find((w: { id: string }) => w.id === "flow-peer").summary,
-          "",
-        );
 
         // File undo / activity history: visible file change appears, Meera's private mail file change stays out.
         for (const ext of ["jsonl", "txt"]) {

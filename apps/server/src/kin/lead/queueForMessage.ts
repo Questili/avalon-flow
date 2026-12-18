@@ -1,6 +1,5 @@
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinEventId,
   KinMessageId,
@@ -346,8 +345,7 @@ export const answerersForMessage = Effect.fn("KinChatWake.answerersForMessage")(
     WHERE org_id = ${message.orgId} AND chat_id = ${message.chatId} AND archived_at IS NULL`.pipe(
     Effect.mapError(toPersistenceSqlError("KinChatWake.chatMeta")),
   );
-  if (chatMeta === undefined || chatMeta.teamId === KIN_TEAM_ROOM_TEAM_ID)
-    return { chatMeta: undefined, targets: [] as const };
+  if (chatMeta === undefined) return { chatMeta: undefined, targets: [] as const };
   const agents = yield* sql<{
     agentId: string;
     memberId: string;

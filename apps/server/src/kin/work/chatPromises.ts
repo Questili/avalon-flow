@@ -1,6 +1,5 @@
 import {
   KIN_INVOICE_CHAT_TEAM_PREFIX,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatError,
   kinAgreementParts,
   type KinAgentId,
@@ -35,7 +34,7 @@ export const captureChatPromises = Effect.fn("KinPromises.captureChat")(function
       AND m.principal_kind = 'agent'
     JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE c.org_id = ${orgId} AND c.archived_at IS NULL AND c.kind IN ('direct','team_group')
-      AND c.task_record_id IS NULL AND c.team_id IS NOT ${KIN_TEAM_ROOM_TEAM_ID}
+      AND c.task_record_id IS NULL
       AND COALESCE(c.team_id,'') NOT GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"}
       AND kin_messages.message_id = ${messageId} AND kin_messages.status = 'posted'
       AND kin_messages.kind = 'text' AND kin_messages.widget_id IS NULL
