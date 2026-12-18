@@ -23,7 +23,6 @@ vi.mock(
   import("./KinGitHubConnect"),
   () => ({ KinGitHubConnect: () => null, KinGitHubPage: () => null }) as never,
 );
-vi.mock(import("./KinSocialConnect"), () => ({ KinSocialConnect: () => null }) as never);
 vi.mock(import("./KinVisualHosts"), () => ({ KinVisualHosts: () => null }) as never);
 vi.mock(
   import("./KinOwnConnections"),

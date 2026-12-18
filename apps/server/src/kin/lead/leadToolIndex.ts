@@ -17,10 +17,8 @@ import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
-import { KinPictureToolkit } from "../pictures/mcp.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
-import { KinSocialToolkit } from "../social/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
@@ -42,10 +40,8 @@ export const KIN_TOOLKITS = [
   KinFilesReadToolkit,
   KinFilesSaveToolkit,
   KinDocumentToolkit,
-  KinPictureToolkit,
   KinConnectionsToolkit,
   KinPulseToolkit,
-  KinSocialToolkit,
   KinSalesToolkit,
   KinHelpersToolkit,
 ] as const;

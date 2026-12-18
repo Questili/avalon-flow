@@ -50,8 +50,6 @@ export * from "./kinConnections.ts";
 export * from "./kinDecisionModel.ts";
 export * from "./kinMailRules.ts";
 export * from "./kinMailGap.ts";
-export * from "./kinSocial.ts";
-export * from "./kinPictures.ts";
 
 export * from "./kinPeople.ts";
 export * from "./kinHandovers.ts";

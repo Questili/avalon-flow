@@ -21,7 +21,6 @@ import {
   KIN_PROJECT_GONE,
   KIN_PROJECT_LEAD,
   KIN_PROJECT_SHOWN,
-  kinCampaignResultOpens,
   kinProjectLeadChoices,
   kinProjectPageView,
   kinProjectTasks,
@@ -31,7 +30,6 @@ import {
 import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import { kinWorkSend, type KinWorkFormProblem } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinCampaignResultId } from "@t3tools/client-runtime/kin/kinMarketing";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import type {
@@ -55,7 +53,6 @@ import { useId, useRef, useState } from "react";
 
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "../components/ui/dialog";
 import { Label } from "../components/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
 import {
@@ -76,10 +73,7 @@ import { KinFileList } from "./KinFileList";
 import { KinProjectNoteSection } from "./KinProjectNote";
 import { KinProjectPeopleSection } from "./KinProjectPeople";
 import { KinMilestoneDialog, KinProjectDialog } from "./KinWorkForms";
-import { KinCampaignDealsDialog } from "./KinDeals";
-import { KinCampaignResultsSection, KinContactListDialog } from "./KinMarketing";
-import { useKinSectionOn, useKinShell } from "./useKinShell";
-import { KinWorkClientsList } from "./KinWorkClients";
+import { useKinShell } from "./useKinShell";
 import {
   KinWorkHealthBadge,
   KinWorkNotice,
@@ -185,7 +179,6 @@ function ProjectPage(
   const canChange = ownerLevel && mayUpdate;
   const canEdit = mayUpdate && (ownerLevel || page.can?.edit === true);
   const canNote = useAtomValue(kinClient.workProjectNote.permissionAtom(environmentId));
-  const dealsOn = useKinSectionOn(environmentId, "deals");
   const update = useAtomCommand(kinClient.workProjectUpdate, { reportFailure: false });
   const now = new Date(useNowMinuteMs());
   const sinceLooked = kinProjectSinceLooked(
@@ -207,15 +200,12 @@ function ProjectPage(
   const changedRef = useRef<HTMLDivElement>(null);
   const [pinning, setPinning] = useState(false);
   const pinActions = useKinPinActions({ environmentId, orgId });
-  const [openResult, setOpenResult] = useState<KinCampaignResultId | null>(null);
   const privateId = useId();
   const shell = useKinShell(props.environmentId);
   const m = useMessages();
   const view = kinProjectPageView(page, names, now, shell, m);
   const confirm = view.hourly?.confirm;
   const { party } = view;
-  const opened =
-    openResult === null ? null : kinCampaignResultOpens(orgId, view.key, view.name, openResult);
   const change = async (input: {
     readonly state?: KinProjectState;
     readonly confirmHourly?: KinMoney;
@@ -405,15 +395,6 @@ function ProjectPage(
                 </Button>
               ) : null}
             </div>
-          )}
-          {page.results === undefined ? null : (
-            <KinCampaignResultsSection
-              results={page.results}
-              audience={view.audience}
-              deals={dealsOn}
-              shell={shell}
-              onOpen={setOpenResult}
-            />
           )}
           <KinRecordFields work={page.project} target={props} record={view.key} list="projects" />
           <KinAsideNote
@@ -764,55 +745,6 @@ function ProjectPage(
           onClose={() => setChoosingLead(false)}
         />
       ) : null}
-      {opened === null ? null : opened.to === "contacts" ? (
-        <KinContactListDialog
-          environmentId={environmentId}
-          orgId={orgId}
-          input={opened.input}
-          title={opened.title}
-          onOpenClient={(key) => {
-            setOpenResult(null);
-            props.onOpenClient(key);
-          }}
-          onClose={() => setOpenResult(null)}
-        />
-      ) : opened.to === "deals" ? (
-        <KinCampaignDealsDialog
-          environmentId={environmentId}
-          orgId={orgId}
-          input={opened.input}
-          title={opened.title}
-          directory={props.directory}
-          onOpen={(key) => {
-            setOpenResult(null);
-            props.onOpenTask(key);
-          }}
-          onClose={() => setOpenResult(null)}
-        />
-      ) : (
-        <Dialog open onOpenChange={(open) => (open ? undefined : setOpenResult(null))}>
-          <DialogPopup className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>{opened.title}</DialogTitle>
-            </DialogHeader>
-            <div className="flex h-[60vh] min-h-0 flex-col">
-              <KinWorkClientsList
-                environmentId={environmentId}
-                orgId={orgId}
-                live={props.live}
-                stale={props.stale}
-                directory={props.directory}
-                start={opened.filter}
-                onOpen={(key) => {
-                  setOpenResult(null);
-                  props.onOpenClient(key);
-                }}
-                onAdd={null}
-              />
-            </div>
-          </DialogPopup>
-        </Dialog>
-      )}
       {ownerLevel && historyOpen ? (
         <KinProjectHistorySheet
           environmentId={environmentId}

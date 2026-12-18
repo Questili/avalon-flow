@@ -26,7 +26,6 @@ import type { Fragment } from "effect/sql/Statement";
 
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
-import { KinPictures } from "../pictures/KinPictures.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
 import { MINUTE_MS, WEEK_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
@@ -376,7 +375,6 @@ const make = Effect.gen(function* () {
   const settings = yield* Effect.serviceOption(ServerSettingsService);
   const health = {
     budget: yield* Effect.serviceOption(KinBudget),
-    pictures: yield* Effect.serviceOption(KinPictures),
     sender: yield* Effect.serviceOption(KinPushSender),
   };
   const onReader = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>

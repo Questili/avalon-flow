@@ -262,10 +262,6 @@ const ownerLevelTools = {
   kin_connection_offer: "connections",
   kin_connection_note: "connections",
   mail_rule: readsRuleMailbox,
-  social_read: "connections",
-  social_lookup: "connections",
-  social_week: "connections",
-  social_pack: "connections",
 } as const;
 
 export const SHARED_TOOLS = {
@@ -284,9 +280,6 @@ export const SHARED_TOOLS = {
   // Like a chart, in the sealed frame; its figures are checked against everyone behind the
   // turn (`KinLevelGate.visual`).
   kin_visual: "allowed",
-  // Its page is checked against everyone behind the turn as a visual's is; an earlier picture it
-  // revises is one they all see; its doc carries the turn's audience (`teamView.personSees`).
-  kin_picture: "view",
   kin_chat_read: inAskedChat,
   // Helpers read as this turn, so each of their calls passes this turn's gates (`helperTurn`).
   kin_helpers: "allowed",
@@ -404,8 +397,6 @@ export const SHARED_TOOLS = {
   kin_connection_tools: connectionToolAllowed,
   kin_connection_call: connectionToolAllowed,
   kin_connection_key: ownDirectTurn,
-  // Only making a draft is available outside the owner's Social turn.
-  social_draft: ownDirectTurn,
   ...SALES_SHARED_TOOLS,
   // A shell's worth of reach as the owner, on his GitHub login (`AgentSession`).
   ...t3ToolsRefused,

@@ -1,19 +1,12 @@
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import {
-  kinClientsChosenAtom,
-  kinClientsChosenKey,
-  kinExportClientsInput,
-} from "@t3tools/client-runtime/kin/kinWorkClients";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_SPACE_COMMANDS, type KinSpaceCommand, type KinSpacePage } from "@t3tools/contracts";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { useKinExportList } from "./KinMarketing";
 import { useKinTasksAdd } from "./KinTasksList";
 import { useKinProjectsAdd } from "./KinWorkLists";
 import { useKinMoneyAccess } from "./KinWorkMoney";
@@ -41,8 +34,6 @@ import { useKinHostAt } from "./state/useKinHost";
 import { kinListsOf, useKinLists } from "./state/useKinMoney";
 import { useKinOpenBillsChat } from "./state/useKinOpenChat";
 import { useKinSectionNamed, useKinSectionOn } from "./state/useKinShell";
-import { useKinProspectsHome } from "./state/useKinSpaces";
-import { useKinWorkDirectory } from "./state/useKinWork";
 
 /**
  * The commands a page places, as entries of the bar's add. Each keeps its own gates and opens its
@@ -69,7 +60,6 @@ export function useKinSpaceCommandAdds(
   const canCreateClient = useAtomValue(kinClient.workClientCreate.permissionAtom(environmentId));
   const canAddDeal = useAtomValue(kinClient.workDealCreate.permissionAtom(environmentId));
   const canImport = useAtomValue(kinClient.importApply.permissionAtom(environmentId));
-  const canExport = useAtomValue(kinClient.workContactsExport.permissionAtom(environmentId));
   const canDates = useAtomValue(kinClient.workDates.permissionAtom(environmentId));
   const canReadBills = useAtomValue(kinClient.billsRead.permissionAtom(environmentId));
   const access = useKinMoneyAccess(target);
@@ -106,12 +96,6 @@ export function useKinSpaceCommandAdds(
       permitted,
       named,
     });
-  const exportClientsSpec = commands.includes("exportClients")
-    ? ownerClient("exportClients", canExport)
-    : null;
-  const directory = useKinWorkDirectory(target, exportClientsSpec !== null);
-  const prospectsHome = useKinProspectsHome(target);
-  const exporter = useKinExportList(target);
   const openBills = useKinOpenBillsChat();
   // A menu closes on its tap, and the entry stays greyed until the chat opens or fails.
   const [opening, setOpening] = useState(false);
@@ -125,23 +109,6 @@ export function useKinSpaceCommandAdds(
         if (problem !== null) Dialog.alert(problem);
       });
   };
-  const pressExportClients = () => {
-    if (exporter.state === "busy" || !connected) return;
-    const chosen = appAtomRegistry.get(
-      kinClientsChosenAtom(kinClientsChosenKey(environmentId, directory.names.me)),
-    );
-    void exporter
-      .run(
-        kinExportClientsInput({
-          orgId: target.orgId,
-          chosen,
-          prospectsElsewhere: prospectsHome === true,
-        }),
-      )
-      .then((failure) => {
-        if (failure) Dialog.alert(failure);
-      });
-  };
 
   const fromSpec = (spec: KinSpaceCommandSpec | null): KinSpaceAdd | null => {
     if (spec === null) return null;
@@ -152,12 +119,6 @@ export function useKinSpaceCommandAdds(
           connected,
           busy: opening,
           onPress: () => pressBills(action),
-        });
-      case "exportClients":
-        return kinSpaceCommandAdd(spec, {
-          connected,
-          busy: exporter.state === "busy",
-          onPress: pressExportClients,
         });
       case "navigate":
         return kinSpaceCommandAdd(spec, {
@@ -250,8 +211,6 @@ export function useKinSpaceCommandAdds(
         );
       case "importClients":
         return fromSpec(ownerClient(command, canImport));
-      case "exportClients":
-        return fromSpec(exportClientsSpec);
       case "newInvoice":
       case "newExpense":
       case "newReceipt":

@@ -106,7 +106,6 @@ it.each([
       "apps/server/src/kin/host/sessionUpkeep.test.ts",
       "apps/server/src/kin/reply/KinReplyBridge.test.ts",
       "apps/server/src/kin/tasksKey/mcp.test.ts",
-      "apps/server/src/kin/pictures/picture.test.ts",
       "apps/server/src/kin/lead/sharedChatTools.test.ts",
     ],
     releaseCheck: ["scripts/kin-release-check.test.ts"],

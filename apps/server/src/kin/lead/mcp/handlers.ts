@@ -52,8 +52,6 @@ import { setAway } from "../awaySet.ts";
 import { updateAgent } from "../agentUpdate.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { KinPushSender } from "../../push/KinPushSender.ts";
-import { pictureInputs } from "../../pictures/picture.ts";
-import { reviewVisual } from "../../pictures/visualReview.ts";
 import { KinLeadToolkit } from "./tools.ts";
 
 const isKinChatError = Schema.is(KinChatError);
@@ -288,9 +286,6 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
           reason: "not_found",
           message: "Avalon Flow record not found.",
         });
-      const inputs = yield* pictureInputs(lead, lane.value.chatId, input.html);
-      const preview = yield* reviewVisual(wakeupId, input, inputs);
-      if (preview !== null) return preview;
       const page = {
         title: input.title,
         html: input.html,

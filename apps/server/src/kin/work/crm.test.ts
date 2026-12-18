@@ -66,7 +66,6 @@ import { handlers as placeHandlers, KinPlaceToolkit } from "../featureMap/placeT
 import * as Clients from "./ownerClients.ts";
 import * as Deals from "./deals.ts";
 import * as OwnerDocs from "./ownerDocs.ts";
-import * as Marketing from "./ownerMarketing.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import * as Docs from "./docs.ts";
@@ -1285,17 +1284,11 @@ it.effect(
       assert.lengthOf(mates.contacts, 100);
       assert.lengthOf(mates.projects, 100);
       assert.include(mates, { contactsTotal: 103, projectsTotal: 101 });
-      // "All 105 contacts" opens the one client's list, closed ones too, counted the same way.
-      const list = (who: typeof owner) => Marketing.contactList([who], { orgId, party: "C-1" });
-      assert.include(yield* list(owner), { total: 105, title: "Invented Acme" });
-      assert.lengthOf((yield* list(owner)).contacts, 105);
-      assert.include(yield* list(mate), { total: 103 });
       // Without Clients, leading its projects opens neither.
       yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
       yield* scopesNamed(orgId);
       const shut = yield* Effect.flip(Clients.party([mate], { orgId, key: "C-1" }));
       assert.propertyVal(shut, "reason", "not_allowed");
-      assert.propertyVal(yield* Effect.flip(list(mate)), "reason", "not_allowed");
     }).pipe(Effect.provide(layer)),
 );
 
@@ -7429,35 +7422,12 @@ it.effect(
       assert.deepStrictEqual(yield* foundBy(owner, "tallmoor"), [["Invented Tallmoor", undefined]]);
       // A deal made on the prospect came from the campaign, and reads it by name.
       assert.strictEqual(pilot.source, "Invented harbour fair");
-      // The audience as a list: the owner's four, the teammate's three.
-      const audience = { orgId, campaign: fair.key };
-      const ownerList = yield* Marketing.contactList([owner], audience);
-      assert.include(ownerList, { total: 4, title: "Invented harbour fair", details: true });
-      const mateList = yield* Marketing.contactList([mate], audience);
-      assert.strictEqual(mateList.total, 3);
-      assert.notInclude(JSON.stringify(mateList), "Hidden");
-      // The export: its columns, a row per contact, and nothing a spreadsheet would run.
-      const file = yield* Marketing.exportContacts([mate], { orgId, tag: "HARBOUR" });
-      assert.strictEqual(file.rows, 3);
-      assert.strictEqual(file.filename, "HARBOUR-contacts.csv");
-      const lines = file.csv.replace(/^﻿/, "").split("\r\n");
-      assert.deepStrictEqual(lines, [
-        "Name,Client,Role,Main email,Other emails,Main phone,Other phones,Tags,Looked after by",
-        "Invented Nils,Invented Northgate,,,,,,Harbour,Owner",
-        "'=Invented Ingrid,Invented Tallmoor,'@Head of operations,ingrid@tallmoor.invalid,'-ops@tallmoor.invalid,'+47 900 00 000,,Harbour,Owner",
-        '"Invented Ola, ""the buyer""",Invented Tallmoor,,,,,,Harbour; clinics,Owner',
-        "",
-      ]);
-      assert.notInclude(file.csv, "quietbay");
       // A campaign under a private project is no campaign to a teammate who can't see it.
       yield* Clients.updateProject([owner], {
         orgId,
         key: fair.key,
         rev: (yield* Clients.project([owner], { orgId, key: fair.key })).project.rev,
         sensitive: true,
-      });
-      assert.include(yield* Marketing.exportContacts([mate], audience).pipe(Effect.flip), {
-        reason: "not_found",
       });
       assert.include(yield* listed(mate).pipe(Effect.flip), { reason: "not_found" });
       assert.include((yield* Clients.parties([mate], { orgId, text: "Tallmoor" })).parties[0], {
@@ -7467,41 +7437,6 @@ it.effect(
         (yield* Clients.parties([mate], { orgId, text: "Tallmoor" })).parties[0],
         "campaign",
       );
-      // Clients off: no list, no export, nothing about tags.
-      yield* sql`UPDATE kin_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
-      yield* scopesNamed(orgId);
-      for (const input of [
-        { orgId, tag: "harbour" },
-        { orgId, parties: {} },
-      ])
-        assert.include(yield* Marketing.exportContacts([mate], input).pipe(Effect.flip), {
-          reason: "not_allowed",
-        });
-      assert.include(yield* Marketing.marketing([mate], { orgId }).pipe(Effect.flip), {
-        reason: "not_allowed",
-      });
-      // Leading a project for a client opens none of it either.
-      yield* Clients.createProject([owner], {
-        orgId,
-        name: "Invented Tallmoor rollout",
-        party: tallmoor.key,
-        owner: { _tag: "person", personId: mateId },
-        clientRequestId: "rollout",
-      });
-      for (const shut of [
-        Effect.asVoid(Marketing.exportContacts([mate], { orgId, parties: {} })),
-        Effect.asVoid(Marketing.contactList([mate], { orgId, tag: "harbour" })),
-        Effect.asVoid(Marketing.marketing([mate], { orgId })),
-      ])
-        assert.include(yield* Effect.flip(shut), { reason: "not_allowed" });
-      // The owner's choices: the company's tags in its first spellings, and where clients came from.
-      assert.deepStrictEqual(yield* Marketing.marketing([owner], { orgId }), {
-        tags: ["clinics", "Harbour"],
-        cameFrom: [
-          { source, label: "Invented harbour fair", campaign: true },
-          { source: "Invented referral", label: "Invented referral", campaign: false },
-        ],
-      });
     }).pipe(Effect.provide(layer)),
 );
 
@@ -7990,11 +7925,6 @@ it.effect(
         const row = (yield* Clients.party([mate], { orgId, key: "C-1" })).contacts.find(
           (one) => one.key === ravi,
         )!;
-        const listed = (yield* Marketing.contactList([mate], {
-          orgId,
-          party: "C-1",
-        })).contacts.find((one) => one.key === ravi)!;
-        const file = yield* Marketing.exportContacts([mate], { orgId, party: "C-1" });
         const found = (text: string) =>
           Search.search(orgId, {
             text,
@@ -8004,30 +7934,21 @@ it.effect(
           }).pipe(Effect.map((result) => result.hits.some((hit) => hit.key === ravi)));
         yield* oneRule([mateId]);
         return {
-          sensitive: [row.sensitiveFields, listed.sensitiveFields],
+          sensitive: [row.sensitiveFields],
           page: [row.notes, row.tags, row.billing],
-          list: [listed.notes, listed.tags, listed.billing],
-          fileTag: file.csv.includes("vip"),
           byNotes: yield* found("mobile"),
           byTag: yield* found("vip"),
         };
       });
       const screensNamed = {
-        sensitive: [[], []],
+        sensitive: [[]],
         page: ["", undefined, undefined],
-        list: ["", undefined, undefined],
-        fileTag: false,
         byNotes: false,
         byTag: false,
       };
       const screensWhole = {
-        sensitive: [
-          ["email", "phone", "emails"],
-          ["email", "phone", "emails"],
-        ],
+        sensitive: [["email", "phone", "emails"]],
         page: ["Invented: Ravi's mobile is on the brief", ["invented vip"], true as const],
-        list: ["Invented: Ravi's mobile is on the brief", ["invented vip"], true as const],
-        fileTag: true,
         byNotes: true,
         byTag: true,
       };

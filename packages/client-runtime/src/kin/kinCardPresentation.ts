@@ -6,8 +6,6 @@ import {
   KIN_MAIL_RULE_CARD_TYPE,
   KIN_MEMORY_CHANGES_CARD,
   KIN_MONEY_IN_CHECK_CARD,
-  KIN_SOCIAL_PACK_CARD,
-  KIN_SOCIAL_WEEK_CARD,
   KIN_STATEMENT_PASSWORD_CARD,
   KIN_SECRET_REQUEST_CARD,
   KinSecretRequestCardState,
@@ -42,12 +40,6 @@ import { kinMoneyInCheckView, type KinMoneyInCheckView } from "./kinMoneyInCheck
 import { kinSentences } from "./kinScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { kinZoneLabel } from "./kinTimeZone.ts";
-import {
-  kinSocialPackView,
-  kinSocialWeekView,
-  type KinSocialPackView,
-  type KinSocialWeekView,
-} from "./kinSocial.ts";
 import { kinChoiceCardView, type KinChoiceCardView } from "./kinChoicePresentation.ts";
 import { kinCountryCardView, type KinCountryCardView } from "./kinCompanyProfile.ts";
 import {
@@ -124,8 +116,6 @@ export type KinCardView =
   | { readonly kind: "secret_request"; readonly item: KinSecretRequestCardState }
   | { readonly kind: "bill_batch"; readonly bills: KinBillBatchCardView }
   | { readonly kind: "money_in_check"; readonly check: KinMoneyInCheckView }
-  | { readonly kind: "social_week"; readonly week: KinSocialWeekView }
-  | { readonly kind: "social_pack"; readonly pack: KinSocialPackView }
   /** Drawn with the reader's clock (`kinHostTroubleCardView`), so it carries the widget. */
   | { readonly kind: "host_trouble"; readonly widget: KinWidget }
   /** Drawn with the reader's clock and level (`kinMailRuleCardView`), so it carries the widget. */
@@ -718,14 +708,6 @@ function kinLiveCardView(
     case KIN_MEMORY_CHANGES_CARD: {
       const changes = kinMemoryChangesView(widget);
       return changes === null ? unknown(widget, resolve) : { kind: "memory_changes", changes };
-    }
-    case KIN_SOCIAL_WEEK_CARD: {
-      const week = kinSocialWeekView(widget, resolve);
-      return week === null ? unknown(widget, resolve) : { kind: "social_week", week };
-    }
-    case KIN_SOCIAL_PACK_CARD: {
-      const pack = kinSocialPackView(widget);
-      return pack === null ? unknown(widget, resolve) : { kind: "social_pack", pack };
     }
     case KIN_HOST_TROUBLE_CARD:
       return kinHostTroubleCardView(widget, String) === null

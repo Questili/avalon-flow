@@ -1,5 +1,3 @@
-import { resolveAttachmentPathById } from "../../attachmentStore.ts";
-import { ServerConfig } from "../../config.ts";
 import { capText } from "../text.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { laneFor } from "../reply/replyLane.ts";
@@ -47,8 +45,6 @@ import {
   KinMailRuleCardState,
   type KinMessageFileRef,
   type KinMessageRefInput,
-  KIN_SOCIAL_PACK_CARD,
-  KIN_SOCIAL_WEEK_CARD,
   KinMessagesReactInput,
   KinMessagesSendInput,
   type KinMessagesRetryInput,
@@ -146,7 +142,6 @@ import * as FollowUps from "../watches/followUps.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
-import * as SocialCards from "../social/cards.ts";
 import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
 import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
@@ -1063,7 +1058,6 @@ const make = Effect.gen(function* () {
   });
   // Absent where no attachments directory exists; a send with files is then refused.
   const attachmentStore = yield* Effect.serviceOption(KinAttachmentStore);
-  const serverConfig = yield* Effect.serviceOption(ServerConfig);
   const stop = yield* Effect.serviceOption(KinStop);
   const identities = yield* Effect.serviceOption(KinIdentity);
   // A deferral card's [Start now] hands its work to the lead's queue in the tap's transaction.
@@ -2055,21 +2049,13 @@ const make = Effect.gen(function* () {
             request.value,
           ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError))
         : null;
-    const socialTap =
-      widget.type === KIN_SOCIAL_WEEK_CARD
-        ? yield* SocialCards.describeWeekTap(widget, request.actionId, request.value)
-        : null;
-    const packTap =
-      widget.type === KIN_SOCIAL_PACK_CARD
-        ? yield* SocialCards.describePackTap(widget, request.actionId)
-        : null;
     const deferral =
       widget.type === "deferral" &&
       request.actionId !== "undo" &&
       request.actionId !== "start_again"
         ? yield* DeferralCard.describeDeferralTap(widget, request.actionId, request.value)
         : null;
-    const tap = choice ?? reminder ?? scheduled ?? socialTap ?? packTap ?? deferral;
+    const tap = choice ?? reminder ?? scheduled ?? deferral;
     // An option that runs a fixed action runs it for a tap only, never for a reaction.
     const sealed =
       choice === null
@@ -2103,9 +2089,7 @@ const make = Effect.gen(function* () {
         ? {}
         : { text: key === undefined ? tap.text : `My coding agent “${key.label}”: ${tap.text}` }),
       // The server finished this tap itself, so it doesn't wake the lead.
-      ...((reminder ?? scheduled ?? socialTap ?? packTap)?.wake === false ||
-      runs ||
-      deferral !== null
+      ...((reminder ?? scheduled)?.wake === false || runs || deferral !== null
         ? { handled: true }
         : {}),
     }).pipe(Effect.mapError(() => invalidState));
@@ -2271,37 +2255,9 @@ const make = Effect.gen(function* () {
       // The card was drawn again from its item: that commits, and the tap is refused after.
       if (refused !== undefined) return refused;
     }
-    const ownerCard = socialTap !== null || packTap !== null;
-    if (reminder !== null || scheduled !== null || ownerCard) {
+    if (reminder !== null || scheduled !== null) {
       const nowMs = yield* Clock.currentTimeMillis;
       let applied: { readonly state: unknown; readonly closed: boolean } | null = null;
-      // The owner's Confirm binds to the posts the card shows; the scheduler hands them over.
-      if (socialTap !== null)
-        applied = yield* SocialCards.applyWeekTap(
-          widget,
-          socialTap,
-          identity.personId,
-          (attachmentId) =>
-            Option.isNone(serverConfig) ||
-            resolveAttachmentPathById({
-              attachmentsDir: serverConfig.value.attachmentsDir,
-              attachmentId,
-            }) === null
-              ? Effect.succeed(false)
-              : self
-                  .attachmentReadable(identity, attachmentId)
-                  .pipe(Effect.orElseSucceed(() => false)),
-        ).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.provideService(Repository.KinChatRepository, repo),
-          Effect.provideService(Hub.KinChatHub, hub),
-          Effect.mapError(cardTapError),
-        );
-      if (packTap !== null)
-        applied = yield* SocialCards.applyPackTap(widget, packTap, identity.personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(cardTapError),
-        );
       if (reminder !== null) {
         const state = yield* ReminderCard.applyReminderTap(
           widget,
@@ -2326,10 +2282,8 @@ const make = Effect.gen(function* () {
         const at = yield* now;
         const updated = yield* repo.updateWidget({
           ...widget,
-          // Social checked every reader in this tap's transaction.
           audience: "chat",
           state: applied.state,
-          ...(socialTap?.action !== "confirm" ? {} : { awaiting: [] }),
           expectedRevision: widget.revision,
           closedAt: applied.closed ? at : widget.closedAt,
           updatedAt: at,
@@ -5771,9 +5725,6 @@ const make = Effect.gen(function* () {
         input.type === "owner_check" ||
         input.type === KIN_MAIL_RULE_CARD_TYPE ||
         input.type === "deferral" ||
-        // Only Kin draws Social's cards, from its stored drafts and the service's own names.
-        input.type === KIN_SOCIAL_WEEK_CARD ||
-        input.type === KIN_SOCIAL_PACK_CARD ||
         // Only kin_ask posts one, and only a tap answers it.
         input.type === "choice" ||
         // Only the doc tools post one, from the stored doc.

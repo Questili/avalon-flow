@@ -533,8 +533,6 @@ const OWNER_ONLY_OPEN_CARD_TYPES = new Set([
   "memory_changes",
 ]);
 export const OPEN_CARD_HANDOVERS: ReadonlyMap<string, KinHandoverThing> = new Map([
-  ["social_week", "connections"],
-  ["social_pack", "connections"],
   ["country", "company"],
   ["host_trouble", "company"],
 ]);

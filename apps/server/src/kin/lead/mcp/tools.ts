@@ -1,7 +1,5 @@
 import { WorkControl } from "../workControl.ts";
 import { KinScheduled } from "../../scheduled/KinScheduled.ts";
-import * as FileSystem from "effect/FileSystem";
-import { ServerConfig } from "../../../config.ts";
 import { UPDATE_SHOWN } from "../../reply/turnVoice.ts";
 import {
   KIN_WITHDRAW_WHY_MAX,
@@ -41,7 +39,7 @@ import { KinRecords } from "../../work/KinRecords.ts";
 import { MEMORY_RULE } from "../../memory/keeping.ts";
 import * as ChartCard from "../../widgets/chartCard.ts";
 import * as ChoiceCard from "../../widgets/choiceCard.ts";
-import { ReviewInput, ReviewResult, reviewImages } from "../../pictures/visualReview.ts";
+import { VisualInput, VisualResult } from "../../widgets/visualCard.ts";
 import * as Handoff from "../Handoff.ts";
 import { KinEventQueue } from "../KinEventQueue.ts";
 import { KinAsks } from "../../questions/KinAsks.ts";
@@ -226,13 +224,10 @@ export const KinLeadToolkit = turnEventToolkit(
     ]),
   Tool.make(KIN_VISUAL_TOOL_NAME, {
     ...chat,
-    dependencies: [...chat.dependencies, FileSystem.FileSystem, ServerConfig],
-    description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows: ungrouped counts, no commas in numbers. Use review:"preview"; tap is the 1-based control to test. Inspect both widths and tap result. Preview again only after edits. Post identical title, HTML and tap with returned review code. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
-    parameters: ReviewInput,
-    success: ReviewResult,
-  })
-    .annotate(ToolResultTransform, reviewImages)
-    .annotate(McpSchema.EnabledWhen, enabled),
+    description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows: ungrouped counts, no commas in numbers. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
+    parameters: VisualInput,
+    success: VisualResult,
+  }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_send", {
     ...shared,
     description:

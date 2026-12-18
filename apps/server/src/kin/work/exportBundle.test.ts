@@ -990,96 +990,6 @@ describe("Download everything", () => {
       }
     }).pipe(Effect.provide(layer)),
   );
-  it.effect("exports social posts with their state and account, without the service's ids", () =>
-    Effect.gen(function* () {
-      yield* org(from, "Invented Studio", owner);
-      yield* org(into, "Another company", ownerInto);
-      const sql = yield* SqlClient.SqlClient;
-      const accounts = JSON.stringify([
-        {
-          accountId: `acct-${CANARY}`,
-          platform: "instagram",
-          name: "Studio",
-          handle: "@studio",
-          problem: null,
-        },
-      ]);
-      yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
-          profile_name, accounts_json, created_at)
-        VALUES (${from}, 'g1', NULL, 'social', ${`profile-${CANARY}`}, 'Studio', ${accounts}, ${NOW})`;
-      // A client's own accounts, labelled with the client's name.
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${from}, 'clients', 'Clients', 'C', 1, ${NOW}) ON CONFLICT DO NOTHING`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${from}, 'client1', 'clients', 'C-1', 'Invented Bakery', 'person', ${owner}, 'person',
-          'test:client1', ${NOW}, ${NOW})`;
-      yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
-          profile_name, accounts_json, created_at)
-        VALUES (${from}, 'g2', 'client1', 'social', 'profile-bakery', 'Bakery', '[]', ${NOW})`;
-      const post = (
-        id: string,
-        company: KinOrgId,
-        state: string,
-        caption: string,
-        atMs: number,
-        group = "g1",
-      ) =>
-        sql`INSERT INTO kin_social_posts (org_id, post_id, kind, group_id, account_id, where_text,
-            caption, at_ms, state, card_id, digest, service_post_id, url, agent_id, created_at, updated_at)
-          VALUES (${company}, ${id}, 'post', ${group}, ${`acct-${CANARY}`}, 'Instagram @studio', ${caption},
-            ${atMs}, ${state}, ${`card-${CANARY}`}, ${`digest-${CANARY}`}, ${`svc-${CANARY}`},
-            ${state === "posted" ? "https://social.invented.example/p/1" : null}, 'agent-1', ${NOW}, ${NOW})`;
-      yield* post("p1", from, "posted", "Spring sale is on.", NOW - 1000);
-      yield* post("p2", from, "scheduled", "New prints on Friday.", NOW + 1000);
-      yield* post("p3", from, "draft", "Behind the scenes.", NOW + 2000);
-      yield* post("p4", into, "posted", "Other company", NOW);
-      yield* post("p5", from, "draft", "Fresh bread daily.", NOW + 3000, "g2");
-      // A key in a caption drops that post from both files.
-      yield* post("p6", from, "draft", "login ghp_INVENTED" + "X".repeat(28), NOW + 4000);
-      const zip = yield* unzip(
-        Buffer.concat(yield* Stream.runCollect(yield* exportZip(from, owner))),
-      );
-      const rows = zip
-        .get("social-posts.jsonl")!
-        .toString()
-        .trimEnd()
-        .split("\n")
-        .map((row) => JSON.parse(row));
-      assert.deepStrictEqual(
-        rows.map(({ state, caption, account, where }) => [state, caption, account, where]),
-        [
-          ["posted", "Spring sale is on.", "Our own", "Instagram @studio"],
-          ["scheduled", "New prints on Friday.", "Our own", "Instagram @studio"],
-          ["draft", "Behind the scenes.", "Our own", "Instagram @studio"],
-          ["draft", "Fresh bread daily.", "Invented Bakery", "Instagram @studio"],
-        ],
-      );
-      assert.include(zip.get("social-posts.txt")!.toString(), "Fresh bread daily.");
-      assert.include(zip.get("MISSING.txt")!.toString(), "social-posts");
-      assert.strictEqual(rows[0].url, "https://social.invented.example/p/1");
-      for (const row of rows)
-        assert.sameMembers(Object.keys(row), [
-          "kind",
-          "state",
-          "account",
-          "where",
-          "at",
-          "caption",
-          "media",
-          "confirmedAt",
-          "url",
-          "reason",
-          "createdAt",
-        ]);
-      assert.include(zip.get("social-posts.txt")!.toString(), "Spring sale is on.");
-      for (const [, body] of zip) {
-        assert.notInclude(body.toString(), CANARY);
-        assert.notInclude(body.toString(), "Other company");
-        assert.notInclude(body.toString(), "ghp_");
-      }
-    }).pipe(Effect.provide(layer)),
-  );
   it.effect(
     "includes current readable memory without private scopes, credentials or other companies",
     () =>
@@ -1504,8 +1414,6 @@ ${body}`;
           "agents.txt",
           "company.jsonl",
           "company.txt",
-          "social-posts.jsonl",
-          "social-posts.txt",
           "project-members.jsonl",
           "project-members.txt",
           "assignments.jsonl",
@@ -1605,7 +1513,6 @@ ${body}`;
       );
       for (const [file, said] of [
         ["memory.jsonl", "company memory"],
-        ["social-posts.jsonl", "social posts"],
         ["project-members.jsonl", "who is on each project"],
       ] as const) {
         assert.include(zip.get("README.txt")!.toString(), file);
@@ -1648,8 +1555,6 @@ ${body}`;
         "kin_process_versions",
         "kin_schedules",
         "kin_scheduled_memory",
-        "kin_social_groups",
-        "kin_social_posts",
         "kin_number_series",
         "kin_record_changes",
         "kin_trigger_settings",
@@ -1658,7 +1563,6 @@ ${body}`;
         "kin_space_bars",
         "kin_space_editors",
         "kin_budget_limits",
-        "kin_picture_settings",
         "kin_agent_defaults",
         "kin_agent_instructions",
         "kin_team_agents",
@@ -1807,8 +1711,6 @@ ${body}`;
             (${from}, ${`person:${coOwner}`}, 1, '["space:mine-meeraprivate01"]')`;
         yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
           VALUES (${from}, '{"leadUnits":500000,"workerUnits":null,"teammateUnits":100000,"extraSecret":"INVENTED-limits-extra"}')`;
-        yield* sql`INSERT INTO kin_picture_settings (org_id, monthly_limit, model, key_saved_at, updated_at, updated_by)
-          VALUES (${from}, 30, 'gpt-image-1', ${NOW}, ${NOW}, ${owner})`;
         yield* sql`INSERT INTO kin_agent_defaults (org_id, models_json, scout_model_json)
           VALUES (${from}, '{"instanceId":"claudeAgent","model":"invented-default","extraSecret":"INVENTED-models-extra"}', '{"instanceId":"claudeAgent","model":"invented-scout"}')`;
         yield* sql`INSERT INTO kin_visual_hosts (org_id, host, added_by, created_at)
@@ -1847,10 +1749,6 @@ ${body}`;
         yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name, definition_json,
             pin_digest, mode, suggested_mode, open_world, first_seen_at)
           VALUES (${from}, 'conn-mcp', 'list_items', '{"name":"list_items","inputSchema":{"type":"object","properties":{"key":{"type":"string","default":"INVENTED-tool-default"}}}}', 'dig1', 'read', 'read', 0, ${NOW})`;
-        yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
-            profile_name, accounts_json, created_at)
-          VALUES (${from}, 'sg1', NULL, 'social', ${`prof-${CANARY}`}, 'Studio Social',
-            ${JSON.stringify([{ accountId: `acct-${CANARY}`, platform: "linkedin", name: "Invented Studio", handle: "@invented", problem: null, extraSecret: "INVENTED-social-extra" }])}, ${NOW})`;
         yield* sql`INSERT INTO kin_github_watch (org_id, login, started_at, next_at, since_at, repos_json)
           VALUES (${from}, 'invented-owner', ${NOW}, ${NOW}, ${NOW},
             '[{"repo":"invented-org/app","fork":false,"branch":"main","extraSecret":"INVENTED-repo-extra"}]')`;
@@ -1997,7 +1895,6 @@ ${body}`;
           assert.include(settings, "money");
           assert.notInclude(settings, "meeraprivate01");
           assert.include(settings, "500000");
-          assert.include(settings, "gpt-image-1");
           assert.include(settings, "invented-default");
           assert.include(settings, "Keep morning briefs under five bullets.");
           assert.include(settings, "charts.invented.example");
@@ -2049,8 +1946,6 @@ ${body}`;
           assert.include(conns, "api.invented.example");
           assert.include(conns, "list_items");
           assert.include(conns, "meera@invented.example");
-          assert.include(conns, "Studio Social");
-          assert.include(conns, "@invented");
           assert.include(conns, "invented-owner");
           assert.include(conns, "invented-org/app");
           assert.notInclude(conns, "Leaky Note MCP");

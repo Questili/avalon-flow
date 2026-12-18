@@ -1,7 +1,6 @@
 import { kinSpaceMoneyParts } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinSpaceCommandParty } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_LIST_DEFAULT_FILTER } from "@t3tools/client-runtime/kin/kinLists";
-import { kinExportClientsInput } from "@t3tools/client-runtime/kin/kinWorkClients";
 import {
   EnvironmentId,
   KIN_SPACE_COMMANDS,
@@ -137,7 +136,6 @@ describe("kinSpaceCommands", () => {
       "newReceipt",
       "addBills",
       "exchangeRates",
-      "exportClients",
       "moneyDates",
       "moneySubscriptions",
       "moneyBills",
@@ -157,7 +155,7 @@ describe("kinSpaceCommands", () => {
     expect([...kinSpaceMoneyParts(blocks, false)]).toEqual([]);
   });
 
-  it("gates newClient, importClients and exportClients to owners with Clients on and respects renamed Clients", () => {
+  it("gates newClient and importClients to owners with Clients on and respects renamed Clients", () => {
     const base = {
       target,
       clientsOn: true,
@@ -180,13 +178,6 @@ describe("kinSpaceCommands", () => {
         "Import patients",
         "tray.and.arrow.down",
         { _tag: "navigate", screen: "KinImport", params: target },
-      ],
-      [
-        "exportClients",
-        "Export clients",
-        "Export patients",
-        "square.and.arrow.up",
-        { _tag: "exportClients", ...target },
       ],
     ] as const) {
       expect(kinOwnerClientCommand({ ...base, command })).toEqual({
@@ -538,18 +529,12 @@ describe("kinSpaceCommands", () => {
           { type: "slot" as const, id: "b", slot: "newInvoice" },
           { type: "slot" as const, id: "c", slot: "newTask" },
           { type: "slot" as const, id: "d", slot: "addBills", hidden: true },
-          { type: "slot" as const, id: "f", slot: "exportClients" },
           { type: "slot" as const, id: "g", slot: "moneyReports" },
         ],
       },
       { type: "slot" as const, id: "e", slot: "dealFilters" },
     ];
-    expect(kinSpaceCommandsOf(parts)).toEqual([
-      "newTask",
-      "newInvoice",
-      "exportClients",
-      "moneyReports",
-    ]);
+    expect(kinSpaceCommandsOf(parts)).toEqual(["newTask", "newInvoice", "moneyReports"]);
 
     const onPress = () => {};
     const task = { id: "newTask", title: "New task", onPress };
@@ -563,15 +548,15 @@ describe("kinSpaceCommands", () => {
     // A single direct non-plus command keeps its own icon in the bar.
     expect(
       kinSpaceAddBar(
-        [{ id: "exportClients", title: "Export clients", icon: "square.and.arrow.up", onPress }],
+        [{ id: "importClients", title: "Import clients", icon: "tray.and.arrow.down", onPress }],
         "Add",
         true,
       ),
     ).toEqual({
       actions: [
         {
-          accessibilityLabel: "Export clients",
-          icon: "square.and.arrow.up",
+          accessibilityLabel: "Import clients",
+          icon: "tray.and.arrow.down",
           primary: true,
           onPress,
         },
@@ -648,10 +633,10 @@ describe("kinSpaceCommands", () => {
     ]);
   });
 
-  it("disables write/export commands offline and while busy, keeps read-only Money page links enabled, and builds export query from viewer filter", () => {
+  it("disables write commands offline and while busy and keeps read-only Money page links enabled", () => {
     const run = vi.fn();
-    const exportSpec = kinOwnerClientCommand({
-      command: "exportClients",
+    const importSpec = kinOwnerClientCommand({
+      command: "importClients",
       target,
       clientsOn: true,
       ownerLevel: true,
@@ -659,24 +644,24 @@ describe("kinSpaceCommands", () => {
       permitted: true,
       named: identity,
     })!;
-    const offlineExport = kinSpaceCommandAdd(exportSpec, { connected: false, onPress: run });
-    expect(offlineExport.disabled).toBe(true);
-    expect(offlineExport.same).toBe("exportClients");
-    offlineExport.onPress();
+    const offlineImport = kinSpaceCommandAdd(importSpec, { connected: false, onPress: run });
+    expect(offlineImport.disabled).toBe(true);
+    expect(offlineImport.same).toBe("importClients");
+    offlineImport.onPress();
     expect(run).not.toHaveBeenCalled();
 
-    const busyExport = kinSpaceCommandAdd(exportSpec, {
+    const busyImport = kinSpaceCommandAdd(importSpec, {
       connected: true,
       busy: true,
       onPress: run,
     });
-    expect(busyExport.disabled).toBe(true);
-    busyExport.onPress();
+    expect(busyImport.disabled).toBe(true);
+    busyImport.onPress();
     expect(run).not.toHaveBeenCalled();
 
-    const readyExport = kinSpaceCommandAdd(exportSpec, { connected: true, onPress: run });
-    expect(readyExport.disabled).toBeUndefined();
-    readyExport.onPress();
+    const readyImport = kinSpaceCommandAdd(importSpec, { connected: true, onPress: run });
+    expect(readyImport.disabled).toBeUndefined();
+    readyImport.onPress();
     expect(run).toHaveBeenCalledTimes(1);
 
     const reportsSpec = kinMoneyPageCommand({
@@ -689,26 +674,5 @@ describe("kinSpaceCommands", () => {
     expect(offlineReports.disabled).toBeUndefined();
     offlineReports.onPress();
     expect(run).toHaveBeenCalledTimes(2);
-
-    expect(
-      kinExportClientsInput({
-        orgId: target.orgId,
-        chosen: { show: "open", lookedAfter: "anyone", tag: "vip" },
-        prospectsElsewhere: true,
-      }),
-    ).toEqual({
-      orgId: target.orgId,
-      parties: { withoutProspects: true, tag: "vip" },
-    });
-    expect(
-      kinExportClientsInput({
-        orgId: target.orgId,
-        chosen: null,
-        prospectsElsewhere: false,
-      }),
-    ).toEqual({
-      orgId: target.orgId,
-      parties: {},
-    });
   });
 });

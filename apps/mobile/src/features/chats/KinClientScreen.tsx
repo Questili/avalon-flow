@@ -1,5 +1,4 @@
 import { useMessages } from "gt-react-native";
-import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
@@ -881,9 +880,6 @@ function KinClientBody(
                 key={contact.key}
                 contact={contact}
                 onOpen={(href, what) => void open(href, what)}
-                onTag={(tag) =>
-                  navigation.navigate("KinMarketingList", { environmentId, orgId, title: tag, tag })
-                }
                 onEdit={
                   keepsContacts
                     ? () =>
@@ -898,19 +894,7 @@ function KinClientBody(
               />
             ))}
             {view.contactsMore === null || allContacts ? null : (
-              <ListActionRow
-                label={view.contactsMore.label}
-                onPress={() =>
-                  view.contactsMore?.list
-                    ? navigation.navigate("KinMarketingList", {
-                        environmentId,
-                        orgId,
-                        title: view.name,
-                        party: view.key,
-                      })
-                    : setAllContacts(true)
-                }
-              />
+              <ListActionRow label={view.contactsMore.label} onPress={() => setAllContacts(true)} />
             )}
             {contactsFooter === "" ? null : (
               <Text textRole="footnote" className="bg-grouped-card px-4 py-3 text-foreground-muted">
@@ -1169,7 +1153,6 @@ function KinClientBody(
 function KinContactRows(props: {
   readonly contact: KinContactView;
   readonly onOpen: (href: string, what: string) => void;
-  readonly onTag: (tag: string) => void;
   readonly onEdit: (() => void) | null;
 }) {
   const { contact, onEdit } = props;
@@ -1214,10 +1197,10 @@ function KinContactRows(props: {
       {contact.tags.length === 0 ? null : (
         <View
           className="flex-row flex-wrap gap-x-2 gap-y-5.5 px-4 py-2"
-          accessibilityLabel={KIN_MARKETING.tags}
+          accessibilityLabel={KIN_WORK_FORM_COPY.party.tags}
         >
           {contact.tags.map((tag) => (
-            <Chip key={tag} label={tag} size="small" icon="tag" onPress={() => props.onTag(tag)} />
+            <Chip key={tag} label={tag} size="small" icon="tag" />
           ))}
         </View>
       )}

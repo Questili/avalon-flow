@@ -3174,7 +3174,6 @@ const CLIENT_SLOTS = new Set([
   "newProspect",
   "newClient",
   "importClients",
-  "exportClients",
   "clientActions",
   "clientDirectory",
 ]);

@@ -76,7 +76,7 @@ const PRIMARY_WORK_SLOTS: ReadonlySet<string> = new Set([
 const COMMANDS_BY_DOMAIN: Readonly<Record<string, ReadonlyArray<KinSpaceCommand>>> = {
   work: ["newTask"],
   projects: ["newProject"],
-  clients: ["newClient", "newProspect", "importClients", "exportClients"],
+  clients: ["newClient", "newProspect", "importClients"],
   deals: ["newDeal"],
   money: [
     "newInvoice",

@@ -151,7 +151,6 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
       "apps/server/src/kin/host/sessionUpkeep.test.ts",
       "apps/server/src/kin/reply/KinReplyBridge.test.ts",
       "apps/server/src/kin/tasksKey/mcp.test.ts",
-      "apps/server/src/kin/pictures/picture.test.ts",
       "apps/server/src/kin/lead/sharedChatTools.test.ts",
     );
   if (files.some((file) => /^\.agents\/skills\/verify-kin\/scripts\/[^/]+\.sh$/.test(file)))

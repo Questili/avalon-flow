@@ -82,8 +82,6 @@ import { KinTasksKeyRpcs, KIN_TASKS_KEY_RPC_SCOPES } from "./kinTasksKey.ts";
 import { KinVisualRpcs, KIN_VISUAL_RPC_SCOPES } from "./kinVisual.ts";
 import { KinConnectionRpcs, KIN_CONNECTION_RPC_SCOPES } from "./kinConnections.ts";
 import { KIN_MAIL_RULE_RPC_SCOPES, KinMailRuleRpcs } from "./kinMailRules.ts";
-import { KinSocialRpcs, KIN_SOCIAL_RPC_SCOPES } from "./kinSocial.ts";
-import { KinPicturesRpcs, KIN_PICTURES_RPC_SCOPES } from "./kinPictures.ts";
 import { KinOutsideMediaRpcs, KIN_OUTSIDE_MEDIA_RPC_SCOPES } from "./kinOutsideMediaRpcs.ts";
 import { KinOwnerTimeZone, KinOwnerTimeZoneGetInput, KinOwnerTimeZoneRead } from "./kinTriggers.ts";
 import { EnvironmentAuthorizationError, AuthKinChatScope } from "./auth.ts";
@@ -268,8 +266,6 @@ export const KinRpcs = [
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
-  ...KinSocialRpcs,
-  ...KinPicturesRpcs,
   ...KinOutsideMediaRpcs,
   ...KinRefreshRpcs,
   ...KinPulseRpcs,
@@ -316,8 +312,6 @@ export const KIN_RPC_SCOPES = {
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
   ...KIN_MAIL_RULE_RPC_SCOPES,
-  ...KIN_SOCIAL_RPC_SCOPES,
-  ...KIN_PICTURES_RPC_SCOPES,
   ...KIN_OUTSIDE_MEDIA_RPC_SCOPES,
   ...KIN_REFRESH_RPC_SCOPES,
   ...KIN_PULSE_RPC_SCOPES,
@@ -529,10 +523,6 @@ const KIN_RPC_ACCESS = {
   "kin.work.projectPeople": "person",
   "kin.work.logTouch": "person",
   "kin.work.removeTouch": "person",
-  // Marketing's reads and the list export: each reader gets what they see in Clients.
-  "kin.work.marketing": "person",
-  "kin.work.contactList": "person",
-  "kin.work.exportContacts": "person",
   // Deals: a teammate reads and changes theirs; the service decides. Stages are owner level.
   "kin.work.deals": "person",
   "kin.work.deal": "person",
@@ -799,14 +789,6 @@ const KIN_RPC_ACCESS = {
   "kin.github.app.disconnect": kinHandoverAccess("connections"),
   "kin.github.app.hook.allow": kinHandoverAccess("connections"),
   "kin.github.app.look": kinHandoverAccess("connections"),
-  "kin.social.list": kinHandoverAccess("connections"),
-  "kin.social.check": "owner_level",
-  "kin.social.connect": kinHandoverAccess("connections"),
-  "kin.social.refresh": kinHandoverAccess("connections"),
-  "kin.social.remove": kinHandoverAccess("connections"),
-  "kin.social.link": kinHandoverAccess("connections"),
-  "kin.pictures.get": kinHandoverAccess("connections"),
-  "kin.pictures.set": kinHandoverAccess("connections"),
   // Never refused for an old phone: it is how the phone learns it must update.
   "kin.app.requirement": "person",
   "kin.app.builds": kinHandoverAccess("company"),
@@ -1079,9 +1061,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.work.projectPeople": "kin-work",
   "kin.work.logTouch": "kin-work",
   "kin.work.removeTouch": "kin-work",
-  "kin.work.marketing": "kin-work",
-  "kin.work.contactList": "kin-work",
-  "kin.work.exportContacts": "kin-work",
   "kin.work.deals": "kin-work",
   "kin.work.deal": "kin-work",
   "kin.work.createDeal": "kin-work",
@@ -1212,14 +1191,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.github.app.disconnect": "kin-connections",
   "kin.github.app.hook.allow": "kin-connections",
   "kin.github.app.look": "kin-connections",
-  "kin.social.list": "kin-connections",
-  "kin.social.check": "kin-connections",
-  "kin.social.connect": "kin-connections",
-  "kin.social.refresh": "kin-connections",
-  "kin.social.remove": "kin-connections",
-  "kin.social.link": "kin-connections",
-  "kin.pictures.get": "kin-connections",
-  "kin.pictures.set": "kin-connections",
   "kin.media.issueUrl": "kin-chat",
   "kin.app.requirement": "kin-app",
   "kin.app.builds": "kin-app",

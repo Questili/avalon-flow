@@ -91,10 +91,6 @@ vi.mock(import("./useKinSpace"), async (importOriginal) => ({
   useKinProspectsShown: () => state.prospects,
   useKinProspectsHome: () => state.home,
 }));
-vi.mock(import("./KinMarketing"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinMarketing: () => state.marketing as never,
-}));
 
 import "~/index.css";
 import { render } from "../../test/render";
@@ -138,13 +134,6 @@ function setup(input: {
   state.prospects = input.prospects ?? true;
   state.home = input.home === undefined ? false : input.home;
   state.asked = [];
-  state.marketing = {
-    tags: ["harbour", "clinics"],
-    cameFrom: [
-      { source: "campaign:P-3", label: "Harbour trade fair", campaign: true },
-      { source: "Referral", label: "Referral", campaign: false },
-    ],
-  };
 }
 
 const clientsList = (onAdd: ((start: string) => void) | null = null) => (
@@ -191,21 +180,6 @@ describe("the Clients list", () => {
     await expect.element(late.getByText("Late", { exact: true })).toBeVisible();
     expect(late.getByText(/No next step/).elements()).toHaveLength(0);
     expectKinScreenAccessible();
-  });
-
-  it("filters by where they came from, a campaign among them, and by tag", async () => {
-    setup({ clients: [row("C-1", "Brightwater Clinics", { prospect: true })], sees: true });
-    await using _screen = await render(clientsList());
-    await userEvent.click(page.getByRole("button", { name: "Filter" }));
-    await userEvent.click(page.getByRole("menuitem", { name: /^Came from/ }));
-    await userEvent.click(page.getByRole("menuitemradio", { name: /Harbour trade fair/ }));
-    expect(state.filters.at(-1)).toMatchObject({ cameFrom: "campaign:P-3" });
-    await userEvent.click(page.getByRole("button", { name: "Filter" }));
-    await userEvent.click(page.getByRole("menuitem", { name: /^Tag/ }));
-    await userEvent.click(page.getByRole("menuitemradio", { name: "clinics" }));
-    expect(state.filters.at(-1)).toMatchObject({ tag: "clinics" });
-    // The owner level exports from the bar's Add menu, not from under the list.
-    expect(page.getByRole("button", { name: "Export list" }).elements()).toHaveLength(0);
   });
 
   it("offers a prospect, not an import, when there are none yet", async () => {

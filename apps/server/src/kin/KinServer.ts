@@ -39,8 +39,6 @@ import type { KinConnections } from "./connections/ConnectionsService.ts";
 import type { KinGitHubLogin } from "./connections/GitHubLogin.ts";
 import type { KinGitHubApp } from "./github/KinGitHubApp.ts";
 import type { KinAgentSessionPolicy } from "./lead/sessionPolicy.ts";
-import type { KinSocial } from "./social/SocialService.ts";
-import type { KinPictures } from "./pictures/KinPictures.ts";
 import type { KinOutsideMedia } from "./media/KinOutsideMedia.ts";
 import type { KinDevClock } from "./DevClock.ts";
 import type { KinHostCare } from "./host/KinHostCare.ts";
@@ -107,8 +105,6 @@ export type Services =
   | KinGitHubLogin
   | KinGitHubApp
   | KinAgentSessionPolicy
-  | KinSocial
-  | KinPictures
   | KinOutsideMedia
   | KinHostCare
   | KinRefusedModels;

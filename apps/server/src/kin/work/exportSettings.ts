@@ -27,7 +27,6 @@ import { guardRows, knownRepos, watchRow } from "../github/githubWatchStore.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
 import { liveLimits } from "../lead/Reach.ts";
 import { shellFor } from "../shell/listSections.ts";
-import { accountsOf, ownerLevelGroups } from "../social/rows.ts";
 import * as Spaces from "../spaces/KinSpaces.ts";
 import { KIN_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import * as BillSenders from "./billMail/billSenders.ts";
@@ -112,25 +111,6 @@ export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
         out.push({
           row: { kind: "budgetLimits", ...limits },
           text: `Daily work limits: lead=${limits.leadUnits ?? "none"}, worker=${limits.workerUnits ?? "none"}, teammates=${limits.teammateUnits ?? "none"}`,
-        });
-      }
-
-      const [pic] = yield* sql<{
-        monthlyLimit: number | null;
-        model: string | null;
-        keySavedAt: number | null;
-      }>`SELECT monthly_limit AS "monthlyLimit", model, key_saved_at AS "keySavedAt"
-        FROM kin_picture_settings WHERE org_id = ${orgId}`;
-      if (pic !== undefined) {
-        const keyConfigured = pic.keySavedAt !== null;
-        out.push({
-          row: {
-            kind: "pictures",
-            monthlyLimit: pic.monthlyLimit,
-            model: pic.model,
-            keyConfigured,
-          },
-          text: `Pictures: model=${pic.model ?? "default"}, monthlyLimit=${pic.monthlyLimit ?? "none"}, key=${keyConfigured ? "configured" : "not set"}`,
         });
       }
 
@@ -292,21 +272,6 @@ export const connectionsFor = (viewer: PersonIdentity) =>
           text: ownService
             ? `${person}: ${row.label} (${row.urlHost}, ${row.state})`
             : `${person}: ${row.accountLabel ?? row.preset ?? "mailbox"} (${row.state})`,
-        });
-      }
-
-      for (const group of yield* ownerLevelGroups(orgId)) {
-        const accounts = accountsOf(group).map(({ platform, name, handle }) => ({
-          platform,
-          name,
-          handle,
-        }));
-        out.push({
-          row: { kind: "social", for: group.label, profileName: group.profileName, accounts },
-          text: [
-            `# Social: ${group.label}${group.profileName ? ` (${group.profileName})` : ""}`,
-            ...accounts.map((a) => `  ${a.platform}: ${a.name} ${a.handle ?? ""}`.trimEnd()),
-          ].join("\n"),
         });
       }
 

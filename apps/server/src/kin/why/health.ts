@@ -18,7 +18,6 @@ import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { unreadableSenderCheckMailboxes } from "../arrivals/senderCheckHealth.ts";
 import { MINUTE_MS, WEEK_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
-import type { KinPictures } from "../pictures/KinPictures.ts";
 import type { KinPushSender } from "../push/KinPushSenderService.ts";
 import { allowance as scheduledAllowance } from "../scheduled/runs.ts";
 import { personAccess } from "../scheduled/rows.ts";
@@ -39,11 +38,9 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
   settings: ServerSettings | undefined,
   {
     budget,
-    pictures,
     sender,
   }: {
     readonly budget: Option.Option<KinBudget["Service"]>;
-    readonly pictures: Option.Option<KinPictures["Service"]>;
     readonly sender: Option.Option<KinPushSender["Service"]>;
   },
 ) {
@@ -125,10 +122,6 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       usage.limits.workerUnits,
       usage.nextReset,
     );
-  }
-  if (Option.isSome(pictures)) {
-    const usage = yield* pictures.value.allowance(orgId);
-    yield* allowance("pictures", "monthly", usage.used, usage.limit, resetMonth);
   }
 
   const max = KIN_WHY_PAGE_SIZE + 1;

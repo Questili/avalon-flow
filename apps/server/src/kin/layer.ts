@@ -97,8 +97,6 @@ import * as DevFakes from "./connections/DevFakes.ts";
 import * as EgressGuard from "./connections/EgressGuard.ts";
 import * as DevClock from "./DevClock.ts";
 import * as McpGateway from "./connections/McpGateway.ts";
-import * as DevFakeSocial from "./social/DevFakeSocial.ts";
-import * as DevFakeImages from "./pictures/DevFakeImages.ts";
 
 import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
@@ -312,15 +310,6 @@ const enabled = Layer.effect(
       Layer.provideMerge(KinChat.layerWithWork),
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
       (core) => MailRules.layer.pipe(Layer.provideMerge(core)),
-      // Social's posting service sits on top: it reads cards, chats and the document renderer.
-      (core) =>
-        DevFakeSocial.layer.pipe(Layer.provide(ConnectionSecrets.layer), Layer.provideMerge(core)),
-      // Pictures read the secret store, chats for the 80% notice, and the document store.
-      (withSocial) =>
-        DevFakeImages.layer.pipe(
-          Layer.provide(ConnectionSecrets.layer),
-          Layer.provideMerge(withSocial),
-        ),
       (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
     ),
   ),

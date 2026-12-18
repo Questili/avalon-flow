@@ -8,8 +8,6 @@ import {
   type KinDocCardDraft,
   type KinDocCardState,
   KinDraftKind,
-  KIN_SOCIAL_PLATFORM_LABELS,
-  KinSocialPlatform,
   KinMessageId,
   KinPersonId,
   KinRecordId,
@@ -23,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { KinToolText } from "./leadSchemas.ts";
+import { platformLabel } from "../textLimits.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -147,7 +146,9 @@ export const CreateInput = Schema.Struct({
   draft: Schema.optional(
     Schema.Struct({
       kind: KinDraftKind,
-      on: Schema.optional(KinSocialPlatform).annotate({
+      on: Schema.optional(
+        Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
+      ).annotate({
         description: "For a post: where it goes.",
       }),
     }),
@@ -688,7 +689,7 @@ const DRAFT_CARD_FULL =
 const redraftOf = Effect.fn("KinDocTools.redraftOf")(function* (
   lead: Lead,
   redraft: Parameters<typeof redoOf>[1],
-  on?: KinSocialPlatform,
+  on?: string,
   edited?: Pick<RecordRow, "recordId" | "partyId">,
 ) {
   const turn = {
@@ -705,10 +706,7 @@ const redraftOf = Effect.fn("KinDocTools.redraftOf")(function* (
   if (found === undefined) return undefined;
   return {
     lead: { ...lead, wakeupId: turn.wakeupId },
-    of:
-      on === undefined
-        ? found
-        : { ...found, draft: { ...found.draft, on: KIN_SOCIAL_PLATFORM_LABELS[on] } },
+    of: on === undefined ? found : { ...found, draft: { ...found.draft, on: platformLabel(on) } },
     deps: { chat: chat.value, gate: yield* KinLevelGate },
   };
 });

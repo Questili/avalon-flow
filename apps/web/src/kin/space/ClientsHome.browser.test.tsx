@@ -9,7 +9,6 @@ import {
   KinOrgId,
   KinRecordId,
   KinRecordKey,
-  type KinContactListInput,
   type KinPartiesInput,
   type KinPartyPage,
   type KinPartyRow,
@@ -100,7 +99,6 @@ function makeRegistry(input: {
         kinClient.importApply.permissionAtom(environmentId),
         input.canImport ?? true,
       ),
-      Atom.initialValue(kinClient.workContactsExport.permissionAtom(environmentId), true),
       Atom.initialValue(
         kinClient.profiles({ environmentId, input: { orgId } }),
         AsyncResult.success({
@@ -119,10 +117,6 @@ function makeRegistry(input: {
             },
           ],
         } as never),
-      ),
-      Atom.initialValue(
-        kinClient.workMarketing({ environmentId, input: { orgId } }),
-        AsyncResult.success({ tags: ["harbour"], cameFrom: [] }),
       ),
       Atom.initialValue(
         kinClient.importRuns({ environmentId, input: { orgId } }),
@@ -205,7 +199,6 @@ describe("ClientsHome", () => {
     const clientRow = row("C-1", "Invented Brightwater Clinics");
     const vendorRow = row("C-2", "Invented Harbour Paper Co", { kind: "vendor" });
     const queries: Array<KinPartiesInput> = [];
-    const exports: Array<KinContactListInput> = [];
     const onOpen = vi.fn();
     const onClose = vi.fn();
 
@@ -221,16 +214,6 @@ describe("ClientsHome", () => {
         asOf: "2026-12-13",
       });
     });
-    using _exportSpy = vi
-      .spyOn(kinClient.workContactsExport, "run")
-      .mockImplementation((_reg, call) => {
-        exports.push(call.input);
-        return Effect.succeed({
-          csv: "name\nHarbour Paper Co\n",
-          filename: "vendors.csv",
-          rows: 1,
-        });
-      });
     using _historySpy = vi
       .spyOn(kinClient.workHistory, "run")
       .mockImplementation(() =>
@@ -297,10 +280,6 @@ describe("ClientsHome", () => {
       .element(page.getByRole("button", { name: /^Invented Harbour Paper Co/ }))
       .toBeVisible();
     expect(queries.at(-1)).toMatchObject({ kind: "vendor" });
-
-    await userEvent.click(page.getByRole("button", { name: "Export this list" }));
-    await vi.waitFor(() => expect(exports).toHaveLength(1));
-    expect(exports[0]).toMatchObject({ parties: { kind: "vendor" } });
 
     await expect.element(page.getByRole("button", { name: "Add" })).toBeDisabled();
     await screen.rerender(home(true));
@@ -421,7 +400,6 @@ describe("ClientsHome", () => {
 
     await expect.element(page.getByTestId("own-empty")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Search your work" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Export this list" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Add" })).toBeEnabled();
     await expect.element(page.getByLabelText("Search clients")).not.toBeInTheDocument();
     expect(clientsSpy).not.toHaveBeenCalled();
@@ -569,7 +547,6 @@ describe("ClientsHome", () => {
             id: "home",
             blocks: [
               { type: "slot", id: "add-client", slot: "newClient" },
-              { type: "slot", id: "export", slot: "exportClients" },
               { type: "slot", id: "reports", slot: "moneyReports" },
             ],
           },
@@ -628,10 +605,8 @@ describe("ClientsHome", () => {
       expect.element(header.getByRole("button", { name, exact: true })).toBeVisible();
     await expect.element(screen.getByText("Team", { exact: true })).toBeVisible();
     await inHeader("Search your work");
-    await inHeader("Export this list");
     await inHeader("New client");
     await inHeader("Reports");
-    expect(page.getByRole("button", { name: "Export clients" }).elements()).toHaveLength(0);
     await vi.waitFor(() =>
       expect(screen.container.querySelector('[data-kin-command="newClient"]')).not.toBeNull(),
     );
@@ -737,7 +712,7 @@ describe("ClientsHome", () => {
     });
   });
 
-  it("offers Import only to whoever may apply one, and Export without it", async () => {
+  it("offers Import only to whoever may apply one", async () => {
     const environmentId = EnvironmentId.make("env-clients-no-import");
     const orgId = KinOrgId.make("org-clients-no-import");
     using _clients = vi
@@ -750,7 +725,6 @@ describe("ClientsHome", () => {
     await using _screen = await render(
       <Harness environmentId={environmentId} orgId={orgId} registry={registry} connected />,
     );
-    await expect.element(page.getByRole("button", { name: "Export this list" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
     await expect.element(page.getByRole("menuitem", { name: "New project" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Import a file" }).elements()).toHaveLength(0);

@@ -225,10 +225,6 @@
       "desc": 242,
       "schema": 46
     },
-    "kin_picture": {
-      "desc": 3530,
-      "schema": 344
-    },
     "kin_place": {
       "desc": 378,
       "schema": 171
@@ -401,26 +397,6 @@
     "records_query": {
       "desc": 1021,
       "schema": 1501
-    },
-    "social_draft": {
-      "desc": 446,
-      "schema": 218
-    },
-    "social_lookup": {
-      "desc": 193,
-      "schema": 85
-    },
-    "social_pack": {
-      "desc": 333,
-      "schema": 337
-    },
-    "social_read": {
-      "desc": 460,
-      "schema": 111
-    },
-    "social_week": {
-      "desc": 257,
-      "schema": 105
     },
     "space_catalogue": {
       "desc": 310,
