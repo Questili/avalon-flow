@@ -219,11 +219,11 @@ export interface KinProfileHolding {
   readonly isOwner: boolean;
 }
 
-const KIN_QUIET_DEFAULT: KinPersonQuietHours = { from: "22:00", to: "07:00" };
+const KIN_QUIET_OFF: KinPersonQuietHours = { from: "00:00", to: "00:00" };
 
-/** Their quiet hours, as they stand. Quiet hours silence alerts only. */
+/** Their quiet hours, as they stand. Quiet hours hold only once configured; equal times mean off. */
 function kinProfileQuiet(profile: KinPersonProfile, holding: KinProfileHolding) {
-  return profile.quietHours ?? holding.companyQuiet ?? KIN_QUIET_DEFAULT;
+  return profile.quietHours ?? holding.companyQuiet ?? KIN_QUIET_OFF;
 }
 
 /** As in personQuietSettings, the owner uses company time even with a different profile zone. */
@@ -252,7 +252,10 @@ export function kinQuietLine(
   draft?: KinProfileDraft,
 ): string {
   const quiet = kinProfileQuiet(profile, holding);
-  const span = kinClockSpan(draft?.quietFrom ?? quiet.from, draft?.quietTo ?? quiet.to, locale);
+  const from = draft?.quietFrom ?? quiet.from;
+  const to = draft?.quietTo ?? quiet.to;
+  if (from === to) return resolve(msg("Off"));
+  const span = kinClockSpan(from, to, locale);
   return `${span} · ${kinQuietSource(profile, holding, locale, resolve, draft)}`;
 }
 
