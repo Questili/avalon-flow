@@ -547,7 +547,7 @@ function seedChatFixtures(input: {
       if (schedCols.some((c) => c.name === "next_run_at")) {
         db.prepare(
           `UPDATE scheduled_tasks SET next_run_at = '2099-01-01T09:00:00.000Z'
-           WHERE id IN (SELECT task_id FROM kin_schedules WHERE org_id = ?)`,
+           WHERE task_id IN (SELECT task_id FROM kin_schedules WHERE org_id = ?)`,
         ).run(org);
       }
 
