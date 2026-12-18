@@ -131,7 +131,17 @@ vi.mock("../../components/ui/ListRowLayout", () => ({
   ),
 }));
 vi.mock("../../components/ui/ListSection", () => ({ ListSection: box }));
-vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({ actions }: Props) => (
+    <>
+      {(actions as ReadonlyArray<{ readonly title: string }>).map((action) => (
+        <button key={action.title} type="button">
+          {action.title}
+        </button>
+      ))}
+    </>
+  ),
+}));
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: box }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: box }));
 vi.mock("./components/KinScrollView", () => ({ KinScrollView: box }));

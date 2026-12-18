@@ -188,6 +188,7 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
   const navigation = useNavigation();
   const target = useTarget(route.params);
   const { profile } = target;
+  const locale = useLocale();
   const close = () => navigation.goBack();
   const title = target.mine ? KIN_PROFILE_COPY.mine : KIN_PROFILE_COPY.title;
   if (profile === null || target.environmentId === null || target.orgId === null)
@@ -244,19 +245,29 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
         mine={target.mine}
         mayEdit={target.mayEdit}
       />
-      <HoursSection
-        environmentId={target.environmentId}
-        orgId={target.orgId}
-        profile={profile}
-        holding={target.holding}
-      />
-      {!target.mine || profile.githubLogin === undefined ? null : (
-        <KinGithubUsername
+      <KinPageFold
+        title={KIN_PROFILE_COPY.hoursLabel}
+        summary={kinHoursLine(profile.workHours, locale) ?? KIN_PROFILE_COPY.noHours}
+      >
+        <HoursSection
           environmentId={target.environmentId}
           orgId={target.orgId}
           profile={profile}
-          mayEdit={target.mayEdit}
+          holding={target.holding}
         />
+      </KinPageFold>
+      {!target.mine || profile.githubLogin === undefined ? null : (
+        <KinPageFold
+          title={KIN_GITHUB_LOGIN.label}
+          summary={profile.githubLogin ?? KIN_GITHUB_LOGIN.none}
+        >
+          <KinGithubUsername
+            environmentId={target.environmentId}
+            orgId={target.orgId}
+            profile={profile}
+            mayEdit={target.mayEdit}
+          />
+        </KinPageFold>
       )}
       {target.mine ? (
         <>
@@ -275,7 +286,11 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
         </>
       ) : (
         <>
-          <AboutSections profile={profile} />
+          {profile.skills === "" && !profile.talkStyle ? null : (
+            <KinPageFold title={KIN_PROFILE_COPY.moreAboutThem} summary={null}>
+              <AboutSections profile={profile} />
+            </KinPageFold>
+          )}
           {kinProfileShowsTasks({
             mine: target.mine,
             overTheirTasks: route.params.over === "teammate",

@@ -137,6 +137,50 @@ export function KinLeadSheet(props: {
     props.onOpenChange(false);
   };
 
+  // Mute and pin sit beside Pause at the top; clearing the chat is rare, so it goes last.
+  const notifications = canMute ? (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={muteId}>Mute notifications</Label>
+        <Switch
+          id={muteId}
+          checked={props.muted}
+          disabled={muteState === "saving"}
+          onCheckedChange={(checked) => void setMuted(checked)}
+        />
+      </div>
+      {muteState === "failed" ? (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {muteProblem}
+        </p>
+      ) : null}
+      {props.pinned === null ? null : (
+        <KinPinSwitch environmentId={environmentId} chatId={props.chatId} pinned={props.pinned} />
+      )}
+    </div>
+  ) : null;
+  const clearRow = canClear ? (
+    <div className="flex flex-col gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        className="self-start"
+        disabled={clearState === "clearing"}
+        onClick={() => {
+          clearPreview.ask();
+          setClearState("confirm");
+        }}
+      >
+        {KIN_CLEAR_CHAT_ACTION}
+      </Button>
+      {clearState === "failed" ? (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {clearProblem}
+        </p>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
       <SheetPopup side="right">
@@ -172,6 +216,8 @@ export function KinLeadSheet(props: {
                 props.onOpenChange(false);
                 openKinSettings(router.history, section, find);
               }}
+              top={notifications}
+              advanced={clearRow}
             />
           ) : null}
           {about.kind === "contact" ? (
@@ -184,52 +230,8 @@ export function KinLeadSheet(props: {
               </p>
             </Section>
           ) : null}
-          {canMute ? (
-            <Section title="Notifications">
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor={muteId}>Mute notifications</Label>
-                <Switch
-                  id={muteId}
-                  checked={props.muted}
-                  disabled={muteState === "saving"}
-                  onCheckedChange={(checked) => void setMuted(checked)}
-                />
-              </div>
-              {muteState === "failed" ? (
-                <p role="alert" className="text-xs text-destructive-foreground">
-                  {muteProblem}
-                </p>
-              ) : null}
-              {props.pinned === null ? null : (
-                <KinPinSwitch
-                  environmentId={environmentId}
-                  chatId={props.chatId}
-                  pinned={props.pinned}
-                />
-              )}
-            </Section>
-          ) : null}
-          {canClear ? (
-            <Section title="Chat">
-              <Button
-                size="sm"
-                variant="outline"
-                className="self-start"
-                disabled={clearState === "clearing"}
-                onClick={() => {
-                  clearPreview.ask();
-                  setClearState("confirm");
-                }}
-              >
-                {KIN_CLEAR_CHAT_ACTION}
-              </Button>
-              {clearState === "failed" ? (
-                <p role="alert" className="text-xs text-destructive-foreground">
-                  {clearProblem}
-                </p>
-              ) : null}
-            </Section>
-          ) : null}
+          {manages ? null : notifications}
+          {manages ? null : clearRow}
         </div>
       </SheetPopup>
       <AlertDialog

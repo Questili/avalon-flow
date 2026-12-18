@@ -462,6 +462,16 @@ function KinProfileRows(props: {
         KIN_PROFILE_COPY.tagsLabel,
         profile.roleTags.length === 0 ? KIN_PROFILE_COPY.rowEmpty : profile.roleTags.join(", "),
       )}
+      {awayShows ? (
+        <KinAwayRow
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          profile={profile}
+          mine={mine}
+          mayEdit={mayEdit}
+          {...found("kin-away")}
+        />
+      ) : null}
       {row(
         "skills",
         KIN_PROFILE_COPY.skillsLabel,
@@ -486,16 +496,6 @@ function KinProfileRows(props: {
         kinQuietLine(profile, props.holding, undefined, m),
         "kin-quiet-hours",
       )}
-      {awayShows ? (
-        <KinAwayRow
-          environmentId={props.environmentId}
-          orgId={props.orgId}
-          profile={profile}
-          mine={mine}
-          mayEdit={mayEdit}
-          {...found("kin-away")}
-        />
-      ) : null}
     </KinSettingsSection>
   );
 }

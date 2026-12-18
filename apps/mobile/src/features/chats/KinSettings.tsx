@@ -7,7 +7,6 @@ import { kinHomeTabs } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
-import { KIN_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinOwnConnections";
 import { kinLeadAccounts } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import {
   AuthProvidersManageScope,
@@ -20,7 +19,9 @@ import {
   KIN_NOTIFICATIONS_OPENS,
   KIN_SETTINGS_PAGE_TITLES,
   kinPhoneSettingsRows,
+  kinPhoneSettingsSections,
   type KinPhoneSettingsRow,
+  type KinSettingsSection,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import { Atom } from "effect/reactivity";
 import { Fragment } from "react";
@@ -63,9 +64,9 @@ import type { KinWorkTarget } from "./state/useKinWork";
 const noSessionAtom = Atom.make(null);
 
 /**
- * Settings where Kin is the whole app: what is used in the day. Set-up pages are on the computer,
- * and one line says so; This phone holds the computers, other teams and each team's way out.
- * Drawn as a tab of the Kin home, or as a pushed page where there is no dock.
+ * Settings where Kin is the whole app, in the four groups web uses. This phone holds the
+ * computers, other teams and each team's way out. Drawn as a tab of the Kin home, or as a pushed
+ * page where there is no dock.
  */
 const COMPANY_ROWS: Partial<
   Record<
@@ -179,52 +180,148 @@ export function KinSettings(props: {
   const hostState = useKinConnectionLabel(hostComputer?.connection ?? null);
   useForgetReplacedComputers(!inCodingApp);
 
-  const phone = (
-    <SettingsSection>
-      <SettingsRow
-        labelWholeWords
-        icon="iphone"
-        label={KIN_THIS_PHONE_COPY.title}
-        valuePosition="below"
-        {...(hostComputer === null
-          ? {}
-          : {
-              value: probe?.orgs.orgs[0]?.name ?? hostComputer.label,
-              valueEnd: ` · ${hostState}`,
-            })}
-        onPress={() => navigation.navigate("KinThisPhone")}
-      />
-    </SettingsSection>
+  const phoneRow = (
+    <SettingsRow
+      labelWholeWords
+      icon="iphone"
+      label={KIN_THIS_PHONE_COPY.title}
+      valuePosition="below"
+      {...(hostComputer === null
+        ? {}
+        : {
+            value: probe?.orgs.orgs[0]?.name ?? hostComputer.label,
+            valueEnd: ` · ${hostState}`,
+          })}
+      onPress={() => navigation.navigate("KinThisPhone")}
+    />
   );
+  // Off the host, how this phone connects is the first thing to see.
+  const phone = <SettingsSection>{phoneRow}</SettingsSection>;
   const disconnected = hostComputer?.connection.phase !== "connected";
-  const companySection = (title: string, pages: ReadonlyArray<KinPhoneSettingsRow>) => {
-    const shown = pages.filter((page) => rows.company.includes(page));
-    if (here === null || shown.length === 0) return null;
-    return (
-      <SettingsSection title={title}>
-        {shown.map((page) => {
-          if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
-          if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
-          if (page === "deals") return <KinDealsSettingsRow key={page} {...here} />;
-          if (page === "aiAccounts")
-            return <KinAiAccountsRow key={page} environmentId={here.environmentId} />;
-          const row = COMPANY_ROWS[page];
-          if (row === undefined) return null;
-          return (
-            <SettingsRow
-              labelWholeWords
-              key={page}
-              icon={row.icon}
-              label={m(row.title)}
-              {...(page === "host" && attention
-                ? { value: m(KIN_HOST_STATUS_COPY.attention), valuePosition: "below" }
-                : {})}
-              onPress={() => navigation.navigate(row.route, here)}
-            />
-          );
-        })}
-      </SettingsSection>
-    );
+  const row = (page: KinPhoneSettingsRow) => {
+    switch (page) {
+      case "profile":
+        return host._tag !== "host" || orgId === null || mine === null ? null : (
+          <SettingsRow
+            key={page}
+            labelWholeWords
+            icon="person.crop.circle"
+            label={mine.displayName}
+            value={KIN_PROFILE_COPY.mine}
+            onPress={() =>
+              navigation.navigate("KinProfile", {
+                environmentId: host.environmentId,
+                orgId,
+                personId: mine.personId,
+              })
+            }
+          />
+        );
+      case "notifications":
+        return (
+          <SettingsRow
+            labelWholeWords
+            key={page}
+            icon="bell.badge"
+            label={KIN_SETTINGS_PAGE_TITLES.notifications}
+            value={KIN_NOTIFICATIONS_OPENS}
+            valuePosition="below"
+            onPress={() => void openKinNotificationSettings()}
+          />
+        );
+      case "mailbox":
+        return host._tag !== "host" || orgId === null ? null : (
+          <SettingsRow
+            labelWholeWords
+            key={page}
+            icon="envelope"
+            label={m(KIN_MY_MAILBOX_COPY.title)}
+            onPress={() =>
+              navigation.navigate("KinMyMailbox", {
+                environmentId: host.environmentId,
+                orgId,
+              })
+            }
+          />
+        );
+      case "appearance":
+        return (
+          <Fragment key={page}>
+            {inCodingApp ? null : (
+              <SettingsRow
+                labelWholeWords
+                icon="paintbrush"
+                label={KIN_SETTINGS_PAGE_TITLES.appearance}
+                onPress={() => navigation.navigate("KinAppearance")}
+              />
+            )}
+            {here !== null && kinHomeTabs(session, ownerLevel).includes("work") ? (
+              <SettingsRow
+                labelWholeWords
+                icon="square.grid.2x2"
+                label={gt`Spaces`}
+                onPress={() => navigation.navigate("KinBarPlaces", here)}
+              />
+            ) : null}
+            {inCodingApp ? null : <KinLanguageRow />}
+          </Fragment>
+        );
+      // Stop is its own card under System, with its confirm.
+      case "stop":
+        return null;
+      default: {
+        if (here === null) return null;
+        if (page === "mailRules") return <KinMailRulesSettingsRow key={page} {...here} />;
+        if (page === "rules") return <KinRulesSettingsRow key={page} {...here} />;
+        if (page === "deals") return <KinDealsSettingsRow key={page} {...here} />;
+        if (page === "aiAccounts")
+          return <KinAiAccountsRow key={page} environmentId={here.environmentId} />;
+        const shown = COMPANY_ROWS[page];
+        if (shown === undefined) return null;
+        return (
+          <SettingsRow
+            labelWholeWords
+            key={page}
+            icon={shown.icon}
+            label={m(shown.title)}
+            {...(page === "host" && attention
+              ? { value: m(KIN_HOST_STATUS_COPY.attention), valuePosition: "below" }
+              : {})}
+            onPress={() => navigation.navigate(shown.route, here)}
+          />
+        );
+      }
+    }
+  };
+  // The phone's rows, the same four groups as web's Settings: Account, Team & Agents, Workspace and
+  // System. A group's rarer cards (quiet hours, briefs, stop, help) sit under its rows.
+  const sections = kinPhoneSettingsSections(rows);
+  const extras = (section: KinSettingsSection) => {
+    switch (section) {
+      case "account":
+        return here === null || profiles === null || myPersonId === null ? null : (
+          <>
+            <KinQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
+            <KinChatsSettleRows {...here} profiles={profiles} personId={myPersonId} />
+          </>
+        );
+      case "workspace":
+        return here === null ? null : (
+          <KinBriefsSection {...here} checkIns={!scheduled && checkIns} personalOnly={scheduled} />
+        );
+      case "system":
+        return (
+          <>
+            {here !== null && rows.company.includes("stop") ? <KinStopRows {...here} /> : null}
+            {host._tag === "host" ? (
+              <KinGetHelp environmentId={host.environmentId} orgId={orgId} />
+            ) : null}
+            {company === null ? null : <KinDeveloperSettings {...company} />}
+          </>
+        );
+      default:
+        return null;
+    }
   };
 
   const bar = {
@@ -251,129 +348,20 @@ export function KinSettings(props: {
           }}
         >
           {disconnected ? phone : null}
-          <SettingsSection title={gt({ context: "settings section about the viewer" })`You`}>
-            {rows.you.map((page) => {
-              switch (page) {
-                case "profile":
-                  return host._tag !== "host" || orgId === null || mine === null ? null : (
-                    <SettingsRow
-                      key={page}
-                      labelWholeWords
-                      icon="person.crop.circle"
-                      label={mine.displayName}
-                      value={KIN_PROFILE_COPY.mine}
-                      onPress={() =>
-                        navigation.navigate("KinProfile", {
-                          environmentId: host.environmentId,
-                          orgId,
-                          personId: mine.personId,
-                        })
-                      }
-                    />
-                  );
-                case "notifications":
-                  return (
-                    <SettingsRow
-                      labelWholeWords
-                      key={page}
-                      icon="bell.badge"
-                      label={KIN_SETTINGS_PAGE_TITLES.notifications}
-                      value={KIN_NOTIFICATIONS_OPENS}
-                      valuePosition="below"
-                      onPress={() => void openKinNotificationSettings()}
-                    />
-                  );
-                case "mailbox":
-                  return host._tag !== "host" || orgId === null ? null : (
-                    <SettingsRow
-                      labelWholeWords
-                      key={page}
-                      icon="envelope"
-                      label={m(KIN_MY_MAILBOX_COPY.title)}
-                      value={m(KIN_OWN_CONNECTIONS_COPY.title)}
-                      valuePosition="below"
-                      onPress={() =>
-                        navigation.navigate("KinMyMailbox", {
-                          environmentId: host.environmentId,
-                          orgId,
-                        })
-                      }
-                    />
-                  );
-                case "appearance":
-                  return (
-                    <Fragment key={page}>
-                      {inCodingApp ? null : (
-                        <SettingsRow
-                          labelWholeWords
-                          icon="paintbrush"
-                          label={KIN_SETTINGS_PAGE_TITLES.appearance}
-                          onPress={() => navigation.navigate("KinAppearance")}
-                        />
-                      )}
-                      {here !== null && kinHomeTabs(session, ownerLevel).includes("work") ? (
-                        <SettingsRow
-                          labelWholeWords
-                          icon="square.grid.2x2"
-                          label={gt`Spaces`}
-                          onPress={() => navigation.navigate("KinBarPlaces", here)}
-                        />
-                      ) : null}
-                      {inCodingApp ? null : <KinLanguageRow />}
-                    </Fragment>
-                  );
-                default:
-                  return null;
-              }
-            })}
-          </SettingsSection>
-          {host._tag !== "host" ||
-          orgId === null ||
-          profiles === null ||
-          myPersonId === null ? null : (
-            <>
-              <KinQuietHoursRows
-                environmentId={host.environmentId}
-                orgId={orgId}
-                profiles={profiles}
-                personId={myPersonId}
-              />
-              <KinChatsSettleRows
-                environmentId={host.environmentId}
-                orgId={orgId}
-                profiles={profiles}
-                personId={myPersonId}
-              />
-            </>
-          )}
-          {host._tag !== "host" || orgId === null ? null : (
-            <KinBriefsSection
-              environmentId={host.environmentId}
-              orgId={orgId}
-              checkIns={!scheduled && checkIns}
-              personalOnly={scheduled}
-            />
-          )}
-          {disconnected ? null : phone}
-          {companySection(gt({ context: "settings section about the company" })`Company`, [
-            "team",
-            "company",
-            "sections",
-            "deals",
-          ])}
-          {companySection(gt`Agents & automation`, [
-            "agents",
-            "aiAccounts",
-            "rules",
-            "memory",
-            "mailRules",
-          ])}
-          {companySection(gt`Activity`, ["watches", "host"])}
-          {here !== null && rows.company.includes("stop") ? <KinStopRows {...here} /> : null}
-          {host._tag === "host" ? (
-            <KinGetHelp environmentId={host.environmentId} orgId={orgId} />
-          ) : null}
-          {company === null ? null : <KinDeveloperSettings {...company} />}
+          {sections.map((section) => {
+            const items = section.items.filter((page) => page !== "stop");
+            return (
+              <Fragment key={section.id}>
+                {items.length === 0 && section.id !== "system" ? null : (
+                  <SettingsSection title={m(section.title)}>
+                    {items.map(row)}
+                    {section.id === "system" && !disconnected ? phoneRow : null}
+                  </SettingsSection>
+                )}
+                {extras(section.id)}
+              </Fragment>
+            );
+          })}
         </KinScrollView>
       </ScreenContent>
     </View>

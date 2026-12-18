@@ -31,10 +31,12 @@ import type {
   KinMailRule,
   KinOrgId,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
 import { KinSettingsField, KinSettingsFormDialog } from "./KinSettingsControls";
@@ -252,15 +254,8 @@ export function KinMailRulesBlock(
         stack
         title={<Breakable text={row.title} />}
         detail={
-          <KinSettingsLines
-            lines={[
-              all ? mailboxName(rule.connectionId) : null,
-              row.by,
-              row.does,
-              row.state.detail,
-              row.counts,
-            ]}
-          />
+          // One line: what it does. Who set it, its state and counts are on its page.
+          <KinSettingsLines lines={[all ? mailboxName(rule.connectionId) : null, row.does]} />
         }
         status={statusOf(row.state.tone, row.state.label)}
         openLabel={`${COPY.open}: ${row.title}`}
@@ -418,12 +413,11 @@ export function KinMailRulesBlock(
       {request}
       <KinSettingsSection
         {...(mine
-          ? { title: COPY.allTitle, description: COPY.allDescription }
+          ? { title: COPY.allTitle }
           : all
             ? {}
             : {
                 title: COPY.title,
-                description: COPY.description,
                 action: (
                   <KinMailRuleNew
                     environmentId={environmentId}
@@ -629,6 +623,7 @@ export function KinMailRulePage(
 ) {
   const { environmentId, orgId, connectionId, ruleId } = props;
   const m = useMessages();
+  const gt = useGT();
   const { list, can } = useMailRulePermissions(environmentId);
   const listAtom = kinClient.mailRules({
     environmentId,
@@ -875,89 +870,6 @@ export function KinMailRulePage(
         </p>
       </KinSettingsSection>
 
-      {actions.runNow ? (
-        <KinSettingsSection
-          title={COPY.runNowTitle}
-          problem={ran._tag === "failed" ? ran.text : null}
-        >
-          <KinSettingsRow
-            wrap
-            title={limitsOn ? COPY.runNowDescription : COPY.runNowDescriptionLimitsOff}
-            detail={ran._tag === "done" ? <span role="status">{ran.value}</span> : undefined}
-            control={
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={ran._tag === "busy"}
-                aria-busy={ran._tag === "busy"}
-                onClick={() => void runNow()}
-              >
-                {ran._tag === "busy" ? COPY.running : COPY.runNow}
-              </Button>
-            }
-          />
-        </KinSettingsSection>
-      ) : null}
-
-      {actions.preview ? (
-        <KinSettingsSection
-          title={COPY.previewTitle}
-          description={COPY.previewDescription}
-          action={
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={preview._tag === "busy"}
-              aria-busy={preview._tag === "busy"}
-              onClick={() => void runPreview()}
-            >
-              {preview._tag === "busy" ? COPY.previewing : COPY.preview}
-            </Button>
-          }
-          problem={preview._tag === "failed" ? preview.text : null}
-        >
-          {preview._tag === "busy" ? (
-            <KinSettingsLoading rows={3} />
-          ) : preview._tag === "done" ? (
-            <>
-              {preview.value.empty === null ? null : (
-                <KinSettingsEmpty>{preview.value.empty}</KinSettingsEmpty>
-              )}
-              <LineRows rows={preview.value.rows} />
-              {preview.value.note === null ? null : (
-                <KinSettingsRow wrap title={preview.value.note} />
-              )}
-            </>
-          ) : (
-            <KinSettingsEmpty>{COPY.previewIdle}</KinSettingsEmpty>
-          )}
-        </KinSettingsSection>
-      ) : null}
-
-      {actions.history ? (
-        <KinSettingsSection title={COPY.historyTitle}>
-          {history._tag === "Initial" ? (
-            <KinSettingsLoading rows={3} />
-          ) : history._tag === "Failure" ? (
-            <KinSettingsLoadFailed onRetry={reloadHistory}>
-              {kinFailureText(history.cause, COPY.historyFailed, undefined, m)}
-            </KinSettingsLoadFailed>
-          ) : runs.length === 0 ? (
-            <KinSettingsEmpty>{COPY.historyEmpty}</KinSettingsEmpty>
-          ) : (
-            <>
-              <LineRows rows={shownRuns} />
-              {shownRuns.length < runs.length ? (
-                <KinSettingsShowAll
-                  label={COPY.historyShowAll(runs.length)}
-                  onShow={() => setAllRuns(true)}
-                />
-              ) : null}
-            </>
-          )}
-        </KinSettingsSection>
-      ) : null}
-
       {actions.update ? (
         <KinSettingsSection title={m(KIN_MAIL_RULE_DRAFT.editTitle)}>
           <KinSettingsRow
@@ -1027,6 +939,105 @@ export function KinMailRulePage(
           ) : null}
         </KinSettingsSection>
       ) : null}
+
+      {actions.runNow ? (
+        <KinSettingsSection
+          title={COPY.runNowTitle}
+          problem={ran._tag === "failed" ? ran.text : null}
+        >
+          <KinSettingsRow
+            wrap
+            title={limitsOn ? COPY.runNowDescription : COPY.runNowDescriptionLimitsOff}
+            detail={ran._tag === "done" ? <span role="status">{ran.value}</span> : undefined}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={ran._tag === "busy"}
+                aria-busy={ran._tag === "busy"}
+                onClick={() => void runNow()}
+              >
+                {ran._tag === "busy" ? COPY.running : COPY.runNow}
+              </Button>
+            }
+          />
+        </KinSettingsSection>
+      ) : null}
+
+      {actions.preview || actions.history ? (
+        <Collapsible>
+          <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md px-1 py-1 text-start text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
+            />
+            {gt({ context: "folded section, a mail rule's preview and past runs" })`Details`}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="flex flex-col gap-6 pt-3">
+              {actions.preview ? (
+                <KinSettingsSection
+                  title={COPY.previewTitle}
+                  description={COPY.previewDescription}
+                  action={
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={preview._tag === "busy"}
+                      aria-busy={preview._tag === "busy"}
+                      onClick={() => void runPreview()}
+                    >
+                      {preview._tag === "busy" ? COPY.previewing : COPY.preview}
+                    </Button>
+                  }
+                  problem={preview._tag === "failed" ? preview.text : null}
+                >
+                  {preview._tag === "busy" ? (
+                    <KinSettingsLoading rows={3} />
+                  ) : preview._tag === "done" ? (
+                    <>
+                      {preview.value.empty === null ? null : (
+                        <KinSettingsEmpty>{preview.value.empty}</KinSettingsEmpty>
+                      )}
+                      <LineRows rows={preview.value.rows} />
+                      {preview.value.note === null ? null : (
+                        <KinSettingsRow wrap title={preview.value.note} />
+                      )}
+                    </>
+                  ) : (
+                    <KinSettingsEmpty>{COPY.previewIdle}</KinSettingsEmpty>
+                  )}
+                </KinSettingsSection>
+              ) : null}
+
+              {actions.history ? (
+                <KinSettingsSection title={COPY.historyTitle}>
+                  {history._tag === "Initial" ? (
+                    <KinSettingsLoading rows={3} />
+                  ) : history._tag === "Failure" ? (
+                    <KinSettingsLoadFailed onRetry={reloadHistory}>
+                      {kinFailureText(history.cause, COPY.historyFailed, undefined, m)}
+                    </KinSettingsLoadFailed>
+                  ) : runs.length === 0 ? (
+                    <KinSettingsEmpty>{COPY.historyEmpty}</KinSettingsEmpty>
+                  ) : (
+                    <>
+                      <LineRows rows={shownRuns} />
+                      {shownRuns.length < runs.length ? (
+                        <KinSettingsShowAll
+                          label={COPY.historyShowAll(runs.length)}
+                          onShow={() => setAllRuns(true)}
+                        />
+                      ) : null}
+                    </>
+                  )}
+                </KinSettingsSection>
+              ) : null}
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : null}
+
       {controls.dialogs}
     </KinSettingsPage>
   );

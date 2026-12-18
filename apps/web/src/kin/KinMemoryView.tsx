@@ -181,7 +181,8 @@ function KinMemoryBody({
           <KinSettingsSection
             key={group.row.key}
             title={group.row.title}
-            description={group.row.hint}
+            // What a group is for only matters while there is something in it to decide.
+            {...(group.row.state === "suggested" ? { description: group.row.hint } : {})}
             problem={index === 0 ? itemsProblem : null}
             action={
               group.row.state === "suggested" && view.confirmAll !== null ? (

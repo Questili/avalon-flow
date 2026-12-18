@@ -1,19 +1,19 @@
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import {
   KIN_SETTINGS_MOVED,
   KIN_SETTINGS_PAGE_TITLES,
+  KIN_SETTINGS_SECTIONS,
+  KIN_SETTINGS_SECTION_TITLES,
   kinSettingsGroups,
-  kinSettingsHubOf,
   kinSettingsPageOf,
   type KinSettingsGroup,
-  type KinSettingsHub,
-  type KinSettingsHubEntry,
   type KinSettingsPage,
+  type KinSettingsSection as KinMenuSection,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link, Navigate, useLocation, useRouter } from "@tanstack/react-router";
@@ -28,7 +28,7 @@ import {
   HardDriveIcon,
   PlugIcon,
   TrendingUpIcon,
-  BotIcon,
+  BrainIcon,
   UsersIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -89,22 +89,96 @@ import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSetting
 import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
 
-const HUB_ICON: Record<KinSettingsHub, LucideIcon> = {
-  profile: CircleUserIcon,
-  notifications: BellIcon,
-  team: UsersIcon,
-  agents: BotIcon,
-  workspace: Building2Icon,
-  connections: PlugIcon,
-  activity: EyeIcon,
-};
+/**
+ * Settings' menu: the four groups, six entries at most, three tabs at most in one. Every page keeps
+ * its own address; an entry lists only the pages this person may open, and an entry left with one
+ * page goes by that page's name.
+ */
+const MENU: ReadonlyArray<{
+  readonly id: string;
+  readonly section: KinMenuSection;
+  readonly title: string;
+  readonly icon: LucideIcon;
+  readonly pages: ReadonlyArray<KinSettingsPage>;
+}> = [
+  {
+    id: "profile",
+    section: "account",
+    title: msg("Profile"),
+    icon: CircleUserIcon,
+    pages: ["profile", "appearance", "notifications"],
+  },
+  {
+    id: "team",
+    section: "teamAgents",
+    title: msg("Team & agents"),
+    icon: UsersIcon,
+    pages: ["team", "agents", "check-ins"],
+  },
+  {
+    id: "rules",
+    section: "teamAgents",
+    title: msg("Rules & memory"),
+    icon: BrainIcon,
+    pages: ["rules", "memory", "recommendations"],
+  },
+  {
+    id: "workspace",
+    section: "workspace",
+    title: msg("Workspace"),
+    icon: Building2Icon,
+    pages: ["company", "sections", "deals"],
+  },
+  {
+    id: "connections",
+    section: "workspace",
+    title: msg("Connections"),
+    icon: PlugIcon,
+    pages: ["connections"],
+  },
+  {
+    id: "activity",
+    section: "system",
+    title: msg("Activity & host"),
+    icon: EyeIcon,
+    pages: ["watches", "host"],
+  },
+];
 
-// A hub whose one page is not its namesake (a teammate's Deals) keeps that page's own icon.
+// An entry whose one page is not its namesake (a teammate's Deals) keeps that page's own icon.
 const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
+  notifications: BellIcon,
   deals: TrendingUpIcon,
   watches: EyeIcon,
   host: HardDriveIcon,
 };
+
+type KinMenuEntry = {
+  readonly id: string;
+  readonly section: KinMenuSection;
+  readonly title: string;
+  readonly icon: LucideIcon;
+  /** The pages this person may open, in order; never empty. */
+  readonly pages: ReadonlyArray<KinSettingsPage>;
+};
+
+function kinSettingsMenu(groups: ReadonlyArray<KinSettingsGroup>): ReadonlyArray<KinMenuEntry> {
+  const shown = new Set(groups.flatMap((group) => group.pages));
+  return MENU.flatMap((entry) => {
+    const pages = entry.pages.filter((page) => shown.has(page));
+    const [only] = pages;
+    if (only === undefined) return [];
+    const single = pages.length === 1 && only !== entry.id;
+    return [
+      {
+        ...entry,
+        pages,
+        title: single ? KIN_SETTINGS_PAGE_TITLES[only] : entry.title,
+        icon: (single ? PAGE_ICON[only] : undefined) ?? entry.icon,
+      },
+    ];
+  });
+}
 
 /**
  * The app's own settings that still matter to whoever runs the server. The rest of T3 Code's
@@ -216,9 +290,9 @@ function KinSettingsHostUnavailable({ host }: { readonly host: KinHost }) {
 }
 
 /**
- * You for everyone, Company for the owner and co-owners, This computer where the session has the
- * app's own settings. Wide, the groups sit beside the open section; narrow, the groups are the
- * first screen and each section opens over them, as on the phone.
+ * Account, Team & Agents, Workspace and System, as on the phone; This computer, where the session
+ * has the app's own settings, folds under System. Wide, the groups sit beside the open section;
+ * narrow, the groups are the first screen and each section opens over them.
  */
 function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly section: string }) {
   const { target } = props;
@@ -233,9 +307,7 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
   // A section this person can't open shows their own profile, not a refusal.
   const page = kinSettingsPageOf(wanted, groups);
   const waiting = !atIndex && page !== wanted && !known;
-  const hub = groups
-    .flatMap((group) => group.hubs)
-    .find((entry) => entry.id === kinSettingsHubOf(page));
+  const hub = kinSettingsMenu(groups).find((entry) => entry.pages.includes(page));
   const show = (section: KinSettingsPage | "") => openKinSettings(router.history, section);
   const landing = useKinSettingLanding();
   const [backSlot, setBackSlot] = useState<HTMLElement | null>(null);
@@ -319,61 +391,37 @@ function KinSettingsMenu(props: {
   const attention = useKinComputerAttention(kinClient, target);
   const [computerOpen, setComputerOpen] = useState(false);
   const developer = useAtomValue(kinDeveloperOnAtom);
+  const menu = kinSettingsMenu(props.groups);
+  const computer = props.groups.some((group) => group.id === "computer");
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
     <div className="flex flex-col gap-4 [--contrast-sidebar-muted-foreground:color-mix(in_oklab,var(--contrast-sidebar-foreground)_75%,var(--sidebar))]">
-      {props.groups.map((group) =>
-        group.id === "computer" ? (
-          <section key={group.id} aria-label={group.title} className="flex flex-col gap-1">
+      {KIN_SETTINGS_SECTIONS.map((section) => {
+        const entries = menu.filter((entry) => entry.section === section);
+        const withComputer = section === "system" && computer;
+        if (entries.length === 0 && !withComputer) return null;
+        const title = m(KIN_SETTINGS_SECTION_TITLES[section]);
+        return (
+          <section key={section} aria-label={title} className="flex flex-col gap-1">
+            <h3 className="px-2 text-xs font-medium text-sidebar-muted-foreground/80">{title}</h3>
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  size="sm"
-                  aria-expanded={computerOpen}
-                  onClick={() => setComputerOpen(!computerOpen)}
-                >
-                  {computerOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                  <span className="truncate">{group.title}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              {computerOpen
-                ? kinSettingsShown(
-                    THIS_COMPUTER.filter((item) => developer || !("developer" in item)),
-                  ).map((item) => (
-                    <SidebarMenuItem key={item.to}>
-                      <SidebarMenuButton render={<Link to={item.to} />}>
-                        <span className="truncate">{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))
-                : null}
-            </SidebarMenu>
-          </section>
-        ) : (
-          <section key={group.id} aria-label={group.title} className="flex flex-col gap-1">
-            <h3 className="px-2 text-xs font-medium text-sidebar-muted-foreground/80">
-              {group.title}
-            </h3>
-            <SidebarMenu>
-              {group.hubs.map((hub) => {
-                const [only] = hub.pages;
-                const Icon =
-                  (hub.pages.length === 1 && only !== undefined ? PAGE_ICON[only] : undefined) ??
-                  HUB_ICON[hub.id];
-                const active = props.active !== null && hub.pages.includes(props.active);
+              {entries.map((entry) => {
+                const [first] = entry.pages;
+                const Icon = entry.icon;
+                const active = props.active !== null && entry.pages.includes(props.active);
                 return (
-                  <SidebarMenuItem key={hub.id}>
+                  <SidebarMenuItem key={entry.id}>
                     <SidebarMenuButton
                       isActive={active}
                       aria-current={active ? "page" : undefined}
-                      data-kin-settings-section={hub.id}
+                      data-kin-settings-section={entry.id}
                       onClick={() => {
-                        if (only !== undefined) props.onOpen(only);
+                        if (first !== undefined) props.onOpen(first);
                       }}
                     >
                       <Icon />
-                      <span className="truncate">{m(hub.title)}</span>
-                      {attention && hub.pages.includes("host") ? (
+                      <span className="truncate">{m(entry.title)}</span>
+                      {attention && entry.pages.includes("host") ? (
                         <span className="size-2 shrink-0 rounded-full bg-destructive">
                           <span className="sr-only">{m(KIN_HOST_STATUS_COPY.attention)}</span>
                         </span>
@@ -382,18 +430,44 @@ function KinSettingsMenu(props: {
                   </SidebarMenuItem>
                 );
               })}
+              {withComputer ? (
+                <>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      aria-expanded={computerOpen}
+                      onClick={() => setComputerOpen(!computerOpen)}
+                    >
+                      {computerOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                      <span className="truncate">
+                        {props.groups.find((group) => group.id === "computer")?.title}
+                      </span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  {computerOpen
+                    ? kinSettingsShown(
+                        THIS_COMPUTER.filter((item) => developer || !("developer" in item)),
+                      ).map((item) => (
+                        <SidebarMenuItem key={item.to}>
+                          <SidebarMenuButton render={<Link to={item.to} />}>
+                            <span className="truncate">{item.label}</span>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))
+                    : null}
+                </>
+              ) : null}
             </SidebarMenu>
           </section>
-        ),
-      )}
+        );
+      })}
       <KinGetHelp target={target} />
     </div>
   );
 }
 
-/** A hub's pages as tabs over the open one; a hub of one page has none. */
+/** An entry's pages as tabs over the open one; an entry of one page has none. */
 function KinSettingsTabs(props: {
-  readonly hub: KinSettingsHubEntry | undefined;
+  readonly hub: KinMenuEntry | undefined;
   readonly page: KinSettingsPage;
   readonly onOpen: (page: KinSettingsPage) => void;
 }) {
