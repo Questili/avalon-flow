@@ -20,13 +20,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { approvalOf } from "../questions/approval.ts";
 import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "./Audience.ts";
-import {
-  markFileRead,
-  markOutside,
-  outsideRead,
-  outsideReadOnlyWeb,
-  OUTSIDE_TOOLS,
-} from "./OutsideContent.ts";
+import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { type CompanyWork, KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { isLeadTool, listedOnSharedThread, secretAddressee } from "./SharedTools.ts";
@@ -46,7 +40,7 @@ import { wakeupOfActiveRun, wakeupOfRuns } from "../chat/wakeupRuns.ts";
 import { isSocialTool } from "../social/mcp.ts";
 import { socialSeatThread } from "../social/seat.ts";
 import { typedSql } from "../chat/keySent.ts";
-import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { seatOf } from "./characterDefaults.ts";
 import {
   HELPER_SESSION_REFUSAL,
@@ -238,20 +232,6 @@ const typedInTurn = Effect.fnUntraced(function* (turn: Turn, person: string) {
   return rows.length > 0;
 });
 
-/** Whether an owner-level person typed a chat message this turn answers. */
-const ownerTypedInTurn = Effect.fnUntraced(function* (turn: Turn) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_events e
-    JOIN kin_messages m ON m.org_id = e.org_id
-      AND m.message_id = json_extract(e.json, '$.messageId')
-      AND m.chat_id = json_extract(e.json, '$.chatId')
-      AND ${sql.literal(typedSql("m"))} AND m.kind IS NOT 'widget_action'
-    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
-      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
-      AND ${sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))} LIMIT 1`;
-  return rows.length > 0;
-});
-
 /**
  * Why a thread's built-in tools (shell, edits, web, sub-agents) may not run now, or `undefined`
  * when they may. A delegated task follows its asking turn, including its provenance.
@@ -275,14 +255,8 @@ export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal"
     if (asker === undefined && (yield* effectiveAudience(turn)) !== "owner_only")
       return SESSION_REFUSAL.shared;
     if (yield* followsOthersAnswer(turn)) return ANSWER_REFUSAL;
-    const ownerTyped = yield* ownerTypedInTurn(turn);
-    if ((yield* outsideRead(turn)) && !(ownerTyped && (yield* outsideReadOnlyWeb(turn))))
-      return SESSION_REFUSAL.outside;
-    if (
-      taskRoot !== undefined &&
-      (yield* outsideRead(taskOutsideTurn(turn, taskRoot))) &&
-      !(ownerTyped && (yield* outsideReadOnlyWeb(taskOutsideTurn(turn, taskRoot))))
-    )
+    if (yield* outsideRead(turn)) return SESSION_REFUSAL.outside;
+    if (taskRoot !== undefined && (yield* outsideRead(taskOutsideTurn(turn, taskRoot))))
       return SESSION_REFUSAL.outside;
     return undefined;
   },
