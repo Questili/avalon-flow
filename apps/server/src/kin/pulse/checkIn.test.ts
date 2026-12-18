@@ -2154,10 +2154,13 @@ describe("pulse check-ins", () => {
       workHours: '{"days":[0,1,2,3,4,5,6],"start":"10:00","end":"23:59"}',
     };
     assert.isTrue(inHoursAt(dev, "Asia/Kolkata", late));
-    assert.isFalse(inHoursAt({ timeZone: null, workHours: null }, "Asia/Kolkata", late));
+    // Without hours of their own, only quiet hours the company set keep them out.
+    const set = { from: "22:00", to: "07:00" };
+    assert.isFalse(inHoursAt({ timeZone: null, workHours: null }, "Asia/Kolkata", late, set));
+    assert.isTrue(inHoursAt({ timeZone: null, workHours: null }, "Asia/Kolkata", late));
     // A whole-day row stored before it meant "not set" reads as no hours, not as always working.
     const wholeDay = '{"days":[0,1,2,3,4,5,6],"start":"00:00","end":"23:59"}';
-    assert.isFalse(inHoursAt({ timeZone: null, workHours: wholeDay }, "Asia/Kolkata", late));
+    assert.isFalse(inHoursAt({ timeZone: null, workHours: wholeDay }, "Asia/Kolkata", late, set));
     assert.isFalse(
       inHoursAt({ ...dev, timeZone: "Europe/London" }, "Asia/Kolkata", late - 9 * HOUR),
     );
@@ -2178,14 +2181,17 @@ describe("pulse check-ins", () => {
       [true, false, true, true, false],
     );
     // Invalid person timeZone falls back to the owner's zone across both working-hours and
-    // default quiet-hours branches without crashing or misclassifying night as in-hours.
+    // company quiet-hours branches without crashing or misclassifying night as in-hours.
     assert.isTrue(inHoursAt({ ...dev, timeZone: "Invalid/Zone" }, "Asia/Kolkata", late));
-    assert.isFalse(inHoursAt({ timeZone: "Invalid/Zone", workHours: null }, "Asia/Kolkata", late));
+    assert.isFalse(
+      inHoursAt({ timeZone: "Invalid/Zone", workHours: null }, "Asia/Kolkata", late, set),
+    );
     assert.isFalse(
       inHoursAt(
         { timeZone: "Invalid/Zone", workHours: null },
         "Also/Invalid",
         Date.UTC(2026, 10, 16, 23, 0),
+        set,
       ),
     );
   });

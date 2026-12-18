@@ -113,7 +113,7 @@ import { placeRefusals } from "../work/ownerWork.ts";
 import { KIN_OWNER_LEVEL, ledProjects, placesOf, viewerOfPeople } from "../work/teamView.ts";
 import { shellFor } from "../shell/listSections.ts";
 import { accessOf, accessSql, isOwnerHimself, isOwnerLevelSql, ownerLevel } from "./KinAccess.ts";
-import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
+import { KIN_NO_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { companyMoney, companyName, countryNeeded } from "../work/companyProfile.ts";
@@ -2387,7 +2387,7 @@ export const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("KinPeople.quietHours")),
     );
     const quietHours = Option.getOrElse(decodeQuiet(settings?.hours), () => ({
-      ...KIN_DEFAULT_QUIET_HOURS,
+      ...KIN_NO_QUIET_HOURS,
     }));
     // Whose profile the reader may change: the same check `updateProfile` runs.
     const editable = new Set<string>();

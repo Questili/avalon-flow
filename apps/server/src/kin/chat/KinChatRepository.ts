@@ -1404,15 +1404,18 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("KinChatRepository.getWaiting")),
   );
-  const coOwnerViewer = (input: Scope & { readonly personId: KinPersonId }) =>
+  const ownerLevelViewer = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`EXISTS (SELECT 1 FROM kin_people v WHERE v.org_id = ${input.orgId}
       AND v.person_id = ${input.personId} AND v.removed_at IS NULL
-      AND ${sql.literal(accessSql("v"))} = 'co_owner')`;
+      AND ${sql.literal(isOwnerLevelSql("v"))})`;
   const seesHandovers = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`EXISTS (SELECT 1 FROM kin_handovers h JOIN kin_people v USING (org_id, person_id)
       WHERE h.org_id = ${input.orgId} AND h.person_id = ${input.personId} AND v.removed_at IS NULL
         AND h.thing IN ('books', 'company', 'people', 'connections'))`;
-  /** Co-owners see the owner's rows. A holder sees only an ask addressed to that handover. */
+  /**
+   * Each owner-level person sees the others' rows, owner and co-owner alike; a name marks only a
+   * row waiting on that one person. A holder sees only an ask addressed to that handover.
+   */
   const ownersWaiting = (input: Scope & { readonly personId: KinPersonId }) =>
     sql`SELECT ${sql.literal(waitingColumns)},
         (SELECT p.display_name FROM kin_people p WHERE p.org_id = kin_waiting.org_id
@@ -1422,7 +1425,7 @@ const make = Effect.gen(function* () {
           AS "waitsForName"
       FROM kin_waiting
       WHERE org_id = ${input.orgId} AND resolved_at IS NULL AND reason <> 'mention'
-        AND person_id <> ${input.personId} AND (${coOwnerViewer(input)} OR EXISTS (
+        AND person_id <> ${input.personId} AND (${ownerLevelViewer(input)} OR EXISTS (
           SELECT 1 FROM kin_asks a JOIN kin_handovers h ON h.org_id = a.org_id
             AND h.thing = json_extract(a.request_key, '$[4]')
           JOIN kin_people v ON v.org_id = h.org_id AND v.person_id = h.person_id
@@ -1440,7 +1443,7 @@ const make = Effect.gen(function* () {
           AND a.widget_id = kin_waiting.widget_id AND a.recipient = 'person')
         AND EXISTS (SELECT 1 FROM kin_people o WHERE o.org_id = kin_waiting.org_id
           AND o.person_id = kin_waiting.person_id AND o.removed_at IS NULL
-          AND ${sql.literal(accessSql("o"))} = 'owner')
+          AND ${sql.literal(isOwnerLevelSql("o"))})
         AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = kin_waiting.org_id
           AND m.chat_id = kin_waiting.chat_id AND m.person_id = kin_waiting.person_id
           AND m.left_at IS NULL)
@@ -2469,7 +2472,7 @@ const make = Effect.gen(function* () {
       function* (input) {
         const [row] = yield* sql<{
           sees: number;
-        }>`SELECT (${coOwnerViewer(input)} OR ${seesHandovers(input)}) AS sees`.pipe(
+        }>`SELECT (${ownerLevelViewer(input)} OR ${seesHandovers(input)}) AS sees`.pipe(
           NodeSqliteClient.readOnly,
         );
         return row?.sees === 1;

@@ -7,7 +7,6 @@ import { addDays } from "../../dayText.ts";
 import { isInQuietHours } from "../../runtime/NotificationPolicy.ts";
 import { shortHash } from "../../shortHash.ts";
 import { timeOnDayOf } from "../../triggers/kinSchedules.ts";
-import { KIN_DEFAULT_QUIET_HOURS } from "../../triggers/quietHours.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { isFieldDate } from "../../work/registers.ts";
@@ -130,12 +129,17 @@ export const enqueueDates = Effect.fn("SpaceProcesses.dates")(function* (
   const [settings] = yield* sql<{
     hours: string;
   }>`SELECT quiet_hours_json AS hours FROM kin_trigger_settings WHERE org_id=${orgId}`;
-  const quiet = Option.getOrElse(quietHours(settings?.hours), () => KIN_DEFAULT_QUIET_HOURS);
+  const quiet = Option.getOrUndefined(quietHours(settings?.hours));
+  // Dates run once the company's overnight quiet hours end; with none set, from the day's start.
   const morning =
-    (quiet.from > quiet.to || quiet.from === "00:00") && quiet.to !== "00:00"
+    quiet !== undefined && (quiet.from > quiet.to || quiet.from === "00:00") && quiet.to !== "00:00"
       ? quiet.to
-      : KIN_DEFAULT_QUIET_HOURS.to;
-  if (now < timeOnDayOf(now, zone, morning) || isInQuietHours(now, zone, quiet)) return;
+      : "00:00";
+  if (
+    now < timeOnDayOf(now, zone, morning) ||
+    (quiet !== undefined && isInQuietHours(now, zone, quiet))
+  )
+    return;
   const today = dayIn(now, zone);
   for (const row of due) {
     yield* collect(orgId, row, now, today, zone).pipe(
