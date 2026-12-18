@@ -230,7 +230,11 @@ it.effect(
 );
 
 it.effect.each([
-  { name: "a Codex instance", claudeLaunchArgs: undefined, reason: "only on Claude" },
+  {
+    name: "a Codex instance",
+    claudeLaunchArgs: undefined,
+    reason: "doesn't support isolated background work",
+  },
   {
     name: "a Claude instance launched with --permission-mode",
     claudeLaunchArgs: "--permission-mode bypassPermissions",
@@ -289,7 +293,7 @@ it.effect("skips an unsupported model and can still run the same dream on a supp
     assert.instanceOf(refused, DreamSession.DreamRefused);
     assert.strictEqual(
       refused.message,
-      "Dreams run only on Claude, and codex is a codex instance.",
+      "Dreams can't run on codex: it doesn't support isolated background work.",
     );
     assert.strictEqual((yield* session.run(turn)).status, "completed");
   }).pipe(

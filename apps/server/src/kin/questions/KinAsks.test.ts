@@ -46,7 +46,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
-import { turnAudience } from "../lead/Audience.ts";
+import { turnAsker, turnAudience } from "../lead/Audience.ts";
 import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { cardText } from "../tasksKey/cardText.ts";
@@ -685,6 +685,53 @@ it.effect(
       assert.deepStrictEqual(
         after.map((msg) => [msg.body, msg.askRef]),
         groupRead.map((msg) => [msg.body, msg.askRef && { ...msg.askRef, ended }]),
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a plain ask answered in Zoya's own chat wakes the group that asked, with who answered and her readable words",
+  () =>
+    Effect.gen(function* () {
+      const { chat, open, sql } = yield* seed();
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${groupId} AND person_id = ${zoya.personId}`;
+      const result = yield* open({
+        options: [{ label: "Juniper" }],
+        blocks: {
+          v: 1,
+          show: [],
+          ask: [{ type: "words", id: "notes", label: "Notes", fallback: "Notes" }],
+          buttons: [{ id: "submit", label: "Juniper", does: "submit" }],
+        },
+      });
+      const { widget } = yield* chat.readAsk([zoya], result.askId);
+      yield* chat.act([zoya], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "submit", words: "Keep the west bay free." },
+      });
+      const told = yield* askTurnText({
+        orgId,
+        agentId,
+        askId: result.askId,
+        chatId: groupId,
+        ending: "answered",
+      });
+      assert.strictEqual(told, `${result.askId}: Zoya answered: Juniper.\nKeep the west bay free.`);
+      // The asking group's event starts a turn rather than waiting as a receipt.
+      const queued = yield* sql<{ receipt: number | null }>`SELECT
+        json_extract(json, '$.subject.receipt') AS receipt
+        FROM kin_events WHERE tag = 'deferral.due' AND json_extract(json, '$.chatId') = ${groupId}`;
+      assert.deepStrictEqual(queued, [{ receipt: null }]);
+      // That turn carries on Zoya's answer, so it is her request kin_relay may pass on.
+      yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
+        VALUES (${orgId}, 'group-wake', ${agentId}, 'test', 0, 'completed', '[]')`;
+      yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'group-wake'
+        WHERE tag = 'deferral.due' AND json_extract(json, '$.chatId') = ${groupId}`;
+      assert.strictEqual(
+        yield* turnAsker({ orgId, agentId, wakeupId: "group-wake" }),
+        zoya.personId,
       );
     }).pipe(Effect.provide(layer)),
 );

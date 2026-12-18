@@ -70,6 +70,7 @@ export function KinTasksKeysSection(
   props: KinTasksKeysTarget & {
     /** Null on your own profile; the holder's name on someone else's. */
     readonly holder: string | null;
+    readonly searchId?: string;
   },
 ) {
   const m = useMessages();
@@ -136,6 +137,7 @@ export function KinTasksKeysSection(
   return (
     <KinSettingsSection
       title={KIN_TASKS_KEYS_COPY.title}
+      {...(props.searchId === undefined ? {} : { searchId: props.searchId })}
       description={
         folded
           ? undefined

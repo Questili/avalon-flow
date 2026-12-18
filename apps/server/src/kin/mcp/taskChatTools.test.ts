@@ -459,6 +459,45 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
+it.effect("a shared assignment can open and post only to the task that woke the agent", () =>
+  Effect.gen(function* () {
+    const ctx = yield* seed;
+    const task = yield* ctx.task("Invented: route plan", zoyaId, [arjunId]);
+    const other = yield* ctx.task("Invented: budget", zoyaId, [arjunId]);
+    const { chatId } = yield* ctx.chats.createDirect(ctx.zoya, { orgId: ctx.orgId, agentId });
+    yield* startAgentWakeup({
+      orgId: ctx.orgId,
+      agentId,
+      threadId,
+      event: (base) => ({
+        ...base,
+        _tag: "record.changed",
+        reason: "assigned",
+        seq: 1,
+        provenance: { _tag: "system" },
+        chatId,
+        origin: { agentId, chatId, personId: zoyaId },
+        recordId: task.recordId,
+        key: task.key,
+      }),
+    });
+    const post = (key: KinRecordKey) =>
+      call("kin_chat_post", {
+        task: key,
+        body: "Invented: the route is ready.",
+        intent: "evidence",
+      });
+    assert.include(answer(yield* post(other.key)), { reason: "not_allowed" });
+    assert.deepStrictEqual(yield* ctx.taskChats(other.key), []);
+    assert.isUndefined(answer(yield* post(task.key)));
+    const [opened] = yield* ctx.taskChats(task.key);
+    assert.strictEqual(opened?.agentIn, 1);
+    const sent = yield* ctx.sql`SELECT body FROM kin_messages WHERE org_id = ${ctx.orgId}
+      AND chat_id = ${opened!.chatId} AND author_agent_id = ${agentId}`;
+    assert.deepStrictEqual(sent, [{ body: "Invented: the route is ready." }]);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("P4-3: a co-owner's own turn posts into no task chat she isn't in, opened or not", () =>
   Effect.gen(function* () {
     const ctx = yield* seed;

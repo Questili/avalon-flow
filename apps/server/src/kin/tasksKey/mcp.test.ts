@@ -190,11 +190,13 @@ it.effect("a default coding agent key lists exactly the task tools", () =>
     assert.sameMembers(
       listed.result.tools.map((tool) => tool.name),
       [
+        "add_link",
         "create_task",
         "get_task",
         "hand_over_tasks",
         "hand_task_back",
         "list_my_tasks",
+        "list_people",
         "list_tasks",
         "nudge_task",
         "read_chat",
@@ -212,19 +214,33 @@ it.effect("a default coding agent key lists exactly the task tools", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a person's coding agent meets the server as Avalon Flow", () =>
-  Effect.gen(function* () {
-    const { orgId, rhea } = yield* team;
-    const { secret } = yield* TasksKeys.issue(rhea.app, { orgId });
-    const { call, text } = yield* endpoint(
-      (yield* Effect.context<
-        SqlClient.SqlClient | KinIdentity | KinRecords
-      >()) as unknown as Context.Context<Services>,
-      yield* SessionStore,
-    );
-    const opened = yield* call({ token: secret, method: "initialize", params: initialize });
-    assert.include(yield* text(opened), '"serverInfo":{"name":"Avalon Flow"');
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "a person's coding agent meets the server as Avalon Flow with reach-matched instructions",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, rhea } = yield* team;
+      const tasksKey = yield* TasksKeys.issue(rhea.app, { orgId, reach: "tasks" });
+      const everythingKey = yield* TasksKeys.issue(rhea.app, { orgId, reach: "everything" });
+      const { call, text } = yield* endpoint(
+        (yield* Effect.context<
+          SqlClient.SqlClient | KinIdentity | KinRecords
+        >()) as unknown as Context.Context<Services>,
+        yield* SessionStore,
+      );
+      const openedTasks = yield* text(
+        yield* call({ token: tasksKey.secret, method: "initialize", params: initialize }),
+      );
+      assert.include(openedTasks, '"serverInfo":{"name":"Avalon Flow"');
+      assert.include(openedTasks, JSON.stringify(KinTasksKeyMcp.TASKS_ONLY_INSTRUCTIONS));
+      assert.notInclude(openedTasks, "ask_agent");
+      assert.notInclude(openedTasks, "list_chats");
+
+      const openedEverything = yield* text(
+        yield* call({ token: everythingKey.secret, method: "initialize", params: initialize }),
+      );
+      assert.include(openedEverything, JSON.stringify(KinTasksKeyMcp.EVERYTHING_KEY_INSTRUCTIONS));
+      assert.include(openedEverything, "ask_agent");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a company's stop switch refuses a live key until the company resumes", () =>
@@ -277,13 +293,16 @@ it.effect("a tasks key sees wider tools as unknown, even when called directly", 
       "ask_agent",
       "create_client",
       "find",
-      "list_people",
+      "list_chats",
       "money_summary",
       "undo_memory_change",
     ]) {
       const refused = yield* request("tools/call", { name, arguments: {}, reach: "everything" });
       assert.strictEqual(refused.replaceAll(name, unknown), missing);
     }
+    const people = yield* request("tools/call", { name: "list_people", arguments: {} });
+    assert.include(people, '"name":"Zoya"');
+    assert.notInclude(people, '"kind":"agent"');
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1037,7 +1056,7 @@ it.effect("chat tools follow the app for every role without card access by defau
       const waiting = yield* Open.read(person.app, { orgId });
       assert.strictEqual(waiting.counts.waiting, 0);
       hasResult(yield* person.use("list_needs_you"), { cards: [], more: false });
-      const attempt = { chat: group.chatId, text: `From ${label}` };
+      const attempt = { chat: group.chatId, text: `From ${label}`, requestId: `req-${label}` };
       const sent = yield* person.use("send_message", attempt);
       hasResult(sent, { sent: true, chat: group.chatId });
       assert.deepStrictEqual(
@@ -1053,10 +1072,8 @@ it.effect("chat tools follow the app for every role without card access by defau
         actual.author._tag === "human" ? actual.author.personId : null,
         person.app[0]!.personId,
       );
-      assert.strictEqual(
-        actual.body,
-        `*Sent by my coding agent, Invented terminal.*\n\nFrom ${label}`,
-      );
+      assert.strictEqual(actual.body, `From ${label}`);
+      assert.deepStrictEqual(actual.viaCodingAgent, { label: "Invented terminal" });
       const [saved] = yield* sql<{ id: string }>`SELECT client_message_id AS id FROM kin_messages
         WHERE org_id = ${orgId} AND message_id = ${actual.messageId}`;
       assert.include(saved?.id, `send:key:${person.sessionId}:`);
@@ -1324,13 +1341,23 @@ it.effect(
 
       for (const person of [rhea, meera, dev, zoya]) {
         const start = decodeAskReceipt(
-          (yield* person.use("ask_agent", { agent: "Guide", text: "Look up the launch." }))
-            .structuredContent,
+          (yield* person.use("ask_agent", {
+            agent: "Guide",
+            text: "Look up the launch.",
+            requestId: `ask-${person.sessionId}`,
+          })).structuredContent,
         );
         hasResult(
-          yield* person.use("ask_agent", { agent: "Guide", text: "Look up the launch." }),
+          yield* person.use("ask_agent", {
+            agent: "Guide",
+            text: "Look up the launch.",
+            requestId: `ask-${person.sessionId}`,
+          }),
           start,
         );
+        const asked = Option.getOrThrow(yield* repo.getMessage({ orgId, messageId: start.turnId }));
+        assert.strictEqual(asked.body, "Look up the launch.");
+        assert.deepStrictEqual(asked.viaCodingAgent, { label: "Invented terminal" });
         const pending = yield* person.use("get_agent_reply", { turnId: start.turnId });
         hasResult(pending, { state: "still_working", messages: [], reason: null });
         const original = Option.getOrThrow(
@@ -2457,18 +2484,48 @@ it.effect("a tasks key cannot nudge or tick an agent task", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("only the everything key can change state when an agent gave the task", () =>
-  Effect.gen(function* () {
-    const { orgId, sql, tasks, wide, make, agent, wakeReasons } = yield* agentWork;
-    const { key, recordId } = yield* make("Invented filing");
-    yield* sql`UPDATE kin_records SET assigned_by_person_id = NULL, assigned_by_agent_id = ${agent.agentId}
-      WHERE org_id = ${orgId} AND record_id = ${recordId}`;
-    for (const state of ["done", "open"]) {
-      refusedLike(yield* tasks("set_task_state", { key, state }), agentTaskRefusal);
-      hasResult(yield* wide("set_task_state", { key, state }), { state });
-    }
-    assert.deepStrictEqual(yield* wakeReasons, []);
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "a tasks key can update a human-held task assigned or handed back by an agent, and blocks client refs",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, sql, tasks, wide, make, agent, wakeReasons } = yield* agentWork;
+      const { key, recordId } = yield* make("Invented filing");
+      yield* sql`UPDATE kin_records SET assigned_by_person_id = NULL, assigned_by_agent_id = ${agent.agentId},
+          handed_back_kind = 'agent', handed_back_id = ${agent.agentId}
+        WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+      for (const state of ["doing", "done", "open"]) {
+        hasResult(yield* tasks("set_task_state", { key, state }), { state });
+      }
+      hasResult(yield* tasks("update_task", { key, brief: "Updated by tasks key" }), {
+        brief: "Updated by tasks key",
+      });
+      // Non-work client references are blocked for tasks keys even when the holder is the owner.
+      const client = yield* make("Invented Acme", { list: "clients" });
+      refusedLike(
+        yield* tasks("create_task", { title: "Invented client task", client: client.key }),
+        `No client ${client.key} in Work.`,
+      );
+      refusedLike(
+        yield* tasks("update_task", { key, client: client.key }),
+        `No client ${client.key} in Work.`,
+      );
+      // Everything keys can link public clients.
+      assert.isNotTrue(
+        (yield* wide("create_task", { title: "Invented wide client task", client: client.key }))
+          .isError,
+      );
+      // add_link works on reachable Work tasks for tasks keys, and refuses non-work records.
+      hasResult(yield* tasks("add_link", { key, url: "https://example.test/pr/42" }), { key });
+      const project = yield* make("Invented public project", { list: "projects" });
+      assert.deepInclude(
+        (yield* tasks("add_link", {
+          key: project.key,
+          url: "https://example.test/project",
+        })).structuredContent,
+        { reason: "not_found" },
+      );
+      assert.deepStrictEqual(yield* wakeReasons, []);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

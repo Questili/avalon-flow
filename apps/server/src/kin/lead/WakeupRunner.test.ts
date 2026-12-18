@@ -2149,11 +2149,11 @@ describe("WakeupRunner", () => {
     ["mixed with a person's message", backgroundSelection, true, selection, false, undefined],
     [
       "blocked by provider policy",
-      blockedBackgroundSelection,
+      { ...blockedBackgroundSelection, instanceId: ProviderInstanceId.make("cursor") },
       false,
       selection,
       false,
-      /turn on Agents on other providers/,
+      /doesn't run agents on cursor/,
     ],
     ["default's provider unavailable", undefined, false, selection, false, /isn't available/],
     ["default's provider signed out", undefined, false, selection, false, /is signed out/],
@@ -2612,12 +2612,12 @@ describe("WakeupRunner", () => {
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      const models = JSON.stringify({ instanceId: "codex", model: "gpt-5.5" });
+      const models = JSON.stringify({ instanceId: "cursor", model: "unavailable" });
       yield* sql`UPDATE kin_leads SET models_json = ${models} WHERE agent_id = ${agentId}`;
-      yield* (yield* KinEventQueue.KinEventQueue).enqueue(event("codex-lead"));
+      yield* (yield* KinEventQueue.KinEventQueue).enqueue(event("unavailable-lead"));
       const exit = yield* Fiber.await(yield* run());
       assert.strictEqual(exit._tag, "Failure");
-      assert.include(String(exit), "Avalon Flow agents can't run on codex");
+      assert.include(String(exit), "Avalon Flow agents can't run on cursor");
       assert.deepStrictEqual(
         yield* sql`SELECT status, thread_id FROM kin_wakeups WHERE org_id = ${orgId}`,
         [{ status: "failed", thread_id: null }],
@@ -8013,8 +8013,24 @@ describe("WakeupRunner", () => {
     }).pipe(Effect.provide(carryHarness({ beforeTurn })), provideDeterministicTestRuntime);
   });
 
+  it.effect("a live provider without a beside-message hook carries its delta inline", () =>
+    Effect.gen(function* () {
+      const sql = yield* seedCarry;
+      const models = JSON.stringify({ ...selection, instanceId: "codex" });
+      yield* sql`UPDATE kin_leads SET models_json = ${models} WHERE org_id = ${orgId}`;
+      yield* wake("tidewater-first");
+      yield* harborviewChanged();
+      yield* wake("tidewater-second");
+      const sent = carriedSend(yield* carryProjection);
+      assert.include((yield* carryRows).at(-1), { sent: "carried", missed: 0 });
+      assert.notStrictEqual(sent.run.freshContext, true);
+      assert.include(sent.text, "Harborview Cold Storage");
+      assert.deepStrictEqual(yield* sessions(), [1, 1]);
+    }).pipe(Effect.provide(carryHarness({ claude: false })), provideDeterministicTestRuntime),
+  );
+
   it.effect.each(["shared", "co_owner", "owner_first_elsewhere", "codex"] as const)(
-    "a %s turn never builds a change list",
+    "a %s turn never sends a private delta when changes are unavailable",
     (seat) => {
       let rules = "Invented standing";
       const context: string[] = [];
@@ -8058,7 +8074,7 @@ describe("WakeupRunner", () => {
         assert.strictEqual(
           row?.reason,
           seat === "codex"
-            ? "provider"
+            ? "changes"
             : seat === "shared" || seat === "owner_first_elsewhere"
               ? "ended"
               : "thread",
@@ -8080,7 +8096,6 @@ describe("WakeupRunner", () => {
         Effect.provide(
           carryHarness({
             claude: seat !== "codex",
-            settings: { kinNonClaudeAgents: true },
             standingRules: () => rules,
             beforeTurn,
           }),

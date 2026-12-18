@@ -918,8 +918,18 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("get_agent_reply", {
     ...shared,
-    description: `Read the reply to one ask_agent turn, or learn that it is still working or did not reply. Check once; don't keep polling. ${TaskPaging}`,
-    parameters: Schema.Struct({ turnId: AskTurn, cursor: TaskCursor, limit: chatLimit(20) }),
+    description: `Read the reply to one ask_agent turn, or learn that it is still working or did not reply. Pass waitSeconds (0–60) to wait for the reply instead of polling. ${TaskPaging}`,
+    parameters: Schema.Struct({
+      turnId: AskTurn,
+      cursor: TaskCursor,
+      limit: chatLimit(20),
+      waitSeconds: Schema.optional(
+        Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60 })).annotate({
+          description:
+            "Wait up to this many seconds (0–60) for the agent to finish before answering.",
+        }),
+      ),
+    }),
     success: Schema.Struct({
       ...Page,
       state: Schema.Literals(["replied", "still_working", "did_not_reply"]),
@@ -975,7 +985,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, true),
   Tool.make("send_message", {
     ...shared,
-    description: `Send a message and/or files to an existing teammate/group chat (chat) or a task's discussion chat (task; lazily creates the task chat if the task has teammates on it). Marked as from their coding agent. Files are base64-encoded and stored in the company's attachment store. No card answers. Use ask_agent for direct chats with agents.`,
+    description: `Send a message and/or files to an existing teammate/group chat (chat) or a task's discussion chat (task; lazily creates the task chat if none exists yet). Marked as from their coding agent. Files are base64-encoded and stored in the company's attachment store. No card answers. Use ask_agent for direct chats with agents.`,
     parameters: Schema.Struct({
       chat: Schema.optional(ChatId),
       task: Schema.optional(TaskKey),
@@ -998,7 +1008,7 @@ export const TasksKeyToolkit = Toolkit.make(
       requestId: Schema.optional(
         Words.annotate({
           description:
-            "Keep this the same on a retry; change it to send the same words again on purpose.",
+            "Keep this the same on a retry; omit or change it to send the same words again on purpose.",
         }),
       ),
     }),
@@ -1022,6 +1032,12 @@ export const TasksKeyToolkit = Toolkit.make(
       text: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).pipe(
         Schema.annotateEncoded({
           description: "The message, in plain words.",
+        }),
+      ),
+      requestId: Schema.optional(
+        Words.annotate({
+          description:
+            "Keep this the same on a retry; omit or change it to send the same words again on purpose.",
         }),
       ),
     }),
@@ -1365,6 +1381,7 @@ export const TASKS_KEY_TOOLS = Object.keys(TasksKeyToolkit.tools).filter(
   (name) => !REMOVED_KEY_TOOLS.has(name),
 );
 const TASKS_ONLY_TOOLS = new Set<string>([
+  "list_people",
   "list_tasks",
   "create_task",
   "update_task",
@@ -1377,11 +1394,19 @@ const TASKS_ONLY_TOOLS = new Set<string>([
   "hand_task_back",
   "nudge_task",
   "hand_over_tasks",
+  "add_link",
 ] satisfies ReadonlyArray<keyof typeof TasksKeyToolkit.tools>);
 
-/** The one standing line an outside agent reads on connecting: who it acts as, and what it can't. */
-export const TASKS_KEY_INSTRUCTIONS =
+/** Standing instructions for a tasks-only coding-agent key: names only the tools it actually has. */
+export const TASKS_ONLY_INSTRUCTIONS =
+  "Avalon Flow (called Kin until December 2026), tasks-only key for the person this key belongs to: every tool acts as them on their Work tasks, and what it writes is marked as from their coding agent. Use list_my_tasks, list_tasks and get_task to read tasks; list_people to name teammates; create_task, update_task, set_task_state, tick_task_step, hand_task_back, nudge_task, hand_over_tasks and add_link to work on tasks; and read_chat (with task) and send_message (with task, and optional files) to read or post task discussion updates. This key cannot assign work to agents or reach clients, money, documents, team memory, company chats, cards, or agents; for those, the person needs an everything key or Avalon Flow. Never manage keys or people, change roles or handovers, delete or archive anything, or enter a connection secret.";
+
+/** Standing instructions for an everything-reach coding-agent key: who it acts as, and what it can't. */
+export const EVERYTHING_KEY_INSTRUCTIONS =
   "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Name people and agents as list_people gives them; what an agent does for the person (remember, remind, draft) goes through ask_agent, then get_agent_reply reads its answer. Use list_chats and read_chat for chat or task discussion history, send_message (with chat or task, and optional files) to post to a teammate, group, or task discussion, list_needs_you for cards waiting on the person, and search for records or chat names. Only if this key was made to answer cards, use answer_card to confirm, choose or dismiss a card with an id and revision from list_needs_you. Otherwise the person taps it in Needs You in Avalon Flow. Secret cards and signed approvals always stay in the app. These have no direct tool here: sending money or mail out of the company or recording money as paid or received; people, roles, handovers, places and invitations (Settings → Team); connections, sign-ins and coding agent keys (Settings → Connections, Settings → Profile); updates, backups and the company's settings (Settings → Company details); deleting or archiving anything. Without an answerable card, say where the person can do it in Avalon Flow. Never manage keys or people, change roles or handovers, or enter a connection secret.";
+
+/** Backward-compatible alias for the full everything-reach instructions. */
+export const TASKS_KEY_INSTRUCTIONS = EVERYTHING_KEY_INSTRUCTIONS;
 /** Listed, and callable, only for a person whose own screens open Money or Memory now. */
 const ownerWithMoney = (holder: TasksKeyHolder) =>
   Effect.zipWith(readsMoney(holder), readsMemory(holder), (money, owner) => money && owner);
@@ -1959,15 +1984,34 @@ const keyAsClient = Layer.mergeAll(
   ),
 );
 
-/** `/kin/you/mcp`: these tools and nothing else, for a person's own coding agent. */
-const endpoint = McpHttpServer.layerMcpTransport(
-  Layer.mergeAll(registerToolkit(TasksKeyToolkit, handlers), listed),
-  { instructions: TASKS_KEY_INSTRUCTIONS, name: KIN_PRODUCT_NAME },
-).pipe(
-  Layer.provide(keyAsClient),
-  Layer.fresh,
-  Layer.updateService(HttpRouter.HttpRouter, (router) => router.prefixed("/kin/you")),
-  Layer.provide(auth),
+/** `/kin/you/mcp`: these tools and nothing else, with reach-matched instructions per key. */
+const makeEndpointEffect = (instructions: string) =>
+  HttpRouter.toHttpEffect(
+    McpHttpServer.layerMcpTransport(
+      Layer.mergeAll(registerToolkit(TasksKeyToolkit, handlers), listed),
+      { instructions, name: KIN_PRODUCT_NAME },
+    ).pipe(
+      Layer.provide(keyAsClient),
+      Layer.fresh,
+      Layer.updateService(HttpRouter.HttpRouter, (router) => router.prefixed("/kin/you")),
+    ),
+  );
+
+const MCP_HTTP_METHODS = ["GET", "PUT", "PATCH", "OPTIONS", "DELETE", "POST"] as const;
+
+const endpoint = Layer.unwrap(
+  Effect.gen(function* () {
+    const tasksHttp = yield* makeEndpointEffect(TASKS_ONLY_INSTRUCTIONS);
+    const everythingHttp = yield* makeEndpointEffect(EVERYTHING_KEY_INSTRUCTIONS);
+    const dispatch = Effect.flatMap(TasksKeyCaller, (caller) =>
+      caller.holder.reach === "tasks" ? tasksHttp : everythingHttp,
+    );
+    return HttpRouter.use((router) =>
+      Effect.forEach(MCP_HTTP_METHODS, (method) => router.add(method, "/kin/you/mcp", dispatch), {
+        discard: true,
+      }),
+    ).pipe(Layer.provide(auth));
+  }),
 );
 
 /** Mounted only while Kin runs, as `/kin/mcp` is. */

@@ -63,6 +63,7 @@ import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
 import { KinAwaySection } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinPageFold } from "./components/KinPageFold";
+import { KinTasksKeysSection } from "./components/KinTasksKeysSection";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinZoneLabel } from "@t3tools/client-runtime/kin/kinTimeZone";
 import { KinFoldSection, KinWorkFieldBox } from "./components/KinWorkPieces";
@@ -269,6 +270,14 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
           />
         </KinPageFold>
       )}
+      {target.mine || target.mayEdit ? (
+        <KinTasksKeysSection
+          environmentId={target.environmentId}
+          orgId={target.orgId}
+          personId={profile.personId}
+          holder={target.mine ? null : profile.displayName}
+        />
+      ) : null}
       {target.mine ? (
         <>
           {profile.skills === "" && !profile.talkStyle ? null : (

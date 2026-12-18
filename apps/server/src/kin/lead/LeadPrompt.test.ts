@@ -225,6 +225,25 @@ const withoutMarker = <A, E, R>(base: Layer.Layer<A | KinLeadPrompt, E, R>) =>
 const layer = withoutMarker(baseLayer);
 const promptLive = withoutMarker(KinLeadPrompt.layer);
 
+it.effect("quotes the discussion task only when every reader may see it", () =>
+  Effect.gen(function* () {
+    const { sharedInput } = yield* richPromptFixture;
+    const sql = yield* SqlClient.SqlClient;
+    const prompt = yield* KinLeadPrompt;
+    const build = prompt.build(yield* sharedInput("task-discussion"));
+    expect(yield* build).not.toContain("BEGIN QUOTE: Task context");
+    yield* sql`UPDATE kin_records SET notes = 'Review <slides>' WHERE record_id = 'rec-mate'`;
+    yield* sql`UPDATE kin_chats SET task_record_id = 'rec-mate' WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+    const text = yield* build;
+    expect(text).toContain(
+      'BEGIN QUOTE: Task context\n> {"key":"W-2","title":"Invented-mate-task-zq"',
+    );
+    expect(text).toContain('"brief":"Review \\u003cslides\\u003e"');
+    yield* sql`UPDATE kin_chats SET task_record_id = 'rec-mate-hidden' WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+    expect(yield* build).not.toContain("BEGIN QUOTE: Task context");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.each([
   "Nobody is waiting on this turn.",
   "This turn was started by a check-in, not by a person.",

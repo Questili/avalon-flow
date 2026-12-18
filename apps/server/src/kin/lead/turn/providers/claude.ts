@@ -694,6 +694,7 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner
 export const claude = {
   driver: DRIVER,
   lookup: "kin",
+  sessionCarry: "transcript",
   turnContextBeside: true,
   instructionPlacement: "leadingBlock",
   backgroundRun: claudeQueryRunner,

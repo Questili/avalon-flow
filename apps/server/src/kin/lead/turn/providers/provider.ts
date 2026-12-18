@@ -14,6 +14,8 @@ export interface KinProvider<Seam, CacheFrame = never> {
   readonly lookup: "provider" | "kin" | "none";
   /** Whether per-turn context can go in a side channel beside the person's message. */
   readonly turnContextBeside: boolean;
+  /** Carry requires a verified transcript or a still-live native session. */
+  readonly sessionCarry: "transcript" | "live" | false;
   readonly capabilities: Partial<Readonly<Record<KinCapability, ReadonlyArray<string>>>>;
   readonly instructionPlacement: InstructionPlacement;
   /** Wraps the adapter with isolation for sessions that run outside a lead turn. */
@@ -24,6 +26,12 @@ export interface KinProvider<Seam, CacheFrame = never> {
   };
   readonly install: <E, R>(base: Layer.Layer<Seam, E, R>) => Layer.Layer<Seam, unknown, unknown>;
 }
+
+/** A seat inherits process essentials, never the server's credentials or other providers' keys. */
+export const seatVariable = (key: string) =>
+  /^(?:PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TZ|TERM|TMPDIR|LC_.*|SystemRoot|ComSpec|PATHEXT)$/i.test(
+    key,
+  );
 
 /** Placement of a stable, cacheable instruction block on a provider's request. */
 export type InstructionPlacement = "system" | "leadingBlock";

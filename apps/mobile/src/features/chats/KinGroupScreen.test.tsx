@@ -216,12 +216,22 @@ const all = [
   "Add agents or people",
   "Tech lead",
   "Growth",
+  "Only when named",
   "Rename group",
   "Clear chat",
   "Delete group",
 ];
 
 describe("the phone's group details", () => {
+  it("lets a manager turn off the only agent's default replies", () => {
+    const base = group(true);
+    const single = { ...base, members: base.members.filter((m) => m.memberId !== "m-growth") };
+    expect(offered(single, "ana", true)).toContain("Only when named");
+    expect(offered({ ...single, canManage: false }, "tess", false)).not.toContain(
+      "Only when named",
+    );
+  });
+
   it("offers no Clear or Delete the host says would refuse, and every other change", () => {
     const held = { ...group(true), canClear: false, canDelete: false } as KinChatMembersResult;
     expect(offered(held, "cole", false)).toEqual(

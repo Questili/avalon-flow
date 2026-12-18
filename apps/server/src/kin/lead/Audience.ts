@@ -182,10 +182,9 @@ type Turn = {
 };
 
 /**
- * The people behind a turn, from stored rows only. Readers: every current human member of each
- * chat it answers in or was asked from (else the lead's owner chat). Askers: whoever's act it
- * carries out, by stored author, reactor, `origin.personId` or a task's assigner. Whoever put it
- * on a task (`joined`) and someone whose words a task quotes only read. `owner` is the lead's owner.
+ * The people behind a turn, from stored rows. Readers: human members of each chat it answers in or
+ * was asked from (else the owner chat). Askers: whose act it carries out (author, reactor, origin,
+ * a task's assigner, an answered ask). Who put it on a task (`joined`) or is quoted only reads.
  */
 export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
@@ -212,6 +211,20 @@ export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (tur
         WHEN e.tag IN ('chat.reaction', 'record.changed')
           AND json_extract(e.json, '$.provenance._tag') = 'human'
           THEN json_extract(e.json, '$.provenance.personId')
+        -- An answered ask carries on someone's request: the person whose own chat it wakes, else
+        -- whoever answered it. A receipt starts no turn and asks nothing.
+        WHEN e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.type') = 'ask'
+          AND json_extract(e.json, '$.subject.ending') = 'answered'
+          AND json_extract(e.json, '$.subject.receipt') IS NULL
+          THEN COALESCE((SELECT m.person_id FROM kin_chats c JOIN kin_chat_members m
+              ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+            WHERE c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
+              AND c.kind = 'direct' AND m.principal_kind = 'person' AND m.left_at IS NULL
+              AND m.person_id IS NOT NULL
+            ORDER BY m.person_id LIMIT 1),
+            (SELECT json_extract(a.answer_json, '$.personId') FROM kin_asks a
+            WHERE a.org_id = e.org_id AND a.ask_id = json_extract(e.json, '$.subject.askId')
+              AND a.ending = 'answered'))
         END AS asker,
       (e.tag = 'record.changed' AND json_extract(e.json, '$.reason') = 'joined') AS joined
     FROM kin_events e
@@ -799,19 +812,43 @@ const taskChat = Effect.fnUntraced(function* (orgId: string, chatId: string) {
   return rows.length > 0;
 });
 
+/** A task notice can answer the record that woke this turn, not an arbitrary discussion. */
+export const taskWokeTurn = Effect.fn("KinAudience.taskWokeTurn")(function* (
+  turn: Turn,
+  task: { readonly key: string } | { readonly chatId: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const match =
+    "key" in task
+      ? sql`r.key = ${task.key}`
+      : sql`EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = r.org_id
+        AND c.chat_id = ${task.chatId} AND c.task_record_id = r.record_id AND c.archived_at IS NULL)`;
+  const rows = yield* sql`SELECT 1 FROM kin_events e JOIN kin_records r
+      ON r.org_id = e.org_id AND r.record_id = json_extract(e.json, '$.recordId')
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
+      AND e.tag = 'record.changed' AND r.register_id = 'work' AND ${match} LIMIT 1`;
+  return rows.length > 0;
+});
+
 /**
- * Where a turn may post, card, ask or react: a shared turn only in the chat it answers, and a
+ * A shared turn writes only to its answer chat or the task that woke it (task posts only). A
  * prompt that may carry the owner's context only where every human is the owner; an aborted
  * turn nowhere. Run it in the write's transaction.
  */
 export const destination = Effect.fn("KinAudience.destination")(function* (
   turn: Turn,
   chatId: string,
+  taskPost = false,
 ) {
   if (yield* aborted(turn)) return "aborted" as const;
   const own = yield* turnChat(turn);
   const audience = yield* effectiveAudience(turn);
-  if (audience === "shared" && own?.chatId !== chatId) return "elsewhere" as const;
+  if (
+    audience === "shared" &&
+    own?.chatId !== chatId &&
+    !(taskPost && (yield* taskWokeTurn(turn, { chatId })))
+  )
+    return "elsewhere" as const;
   // A task's chat is its people's: an owner-tier turn the owner didn't start posts there only
   // when everyone it works for is in it, as it reads.
   if (

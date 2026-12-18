@@ -88,7 +88,7 @@ export class KinLeadProvisionError extends Schema.TaggedError<KinLeadProvisionEr
       "not_found",
       "retired",
       "conflict",
-      "not_claude",
+      "unsupported_model",
       // The owner would be left with no agent to talk to.
       "last_agent",
     ]),
@@ -429,7 +429,7 @@ const providerFor = Effect.fn("KinLeadProvision.providerFor")(function* (
 const checkModel = Effect.fn("KinLeadProvision.checkModel")(function* (model: ModelSelection) {
   const settings = yield* (yield* ServerSettingsService).getSettings;
   const problem = leadProviderProblem(settings, model, yield* isDevServer);
-  if (problem !== undefined) return yield* refuse("not_claude", problem);
+  if (problem !== undefined) return yield* refuse("unsupported_model", problem);
   const provider = yield* providerFor(model, settings);
   if (
     provider?.enabled === true &&
@@ -441,7 +441,7 @@ const checkModel = Effect.fn("KinLeadProvision.checkModel")(function* (model: Mo
     findProviderModel(provider.models, model.model) === undefined
   )
     return yield* refuse(
-      "not_claude",
+      "unsupported_model",
       `Model "${model.model}" is not listed for provider instance "${model.instanceId}". Open Avalon Flow Settings and use the agent model picker to see its models.`,
     );
   return { settings, provider };

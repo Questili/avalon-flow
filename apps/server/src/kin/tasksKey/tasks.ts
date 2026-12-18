@@ -244,33 +244,34 @@ const taskPage = Effect.fn("KinTasksKey.taskPage")(function* (
   );
 });
 
+const agentTaskRefused = () =>
+  new KinChatError({
+    reason: "not_allowed",
+    message:
+      "A tasks key can't give work to an agent. Use a key for everything, or do this in Avalon Flow.",
+  });
+
 const checkTaskParticipant = (holder: LiveTasksKey, participant: KinWorkPrincipal | RecordRow) => {
   if (holder.reach !== "tasks") return Effect.void;
   const agent =
     "_tag" in participant
       ? participant._tag === "agent"
       : participant.ownerKind === "agent" ||
-        participant.assignedByAgent !== null ||
         participant.waitingOnKind === "agent" ||
-        participant.handedBackKind === "agent" ||
         fieldList(parseFields(participant.fieldsJson), "alsoOn").some(
           (text) => storedPrincipal(text)?._tag === "agent",
         );
-  return agent
-    ? Effect.fail(
-        new KinChatError({
-          reason: "not_allowed",
-          message:
-            "A tasks key can't give work to an agent. Use a key for everything, or do this in Avalon Flow.",
-        }),
-      )
-    : Effect.void;
+  return agent ? Effect.fail(agentTaskRefused()) : Effect.void;
 };
 
-const withTask = <A, R>(
+export const withTask = <A, R>(
   holder: LiveTasksKey,
   key: string,
-  run: (people: ReadonlyArray<PersonIdentity>, viewer: Viewer) => Effect.Effect<A, KinChatError, R>,
+  run: (
+    people: ReadonlyArray<PersonIdentity>,
+    viewer: Viewer,
+    row: RecordRow,
+  ) => Effect.Effect<A, KinChatError, R>,
 ) =>
   keyed(holder, (people, viewer) =>
     Effect.gen(function* () {
@@ -282,7 +283,7 @@ const withTask = <A, R>(
       )
         return yield* notFound(key);
       yield* checkTaskParticipant(holder, row);
-      return yield* run(people, viewer);
+      return yield* run(people, viewer, row);
     }),
   );
 
@@ -306,9 +307,11 @@ export const handTaskBack = Effect.fn("KinTasksKey.handTaskBack")(function* (
   holder: LiveTasksKey,
   input: Omit<KinWorkHandBackInput, "orgId">,
 ) {
-  return yield* withTask(holder, input.key, (people) =>
-    handBack(people, { orgId: holder.orgId, ...input }),
-  );
+  return yield* withTask(holder, input.key, (people, _viewer, row) => {
+    if (holder.reach === "tasks" && row.assignedByAgent !== null)
+      return Effect.fail(agentTaskRefused());
+    return handBack(people, { orgId: holder.orgId, ...input });
+  });
 });
 
 export const nudgeTask = Effect.fn("KinTasksKey.nudgeTask")(function* (
@@ -373,6 +376,15 @@ const checkTaskProject = Effect.fn("KinTasksKey.checkTaskProject")(function* (
   );
 });
 
+const checkTaskClient = Effect.fn("KinTasksKey.checkTaskClient")(function* (
+  holder: LiveTasksKey,
+  key: KinRecordKey | null | undefined,
+) {
+  if (key == null) return;
+  if (holder.reach === "tasks") return yield* missingWorkReference(key, "clients");
+  yield* reachKey(holder, key, (missing) => missingWorkReference(missing, "clients"));
+});
+
 /**
  * A new task, as the person makes one in the app: given to a holder by name (the person when
  * none), who is told as from the app. The same request again from this key is the same task.
@@ -397,7 +409,8 @@ export const createTask = Effect.fn("KinTasksKey.createTask")(function* (
     ...(alsoOn === undefined ? {} : { alsoOn }),
   };
   const made = yield* keyed(holder, (people, viewer) =>
-    checkTaskProject(viewer, project).pipe(
+    checkTaskClient(holder, party).pipe(
+      Effect.andThen(checkTaskProject(viewer, project)),
       Effect.andThen(
         create(
           people,
@@ -441,7 +454,8 @@ export const updateTask = Effect.fn("KinTasksKey.updateTask")(function* (
       message: "Nothing to change: give a field to change or someone to give it to.",
     });
   yield* withTask(holder, input.key, (people, viewer) =>
-    checkTaskProject(viewer, project).pipe(
+    checkTaskClient(holder, party).pipe(
+      Effect.andThen(checkTaskProject(viewer, project)),
       Effect.andThen(
         Effect.gen(function* () {
           const ops = yield* Operations.resolve();

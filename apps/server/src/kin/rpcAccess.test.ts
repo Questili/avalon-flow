@@ -372,6 +372,8 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.blocks.top",
         ] as const;
         const ownerLevelRows = [
+          "kin.taskCard.cancel",
+          "kin.taskCard.steer",
           "kin.memory.readRules",
           "kin.memory.saveRules",
           "kin.work.exportLink",

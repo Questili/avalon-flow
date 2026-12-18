@@ -214,8 +214,8 @@ function KinGroupDetails(props: {
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Where the answerer is chosen, its row needn't say the same words again.
-  const choosesAnswerer =
-    canChange && (answerers.length > 1 || (silent !== null && answerers.length > 0));
+  const choosesAnswerer = canChange && answerers.length > 0;
+  const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
   // The company chat is always on top, so it offers no pin.
@@ -462,25 +462,44 @@ function KinGroupDetails(props: {
       </ListSection>
       {choosesAnswerer ? (
         <ListSection
-          {...(silent === null
-            ? {}
-            : {
-                footer: `${silent.name} is retired, so nobody answers until you choose another agent.`,
-              })}
+          {...(onlyWhenNamed
+            ? {
+                footer: gt`A message that names no agent gets no answer. Name one with @ to ask it.`,
+              }
+            : silent === null
+              ? {}
+              : {
+                  footer: `${silent.name} is retired, so nobody answers until you choose another agent.`,
+                })}
         >
           <Menu
             title={resolve(KIN_GROUP_FORM.answers)}
             accessibilityRole="button"
             accessibilityLabel={resolve(KIN_GROUP_FORM.answers)}
-            actions={answerers.map((lead) => ({
-              id: lead.memberId,
-              title: lead.name,
-              state: lead.answers ? ("on" as const) : ("off" as const),
-            }))}
+            actions={[
+              ...answerers.map((lead) => ({
+                id: lead.memberId,
+                title: lead.name,
+                state: !onlyWhenNamed && lead.answers ? ("on" as const) : ("off" as const),
+              })),
+              {
+                id: "__only_when_named__",
+                title: gt`Only when named`,
+                state: onlyWhenNamed ? ("on" as const) : ("off" as const),
+              },
+            ]}
             onPressAction={({ nativeEvent }) => {
+              if (busy !== null) return;
+              if (nativeEvent.event === "__only_when_named__") {
+                if (onlyWhenNamed) return;
+                void change("lead", "change who answers", () =>
+                  setLead({ environmentId, input: { chatId, agentId: null } }),
+                );
+                return;
+              }
               const lead = answerers.find((one) => one.memberId === nativeEvent.event);
-              if (busy !== null || lead === undefined) return;
-              if (lead.answers || lead.principal._tag !== "agent") return;
+              if (lead === undefined) return;
+              if ((!onlyWhenNamed && lead.answers) || lead.principal._tag !== "agent") return;
               const { agentId } = lead.principal;
               void change("lead", "change who answers", () =>
                 setLead({ environmentId, input: { chatId, agentId } }),
@@ -491,7 +510,11 @@ function KinGroupDetails(props: {
               <ListRowLayout
                 icon="person.2"
                 label={resolve(KIN_GROUP_FORM.answers)}
-                detail={answerers.find((lead) => lead.answers)?.name ?? "…"}
+                detail={
+                  onlyWhenNamed
+                    ? gt`Only when named`
+                    : (answerers.find((lead) => lead.answers)?.name ?? "…")
+                }
                 disabled={busy !== null}
               />
             </View>

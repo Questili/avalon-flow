@@ -1103,19 +1103,13 @@ it.effect(
         weekly.key,
       );
 
-      // Every device she was let in on revoked, the key's maker kept: no screen, so no key.
+      // Browser/device sign-out (revoking kin_session_bindings) does not break a coding agent key;
+      // it keeps working until explicitly revoked or the person is removed.
       yield* sql`UPDATE kin_session_bindings SET revoked_at = 1 WHERE person_id = ${zoya.personId}`;
-      assert.strictEqual(
-        yield* reason(setStateMine(key, { key: hall.key, state: "doing" })),
-        "not_allowed",
-      );
-      assert.strictEqual(yield* reason(getMine(key, hall.key)), "not_allowed");
-      assert.strictEqual(yield* reason(listMine(key)), "not_allowed");
-      assert.strictEqual(
-        yield* reason(sendMessage(key, { task: hall.key, text: "Invented: started" })),
-        "not_allowed",
-      );
-      assert.strictEqual((yield* records.get(orgId, hall.key))?.state, "open");
+      assert.strictEqual((yield* getMine(key, hall.key)).key, hall.key);
+      assert.isAtLeast((yield* listMine(key)).tasks.length, 1);
+      yield* setStateMine(key, { key: hall.key, state: "doing" });
+      assert.strictEqual((yield* records.get(orgId, hall.key))?.state, "doing");
 
       // Removed, a call admitted before it reaches nothing.
       const arjunKey = yield* admitted((yield* TasksKeys.issue(arjun.app, { orgId })).secret);
@@ -1306,8 +1300,8 @@ it.effect(
       assert.strictEqual(yield* Queue.size(heard), 0);
       assert.isTrue(yield* single);
       assert.strictEqual(yield* moved, start + 11);
-      // Her other key, and the script session that was refused a key above.
-      assert.strictEqual(yield* sessions.revokeAllExcept(rhea.app.sessionId), 2);
+      // Zoya's 4 keys (decoupled from browser sign-out), Rhea's other key, and the script session.
+      assert.strictEqual(yield* sessions.revokeAllExcept(rhea.app.sessionId), 6);
       assert.strictEqual(yield* moved, start + 12);
       assert.deepStrictEqual((yield* TasksKeys.list(rhea.app, { orgId })).keys, []);
     }).pipe(Effect.scoped, Effect.provide(RefreshHub.layer.pipe(Layer.provideMerge(layer)))),
@@ -1393,15 +1387,20 @@ it.effect("removing a device ends only the keys made on that device, never on li
       ]),
     );
 
-    // A key with no recorded maker is no key: no device's removal could end it.
+    // A key with no recorded maker is no key.
     assert.isFalse(yield* works(unrecorded));
-    // The phone removes the laptop: the laptop's key ends, the phone's stays.
+    // Removing a browser/device leaves coding-agent keys working (decoupled from browser sign-out).
     yield* remove(zoya.app, laptop);
     assert.deepStrictEqual(yield* Effect.forEach([onPhone, onLaptop, unrecorded], works), [
       true,
-      false,
+      true,
       false,
     ]);
+    assert.lengthOf((yield* TasksKeys.list(zoya.app, { orgId })).keys, 2);
+
+    // Explicit key revoke ends that key immediately.
+    yield* TasksKeys.revoke(zoya.app, { orgId, sessionId: (yield* admitted(onLaptop)).sessionId });
+    assert.isFalse(yield* works(onLaptop));
     assert.lengthOf((yield* TasksKeys.list(zoya.app, { orgId })).keys, 1);
 
     // A device that merely lapses ends none of its keys.
@@ -1469,16 +1468,13 @@ it.effect(
       yield* lapse(first.app);
       const second = yield* renew();
       yield* lapse(second.app);
-      // Signing out a lapsed session blocks no key, so it reaches no other session's keys.
+      // Signing out a browser session or blocking a device proof key leaves coding-agent keys live;
+      // they end only on explicit TasksKeys.revoke or person removal.
       yield* sessions.revoke(first.app.sessionId);
-      assert.deepStrictEqual(yield* Effect.forEach([first.key, second.key], works), [false, true]);
-      // The managed policy or the host CLI signs out the active one, which blocks the phone's key.
+      assert.deepStrictEqual(yield* Effect.forEach([first.key, second.key], works), [true, true]);
       const current = yield* renew();
       yield* sessions.revoke(current.app.sessionId);
-      assert.deepStrictEqual(yield* Effect.forEach([second.key, current.key], works), [
-        false,
-        false,
-      ]);
+      assert.deepStrictEqual(yield* Effect.forEach([second.key, current.key], works), [true, true]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1486,15 +1482,17 @@ it.effect("a host CLI revoke tells open lists once it commits, and a rollback te
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const dir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "kin-tasks-cli-" }));
-    const { orgId, zoya } = yield* Effect.gen(function* () {
+    const { orgId, zoya, phoneKeyId } = yield* Effect.gen(function* () {
       const made = yield* team;
       const sessions = yield* SessionStore;
       yield* TasksKeys.issue(made.zoya.app, { orgId: made.orgId });
-      // Rhea's phone, holding a proof key, as `auth connect-device revoke` ends one.
+      // Rhea's phone, holding a proof key, issuing a coding-agent key.
       const phone = yield* sessions.issue({ subject: "browser", proofKeyThumbprint: "invented" });
       yield* pairSession(phone.sessionId);
-      yield* TasksKeys.issue(yield* sessions.verify(phone.token), { orgId: made.orgId });
-      return made;
+      const issued = yield* TasksKeys.issue(yield* sessions.verify(phone.token), {
+        orgId: made.orgId,
+      });
+      return { ...made, phoneKeyId: issued.key.sessionId };
     }).pipe(Effect.provide(layerAt(dir)));
     const told = <A, E>(revoke: Effect.Effect<A, E, SessionStore | SqlClient.SqlClient>) =>
       Effect.gen(function* () {
@@ -1520,9 +1518,7 @@ it.effect("a host CLI revoke tells open lists once it commits, and a rollback te
     assert.deepStrictEqual(yield* told(rolledBack), []);
     assert.deepStrictEqual(yield* told(signOut), people);
     assert.deepStrictEqual(
-      yield* told(
-        Effect.flatMap(SessionStore, (sessions) => sessions.revokeByProofKey("invented")),
-      ),
+      yield* told(Effect.flatMap(SessionStore, (sessions) => sessions.revoke(phoneKeyId))),
       people,
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

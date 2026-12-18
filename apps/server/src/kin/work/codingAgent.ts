@@ -8,8 +8,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { KinIdentity } from "../chat/KinIdentity.ts";
-import { isOwnerHimself } from "../people/KinAccess.ts";
 import { holderOf, type TasksKeyHolder } from "../tasksKey/TasksKeys.ts";
 import { companyListSql } from "./keyGuard.ts";
 import { keyWithheld } from "./recordRows.ts";
@@ -45,21 +43,14 @@ export const connectionEnded = new KinChatError({
 });
 
 /**
- * In the caller's transaction: the key is live for this person, and the person still has a screen
- * to act from, an unrevoked device binding, unless they are the owner, whose devices are paired.
+ * In the caller's transaction: the key is live for this person (not revoked, expired, or removed),
+ * independent of whether they still hold an active browser session binding.
  */
 export const connectionLive = Effect.fn("KinCodingAgent.live")(function* (
   connection: CodingAgentConnection,
 ) {
   const holder = yield* holderOf(connection.sessionId);
-  if (Option.isNone(holder) || holder.value.personId !== connection.personId) return false;
-  const { owner } = yield* KinIdentity;
-  if (isOwnerHimself(owner, connection.personId)) return true;
-  const sql = yield* SqlClient.SqlClient;
-  const bound = yield* sql`SELECT 1 FROM kin_session_bindings b
-    WHERE b.org_id = ${connection.orgId} AND b.person_id = ${connection.personId}
-      AND b.revoked_at IS NULL LIMIT 1`;
-  return bound.length > 0;
+  return Option.isSome(holder) && holder.value.personId === connection.personId;
 });
 
 /**
