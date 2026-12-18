@@ -951,6 +951,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         pending: setPending,
         lastStatus: (next) => {
           setLastStatus(next);
+          if (next?.behind) props.onTapped?.();
           if (!next?.holding) return;
           if (next.optionId === decline?.id && why?.trim()) void saveLesson(why.trim());
           if (choice.send !== null) {

@@ -189,6 +189,23 @@ function KinVisualFrame(props: {
   );
 }
 
+async function downloadVisualHtml(src: string, title: string): Promise<boolean> {
+  try {
+    const response = await fetch(src, { credentials: "same-origin" });
+    if (!response.ok) return false;
+    const blob = await response.blob();
+    const url = URL.createObjectURL(new Blob([blob], { type: "text/html" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = htmlRenderFileName(title);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function KinVisualFullScreen(props: {
   readonly src: string;
   /** The page's own address for saving, never a viewer's tap. */
@@ -204,24 +221,14 @@ function KinVisualFullScreen(props: {
   const saveHtml = async () => {
     if (saving) return;
     setSaving(true);
-    try {
-      const response = await fetch(props.saveSrc, { credentials: "same-origin" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const blob = await response.blob();
-      const url = URL.createObjectURL(new Blob([blob], { type: "text/html" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = htmlRenderFileName(props.title);
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
+    const ok = await downloadVisualHtml(props.saveSrc, props.title);
+    if (!ok) {
       toastManager.add({
         type: "error",
         title: KIN_CARD_COPY.saveFileFailed,
       });
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>

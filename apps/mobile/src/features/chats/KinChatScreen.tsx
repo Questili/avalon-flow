@@ -250,6 +250,7 @@ import {
   type KinChatSessionInput,
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
+import { useKinChatDocks } from "@t3tools/client-runtime/kin/react/useKinChatDocks";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -259,6 +260,7 @@ import { kinReplyTarget } from "@t3tools/client-runtime/kin/react/useKinComposer
 import { kinTaskChatReadOnly } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import type { KinReactionChip } from "@t3tools/client-runtime/kin/kinReactions";
 import { kinHookApp } from "./state/kinHookApp";
+import { KinApprovalDock } from "./components/KinApprovalDock";
 import { KinWorkTrail } from "./components/KinWorkTrail";
 import { kinWaiting } from "./state/kinWaiting";
 import { kinWaitingWatcher } from "./state/kinWaitingWatcher";
@@ -517,7 +519,6 @@ function KinLiveChat(props: {
                   setsUp: screen.setsUp,
                   open: () =>
                     navigation.navigate("KinLead", {
-                      fromChat: true,
                       environmentId,
                       orgId: summary.orgId,
                       agentId: ownedAgentId,
@@ -529,7 +530,6 @@ function KinLiveChat(props: {
                     setsUp: false,
                     open: () =>
                       navigation.navigate("KinLead", {
-                        fromChat: true,
                         environmentId,
                         orgId: summary.orgId,
                         agentId: contact.agentId,
@@ -1700,6 +1700,13 @@ function KinChatFeed(props: {
     mayStop: props.mayStop,
     stops: composerStops,
   });
+  const docks = useKinChatDocks({
+    widgets: live.widgets,
+    messages,
+    viewerPersonId: props.viewer.personId,
+    nowMs: presenceNow,
+    resolve: reactorWords,
+  });
   const opens = new Map(
     kinChatWorkingItems(workingInput).map((item) => [item.key, item.open] as const),
   );
@@ -2348,7 +2355,16 @@ function KinChatFeed(props: {
               />
             </View>
           ) : null}
-          {/* Wave 3.3's KinApprovalDock mounts here, between the work trail and the composer. */}
+          {docks.item === null ? null : (
+            <View className="px-3 pb-2">
+              <KinApprovalDock
+                docks={docks}
+                environmentId={props.environmentId}
+                viewerPersonId={props.viewer.personId}
+                direct={props.direct}
+              />
+            </View>
+          )}
           {deletedText !== null &&
           deletedText.personId === props.viewer.personId &&
           feed.composer === "open" ? (
@@ -2387,6 +2403,18 @@ function KinChatFeed(props: {
             presence: turnsHere,
             connected: props.connected,
           }}
+          {...(canReply &&
+          actionsMessage.status === "posted" &&
+          actionsMessage.author._tag !== "system"
+            ? {
+                onReply: () => {
+                  const row = messageRows.get(actionsMessage.messageId);
+                  if (row !== undefined) {
+                    composerRef.current?.reply(kinReplyTarget(actionsMessage, authorOf(row)));
+                  }
+                },
+              }
+            : {})}
           onClose={() => setActions((current) => ({ ...current, messageId: "" }))}
         />
       )}
@@ -2420,6 +2448,7 @@ function KinFeedMessageActions(props: {
   readonly markdownStyle: NativeMarkdownTextStyle;
   /** What a developer row reads, only once this sheet is open and developer mode is on. */
   readonly developer: KinDeveloperSheetChat;
+  readonly onReply?: () => void;
   readonly onClose: () => void;
 }) {
   const developer = useKinDeveloperSheetRow(props.environmentId, props.message, props.developer);
@@ -2436,6 +2465,7 @@ function KinFeedMessageActions(props: {
         markdownStyle={props.markdownStyle}
         mine={new Set(chips.flatMap((chip) => (chip.mine ? [chip.emoji] : [])))}
         onReact={onReact}
+        {...(props.onReply === undefined ? {} : { onReply: props.onReply })}
         opens={kinReplyButtons(message)}
         onOpen={openTarget}
         developer={developer}

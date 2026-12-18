@@ -177,6 +177,7 @@ import {
   type KinQuoted,
 } from "./KinMessageRows";
 import { KinComposerContextStrip } from "./KinComposerContextStrip";
+import { KinApprovalDock } from "./KinApprovalDock";
 import { KinWorkTrail } from "./KinWorkTrail";
 import { useKinDeveloperHints } from "./KinDeveloper";
 import { kinDeveloperChatHints, kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
@@ -207,6 +208,7 @@ import {
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { makeKinChatFeedStateHooks } from "@t3tools/client-runtime/kin/react/useKinChatFeedState";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
+import { useKinChatDocks } from "@t3tools/client-runtime/kin/react/useKinChatDocks";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -238,14 +240,13 @@ const { useKinComposerState } = makeKinComposerHooks(kinHookApp, kinOutbox);
 
 // Typing, read marks and a task chat's task change often: the feed reads the chat without them,
 // and only the pin, the header's mark and the composer read the task.
-const useWebChatFeed: KinChatSessionInput["useFeed"] = (feed, chat) => ({
+const readWebChatFeed: KinChatSessionInput["useFeed"] = (feed, chat) => ({
   result: useAtomValue(kinChatWithoutTask(feed)),
   taskDropped: useAtomValue(kinChatTaskDropped(chat)),
 });
 
 function useWebChatSession(input: Omit<KinChatSessionInput, "useFeed">) {
-  // oxlint-disable-next-line react/hooks -- the session calls it once each render, as its own hook
-  return useKinChatSession({ ...input, useFeed: useWebChatFeed });
+  return useKinChatSession({ ...input, useFeed: readWebChatFeed });
 }
 
 const KinConnectServer = kinLazy(() =>
@@ -675,7 +676,24 @@ function KinChatFeed(props: {
   // Under the main view the chat is mounted but unseen, so nothing in it is read.
   const covered = useKinChatCovered();
   const visible = useKinPageVisible();
-  const feedState = useKinChatFeedState({
+  const {
+    feed,
+    paging,
+    loading,
+    canLoadEarlier,
+    loadEarlier,
+    showHeld,
+    toggleRun,
+    followsEnd,
+    unseen,
+    followRef,
+    transition,
+    reading,
+    viewerMemberId,
+    landed: landedRef,
+    landMarked: marked,
+    outbox,
+  } = useKinChatFeedState({
     environmentId,
     chatId: props.chatId,
     chat,
@@ -697,11 +715,6 @@ function KinChatFeed(props: {
     nowMs,
     formatTime: formatKinMessageTime,
   });
-  const { feed, paging, loading, canLoadEarlier, loadEarlier, showHeld, toggleRun } = feedState;
-  const { followsEnd, unseen, followRef, transition, reading, viewerMemberId } = feedState;
-  const landedRef = feedState.landed;
-  const marked = feedState.landMarked;
-  const outbox = feedState.outbox;
   const { streamed, widgets, rows, display, landIndex, openRow, showIntro, hiddenEarlier } = feed;
   // One polite line for screen readers: this person's last send, and each reply after opening.
   const lastSend = outbox.at(-1);
@@ -780,6 +793,13 @@ function KinChatFeed(props: {
     now: trailNow,
   };
   const trail = useKinChatWorkTrail({ ...working, mayStop: session.mayStop, stops: stops.stops });
+  const docks = useKinChatDocks({
+    widgets: live.widgets,
+    messages: live.messages,
+    viewerPersonId: props.viewer.personId,
+    nowMs,
+    resolve: lineWords,
+  });
   const opens = new Map(kinChatWorkingItems(working).map((item) => [item.key, item.open]));
 
   const rail = useKinChatRail(rows, listRef, () =>
@@ -1374,7 +1394,16 @@ function KinChatFeed(props: {
                 />
               </div>
             ) : null}
-            {/* Wave 3.3's KinApprovalDock mounts here, between the work trail and the composer. */}
+            {docks.item === null ? null : (
+              <div className="pb-2">
+                <KinApprovalDock
+                  docks={docks}
+                  environmentId={environmentId}
+                  viewerPersonId={props.viewer.personId}
+                  direct={session.direct}
+                />
+              </div>
+            )}
             <KinComposer
               handle={composerHandle}
               waiting={waiting}
