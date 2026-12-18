@@ -975,6 +975,14 @@ function KinChatFeed(props: {
               ? () => composerHandle.current?.reply(kinReplyTarget(message, authorOf(item)))
               : null
           }
+          onUiReply={
+            canReply
+              ? (text) => {
+                  restoreDraft(draftKey, text);
+                  composerRef.current?.focus();
+                }
+              : undefined
+          }
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           previewKey={previewKey}
           connected={connected}

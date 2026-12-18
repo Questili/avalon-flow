@@ -191,6 +191,7 @@ import { KinHostTroubleCard } from "./KinHostTroubleCard";
 import { Breakable } from "./KinBreakable";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
+import { KinUiBlock } from "./KinUiBlock";
 import { KinVisual } from "./KinVisual";
 import { kinClient } from "./kinClient";
 import { kinKeepFocus } from "./kinFocus";
@@ -265,6 +266,7 @@ function useWidgetPost(environmentId: EnvironmentId) {
  */
 export const KinCard = memo(function KinCard(props: {
   readonly widget: KinWidget | undefined;
+  readonly onUiReply?: ((text: string) => void) | undefined;
   readonly docked?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
@@ -320,6 +322,20 @@ export const KinCard = memo(function KinCard(props: {
       );
     case "country":
       return <KinCountryCard country={view.country} environmentId={props.environmentId} />;
+    case "ui":
+      return (
+        <KinUiBlock
+          environmentId={props.environmentId}
+          input={{
+            orgId: view.widget.orgId,
+            chatId: view.widget.chatId,
+            messageId: view.widget.messageId,
+            figureId: view.ref.figureId,
+          }}
+          figure={view.ref}
+          onReply={props.onUiReply}
+        />
+      );
     case "chart":
       return (
         <CardFrame>

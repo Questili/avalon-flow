@@ -12833,6 +12833,7 @@
   "6db1a671fe0d556c": "Datorns belastning",
   "a249c54a2e2de3b4": "Processor",
   "15166c1be00d83be": "Inte tillgänglig",
+  "d605ce52721a5734": "Kontrollera posten innan du gör fler ändringar.",
   "9086c514bf648d6b": [
     [
       "count",
@@ -18405,6 +18406,10 @@
   "c95792dc16fc672f": "Ta bort kortkommando",
   "23c1cb8450787fa4": "Förbereder ändringar…",
   "e5303c69b96c06dc": "Granska ändringar",
+  "8f34004b1bd34932": "Efter",
+  "423bf0fb5c489b8d": "Bekräfta",
+  "a30f97d7f85ecb99": "Vald",
+  "dee17a45c4b4ac44": "Endast raderna som visas här ingår.",
   "c2ab637b0bf64772": "Ansluter till ditt skrivbord…",
   "a0b6b4d806b5ec1a": "Starta om T3 Code för att slutföra anslutningen av ditt kortkommando.",
   "85474a0da7454f91": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. En anpassad --config eller NIRI_CONFIG kan ändra dess plats.",

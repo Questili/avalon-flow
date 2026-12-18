@@ -39,6 +39,7 @@ const org = "kin-default";
 // Provider CLIs are stubbed on PATH during fuzzing (codex resolves strictly via PATH, unlike bundled Claude SDK).
 const SEED_AGENT_MODEL = { instanceId: "codex", model: "gpt-6.3-astra" };
 const VISUAL_ATTACHMENT_ID = "kin-chat-11111111-2222-4333-8444-555555555555-html";
+const UI_FIGURE_ID = "f_uifuzzcalc";
 const VISUAL_FIGURE_ID = "f_uifuzzvis1";
 
 const INLINE_VISUAL_HTML = `<!doctype html>
@@ -346,11 +347,39 @@ function seedChatFixtures(input: {
         createdAt: isoAt(-35),
       });
 
-      //    c) Self-contained local-CSP inline HTML visual (kin-figure placement format).
+      //    c) A local-CSP HTML visual and a native calculator in the same message.
+      const program = {
+        v: 1,
+        title: "Studio capacity",
+        fallback: "Estimate weekly reviews at three per designer.",
+        root: "calculator",
+        state: [{ id: "designers", type: "number", min: 1, max: 12, initial: 4 }],
+        data: [],
+        nodes: [
+          { id: "calculator", kind: "calculator", children: ["staff", "reviews"] },
+          { id: "staff", kind: "slider", label: "Designers", bind: "designers", step: 1 },
+          {
+            id: "reviews",
+            kind: "metric",
+            label: "Weekly reviews",
+            value: {
+              op: "mul",
+              args: [
+                { op: "ref", ref: "$state.designers" },
+                { op: "literal", value: 3 },
+              ],
+            },
+          },
+        ],
+      };
       const visualBody = [
         "Here is this week's project delivery snapshot for Lumen Grove Clinics and Orbit Dental Care.",
         "",
         `\`\`\`kin_visual Studio delivery snapshot\n${VISUAL_FIGURE_ID}\n\`\`\``,
+        "",
+        "```kin_ui " + program.title,
+        UI_FIGURE_ID,
+        "```",
       ].join("\n");
       const visualEmbed = [
         {
@@ -358,6 +387,13 @@ function seedChatFixtures(input: {
           title: "Studio delivery snapshot",
           attachmentId: VISUAL_ATTACHMENT_ID,
           height: 240,
+        },
+        {
+          _tag: "ui",
+          v: 1,
+          figureId: UI_FIGURE_ID,
+          title: program.title,
+          fallback: program.fallback,
         },
       ];
       appendAgentMessage({
@@ -369,6 +405,16 @@ function seedChatFixtures(input: {
         createdAt: isoAt(-25),
         embeds: visualEmbed,
       });
+      db.prepare(`INSERT INTO kin_turn_figures
+        (org_id, figure_id, wakeup_id, agent_id, chat_id, kind, embed_json, client_message_id, attachment_id, created_at, message_id)
+        VALUES (?, ?, 'uifuzz-wake', ?, ?, 'ui', ?, 'seed-uifuzz-msg-visual', NULL, ?, 'uifuzz-msg-visual')`).run(
+        org,
+        UI_FIGURE_ID,
+        chief.agentId,
+        chief.ownerChatId,
+        JSON.stringify({ _tag: "ui", program }),
+        baseMs,
+      );
       insertAttachmentLink.run(VISUAL_ATTACHMENT_ID, org, chief.ownerChatId, "uifuzz-msg-visual");
 
       //    d) Pending Send / Confirm choice card (feeds KinApprovalDock slot 1 of 2 & Needs you).

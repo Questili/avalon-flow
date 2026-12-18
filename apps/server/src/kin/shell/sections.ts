@@ -29,6 +29,7 @@ export const SECTIONS = {
     message_replace: null,
     kin_chart: null,
     kin_visual: null,
+    kin_ui: null,
     kin_chat_read: null,
     kin_chat_search: null,
     kin_leads: null,

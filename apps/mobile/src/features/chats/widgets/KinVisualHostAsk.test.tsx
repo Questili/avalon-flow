@@ -341,7 +341,7 @@ async function stack(shown: ReadonlyArray<Shown>) {
       }),
     uri,
     frameHeight: (index: number) =>
-      // The WebView's own view, the wrapper that hides a waiting page, then the box.
+      // The WebView's own view, the flex wrapper, then the measured box.
       host.querySelector(`[data-frame^="${uri(index)}"]`)!.parentElement!.parentElement!
         .parentElement!.style.height,
     show: (next: ReadonlyArray<Shown>) => act(async () => root.render(visuals(next))),
@@ -412,8 +412,9 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   await screen.post(1, { type: "height", height: 240 });
   await screen.post(1, { type: "waits" });
   expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
-  // Waiting, the box holds only its notice: no fixed height, and the notice is inside it.
-  expect(screen.frameHeight(1)).toBe("");
+  // The footer leaves the local frame in place without granting outside content.
+  expect(frames.has(screen.uri(1) + "?tap=viewer-own-tap")).toBe(false);
+  expect(screen.frameHeight(1)).toBe("240px");
   // A waiting page asks for no host: its tap is the one way it loads from outside.
   place.sealed = true;
   await screen.post(1, { type: "blocked", host: "tiles.example.com" });
@@ -429,9 +430,9 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   expect(load.disabled).toBe(false);
   await act(async () => load.click());
   expect(tapped).toEqual(["waits-lower"]);
-  // The spent notice stays, with no box height guessed, until the page loaded again says its own.
+  // The spent notice stays alongside the measured frame until the reload reports its height.
   expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
-  expect(screen.frameHeight(1)).toBe("");
+  expect(screen.frameHeight(1)).toBe("240px");
   // The page loads again at this viewer's own tapped address.
   const tappedAt = `${screen.uri(1)}?tap=viewer-own-tap`;
   expect(frames.has(tappedAt)).toBe(true);
@@ -443,20 +444,21 @@ it("offers one tap when the server says the page waits, and reloads it once the 
 const button = (host: HTMLElement, text: string) =>
   [...host.querySelectorAll("button")].find((each) => each.textContent?.includes(text));
 
-it("a waiting page offers no Share and shows full screen only as its notice, until this viewer loads it", async () => {
+it("a waiting page keeps its local frame and Share in full screen without granting outside media", async () => {
   place.sealed = false;
   const shown = [{ attachmentId: "full-waits", height: 200 }];
   await using screen = await stack(shown);
   expect(button(screen.host, "Save or share")).toBeDefined();
   await screen.post(0, { type: "waits" });
-  expect(button(screen.host, "Save or share")).toBeUndefined();
+  expect(button(screen.host, "Save or share")).toBeDefined();
   await act(async () => button(screen.host, "Full screen")!.click());
   const modal = screen.host.querySelector("[data-modal]")!;
   // VoiceOver stays in the viewer: its first view is the modal one.
   expect(modal.querySelector("div")?.getAttribute("aria-modal")).toBe("true");
   expect(modal.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
-  expect(modal.querySelector("[data-frame]")).toBeNull();
-  expect(button(modal as HTMLElement, "Save or share")).toBeUndefined();
+  expect(modal.querySelector("[data-frame]")?.getAttribute("data-frame")).toBe(screen.uri(0));
+  expect(tapped).toEqual([]);
+  expect(button(modal as HTMLElement, "Save or share")).toBeDefined();
 });
 
 it("an open page loads again when the company's chart rule moves, with nobody reloading", async () => {

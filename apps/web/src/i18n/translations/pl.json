@@ -13975,6 +13975,7 @@
   "6db1a671fe0d556c": "Obciążenie maszyny",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Niedostępne",
+  "d605ce52721a5734": "Sprawdź wpis przed wprowadzeniem kolejnej zmiany.",
   "9086c514bf648d6b": [
     [
       "count",
@@ -19971,6 +19972,10 @@
   "c95792dc16fc672f": "Usuń skrót",
   "23c1cb8450787fa4": "Przygotowywanie zmian…",
   "e5303c69b96c06dc": "Przejrzyj zmiany",
+  "8f34004b1bd34932": "Po zmianie",
+  "423bf0fb5c489b8d": "Potwierdź",
+  "a30f97d7f85ecb99": "Wybrano",
+  "dee17a45c4b4ac44": "Uwzględniono tylko widoczne tutaj wiersze.",
   "c2ab637b0bf64772": "Łączenie z Twoim pulpitem…",
   "a0b6b4d806b5ec1a": "Uruchom ponownie T3 Code, aby dokończyć podłączanie skrótu.",
   "85474a0da7454f91": "Użyj pliku ustawień skrótów Twojego pulpitu. Niestandardowy parametr --config albo NIRI_CONFIG może zmienić jego położenie.",

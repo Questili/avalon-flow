@@ -1,4 +1,16 @@
-import type { EnvironmentId, KinPersonId, KinWidget, KinWidgetsActInput } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import * as AtomReact from "@effect/atom-react";
+import { environmentId, input, mixed, proposal, ready, target } from "./KinUiBlock.fixture";
+import { KinMessagePage } from "../components/KinMessagePage";
+import { kinHookApp } from "../state/kinHookApp";
+import type {
+  EnvironmentId,
+  KinPersonId,
+  KinUiSnapshot,
+  KinWidget,
+  KinWidgetsActInput,
+} from "@t3tools/contracts";
 import type { ReactNode, Ref } from "react";
 import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -223,7 +235,8 @@ vi.mock("../../../state/atom-registry", () => ({
     },
   },
 }));
-vi.mock("../../../components/ui/AppText", () => ({
+vi.mock("../../../components/ui/AppText", async () => ({
+  AppTextInput: (await import("react-native")).TextInput,
   AppText: ({ children, numberOfLines, className }: Props) => (
     <span
       data-lines={numberOfLines as number | undefined}
@@ -252,8 +265,11 @@ vi.mock("../../../components/ui/ScreenScrollView", () => ({
   ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
 vi.mock("../../../components/ui/Sheet", () => ({
-  Sheet: ({ title, children }: Props) => (
+  Sheet: ({ title, children, onClose }: Props) => (
     <section role="dialog" aria-label={title as string}>
+      <button type="button" onClick={onClose as () => void}>
+        Dismiss
+      </button>
       {children}
     </section>
   ),
@@ -290,7 +306,9 @@ vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: () => {}, addListener: () => () => {} }),
 }));
-vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: () => null }));
+vi.mock("../../../native/SelectableMarkdownText", () => ({
+  SelectableMarkdownText: ({ markdown }: Props) => <span>{markdown as string}</span>,
+}));
 vi.mock("../../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
 }));
@@ -308,24 +326,38 @@ vi.mock("../components/KinSenderAddress", () => ({
 }));
 // The other cards a widget can be, and what a message row draws besides its words.
 vi.mock("./KinBillBatchCard", () => ({ KinBillBatchCard: () => null }));
-vi.mock("./KinChart", () => ({ KinChart: () => null }));
+vi.mock("react-native-svg", () => ({
+  Circle: "circle",
+  G: "g",
+  Path: "path",
+  Rect: "rect",
+  Svg: "svg",
+  Text: "text",
+}));
 vi.mock("./KinCountryCard", () => ({ KinCountryCard: () => null }));
-vi.mock("./KinDeferralCard", () => ({ KinDeferralCard: () => null }));
-vi.mock("./KinDigestCard", () => ({ KinDigestCard: () => null }));
 vi.mock("./KinDocCard", () => ({ KinDocCard: () => null }));
-vi.mock("./KinHostTroubleCard", () => ({ KinHostTroubleCard: () => null }));
 vi.mock("./KinMailRuleCard", () => ({ KinMailRuleCard: () => null }));
 vi.mock("./KinMemoryChangesCard", () => ({ KinMemoryChangesCard: () => null }));
-vi.mock("./KinMoneyInCheckCard", () => ({ KinMoneyInCheckCard: () => null }));
 vi.mock("./KinStatementCards", () => ({
   KinStatementPasswordCard: () => null,
   KinStatementReviewCard: () => null,
 }));
 vi.mock("./KinTaskCard", () => ({ KinTaskCard: () => null }));
-vi.mock("./KinVisual", () => ({ KinVisual: () => null, KinVisualInView: () => null }));
+vi.mock("./KinVisual", () => ({
+  KinVisual: ({ visual }: { visual: { attachmentId: string } }) => (
+    <aside>{visual.attachmentId}</aside>
+  ),
+  KinVisualInView: () => null,
+}));
 vi.mock("./KinCardGroup", () => ({ KinCardGroup: () => null }));
 vi.mock("../../../components/ui/FilePreviewGallery", () => ({ FilePreviewGallery: () => null }));
-vi.mock("../../../components/ui/Chip", () => ({ Chip: () => null }));
+vi.mock("../../../components/ui/Chip", () => ({
+  Chip: ({ label, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {label as string}
+    </button>
+  ),
+}));
 vi.mock("../../../components/ui/Dialog", () => ({ confirm: () => {} }));
 vi.mock("../../../components/ui/Menu", () => ({ Menu: ({ children }: Props) => children }));
 vi.mock("expo-haptics", () => ({ impactAsync: async () => {}, ImpactFeedbackStyle: {} }));
@@ -345,7 +377,10 @@ vi.mock("../../threads/SecretRequestCard", () => ({
   ),
 }));
 vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
-vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
+vi.mock("uniwind", () => ({
+  useResolveClassNames: () => ({}),
+  withUniwind: (component: unknown) => component,
+}));
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
 vi.mock("../state/kinOutboxDelivery", () => ({ kinOutbox: { deliver: () => {} } }));
 vi.mock("../components/KinAvatar", () => ({ KinAvatar: () => null }));
@@ -354,13 +389,24 @@ vi.mock("../components/kinTextGrows", () => ({
   useKinTextGrows: () => harness.grows,
 }));
 vi.mock("../components/KinDocRefs", () => ({ KinDocRefs: () => null }));
-vi.mock("../components/KinMessagePage", () => ({
-  KinLinkedText: ({ markdown }: Props) => <span>{markdown as string}</span>,
-  KinMessagePage: () => null,
-  useKinInlineImages: () => () => null,
-  useKinOpenTarget: () => () => {},
+vi.mock("../state/kinHookApp", () => ({ kinHookApp: {} }));
+vi.mock("../../threads/ThreadMarkdownImage", () => ({
+  ThreadMarkdownImageUnavailable: () => null,
 }));
-
+vi.mock("../components/KinRemoteImage", () => ({ KinRemoteImage: () => null }));
+vi.mock("../../../components/ui/SheetScrollView", () => ({
+  SheetScrollView: ({ children }: Props) => <div>{children}</div>,
+}));
+vi.mock("../../../components/ui/SliderRow", () => ({
+  SliderRow: ({ label, value, step, onChange }: Props) => (
+    <button
+      type="button"
+      onClick={() => (onChange as (next: number) => void)(Number(value) + Number(step))}
+    >
+      {label as string}
+    </button>
+  ),
+}));
 import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 
 import { KinFeedReveal } from "../components/kinFeedReveal";
@@ -1579,4 +1625,193 @@ it("a send card's Confirm is its main button beside Decline without a separate l
   expect(screen.button("Confirm").dataset.tone).toBe("primary");
   expect(screen.button("Decline").dataset.tone).toBe("outline");
   expect(before(screen.button("Confirm"), screen.button("Decline"))).toBe(true);
+});
+
+async function setupUi() {
+  // The figure hook reads a real stream and compares it to the registry at action time.
+  const { RegistryContext, useAtomValue } =
+    await vi.importActual<typeof AtomReact>("@effect/atom-react");
+  const realAtoms = vi.spyOn(AtomReact, "useAtomValue").mockImplementation(useAtomValue);
+  const registry = AtomRegistry.make();
+  const screen = setup();
+  const { container } = screen;
+  const source = Atom.make<KinUiSnapshot | null | undefined>(ready);
+  const starts = vi.fn();
+  const live = Atom.make((get) => {
+    starts();
+    return get(source);
+  });
+  const permission = Atom.make(true);
+  const subscribe = vi.fn(() => live);
+  const propose = vi.fn(() => Effect.succeed(proposal));
+  const confirm = vi.fn(() => Effect.succeed({ _tag: "done" }));
+  const cancel = vi.fn(() => Effect.void);
+  const send = vi.fn();
+  Object.assign(kinHookApp, {
+    registry,
+    newId: () => "request",
+    kinClient: {
+      uiSubscribe: subscribe,
+      uiPropose: { permissionAtom: () => permission, run: propose },
+      uiConfirm: { run: confirm },
+      uiCancel: { run: cancel },
+      send: { run: send },
+    },
+  });
+  const draft = vi.fn();
+  screen.render(
+    <RegistryContext.Provider value={registry}>
+      <KinMessagePage
+        head={null}
+        {...mixed}
+        uiTarget={target}
+        where={{ environmentId, orgId: input.orgId }}
+        links={undefined}
+        textStyle={{} as never}
+        onLinkPress={() => {}}
+        onOpenTarget={() => {}}
+        onUiReply={draft}
+      />
+    </RegistryContext.Provider>,
+  );
+  const find = (name: string) => {
+    const found = [
+      ...container.querySelectorAll<HTMLButtonElement>('button, [role="button"]'),
+    ].find((one) => one.textContent === name);
+    if (!found) throw new Error("Missing button: " + name);
+    return found;
+  };
+  return {
+    container,
+    subscribe,
+    starts,
+    propose,
+    confirm,
+    cancel,
+    send,
+    draft,
+    find,
+    text: () => container.textContent,
+    tap: (name: string) => act(async () => find(name).click()),
+    type: (name: string, value: string) =>
+      act(() => {
+        const field = container.querySelector(`input[aria-label="${name}"]`)!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          field,
+          value,
+        );
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }),
+    publish: (snapshot: KinUiSnapshot | null | undefined) =>
+      act(() => registry.set(source, snapshot)),
+    revoke: () => act(() => registry.set(permission, false)),
+    [Symbol.dispose]() {
+      screen[Symbol.dispose]();
+      realAtoms.mockRestore();
+      registry.dispose();
+    },
+  };
+}
+
+it("keeps the visual in source order and all figure interactions local until a review", async () => {
+  using page = await setupUi();
+  const frame = page.container.querySelector("aside");
+  expect(page.text()).toMatch(/delivery-frame.*Forecast.*Studio capacity.*Capacity12Requests2/s);
+
+  await page.tap("Designers");
+  expect(page.text()).toContain("Capacity18");
+  await page.tap("Client ↕");
+  expect(page.text()).toContain("LumenOrbit");
+  await page.tap("Client ↑");
+  expect(page.text()).toContain("OrbitLumen");
+  page.type("Find", "orb");
+  expect(page.text()).not.toContain("Lumen");
+  expect(page.text()).toContain("Requests1");
+  await page.tap("History");
+  expect(page.text()).toContain("Last month");
+  page.type("Team size", "7");
+  expect(page.text()).toContain("Capacity21");
+  await page.tap("Draft reply");
+  expect(page.draft).toHaveBeenCalledWith("Team size: 7");
+  expect(page.container.querySelector("aside")).toBe(frame);
+  expect(page.subscribe).toHaveBeenCalledWith({ environmentId, input });
+  expect(page.starts).toHaveBeenCalledTimes(1);
+
+  for (const command of [page.propose, page.confirm, page.cancel, page.send])
+    expect(command).not.toHaveBeenCalled();
+});
+
+it("requires selection, reviews server values, and only confirms the sealed proposal explicitly", async () => {
+  using page = await setupUi();
+  expect(page.text()).toContain("Only the rows shown here are included.");
+  expect(page.find("Change staffing").disabled).toBe(true);
+  await page.tap("Select");
+  await page.tap("Change staffing");
+  expect(page.propose).toHaveBeenCalledWith(expect.anything(), {
+    environmentId,
+    input: {
+      ...input,
+      actionId: "save",
+      selection: "t1",
+      revision: 7,
+      clientRequestId: "request",
+      values: proposal.payload.values,
+    },
+  });
+  const dialog = () => page.container.querySelector('[role="dialog"]');
+  expect(dialog()?.textContent).toContain("Authorized brochureheadcountBefore2After4");
+  await page.tap("Cancel");
+  expect(dialog()).toBeNull();
+  expect(page.cancel).toHaveBeenCalledWith(expect.anything(), {
+    environmentId,
+    input: { ...input, opId: "op1" },
+  });
+  await page.tap("Change staffing");
+  await page.tap("Dismiss");
+  expect(page.cancel).toHaveBeenCalledTimes(2);
+  expect(page.confirm).not.toHaveBeenCalled();
+  await page.tap("Change staffing");
+  await page.tap("Confirm");
+  expect(page.confirm).toHaveBeenCalledWith(expect.anything(), {
+    environmentId,
+    input: {
+      ...input,
+      opId: "op1",
+      payload: proposal.payload,
+      expectedPayloadHash: proposal.payloadHash,
+    },
+  });
+  expect(dialog()).toBeNull();
+  expect(page.text()).toContain("Saved");
+});
+
+it("drops the review and local state when the source disappears, and respects read-only access", async () => {
+  using page = await setupUi();
+  await page.tap("Designers");
+  await page.tap("Select");
+  await page.tap("Change staffing");
+  expect(page.text()).toContain("Authorized brochure");
+  page.publish({ _tag: "unavailable", figureId: input.figureId });
+  expect(page.text()).toContain("Studio capacityUnavailable");
+  expect(page.text()).not.toContain("Authorized brochure");
+  expect(page.text()).not.toContain("Proofs");
+  page.publish(undefined);
+  expect(page.text()).toContain("Weekly estimate");
+  page.revoke();
+  page.publish(ready);
+  expect(page.text()).toContain("Capacity12");
+  expect(page.find("Change staffing").disabled).toBe(true);
+  expect(page.text()).not.toContain("Select");
+  expect(page.confirm).not.toHaveBeenCalled();
+});
+
+it("does not report a pending confirmation as a saved edit", async () => {
+  using page = await setupUi();
+  page.confirm.mockReturnValueOnce(Effect.succeed({ _tag: "pending" }));
+  await page.tap("Select");
+  await page.tap("Change staffing");
+  await page.tap("Confirm");
+  expect(page.text()).toContain("Check the record before making another change.");
+  expect(page.text()).not.toContain("Saved");
+  expect(page.confirm).toHaveBeenCalledTimes(1);
 });

@@ -156,10 +156,14 @@ features:
     web: [chat, card:Question]
     phone: [tab:chats, KinChat, card:Question]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [kin_ask, kin_widget_upsert, kin_chart, kin_visual]
+    tools: [kin_ask, kin_widget_upsert, kin_chart, kin_visual, kin_ui]
+    rpcs: [kin.ui.subscribe, kin.ui.propose, kin.ui.confirm, kin.ui.cancel]
     proof:
       - apps/server/src/kin/widgets/registry.test.ts
       - apps/server/src/kin/visualSeal.test.ts
+      - apps/server/src/kin/ui/KinUi.test.ts
+      - packages/client-runtime/src/kin/kinUiRuntime.test.ts
+      - apps/web/src/kin/KinUiBlock.browser.test.tsx
       - packages/client-runtime/src/kin/kinCardPresentation.test.ts
       - .agents/skills/verify-kin/scripts/card-gallery.sh
       - apps/web/src/kin/KinCards.browser.test.tsx

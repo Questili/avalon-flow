@@ -12995,6 +12995,7 @@
   "6db1a671fe0d556c": "Rechnerauslastung",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Nicht verfügbar",
+  "d605ce52721a5734": "Prüfe den Eintrag, bevor du eine weitere Änderung vornimmst.",
   "9086c514bf648d6b": [
     [
       "count",
@@ -18578,6 +18579,10 @@
   "c95792dc16fc672f": "Tastenkürzel entfernen",
   "23c1cb8450787fa4": "Änderungen werden vorbereitet…",
   "e5303c69b96c06dc": "Änderungen prüfen",
+  "8f34004b1bd34932": "Nachher",
+  "423bf0fb5c489b8d": "Bestätigen",
+  "a30f97d7f85ecb99": "Ausgewählt",
+  "dee17a45c4b4ac44": "Nur die hier angezeigten Zeilen werden berücksichtigt.",
   "c2ab637b0bf64772": "Verbindung mit deinem Desktop…",
   "a0b6b4d806b5ec1a": "Starte T3 Code neu, um die Einrichtung des Tastenkürzels abzuschließen.",
   "85474a0da7454f91": "Verwende die Tastenkürzel-Einstellungsdatei deines Desktops. Ein eigenes --config oder NIRI_CONFIG kann ihren Ort ändern.",

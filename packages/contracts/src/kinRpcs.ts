@@ -64,13 +64,27 @@ import { KinBillSenderRpcs } from "./kinBillSenders.ts";
 import { KinAppRpcs, KIN_APP_RPC_SCOPES } from "./kinApp.ts";
 import {
   KinChatError,
+  KinChatId,
   KinChatRpcs,
   KinGroupRpcs,
   KinLeadInterruptInput,
   KinLeadInterruptResult,
+  KinMessageId,
+  KinOrgId,
   KIN_CHAT_RPC_SCOPES,
   type KinPersonAccess,
 } from "./kinChat.ts";
+import { KinRequestId } from "./kinSchemas.ts";
+import {
+  KIN_UI_LIMITS,
+  KinUiCell,
+  KinUiConfirmResult,
+  KinUiEditPayload,
+  KinUiFigureId,
+  KinUiId,
+  KinUiProposal,
+  KinUiSnapshot,
+} from "./kinUiBlock.ts";
 import { KinPushRpcs, KIN_PUSH_RPC_SCOPES } from "./kinPush.ts";
 import { KinPeopleRpcs, KIN_PEOPLE_RPC_SCOPES } from "./kinPeople.ts";
 import { kinHandoverHeld, type KinHandover, type KinHandoverThing } from "./kinHandovers.ts";
@@ -218,6 +232,66 @@ const KinTimeZoneRpcs = [
     error: KinError,
   }),
 ] as const;
+/** One UI figure on one message of one chat, as a person who may read that message names it. */
+const KinUiTarget = {
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  messageId: KinMessageId,
+  figureId: KinUiFigureId,
+};
+const KinUiOpId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80));
+export const KinUiSubscribeInput = Schema.Struct(KinUiTarget);
+export type KinUiSubscribeInput = typeof KinUiSubscribeInput.Type;
+export const KinUiProposeInput = Schema.Struct({
+  ...KinUiTarget,
+  actionId: KinUiId,
+  /** The chosen row's key, as the snapshot gave it. */
+  selection: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+  values: Schema.Array(Schema.Struct({ field: KinUiId, value: KinUiCell })).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(KIN_UI_LIMITS.formFields),
+  ),
+  /** The row's revision the person saw. */
+  revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  clientRequestId: KinRequestId,
+});
+export type KinUiProposeInput = typeof KinUiProposeInput.Type;
+export const KinUiConfirmInput = Schema.Struct({
+  ...KinUiTarget,
+  opId: KinUiOpId,
+  payload: KinUiEditPayload,
+  expectedPayloadHash: Schema.String.check(Schema.isMaxLength(128)),
+});
+export type KinUiConfirmInput = typeof KinUiConfirmInput.Type;
+export const KinUiCancelInput = Schema.Struct({ ...KinUiTarget, opId: KinUiOpId });
+export type KinUiCancelInput = typeof KinUiCancelInput.Type;
+/**
+ * A person's own interactive figures: read with their rights, and a change proposed by them and
+ * confirmed by them only. A coding agent's key reaches none of these.
+ */
+export const KinUiRpcs = [
+  Rpc.make("kin.ui.subscribe", {
+    payload: KinUiSubscribeInput,
+    success: KinUiSnapshot,
+    error: KinError,
+    stream: true,
+  }),
+  Rpc.make("kin.ui.propose", {
+    payload: KinUiProposeInput,
+    success: KinUiProposal,
+    error: KinError,
+  }),
+  Rpc.make("kin.ui.confirm", {
+    payload: KinUiConfirmInput,
+    success: KinUiConfirmResult,
+    error: KinError,
+  }),
+  Rpc.make("kin.ui.cancel", {
+    payload: KinUiCancelInput,
+    success: Schema.Void,
+    error: KinError,
+  }),
+] as const;
 export const KinChatAndBudgetRpcs = [
   ...KinChatRpcs,
   ...KinGroupRpcs,
@@ -235,10 +309,12 @@ export type KinSubscriptionRpcTag =
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
   | "kin.open.subscribe"
+  | "kin.ui.subscribe"
   | "kin.files.subscribe"
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
 export const KinRpcs = [
   ...KinChatAndBudgetRpcs,
+  ...KinUiRpcs,
   KinAsksDismissAllRpc,
   ...KinCompanySettingsRpcs,
   ...KinApprovalRpcs,
@@ -351,6 +427,10 @@ export const KIN_RPC_SCOPES = {
   "kin.groups.setCompany": AuthKinChatScope,
   "kin.triggers.getTimeZone": AuthKinChatScope,
   "kin.triggers.setTimeZone": AuthKinChatScope,
+  "kin.ui.subscribe": AuthKinChatScope,
+  "kin.ui.propose": AuthKinChatScope,
+  "kin.ui.confirm": AuthKinChatScope,
+  "kin.ui.cancel": AuthKinChatScope,
   ...KIN_APP_RPC_SCOPES,
 } as const;
 
@@ -446,6 +526,11 @@ const KIN_RPC_ACCESS = {
   "kin.visuals.hosts.remove": "owner_level",
   "kin.visuals.seal.set": "owner_level",
   "kin.visuals.outside.load": "person",
+  // A person's own figure in a chat they read; the service checks the message and each row.
+  "kin.ui.subscribe": "person",
+  "kin.ui.propose": "person",
+  "kin.ui.confirm": "person",
+  "kin.ui.cancel": "person",
   "kin.levels.get": kinHandoverAccess("agents"),
   "kin.levels.lower": kinHandoverAccess("agents"),
   "kin.levels.raise": kinHandoverAccess("agents"),
@@ -1065,6 +1150,10 @@ export const KIN_RPC_AGGREGATES = {
   "kin.visuals.hosts.remove": "kin-chat",
   "kin.visuals.seal.set": "kin-chat",
   "kin.visuals.outside.load": "kin-chat",
+  "kin.ui.subscribe": "kin-chat",
+  "kin.ui.propose": "kin-chat",
+  "kin.ui.confirm": "kin-chat",
+  "kin.ui.cancel": "kin-chat",
   "kin.triggers.getTimeZone": "kin-triggers",
   "kin.triggers.setTimeZone": "kin-triggers",
   "kin.connections.list": "kin-connections",

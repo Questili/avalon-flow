@@ -12910,6 +12910,7 @@
   "6db1a671fe0d556c": "Carga del equipo",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "No disponible",
+  "d605ce52721a5734": "Revisa el registro antes de hacer otro cambio.",
   "9086c514bf648d6b": [
     [
       "count",
@@ -18522,6 +18523,10 @@
   "c95792dc16fc672f": "Quitar atajo",
   "23c1cb8450787fa4": "Preparando los cambios…",
   "e5303c69b96c06dc": "Revisar cambios",
+  "8f34004b1bd34932": "Después",
+  "423bf0fb5c489b8d": "Confirmar",
+  "a30f97d7f85ecb99": "Seleccionado",
+  "dee17a45c4b4ac44": "Solo se incluyen las filas que aparecen aquí.",
   "c2ab637b0bf64772": "Conectando con tu escritorio…",
   "a0b6b4d806b5ec1a": "Reinicia T3 Code para terminar de conectar tu atajo.",
   "85474a0da7454f91": "Usa el archivo de ajustes de atajos de tu escritorio. Un --config personalizado o NIRI_CONFIG puede cambiar su ubicación.",
