@@ -135,7 +135,10 @@ export const replayColumns = new Map([
   ["kin_github_branch_guards", "branch by_kin checked_at kin_ruleset_id org_id problem repo state"],
   ["kin_github_handled", "agent_id at number org_id outcome repo review_url trigger_key"],
   ["kin_github_owner_uses", "agent_name at command org_id repo use_id"],
-  ["kin_github_repo_prefs", "mentions org_id repo updated_at watched"],
+  [
+    "kin_github_repo_prefs",
+    "agent_id mentions notify_chat_id notify_mode org_id repo updated_at watched",
+  ],
   [
     "kin_github_watch",
     "checked_at events_etag login next_at notifications_modified org_id problem repos_at repos_json since_at started_at",
@@ -305,6 +308,7 @@ export const replayColumns = new Map([
   ],
   ["kin_push_rings", "org_id person_id rang_at"],
   ["kin_push_sent", "chat_id message_id org_id person_id sent_at seq topic version withdrawn_at"],
+  ["kin_quality_events", "at detail_json id kind ok org_id"],
   [
     "kin_questions",
     "about act_at agent_id answer approved_at asked_at card_json chat_id closed_at default_label draft_json draft_made_json due_at for_chat_id for_person_id intent kind message_id options_json org_id person_id question question_id raise_widget_id raised_at safe state widget_id",
