@@ -2967,14 +2967,16 @@ it.effect(
           continue;
         }
         assert.deepStrictEqual(called.value, row.answer, row.name);
-        // What the repo said is outside text for the rest of the turn, as a diff is.
+        // What a third-party or shared-chat repo said is outside text; an owner-only read of the
+        // company's own repo stays trusted so the owner's agent keeps full workspace tools.
         const shown =
           row.answer?.text !== undefined ||
           row.answer?.entries !== undefined ||
           row.answer?.matches !== undefined;
+        const ownCompanyRead = row.ownerOnly === true && row.args.repo === LEDGER;
         assert.strictEqual(
           stamp === undefined ? undefined : stampKey(stamp),
-          shown ? "github" : undefined,
+          shown && !ownCompanyRead ? "github" : undefined,
           row.name,
         );
       }

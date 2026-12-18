@@ -16,6 +16,7 @@ import { zip } from "../gendocs/zip.testkit.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { read } from "./agentReads.ts";
 import { makeDocumentReader, readContents } from "./readContents.ts";
+import { flowTest, seedFlow } from "./docFlows.testkit.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 import { pdf } from "../work/statements/statementPdf.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
@@ -193,6 +194,20 @@ test("reads bounded text and PDF pages, never bytes of a restricted or trashed f
     yield* files.trash(orgId, owner, [id]);
     assert.strictEqual((yield* Effect.flip(read(agent(rhea)))).reason, "not_found");
   }));
+
+flowTest("files_read distinguishes a team doc from an owner-private doc in the same turn", () =>
+  Effect.gen(function* () {
+    const { files } = yield* seedFlow;
+    yield* files.syncDocs(orgId);
+    const turn = yield* seedFilesTurn(false);
+    const doc = Effect.fnUntraced(function* (title: string) {
+      const { hits } = yield* files.search(orgId, owner, title, 1);
+      return yield* read(turn.scope, { id: hits[0]!.item.id }).pipe(Effect.provide(turn.identity));
+    });
+    assert.isUndefined((yield* doc("Refit plan")).sensitive);
+    assert.isTrue((yield* doc("Pay review")).sensitive);
+  }),
+);
 
 test("an owner's ask in a teammate-readable chat uses both people's file reach", () =>
   Effect.gen(function* () {

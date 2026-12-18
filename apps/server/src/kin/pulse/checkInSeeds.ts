@@ -7,7 +7,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
-import { ownerZone } from "../work/recordRows.ts";
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
@@ -71,8 +70,9 @@ export const onHostClock = (
 };
 
 /**
- * A native schedule in the owner's own time: the time he said (`owner_time_json`) while the task
- * still runs where Kin put it, else its host time turned to his zone as of `now`.
+ * A native schedule in its person's own time (`anchorZone`): the time they said
+ * (`owner_time_json`) while the task still runs where Kin put it and it was said in this zone,
+ * else its host time turned to their zone as of `now`.
  */
 export const inOwnerTime = (
   host: { readonly at: string; readonly days: ReadonlyArray<number> },
@@ -82,7 +82,10 @@ export const inOwnerTime = (
   hostZone = KinSchedules.hostTimeZone(),
 ) => {
   const own = kept === null ? undefined : Option.getOrUndefined(KinSchedules.decodeOwnerTime(kept));
-  return own !== undefined && own.host.at === host.at && own.host.days.join() === host.days.join()
+  return own !== undefined &&
+    (own.zone === undefined || own.zone === ownerZoneId) &&
+    own.host.at === host.at &&
+    own.host.days.join() === host.days.join()
     ? { at: own.at, days: own.days }
     : onHostClock(host.at, host.days, hostZone, ownerZoneId, now);
 };
@@ -115,23 +118,23 @@ const daysAt = (
 };
 
 /**
- * Keeps each default check-in the owner hasn't moved at its time in his zone as it is now: set
- * after seeding, changed, or across a clock change, and one set in Settings at the time he set.
- * One moved in chat or on T3's screen stays put: a default's days must be exactly as Kin put
- * them, for this host and zone or by its own host time; a Settings one's, as Kin last wrote.
+ * Keeps each check-in its person hasn't moved at its time in their zone (`anchorZone`) now, across
+ * a clock change or a move. One moved in chat or on T3's screen stays put: a default's days must
+ * be as Kin put them, for this host and zone or by its own host time; a Settings one's, as Kin
+ * last wrote.
  */
 export const followOwnerZone = Effect.fn("KinPulse.followOwnerZone")(function* (
   orgId: KinOrgId,
   schedules: KinSchedules.KinSchedules["Service"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const zone = yield* ownerZone(orgId);
   const now = yield* Clock.currentTimeMillis;
   const host = KinSchedules.hostTimeZone();
   for (const seed of CHECK_IN_SEEDS) {
     const row = yield* KinSchedules.readSchedule(sql, orgId, `checkin-${seed.slug}`);
     if (row === undefined || row.deletedAt !== null || row.sourceEvent !== seedSource(orgId))
       continue;
+    const zone = yield* KinSchedules.anchorZone(orgId, row);
     const task = yield* KinSchedules.readNativeTask(sql, row.taskId);
     if (task === undefined || row.looseAt === null) continue;
     const current = KinSchedules.everyOf(task, row.looseAt);
@@ -170,8 +173,14 @@ export const followOwnerZone = Effect.fn("KinPulse.followOwnerZone")(function* (
     const current = task === undefined ? undefined : KinSchedules.everyOf(task, row.looseAt);
     if (task === undefined || current === undefined) continue;
     if (current.at !== owner.host.at || current.days.join() !== owner.host.days.join()) continue;
+    const zone = yield* KinSchedules.anchorZone(orgId, row);
     const every = onHostClock(owner.at, owner.days, zone, host, now);
-    if (every.at === current.at && every.days.join() === current.days.join()) continue;
+    if (
+      every.at === current.at &&
+      every.days.join() === current.days.join() &&
+      (owner.zone === undefined || owner.zone === zone)
+    )
+      continue;
     yield* schedules.save({
       orgId,
       agentId: row.agentId,
@@ -183,7 +192,7 @@ export const followOwnerZone = Effect.fn("KinPulse.followOwnerZone")(function* (
       title: task.title,
       prompt: task.prompt,
       every,
-      ownerTime: { at: owner.at, days: owner.days },
+      ownerTime: { at: owner.at, days: owner.days, zone },
       around: KinSchedules.isAround(task, row.looseAt),
       checkIn: row.checkIn === 1,
       keepWording: true,
@@ -210,7 +219,7 @@ export const seedCheckIns = Effect.fn("KinPulse.seedCheckIns")(function* (
     FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${chief.agentId}`;
   if (owner === undefined) return false;
   const now = yield* Clock.currentTimeMillis;
-  const zone = yield* ownerZone(orgId);
+  const zone = yield* KinSchedules.anchorZone(orgId, { agentId: chief.agentId });
   for (const seed of CHECK_IN_SEEDS) {
     const scheduleId = KinMemoryItemId.make(`checkin-${seed.slug}`);
     if ((yield* KinSchedules.readSchedule(sql, orgId, scheduleId)) !== undefined) continue;

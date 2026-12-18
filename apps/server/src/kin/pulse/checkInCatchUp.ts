@@ -7,6 +7,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { staleness } from "../handler/stale.ts";
+import { HOUR_MS } from "../durations.ts";
+import { dayIn } from "../work/money.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
 import { recordSkips, slotsBetween, type SkipReason } from "../host/offlineSkips.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { lastNativeTapAt } from "../triggers/nativeFire.ts";
@@ -15,8 +18,13 @@ import { inHoursAt } from "./nudge.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
 
-/** A check-in the host slept through is still worth having this long after its window opened. */
+/** With the host's work limits on, a check-in the host slept through is caught up this long. */
 const CATCH_UP_MS = staleness.missedCheckIn.windowMs;
+/**
+ * A check-in is news only on its own day: never caught up or sent this long after it came due, or
+ * once that day is over on its person's clock (`queueCheckIn`).
+ */
+export const LATE_MS = 12 * HOUR_MS;
 
 const decodeFire = Schema.decodeEffect(KinTriggerFired);
 const decodeDays = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Number)));
@@ -25,7 +33,8 @@ const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 /**
  * When a check-in slot T3's scheduler skipped as too late should still fire, now: its window
  * start today, or undefined. The current schedule must have existed when the window opened,
- * the scheduler must have moved past it and no run may have covered it since.
+ * the scheduler must have moved past it, no run may have covered it since, and it must still be
+ * its day, under `LATE_MS` late, on its person's clock (`anchor`).
  */
 export const missedSlot = (
   task: {
@@ -38,12 +47,14 @@ export const missedSlot = (
   now: number,
   zone: string,
   limited: boolean,
+  anchor = zone,
 ) => {
   const opens = KinSchedules.timeOnDayOf(now, zone, task.timeOfDay);
   if (opens < task.since) return undefined;
   const weekDay = DateTime.toParts(DateTime.makeZonedUnsafe(now, { timeZone: zone })).weekDay;
   if (task.weekdays.length > 0 && !task.weekdays.includes(weekDay)) return undefined;
-  if (now < opens || (limited && now - opens >= CATCH_UP_MS)) return undefined;
+  if (now < opens || now - opens >= (limited ? CATCH_UP_MS : LATE_MS)) return undefined;
+  if (dayIn(now, anchor) !== dayIn(opens, anchor)) return undefined;
   if (task.nextRunAt === null || task.nextRunAt <= now) return undefined;
   if (task.lastRunAt !== null && task.lastRunAt >= opens) return undefined;
   return opens;
@@ -68,6 +79,7 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
   at: {
     readonly now: number;
     readonly zone: string;
+    readonly anchor: string;
     readonly owners: string;
     readonly firing: boolean;
     readonly limited: boolean;
@@ -103,14 +115,15 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
     let reason: SkipReason = "time_passed";
     if (row.checkIn === 1 && slot === KinSchedules.timeOnDayOf(at.now, at.zone, task.timeOfDay)) {
       if (at.firing) continue;
-      const closes = at.limited
-        ? slot + CATCH_UP_MS
-        : DateTime.toEpochMillis(
-            DateTime.add(
-              DateTime.startOf(DateTime.makeZonedUnsafe(slot, { timeZone: at.zone }), "day"),
-              { days: 1 },
-            ),
-          );
+      const closes = Math.min(
+        slot + (at.limited ? CATCH_UP_MS : LATE_MS),
+        DateTime.toEpochMillis(
+          DateTime.add(
+            DateTime.startOf(DateTime.makeZonedUnsafe(slot, { timeZone: at.anchor }), "day"),
+            { days: 1 },
+          ),
+        ),
+      );
       // Still catchable today: skipped only when no hours are left before its window closes.
       if (at.now < closes) {
         let hoursLeft = false;
@@ -127,7 +140,8 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
 
 /**
  * Today's check-ins the host was asleep or down for, as the fire their slot would have made,
- * while the owner is in their hours. The fire's id is the slot's, so it is put once.
+ * while the owner is in their hours. The fire's id is the slot's, so it is put once. Several due
+ * at once for one person come as the latest alone; the rest are recorded as folded into it.
  */
 export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
   orgId: KinOrgId,
@@ -145,7 +159,8 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
     workHours: string | null;
     checkIn: number;
     since: number;
-  }>`SELECT s.task_id AS "taskId", s.schedule_id AS "scheduleId",
+    personId: string;
+  }>`SELECT s.task_id AS "taskId", s.schedule_id AS "scheduleId", p.person_id AS "personId",
       s.check_in AS "checkIn", MAX(s.updated_at, COALESCE(s.native_edit_at, s.updated_at)) AS since,
       s.time_of_day AS "timeOfDay", s.weekdays,
       s.next_run_at AS "nextRunAt", s.last_run_at AS "lastRunAt",
@@ -159,7 +174,7 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
   const zone = KinSchedules.hostTimeZone();
   const limited = yield* agentWorkLimits;
   const owners = yield* ownerZone(orgId);
-  const fires: Array<KinTriggerFired> = [];
+  const due: Array<{ readonly row: (typeof rows)[number]; readonly opens: number }> = [];
   for (const row of rows) {
     if (row.timeOfDay === null || row.nextRunAt === null) continue;
     const nextRunAt = Date.parse(row.nextRunAt);
@@ -173,24 +188,46 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
       nextRunAt,
       lastRunAt: tapAt ?? nativeLastRun,
     };
-    const opens = row.checkIn === 1 ? missedSlot(task, now, zone, limited) : undefined;
+    const anchor = validZone(row.timeZone) ?? owners;
+    const opens = row.checkIn === 1 ? missedSlot(task, now, zone, limited, anchor) : undefined;
     const firing = opens !== undefined && inHoursAt(row, owners, now);
-    yield* recordPassed(orgId, row, task, { now, zone, owners, firing, limited });
-    if (!firing) continue;
-    fires.push(
-      yield* decodeFire({
-        fireId: `ns:${row.taskId}:${opens}:scheduled`,
-        orgId,
-        dueAt: iso(opens),
-        firedAt: iso(now),
-        lateByMs: now - opens,
-        payload: {
-          kind: "time",
-          triggerId: `native:${row.scheduleId}`,
-          subject: { type: "scheduled_task", itemId: KinMemoryItemId.make(row.scheduleId) },
-        },
-      }),
-    );
+    yield* recordPassed(orgId, row, task, { now, zone, anchor, owners, firing, limited });
+    if (firing) due.push({ row, opens });
   }
-  return fires;
+  // One catch-up per person: the latest slot carries what the earlier ones would have told. A
+  // slot folded on an earlier pass stays folded.
+  const ref = ({ row, opens }: (typeof due)[number]) => `ns:${row.taskId}:${opens}`;
+  const gone = new Set(
+    due.length === 0
+      ? []
+      : (yield* sql<{ ref: string }>`SELECT ref FROM kin_offline_skips
+          WHERE org_id = ${orgId} AND kind = 'check_in' AND ref IN ${sql.in(due.map(ref))}
+          ORDER BY ref`).map((found) => found.ref),
+  );
+  const latest = new Map<string, (typeof due)[number]>();
+  for (const one of due) {
+    if (gone.has(ref(one))) continue;
+    const kept = latest.get(one.row.personId);
+    if (kept === undefined || one.opens > kept.opens) latest.set(one.row.personId, one);
+  }
+  const folded = due.filter((one) => !gone.has(ref(one)) && latest.get(one.row.personId) !== one);
+  yield* recordSkips(
+    orgId,
+    "check_in",
+    folded.map((one) => ({ ref: ref(one), reason: "folded", at: one.opens })),
+  );
+  return yield* Effect.forEach(latest.values(), ({ row, opens }) =>
+    decodeFire({
+      fireId: `ns:${row.taskId}:${opens}:scheduled`,
+      orgId,
+      dueAt: iso(opens),
+      firedAt: iso(now),
+      lateByMs: now - opens,
+      payload: {
+        kind: "time",
+        triggerId: `native:${row.scheduleId}`,
+        subject: { type: "scheduled_task", itemId: KinMemoryItemId.make(row.scheduleId) },
+      },
+    }),
+  );
 });

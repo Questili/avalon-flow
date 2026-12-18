@@ -395,7 +395,7 @@ const WRITE_REFUSALS: Readonly<Record<string, string>> = {
   "Cannot overwrite malformed recorded item":
     "Not saved: the note already saved under this id is damaged and can't be read, so Avalon Flow won't write over it. Save this as a new item instead, leaving out id, and tell the person the old note is still there, damaged, until whoever looks after Avalon Flow repairs it.",
   "Supersession requires the same source and kind":
-    "Not saved: the item it would replace is closed, of another kind or came from somewhere else, so that item still stands. Update it instead, or save this as a new item; then your reply says the old one still stands beside it.",
+    "Not saved: the old item still stands. Use supersede only for an open item of the same kind and privacy, with an equally trusted or stronger source and a new id. The replacement cannot predate the old item.",
 };
 const UNAVAILABLE = "Avalon Flow memory is unavailable.";
 const WRITE_UNAVAILABLE =
@@ -415,7 +415,7 @@ const failure = (error: unknown) => {
   if (isConflict(error))
     return new KinChatError({
       reason: "conflict",
-      message: `Memory item ${error.existingId} already exists. Update it, or leave out \`id\` to make a new item.`,
+      message: `Memory item ${error.existingId} already exists. To revise an open item, use supersede with a new id. For a separate item, leave out \`id\`.`,
     });
   if (isRejected(error)) {
     if (authorityRejections.has(error.reason)) return denied();
@@ -2220,8 +2220,12 @@ const make = Effect.gen(function* () {
             );
           if (input.replaces === id) return yield* invalid("`replaces` names this same item.");
           // The native task is the record; its prompt is the instruction, its row the authority.
-          // Said in the owner's time; the native task runs on the host's (`followOwnerZone`).
-          const zone = yield* ownerZone(ctx.orgId).pipe(provideSql);
+          // Said in its person's time: a teammate's own, else the agent owner's. The native task
+          // runs on the host's (`followOwnerZone`).
+          const zone = yield* KinSchedules.anchorZone(ctx.orgId, {
+            agentId: ctx.agentId,
+            personId: member,
+          }).pipe(provideSql);
           const days = [...new Set(input.days)].toSorted((a, b) => a - b);
           // Set in a turn that read someone's own mailbox: its words are theirs alone.
           const secret = yield* privateTo(ctx).pipe(provideSql);
@@ -2247,7 +2251,7 @@ const make = Effect.gen(function* () {
                   title: input.title ?? capText(input.what, 120),
                   prompt: input.what,
                   every: onHostClock(input.at, days, zone, KinSchedules.hostTimeZone(), now),
-                  ownerTime: { at: input.at, days },
+                  ownerTime: { at: input.at, days, zone },
                   around: input.around ?? (kept !== undefined && kept.looseAt !== null),
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
                   ...(secret === null ? {} : { privateTo: secret }),

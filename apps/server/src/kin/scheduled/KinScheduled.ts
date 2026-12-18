@@ -192,8 +192,13 @@ const make = Effect.gen(function* () {
     hub: yield* Effect.serviceOption(KinChatHub),
   };
   const deferralCards = yield* makeDeferralCards;
-  const clockZone = (orgId: PersonIdentity["orgId"]) =>
-    ownerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  /** The zone a check-in or a time said in someone's own time is kept in (`anchorZone`). */
+  const clockZone = (orgId: PersonIdentity["orgId"], row: SourceRow) =>
+    row.kind === "native" && row.agentId !== null
+      ? Native.anchorZone(orgId, { agentId: row.agentId, scheduleId: row.itemId }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )
+      : ownerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   let native: Native.KinSchedules["Service"] | undefined;
 
   const viewerOf = Effect.fn("KinScheduled.viewer")(function* (
@@ -355,13 +360,13 @@ const make = Effect.gen(function* () {
         .slice(0, FINISHED_SHOWN),
     ];
     const usage = yield* allowance(sql, orgId, viewer.personId, viewer, now);
-    const zone = rows.some((row) => row.checkIn === 1 || row.ownerTime !== null)
-      ? yield* clockZone(orgId)
-      : undefined;
     const items = yield* Effect.forEach(rows, (row) =>
-      readRuns(sql, orgId, row.id, 1).pipe(
-        Effect.flatMap((runs) => present(zone, row, viewer, runs[0] ?? null)),
-      ),
+      Effect.gen(function* () {
+        const runs = yield* readRuns(sql, orgId, row.id, 1);
+        const zone =
+          row.checkIn === 1 || row.ownerTime !== null ? yield* clockZone(orgId, row) : undefined;
+        return yield* present(zone, row, viewer, runs[0] ?? null);
+      }),
     );
     return {
       items,
@@ -382,7 +387,7 @@ const make = Effect.gen(function* () {
     const { row, viewer } = yield* lookup(actor, input);
     const runs = yield* readRuns(sql, input.orgId, row.id, 5);
     const zone =
-      row.ownerTime === null && row.checkIn === 0 ? row.zone : yield* clockZone(input.orgId);
+      row.ownerTime === null && row.checkIn === 0 ? row.zone : yield* clockZone(input.orgId, row);
     return { item: yield* present(zone, row, viewer, runs[0] ?? null), words: row.words, runs };
   }, Effect.catch(asChatError));
 
@@ -572,7 +577,7 @@ const make = Effect.gen(function* () {
     if (native === undefined) return yield* invalid("Edit this item in the chat where it was set.");
     const now = yield* Clock.currentTimeMillis;
     const own = ownTiming(row, timing);
-    const zone = own === undefined ? undefined : yield* clockZone(input.orgId);
+    const zone = own === undefined ? undefined : yield* clockZone(input.orgId, row);
     const every = {
       ...input.every,
       days: [...new Set(input.every.days)].toSorted((a, b) => a - b),
@@ -591,7 +596,7 @@ const make = Effect.gen(function* () {
         zone === undefined
           ? every
           : onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now),
-      ownerTime: zone === undefined ? undefined : every,
+      ownerTime: zone === undefined ? undefined : { ...every, zone },
       around: input.around ?? source.looseAt !== null,
       // A teammate's own check-in stays one when edited here.
       checkIn: source.checkIn === 1,

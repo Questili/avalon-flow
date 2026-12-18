@@ -5946,7 +5946,7 @@ it.effect("an explicit check-in send waits in the same queue as a relay", () =>
     assert.isTrue("held" in first);
     if ("held" in first) assert.include(first.when, "Rhea's next check-in");
     assert.deepStrictEqual(yield* bridge.send({ orgId, wakeupId, text, level: "check_in" }), first);
-    const holds = yield* leftOpen(orgId, agentId, owner.personId);
+    const holds = yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false });
     assert.lengthOf(holds, 1);
     assert.deepStrictEqual(
       yield* sql`SELECT body, deliver_at AS "deliverAt" FROM kin_held_posts WHERE hold_id = ${holds[0]!}`,
@@ -5962,6 +5962,33 @@ it.effect("an explicit check-in send waits in the same queue as a relay", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([true, false])(
+  "a routine GitHub turn's quiet line waits for a check-in that reaches the owner (one on: %s)",
+  (checkInOn) =>
+    Effect.gen(function* () {
+      const { bridge, owner, orgId, wakeupId, direct, text, posted } = yield* setupSend({
+        event: () =>
+          Effect.succeed((base: WakeupEventBase): KinEvent => ({
+            ...base,
+            _tag: "github",
+            provenance: { _tag: "system" },
+            deliveryId: "delivery-1",
+            eventName: "issue_comment",
+            repo: "acme/site",
+            summary: "A comment on an issue.",
+          })),
+      });
+      if (checkInOn) yield* seedSendCheckIn(orgId, owner.personId, direct.chatId);
+      const sent = yield* bridge.send({ orgId, wakeupId, text, level: "quiet" });
+      assert.strictEqual("held" in sent, checkInOn);
+      assert.lengthOf(
+        yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false }),
+        checkInOn ? 1 : 0,
+      );
+      assert.lengthOf(yield* posted, checkInOn ? 0 : 1);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a check-in send in a turn private to someone posts quietly, never held", () =>
   Effect.gen(function* () {
     const { bridge, owner, orgId, wakeupId, direct, sql, text, posted } = yield* setupSend({});
@@ -5970,7 +5997,10 @@ it.effect("a check-in send in a turn private to someone posts quietly, never hel
       VALUES (${orgId}, ${wakeupId}, ${owner.personId}, 0)`;
     const sent = yield* bridge.send({ orgId, wakeupId, text, level: "check_in" });
     assert.isFalse("held" in sent);
-    assert.lengthOf(yield* leftOpen(orgId, agentId, owner.personId), 0);
+    assert.lengthOf(
+      yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false }),
+      0,
+    );
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
       [text],

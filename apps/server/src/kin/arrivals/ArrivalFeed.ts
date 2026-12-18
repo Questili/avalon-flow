@@ -115,6 +115,8 @@ const make = Effect.gen(function* () {
     readonly orgId: KinOrgId;
     readonly connectionId: string;
     readonly rows: ArrivalRows;
+    readonly quiet: ReturnType<typeof quietBankSenderAddresses>;
+    readonly connected: boolean;
     readonly moneyOn: boolean;
     readonly arrival: MailArrival;
     readonly parked: ArrivalStore.Parked | undefined;
@@ -142,6 +144,13 @@ const make = Effect.gen(function* () {
     const from = arrival.fromAddress?.toLowerCase() ?? facts.fromAddress;
     const mailKey = from === null ? null : ArrivalStore.mailKeyOf(orgId, from, arrival.internetId);
     const elsewhere = yield* ArrivalStore.recordedElsewhere(orgId, mailKey, arrivalId);
+    const look =
+      elsewhere ||
+      !input.connected ||
+      (classified.look !== undefined &&
+        (yield* input.quiet).has(normalizeAddress(arrival.fromAddress) ?? ""))
+        ? undefined
+        : classified.look;
     const made = yield* ArrivalStore.claim(
       orgId,
       {
@@ -154,7 +163,7 @@ const make = Effect.gen(function* () {
         receivedAt: arrival.receivedAt,
         class: classified.class,
         reason: elsewhere ? "also recorded in another connected mailbox" : classified.reason,
-        needsLook: !elsewhere && classified.look !== undefined,
+        needsLook: look !== undefined,
         hasFile: facts.hasFile,
         senderCheck: facts.senderCheck,
         senderCheckReason: facts.senderCheckReason,
@@ -167,7 +176,7 @@ const make = Effect.gen(function* () {
     return {
       arrivalId,
       class: classified.class,
-      look: elsewhere ? undefined : classified.look,
+      look,
       facts,
       mailKey,
     };
@@ -211,7 +220,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           let rows: ArrivalRows | undefined;
           const connection = yield* companyRuleMailbox(orgId, connectionId);
-          let hiddenBankSenders: Set<string> | undefined;
+          const quiet = yield* Effect.cached(quietBankSenderAddresses(orgId, moneyOn));
           const recorded: Array<string> = [];
           const playbook = new Map<string, PlaybookMail>();
           const ruleCandidates = new Set<string>();
@@ -261,6 +270,8 @@ const make = Effect.gen(function* () {
               orgId,
               connectionId,
               rows,
+              quiet,
+              connected: connection !== undefined,
               moneyOn,
               arrival: result.arrival,
               parked: retried,
@@ -270,21 +281,8 @@ const make = Effect.gen(function* () {
             recorded.push(arrived.arrivalId);
             const { class: mailClass, look } = arrived;
             const arrivalId = arrived.arrivalId;
-            const quietBankSender =
-              look !== undefined &&
-              typeof look.by === "string" &&
-              (hiddenBankSenders ??= yield* quietBankSenderAddresses(orgId, moneyOn)).size > 0 &&
-              hiddenBankSenders.has(normalizeAddress(result.arrival.fromAddress) ?? "");
-            const ordinary =
-              !quietBankSender &&
-              connection !== undefined &&
-              look !== undefined &&
-              typeof look.by === "string" &&
-              (mailClass === "sign_in" ||
-                mailClass === "unknown_person" ||
-                mailClass === "automated_notice" ||
-                mailClass === "client" ||
-                mailClass === "names_money")
+            const ordinary: PlaybookMail | undefined =
+              connection !== undefined && look !== undefined
                 ? {
                     line: {
                       ...mailLine(connection.label, connection.account, {
@@ -300,7 +298,9 @@ const make = Effect.gen(function* () {
                       }),
                       matched: look.matched,
                     },
-                    domain: look.by,
+                    ...(typeof look.by === "string"
+                      ? { domain: look.by }
+                      : { domain: "chief" as const, replyAgentId: look.by.agentId }),
                     ...(look.clientId === undefined ? {} : { clientId: look.clientId }),
                     arrivalId,
                     mailClass,

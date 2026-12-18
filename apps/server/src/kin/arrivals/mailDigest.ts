@@ -181,6 +181,7 @@ type Held = {
   readonly senderCheck: SenderCheckVerdict | null;
   readonly senderCheckReason: SenderCheckReason | null;
   readonly domain: PlaybookMail["domain"];
+  readonly replyAgentId: string | null;
   readonly clientId: string | null;
   readonly matched: string | null;
   readonly receivedBy: string | null;
@@ -189,10 +190,11 @@ type Held = {
 const release = Effect.fn("KinMailDigest.release")(function* (
   orgId: KinOrgId,
   arrivalIds: ReadonlyArray<string>,
+  now: number,
 ) {
   if (arrivalIds.length === 0) return;
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`UPDATE kin_arrivals SET state = 'new', refs_json = NULL
+  yield* sql`UPDATE kin_arrivals SET state = 'settled', settled_at = ${now}, refs_json = NULL
     WHERE org_id = ${orgId} AND arrival_id IN ${sql.in(arrivalIds)} AND state = 'looking'`;
 });
 
@@ -262,7 +264,7 @@ const guardedMail = (message: MailMessage, thread: ReadonlyArray<MailMessage>) =
   const firstSubject = thread[0]?.subject;
   const guarded = guardMailText(
     message.subject ?? "",
-    message.body?.text ?? message.preview ?? "",
+    message.body?.text || message.preview || "",
     firstSubject === undefined || firstSubject === null
       ? undefined
       : { alternateSubject: firstSubject },
@@ -340,6 +342,7 @@ const readHeld = Effect.fn("KinMailDigest.read")(function* (
     reads.push({
       mail: {
         domain: row.domain === "finance" ? "finance" : "chief",
+        ...(row.replyAgentId === null ? {} : { replyAgentId: row.replyAgentId }),
         arrivalId: row.arrivalId,
         mailClass: row.mailClass,
         ...(row.clientId === null ? {} : { clientId: row.clientId }),
@@ -413,6 +416,7 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
       COALESCE(received_at, noticed_at) AS "receivedAt", class AS "mailClass",
       sender_check AS "senderCheck", sender_check_reason AS "senderCheckReason",
       json_extract(refs_json, '$.domain') AS domain,
+      json_extract(refs_json, '$.replyAgentId') AS "replyAgentId",
       json_extract(refs_json, '$.clientId') AS "clientId",
       json_extract(refs_json, '$.matched') AS matched,
       json_extract(refs_json, '$.to') AS "receivedBy"
@@ -494,8 +498,8 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
       }
       const woken = yield* wakeablePlaybookMail(ordinary);
       yield* wakeMatches(orgId, now, woken);
-      settled.push(...woken.map((mail) => mail.arrivalId));
-      yield* release(orgId, settled);
+      settled.push(...ordinary.map((mail) => mail.arrivalId));
+      yield* release(orgId, settled, now);
     }),
   );
 });
@@ -511,6 +515,7 @@ const digestMatch = (
   return {
     line: first!,
     domain: mails[0]!.domain,
+    ...(mails[0]!.replyAgentId === undefined ? {} : { replyAgentId: mails[0]!.replyAgentId }),
     digest: {
       key: `mail-digest:${shortHash(mails.map((mail) => mail.arrivalId).join("\0"), 32)}`,
       text: digestText(mails, entries),
@@ -545,7 +550,7 @@ export const digestHeldMail = Effect.fn("KinMailDigest.due")(function* (deps: De
     const org = KinOrgId.make(orgId);
     yield* (
       gone
-        ? sql`UPDATE kin_arrivals SET state = 'new', refs_json = NULL
+        ? sql`UPDATE kin_arrivals SET state = 'settled', settled_at = ${now}, refs_json = NULL
             WHERE org_id = ${org} AND connection_id = ${connectionId} AND state = 'looking'`
         : digestMailbox(deps, org, connectionId, now)
     ).pipe(
@@ -652,6 +657,7 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
       senderCheck: facts.senderCheck,
       senderCheckReason: facts.senderCheckReason,
       domain: "chief",
+      replyAgentId: null,
       clientId: null,
       matched: null,
       receivedBy: receivedAmong(

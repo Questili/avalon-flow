@@ -29,29 +29,85 @@ const decodeEntities = (text: string) =>
   });
 
 // Text a reader never sees can still talk to an agent, so it goes before anything else.
-const HIDDEN =
-  /<(\w+)\b[^>]*?(?:\bhidden\b|display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d])|opacity\s*:\s*0(?![.\d])|max-height\s*:\s*0(?![.\d]))[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const VOID = new Set(
+  "area base br col embed hr img input link meta param source track wbr".split(" "),
+);
+const INVISIBLE = new Set(["script", "style", "head", "title", "template", "noscript"]);
+const ZERO = /^(?:0+(?:\.0*)?|\.0+)(?:[a-z]+|%)?$/;
+type Frame = { tag: string; hidden: boolean; zeroFont: boolean; href: string };
+
+const frameOf = (tag: string, attributes: string, parent?: Frame): Frame => {
+  const frame = {
+    tag,
+    hidden: !!parent?.hidden || INVISIBLE.has(tag),
+    zeroFont: !!parent?.zeroFont,
+    href: "",
+  };
+  if (frame.hidden) return frame;
+  for (const match of attributes.matchAll(
+    /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
+  )) {
+    const key = match[1]!.toLowerCase();
+    const value = match[2] ?? match[3] ?? match[4] ?? "";
+    if (key === "hidden") frame.hidden = true;
+    if (tag === "a" && key === "href") frame.href = value;
+    if (key !== "style") continue;
+    const styles = new Map<string, string>();
+    for (const declaration of decodeEntities(value).toLowerCase().split(";")) {
+      const colon = declaration.indexOf(":");
+      if (colon !== -1)
+        styles.set(
+          declaration.slice(0, colon).trim(),
+          declaration
+            .slice(colon + 1)
+            .replace(/!\s*important\s*$/, "")
+            .trim(),
+        );
+    }
+    const font = styles.get("font-size");
+    if (font && font !== "inherit" && font !== "unset") frame.zeroFont = ZERO.test(font);
+    if (
+      styles.get("display") === "none" ||
+      styles.get("visibility") === "hidden" ||
+      ZERO.test(styles.get("opacity") ?? "") ||
+      (ZERO.test(styles.get("max-height") ?? "") &&
+        (styles.get("overflow") === "hidden" || styles.get("mso-hide") === "all"))
+    )
+      frame.hidden = true;
+  }
+  return frame;
+};
 
 export const htmlToText = (html: string) => {
-  let text = html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(script|style|head|title|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, "");
-  for (let pass = 0; pass < 4; pass++) {
-    const next = text.replace(HIDDEN, "");
-    if (next === text) break;
-    text = next;
+  const stack: Frame[] = [];
+  const output: string[] = [];
+  const tokens =
+    /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-z][\w:-]*)\b((?:[^"'<>]|"[^"]*"|'[^']*')*)>|[^<]+|</gi;
+  for (const match of html.matchAll(tokens)) {
+    const parent = stack.at(-1);
+    const tag = match[2]?.toLowerCase();
+    if (!tag) {
+      if (!parent?.hidden && !parent?.zeroFont && !match[0].startsWith("<!")) output.push(match[0]);
+      continue;
+    }
+    if (match[1]) {
+      const index = stack.findLastIndex((frame) => frame.tag === tag);
+      if (index < 0) continue;
+      const frame = stack[index]!;
+      stack.length = index;
+      if (frame.hidden) continue;
+      if (frame.href && !frame.zeroFont) output.push(" (" + frame.href + ")");
+      if (/^t[dh]$/.test(tag)) output.push(" ");
+      if (/^(p|div|tr|li|h[1-6]|blockquote|table|section)$/.test(tag)) output.push("\n");
+    } else {
+      const frame = frameOf(tag, match[3]!, parent);
+      if (!VOID.has(tag)) stack.push(frame);
+      if (frame.hidden || frame.zeroFont) continue;
+      if (tag === "br" || tag === "hr") output.push("\n");
+      if (tag === "li") output.push("- ");
+    }
   }
-  text = text
-    .replace(
-      /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a\s*>/gi,
-      (_, href, label) => `${label} (${href})`,
-    )
-    .replace(/<(br|hr)\b[^>]*>/gi, "\n")
-    .replace(/<\/t[dh]\s*>/gi, " ")
-    .replace(/<\/(p|div|tr|li|h[1-6]|blockquote|table|section)\s*>/gi, "\n")
-    .replace(/<li\b[^>]*>/gi, "- ")
-    .replace(/<[^>]+>/g, "");
-  return tidy(decodeEntities(text));
+  return tidy(decodeEntities(output.join("")));
 };
 
 const tidy = (text: string) =>
@@ -389,16 +445,22 @@ export const messageBody = (payload: unknown) => {
   walk(payload, parts);
   const data = (part: Part) =>
     typeof part.body?.data === "string" ? fromBase64Url(part.body.data) : undefined;
-  const plain = parts.find((part) => part.mimeType === "text/plain" && !isAttachment(part));
-  const html = parts.find((part) => part.mimeType === "text/html" && !isAttachment(part));
-  const plainText = plain === undefined ? undefined : data(plain);
-  const htmlText = html === undefined ? undefined : data(html);
-  const text =
-    plainText !== undefined && plainText.trim() !== ""
-      ? tidy(plainText)
-      : htmlText !== undefined
-        ? htmlToText(htmlText)
-        : "";
+  let text = "";
+  for (const mime of ["text/plain", "text/html"]) {
+    for (const part of parts) {
+      if (
+        typeof part.mimeType !== "string" ||
+        part.mimeType.split(";", 1)[0]!.trim().toLowerCase() !== mime ||
+        isAttachment(part)
+      )
+        continue;
+      const body = data(part);
+      if (!body) continue;
+      text = mime === "text/plain" ? tidy(body) : htmlToText(body);
+      if (text) break;
+    }
+    if (text) break;
+  }
   const attachments = parts.filter(isAttachment).map(fileOf);
   return { text, attachments };
 };

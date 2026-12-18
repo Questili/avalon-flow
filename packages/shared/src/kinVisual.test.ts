@@ -290,13 +290,13 @@ describe("kinVisualTapUrl", () => {
 });
 
 describe("kinVisualOuterDocument", () => {
-  it("says the page waits only when served waiting, and is otherwise the outer document unchanged", () => {
+  it("always mounts the frame under CSP, and reports waits only when a blocked outside load fires", () => {
     expect(kinVisualOuterDocument(false)).toBe(KIN_VISUAL_OUTER_DOCUMENT);
     expect(KIN_VISUAL_OUTER_DOCUMENT).not.toContain('type:"waits"');
-    expect(kinVisualOuterDocument(true)).toContain('send({type:"waits"});})();');
-    // Waiting, it frames nothing: the page's own script never starts before the tap.
     expect(KIN_VISUAL_OUTER_DOCUMENT).toContain("document.body.appendChild(f);");
-    expect(kinVisualOuterDocument(true)).not.toContain("appendChild");
+    expect(kinVisualOuterDocument(true)).toContain("document.body.appendChild(f);");
+    expect(kinVisualOuterDocument(true)).toContain('send({type:"waits"})');
+    expect(kinVisualOuterDocument(true)).not.toContain('send({type:"waits"});})();');
     expect(readKinVisualMessage({ kinVisual: true, type: "waits" })).toEqual({ type: "waits" });
   });
 });

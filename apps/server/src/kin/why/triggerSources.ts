@@ -62,7 +62,8 @@ export function triggerSources({
       personId: sql`m.author_person_id`,
       subject: sql`o.kind`,
       code: sql`CASE o.reason WHEN 'older_than_a_day' THEN 'offline_old'
-      WHEN 'over_the_count' THEN 'offline_limit' WHEN 'time_passed' THEN 'offline_time'
+      WHEN 'over_the_count' THEN 'offline_limit'
+      WHEN 'time_passed' THEN 'offline_time' WHEN 'folded' THEN 'offline_time'
       WHEN 'outside_hours' THEN 'offline_hours' ELSE 'unknown' END`,
     },
     sql`kin_offline_skips o LEFT JOIN kin_messages m ON m.org_id = o.org_id

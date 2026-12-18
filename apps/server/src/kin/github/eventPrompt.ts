@@ -1,4 +1,8 @@
-import { githubWakeHasShell, type KinGithubTrigger } from "@t3tools/contracts";
+import {
+  githubWakeHasShell,
+  type KinGitHubNotifyMode,
+  type KinGithubTrigger,
+} from "@t3tools/contracts";
 
 import { isOutsideReview } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
@@ -258,6 +262,7 @@ export const githubTriggerText = (
   trigger: KinGithubTrigger,
   askedBy?: string,
   chatOnly = false,
+  notifyMode: KinGitHubNotifyMode = "github_only",
 ) => {
   if (isOutsideReview(trigger)) return SEAT(repo, trigger, askedBy, chatOnly).join("\n");
   if (isOutsideTriage(trigger)) return TRIAGE_SEAT(repo, trigger).join("\n");
@@ -265,6 +270,12 @@ export const githubTriggerText = (
   if (trigger.kind === "triage") return TRIAGE_INSIDE(repo, trigger, hasShell).join("\n");
   if (trigger.kind === "triage_reply") return TRIAGE_REPLY(repo, trigger, hasShell).join("\n");
   const privateOnly = askedBy !== undefined && chatOnly;
+  const nonReviewReply =
+    notifyMode === "github_only"
+      ? `The work belongs on GitHub: do not flood the owner's chat with routine updates. Record any lasting architectural decision or recurring issue in shared memory (memory_write) so Engineering keeps context, and end with kin_skip. Only use kin_send with level now when you stopped to ask the owner something or found a real blocker, naming what happened in one sentence ending with the link (${trigger.url}). No card.`
+      : notifyMode === "chat"
+        ? `Send one crisp sentence with kin_send saying what you did and ending with the link (${trigger.url}); it routes to this repo's configured updates channel. Record any lasting architectural decision in shared memory (memory_write). Only when you did nothing new, end with kin_skip. No card.`
+        : `Send the owner one line with kin_send, level check_in, so it waits for the owner's next check-in: one sentence saying what you did and ending with the link (${trigger.url}). Use level now only when you stopped to ask the owner something or found something that blocks. The details are on GitHub; don't repeat them. No card, and no question unless you stopped to ask them. A task you started is news to the owner; only when you did nothing new, end with kin_skip.`;
   return [
     privateOnly
       ? `GitHub work for you, started by Avalon Flow on ${repo}. Write as yourself, in your own voice.`
@@ -293,8 +304,8 @@ export const githubTriggerText = (
         ? ASKED_CHAT_ONLY_REPLY
         : ASKED_REPLY
       : trigger.kind === "review" || trigger.kind === "review_request"
-        ? `A review that blocks nothing tells no one in chat: end with kin_skip. The owner hears only of a block, or of what the owner's standing rules ask of the owner on this PR: one sentence sent with kin_send, level quiet, or now when the PR is already merged with the finding, carrying the PR's title and number, whose it is, what is wrong and what the owner should do, shaped like: "Fix login" (#12), Dev's, logs everyone out on refresh: hold the merge. Already merged, the same sentence says so: "Fix login" (#12), Dev's, merged, logs everyone out on refresh, and that is on ${trigger.pull?.baseRef ?? "the branch it was merged into"} now: it needs a fix. End with the link (${trigger.url}). No card.`
-        : `Send the owner one line with kin_send, level quiet: one sentence saying what you did and ending with the link (${trigger.url}). The details are on GitHub; don't repeat them. No card, and no question unless you stopped to ask them. A task you started is news to the owner; only when you did nothing new, end with kin_skip.`,
+        ? `A review that blocks nothing tells no one in chat: save any lasting architectural finding to shared memory (memory_write) and end with kin_skip. The owner hears only of a block, or of what the owner's standing rules ask of the owner on this PR: one sentence sent with kin_send, level now for a block, check_in for anything else, carrying the PR's title and number, whose it is, what is wrong and what the owner should do, shaped like: "Fix login" (#12), Dev's, logs everyone out on refresh: hold the merge. Already merged, the same sentence says so: "Fix login" (#12), Dev's, merged, logs everyone out on refresh, and that is on ${trigger.pull?.baseRef ?? "the branch it was merged into"} now: it needs a fix. End with the link (${trigger.url}). No card.`
+        : nonReviewReply,
   ]
     .filter((line) => line !== "")
     .join("\n");

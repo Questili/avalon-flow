@@ -52,8 +52,9 @@ import { KinVisualOutsideWaits } from "./KinVisualOutsideWaits";
 
 // A link request counts only this soon after the reader touched the visual.
 const TOUCH_WINDOW_MS = 1500;
-// Kept across remounts, so a card scrolled back into view does not jump.
+// Kept across remounts, so a card scrolled back into view does not jump or re-prompt.
 const measuredHeights = new Map<string, number>();
+const sessionVisualTaps = new Map<string, string>();
 let mountedFrames = 0;
 
 /** Whether the row holding a frame is on screen; a list row says so, anywhere else it is. */
@@ -308,9 +309,7 @@ function KinVisualFullScreen(props: {
               >
                 {props.title}
               </Text>
-              {props.waiting === undefined ? (
-                <KinVisualShare uri={props.shareUri} title={props.title} />
-              ) : null}
+              <KinVisualShare uri={props.shareUri} title={props.title} />
               <Pressable accessibilityRole="button" hitSlop={12} onPress={props.onClose}>
                 <Text textRole="body" className="font-t3-medium text-primary">
                   Close
@@ -318,10 +317,11 @@ function KinVisualFullScreen(props: {
               </Pressable>
             </View>
             <View className="flex-1 px-4 py-3">
-              {props.waiting ?? (
-                <KinVisualWebView uri={props.uri} title={props.title} onLoadError={props.onClose} />
-              )}
+              <KinVisualWebView uri={props.uri} title={props.title} onLoadError={props.onClose} />
             </View>
+            {props.waiting === undefined ? null : (
+              <View className="border-t border-border px-4 py-2.5">{props.waiting}</View>
+            )}
           </SafeAreaView>
         </View>
       </SafeAreaProvider>
@@ -353,8 +353,8 @@ export const KinVisual = memo(function KinVisual(props: {
   const refresh = useRefreshAssetUrl(props.environmentId, resource);
   // Signed URLs are re-minted periodically; following them would reload the page.
   const [uri, setUri] = useState<string | null>(null);
-  // This viewer's own tap on a page that waits; it opens the page for this session only.
-  const [tap, setTap] = useState<string | null>(null);
+  // This viewer's own tap on a page that waits; kept for this session so switching chats never re-prompts.
+  const [tap, setTap] = useState<string | null>(() => sessionVisualTaps.get(attachmentId) ?? null);
   const shown = uri === null ? null : kinVisualTapUrl(uri, tap);
   if (uri === null && asset._tag === "Success") setUri(asset.url);
   const [failed, setFailed] = useState<"once" | "gone" | null>(null);
@@ -365,13 +365,10 @@ export const KinVisual = memo(function KinVisual(props: {
   // One request line at a time; once the reader says not now, this visual asks no more.
   const [blocked, setBlocked] = useState<string | null>(null);
   const [declined, setDeclined] = useState(false);
-  // Served waiting for a tap: built after an outside read, it loads nothing from outside yet.
+  // Served waiting for a tap: local content is already shown under hosts=[] CSP; this footer
+  // appears only if the page actually attempted a blocked external load.
   const [waits, setWaits] = useState(false);
-  // Tapped: the page loads again out of sight and shows once it has said how tall it is, so the
-  // box goes from the notice to the page's height in one step, never through a default height.
   const [opening, setOpening] = useState(false);
-  const hidden = waits || opening;
-  // The same notice under the card and in full screen: a waiting page is shown nowhere else.
   const notice = (
     <KinVisualOutsideWaits
       environmentId={props.environmentId}
@@ -379,6 +376,7 @@ export const KinVisual = memo(function KinVisual(props: {
       attachmentId={attachmentId}
       opening={opening}
       onLoaded={(next) => {
+        if (next !== null) sessionVisualTaps.set(attachmentId, next);
         setTap(next);
         setWaits(false);
         setOpening(true);
@@ -453,8 +451,7 @@ export const KinVisual = memo(function KinVisual(props: {
           {title}
         </Text>
         {props.visual.sensitive === true ? <KinWorkPrivateMark label="" /> : null}
-        {/* A page that waits is shared by nobody until this viewer has loaded it. */}
-        {showing && !hidden ? <KinVisualShare uri={uri} title={title} /> : null}
+        {showing ? <KinVisualShare uri={uri} title={title} /> : null}
         {showing ? (
           <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setExpanded(true)}>
             <Text textRole="footnote" className="font-t3-medium text-primary">
@@ -463,21 +460,9 @@ export const KinVisual = memo(function KinVisual(props: {
           </Pressable>
         ) : null}
       </View>
-      {/* Waiting, the box holds only its notice and none of the page is sent. After the tap the
-          page loads out of sight, and the box takes the height it reports in one step. */}
-      <View
-        style={hidden && showing ? undefined : { height }}
-        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      >
+      <View style={{ height }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
         {showing && !inView ? null : showing ? (
-          <View
-            pointerEvents={hidden ? "none" : "auto"}
-            style={
-              hidden
-                ? { position: "absolute", left: 0, right: 0, top: 0, height: 160, opacity: 0 }
-                : { flex: 1 }
-            }
-          >
+          <View style={{ flex: 1 }}>
             <KinVisualWebView
               key={`${uri}:${attempt}`}
               uri={shown!}
@@ -488,7 +473,7 @@ export const KinVisual = memo(function KinVisual(props: {
                 setOpening(false);
               }}
               onWaits={() => {
-                // Served waiting again (a reload after the tap): the notice is live again.
+                // Served waiting (an external load was blocked under hosts=[] CSP): offer the tap.
                 setWaits(true);
                 setOpening(false);
               }}
@@ -521,8 +506,8 @@ export const KinVisual = memo(function KinVisual(props: {
             <AppActivityIndicator />
           </View>
         )}
-        {hidden && showing ? notice : null}
       </View>
+      {(waits || opening) && showing ? notice : null}
       {asking && blocked !== null ? (
         <KinVisualHostAsk
           key={blocked}
@@ -555,7 +540,7 @@ export const KinVisual = memo(function KinVisual(props: {
           shareUri={uri}
           title={title}
           onClose={() => setExpanded(false)}
-          {...(hidden ? { waiting: notice } : {})}
+          {...(waits ? { waiting: notice } : {})}
         />
       ) : null}
     </View>

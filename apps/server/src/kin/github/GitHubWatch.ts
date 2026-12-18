@@ -80,6 +80,7 @@ import {
   claimChecksOffer,
 } from "./headChecks.ts";
 import { HOUR_MS, MINUTE_MS } from "../durations.ts";
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { iso } from "../dayText.ts";
 
 /**
@@ -106,7 +107,7 @@ const PRUNE_EVERY_MS = 24 * HOUR_MS;
 const THREADS_PER_LOOK = 30;
 /**
  * Replies an agent makes in one issue or PR in an hour before it stops and says so: a loop guard on
- * a public thread, someone else's space, so it holds whatever the host's limits say.
+ * someone else's repo, which holds whatever the host's limits say (`loopGuarded`).
  */
 export const PER_THREAD_HOURLY = 5;
 export const DIFF_CAP = 30_000;
@@ -1007,6 +1008,23 @@ const readConversation = Effect.fn("KinGitHubWatch.conversation")(function* (
   return conversation.reverse();
 });
 
+/**
+ * Whether a thread's loop guards (`PER_THREAD_HOURLY`, `TRIAGE_REPLIES`) hold for a trigger: always
+ * on someone else's repo or with an outsider in the exchange; on the company's own repo, among
+ * people who can write to it, only with the host's work limits on.
+ */
+const loopGuarded = Effect.fn("KinGitHubWatch.loopGuarded")(function* (
+  orgId: KinOrgId,
+  repo: string,
+  inside: boolean,
+) {
+  if (!inside || (yield* agentWorkLimits)) return true;
+  return (yield* companyRepo(orgId, repo)) === undefined;
+});
+
+const repliesLeft = (replies: number, guarded: boolean) =>
+  guarded ? TRIAGE_REPLIES - replies : Number.POSITIVE_INFINITY;
+
 const triageHistory = Effect.fn("KinGitHubWatch.triageHistory")(function* (
   orgId: KinOrgId,
   ref: string,
@@ -1021,7 +1039,7 @@ const triageHistory = Effect.fn("KinGitHubWatch.triageHistory")(function* (
         (trigger_key >= ${prefix} AND trigger_key < ${`triage_reply:${ref};`}))`;
   return {
     kinSaid: row?.kinSaid ?? undefined,
-    repliesLeft: TRIAGE_REPLIES - (row?.replies ?? 0),
+    replies: row?.replies ?? 0,
   };
 });
 
@@ -1218,13 +1236,14 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
       const [recent] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
         FROM kin_github_handled WHERE org_id = ${orgId} AND repo = ${repo}
           AND number = ${thread.number} AND outcome = 'woke' AND at > ${now - HOUR_MS}`;
+      const guarded = yield* loopGuarded(orgId, repo, trigger.inside);
       if (trigger.kind === "triage_reply") {
-        const { kinSaid, repliesLeft } = yield* triageHistory(orgId, `${repo}#${thread.number}`);
+        const { kinSaid, replies } = yield* triageHistory(orgId, `${repo}#${thread.number}`);
         if (kinSaid === undefined || kinSaid >= input.happenedAt) return "seen" as const;
         // The loop guard on a public issue: whoever is told, nothing more wakes here.
-        if (repliesLeft <= 0) return "spent" as const;
+        if (repliesLeft(replies, guarded) <= 0) return "spent" as const;
       }
-      const outcome = (recent?.count ?? 0) >= PER_THREAD_HOURLY ? "capped" : "woke";
+      const outcome = guarded && (recent?.count ?? 0) >= PER_THREAD_HOURLY ? "capped" : "woke";
       if (askedBy !== undefined && outcome !== "woke") return outcome;
       // On an explicit re-ask, keep the earlier head row (its receipt and block) until a new review posts.
       if (!reask)
@@ -1735,7 +1754,14 @@ export const make = Effect.gen(function* () {
     readonly account: { readonly login: string };
     readonly startedAt: number;
     readonly since: number;
-    readonly watched: ReadonlyMap<string, { readonly repo: string; readonly mentions: boolean }>;
+    readonly watched: ReadonlyMap<
+      string,
+      {
+        readonly repo: string;
+        readonly mentions: boolean;
+        readonly agentId?: string | null | undefined;
+      }
+    >;
     readonly triage: ReadonlyMap<string, { readonly outcome: "on" | "off"; readonly at: number }>;
     readonly agents: ReadonlyArray<{ readonly agentId: string; readonly name: string }>;
     readonly bot: string | undefined;
@@ -2029,10 +2055,15 @@ export const make = Effect.gen(function* () {
       current.comments.some((comment) => isAgentsOwn(comment.body, comment.author, bot, posts));
     const fresh = current.comments.filter((comment) => !seen.has(seenKey(comment)));
     current = { ...current, comments: fresh };
+    const configuredAgent = context.watched.get(repo)?.agentId;
+    const repoAgentId =
+      configuredAgent != null && agents.some((agent) => agent.agentId === configuredAgent)
+        ? configuredAgent
+        : lead.agentId;
     const base = {
       ownerLogin: account.login,
       agents,
-      defaultAgentId: lead.agentId,
+      defaultAgentId: repoAgentId,
       mentions: context.watched.get(current.repo.toLowerCase())?.mentions ?? false,
       since: context.startedAt,
       draftSeen: draft !== undefined,
@@ -2137,7 +2168,7 @@ export const make = Effect.gen(function* () {
         history !== undefined &&
         (history.kinSaid === undefined ||
           history.kinSaid >= happenedAt ||
-          history.repliesLeft <= 0);
+          repliesLeft(history.replies, yield* loopGuarded(orgId, repo, trigger.inside)) <= 0);
       const related =
         triage && !exhausted ? yield* readRelatedIssues(get, current, trigger.inside) : undefined;
       const triageConversation =

@@ -95,7 +95,9 @@ export const makeFeeds = Effect.fn("KinNumbers.makeFeeds")(function* (
     const [kept, ...others] = (yield* feedSchedules(orgId)).filter(
       (one) => one.feed.source === feed.source,
     );
-    const ownerTime = { at: feed.at, days: daysOf(feed.every) };
+    // Said in the keeper's owner's own time (`anchorZone`); the native task runs on the host's.
+    const zone = yield* KinSchedules.anchorZone(orgId, { agentId: row.agentId });
+    const ownerTime = { at: feed.at, days: daysOf(feed.every), zone };
     yield* schedules.save({
       orgId,
       agentId: KinAgentId.make(row.agentId),
@@ -108,13 +110,7 @@ export const makeFeeds = Effect.fn("KinNumbers.makeFeeds")(function* (
       saidBy: change.by,
       title: capText(`Numbers from ${feed.source}`, 120),
       prompt: feed.how ?? feed.source,
-      every: onHostClock(
-        ownerTime.at,
-        ownerTime.days,
-        yield* ownerZone(orgId),
-        KinSchedules.hostTimeZone(),
-        now,
-      ),
+      every: onHostClock(ownerTime.at, ownerTime.days, zone, KinSchedules.hostTimeZone(), now),
       ownerTime,
       resume: true,
       now,
