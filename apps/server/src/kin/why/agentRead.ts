@@ -30,7 +30,8 @@ type Kind = (typeof WHY_READ_KINDS)[number];
 /** A member reads reasons about their own mailboxes and notifications only. */
 const OWN_KINDS: ReadonlySet<Kind> = new Set(["connection", "push"]);
 export const WHY_READ_CAP = 25;
-// With a name to look for, each source is read this far back before the answer is cut to the cap.
+// With a name to look for, the tables read here go this far back before the answer is cut to the
+// cap. Notifications, replies, schedules and mail rules come from `KinWhy`, one page of 50 each.
 const WHY_SEARCH_CAP = 200;
 const MAX_HOURS = 14 * 24;
 
