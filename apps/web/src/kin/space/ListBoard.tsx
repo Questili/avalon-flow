@@ -1,3 +1,4 @@
+import { kinSpaceClearable } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinSpaceCanChoose, kinSpaceValueKey, type KinSpaceRow } from "@t3tools/contracts";
 import { useEffect, useId, useRef, useState } from "react";
@@ -38,7 +39,7 @@ export function ListBoard(props: Drawn) {
   const hint = useId();
   const group = block.groupBy!;
   const groupField = fieldOf(props, group);
-  const movable = groupField?.writes === true;
+  const movable = kit.mayChange !== false && groupField?.writes === true;
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<KinSpaceRow | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
@@ -186,7 +187,11 @@ export function ListBoard(props: Drawn) {
   const person = rest.find((name) => fieldOf(props, name)?.kind === "person");
   const lines = rest.filter((name) => name !== person);
   const takes = (row: KinSpaceRow, to: string | null) =>
-    kinSpaceCanChoose(list, group, to, row) && kinSpaceValueKey(row.values[group]) !== to;
+    movable &&
+    row.can.edit &&
+    (to !== null || kinSpaceClearable(list, group)) &&
+    kinSpaceCanChoose(list, group, to, row) &&
+    kinSpaceValueKey(row.values[group]) !== to;
   const move = (row: KinSpaceRow, to: string | null) => {
     if (!takes(row, to)) return;
     setMoving(row.key);

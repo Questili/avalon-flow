@@ -279,6 +279,15 @@ it("offers a team list entry's writable fields as editors, keeps its title and n
     rev: 1,
     can: { edit: true, remove: false, states },
     values: { title: "Spring launch", state: "open", days: 4, notes: "Proofed" },
+    rollups: {
+      parts_used: {
+        count: 3,
+        totals: [
+          { currency: "EUR", minor: 7400 },
+          { currency: "GBP", minor: 2500 },
+        ],
+      },
+    },
   });
   const kitFor = (states: ReadonlyArray<string>, mayChange: boolean) => ({
     ...space({ lists: [{ list: "list:releases", fields, rows: [row(states)], more: 0 }] }),
@@ -289,6 +298,8 @@ it("offers a team list entry's writable fields as editors, keeps its title and n
     renderToStaticMarkup(<KinSpaceRecordBlock block={record} kit={kit} />);
   const open = html(kitFor(["done"], true));
   expect(open).toContain("Spring launch");
+  expect(open).toContain("Parts used");
+  expect(open).toContain("Count: 3 · EUR €74 · GBP £25");
   expect(open).toMatch(/<button[^>]*>Release<\/button>/);
   expect(open).toMatch(/<button[^>]*>Status<\/button>/);
   expect(open).toMatch(/<button[^>]*>Days<\/button>/);

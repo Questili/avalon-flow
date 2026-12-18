@@ -368,6 +368,8 @@ export type KinListNewFieldType = typeof KinListNewFieldType.Type;
  * and Avalon Flow's own lists.
  */
 export const KinListDefineInput = Schema.Struct({
+  visibility: KinListDefinition.fields.visibility,
+  rollups: KinListDefinition.fields.rollups,
   orgId: KinOrgId,
   name: Label,
   fields: Schema.Array(

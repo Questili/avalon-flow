@@ -1,5 +1,5 @@
 {
-  "apps/mobile/src/features/chats/components/KinChatRow.tsx": 4,
+  "apps/mobile/src/features/chats/components/KinChatRow.tsx": 3,
   "apps/mobile/src/features/chats/components/KinComposer.tsx": 6,
   "apps/mobile/src/features/chats/components/KinCountryPicker.tsx": 1,
   "apps/mobile/src/features/chats/components/KinDocRefs.tsx": 1,
@@ -111,7 +111,7 @@
   "apps/web/src/kin/KinChatView.tsx": 13,
   "apps/web/src/kin/KinClientTouches.tsx": 1,
   "apps/web/src/kin/KinDealPage.tsx": 4,
-  "apps/web/src/kin/KinDeals.tsx": 5,
+  "apps/web/src/kin/KinDeals.tsx": 4,
   "apps/web/src/kin/KinDealsSetting.tsx": 2,
   "apps/web/src/kin/KinDevices.tsx": 6,
   "apps/web/src/kin/KinDocChangesView.tsx": 1,

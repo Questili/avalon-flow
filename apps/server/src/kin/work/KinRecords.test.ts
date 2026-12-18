@@ -121,6 +121,7 @@ import * as OwnerWork from "./ownerWork.ts";
 import { makeKinWorkHandlers } from "./rpcHandlers.ts";
 import { discuss } from "./taskDiscuss.ts";
 import * as WorkStream from "./workStream.ts";
+import { parseFields } from "./lists.ts";
 import { defineList, listDef, proposalFor, presetDefinition, presetList } from "./registers.ts";
 import { ensureBankList, findBankList } from "./statements/bankList.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -2682,7 +2683,28 @@ it.effect(
         ...Object.values(KIN_WORK_WS_METHODS),
         ...KinFinanceRpcs.map((rpc) => rpc._tag),
       ];
-      assert.lengthOf(methods, 59);
+      assert.sameMembers(methods, [
+        ...teammate,
+        "kin.work.answerCountryCard",
+        "kin.work.companyProfile",
+        "kin.work.confirm",
+        "kin.work.decline",
+        "kin.work.draftCreditNote",
+        "kin.work.exportLink",
+        "kin.work.files",
+        "kin.work.issue",
+        "kin.work.makeReceipt",
+        "kin.work.nextNumber",
+        "kin.work.receipts",
+        "kin.work.recordPayment",
+        "kin.work.setCompanyProfile",
+        "kin.work.share",
+        "kin.work.unapplyCredit",
+        "kin.work.undoCreditPayment",
+        "kin.work.unvoid",
+        "kin.work.void",
+        "kin.work.voidPayment",
+      ]);
       for (const method of methods)
         assert.strictEqual(kinRpcAccess(method) === "person", teammate.has(method), method);
     }).pipe(Effect.provide(layer)),
@@ -8126,6 +8148,45 @@ it.effect(
     }).pipe(Effect.provide(bookingLayer)),
 );
 
+it.effect("a lead resolves a register link by its readable key on create and update", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* turn("owner");
+    for (const name of ["Accounts", "Repairs"]) {
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          name,
+          team: true,
+          autoPrefix: true,
+          fields:
+            name === "Repairs"
+              ? [{ label: "Account", type: "link", link: "list", linkList: "accounts" }]
+              : [],
+        }),
+        0,
+      );
+    }
+    const first = yield* ownerTask("North", { list: "accounts" });
+    const second = yield* ownerTask("South", { list: "accounts" });
+    const sourceEventId = "ask-event";
+    const created = yield* LeadWork.create(scopeOf(lead), {
+      sourceEventId,
+      records: [{ title: "Visit", list: "repairs", fields: { account: first.key } }],
+    });
+    const key = created.records[0]!.key;
+    const records = yield* KinRecords.KinRecords;
+    const read = () =>
+      records.get(orgId, key).pipe(Effect.map((row) => row && parseFields(row.fieldsJson).account));
+    assert.strictEqual(yield* read(), first.recordId);
+    const update = (account: string) =>
+      LeadWork.update(scopeOf(lead), { sourceEventId, key, fields: { account } });
+    yield* Effect.flip(update(key));
+    yield* update(second.key);
+    assert.strictEqual(yield* read(), second.recordId);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("Work create accepts a custom list only while it is open to the team", () =>
   Effect.gen(function* () {
     yield* bookingList();
@@ -8963,6 +9024,10 @@ it.effect(
         "not_allowed",
         `Zoya can't see ${marked.key}. Pick someone who can see it.`,
       ]);
+      // The Money switch grants the read, not permission to write a payments register.
+      assert.include(yield* Effect.flip(addBooking("Invented strap")), { reason: "not_allowed" });
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${arjun.personId}, 'books', ${ownerId}, 0)`;
       // An entry the whole team sees he gives to a teammate as before.
       const strap = yield* addBooking("Invented strap");
       yield* giveTo(strap.key, person(zoya.personId), arjun);

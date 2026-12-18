@@ -15,6 +15,33 @@ import { visibleParts } from "./react/kinProspectSearch.ts";
 export const spaceEntryForm = (item: KinSpaceActions["items"][number]) =>
   Object.keys(item.set ?? {}).length === 0 ? kinSpaceRegisterId(item.list) : null;
 
+/** Older hosts offer only the title and status. Keep their Work form; when a host
+ * offers typed writes, use exactly its projected fields, never a broader list definition. */
+export function spaceEntryAction(view: Pick<KinSpaceView, "lists">, id: KinListId, label: string) {
+  const list = `list:${id}` as const;
+  const fields = view.lists.find((one) => one.list === list)?.fields ?? [];
+  if (
+    !fields.some(
+      (field) =>
+        field.writes &&
+        (field.name === "owner" ||
+          field.kind === "money" ||
+          field.kind === "link" ||
+          field.attachment),
+    )
+  )
+    return null;
+  return {
+    list,
+    id: "entry",
+    op: "record.add",
+    label,
+    ask: fields
+      .filter((field) => field.writes && field.name !== "state" && !field.name.startsWith("xSpace"))
+      .map((field) => field.name),
+  } satisfies KinSpaceActions["items"][number];
+}
+
 /** The page a new entry of `list` opens on: the one a block showing the list opens its rows on. */
 export function spaceEntryOpens(
   body: KinSpaceBody,

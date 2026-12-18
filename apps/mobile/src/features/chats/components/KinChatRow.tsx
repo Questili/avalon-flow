@@ -197,7 +197,7 @@ export function KinChatRow(props: {
           ) : null}
           {row.needsYou ? (
             <Text textRole="caption" className="font-t3-bold text-warning-foreground">
-              Needs you
+              {resolve(KIN_THREAD_GROUP_COPY.needsYou)}
             </Text>
           ) : props.status === "stalled" ? (
             <KinStatusChip tone="warning" label={KIN_THREAD_GROUP_COPY.stalled} />

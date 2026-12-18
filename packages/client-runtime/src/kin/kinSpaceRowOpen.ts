@@ -1,5 +1,12 @@
-import { kinSpaceRegisterId, type KinRecordKey, type KinSpaceListBlock } from "@t3tools/contracts";
+import {
+  type KinSpaceBody,
+  type KinSpaceList,
+  kinSpaceRegisterId,
+  type KinRecordKey,
+  type KinSpaceListBlock,
+} from "@t3tools/contracts";
 
+import { spaceEntryOpens } from "./kinSpaceEntry.ts";
 import { kinIsDealKey } from "./kinDeals.ts";
 import { kinWorkEntryKind } from "./kinWork.ts";
 
@@ -86,4 +93,10 @@ export function kinRecordSpaceReached<Want extends { readonly space: string }>(
   if (!spaces || (want.space === "clients" && seesClients === null)) return undefined;
   if (want.space === "clients" && !seesClients) return null;
   return spaces.some((space) => space.id === want.space && !space.archived) ? want : null;
+}
+
+/** Follow an existing record page on this Space, else let the normal record opener check reach. */
+export function kinSpaceLinkBlock(body: KinSpaceBody, list: KinSpaceList) {
+  const opens = spaceEntryOpens(body, list);
+  return { source: { list }, ...(opens ? { opens } : {}) };
 }

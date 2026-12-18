@@ -5,7 +5,6 @@ import {
   type KinSpaceBlock,
   type KinSpaceList,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
 import { mSource } from "gt-react-native";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,9 +24,6 @@ import type { AlertButton } from "react-native";
 const phone = vi.hoisted(() => ({
   alert: vi.fn<(title: string, message?: string, buttons?: AlertButton[]) => void>(),
   navigate: vi.fn(),
-  canShape: true,
-  home: vi.fn(),
-  shape: vi.fn(),
   change: true,
   deal: true,
   entry: true,
@@ -47,19 +43,7 @@ vi.mock("@effect/atom-react", () => ({
           : "refused"
         : phone[atom],
 }));
-vi.mock("./state/kinHookApp", () => ({
-  kinHookApp: {
-    kinClient: {
-      liveViewer: () => ({ viewer: "reader" }),
-      spaceLive: phone.home,
-      spacesList: () => AsyncResult.initial(),
-      spaceShape: { permissionAtom: () => phone.canShape },
-    },
-    useAtomCommand: () => phone.shape,
-    kinHostConnected: () => true,
-    registry: { refresh: () => {} },
-  },
-}));
+vi.mock("./components/KinDayField", () => ({ KinDayField: () => null }));
 vi.mock("./state/kinClient", () => ({
   kinClient: {
     spaceChange: { permissionStateAtom: () => "change" },

@@ -1,3 +1,4 @@
+import { useKinHomeCurrency } from "./state/useKinMoney";
 import { spaceManagementLabel } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
 import { useKinLiveViewer } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { kinHookApp } from "./state/kinHookApp";
@@ -76,7 +77,8 @@ import {
   useKinSpaceRegisterAdds,
 } from "./KinSpaceActions";
 import { KinSpaceRows } from "./KinSpaceRows";
-import { KinSpaceNarrowed } from "./KinSpaceListParts";
+import { kinSpaceLinkBlock } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
+import { KinSpaceNarrowed, useKinSpaceOpener } from "./KinSpaceListParts";
 import { kinSpaceReaderMenu } from "./kinSpacePageMenu";
 import { useKinSpaceCommandAdds } from "./KinSpaceCommands";
 import { kinBarOneAdd } from "./kinBarAdds";
@@ -374,7 +376,9 @@ function ReadySpace({
     });
   };
   const day = (iso: string) => kinSpaceDay(iso, { zone: view.zone ?? names.zone, locale, now });
+  const opener = useKinSpaceOpener(target);
   const kit: KinSpaceKit = {
+    link: (list, key) => opener(kit.open, kinSpaceLinkBlock(view.body, list), key),
     target,
     view,
     m,
@@ -388,6 +392,7 @@ function ReadySpace({
     param: openKey ?? undefined,
     settling: busy,
     canReadWork: useAtomValue(kinClient.workRead.permissionAtom(target.environmentId)),
+    currency: useKinHomeCurrency(target),
     mayChange: useAtomValue(kinClient.spaceChange.permissionAtom(target.environmentId)),
     text: (field, value) => kinSpaceValueText(view, field, value, { day, locale }),
     amount: (value, currency) => kinSpaceAmount(value, currency, locale),
