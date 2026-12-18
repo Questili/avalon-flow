@@ -40,6 +40,8 @@ import {
 } from "@t3tools/contracts";
 import { KIN_PRODUCT_NAME } from "@t3tools/shared/kinProduct";
 import { Tool, Toolkit } from "effect/ai";
+import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -61,7 +63,8 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { clean } from "../connections/ResultText.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
-import { toolVisibility } from "../mcp/toolPolicy.ts";
+import { recordQualityEvent } from "../host/qualityDaily.ts";
+import { toolCallAround, toolVisibility } from "../mcp/toolPolicy.ts";
 import { orgOwner, toolName, toolNamesOf } from "../work/toolNames.ts";
 import {
   budgets,
@@ -1472,6 +1475,15 @@ const requireSection = Effect.fn("KinTasksKeyTools.requireSection")(function* (
     });
 });
 
+// Capture the registered name, not arguments or response text. Count the handler's
+// exit before MCP turns a declared KinChatError into a successful protocol response.
+const calledTool = Context.Reference<string | undefined>("t3/kin/tasksKey/calledTool", {
+  defaultValue: () => undefined,
+});
+const identifyTool = toolCallAround((effect, { target }) =>
+  Effect.provideService(effect, calledTool, target),
+);
+
 // Read from the request, not declared: tool services are built with the server, and the holder
 // exists only per request. Without `auth` in front there is none, and every call fails.
 // Every answer passes here: text a reader can't see but a model reads is taken out of it.
@@ -1481,8 +1493,19 @@ const asHolder = Effect.fnUntraced(function* <A, R>(
   const caller = yield* Effect.serviceOption(TasksKeyCaller);
   if (Option.isNone(caller)) return yield* unavailable;
   const { holder, services } = caller.value;
+  const tool = yield* calledTool;
   return cleaned(
     yield* run(holder).pipe(
+      Effect.onExit((exit) => {
+        if (tool === undefined) return Effect.void;
+        const ok = Exit.isSuccess(exit);
+        const error = ok ? undefined : Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+        return recordQualityEvent(holder.orgId, "coding_key_tool", ok, {
+          tool,
+          ok,
+          ...(error === undefined ? {} : { errorReason: error.reason }),
+        });
+      }),
       Effect.provideContext(services),
       Effect.provideService(CodingAgentCall, holder.sessionId),
     ),
@@ -1752,7 +1775,9 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
     ),
   ),
   comment_on_task: McpToolAccess.reads(
-    Effect.fn("KinTasksKeyTools.commentRemoved")((input) => commentRemoved(input.key)),
+    Effect.fn("KinTasksKeyTools.commentRemoved")((input) =>
+      asHolder(() => commentRemoved(input.key)),
+    ),
   ),
   set_task_state: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.setState")((input) =>
@@ -1885,7 +1910,10 @@ const listed = toolVisibility(
         if (gate !== undefined && !(yield* gate(holder))) return false;
         return section === undefined || KinShell.sectionOn(yield* shellOf(holder), section);
       }),
-    ).pipe(Effect.orElseSucceed(() => false));
+    ).pipe(
+      Effect.provideService(calledTool, undefined),
+      Effect.orElseSucceed(() => false),
+    );
   }),
 );
 
@@ -1988,7 +2016,7 @@ const keyAsClient = Layer.mergeAll(
 const makeEndpointEffect = (instructions: string) =>
   HttpRouter.toHttpEffect(
     McpHttpServer.layerMcpTransport(
-      Layer.mergeAll(registerToolkit(TasksKeyToolkit, handlers), listed),
+      Layer.mergeAll(registerToolkit(TasksKeyToolkit, handlers), listed, identifyTool),
       { instructions, name: KIN_PRODUCT_NAME },
     ).pipe(
       Layer.provide(keyAsClient),

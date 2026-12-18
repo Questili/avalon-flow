@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { recordQualityEvent } from "../host/qualityDaily.ts";
 import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { itemSource, stampEvent } from "../lead/OutsideContent.ts";
@@ -257,7 +258,8 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     FROM kin_events WHERE org_id = ${orgId} AND (event_id = ${eventId}
       OR (event_id = ${legacy ?? null} AND json_extract(json, '$.checkIn.day') = ${day ?? null}))
     ORDER BY event_id = ${eventId} DESC LIMIT 1`;
-  if (stored !== undefined)
+  if (stored !== undefined) {
+    yield* recordQualityEvent(orgId, "checkin_duplicate", false);
     return {
       _tag: "duplicate",
       facts: (yield* toldBy(orgId, [stored.eventId])).size,
@@ -265,6 +267,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       notBefore: stored.notBefore ?? stored.queuedAt,
       zone: company,
     } as const;
+  }
   // A slot caught up too late, or once its own day is over on its person's clock, isn't sent.
   if (input.manualId === undefined && (at - input.dueAt >= LATE_MS || dayIn(at, company) !== slot))
     return { _tag: "past_its_day" } as const;
@@ -527,5 +530,8 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       zone: company,
     } as const;
   });
-  return yield* sql.withTransaction(commit);
+  const result = yield* sql.withTransaction(commit);
+  if (result._tag === "duplicate") yield* recordQualityEvent(orgId, "checkin_duplicate", false);
+  if (result._tag === "unread") yield* recordQualityEvent(orgId, "unread_checkin_backoff", true);
+  return result;
 });
