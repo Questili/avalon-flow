@@ -60,6 +60,11 @@ const sessionVisualTaps = new Map<string, string>();
 // One file per tap: a page cannot turn the reader's click into a burst of downloads.
 const SAVE_GAP_MS = 1000;
 
+function revokeObjectUrlLater(url: string) {
+  // Browsers may start downloading after the click's task; defer revocation.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 function saveFile(name: string, mimeType: string, data: string) {
   let bytes: Uint8Array<ArrayBuffer>;
   try {
@@ -81,8 +86,7 @@ function saveFile(name: string, mimeType: string, data: string) {
   link.href = url;
   link.download = name;
   link.click();
-  // Browsers may start downloading after the click's task; defer revocation.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  revokeObjectUrlLater(url);
 }
 
 /**
@@ -199,7 +203,7 @@ async function downloadVisualHtml(src: string, title: string): Promise<boolean> 
     link.href = url;
     link.download = htmlRenderFileName(title);
     link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    revokeObjectUrlLater(url);
     return true;
   } catch {
     return false;
