@@ -113,7 +113,7 @@
   "apps/web/src/kin/KinBrand.tsx": 3,
   "apps/web/src/kin/KinCards.tsx": 13,
   "apps/web/src/kin/KinChatList.tsx": 6,
-  "apps/web/src/kin/KinChatView.tsx": 14,
+  "apps/web/src/kin/KinChatView.tsx": 13,
   "apps/web/src/kin/KinClientTouches.tsx": 1,
   "apps/web/src/kin/KinDealPage.tsx": 4,
   "apps/web/src/kin/KinDeals.tsx": 5,

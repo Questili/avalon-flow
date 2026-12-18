@@ -1,7 +1,6 @@
 import { kinChatAgreementCandidate } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
 import { KinChatPromises } from "./KinChatPromises";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
-import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
 import { KinPausedLine } from "./KinPausedLine";
@@ -18,34 +17,13 @@ import {
 } from "../components/chat/timelineViewport";
 import {
   kinChatGoneCopy,
-  initialKinPaging,
-  kinActivePaging,
-  kinChatScreenState,
-  kinChatStatusLine,
   kinFeedViewer,
-  kinMarkReadRearms,
-  kinSeqToMarkRead,
-  kinUnreadToMark,
-  kinNextNewLineHold,
-  kinOwnReadSeq,
-  type KinNewLineHold,
   type KinChatScreenState,
   type KinFeedRow,
   type KinFeedViewer,
-  type KinPaging,
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
-import {
-  initialKinFeedFollow,
-  kinRepinsEnd,
-  resolveKinFeedFollow,
-  type KinFeedFollowEvent,
-} from "@t3tools/client-runtime/kin/kinFeedFollow";
-import {
-  applyKinChatHistory,
-  type KinChatState,
-  type KinInboxState,
-} from "@t3tools/client-runtime/kin/kinInboxModel";
+import { kinRepinsEnd } from "@t3tools/client-runtime/kin/kinFeedFollow";
 import {
   kinIntroSendsTo,
   KIN_INTRO_COUNTRY,
@@ -57,89 +35,56 @@ import {
   kinHeldCardAgent,
   kinRetiredChatLine,
   kinRetiredEmptyChat,
-  kinRetiredGroupLine,
 } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import {
-  KIN_NOTICES_ONLY_LINE,
-  kinChatReadOnlyLine,
-} from "@t3tools/client-runtime/kin/kinLeadPresentation";
-import {
-  kinComposerAction,
-  kinMayStopAgent,
+  kinComposerStopTargets,
   kinPresenceNeedsClock,
   kinPresenceTimerStart,
   kinWorkingLines,
-  kinLatestReadableSeq,
   type KinStopState,
   type KinLabelHoldSnapshot,
   type KinWorkingLine,
 } from "@t3tools/client-runtime/kin/kinLive";
+import { kinAgentFaceState, kinLiveFaces } from "@t3tools/client-runtime/kin/kinFaces";
+import { useKinDoneFaces, useKinLineSlots } from "@t3tools/client-runtime/kin/react/kinFaceHooks";
 import {
-  kinAgentFaceState,
-  kinFaceTurn,
-  kinLastTurnFailed,
-  kinLiveFaces,
-} from "@t3tools/client-runtime/kin/kinFaces";
-import {
-  useKinDoneFaces,
-  useKinLabelHold,
-  useKinLineSlots,
-} from "@t3tools/client-runtime/kin/react/kinFaceHooks";
-import { KIN_WORKING_COPY } from "@t3tools/client-runtime/kin/kinChatWorking";
+  KIN_WORKING_COPY,
+  kinChatWorkingItems,
+  kinWorkingRereadKey,
+} from "@t3tools/client-runtime/kin/kinChatWorking";
 import { useKinSendHoldNow } from "@t3tools/client-runtime/kin/react/kinSendHold";
-import { kinLatestStop, useKinStopsNow } from "@t3tools/client-runtime/kin/react/kinStopPending";
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
-import { KIN_MESSAGE_MAX_LENGTH, KIN_COMPOSER_COPY } from "@t3tools/client-runtime/kin/kinOutbox";
-import {
-  indexKinMembersById,
-  indexKinReactionsByMessage,
-  kinReactionChipsForMessage,
-  kinReactionToggle,
-  kinViewerMemberId,
-} from "@t3tools/client-runtime/kin/kinReactions";
 import {
   kinAgentAvatar,
   kinChatPinned,
   kinStaleNotice,
   type KinAvatarView,
 } from "@t3tools/client-runtime/kin/kinScreenState";
-import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
-import {
-  kinDocAskPlaceholder,
-  kinDocRefLabel,
-  kinPendingRefAtom,
-  kinPendingRefKey,
-} from "@t3tools/client-runtime/kin/kinDocs";
+import { kinDocAskPlaceholder, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   KinChatId,
   kinComputerNoticeId,
   kinNoticesOnlyChat,
   KinOrgId,
   type EnvironmentId,
-  type KinAgentId,
   type KinAttachment,
-  type KinChatMember,
-  type KinChatMembersResult,
   type KinChatPinsResult,
-  type KinLeadsListResult,
+  type KinMessageId,
   type KinMessageRef,
   type KinMessage,
   type KinPresence,
-  type KinReactionEmoji,
-  type KinWaitingItem,
-  type KinWakeupId,
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, Navigate, useRouter } from "@tanstack/react-router";
-import { msg, useGT, useLocale, useMessages } from "gt-react";
-import * as Exit from "effect/Exit";
+import { useGT, useLocale, useMessages } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { ArrowDownIcon, ArrowLeftIcon, ChevronUpIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowLeftIcon, ChevronUpIcon, SquareIcon } from "lucide-react";
 import {
   useEffect,
   useId,
+  useImperativeHandle,
   useRef,
   useState,
   type ClipboardEvent,
@@ -147,6 +92,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { shouldHandleComposerAttachmentPaste } from "../components/chat/composerAttachmentFiles";
@@ -179,25 +125,15 @@ import { useKinPageVisible } from "./KinSinceLookedLine";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
 import { toastManager } from "../components/ui/toast";
-import { useAtomCommand } from "../state/use-atom-command";
 import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
 import { KinStopDialog } from "./KinStopDialog";
-import {
-  kinStopDialogCopy,
-  kinStopDialogView,
-  kinStopRefusal,
-  type KinStopRefused,
-} from "@t3tools/client-runtime/kin/kinStopDialog";
+import { kinStopDialogCopy, kinStopDialogView } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
 import { KinChatTaskFace, KinChatTaskPin } from "./KinChatTaskPin";
 import { kinChatTaskDropped, kinChatTaskOf, kinChatWithoutTask } from "./kinChatTaskAtoms";
 import { useKinPinZones } from "./useKinPins";
-import {
-  KIN_TASK_DISCUSS_COPY,
-  kinTaskChatReadOnly,
-} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { KinWorkingTimer } from "./KinPresenceControls";
 import {
   KinComposerAttachmentStrip,
@@ -205,39 +141,24 @@ import {
   useKinComposerAttachments,
   KinAttachButton,
 } from "./KinComposerAttachments";
-import { KinRestoreAgent, type KinAgentTarget } from "./KinAgentRetire";
+import { KinRestoreAgent } from "./KinAgentRetire";
 import { kinClient } from "./kinClient";
+import { kinHookApp } from "./kinHookApp";
 import { KinGroupSheet } from "./KinGroupSheet";
 import { kinProfileRequestAtom } from "./kinTeamForm";
 import { KinLeadSheet, type KinLeadAbout } from "./KinLeadSheet";
 import {
-  kinApplyMention,
-  kinMemberNames,
-  kinMentionQuery,
   kinMentionSharedText,
-  kinMentionTargets,
   kinSystemLineText,
   type KinMentionTarget,
 } from "@t3tools/client-runtime/kin/kinGroups";
-import {
-  kinChatInbox,
-  kinChatQuiet,
-  type KinChatPeers,
-} from "@t3tools/client-runtime/kin/kinChatQuiet";
-import { kinMentionNames, type KinMentionName } from "@t3tools/client-runtime/kin/kinMentions";
+import { kinInboxWorkingChats } from "@t3tools/client-runtime/kin/kinChatQuiet";
 import { kinAskInPlace } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinLatestOwnMessage, kinSeenByMembers } from "@t3tools/client-runtime/kin/kinSeenBy";
 import { KinSeenByLine, KinTypingLine, useKinTypingSender } from "./KinGroupLive";
 import { deliverKinOutbox, kinLocalPreviews, kinOutbox, startKinOutbox } from "./kinOutbox";
 import {
-  KIN_LAND_MARK_MS,
   KIN_SCROLL_TO_END_LABEL,
-  kinChatFeedFollow,
-  kinChatFeedRows,
-  kinRecentCut,
-  type KinRecentCut,
-  kinChatReads,
-  kinChatScreen,
   KIN_KEEP_READER_PLACE,
   kinReadsEarlierAtTop,
   type KinChatRow,
@@ -245,7 +166,6 @@ import {
 import {
   formatKinMessageTime,
   KinDayRow,
-  KinDocRefMark,
   KinDraftRow,
   KinFoldRow,
   KinRelayRow,
@@ -254,7 +174,10 @@ import {
   KinPendingRow,
   KinAskInPlaceCard,
   KinSystemRow,
+  type KinQuoted,
 } from "./KinMessageRows";
+import { KinComposerContextStrip } from "./KinComposerContextStrip";
+import { KinWorkTrail } from "./KinWorkTrail";
 import { useKinDeveloperHints } from "./KinDeveloper";
 import { kinDeveloperChatHints, kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
@@ -267,49 +190,63 @@ import { kinHostKeptTarget, useKinHost, useKinHostAt } from "./useKinHost";
 import { useKinCountryNeeded } from "./useKinMoney";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinWhatWeSellAnswer } from "./useKinDocs";
-import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
-import { useKinStopLine } from "./useKinStop";
 import { openKinSettings } from "./kinSettingsAddress";
-import { useKinProfiles } from "./kinPictures";
 import { clearKinDraft, kinDraftAtom, kinDraftKey, restoreDraft } from "./kinDraft";
 import { kinWaiting } from "./kinWaiting";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
-import { KinSendChoiceMenu, KinWaitingRows } from "./KinWaitingRows";
-import {
-  KIN_WAITING_COPY,
-  kinWaitingRefusal,
-  KIN_WAITING_DEFAULT,
-  kinWaitingChat,
-  type KinSendChoice,
-  type KinWaitingChat,
-} from "@t3tools/client-runtime/kin/kinWaiting";
+import { KinSendChoiceMenu } from "./KinWaitingRows";
+import { KIN_WAITING_DEFAULT, type KinSendChoice } from "@t3tools/client-runtime/kin/kinWaiting";
 import {
   useKinWaiting,
   type KinWaitingControls,
 } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
-import type { KinWaitingSendResult } from "@t3tools/client-runtime/kin/kinWaitingWatcher";
+import {
+  makeKinChatSessionHooks,
+  type KinChatSession,
+  type KinChatSessionInput,
+} from "@t3tools/client-runtime/kin/react/useKinChatSession";
+import { makeKinChatFeedStateHooks } from "@t3tools/client-runtime/kin/react/useKinChatFeedState";
+import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
+import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
+import {
+  useKinChatWorkTrail,
+  type KinWorkTrailStep,
+} from "@t3tools/client-runtime/kin/react/useKinChatWorkTrail";
+import {
+  kinReplyTarget,
+  makeKinComposerHooks,
+  type KinReplyTarget,
+} from "@t3tools/client-runtime/kin/react/useKinComposerState";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { kinPickPhotosAtom } from "@t3tools/client-runtime/kin/kinDraft";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import { KIN_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/kin/kinPhotoFit";
 import { Skeleton } from "../components/ui/skeleton";
-import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
-type ChatResult = AsyncResult.AsyncResult<KinSynced<KinChatState>, unknown> | null;
-type InboxResult = AsyncResult.AsyncResult<KinSynced<KinInboxState>, unknown> | null;
 const NO_RETIRED_AGENTS: ReadonlySet<string> = new Set();
-type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown> | null;
-const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
-type GroupResult = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | null;
-const noGroupAtom: Atom.Atom<GroupResult> = Atom.make<GroupResult>(null);
-const noChatAtom: Atom.Atom<ChatResult> = Atom.make<ChatResult>(null);
-const noInboxAtom: Atom.Atom<InboxResult> = Atom.make<InboxResult>(null);
 const noPinsSupportedAtom = Atom.make(false);
 const noPinsAtom = Atom.make<AsyncResult.AsyncResult<KinChatPinsResult, unknown>>(
   AsyncResult.initial(),
 );
 const decodeChatId = Schema.decodeUnknownOption(KinChatId);
+
+const { useKinChatSession } = makeKinChatSessionHooks(kinHookApp);
+const { useKinChatFeedState } = makeKinChatFeedStateHooks(kinHookApp, kinOutbox);
+const { useKinChatReactions } = makeKinChatReactionHooks(kinHookApp);
+const { useKinComposerState } = makeKinComposerHooks(kinHookApp, kinOutbox);
+
+// Typing, read marks and a task chat's task change often: the feed reads the chat without them,
+// and only the pin, the header's mark and the composer read the task.
+const useWebChatFeed: KinChatSessionInput["useFeed"] = (feed, chat) => ({
+  result: useAtomValue(kinChatWithoutTask(feed)),
+  taskDropped: useAtomValue(kinChatTaskDropped(chat)),
+});
+
+function useWebChatSession(input: Omit<KinChatSessionInput, "useFeed">) {
+  // oxlint-disable-next-line react/hooks -- the session calls it once each render, as its own hook
+  return useKinChatSession({ ...input, useFeed: useWebChatFeed });
+}
 
 const KinConnectServer = kinLazy(() =>
   import("./KinConnectServer").then((module) => ({ default: module.KinConnectServer })),
@@ -317,9 +254,6 @@ const KinConnectServer = kinLazy(() =>
 const KinConnectServerButton = kinLazy(() =>
   import("./KinConnectServer").then((module) => ({ default: module.KinConnectServerButton })),
 );
-
-// Mirrors the host's reactable cards; the host still refuses the rest.
-const REACTABLE_WIDGETS = new Set(["choice", "task", "routine"]);
 
 type ChatViewProps = {
   readonly environmentId: EnvironmentId;
@@ -355,77 +289,31 @@ function Conversation(props: ChatViewProps) {
   // The route's host, not the saved one: every Kin host uses the same org id.
   const host = useKinHostAt(props.environmentId);
   const chatId = Option.getOrNull(decodeChatId(props.chatId));
-  const environmentId = host._tag === "host" ? host.environmentId : null;
-  const chatAtom: Atom.Atom<ChatResult> =
-    environmentId === null || chatId === null
-      ? noChatAtom
-      : kinClient.chat({ environmentId, input: { chatId } });
-  const inboxAtom: Atom.Atom<InboxResult> =
-    environmentId === null ? noInboxAtom : kinClient.inbox({ environmentId, input: {} });
-  // Typing and read marks change often, and so does a task chat's task: the feed reads the chat
-  // without them, and only the pin, the header's mark and the composer read the task.
-  const quiet = kinChatQuiet(chatAtom);
-  const chatResult = useAtomValue(kinChatWithoutTask(quiet.feed));
-  const streamDropped = useAtomValue(kinChatTaskDropped(chatAtom));
-  const inboxSlice = useAtomValue(kinChatInbox(inboxAtom, chatId, props.orgId));
-  const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
-  const canStopAll = useAtomValue(kinClient.chatStopAll.permissionAtom(props.environmentId));
-  const ownerLevel = useKinOwnerLevel(props.environmentId);
-  const state: KinChatScreenState =
-    chatId === null ? { _tag: "gone", reason: "not_found" } : kinChatScreenState(host, chatResult);
   const viewer = kinFeedViewer(
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
     props.orgId,
   );
-  const canRestore = useAtomValue(kinClient.leadRestore.permissionAtom(props.environmentId));
   const nowMs = useNowMinuteMs();
-  const chats = !inboxSlice.loaded
-    ? null
-    : inboxSlice.summary === undefined
-      ? []
-      : [inboxSlice.summary];
-  const reads = kinChatReads({ chatId, chats, canRestore });
-  const leadsAtom: Atom.Atom<LeadsResult> =
-    environmentId === null || reads.orgId === null || reads.leads === null
-      ? noLeadsAtom
-      : reads.leads === "agents"
-        ? kinClient.agents({ environmentId, orgId: reads.orgId })
-        : kinClient.leads({ environmentId, input: { orgId: reads.orgId } });
-  const leads = useAtomValue(leadsAtom);
-  // A group's row carries only the viewer's own member; who else is in it is read by name.
-  const groupAtom: Atom.Atom<GroupResult> =
-    environmentId === null || chatId === null || !reads.group
-      ? noGroupAtom
-      : kinClient.chatMembers({ environmentId, input: { chatId } });
-  const groupResult = useAtomValue(groupAtom);
-  // What was last read stays up while a change is read again.
-  const group = groupResult === null ? null : Option.getOrNull(AsyncResult.value(groupResult));
-  const screen = kinChatScreen({
-    chatId,
+  const resolve = useMessages();
+  const locale = useLocale();
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const session = useWebChatSession({
+    host,
+    routeEnvironmentId: props.environmentId,
     orgId: props.orgId,
+    chatId,
     viewer,
-    chats,
-    teamRoomId: inboxSlice.teamRoomId,
-    canRestore,
     namesKnown:
       host._tag === "host" && (host.probe._tag === "ready" || host.probe._tag === "noIdentity"),
     nowMs,
-    leads: leads?._tag === "Success" ? leads.value : null,
-    group,
+    ownerLevel,
+    resolve,
+    locale,
   });
-  const { summary, teamRoomId, ownedAgentId, lead, contact, isGroup, pairWith, muted, title } =
-    screen;
+  const { state, screen, summary, group, environmentId, chatAtom } = session;
+  const { lead, contact, isGroup, pairWith, muted, title, avatar } = screen;
   const about: KinLeadAbout | null =
     lead !== null ? { kind: "own", lead } : contact !== null ? { kind: "contact", contact } : null;
-  const restorable: KinAgentTarget | null =
-    screen.retired?.restorable == null || environmentId === null
-      ? null
-      : {
-          environmentId,
-          orgId: screen.retired.restorable.orgId,
-          agentId: screen.retired.restorable.agentId,
-          name: screen.retired.restorable.name,
-        };
   const [profileHeld, setProfileHeld] = useState(false);
   // A teammate's row on the Team page leads here with the lead's details already open.
   const profileRequested = useAtomValue(kinProfileRequestAtom) === chatId && chatId !== null;
@@ -434,76 +322,9 @@ function Conversation(props: ChatViewProps) {
     setProfileHeld(open);
     if (!open && profileRequested) appAtomRegistry.set(kinProfileRequestAtom, null);
   };
-  // Already read for every avatar; a group's @ list takes people's handles from it.
-  const profiles = useKinProfiles(
-    pairWith === null && !isGroup ? null : environmentId,
-    summary === undefined ? null : summary.orgId,
-  );
-  const { avatar } = screen;
-
-  const retry = () => {
-    if (environmentId === null) return;
-    if (state._tag === "error" && state.retry === "orgs") {
-      appAtomRegistry.refresh(kinClient.orgs({ environmentId, input: {} }));
-    } else {
-      appAtomRegistry.refresh(chatAtom);
-    }
-  };
-
-  const presence =
-    state._tag === "ready" && state.connected && state.chat.live
-      ? state.chat.value.presence
-      : NO_PRESENCE;
-  const tasks = state._tag === "ready" ? kinChatStatusLine(state.chat.value.widgets) : null;
-  const messages = state._tag === "ready" ? state.chat.value.messages : null;
-  const held = useKinLabelHold(presence);
-  const headerRow = kinWorkingLines(presence, nowMs, noStop, held).find(
-    (row) => avatar !== null && kinAgentAvatar(row.presence.agentId).seed === avatar.seed,
-  );
-  // A direct chat's agent: alive in the header, showing what its turn does.
-  const headerFace: KinFace | undefined =
-    avatar?.kind !== "agent" || isGroup || messages === null
-      ? undefined
-      : {
-          state: kinAgentFaceState(headerRow, kinLastTurnFailed(messages)),
-          landing: { turn: headerRow === undefined ? null : kinFaceTurn(headerRow), messages },
-          live: kinLiveFaces({ direct: true, lines: [] }).header,
-          quietSince: messages.at(-1)?.createdAt ?? null,
-        };
-  const pairProfile =
-    pairWith === null || profiles === null
-      ? undefined
-      : Option.getOrNull(AsyncResult.value(profiles))?.profiles.find(
-          (profile) => profile.personId === pairWith,
-        );
-  const away = pairProfile === undefined ? null : kinAwayLine(pairProfile, { mine: false });
-  const profileList =
-    profiles === null ? null : (Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? null);
-  const handles = new Map(profileList?.map((profile) => [profile.personId, profile.handle]));
-  const mentionable = isGroup
-    ? kinMentionTargets(group?.members ?? null, {
-        viewerPersonId: viewer.personId,
-        retiredAgents: viewer.retiredAgents ?? NO_RETIRED_AGENTS,
-        handles,
-      })
-    : NO_TARGETS;
-  const mentionNames = isGroup
-    ? kinMentionNames(group?.members ?? null, {
-        retiredAgents: viewer.retiredAgents ?? NO_RETIRED_AGENTS,
-        handles,
-      })
-    : NO_MENTION_NAMES;
-  const stopWords = useMessages();
-  const stopLocale = useLocale();
-  // A chat between people goes on while agents are stopped.
-  const stopLine = useKinStopLine(
-    environmentId === null || summary === undefined || pairWith !== null
-      ? null
-      : { environmentId, orgId: summary.orgId },
-    stopWords,
-    stopLocale,
-  );
-  const pinsOrgId = summary?.orgId ?? KinOrgId.make(props.orgId);
+  const away =
+    session.pairProfile === undefined ? null : kinAwayLine(session.pairProfile, { mine: false });
+  const pinsOrgId = session.orgKey;
   const pinsReady = state._tag === "ready" && environmentId !== null && chatId !== null;
   const pinsSupported = useAtomValue(
     pinsReady
@@ -517,14 +338,7 @@ function Conversation(props: ChatViewProps) {
       : noPinsAtom,
   );
   const hasPins = (Option.getOrUndefined(AsyncResult.value(pinsResult))?.pins.length ?? 0) > 0;
-  // A task's chat: its task on top, kept current by the chat's stream once it has one.
-  const taskHeld = summary?.task;
-  const isTaskChat =
-    taskHeld !== undefined || (state._tag === "ready" && state.chat.value.task !== undefined);
-  const dropped = streamDropped ?? kinTaskChatReadOnly(taskHeld);
-  const resolve = useMessages();
-  const pausedLead =
-    lead !== null && lead.paused !== undefined && lead.retired === undefined ? lead : null;
+  const { tasks, taskHeld } = session;
   const taskZones = useKinPinZones(
     { environmentId: props.environmentId, orgId: pinsOrgId },
     viewer.personId,
@@ -535,12 +349,14 @@ function Conversation(props: ChatViewProps) {
       <KinChatHeader
         title={title}
         avatar={avatar}
-        face={headerFace}
+        face={session.headerFace ?? undefined}
         taskFace={
-          isTaskChat ? <KinChatTaskFace taskAtom={kinChatTaskOf(chatAtom)} held={taskHeld} /> : null
+          session.isTaskChat ? (
+            <KinChatTaskFace taskAtom={kinChatTaskOf(chatAtom)} held={taskHeld} />
+          ) : null
         }
         tasks={
-          pausedLead !== null
+          session.paused !== null
             ? tasks === null
               ? resolve(KIN_PAUSED_CHAT.label)
               : `${resolve(KIN_PAUSED_CHAT.label)} · ${tasks}`
@@ -560,7 +376,7 @@ function Conversation(props: ChatViewProps) {
               : () => setProfileOpen(true)
         }
       />
-      {isTaskChat ? (
+      {session.isTaskChat ? (
         <KinChatTaskPin
           environmentId={props.environmentId}
           orgId={props.orgId}
@@ -610,7 +426,7 @@ function Conversation(props: ChatViewProps) {
             summary === undefined ||
             viewer.personId === null ||
             (about.kind === "own" ? about.lead.agentId : about.contact.agentId) ===
-              (leads?._tag === "Success" ? leads.value.teamAgentId : undefined)
+              session.leads?.teamAgentId
               ? null
               : kinChatPinned(summary, new Set([viewer.personId]))
           }
@@ -625,116 +441,23 @@ function Conversation(props: ChatViewProps) {
         <KinChatFeed
           // Paging, folds and follow belong to one chat.
           key={`${state.environmentId}:${props.chatId}`}
+          session={session}
+          ready={state}
           orgId={props.orgId}
           title={title ?? "Chat"}
-          environmentId={state.environmentId}
           chatId={chatId ?? (props.chatId as KinChatId)}
-          agentName={screen.agentName}
           landOn={props.message ?? null}
-          chat={state.chat}
-          connected={state.connected}
-          offline={state.offline}
-          error={state.error}
-          onRetry={retry}
           viewer={
-            isGroup
-              ? { ...viewer, resolve, memberNames: kinMemberNames(group?.members ?? null) }
+            isGroup && session.memberNames !== null
+              ? { ...viewer, resolve, memberNames: session.memberNames }
               : { ...viewer, resolve }
           }
-          mentionable={mentionable}
-          mentionNames={mentionNames}
-          handles={handles}
-          peers={quiet.peers}
-          draftText={quiet.draftText}
-          groupMembers={isGroup ? (group?.members ?? null) : null}
           onlyWhenNamed={group?.chat.defaultAnswerer === false && screen.mentionable.length > 0}
-          stopAll={
-            summary === undefined || chatId === null || !canStopAll
-              ? null
-              : () =>
-                  runKinCommand(appAtomRegistry, kinClient.chatStopAll, {
-                    environmentId: state.environmentId,
-                    input: { chatId },
-                  }).then((result) =>
-                    result._tag !== "Success"
-                      ? (kinStopRefusal(result) ?? "unanswered")
-                      : result.value.interrupted + result.value.cancelled > 0
-                        ? "stopped"
-                        : "nothing",
-                  )
-          }
-          unread={kinUnreadToMark(summary)}
-          presence={presence}
-          held={held}
-          mayStop={kinMayStopAgent({
-            canInterrupt,
-            direct: summary?.kind === "direct",
-            ownedAgentId,
-            retired: screen.retired !== null,
-            ownerLevel,
-            personId: viewer.personId,
-            groupAllows: isGroup ? group?.canStopAgents : undefined,
-          })}
-          stopLead={
-            summary === undefined
-              ? null
-              : (wakeupId, again) =>
-                  runKinCommand(
-                    appAtomRegistry,
-                    kinClient[again ? "leadInterruptAgain" : "leadInterrupt"],
-                    {
-                      environmentId: state.environmentId,
-                      input: { orgId: summary.orgId, wakeupId: wakeupId as KinWakeupId },
-                    },
-                  ).then((result) => kinStopRefusal(result) ?? result._tag === "Success")
-          }
-          stopsRefused={isGroup && group?.canStopAgents === false}
-          charter={screen.charter}
-          setsUp={screen.setsUp}
-          members={group?.members ?? summary?.members ?? []}
-          direct={kinChatDirect(summary)}
-          waitingChat={kinWaitingChat(summary)}
-          waiting={inboxSlice.waiting}
-          teamRoomId={teamRoomId}
-          ownsLead={ownedAgentId !== null}
-          about={screen.about}
-          readOnly={
-            dropped
-              ? resolve(KIN_TASK_DISCUSS_COPY.dropped)
-              : !screen.readOnly
-                ? null
-                : screen.noticesOnly
-                  ? KIN_NOTICES_ONLY_LINE
-                  : kinChatReadOnlyLine(
-                      pairWith === null
-                        ? {
-                            kind: "agent",
-                            name: screen.agentName,
-                          }
-                        : {
-                            kind: "person",
-                            name: pairProfile?.displayName ?? null,
-                            gone: screen.pairGone,
-                          },
-                    )
-          }
-          retired={screen.retired === null ? null : { name: screen.retired.name, restorable }}
-          paused={
-            pausedLead === null
-              ? null
-              : { orgId: pausedLead.orgId, agentId: pausedLead.agentId, name: pausedLead.name }
-          }
-          groupNotice={kinStopNotice(
-            stopLine,
-            screen.silentAnswerer === null
-              ? null
-              : kinRetiredGroupLine(screen.silentAnswerer, canRestore),
-          )}
         />
       ) : (
         <KinChatStateView
           state={state}
-          onRetry={retry}
+          onRetry={session.retry}
           draftKey={chatId === null ? null : kinDraftKey(props.environmentId, props.orgId, chatId)}
         />
       )}
@@ -914,171 +637,72 @@ function KinGoneDraft(props: { readonly draftKey: string }) {
 
 const offlineTime = kinWhenFormat("time");
 
-const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
-const NO_TARGETS: ReadonlyArray<KinMentionTarget> = [];
-const NO_MENTION_NAMES: ReadonlyArray<KinMentionName> = [];
+type ReadyChat = Extract<KinChatScreenState, { readonly _tag: "ready" }>;
+type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
 
 function KinChatFeed(props: {
+  /** The open chat's reads and what it offers (`useKinChatSession`). */
+  readonly session: KinChatSession;
+  readonly ready: ReadyChat;
   readonly orgId: string;
   readonly title: string;
-  readonly environmentId: EnvironmentId;
   readonly chatId: KinChatId;
-  readonly agentName: string | null;
   readonly landOn: string | null;
-  readonly chat: KinSynced<KinChatState>;
-  readonly connected: boolean;
-  /** Known unreachable, not just still on its first connection attempt. */
-  readonly offline: boolean;
-  readonly error: string | null;
-  readonly onRetry: () => void;
   readonly viewer: KinFeedViewer;
-  readonly unread: number | null;
-  readonly presence: ReadonlyArray<KinPresence>;
-  /** The chat's label hold, shared with the header face. */
-  readonly held: KinLabelHoldSnapshot;
-  /** Whether the viewer may stop this agent's run here; the host still decides. */
-  readonly mayStop: (agentId: string, presence?: KinPresence) => boolean;
-  /** Resolves to the host's refusal when it says this person may not stop it. */
-  readonly stopLead:
-    | ((wakeupId: string, again: boolean) => Promise<boolean | KinStopRefused>)
-    | null;
-  /** The host says this person may not stop agents in this group. */
-  readonly stopsRefused: boolean;
-  /** What the owner wrote this lead is for; the intro shows it before the first message. */
-  readonly charter: string | null;
-  /** The viewer's own Chief of staff, whose intro may name the company's answer. */
-  readonly setsUp: boolean;
-  readonly members: ReadonlyArray<KinChatMember>;
-  /** Who a message in this group can name, which the composer offers on `@`. */
-  readonly mentionable: ReadonlyArray<KinMentionTarget>;
-  /** Every name the host reads `@` against here, to show who a message named. */
-  readonly mentionNames: ReadonlyArray<KinMentionName>;
-  /** People's handles by person id, to tell apart two people with one name. */
-  readonly handles: ReadonlyMap<string, string>;
-  /** Who is typing and who has read, apart from the feed so they never redraw it. */
-  readonly peers: Atom.Atom<KinChatPeers | null>;
-  /** Live streaming text for one active draft, subscribed to only by its own row. */
-  readonly draftText: (draftId: string) => Atom.Atom<string | null>;
-  /** A group's members with their names; null outside a group. */
-  readonly groupMembers: KinChatMembersResult["members"] | null;
   /** The group's agents answer only when named. */
   readonly onlyWhenNamed: boolean;
-  /** Stops every agent answering here that this person may stop; null where it can't be asked. */
-  readonly stopAll: (() => Promise<"stopped" | "nothing" | "unanswered" | KinStopRefused>) | null;
-  /** Undefined until the chat is read: its cards show their neutral form meanwhile. */
-  readonly direct: boolean | undefined;
-  /** A direct chat's agent, which messages can wait on; null until the chat is known. */
-  readonly waitingChat: KinWaitingChat;
-  /** The viewer's open waiting items from the inbox; null until it is read. */
-  readonly waiting: ReadonlyArray<KinWaitingItem> | null;
-  /** The org's Team room, where a discussion's outcome links to. */
-  readonly teamRoomId: KinChatId | null;
-  readonly ownsLead: boolean;
-  /** What the owner of someone else's lead wrote for the people it talks to. */
-  readonly about: string | null;
-  /** The viewer reads this chat and can no longer write in it: the line saying so. */
-  readonly readOnly: string | null;
-  /** This direct chat's agent is retired: its history stays, with Restore where the owner may. */
-  readonly retired: { readonly name: string; readonly restorable: KinAgentTarget | null } | null;
-  /** This direct chat's own agent is paused: said over the composer, with Resume where allowed. */
-  readonly paused: {
-    readonly orgId: KinOrgId;
-    readonly agentId: KinAgentId;
-    readonly name: string;
-  } | null;
-  /** Said over the composer of a group whose answering agent is retired. */
-  readonly groupNotice: string | null;
 }) {
+  const { session, ready } = props;
+  const { environmentId, connected } = ready;
+  const chat = ready.chat;
+  const live = chat.value;
+  const { screen } = session;
   const router = useRouter();
   const listRef = useRef<LegendListRef | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const markedSeq = useRef(0);
-  const attemptedSeq = useRef(0);
-  const marking = useRef(false);
-  const lastRequest = useRef(0);
+  const composerHandle = useRef<KinComposerHandle | null>(null);
+  const openingLine = useRef(false);
   const nowMs = useNowMinuteMs();
-  const draftKey = kinDraftKey(props.environmentId, props.orgId, props.chatId);
+  const draftKey = kinDraftKey(environmentId, props.orgId, props.chatId);
   const previewKey = kinPreviewKey(draftKey);
-  const [heldPaging, setPaging] = useState<KinPaging>(initialKinPaging);
-  const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(new Set());
-  // Opens on today's and yesterday's messages; "Load earlier activity" shows the rest held.
-  const [allHeld, setAllHeld] = useState(false);
   const gt = useGT();
   const lineWords = useMessages();
-  const [follow, setFollow] = useState(() =>
-    initialKinFeedFollow(
-      kinLatestReadableSeq(props.chat.value.messages, props.chat.value.presence),
-    ),
-  );
-  // Per wake-up, so a new run starts with a fresh Stop and one agent's Stop never shows on another.
-  const [stops, setStops] = useState<ReadonlyMap<string, KinStopState>>(new Map());
-  const [stopPressedAt, setStopPressedAt] = useState<ReadonlyMap<string, number>>(new Map());
-  const [latestStop] = useState(kinLatestStop);
-  // The host refused a group Stop: the Stop dialog says who may, instead of a failure.
-  const [stopRefused, setStopRefused] = useState(false);
-  // A Stop that never lands is usable again after a while, as on a coding thread.
-  const composerStops = useKinStopsNow(stops, stopPressedAt);
   // This person's last send here, from the box, an intro prompt or Retry: the composer's Stop waits on it.
   const [sentAt, setSentAt] = useState<number | null>(null);
-
-  const live = props.chat.value;
-  const paging = kinActivePaging(heldPaging, live);
-  const outbox = useAtomValue(kinOutbox.chatAtom(props.environmentId, props.chatId));
-  const dayStartMs = (() => {
-    const day = new Date(nowMs);
-    day.setHours(0, 0, 0, 0);
-    return day.getTime();
-  })();
-  const dayStart = new Date(dayStartMs);
-  const viewerMemberId = kinViewerMemberId(props.members, props.viewer.personId);
-  const [heldLine, setHeldLine] = useState<KinNewLineHold | null>(null);
+  const members = session.group?.members ?? session.summary?.members ?? [];
+  const groupMembers = screen.isGroup ? (session.group?.members ?? null) : null;
+  const { readOnly, retired, paused, presence } = session;
+  // Under the main view the chat is mounted but unseen, so nothing in it is read.
   const covered = useKinChatCovered();
-  const [wasCovered, setWasCovered] = useState(covered);
-  if (covered !== wasCovered) {
-    setWasCovered(covered);
-    // Back from the main view, what came while it covered the chat is new, as on opening it.
-    const latest = kinLatestReadableSeq(live.messages, live.presence);
-    if (!covered && heldLine !== null && latest > heldLine.upTo) setHeldLine(null);
-  }
-  const newLine = kinNextNewLineHold(
-    heldLine,
-    props.chatId,
-    kinOwnReadSeq(live, viewerMemberId),
-    heldLine?.upTo ?? kinLatestReadableSeq(live.messages, live.presence),
-  );
-  if (newLine !== heldLine) setHeldLine(newLine);
-  const [heldCut, setHeldCut] = useState<KinRecentCut | null>(null);
-  const recentCut = kinRecentCut(heldCut, dayStart, live.messages);
-  if (recentCut !== heldCut) setHeldCut(recentCut);
-  const feed = kinChatFeedRows({
+  const visible = useKinPageVisible();
+  const feedState = useKinChatFeedState({
+    environmentId,
     chatId: props.chatId,
-    live,
-    earlier: paging.earlier,
-    exhausted: paging.exhausted,
-    outbox,
+    chat,
+    connected,
     viewer: props.viewer,
-    expandedRuns,
-    dayStart,
-    teamRoomId: props.teamRoomId,
-    direct: props.direct === true,
-    formatTime: formatKinMessageTime,
+    members,
+    teamRoomId: screen.teamRoomId,
+    direct: session.direct,
     landOn: props.landOn,
-    caughtUp: props.chat.live,
-    ownsLead: props.ownsLead,
-    agentName: props.agentName,
-    retired: props.retired !== null,
-    readOnly: props.readOnly !== null,
-    newLine,
-    waiting: props.waiting,
-    recentSince: allHeld ? null : (recentCut?.since ?? null),
-    recentUpTo: recentCut?.upTo ?? null,
+    ownsLead: screen.ownedAgentId !== null,
+    agentName: screen.agentName,
+    retired: retired !== null,
+    readOnly: readOnly !== null,
+    waiting: session.inboxSlice.waiting,
+    unread: session.unread,
+    markRead: session.markRead,
+    covered,
+    visible,
+    nowMs,
+    formatTime: formatKinMessageTime,
   });
-  const { followsEnd, unseen } = kinChatFeedFollow(
-    feed.visibleMessages,
-    follow,
-    props.viewer.personId,
-  );
-  const { streamed, widgets, rows, display, landIndex, openRow } = feed;
+  const { feed, paging, loading, canLoadEarlier, loadEarlier, showHeld, toggleRun } = feedState;
+  const { followsEnd, unseen, followRef, transition, reading, viewerMemberId } = feedState;
+  const landedRef = feedState.landed;
+  const marked = feedState.landMarked;
+  const outbox = feedState.outbox;
+  const { streamed, widgets, rows, display, landIndex, openRow, showIntro, hiddenEarlier } = feed;
   // One polite line for screen readers: this person's last send, and each reply after opening.
   const lastSend = outbox.at(-1);
   const reply = rows.findLast((row) => row.type === "message" && !row.own);
@@ -1101,242 +725,66 @@ function KinChatFeed(props: {
               : gt`Sending…`;
     setHeard({ outbox, reply: reply?.key, line });
   }
-  const echoedKey = feed.echoed.join("\n");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message
-  useEffect(() => {
-    if (echoedKey !== "") kinOutbox.forgetEchoed(new Set(echoedKey.split("\n")));
-  }, [echoedKey]);
-  const hasWaitingRefusal = outbox.some(
-    (entry) => entry.state === "waiting" && entry.refusal !== undefined,
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles a refused send once a later live stream read doesn't carry it
-  useEffect(() => {
-    if (!props.chat.live || !hasWaitingRefusal || props.chat.savedAt === null) return;
-    const readAt = new Date(props.chat.savedAt);
-    if (Number.isNaN(readAt.getTime())) return;
-    const ids = new Set<string>();
-    for (const message of streamed.messages) {
-      if (message.clientMessageId !== undefined && message.clientMessageId !== null)
-        ids.add(message.clientMessageId);
-    }
-    void kinOutbox.settleUnseen(props.environmentId, props.chatId, ids, readAt);
-  }, [
-    props.environmentId,
-    props.chatId,
-    props.chat.live,
-    props.chat.savedAt,
-    hasWaitingRefusal,
-    streamed.messages,
-  ]);
   const replyRetry = useKinReplyRetry(
     kinClient.retryReply,
     appAtomRegistry,
-    props.environmentId,
+    environmentId,
     lineWords,
   );
-  const canReactHere = useAtomValue(kinClient.react.permissionAtom(props.environmentId));
-  const react = useAtomCommand(kinClient.react, "react");
-  const canReact =
-    canReactHere &&
-    viewerMemberId !== null &&
-    props.members.some((member) => member.memberId === viewerMemberId && member.role !== "guest");
-  const membersById = indexKinMembersById(props.members);
-  const reactorName = (memberId: string) => {
-    const member = membersById.get(memberId);
-    if (member === undefined) return null;
-    return member.principal._tag === "agent"
-      ? (props.viewer.agentNames.get(member.principal.agentId) ?? lineWords(msg("Agent")))
-      : (props.viewer.memberNames?.get(memberId) ?? lineWords(msg("Member")));
-  };
-  const { landOn } = props;
-  const landed = useRef<string | null>(null);
-  const openingLine = useRef(false);
-  // The message a row opened, tinted a moment once it has loaded so the eye lands on it.
-  const [markDone, setMarkDone] = useState<string | null>(null);
-
-  const { stopLead } = props;
-  const waiting = useKinWaiting(kinWaiting, kinWaitingWatcher, {
-    key:
-      props.viewer.personId === null
-        ? null
-        : {
-            environmentId: props.environmentId,
-            personId: props.viewer.personId,
-            chatId: props.chatId,
-          },
-    chat: props.waitingChat,
-    live: props.connected && props.chat.live,
-    presence: props.presence,
-    messages: props.chat.value.messages,
+  const reactions = useKinChatReactions({
+    environmentId,
+    members,
+    viewer: props.viewer,
+    reactions: streamed.reactions,
+    resolve: lineWords,
   });
-  const setStopState = (wakeupId: string, state: KinStopState) =>
-    setStops((current) => new Map(current).set(wakeupId, state));
-  const refuse = (wakeupIds: ReadonlyArray<string>) => {
-    for (const wakeupId of wakeupIds) setStopState(wakeupId, "idle");
-    setStopPressedAt((current) => {
-      const next = new Map(current);
-      for (const wakeupId of wakeupIds) next.delete(wakeupId);
-      return next;
-    });
-    setStopRefused(true);
-  };
-  const onStop =
-    stopLead === null
+  const waitingKey =
+    props.viewer.personId === null
       ? null
-      : (wakeupId: string) => {
-          // What waits behind it is held before the Stop goes anywhere.
-          waiting.stopped(wakeupId);
-          if (composerStops.get(wakeupId) === "stopping") return;
-          const at = kinNowMs();
-          setStopState(wakeupId, "stopping");
-          setStopPressedAt((current) => new Map(current).set(wakeupId, at));
-          // Stopping holds until the wake-up's presence clears; past the window it asks again.
-          // Any press after the first asks afresh: the first request may still be in flight.
-          const sent = stopLead(wakeupId, stopPressedAt.has(wakeupId)).then((outcome) => {
-            if (typeof outcome === "boolean") return outcome;
-            // Only a group's Stop dialog says the refusal; elsewhere it stays a failed Stop.
-            if (props.direct !== false) return false;
-            refuse([wakeupId]);
-            return true;
-          });
-          void latestStop(wakeupId, sent).then((ok) => {
-            if (!ok) setStopState(wakeupId, "failed");
-          });
-        };
-
-  const { stopAll } = props;
-  const onStopAll =
-    onStop === null || stopAll === null
-      ? null
-      : (wakeupIds: ReadonlyArray<string>) => {
-          const at = kinNowMs();
-          for (const wakeupId of wakeupIds) {
-            waiting.stopped(wakeupId);
-            setStopState(wakeupId, "stopping");
-          }
-          setStopPressedAt((current) => {
-            const next = new Map(current);
-            for (const wakeupId of wakeupIds) next.set(wakeupId, at);
-            return next;
-          });
-          // One call stops them together, and the agents still waiting to answer. A host
-          // without it is asked for each running one instead.
-          void stopAll().then((outcome) => {
-            if (outcome === "stopped") return;
-            // Refused is an answer: asking for each agent would only be refused again.
-            if (typeof outcome === "object") return refuse(wakeupIds);
-            if (outcome === "nothing") {
-              for (const wakeupId of wakeupIds) setStopState(wakeupId, "finished");
-              return;
-            }
-            for (const wakeupId of wakeupIds) {
-              const sent = stopLead!(wakeupId, true).then((outcome) => outcome === true);
-              void latestStop(wakeupId, sent).then((stopped) => {
-                if (!stopped) setStopState(wakeupId, "failed");
-              });
-            }
-          });
-        };
-  const seenMembers = kinSeenByMembers(props.groupMembers, props.handles);
+      : { environmentId, personId: props.viewer.personId, chatId: props.chatId };
+  const waiting = useKinWaiting(kinWaiting, kinWaitingWatcher, {
+    key: waitingKey,
+    chat: session.waitingChat,
+    live: connected && chat.live,
+    presence,
+    messages: live.messages,
+  });
+  const stops = useKinChatStops({
+    stopLead: session.stopLead,
+    stopAll: session.stopAll,
+    direct: session.direct,
+    holdWaiting: waiting.stopped,
+  });
+  const seenMembers = kinSeenByMembers(groupMembers, session.handles);
   const ownLatest =
-    props.groupMembers === null ? null : kinLatestOwnMessage(live.messages, props.viewer.personId);
+    groupMembers === null ? null : kinLatestOwnMessage(live.messages, props.viewer.personId);
 
-  const { earlierPage, latestSeq, showIntro, hiddenEarlier } = feed;
-  const loading = paging.request !== null;
-  const canLoadEarlier = props.connected && earlierPage !== null;
-  const showHeld = () => {
-    transition({ type: "page-start" });
-    setAllHeld(true);
-    transition({ type: "page-settled", added: true });
-  };
-
-  const { connected, unread } = props;
-  // Under the main view the chat is mounted but unseen, so nothing in it is read.
-  const focused = useKinPageVisible() && !covered;
-  const markRead = (seq: number) =>
-    runKinCommand(appAtomRegistry, kinClient.markRead, {
-      environmentId: props.environmentId,
-      input: { chatId: props.chatId, seq },
-    }).then((result) => result._tag === "Success");
-  const seesEnd = followsEnd && focused && connected && props.chat.live;
-  const reading = useRef({ markRead, seesEnd, latestSeq, unread, connected, focused });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what the reader has seen, one call in flight at a time
+  // What works for this chat besides the lines under the feed: hand-offs and task workers too.
+  const workingAtom = kinClient.chatWorking({ environmentId, input: { chatId: props.chatId } });
+  const workingRead = useAtomValue(workingAtom);
+  const workingChats = useAtomValue(kinInboxWorkingChats(session.inboxAtom));
+  const rereadKey = kinWorkingRereadKey({ presence, workingChats });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the chat's hand-offs again when a turn here or another chat's work starts or ends; the host pushes those, never a timer
   useEffect(() => {
-    const next = { markRead, seesEnd, latestSeq, unread, connected, focused };
-    if (kinMarkReadRearms(reading.current, next)) attemptedSeq.current = markedSeq.current;
-    reading.current = next;
-    const send = () => {
-      const current = reading.current;
-      if (marking.current) return;
-      const seq = kinSeqToMarkRead({
-        ...current,
-        markedSeq: markedSeq.current,
-        attemptedSeq: attemptedSeq.current,
-      });
-      if (seq === null) return;
-      marking.current = true;
-      attemptedSeq.current = seq;
-      void current.markRead(seq).then((marked) => {
-        marking.current = false;
-        if (marked) markedSeq.current = Math.max(markedSeq.current, seq);
-        send();
-      });
-    };
-    send();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- markRead is rebuilt each render; the ref carries the latest.
-  }, [seesEnd, latestSeq, unread, connected, focused]);
-
-  // Read by scroll listeners in the same frame as the person's input, before React renders.
-  const followRef = useRef(follow);
-  const transition = (event: KinFeedFollowEvent) => {
-    const next = resolveKinFeedFollow(followRef.current, event);
-    if (next === followRef.current) return;
-    followRef.current = next;
-    setFollow(next);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the atom is keyed by this chat; the key is what moves.
+    appAtomRegistry.refresh(workingAtom);
+  }, [rereadKey]);
+  const trailNow = useKinPresenceNow(presence.some(kinPresenceNeedsClock));
+  const working = {
+    presence,
+    widgets: live.widgets,
+    messages: live.messages,
+    handoffs: Option.getOrNull(AsyncResult.value(workingRead))?.handoffs ?? [],
+    workingChats,
+    agentNames: props.viewer.agentNames,
+    now: trailNow,
   };
+  const trail = useKinChatWorkTrail({ ...working, mayStop: session.mayStop, stops: stops.stops });
+  const opens = new Map(kinChatWorkingItems(working).map((item) => [item.key, item.open]));
+
   const rail = useKinChatRail(rows, listRef, () =>
     transition({ type: "navigated", seq: reading.current.latestSeq }),
   );
-
-  const loadEarlier = () => {
-    if (!canLoadEarlier || earlierPage === null || loading) return;
-    const request = ++lastRequest.current;
-    // Starts from the paging that fits the stream, so pages dropped by a reset stay dropped.
-    setPaging({
-      ...paging,
-      anchorSeq: paging.anchorSeq ?? live.messages[0]?.seq ?? null,
-      request,
-      error: null,
-    });
-    transition({ type: "page-start" });
-    void kinClient.readHistoryPage(props.environmentId, earlierPage).then((exit) => {
-      if (lastRequest.current !== request) return;
-      setPaging((current) =>
-        Exit.isSuccess(exit)
-          ? {
-              ...current,
-              earlier: applyKinChatHistory(current.earlier, exit.value),
-              exhausted: !exit.value.hasMore,
-              request: null,
-            }
-          : { ...current, request: null, error: KIN_CHAT_COPY.earlierFailed },
-      );
-      transition({
-        type: "page-settled",
-        added: Exit.isSuccess(exit) && exit.value.messages.length > 0,
-      });
-    });
-  };
-
-  const seekBefore = feed.landPage?.beforeSeq ?? null;
-  const pageFailed = paging.error !== null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads back, a page at a time, to the message the chat was opened on; stops at the chat's start or a failed page
-  useEffect(() => {
-    if (seekBefore === null || pageFailed || loading || !canLoadEarlier) return;
-    if (landed.current === landOn) return;
-    loadEarlier();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- loadEarlier is rebuilt each render and reads the page these name.
-  }, [seekBefore, pageFailed, loading, canLoadEarlier, landOn, landed]);
 
   const openKind = openRow?.kind ?? null;
   const openKey = openRow?.key ?? null;
@@ -1345,10 +793,11 @@ function KinChatFeed(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list, outside React, to the requested message or the "New" line on open
   useEffect(() => {
     if (openKind === null || openKey === null || openIndex < 0) return;
-    if (openKind === "new-line" ? landed.current !== null : landed.current === openKey) return;
+    if (openKind === "new-line" ? landedRef.current !== null : landedRef.current === openKey)
+      return;
     // Leave the scroll position alone when the reader already moved away before the backlog arrived.
     if (openKind === "new-line" && !followsEnd && !openingLine.current) {
-      landed.current = openKey;
+      landedRef.current = openKey;
       return;
     }
     // Let go of the end first, so the list's pin to its end can't take the reader back down.
@@ -1357,7 +806,7 @@ function KinChatFeed(props: {
       return transition({ type: "land", seq: reading.current.latestSeq });
     }
     openingLine.current = false;
-    landed.current = openKey;
+    landedRef.current = openKey;
     const list = listRef.current;
     if (list === null) return;
     let active = true;
@@ -1376,14 +825,7 @@ function KinChatFeed(props: {
       active = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- transition reads only refs and the stable setFollow.
-  }, [openKind, openKey, openIndex, openViewPosition, followsEnd, listRef, landed]);
-  const marked = landOn !== null && landIndex >= 0 && markDone !== landOn;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: the mark on the message a row opened lasts a moment, then goes
-  useEffect(() => {
-    if (!marked || landOn === null) return;
-    const timer = setTimeout(() => setMarkDone(landOn), KIN_LAND_MARK_MS);
-    return () => clearTimeout(timer);
-  }, [marked, landOn]);
+  }, [openKind, openKey, openIndex, openViewPosition, followsEnd, listRef, landedRef]);
 
   const checkEnd = () => {
     const isAtEnd = listRef.current?.getState().isAtEnd ?? true;
@@ -1422,39 +864,62 @@ function KinChatFeed(props: {
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const jumpToEnd = () => {
     transition({ type: "jump-to-end" });
-    transition({ type: "seen", seq: latestSeq });
+    transition({ type: "seen", seq: feed.latestSeq });
     void listRef.current?.scrollToEnd({ animated: !prefersReducedMotion });
   };
-
-  const toggleRun = (runId: string) => {
-    setExpandedRuns((current) => {
-      const next = new Set(current);
-      if (!next.delete(runId)) next.add(runId);
-      return next;
-    });
+  // Every message a row draws, for a reply's quote and a jump to the message it answers.
+  const messageRows = new Map<string, MessageRow>();
+  for (const row of rows) {
+    if (row.type === "message") messageRows.set(row.message.messageId, row);
+    else if (row.type === "cards")
+      for (const one of [row.first, ...row.tasks]) messageRows.set(one.message.messageId, one);
+  }
+  const jumpToMessage = (messageId: string, viewPosition: number) => {
+    const index = rows.findIndex(
+      (row) =>
+        (row.type === "message" && row.message.messageId === messageId) ||
+        (row.type === "cards" &&
+          [row.first, ...row.tasks].some((one) => one.message.messageId === messageId)),
+    );
+    if (index < 0) return;
+    transition({ type: "navigated", seq: reading.current.latestSeq });
+    void listRef.current?.scrollToIndex({ index, animated: !prefersReducedMotion, viewPosition });
+  };
+  const authorOf = (row: MessageRow) => (row.own ? gt`You` : row.authorLabel);
+  const quoteOf = (messageId: KinMessageId | null | undefined): KinQuoted | null => {
+    if (messageId == null) return null;
+    const row = messageRows.get(messageId);
+    if (row === undefined)
+      return { author: null, line: gt`Replying to an earlier message`, onOpen: null };
+    const target = kinReplyTarget(row.message, authorOf(row));
+    return {
+      author: target.author,
+      line: target.line,
+      onOpen: () => jumpToMessage(messageId, 0.3),
+    };
+  };
+  const openStep = (step: KinWorkTrailStep) => {
+    const open = opens.get(step.key) ?? null;
+    if (open === null || open.kind === "end") return null;
+    if (open.kind === "message") return () => jumpToMessage(open.messageId, 0.3);
+    return () =>
+      void router.navigate({
+        to: "/kin/$environmentId/$orgId/$chatId",
+        params: { environmentId, orgId: props.orgId, chatId: open.chatId },
+      });
   };
 
-  const sendText = async (
-    body: string,
-    attachments: ReadonlyArray<KinAttachment> = [],
-    images: ReadonlyArray<Blob> = [],
-    refs: ReadonlyArray<KinMessageRef> = [],
-  ) => (await sendBody(body, attachments, images, refs)) === "queued";
-
-  const sendBody = async (
-    body: string,
-    attachments: ReadonlyArray<KinAttachment> = [],
-    images: ReadonlyArray<Blob> = [],
-    refs: ReadonlyArray<KinMessageRef> = [],
-  ): Promise<KinWaitingSendResult> => {
+  const sendMessage = async (message: KinComposerMessage) => {
+    const { attachments = [], images = [], refs = [], replyTo = null } = message;
     const queued = await kinOutbox.enqueue({
-      environmentId: props.environmentId,
+      environmentId,
       chatId: props.chatId,
-      body,
+      body: message.body,
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(refs.length > 0 ? { refs } : {}),
+      ...(replyTo === null ? {} : { replyTo }),
     });
-    if (queued._tag !== "queued") return queued._tag;
+    if (queued._tag !== "queued") return false;
     setSentAt(kinNowMs());
     kinLocalPreviews.remember(
       queued.entry.clientMessageId,
@@ -1462,17 +927,14 @@ function KinChatFeed(props: {
     );
     jumpToEnd();
     void deliverKinOutbox();
-    return "queued";
+    return true;
   };
 
-  const developerHints = useKinDeveloperHints(props.environmentId);
+  const developerHints = useKinDeveloperHints(environmentId);
   const hints = developerHints
-    ? kinDeveloperChatHints(props.chat.value.messages, {
-        presence: props.presence,
-        connected: props.connected,
-      })
+    ? kinDeveloperChatHints(live.messages, { presence, connected })
     : null;
-  const reactionsByMessage = indexKinReactionsByMessage(streamed.reactions);
+  const canReply = feed.composer === "open";
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
     group?: Extract<KinChatRow, { readonly type: "cards" }>,
@@ -1480,49 +942,39 @@ function KinChatFeed(props: {
     const { message } = item;
     const shown = display.get(item.key);
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
-    const chips = kinReactionChipsForMessage(
-      reactionsByMessage.get(message.messageId),
-      viewerMemberId,
-      reactorName,
-    );
-    // The host refuses reactions on approval and deferral cards.
-    const reactable =
-      canReact &&
-      message.status === "posted" &&
-      (message.widgetId === null || (widget !== undefined && REACTABLE_WIDGETS.has(widget.type)));
+    const reacting = reactions.forMessage(message, widget);
     return (
       <>
         <KinMessageRow
           row={item}
           head={shown?.head ?? null}
-          direct={props.direct}
+          direct={session.direct}
           widget={widget}
-          environmentId={props.environmentId}
+          environmentId={environmentId}
           viewerPersonId={props.viewer.personId}
           firstName={props.viewer.firstName ?? null}
-          heldFor={kinHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
-          readOnly={props.readOnly !== null}
+          heldFor={kinHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
+          readOnly={readOnly !== null}
           orgId={props.orgId}
-          reactions={chips}
-          onReact={
-            reactable
-              ? (emoji: KinReactionEmoji) =>
-                  void react({
-                    environmentId: props.environmentId,
-                    input: kinReactionToggle(chips, message.messageId, emoji),
-                  })
+          reactions={reacting.chips}
+          onReact={reacting.onReact}
+          replyQuote={quoteOf(message.replyTo)}
+          onReply={
+            canReply && message.status === "posted" && message.author._tag !== "system"
+              ? () => composerHandle.current?.reply(kinReplyTarget(message, authorOf(item)))
               : null
           }
+          onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           previewKey={previewKey}
-          connected={props.connected}
+          connected={connected}
           developer={
             hints === null ? null : { chatId: props.chatId, hint: kinDeveloperHint(message, hints) }
           }
-          mentionNames={props.mentionNames}
+          mentionNames={session.mentionNames}
           seenBy={
-            ownLatest?.messageId === message.messageId && props.connected ? (
+            ownLatest?.messageId === message.messageId && connected ? (
               <KinSeenByLine
-                peers={props.peers}
+                peers={session.quiet.peers}
                 seq={ownLatest.seq}
                 members={seenMembers}
                 viewerMemberId={viewerMemberId}
@@ -1546,7 +998,7 @@ function KinChatFeed(props: {
         {kinChatAgreementCandidate(message, props.viewer.personId) ? (
           <KinChatPromises
             key={message.messageId}
-            environmentId={props.environmentId}
+            environmentId={environmentId}
             orgId={message.orgId}
             result="open"
             messageId={message.messageId}
@@ -1565,9 +1017,9 @@ function KinChatFeed(props: {
           <KinReplyFooter
             standalone
             message={item.message}
-            environmentId={props.environmentId}
+            environmentId={environmentId}
             orgId={props.orgId}
-            connected={props.connected}
+            connected={connected}
           />
         );
       case "cards":
@@ -1583,12 +1035,9 @@ function KinChatFeed(props: {
               onOpenAgents={
                 item.openAgents ? () => openKinSettings(router.history, "agents") : null
               }
-              retryDisabled={!props.connected || replyRetry.busy}
+              retryDisabled={!connected || replyRetry.busy}
               onRetry={
-                retry === null ||
-                !replyRetry.allowed ||
-                props.readOnly !== null ||
-                props.retired !== null
+                retry === null || !replyRetry.allowed || readOnly !== null || retired !== null
                   ? null
                   : () => {
                       void replyRetry.run(retry).then((failure) => {
@@ -1597,17 +1046,15 @@ function KinChatFeed(props: {
                     }
               }
               open={
-                item.open === null
-                  ? null
-                  : { target: item.open, environmentId: props.environmentId, orgId: props.orgId }
+                item.open === null ? null : { target: item.open, environmentId, orgId: props.orgId }
               }
               discussion={
-                item.discussionId === null || props.teamRoomId === null
+                item.discussionId === null || screen.teamRoomId === null
                   ? null
                   : {
                       discussionId: item.discussionId,
-                      teamRoomId: props.teamRoomId,
-                      environmentId: props.environmentId,
+                      teamRoomId: screen.teamRoomId,
+                      environmentId,
                       orgId: props.orgId,
                     }
               }
@@ -1618,11 +1065,11 @@ function KinChatFeed(props: {
                   <KinAskInPlaceCard
                     askId={inPlace.askId}
                     ended={item.message.askRef?.ended?.ending ?? null}
-                    environmentId={props.environmentId}
+                    environmentId={environmentId}
                     orgId={props.orgId}
                     viewerPersonId={props.viewer.personId}
                     chatId={item.message.chatId}
-                    direct={props.direct}
+                    direct={session.direct}
                   />
                 </div>
               </div>
@@ -1636,9 +1083,9 @@ function KinChatFeed(props: {
         return (
           <KinRelayRow
             row={item}
-            environmentId={props.environmentId}
+            environmentId={environmentId}
             orgId={props.orgId}
-            teamRoomId={props.teamRoomId}
+            teamRoomId={screen.teamRoomId}
             previewKey={previewKey}
           />
         );
@@ -1646,11 +1093,12 @@ function KinChatFeed(props: {
         return (
           <KinPendingRow
             entry={item.entry}
-            connected={props.connected}
-            environmentId={props.environmentId}
+            connected={connected}
+            environmentId={environmentId}
             orgId={props.orgId}
             previewKey={previewKey}
             continues={item.continues}
+            replyQuote={quoteOf(item.entry.replyTo)}
             onEdit={() =>
               void kinOutbox.discard(item.entry.clientMessageId).then((body) => {
                 if (body === null) return;
@@ -1672,10 +1120,10 @@ function KinChatFeed(props: {
         return (
           <KinDraftRow
             row={item}
-            environmentId={props.environmentId}
+            environmentId={environmentId}
             orgId={props.orgId}
-            direct={props.direct === true}
-            draftTextAtom={props.draftText(item.draft.draftId)}
+            direct={session.direct === true}
+            draftTextAtom={session.quiet.draftText(item.draft.draftId)}
           />
         );
     }
@@ -1683,25 +1131,20 @@ function KinChatFeed(props: {
 
   const notice =
     kinStaleNotice(
-      {
-        connected: props.connected,
-        offline: props.offline,
-        live: props.chat.live,
-        savedAt: props.chat.savedAt,
-      },
+      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt },
       "idle",
       (date) => offlineTime.format(date),
     )?.message ?? null;
 
   const intro =
-    showIntro && props.agentName !== null ? (
+    showIntro && screen.agentName !== null ? (
       <KinIntro
-        environmentId={props.environmentId}
+        environmentId={environmentId}
         orgId={props.orgId}
-        agentName={props.agentName}
-        charter={props.charter}
-        setsUp={props.setsUp}
-        onSend={(text) => void sendText(text)}
+        agentName={screen.agentName}
+        charter={screen.charter}
+        setsUp={screen.setsUp}
+        onSend={(text) => void sendMessage({ body: text })}
         onStart={(text) => {
           appAtomRegistry.set(kinDraftAtom(draftKey), text);
           composerRef.current?.focus();
@@ -1711,12 +1154,12 @@ function KinChatFeed(props: {
 
   const header = (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-4 pb-3 pt-3">
-      {props.error === null ? null : (
+      {ready.error === null ? null : (
         <div className="flex flex-col items-start gap-2">
           <Alert variant="error">
-            <AlertDescription>{props.error}</AlertDescription>
+            <AlertDescription>{ready.error}</AlertDescription>
           </Alert>
-          <Button size="sm" variant="outline" onClick={props.onRetry}>
+          <Button size="sm" variant="outline" onClick={session.retry}>
             {lineWords(KIN_RETRY)}
           </Button>
         </div>
@@ -1752,7 +1195,7 @@ function KinChatFeed(props: {
     </div>
   );
 
-  const retiredEmpty = props.retired === null ? null : kinRetiredEmptyChat(props.retired.name);
+  const retiredEmpty = retired === null ? null : kinRetiredEmptyChat(retired.name);
   const empty = feed.empty
     ? (intro ?? (
         <Empty size="compact">
@@ -1760,22 +1203,23 @@ function KinChatFeed(props: {
             <EmptyTitle>
               {retiredEmpty !== null
                 ? retiredEmpty.title
-                : props.agentName === null
+                : screen.agentName === null
                   ? KIN_CHAT_COPY.none
-                  : KIN_CHAT_COPY.sayHello(props.agentName)}
+                  : KIN_CHAT_COPY.sayHello(screen.agentName)}
             </EmptyTitle>
             <EmptyDescription>
               {retiredEmpty !== null
                 ? retiredEmpty.detail
-                : props.agentName === null
+                : screen.agentName === null
                   ? KIN_CHAT_COPY.empty
-                  : (props.about ?? KIN_CHAT_COPY.emptyDirect)}
+                  : (screen.about ?? KIN_CHAT_COPY.emptyDirect)}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ))
     : null;
 
+  const { onStop, onStopAll } = stops;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <p className="sr-only" aria-live="polite" aria-atomic="true">
@@ -1803,8 +1247,16 @@ function KinChatFeed(props: {
               renderItem({ item })
             )
           }
-          // Both reach rows only through renderItem, which the list doesn't watch.
-          extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, hints]}
+          // These reach rows only through renderItem, which the list doesn't watch.
+          extraData={[
+            marked,
+            streamed.widgets,
+            streamed.reactions,
+            reactions.canReact,
+            display,
+            hints,
+            canReply,
+          ]}
           estimatedItemSize={72}
           recycleItems={false}
           alignItemsAtEnd
@@ -1828,26 +1280,24 @@ function KinChatFeed(props: {
           ListEmptyComponent={empty}
           ListFooterComponent={
             <>
-              {props.groupMembers === null || !props.connected ? null : (
+              {groupMembers === null || !connected ? null : (
                 <KinTypingLine
-                  peers={props.peers}
+                  peers={session.quiet.peers}
                   members={seenMembers}
                   viewerMemberId={viewerMemberId}
                 />
               )}
               <KinPresenceLines
-                environmentId={props.environmentId}
+                environmentId={environmentId}
                 presence={
                   // The paused line over the composer already says why the message waits.
-                  props.paused === null
-                    ? props.presence
-                    : props.presence.filter((line) => line.state !== "paused")
+                  paused === null ? presence : presence.filter((line) => line.state !== "paused")
                 }
-                held={props.held}
-                direct={props.direct === true}
-                messages={props.chat.value.messages}
-                showName={props.direct !== true}
-                stops={stops}
+                held={session.held}
+                direct={session.direct === true}
+                messages={live.messages}
+                showName={session.direct !== true}
+                stops={stops.stops}
                 agentNames={props.viewer.agentNames}
               />
             </>
@@ -1886,7 +1336,7 @@ function KinChatFeed(props: {
         ) : null}
         {notice === null ? (
           <KinStandInLine
-            environmentId={props.environmentId}
+            environmentId={environmentId}
             className="pb-2 text-center text-xs text-muted-foreground"
           />
         ) : (
@@ -1894,46 +1344,59 @@ function KinChatFeed(props: {
             {notice}
           </p>
         )}
-        {props.groupNotice === null ? null : (
+        {session.groupNotice === null ? null : (
           <p role="status" className="pb-2 text-center text-xs text-muted-foreground">
-            {props.groupNotice}
+            {session.groupNotice}
           </p>
         )}
-        {feed.composer === "retired" && props.retired !== null ? (
+        {feed.composer === "retired" && retired !== null ? (
           <div role="status" className="flex flex-col items-center gap-2 py-3">
             <p className="text-center text-sm text-muted-foreground">
-              {kinRetiredChatLine(props.retired.name, props.retired.restorable !== null)}
+              {kinRetiredChatLine(retired.name, retired.restorable !== null)}
             </p>
-            {props.retired.restorable === null ? null : (
-              <KinRestoreAgent agent={props.retired.restorable} />
-            )}
+            {retired.restorable === null ? null : <KinRestoreAgent agent={retired.restorable} />}
           </div>
         ) : feed.composer === "read-only" ? (
           <p role="status" className="py-3 text-center text-sm text-muted-foreground">
-            {props.readOnly}
+            {readOnly}
           </p>
         ) : (
           <>
-            {props.paused === null ? null : (
-              <KinPausedLine environmentId={props.environmentId} {...props.paused} />
-            )}
-            <KinWaitingRows waiting={waiting} onEdit={(body) => restoreDraft(draftKey, body)} />
+            {paused === null ? null : <KinPausedLine environmentId={environmentId} {...paused} />}
+            {connected && chat.live && trail.steps.length > 0 ? (
+              <div className="pb-2">
+                <KinWorkTrail
+                  environmentId={environmentId}
+                  trail={trail}
+                  presence={presence}
+                  onStop={onStop}
+                  openStep={openStep}
+                />
+              </div>
+            ) : null}
+            {/* Wave 3.3's KinApprovalDock mounts here, between the work trail and the composer. */}
             <KinComposer
-              waiting={waiting.offered ? waiting : null}
+              handle={composerHandle}
+              waiting={waiting}
+              onMove={
+                waitingKey === null
+                  ? null
+                  : (id, to) => void kinWaitingWatcher.move(waitingKey, id, to)
+              }
               draftKey={draftKey}
-              environmentId={props.environmentId}
-              pendingRefKey={kinPendingRefKey(props.environmentId, props.chatId)}
+              environmentId={environmentId}
+              pendingRefKey={kinPendingRefKey(environmentId, props.chatId)}
               recipient={props.title}
               textareaRef={composerRef}
-              onSend={sendText}
-              mentionable={props.mentionable}
+              onSend={sendMessage}
+              mentionable={session.mentionable}
               onlyWhenNamed={props.onlyWhenNamed}
               typing={{
-                environmentId: props.environmentId,
+                environmentId,
                 chatId: props.chatId,
                 enabled:
-                  props.connected &&
-                  (props.groupMembers ?? []).some(
+                  connected &&
+                  (groupMembers ?? []).some(
                     (member) =>
                       member.leftAt === null &&
                       member.principal._tag === "person" &&
@@ -1943,19 +1406,19 @@ function KinChatFeed(props: {
               sentAt={sentAt}
               stop={
                 // Offline a Stop can't reach the host, and the working state may be stale.
-                onStop === null || !props.connected
+                onStop === null || !connected
                   ? null
                   : {
-                      presence: props.presence,
-                      mayStop: props.mayStop,
-                      stops: composerStops,
+                      presence,
+                      mayStop: session.mayStop,
+                      stops: stops.composerStops,
                       agentNames: props.viewer.agentNames,
                       onStop,
                       onStopAll,
-                      ask: props.direct === false,
-                      refused: stopRefused,
-                      refusedByRule: props.stopsRefused,
-                      forgetRefused: () => setStopRefused(false),
+                      ask: session.direct === false,
+                      refused: stops.stopRefused,
+                      refusedByRule: session.stopsRefused,
+                      forgetRefused: stops.forgetRefused,
                     }
               }
             />
@@ -2148,24 +1611,36 @@ function KinIntro(props: {
   );
 }
 
-const lengthFormat = new Intl.NumberFormat();
 const noop = () => {};
+
+/** What a send carries from the box, the intro or Retry to the outbox. */
+interface KinComposerMessage {
+  readonly body: string;
+  readonly attachments?: ReadonlyArray<KinAttachment>;
+  readonly images?: ReadonlyArray<Blob>;
+  readonly refs?: ReadonlyArray<KinMessageRef>;
+  readonly replyTo?: KinMessageId | null;
+}
+
+/** How the feed writes into the composer. */
+interface KinComposerHandle {
+  /** Puts a message in the reply line over the box, and the caret in the box. */
+  readonly reply: (target: KinReplyTarget) => void;
+}
 
 /**
  * The chat's text box. A send goes to the outbox, which shows it at once and delivers it when the
- * host is reachable. Enter sends; Shift+Enter adds a line.
+ * host is reachable. Enter sends; Shift+Enter adds a line. While an agent works, Stop sits beside
+ * Send whatever is typed; the reply, a doc section and the queue sit in one bar over the box.
  */
 function KinComposer(props: {
+  readonly handle: RefObject<KinComposerHandle | null>;
   readonly draftKey: string;
   readonly environmentId: EnvironmentId;
   readonly recipient: string;
-  readonly textareaRef: React.RefObject<HTMLTextAreaElement | null>;
-  readonly onSend: (
-    body: string,
-    attachments: ReadonlyArray<KinAttachment>,
-    images: ReadonlyArray<Blob>,
-    refs: ReadonlyArray<KinMessageRef>,
-  ) => Promise<boolean>;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** False when the outbox didn't keep it, and the words go back in the box. */
+  readonly onSend: (message: KinComposerMessage) => Promise<boolean>;
   /** Where a doc section pointed at for this chat waits until it is sent. */
   readonly pendingRefKey: string;
   /** Who the message can name, offered on `@`; a named agent answers it. */
@@ -2175,54 +1650,73 @@ function KinComposer(props: {
   readonly typing: Parameters<typeof useKinTypingSender>[0];
   /** When this person last sent in this chat, from any send path; null before any. */
   readonly sentAt: number | null;
-  /** What an empty composer's Stop can end; null where this person can stop nothing here. */
+  /** What Stop can end; null where this person can stop nothing here. */
   readonly stop: KinComposerStopProps | null;
-  /** While a direct chat's agent works: a message can wait for its reply instead. */
-  readonly waiting: Pick<KinWaitingControls, "add"> | null;
+  /** This chat's waiting messages: a message can queue behind the agent's reply. */
+  readonly waiting: KinWaitingControls;
+  /** Moves a queued message; null where the order can't change here. */
+  readonly onMove: ((id: string, to: number) => void) | null;
 }) {
-  const { draftKey, environmentId, recipient, textareaRef, onSend } = props;
+  const { draftKey, environmentId, recipient, textareaRef } = props;
   const typing = useKinTypingSender(props.typing);
   const m = useMessages();
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const waitShortcut = { context: { composerFocus: true, turnRunning: true } };
-  // The text a wait was refused for, and why: said until the box changes.
-  const [refused, setRefused] = useState<{ readonly text: string; readonly why: string } | null>(
-    null,
-  );
-  // Where the caret is, and the text the suggestions were last dismissed for.
-  const [caret, setCaret] = useState(0);
-  const [dismissed, setDismissed] = useState<string | null>(null);
   const atom = kinDraftAtom(draftKey);
   const text = useAtomValue(atom);
-  const pendingAtom = kinPendingRefAtom(props.pendingRefKey);
-  const pending = useAtomValue(pendingAtom);
-  const full = useAtomValue(kinOutbox.fullAtom(environmentId));
   const files = useKinComposerAttachments({
     environmentId,
     draftKey,
     photoMaxEdge: KIN_CHAT_PHOTO_MAX_EDGE,
   });
+  const composer = useKinComposerState({
+    environmentId,
+    draft: {
+      text,
+      read: () => appAtomRegistry.get(atom),
+      write: (next) => appAtomRegistry.set(atom, next),
+    },
+    pendingRefKey: props.pendingRefKey,
+    mentionable: props.mentionable,
+    files: { count: files.count, blockReason: files.blockReason, refusal: files.refusal },
+    waiting: props.waiting,
+    stop: props.stop,
+    sentAt: props.sentAt,
+    onSend: async ({ body, refs, replyTo }) => {
+      // A failed upload loses nothing: the words come back to the box.
+      const settled = await files.settle();
+      if (settled._tag === "blocked") return false;
+      typing.stopped();
+      if (body.length === 0 && settled.attachments.length === 0) return false;
+      const kept = await props.onSend({
+        body,
+        attachments: settled.attachments,
+        images: settled.images,
+        refs,
+        replyTo,
+      });
+      if (kept) files.clear();
+      return kept;
+    },
+  });
+  useImperativeHandle(props.handle, () => ({
+    reply: (target) => {
+      composer.setReplyTo(target);
+      textareaRef.current?.focus();
+    },
+  }));
+  const pending = composer.context.pendingRef;
   const pickPhotos = useAtomValue(kinPickPhotosAtom(draftKey));
   const pickedOnArrival = () => appAtomRegistry.set(kinPickPhotosAtom(draftKey), false);
-  const [sending, setSending] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const length = text.trim().length;
-  const tooLong = length > KIN_MESSAGE_MAX_LENGTH;
-  const hasContent = length > 0 || files.count > 0;
-  const canSend = hasContent && !tooLong && !full && files.blockReason === null && !sending;
-  const now = useKinSendHoldNow(props.sentAt);
-  // As in a coding thread: with nothing typed or attached, the Send spot is Stop while an agent
-  // works. Enter never stops: it only sends, and an empty box sends nothing.
-  const action =
-    props.stop === null || sending
-      ? ({ kind: "send" } as const)
-      : kinComposerAction({ ...props.stop, hasContent, sentAt: props.sentAt, now });
+  const { hasContent, canSend, sending, stop } = composer;
   // A group's Stop dialog: the runs it opened on, and whether it has stopped any yet.
   const [asking, setAsking] = useState<{
     readonly wakeupIds: ReadonlyArray<string>;
     readonly sent: boolean;
   } | null>(null);
+  const now = useKinSendHoldNow(props.sentAt);
   const stopView =
     props.stop === null || asking === null
       ? ({ kind: "none" } as const)
@@ -2238,68 +1732,11 @@ function KinComposer(props: {
       : props.stop.refused || (asking !== null && props.stop.refusedByRule)
         ? kinStopDialogCopy(m).cannotStopHere
         : null;
-  const hint = tooLong
-    ? KIN_COMPOSER_COPY.tooLong(
-        lengthFormat.format(length),
-        lengthFormat.format(KIN_MESSAGE_MAX_LENGTH),
-      )
-    : full
-      ? KIN_COMPOSER_COPY.tooMany
-      : files.blockReason;
-  const notice = hint ?? files.refusal ?? (refused?.text === text ? refused.why : null);
 
-  const send = async (choice: KinSendChoice = KIN_WAITING_DEFAULT) => {
-    const drafted = appAtomRegistry.get(atom);
-    const body = drafted.trim();
-    if (body.length > KIN_MESSAGE_MAX_LENGTH) return;
-    if (choice === "wait" && props.waiting !== null) {
-      const onlyText = kinWaitingRefusal(files.count, appAtomRegistry.get(pendingAtom) !== null);
-      if (onlyText !== null) return setRefused({ text: drafted, why: onlyText });
-      if (body.length === 0) return;
-      // The same guard as Send: a second press while this one saves does nothing.
-      setSending(true);
-      const added = await props.waiting.add(body).finally(() => setSending(false));
-      // Not saved in this browser: the text stays as typed, and the notice line says so.
-      if (added === "notSaved") return setRefused({ text: drafted, why: KIN_WAITING_COPY.notKept });
-      if (added === "added") {
-        // Only once it is kept; anything typed meanwhile stays.
-        const typed = appAtomRegistry.get(atom);
-        appAtomRegistry.set(atom, typed.startsWith(drafted) ? typed.slice(drafted.length) : typed);
-        return textareaRef.current?.focus();
-      }
-    }
-    setSending(true);
-    // `deliver` rejects only if a rejection escapes the outbox; the button must come back either way.
-    await deliver(drafted, body).catch(() => undefined);
-    setSending(false);
+  const send = async (choice?: KinSendChoice) => {
+    const result = await composer.send(choice);
     // A clicked Send went disabled while it sent, which drops focus: the next message starts here.
-    textareaRef.current?.focus();
-  };
-
-  const deliver = async (drafted: string, body: string) => {
-    // The text stays in the box while files upload, so a failed upload loses nothing.
-    const settled = await files.settle();
-    if (settled._tag === "blocked") return;
-    typing.stopped();
-    if (body.length === 0 && settled.attachments.length === 0) return;
-    const held = appAtomRegistry.get(pendingAtom);
-    // The words leave the box as their Sending bubble appears; anything typed meanwhile stays.
-    const typed = appAtomRegistry.get(atom);
-    const took = typed.startsWith(drafted);
-    if (took) appAtomRegistry.set(atom, typed.slice(drafted.length));
-    // A rejection counts as not kept (`send` drops it anyway); React Compiler can't take `finally`.
-    const kept = await onSend(
-      body,
-      settled.attachments,
-      settled.images,
-      held === null ? [] : [held.ref],
-    ).catch(() => false);
-    if (!kept) {
-      if (took) appAtomRegistry.set(atom, drafted + appAtomRegistry.get(atom));
-      return;
-    }
-    if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
-    files.clear();
+    if (result !== "refused") textareaRef.current?.focus();
   };
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -2314,25 +1751,24 @@ function KinComposer(props: {
   const dropsFiles = (event: DragEvent<HTMLFormElement>) =>
     files.canAttach && event.dataTransfer.types.includes("Files");
 
-  const mention = dismissed === text ? null : kinMentionQuery(text, caret, props.mentionable);
-  // The highlighted suggestion, kept only for the query it was moved in.
-  const mentionKey = mention === null ? "" : text.slice(mention.start, caret);
-  const [moved, setMoved] = useState({ key: "", index: 0 });
-  const activeMention =
-    mention === null || moved.key !== mentionKey
-      ? 0
-      : Math.min(moved.index, mention.matches.length - 1);
+  const mention = composer.mention.query;
+  const activeMention = composer.mention.active;
   const mentionListId = useId();
   const pickMention = (target: KinMentionTarget) => {
-    if (mention === null) return;
-    const next = kinApplyMention(text, mention.start, caret, target.insert);
-    appAtomRegistry.set(atom, next.text);
-    setCaret(next.cursor);
+    const cursor = composer.mention.pick(target);
+    if (cursor === null) return;
     // The caret moves once React has written the new text into the box.
     requestAnimationFrame(() => {
       textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(next.cursor, next.cursor);
+      textareaRef.current?.setSelectionRange(cursor, cursor);
     });
+  };
+  const stopNow = (targets: NonNullable<typeof stop>) => {
+    const wakeupIds = targets.targets.map((target) => target.wakeupId);
+    if (props.stop === null) return;
+    if (props.stop.ask && targets.several) setAsking({ wakeupIds, sent: false });
+    else if (wakeupIds.length > 1 && props.stop.onStopAll !== null) props.stop.onStopAll(wakeupIds);
+    else for (const wakeupId of wakeupIds) props.stop.onStop(wakeupId);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -2340,17 +1776,18 @@ function KinComposer(props: {
     if (mention !== null) {
       if (event.key === "Escape") {
         event.preventDefault();
-        setDismissed(text);
+        composer.mention.dismiss();
         return;
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
+        const by = event.key === "ArrowDown" ? 1 : -1;
         const count = mention.matches.length;
-        const step = event.key === "ArrowDown" ? 1 : count - 1;
-        const index = (activeMention + step) % count;
-        setMoved({ key: mentionKey, index });
+        composer.mention.move(by);
         // A long list scrolls in its own box; the chosen name stays in sight.
-        document.getElementById(`${mentionListId}-${index}`)?.scrollIntoView({ block: "nearest" });
+        document
+          .getElementById(`${mentionListId}-${(activeMention + by + count) % count}`)
+          ?.scrollIntoView({ block: "nearest" });
         return;
       }
       if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
@@ -2359,8 +1796,13 @@ function KinComposer(props: {
         return;
       }
     }
+    if (event.key === "Escape" && composer.replyTo !== null) {
+      event.preventDefault();
+      composer.clearReplyTo();
+      return;
+    }
     if (
-      props.waiting !== null &&
+      composer.canQueue &&
       resolveShortcutCommand(event, keybindings, waitShortcut) === "composer.sendAlternate"
     ) {
       event.preventDefault();
@@ -2369,17 +1811,12 @@ function KinComposer(props: {
     }
     // The coding thread's Stop shortcut, where people set one: one agent, or all at once.
     if (
-      action.kind === "stop" &&
-      props.stop !== null &&
-      !action.stopping &&
+      stop !== null &&
+      !stop.stopping &&
       resolveShortcutCommand(event, keybindings, waitShortcut) === "thread.stop"
     ) {
       event.preventDefault();
-      const wakeupIds = action.targets.map((target) => target.wakeupId);
-      if (props.stop.ask && action.several) setAsking({ wakeupIds, sent: false });
-      else if (wakeupIds.length > 1 && props.stop.onStopAll !== null)
-        props.stop.onStopAll(wakeupIds);
-      else for (const wakeupId of wakeupIds) props.stop.onStop(wakeupId);
+      stopNow(stop);
       return;
     }
     if (event.key !== "Enter" || event.shiftKey) return;
@@ -2389,7 +1826,7 @@ function KinComposer(props: {
 
   return (
     <div className="flex flex-col gap-1">
-      <KinComposerNotice notice={notice} />
+      <KinComposerNotice notice={composer.notice} />
       {mention === null ? null : (
         <div
           id={mentionListId}
@@ -2423,19 +1860,13 @@ function KinComposer(props: {
           ))}
         </div>
       )}
-      {pending === null ? null : (
-        <div className="flex items-center gap-1 px-1">
-          <KinDocRefMark label={kinDocRefLabel(pending.ref)} />
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={`Remove ${kinDocRefLabel(pending.ref)}`}
-            onClick={() => appAtomRegistry.set(pendingAtom, null)}
-          >
-            <XIcon />
-          </Button>
-        </div>
-      )}
+      <KinComposerContextStrip
+        context={composer.context}
+        onClearReply={composer.clearReplyTo}
+        onClearRef={composer.clearPendingRef}
+        queue={{ ...composer.queue, move: props.onMove }}
+        onDone={() => textareaRef.current?.focus()}
+      />
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
           <div
@@ -2501,12 +1932,13 @@ function KinComposer(props: {
                         : `Message ${recipient}`
                   }
                   onChange={(event) => {
-                    appAtomRegistry.set(atom, event.target.value);
-                    setCaret(event.target.selectionStart);
+                    composer.setText(event.target.value, event.target.selectionStart);
                     typing.typed(event.target.value);
                   }}
                   onBlur={typing.stopped}
-                  onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+                  onSelect={(event) =>
+                    composer.mention.setCaret(event.currentTarget.selectionStart)
+                  }
                   onKeyDown={onKeyDown}
                   onPaste={onPaste}
                 />
@@ -2526,62 +1958,61 @@ function KinComposer(props: {
                     />
                   ) : null}
                 </div>
-                {action.kind === "stop" && props.stop !== null ? (
-                  <KinComposerStop
-                    action={action}
-                    stop={props.stop}
-                    onAsk={
-                      props.stop.ask && action.several
-                        ? () =>
-                            setAsking({
-                              wakeupIds: action.targets.map((target) => target.wakeupId),
-                              sent: false,
-                            })
-                        : null
-                    }
-                    // Stop turns into "Stopping…" and then goes: the person's place is the box.
-                    onStopped={() => textareaRef.current?.focus()}
-                  />
-                ) : (
-                  <div className="flex items-center gap-1">
-                    {props.waiting === null || !hasContent ? null : (
-                      <KinSendChoiceMenu
-                        disabled={!canSend}
-                        shortcut={shortcutLabelForCommand(
-                          keybindings,
-                          "composer.sendAlternate",
-                          waitShortcut,
-                        )}
-                        onChoose={(choice) => void send(choice)}
-                      />
-                    )}
-                    <ComposerPrimaryActions
-                      compact={false}
-                      canOperateThread
-                      pendingAction={null}
-                      isRunning={false}
-                      canInterrupt={false}
-                      isSendBusy={sending}
-                      sendDisabledReason={hint}
-                      isEnvironmentUnavailable={false}
-                      isPreparingWorktree={false}
-                      hasSendableContent={hasContent}
-                      onPreviousPendingQuestion={noop}
-                      onInterrupt={noop}
-                      {...(props.waiting === null
-                        ? {}
-                        : {
-                            onSubmitMessage: (event: MouseEvent<HTMLButtonElement>) => {
-                              // As in a coding thread: a modifier-click does the other.
-                              if (!event.metaKey && !event.ctrlKey) return;
-                              event.preventDefault();
-                              if (canSend)
-                                void send(KIN_WAITING_DEFAULT === "now" ? "wait" : "now");
-                            },
-                          })}
+                <div className="flex items-center gap-1">
+                  {/* Beside Send, never in its place: typing never hides it, and Send never moves. */}
+                  {stop === null || props.stop === null ? null : (
+                    <KinComposerStop
+                      targets={stop}
+                      stop={props.stop}
+                      onAsk={
+                        props.stop.ask && stop.several
+                          ? () =>
+                              setAsking({
+                                wakeupIds: stop.targets.map((target) => target.wakeupId),
+                                sent: false,
+                              })
+                          : null
+                      }
+                      // Stop turns into "Stopping…" and then goes: the person's place is the box.
+                      onStopped={() => textareaRef.current?.focus()}
                     />
-                  </div>
-                )}
+                  )}
+                  {!composer.canQueue || !hasContent ? null : (
+                    <KinSendChoiceMenu
+                      disabled={!canSend}
+                      shortcut={shortcutLabelForCommand(
+                        keybindings,
+                        "composer.sendAlternate",
+                        waitShortcut,
+                      )}
+                      onChoose={(choice) => void send(choice)}
+                    />
+                  )}
+                  <ComposerPrimaryActions
+                    compact={false}
+                    canOperateThread
+                    pendingAction={null}
+                    isRunning={false}
+                    canInterrupt={false}
+                    isSendBusy={sending}
+                    sendDisabledReason={composer.hint}
+                    isEnvironmentUnavailable={false}
+                    isPreparingWorktree={false}
+                    hasSendableContent={hasContent}
+                    onPreviousPendingQuestion={noop}
+                    onInterrupt={noop}
+                    {...(!composer.canQueue
+                      ? {}
+                      : {
+                          onSubmitMessage: (event: MouseEvent<HTMLButtonElement>) => {
+                            // As in a coding thread: a modifier-click does the other.
+                            if (!event.metaKey && !event.ctrlKey) return;
+                            event.preventDefault();
+                            if (canSend) void send(KIN_WAITING_DEFAULT === "now" ? "wait" : "now");
+                          },
+                        })}
+                  />
+                </div>
               </div>
             </form>
           </div>
@@ -2601,10 +2032,11 @@ function KinComposer(props: {
             if (asking !== null) setAsking({ ...asking, sent: true });
           }}
           onStopAll={(wakeupIds) => {
-            const stop = props.stop;
-            if (stop === null) return;
-            if (stop.onStopAll === null) for (const wakeupId of wakeupIds) stop.onStop(wakeupId);
-            else stop.onStopAll(wakeupIds);
+            const current = props.stop;
+            if (current === null) return;
+            if (current.onStopAll === null)
+              for (const wakeupId of wakeupIds) current.onStop(wakeupId);
+            else current.onStopAll(wakeupIds);
             if (asking !== null) setAsking({ ...asking, sent: true });
           }}
           onClose={() => {
@@ -2636,22 +2068,22 @@ interface KinComposerStopProps {
 }
 
 /**
- * The composer's Stop, in Send's place and at its size: one agent stops at once, several open a
- * menu of each still running (and Stop all), so a second click never stops another agent unasked.
- * While every run is stopping it reads "Stopping…" and does nothing.
+ * The composer's Stop, beside Send at its size: one agent stops at once, several open a menu of
+ * each still running (and Stop all), so a second click never stops another agent unasked. While
+ * every run is stopping it reads "Stopping…" and does nothing.
  */
 function KinComposerStop(props: {
-  readonly action: Extract<ReturnType<typeof kinComposerAction>, { readonly kind: "stop" }>;
+  readonly targets: NonNullable<ReturnType<typeof kinComposerStopTargets>>;
   readonly stop: KinComposerStopProps;
   readonly onStopped: () => void;
   /** Opens the group's Stop dialog instead; null where Stop stops at once. */
   readonly onAsk: (() => void) | null;
 }) {
   const { stop } = props;
-  const { targets, several } = props.action;
+  const { targets, several } = props.targets;
   const name = (agentId: string) => stop.agentNames.get(agentId) ?? "the agent";
   const [only] = targets;
-  const stopping = props.action.stopping || only === undefined;
+  const stopping = props.targets.stopping || only === undefined;
   const menu = !stopping && several && props.onAsk === null;
   const copy = kinStopDialogCopy(useMessages());
   const label = stopping

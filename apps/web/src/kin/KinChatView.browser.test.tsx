@@ -645,7 +645,7 @@ describe("sending from a chat", () => {
 });
 
 // The Send spot is Stop while an agent here works and the box is empty; the working line has none.
-describe("Stop sits where Send is", () => {
+describe("Stop sits beside Send", () => {
   it("stops the one working agent from the composer, and the line says it is stopping", async () => {
     setup(null);
     await using _screen = await screen("chat-one");
@@ -656,7 +656,8 @@ describe("Stop sits where Send is", () => {
     const box = page.getByRole("textbox");
     await userEvent.type(box, "x");
     await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
-    expect(stop.query()).toBeNull();
+    // Typing never hides Stop.
+    await expect.element(stop).toBeVisible();
     await userEvent.clear(box);
     // Enter in an empty box sends nothing and stops nothing.
     await userEvent.keyboard("{Enter}");
@@ -721,7 +722,7 @@ describe("Stop sits where Send is", () => {
     await vi.waitFor(() => expect(host.again).toBe(1));
   });
 
-  it("keeps Send in place for a moment after this person sends, so a double click can't stop", async () => {
+  it("keeps Send in its own place after this person sends, so a double click can't stop", async () => {
     setup(null);
     await using _screen = await screen("chat-hold");
     const box = page.getByRole("textbox");
@@ -751,12 +752,14 @@ describe("Stop sits where Send is", () => {
     expect(box.element()).toHaveValue("");
 
     const stop = page.getByRole("button", { name: "Stop Ada" });
-    await act(() => vi.advanceTimersByTime(KIN_SEND_HOLD_MS - 1));
-    expect(stop.query()).toBeNull();
-    expect(page.getByRole("button", { name: "Submit message" }).query()).not.toBeNull();
-
-    await act(() => vi.advanceTimersByTime(1));
+    const send = page.getByRole("button", { name: "Submit message" });
+    expect(stop.query()).not.toBeNull();
+    expect(send.query()).not.toBeNull();
+    // Stop never takes Send's place, so a second click on Send lands on Send.
+    expect(stop.element()).not.toBe(send.element());
+    await act(() => vi.advanceTimersByTime(KIN_SEND_HOLD_MS));
     await expect.element(stop).toBeVisible();
+    await expect.element(send).toBeVisible();
     expect(host.stopped).toEqual([]);
   });
 
