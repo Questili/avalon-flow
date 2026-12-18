@@ -526,7 +526,6 @@ describe("kin_place", () => {
       "social-accounts",
       "Settings › Connections › Social accounts",
     ],
-    ["where is developer mode?", "developer-panel", "Settings › Developer"],
     ["how do I stop all agents?", "stop-switch", "Settings › Agents › All agents"],
     [
       "where is my github username?",

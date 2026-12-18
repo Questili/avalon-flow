@@ -64,7 +64,6 @@ const reactTests = [
   "src/features/chats/widgets/KinHostTroubleCard.test.tsx",
   "src/features/threads/SecretRequestCard.kin.test.tsx",
   "src/features/chats/widgets/KinDeferralCard.test.tsx",
-  "src/features/chats/components/KinWorkingSheet.test.tsx",
   "src/features/chats/components/KinStopSheet.test.tsx",
   "src/features/chats/components/KinPresenceLine.test.tsx",
   "src/features/chats/components/KinJoinedBanner.test.tsx",

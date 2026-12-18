@@ -26,7 +26,6 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { InitialPass } from "../host/offlineCatchUp.ts";
 import { recordSkips } from "../host/offlineSkips.ts";
-import { unlessSealed } from "../replay/sealed.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
@@ -49,7 +48,7 @@ import { MINUTE_MS } from "../durations.ts";
 import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
 import type { CardTapAnswer } from "./cardTapDeliveries.ts";
-import { rememberNoTurn } from "../why/turnWrites.ts";
+import { rememberNoTurn } from "../agentReasons/turnWrites.ts";
 
 export { wakeEvent } from "./queueForMessage.ts";
 
@@ -414,16 +413,13 @@ const make = Effect.gen(function* () {
   // Subscribe before activation so nothing posted from here on is missed.
   const events = yield* hub.subscribeAll;
   const initialPass = yield* InitialPass;
-  yield* unlessSealed(
-    (initialPass?.lastAlive ?? noLastAlive).pipe(
-      Effect.flatMap((lastAlive) =>
-        catchUp(lastAlive, (message) =>
-          wake(message, { catchingUp: true }).pipe(noticeServices),
-        ).pipe(noticeServices),
-      ),
-      Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
+  yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
+    Effect.flatMap((lastAlive) =>
+      catchUp(lastAlive, (message) =>
+        wake(message, { catchingUp: true }).pipe(noticeServices),
+      ).pipe(noticeServices),
     ),
-  ).pipe(
+    Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
     Effect.andThen(
       Stream.runForEach(events, (event) =>
         event.type === "message.posted"
@@ -520,14 +516,9 @@ export const unconfiguredLayer = Layer.effectDiscard(
     );
     const events = yield* hub.subscribeAll;
     const initialPass = yield* InitialPass;
-    yield* unlessSealed(
-      (initialPass?.lastAlive ?? noLastAlive).pipe(
-        Effect.flatMap((lastAlive) =>
-          catchUp(lastAlive, (message) => explain(message, true), true),
-        ),
-        Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
-      ),
-    ).pipe(
+    yield* (initialPass?.lastAlive ?? noLastAlive).pipe(
+      Effect.flatMap((lastAlive) => catchUp(lastAlive, (message) => explain(message, true), true)),
+      Effect.flatMap((failedOrgs) => initialPass?.chatDone(failedOrgs) ?? Effect.void),
       Effect.andThen(
         Stream.runForEach(events, (event) =>
           event.type === "message.posted" ? explain(event.message, false) : Effect.void,

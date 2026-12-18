@@ -114,7 +114,7 @@ interface Turn {
   readonly reply: string;
 }
 
-/** kin-bench measures every prompt: with `<verify dir>/capture-prompts` present, each is kept with its tool list. */
+/** With `<verify dir>/capture-prompts` present, each is kept with its tool list. */
 async function capture({ directory, connect }: TurnHost, prompt: string) {
   const dir = NodePath.join(directory, "prompts");
   if (!NodeFS.existsSync(NodePath.join(directory, "capture-prompts"))) return;

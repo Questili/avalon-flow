@@ -1,5 +1,4 @@
 import { capText } from "../text.ts";
-import { isSealed } from "../replay/sealed.ts";
 import { KinChatError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -139,14 +138,6 @@ const unavailable = (message: string) => new KinChatError({ reason: "unavailable
 export const layer = Layer.effect(
   KinToolchain,
   Effect.gen(function* () {
-    if (yield* isSealed)
-      return KinToolchain.of({
-        ensure: Effect.fn("KinToolchain.ensure")(() =>
-          Effect.fail(unavailable("Document rendering is unavailable in a sealed copy.")),
-        ),
-        present: Effect.fn("KinToolchain.present")(() => Effect.undefined),
-        fonts: Effect.fn("KinToolchain.fonts")(() => Effect.undefined),
-      });
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { baseDir } = yield* ServerConfig;

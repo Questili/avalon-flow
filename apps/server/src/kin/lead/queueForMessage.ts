@@ -26,7 +26,7 @@ import { selectAnswerers, speakerOrder } from "../floor/KinFloor.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, queueLabel } from "../reply/KinPresence.ts";
 import { shortHash } from "../shortHash.ts";
-import { rememberNoTurn } from "../why/turnWrites.ts";
+import { rememberNoTurn } from "../agentReasons/turnWrites.ts";
 import { teammatesLimited } from "./KinBudget.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import * as LeadAccess from "./LeadAccess.ts";

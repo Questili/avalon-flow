@@ -31,8 +31,6 @@ import {
   urlRefusal,
 } from "../connections/EgressGuard.ts";
 import { ownHosts } from "../publicAddress.ts";
-import { denyReplayHttp } from "../replay/httpTransport.ts";
-import { isSealed } from "../replay/sealed.ts";
 import { sha256Hex } from "../shortHash.ts";
 import {
   OUTSIDE_MEDIA_SNIFF_BYTES,
@@ -1327,15 +1325,6 @@ export const layerFromClient = Layer.effect(KinOutsideMedia, make);
 
 /** Guarded DNS lookup on every socket (fake resolver in tests, `NodeDns.lookup` in production). */
 export const layerWithLookup = (resolve: Parameters<typeof layerWithGuardedLookup>[0]) =>
-  layerFromClient.pipe(
-    Layer.provide(
-      Layer.effect(
-        HttpClient.HttpClient,
-        Effect.gen(function* () {
-          return (yield* isSealed) ? denyReplayHttp : yield* HttpClient.HttpClient;
-        }),
-      ).pipe(Layer.provide(layerWithGuardedLookup(resolve))),
-    ),
-  );
+  layerFromClient.pipe(Layer.provide(layerWithGuardedLookup(resolve)));
 
 export const layer = layerWithLookup(NodeDns.lookup);

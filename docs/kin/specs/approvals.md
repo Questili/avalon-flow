@@ -2,19 +2,15 @@
 
 The code keeps the earlier name "Kin" in its identifiers (commands, file and folder names, environment variables, tool names), and this document writes them as they are.
 
-Avalon Flow no longer issues phone approval keys, creates pending actions, or runs signed grants. Stored
-approval cards are read-only. Code merges still happen in GitHub, not through Avalon Flow. Confirmations
+Avalon Flow no longer issues phone approval keys, creates pending actions, or runs signed grants. Code merges still happen in GitHub, not through Avalon Flow. Confirmations
 for money, mail, roles, access and connections still use their existing human-controlled paths.
 
 ## Compatibility
 
-Old `kin.approvals.*` requests retain their wire shapes and the owner-level routing gate. `listKeys` returns empty
-keys and activity so Settings on an older phone can open. The list stream and other requests return
-`unavailable` with “Approvals were removed from Avalon Flow. Nothing waits on you here.”
-`kin.levels.raise` also refuses. The existing reads and lowering of levels keep their gates.
+The old phone-signed approval requests and web settings route are no longer available.
+`kin.levels.raise` still refuses. The existing reads and lowering of levels keep their gates.
 
-The old web address opens Avalon Flow Settings. Tapping a saved approval notification on a current phone
-opens the named company's Chats after the usual link checks. Approval topics settle without reading
+Tapping a saved approval notification on a current phone opens the named company's Chats after the usual link checks. Approval topics settle without reading
 the old action tables.
 
 The approval tables stay during the compatibility window. A later migration can remove them only
@@ -40,6 +36,6 @@ operation also appends an entry to `kin_audit`'s per-company, trigger-protected 
 `kin_audit` (only its class and SHA-256 digest are sealed), and private calls (personal connections
 or `private_to` rows) seal a row digest plus non-private metadata only. `kin.audit.list` and
 `kin.audit.verify` are served through
-[retiredApprovals.ts](../../../apps/server/src/kin/retiredApprovals.ts) behind the owner-level
+[levelAndAuditHandlers.ts](../../../apps/server/src/kin/levelAndAuditHandlers.ts) behind the owner-level
 check, with `kin.audit.list` scoped per caller to match Recent use while `kin.audit.verify` checks
 the entire chain.

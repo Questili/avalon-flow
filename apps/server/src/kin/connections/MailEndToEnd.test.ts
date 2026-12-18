@@ -72,7 +72,6 @@ import {
   KinMailDigester,
   KinMailDigestUnavailable,
 } from "../arrivals/mailDigest.ts";
-import { whyHealthState } from "../why/healthState.ts";
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { catchUpMailGap, mailGapCatchUpOf } from "../arrivals/mailGapCatchUp.ts";
 import * as MailRules from "../arrivals/KinMailRules.ts";
@@ -1705,8 +1704,6 @@ it.effect("a failed digest wakes the agent a mail at a time, as before, and Heal
       const start = yield* Clock.currentTimeMillis;
       const mails = deliverHour(fake, start);
       const recorded = (yield* readMail(hello)).recorded;
-      const sql = yield* SqlClient.SqlClient;
-      const errors = whyHealthState(sql).handlerErrors.get(orgId) ?? 0;
       const given: Array<ReadonlyArray<DigestMail>> = [];
       yield* digestHeldMail(
         {
@@ -1725,7 +1722,6 @@ it.effect("a failed digest wakes the agent a mail at a time, as before, and Heal
       assert.isTrue(
         events.every((event) => event._tag === "pulse" && event.mailDigest === undefined),
       );
-      assert.strictEqual(whyHealthState(sql).handlerErrors.get(orgId), errors + 1);
       assert.lengthOf(mails, 3);
     }),
   ),

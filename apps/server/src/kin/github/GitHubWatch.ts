@@ -1,4 +1,3 @@
-import { isSealed } from "../replay/sealed.ts";
 import {
   githubWakeHasShell,
   KinAgentId,
@@ -2720,7 +2719,7 @@ const runtimeLayer = Layer.effectDiscard(
     const ticks = yield* Scheduler.Scheduler;
     const hook = yield* Effect.serviceOption(KinGitHubHook);
     if (Option.isSome(hook)) {
-      if (!(yield* isSealed)) yield* hook.value.serve(watch.look).pipe(Effect.forkScoped);
+      yield* hook.value.serve(watch.look).pipe(Effect.forkScoped);
       yield* ticks.register("kin-github-hook", hook.value.tick());
     }
     yield* ticks.register(
@@ -2757,7 +2756,6 @@ export const sendReview = Effect.fn("KinGitHubWatch.sendReview")(function* (
   },
   commitId?: string,
 ) {
-  if (yield* isSealed) return undefined;
   const api = yield* KinGitHubApi;
   if ((yield* api.connected()) === null) return undefined;
   if (input.body === undefined)
@@ -2916,7 +2914,6 @@ export const ownerGitHubReview = Effect.fn("KinGitHubWatch.ownerGitHubReview")(f
   input: Parameters<typeof sendReview>[1],
   commitId?: string,
 ) {
-  if (yield* isSealed) return undefined;
   const api = yield* KinGitHubApi;
   const account = yield* api.connected();
   if (account === null) return undefined;

@@ -37,7 +37,11 @@ import * as Kin from "./layer.ts";
 import { layerServerSettings } from "../server.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { registry } from "./replay/serverLayers.ts";
+import * as NodeEvents from "node:events";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { ServerConfig } from "../config.ts";
+import { beforeServing, exitOnSecondSignal, registry } from "./serverLayers.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { KinIdentity } from "./chat/KinIdentity.ts";
 import { KinChatRepository } from "./chat/KinChatRepository.ts";
@@ -289,6 +293,76 @@ it.effect("carries the running server's saved progress setting in a chat backlog
         ),
         Layer.provide(dormantLeadDependencies),
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+      ),
+    ),
+  ),
+);
+
+it.effect("the first stop signal leaves the clean stop running; a second exits at once", () =>
+  Effect.gen(function* () {
+    const hostOf = () => {
+      const signals = new NodeEvents.EventEmitter();
+      const exits: Array<number> = [];
+      const clock = { now: 0 };
+      const host = {
+        on: (event: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void) =>
+          signals.on(event, listener),
+        off: (event: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void) =>
+          signals.off(event, listener),
+        exit: (code: number) => void exits.push(code),
+        now: () => clock.now,
+      };
+      return { signals, exits, clock, host };
+    };
+    const stopped = hostOf();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(exitOnSecondSignal(stopped.host));
+        stopped.clock.now = 1_000;
+        stopped.signals.emit("SIGTERM", "SIGTERM");
+        assert.deepEqual(stopped.exits, []);
+        // A reflex double Ctrl-C, or the same signal sent to the group, keeps the clean stop.
+        stopped.clock.now = 1_300;
+        stopped.signals.emit("SIGINT", "SIGINT");
+        assert.deepEqual(stopped.exits, []);
+        stopped.clock.now = 1_600;
+        stopped.signals.emit("SIGINT", "SIGINT");
+        assert.deepEqual(stopped.exits, [130]);
+      }),
+    );
+    // Released, after a signal or without one, it leaves nothing listening.
+    assert.deepEqual(stopped.signals.eventNames(), []);
+    const ended = hostOf();
+    yield* Effect.scoped(Layer.build(exitOnSecondSignal(ended.host)));
+    assert.deepEqual(ended.signals.eventNames(), []);
+  }),
+);
+
+it.effect("refuses an old replay database before starting live workers", () =>
+  Effect.gen(function* () {
+    const { dbPath } = yield* ServerConfig;
+    let starts = 0;
+    const start = Effect.scoped(
+      Layer.build(
+        beforeServing(
+          Layer.effectDiscard(
+            Effect.sync(() => {
+              starts++;
+            }),
+          ),
+        ),
+      ),
+    );
+    yield* start;
+    yield* SqlClient.SqlClient.use(
+      (sql) => sql`CREATE TABLE kin_replay_seal (taken_at INTEGER)`,
+    ).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+    assert.strictEqual((yield* Effect.flip(start))._tag, "RetiredSnapshot");
+    assert.strictEqual(starts, 1);
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest("/private/tmp", { prefix: "kin-host-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
       ),
     ),
   ),

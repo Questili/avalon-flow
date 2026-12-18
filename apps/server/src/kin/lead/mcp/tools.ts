@@ -49,7 +49,7 @@ import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import * as Team from "../../team/KinTeam.ts";
 import * as PeopleRead from "../peopleRead.ts";
 import * as AgentRead from "../../host/agentRead.ts";
-import * as WhyRead from "../../why/agentRead.ts";
+import * as WhyRead from "../../agentReasons/agentRead.ts";
 import * as PeopleUpdate from "../peopleUpdate.ts";
 import * as AwaySet from "../awaySet.ts";
 import * as AgentUpdate from "../agentUpdate.ts";

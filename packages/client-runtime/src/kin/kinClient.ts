@@ -148,8 +148,6 @@ import { makeKinBankSenders } from "./kinBankSenders.ts";
 import { makeKinMailRules } from "./kinMailRulesRpc.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
 import { makeKinWatches } from "./kinWatches.ts";
-import { makeKinBlocks } from "./kinBlocksRpc.ts";
-import { makeKinWhy } from "./kinWhyClient.ts";
 import { makeKinOutsideMedia } from "./kinOutsideMedia.ts";
 
 /** A dropped connection can leave a read pending; "Load earlier" fails after this and offers Retry. */
@@ -875,8 +873,6 @@ export function makeKinClient<R, ER>(
     ...makeKinMailRules(runtime, kinGuardedRead),
     ...makeKinBillSenders(runtime, kinGuardedRead),
     ...makeKinWatches(runtime, kinGuardedRead),
-    ...makeKinBlocks(runtime, kinGuardedRead),
-    ...makeKinWhy(runtime, kinGuardedRead),
     ...makeKinOutsideMedia(runtime, kinGuardedRead),
     orgs: createKinQueryAtomFamily(runtime, {
       label: "kin:orgs",

@@ -30,7 +30,7 @@ import * as Kin from "../layer.ts";
 import * as Operations from "../operations/Operations.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import K276BackfillConnectionCalls from "../persistence/migrations/K276_BackfillConnectionCalls.ts";
-import { makeKinRetiredApprovalHandlers } from "../retiredApprovals.ts";
+import { makeKinLevelAndAuditHandlers } from "../levelAndAuditHandlers.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { KinAudit, kinAuditHash, layer as auditLayer } from "./Audit.ts";
 
@@ -471,7 +471,7 @@ describe("KinAudit", () => {
             ),
           ).pipe(
             Effect.flatMap((services) =>
-              makeKinRetiredApprovalHandlers(
+              makeKinLevelAndAuditHandlers(
                 {
                   sessionId,
                   subject: "browser",
@@ -810,7 +810,7 @@ describe("kin.audit RPCs", () => {
       if (Option.isNone(kin.services)) return assert.fail("Avalon Flow services missing");
       const services = kin.services.value;
       const handlersFor = (scopes: AuthenticatedSession["scopes"], kinServices = kin.services) =>
-        makeKinRetiredApprovalHandlers(
+        makeKinLevelAndAuditHandlers(
           { sessionId, subject: "browser", method: "browser-session-cookie", scopes },
           kinServices,
         );

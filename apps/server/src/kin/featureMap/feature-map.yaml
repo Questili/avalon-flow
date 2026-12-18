@@ -1820,22 +1820,6 @@ features:
     proof:
       - apps/web/src/kin/settings/KinStatementPasswordsSection.browser.test.tsx
 
-  - id: developer-panel
-    name: Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen
-    tab: settings
-    web: [settings, section:Developer]
-    phone: [SettingsKin, KinDeveloper]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [kin_why_read]
-    note: >-
-      Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut
-      and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet.
-      On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.
-    proof:
-      - apps/web/src/kin/KinDeveloper.browser.test.tsx
-      - apps/mobile/src/features/chats/KinDeveloperScreen.test.tsx
-      - packages/client-runtime/src/kin/kinDeveloper.test.ts
-
   - id: kins-computer
     name: Avalon Flow's computer, its space and backups, what stops agents now, and the fixes
     tab: settings
@@ -1851,8 +1835,7 @@ features:
       backup, turns running and what fails with its cause, the version and the last restart, with
       Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in
       the owner's chat with Chief of staff, which closes itself when the cause clears. A server that
-      is not an Avalon Flow host hides Free up space now and Backups. The web developer panel's
-      Allowances header links here.
+      is not an Avalon Flow host hides Free up space now and Backups.
     proof:
       - apps/server/src/kin/readRpcs.test.ts
       - apps/web/src/kin/settings/KinHostStatusPart.browser.test.tsx
@@ -2714,6 +2697,7 @@ features:
 unlisted:
   "rpc:kin.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
+  "tool:kin_why_read": Agents can look up recorded reasons in chat; there is no separate screen.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "phone:KinRecordLanding": Landing for a notification about a task, client, project or deal; draws the record's own screen with its Space under it.
@@ -2726,7 +2710,6 @@ unlisted:
   "phone:KinBillsAdd": Scan bills on a shared photo or PDF's landing (KinSharedFile); it opens the chat bills are added in at once.
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
-  # /settings/approvals is only a compatibility redirect to Kin Settings.
   "web:settings/company": The app's old address; opens Avalon Flow's Settings → Company details.
   "web:settings/check-ins": The app's old address; opens Avalon Flow's Settings → Check-ins.
   "web:settings/kin-connections": The app's old address; opens Avalon Flow's Settings → Connections.
@@ -2744,15 +2727,6 @@ unlisted:
   "rpc:kin.lead.access.list": Served; no client shows an agent's access grants yet.
   "rpc:kin.lead.access.grant": Served; no client grants an agent access yet.
   "rpc:kin.lead.access.revoke": Served; no client revokes an agent's access yet.
-  "rpc:kin.approvals.list": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.get": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.challenge": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.submitGrant": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.reject": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.keyChallenge": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.registerKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.revokeKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
-  "rpc:kin.approvals.listKeys": Retired; returns empty keys and activity to an old phone during the same compatibility window.
   "rpc:kin.audit.list": Served behind owner-level check; lists entries from kin_audit's sealed hash chain.
   "rpc:kin.audit.verify": Served behind owner-level check; verifies kin_audit's per-company hash chain.
   "rpc:kin.levels.get": Served; no client shows levels yet.

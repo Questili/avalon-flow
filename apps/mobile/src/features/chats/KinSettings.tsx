@@ -41,7 +41,6 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { useSettingsPageBack } from "../settings/useSettingsPageBack";
 import { useKinTab, kinTabFoot } from "./components/KinTab";
 import { KinBriefsSection } from "./KinBriefs";
-import { KinDeveloperSettings } from "./KinDeveloperScreen";
 import { KinMailRulesSettingsRow } from "./connections/KinMailRules";
 import { KinRulesSettingsRow } from "./KinRulesScreen";
 import { KinDealsSettingsRow } from "./KinDealsSettings";
@@ -316,7 +315,6 @@ export function KinSettings(props: {
             {host._tag === "host" ? (
               <KinGetHelp environmentId={host.environmentId} orgId={orgId} />
             ) : null}
-            {company === null ? null : <KinDeveloperSettings {...company} />}
           </>
         );
       default:

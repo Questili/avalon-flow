@@ -1,12 +1,6 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
-import {
-  KinChatId,
-  KinOrgId,
-  KinTriggerFired,
-  KinWhyCode,
-  type KinTriggerFireId,
-} from "@t3tools/contracts";
-import { unlessSealed } from "../replay/sealed.ts";
+import { KinChatId, KinOrgId, KinTriggerFired, type KinTriggerFireId } from "@t3tools/contracts";
+import { KinWhyCode } from "../agentReasons/schema.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { markFrom, type ScheduledRunOutcome } from "../scheduled/runMark.ts";
@@ -39,7 +33,6 @@ import { iso } from "../dayText.ts";
 import { clearDroppedTaskTap, makeTask } from "./kinds/task.ts";
 import { scheduledId } from "../scheduled/wait.ts";
 import { GIVE_UP_MS } from "./stale.ts";
-import { whyHealthState } from "../why/healthState.ts";
 
 export class KinHandlerError extends Schema.TaggedError<KinHandlerError>()("KinHandlerError", {
   orgId: KinOrgId,
@@ -111,11 +104,6 @@ const fireWarning = (fireId: KinTriggerFireId) =>
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const countError = (orgId: KinOrgId) =>
-    Effect.sync(() => {
-      const counts = whyHealthState(sql).handlerErrors;
-      counts.set(orgId, (counts.get(orgId) ?? 0) + 1);
-    });
   const ticks = yield* Scheduler.Scheduler;
   const results = {
     sql,
@@ -287,7 +275,6 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${orgId} AND fire_id = ${fireId}`;
           return afterCommit === undefined ? {} : { afterCommit };
         }
-        yield* countError(orgId);
         const attempts = attempt + 1;
         const dueAt = Math.max(Date.parse(fire.dueAt), gate.row?.waitingUntil ?? 0);
         const permanent = isPermanent(acted.failure);
@@ -366,16 +353,12 @@ const make = Effect.gen(function* () {
         yield* decodePending(orgId, row).pipe(
           Effect.flatMap((fire) => processFire(native, fire, now, row.attempts)),
           Effect.catch((cause) =>
-            countError(orgId).pipe(
-              Effect.andThen(
-                Effect.logWarning(native.failureMessage, { orgId, fireId: row.fireId, cause }),
-              ),
-            ),
+            Effect.logWarning(native.failureMessage, { orgId, fireId: row.fireId, cause }),
           ),
         );
     },
     (effect, orgId) =>
-      unlessSealed(effect).pipe(Effect.mapError((cause) => new KinHandlerError({ orgId, cause }))),
+      effect.pipe(Effect.mapError((cause) => new KinHandlerError({ orgId, cause }))),
   );
   const drain = Effect.fn("KinHandler.drain")(
     function* (orgId: KinOrgId) {
@@ -391,9 +374,7 @@ const make = Effect.gen(function* () {
         const decoded = yield* Effect.forEach(fires, (row) =>
           decodePending(orgId, row).pipe(
             Effect.map((fire) => [{ row, fire }]),
-            Effect.catch(() =>
-              countError(orgId).pipe(Effect.andThen(fireWarning(row.fireId)), Effect.as([])),
-            ),
+            Effect.catch(() => fireWarning(row.fireId).pipe(Effect.as([]))),
           ),
         );
         for (const { row, fire } of decoded
@@ -407,9 +388,7 @@ const make = Effect.gen(function* () {
           for (const kind of kinds) {
             if (!kind.matches(payload)) continue;
             const attempted = yield* processFire(kind, fire, now, row.attempts).pipe(
-              Effect.catch(() =>
-                countError(orgId).pipe(Effect.andThen(fireWarning(row.fireId)), Effect.as(false)),
-              ),
+              Effect.catch(() => fireWarning(row.fireId).pipe(Effect.as(false))),
             );
             if (attempted === undefined) continue;
             if (attempted) remaining--;
@@ -419,7 +398,8 @@ const make = Effect.gen(function* () {
       }
     },
     (effect, orgId) =>
-      unlessSealed(effect.pipe(Effect.ensuring(sweeps.sweep(orgId, true)))).pipe(
+      effect.pipe(
+        Effect.ensuring(sweeps.sweep(orgId, true)),
         Effect.mapError((cause) => new KinHandlerError({ orgId, cause })),
       ),
   );

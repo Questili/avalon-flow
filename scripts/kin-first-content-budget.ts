@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Reads a summary.json produced by scripts/kin-bench/startup.ts and fails when any cold-load
+// Reads a summary.json produced by a startup measurement run and fails when any cold-load
 // time-to-first-content metric exceeds its budget in scripts/kin-first-content-budget.json.
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -185,7 +185,7 @@ export const kinFirstContentBudgetCommand = Command.make(
   "kin-first-content-budget",
   {
     summary: Flag.String("summary").pipe(
-      Flag.withDescription("Path to summary.json written by scripts/kin-bench/startup.ts."),
+      Flag.withDescription("Path to summary.json written by a startup measurement run."),
     ),
     budget: Flag.String("budget").pipe(
       Flag.withDescription("Path to the first-content budget JSON file."),
@@ -226,7 +226,7 @@ export const kinFirstContentBudgetCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Check web cold-load time-to-first-content medians from scripts/kin-bench/startup.ts against scripts/kin-first-content-budget.json.",
+    "Check web cold-load time-to-first-content medians from a startup measurement run against scripts/kin-first-content-budget.json.",
   ),
 );
 
@@ -236,3 +236,27 @@ if (import.meta.main) {
     NodeRuntime.runMain,
   );
 }
+
+const percentile = (values: ReadonlyArray<number>, p: number) => {
+  if (values.length === 0) return Number.NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = (p / 100) * (sorted.length - 1);
+  const low = Math.floor(rank);
+  const high = Math.ceil(rank);
+  return sorted[low]! + (sorted[high]! - sorted[low]!) * (rank - low);
+};
+
+export const firstPaintMedian = (
+  group: string,
+  paints: ReadonlyArray<number | null>,
+  runs: number,
+) => {
+  const measured = paints.filter(
+    (paint): paint is number => paint !== null && Number.isFinite(paint),
+  );
+  if (!measured.length || measured.length !== runs || paints.length !== runs)
+    throw new Error(
+      `Incomplete startup measurement: ${group}.fcpMs recorded ${measured.length} of ${runs} paints`,
+    );
+  return percentile(measured, 50);
+};

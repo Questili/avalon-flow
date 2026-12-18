@@ -58,7 +58,7 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { setProfile } from "../work/companyProfile.ts";
 import { registerLeadToolkit } from "./registerToolkit.ts";
 import { KIN_READ_TOOLS, onToolReader } from "./readTools.ts";
-import { WHY_READ_MEMBER } from "../why/agentRead.ts";
+import { WHY_READ_MEMBER } from "../agentReasons/agentRead.ts";
 
 // Invented company: Ambermill, its owner Rhea and its Chief of staff.
 const chief = KinAgentId.make("chief");

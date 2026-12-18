@@ -46,7 +46,7 @@ import { accessOf } from "./people/KinAccess.ts";
 import { heldHandovers } from "./people/handoverRows.ts";
 import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
-import { makeKinRetiredApprovalHandlers } from "./retiredApprovals.ts";
+import { makeKinLevelAndAuditHandlers } from "./levelAndAuditHandlers.ts";
 import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
 import { KinDecisionModel } from "./connections/marking.ts";
 import { makeKinBillSenderHandlers } from "./work/billMail/rpcHandlers.ts";
@@ -61,8 +61,6 @@ import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinSpaceHandlers } from "./spaces/rpcHandlers.ts";
 import { makeKinWatchHandlers } from "./watches/rpcHandlers.ts";
-import { makeKinBlocksHandlers } from "./blocks/rpcHandlers.ts";
-import { makeKinWhyHandlers } from "./why/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
 
@@ -206,7 +204,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinNumbersHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
     ...(yield* makeKinChatHandlers(session)),
-    ...(yield* makeKinRetiredApprovalHandlers(session, services)),
+    ...(yield* makeKinLevelAndAuditHandlers(session, services)),
     ...(yield* makeKinMemoryHandlers(session)),
     ...(yield* makeKinWorkHandlers(session)),
     ...(yield* makeKinFilesHandlers(session)),
@@ -222,8 +220,6 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinBillSenderHandlers(session)),
     ...(yield* makeKinHostHandlers(session, usage)),
     ...(yield* makeKinWatchHandlers(session)),
-    ...(yield* makeKinBlocksHandlers(session)),
-    ...(yield* makeKinWhyHandlers(session)),
     ...(yield* makeKinAppHandlers(app)),
   });
   // Read once per connection: a host restart, which reconnects every socket, applies a new minimum.

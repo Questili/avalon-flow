@@ -68,11 +68,10 @@ import { runConnectorJourneys } from "./kin-verify/connector-journeys.ts";
 import { verify } from "./kin-verify/run.ts";
 import { SEEDS, type SeedName, seed, seedTurns } from "./kin-verify/seed.ts";
 import * as Web from "./kin-verify/web.ts";
-import { Probe } from "./kin-bench/web.ts";
+import { watchWire } from "./kin-verify/wireProbe.ts";
 
 const HELP = `kin-verify [--instance <name>] <command>
-  replay <command>                        sealed developer replay (replay help lists commands)
-  up [--seed lifecycle|empty|bench|lookbook] [--fresh] start (or reuse) an isolated Kin, seeded; prints when ready
+  up [--seed lifecycle|empty] [--fresh] start (or reuse) an isolated Kin, seeded; prints when ready
   verify <scenario>… [--fresh] [--down]   up, run each scenario script with the wire recorded; PASS/FAIL
                                           per scenario and an evidence folder (logs, wire, mail, pushes)
   connector-journeys [--fresh] [--down]   run the standing connector & mailbox journey grid and print GRID.md
@@ -535,13 +534,7 @@ async function wire(instance: Instance, person: string, args: Args) {
   for (const one of watch) {
     if (one !== "owner") personIdOf(instance, one);
     const session = await browserFor(instance, one);
-    const probe = await Probe.attach(session.page);
-    const watched = { person: one, probe, from: probe.mark(), found: 0 };
-    if (find !== undefined)
-      probe.cdp.on("Network.webSocketFrameReceived", (event) => {
-        if (event.response.payloadData.includes(find)) watched.found += 1;
-      });
-    probes.push(watched);
+    probes.push({ person: one, counts: await watchWire(session.page, find) });
   }
   const payload = { orgId: ORG, ...(json === undefined ? {} : (JSON.parse(json) as object)) };
   const connection = await rpcAs(instance, person);
@@ -554,20 +547,9 @@ async function wire(instance: Instance, person: string, args: Args) {
     connection.close();
   }
   await sleep(settle);
-  for (const { person: one, probe, from, found } of probes) {
-    const row = probe.wire(method, from);
-    const frames = probe.frames.slice(from);
-    console.log(
-      JSON.stringify({
-        person: one,
-        framesIn: row.framesIn,
-        bytesIn: row.bytesIn,
-        deflatedIn: row.deflatedIn,
-        requests: frames.filter((frame) => frame.request).length,
-        methods: row.methods,
-        ...(find === undefined ? {} : { found }),
-      }),
-    );
+  for (const { person: one, counts } of probes) {
+    const { found, ...row } = counts;
+    console.log(JSON.stringify({ person: one, ...row, ...(find === undefined ? {} : { found }) }));
   }
 }
 
@@ -826,10 +808,6 @@ async function main() {
   // node:sqlite is still flagged experimental; its one-line warning is noise in terse output.
   process.removeAllListeners("warning");
   const argv = process.argv.slice(2);
-  if (argv[0] === "replay") {
-    const { replayCommand } = await import("./kin-verify/replay.ts");
-    return replayCommand(argv.slice(1));
-  }
   if (argv[0] === "journeys") {
     const run = NodeChildProcess.spawnSync(
       "vp",
@@ -937,7 +915,7 @@ async function main() {
         throw new VerifyError(
           "device add <name> --web is the owner's browser; it takes no --scope",
         );
-      const { token } = mintPairing(instance, name, undefined, scopes);
+      const { token } = mintPairing(instance, name, scopes);
       const state = readState(instance);
       if (state?.origin === undefined) throw new VerifyError("no instance; run `kin-verify up`");
       writeSession(instance, name, await exchangePairing(state.origin, token), web);

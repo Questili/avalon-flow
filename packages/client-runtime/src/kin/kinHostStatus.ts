@@ -30,8 +30,6 @@ export const KIN_HOST_STATUS_COPY = {
   handled: msg("Marked as handled."),
   alreadyHandled: msg("That restart was already handled or a newer one replaced it."),
   openConnections: msg("Open Connections"),
-  /** The developer panel's way to this page. */
-  hostLink: msg("Host status"),
 } as const;
 
 const AREA_TITLES = {

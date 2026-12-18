@@ -135,7 +135,6 @@ import { askForKinNotifications } from "./notifications/installKinNotifications"
 import { kinStackWithoutChat } from "./state/kinChatStack";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { KinMessageSheet } from "./components/KinMessageSheet";
-import { useKinDeveloperSheetRow, type KinDeveloperSheetChat } from "./KinDeveloperHint";
 import { useKinOpenTarget } from "./components/KinMessagePage";
 import { KinTurnReceiptSheet } from "./components/KinTurnReceiptSheet";
 import type { KinFace } from "./components/KinAgentFace";
@@ -2397,12 +2396,6 @@ function KinChatFeed(props: {
           )}
           environmentId={props.environmentId}
           markdownStyle={markdownStyle}
-          developer={{
-            chatId: props.chatId,
-            messages: live.messages,
-            presence: turnsHere,
-            connected: props.connected,
-          }}
           {...(canReply &&
           actionsMessage.status === "posted" &&
           actionsMessage.author._tag !== "system"
@@ -2446,12 +2439,9 @@ function KinFeedMessageActions(props: {
   };
   readonly environmentId: EnvironmentId;
   readonly markdownStyle: NativeMarkdownTextStyle;
-  /** What a developer row reads, only once this sheet is open and developer mode is on. */
-  readonly developer: KinDeveloperSheetChat;
   readonly onReply?: () => void;
   readonly onClose: () => void;
 }) {
-  const developer = useKinDeveloperSheetRow(props.environmentId, props.message, props.developer);
   const { message } = props;
   const openTarget = useKinOpenTarget(props.environmentId, message.orgId);
   const { chips, onReact } = props.reacting;
@@ -2468,7 +2458,6 @@ function KinFeedMessageActions(props: {
         {...(props.onReply === undefined ? {} : { onReply: props.onReply })}
         opens={kinReplyButtons(message)}
         onOpen={openTarget}
-        developer={developer}
         onClose={props.onClose}
       />
     </KinOutsideMediaPlaceContext>

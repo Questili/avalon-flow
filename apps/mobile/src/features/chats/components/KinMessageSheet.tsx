@@ -88,8 +88,6 @@ export function KinMessageSheet(props: {
   readonly onOpen: (to: KinMessageLinkTarget) => void;
   /** Quotes this message in the composer; absent where the chat takes no replies. */
   readonly onReply?: (() => void) | null;
-  /** Developer mode: opens the developer screen on this reply or unanswered message. */
-  readonly developer?: { readonly label: string; readonly onPress: () => void } | null;
   readonly onClose: () => void;
 }) {
   const bottomInset = useUnadjustedBottomInset();
@@ -253,18 +251,6 @@ export function KinMessageSheet(props: {
                   />
                 </View>
               ))}
-            </ListSection>
-          )}
-          {props.developer == null ? null : (
-            <ListSection>
-              <ListActionRow
-                icon="exclamationmark.shield"
-                label={props.developer.label}
-                onPress={() => {
-                  onClose();
-                  props.developer?.onPress();
-                }}
-              />
             </ListSection>
           )}
         </ScrollView>

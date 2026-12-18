@@ -27,7 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { endOfDay } from "../work/recordRows.ts";
-import * as KinWhy from "../why/KinWhy.ts";
+import * as KinWhy from "../agentReasons/KinWhy.ts";
 import { holdLine } from "../triggers/quietHold.ts";
 import { PHASE_LABELS } from "../reply/classify.ts";
 import { KinPresence, queueLabel } from "../reply/KinPresence.ts";
@@ -2471,39 +2471,6 @@ it.effect("includes a quick completed turn that only succeeded on a provider ret
     );
   }).pipe(Effect.provide(layer)),
 );
-it.effect("pages a chat's mixed reasons once per row even when their times tie", () =>
-  Effect.gen(function* () {
-    const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
-    const { orgId } = input("unused");
-    const chatId = KinChatId.make("chat-lead-a");
-    const sql = yield* SqlClient.SqlClient;
-    yield* seed();
-    yield* TestClock.setTime(10 * 86_400_000);
-    const now = yield* Clock.currentTimeMillis;
-    const at = DateTime.formatIso(DateTime.makeUnsafe(now));
-    for (let index = 0; index < 52; index++) {
-      yield* ownerPosts(`no-turn-${index}`, "text");
-    }
-    yield* sql`INSERT INTO kin_trigger_inbox (fire_id, org_id, payload_json, received_at, outcome_json)
-      VALUES ('held-slot', ${orgId}, '{"payload":{"subject":{"type":"reminder"}}}', ${now},
-        '{"outcome":"skipped","code":"section_off","chatId":"chat-lead-a"}'),
-      ('old-slot', ${orgId}, '{"payload":{"subject":{"type":"reminder"}}}', 0,
-        '{"outcome":"skipped","code":"section_off","chatId":"chat-lead-a"}')`;
-    const first = yield* diagnostics.chat({ orgId, chatId });
-    assert.isNotNull(first.next);
-    if (first.next === null) return;
-    const second = yield* diagnostics.chat({ orgId, chatId, before: first.next });
-    assert.lengthOf(first.entries, 50);
-    assert.lengthOf(second.entries, 3);
-    assert.strictEqual(new Set([...first.entries, ...second.entries].map(({ id }) => id)).size, 53);
-    assert.deepStrictEqual(first.entries.at(0)?.code, "section_off");
-    const entry = first.entries[0];
-    assert.isDefined(entry);
-    if (entry !== undefined) assert.strictEqual(DateTime.formatIso(entry.at), at);
-    assert.isNull(second.next);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect(
   "shows an undelivered quiet post with its release time and removes it when delivered",
   () =>

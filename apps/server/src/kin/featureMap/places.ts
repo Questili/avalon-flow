@@ -2312,26 +2312,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "developer-panel",
-    "name": "Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen",
-    "web": [
-      "settings",
-      "section:Developer"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinDeveloper"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet. On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.",
-    "form": false
-  },
-  {
     "id": "kins-computer",
     "name": "Avalon Flow's computer, its space and backups, what stops agents now, and the fixes",
     "web": [
@@ -2348,7 +2328,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Status first: each area (memory, backups, space, last restart, AI account plans, agents, connections) as fine, needs attention or failing, attention first, or one line when all is fine; it also shows what no longer reaches chat, such as quiet restarts and retrying failures. A restart that skipped work has Mark as handled. Then space with what uses it, the last good backup, turns running and what fails with its cause, the version and the last restart, with Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in the owner's chat with Chief of staff, which closes itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and Backups. The web developer panel's Allowances header links here.",
+    "note": "Status first: each area (memory, backups, space, last restart, AI account plans, agents, connections) as fine, needs attention or failing, attention first, or one line when all is fine; it also shows what no longer reaches chat, such as quiet restarts and retrying failures. A restart that skipped work has Mark as handled. Then space with what uses it, the last good backup, turns running and what fails with its cause, the version and the last restart, with Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in the owner's chat with Chief of staff, which closes itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and Backups.",
     "form": false
   },
   {

@@ -1,12 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import {
-  BranchName,
-  KinApprovalsRegisterKeyInput,
-  KinApproverPublicJwk,
-  KinContentPath,
-} from "./kinApprovals.ts";
+import { BranchName, KinApproverPublicJwk, KinContentPath } from "./kinApprovals.ts";
 
 const accepts = (schema: Schema.Top, value: unknown) =>
   Schema.is(schema as Schema.Codec<unknown>)(value);
@@ -38,26 +33,6 @@ describe("approval names", () => {
       expect(accepts(KinContentPath, path)).toBe(false);
     },
   );
-  it("caps each attestation certificate", () => {
-    const input = (cert: string) => ({
-      orgId: "org_01",
-      publicJwk: {
-        kty: "EC",
-        crv: "P-256",
-        x: "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
-        y: "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
-      },
-      platform: "android",
-      challenge: "abc",
-      attestation: { format: "android-key", certificateChain: [cert] },
-      deviceLabel: "Phone",
-    });
-    const decode = Schema.decodeUnknownExit(KinApprovalsRegisterKeyInput);
-    expect(decode(input("A".repeat(8192)))._tag).toBe("Success");
-    expect(decode({ ...input("YWJj"), enrolmentVersion: 2 })._tag).toBe("Success");
-    expect(decode({ ...input("YWJj"), enrolmentVersion: 1 })._tag).toBe("Failure");
-    expect(decode(input("A".repeat(8193)))._tag).toBe("Failure");
-  });
 });
 
 describe("KinApproverPublicJwk", () => {
