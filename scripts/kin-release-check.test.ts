@@ -157,7 +157,7 @@ describe("kin release check", () => {
       "Deploy this commit",
     );
 
-    // A Mac-shaped full run (restore skipped off Linux, lookbook without an accepted set):
+    // A Mac-shaped full run (restore skipped off Linux):
     // still partial in the summary with no deploy line, yet markable and usable as a baseline
     // for the stages it checked, with its unchecked stages recorded honestly.
     const macFull = reportOf(
