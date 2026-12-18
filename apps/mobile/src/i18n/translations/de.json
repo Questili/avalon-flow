@@ -16097,6 +16097,11 @@
     " Beim Antworten wird es erneut versucht."
   ],
   "21bba971b0bd1e03": "Or",
+  "15166c1be00d83be": "Nicht verfügbar",
+  "d605ce52721a5734": "Prüfe den Eintrag, bevor du eine weitere Änderung vornimmst.",
+  "8f34004b1bd34932": "Nachher",
+  "31b2ff2fd55d999b": "Auswählen",
+  "dee17a45c4b4ac44": "Nur die hier angezeigten Zeilen werden berücksichtigt.",
   "6af877e8802bedbb": ["(angezeigt als „", ["unicode"], "“)"],
   "9733eb832d61bbbe": "Diesen Host für alle Visualisierungen zulassen?",
   "636ac6481143620a": "Die Visualisierung hat dies selbst angefordert; niemand hat den Host geprüft. Einmal zugelassen, kann jede Visualisierung in diesem Arbeitsbereich von dort laden und alles Angezeigte dorthin senden. Lasse nur Hosts zu, denen du vertraust. Du kannst ihn später unter Team entfernen.",

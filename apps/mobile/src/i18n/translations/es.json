@@ -16075,6 +16075,11 @@
     " Al responder se volverá a intentar."
   ],
   "21bba971b0bd1e03": "Or",
+  "15166c1be00d83be": "No disponible",
+  "d605ce52721a5734": "Revisa el registro antes de hacer otro cambio.",
+  "8f34004b1bd34932": "Después",
+  "31b2ff2fd55d999b": "Seleccionar",
+  "dee17a45c4b4ac44": "Solo se incluyen las filas que aparecen aquí.",
   "6af877e8802bedbb": ["(mostrado como «", ["unicode"], "»)"],
   "9733eb832d61bbbe": "¿Permitir este host para todas las visualizaciones?",
   "636ac6481143620a": "La visualización lo solicitó por sí sola; nadie verificó el host. Una vez permitido, cualquier visualización de este espacio de trabajo podrá cargar datos desde él y enviarle lo que muestre. Permite solo un host de confianza. Puedes quitarlo luego en Equipo.",
