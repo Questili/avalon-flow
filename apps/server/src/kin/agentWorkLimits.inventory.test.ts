@@ -153,7 +153,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "watches/kinds/turnFailed.ts": "FIND_CAP",
   "widgets/cardActions.ts": "LABEL_MAX",
   // How many reasons one answer carries and how far back it reads: answer size, not work.
-  "why/agentRead.ts": "WHY_READ_CAP MAX_HOURS",
+  "why/agentRead.ts": "WHY_READ_CAP WHY_SEARCH_CAP MAX_HOURS",
   "work/KinImport.ts": "MAX_ROWS MAX_LINE_CHARS MAX_FILE_BYTES MAX_LISTED",
   "work/KinRecords.ts": "MOVE_ROWS_CAP",
   "work/billCutterProtocol.ts": "MAX_BILL_BOXES TILE_MAX_PIXELS",

@@ -314,6 +314,8 @@ it.effect("kin_why_read tells the owner the recorded reason, and a teammate only
     assert.include(owner.text, "did not confirm the sender");
     assert.notInclude(owner.text, "tidewater-bank.example");
     assert.isUndefined(yield* outsideStamp({ orgId, wakeupId }));
+    // The company's reasons are the owner's: what this turn writes down stays theirs.
+    assert.isTrue(yield* turnSensitive(orgId, wakeupId));
 
     const teammate = { _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") };
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)

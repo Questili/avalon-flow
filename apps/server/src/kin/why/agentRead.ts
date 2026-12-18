@@ -13,6 +13,7 @@ import { HOUR_MS, WEEK_MS } from "../durations.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
 import { secretAsker } from "../lead/secretAddressee.ts";
+import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { KinWhy } from "./KinWhy.ts";
 
 const WHY_READ_KINDS = [
@@ -29,6 +30,8 @@ type Kind = (typeof WHY_READ_KINDS)[number];
 /** A member reads reasons about their own mailboxes and notifications only. */
 const OWN_KINDS: ReadonlySet<Kind> = new Set(["connection", "push"]);
 export const WHY_READ_CAP = 25;
+// With a name to look for, each source is read this far back before the answer is cut to the cap.
+const WHY_SEARCH_CAP = 200;
 const MAX_HOURS = 14 * 24;
 
 export const WhyReadInput = Schema.Struct({
@@ -156,6 +159,9 @@ export const readWhy = Effect.fn("KinWhy.readForTurn")(function* (
   const company = asker.ownerLevel && (yield* effectiveAudience(turn)) === "owner_only";
   if (!company && input.kind !== undefined && !OWN_KINDS.has(input.kind))
     return yield* new KinChatError({ reason: "not_allowed", message: WHY_READ_MEMBER });
+  // The company's reasons name banks, bills and teammates' mailboxes: what this turn then writes
+  // down stays the owner's, as after `kin_computer`.
+  if (company) yield* sensitiveShown(turn);
   return yield* whyFacts(turn.orgId, company ? null : asker.personId, input);
 });
 
@@ -173,6 +179,8 @@ export const whyFacts = Effect.fn("KinWhy.facts")(function* (
     (input.kind === undefined || input.kind === kind) && (own === null || OWN_KINDS.has(kind));
   const facts: Array<Fact> = [];
   let more = false;
+  const needle = input.about?.trim().toLowerCase();
+  const take = needle === undefined || needle === "" ? WHY_READ_CAP : WHY_SEARCH_CAP;
 
   // A person's own mailbox shows its address only to that person.
   const mailboxName = (row: {
@@ -200,8 +208,9 @@ export const whyFacts = Effect.fn("KinWhy.facts")(function* (
       WHERE c.org_id = ${orgId} AND c.removed_at IS NULL
         AND (c.state <> 'active' OR c.paused_at IS NOT NULL)
         ${own === null ? sql`` : sql`AND c.person_id = ${own}`}
-      ORDER BY c.updated_at DESC, c.connection_id LIMIT ${WHY_READ_CAP + 1}`;
-    for (const row of rows) {
+      ORDER BY c.updated_at DESC, c.connection_id LIMIT ${take + 1}`;
+    more ||= rows.length > take;
+    for (const row of rows.slice(0, take)) {
       const state = row.state === "needs_sign_in" ? row.state : row.paused ? "paused" : row.state;
       if (
         state !== "needs_sign_in" &&
@@ -240,9 +249,9 @@ export const whyFacts = Effect.fn("KinWhy.facts")(function* (
       FROM kin_bank_alerts a JOIN kin_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
       WHERE a.org_id = ${orgId} AND a.outcome <> 'recorded' AND a.seen_at >= ${since}
         AND c.person_id IS NULL
-      ORDER BY a.seen_at DESC, a.alert_id DESC LIMIT ${WHY_READ_CAP + 1}`;
-    more ||= rows.length > WHY_READ_CAP;
-    for (const row of rows.slice(0, WHY_READ_CAP)) {
+      ORDER BY a.seen_at DESC, a.alert_id DESC LIMIT ${take + 1}`;
+    more ||= rows.length > take;
+    for (const row of rows.slice(0, take)) {
       const [why, fix] = BANK_WORDS[row.outcome] ?? [whyOf("unknown"), null];
       facts.push({
         at: isoAt(row.at),
@@ -264,9 +273,9 @@ export const whyFacts = Effect.fn("KinWhy.facts")(function* (
       SELECT b.done_at AS at, b.reason, c.label, c.account_label AS account
       FROM kin_bill_mail b JOIN kin_connections c ON c.org_id = b.org_id AND c.connection_id = b.connection_id
       WHERE b.org_id = ${orgId} AND b.state = 'skipped' AND b.done_at >= ${since} AND c.person_id IS NULL
-      ORDER BY b.done_at DESC, b.message_id DESC LIMIT ${WHY_READ_CAP + 1}`;
-    more ||= rows.length > WHY_READ_CAP;
-    for (const row of rows.slice(0, WHY_READ_CAP))
+      ORDER BY b.done_at DESC, b.message_id DESC LIMIT ${take + 1}`;
+    more ||= rows.length > take;
+    for (const row of rows.slice(0, take))
       facts.push({
         at: isoAt(row.at),
         kind: "bill_mail",
@@ -288,9 +297,9 @@ export const whyFacts = Effect.fn("KinWhy.facts")(function* (
       LEFT JOIN kin_agents a ON a.org_id = h.org_id AND a.agent_id = h.agent_id
       LEFT JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
       WHERE h.org_id = ${orgId} AND h.at >= ${since}
-      ORDER BY h.at DESC, h.rowid DESC LIMIT ${WHY_READ_CAP + 1}`;
-    more ||= rows.length > WHY_READ_CAP;
-    for (const row of rows.slice(0, WHY_READ_CAP)) {
+      ORDER BY h.at DESC, h.rowid DESC LIMIT ${take + 1}`;
+    more ||= rows.length > take;
+    for (const row of rows.slice(0, take)) {
       const rule = Object.hasOwn(KIN_BLOCK_RULES, row.rule) ? KIN_BLOCK_RULES[row.rule] : undefined;
       facts.push({
         at: isoAt(row.at),
@@ -344,7 +353,6 @@ export const whyFacts = Effect.fn("KinWhy.facts")(function* (
     }
   }
 
-  const needle = input.about?.trim().toLowerCase();
   const matched = (
     needle === undefined || needle === ""
       ? facts

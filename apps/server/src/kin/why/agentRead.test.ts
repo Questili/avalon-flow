@@ -53,6 +53,20 @@ it.effect("returns at most the cap, newest first, and says there is more", () =>
   }).pipe(Effect.provide(database)),
 );
 
+it.effect("a name finds a reason older than the newest answers", () =>
+  Effect.gen(function* () {
+    const sql = yield* company();
+    for (let i = 0; i < WHY_READ_CAP + 5; i++) yield* alert(sql, `a${i}`, now - i * 60_000);
+    yield* alert(sql, "older", now - 2 * HOUR_MS);
+    yield* sql`UPDATE kin_bank_alerts SET bank = 'Harbor Bank' WHERE alert_id = 'older'`;
+    const read = yield* whyFacts(orgId, null, { kind: "bank_alert", about: "harbor" });
+    assert.deepStrictEqual(
+      read.facts.map((fact) => fact.about),
+      ["A Harbor Bank alert mail on hello@ambermill.example"],
+    );
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("reads the last 24 hours unless asked further back, up to 14 days", () =>
   Effect.gen(function* () {
     const sql = yield* company();
