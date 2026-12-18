@@ -161,6 +161,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as DateTime from "effect/DateTime";
+import { KIN_MAX_CONSECUTIVE_REFUSALS } from "./refusalLoop.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
@@ -9063,6 +9064,74 @@ describe("WakeupRunner", () => {
         );
       }).pipe(Effect.provide(harness({ holdRunning, work })));
     }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect(
+    "stops a run stuck on failing tool calls and frees the agent; a success in between resets the count",
+    () =>
+      Effect.gen(function* () {
+        const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          yield* (yield* KinEventQueue.KinEventQueue).enqueue(event("refused-loop"));
+          const fiber = yield* run();
+          const [wake] = yield* sql<{ threadId: string }>`
+            SELECT thread_id AS "threadId" FROM kin_wakeups WHERE org_id = ${orgId}`;
+          const threadId = ThreadId.make(wake!.threadId);
+          let calls = 0;
+          const tool = (status: "failed" | "completed", repeats = 1) =>
+            Effect.gen(function* () {
+              for (let index = 0; index < repeats; index++) {
+                const now = yield* DateTime.now;
+                const id = TurnItemId.make(`refused-${++calls}`);
+                // A provider updates an item more than once; each call counts once.
+                for (const update of [1, 2])
+                  yield* Queue.offer(domainEvents, {
+                    id: EventId.make(`${id}-${update}`),
+                    threadId,
+                    occurredAt: now,
+                    type: "turn-item.updated",
+                    payload: {
+                      id,
+                      threadId,
+                      runId: null,
+                      nodeId: null,
+                      providerThreadId: null,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: 100 + calls,
+                      status,
+                      title: null,
+                      startedAt: now,
+                      completedAt: now,
+                      updatedAt: now,
+                      type: "dynamic_tool",
+                      toolName: "kin_send",
+                      input: {},
+                    },
+                  });
+              }
+              yield* TestClock.adjust("1 second");
+            });
+          yield* tool("failed", KIN_MAX_CONSECUTIVE_REFUSALS - 1);
+          yield* tool("completed");
+          yield* tool("failed", KIN_MAX_CONSECUTIVE_REFUSALS - 1);
+          assert.isUndefined(fiber.pollUnsafe(), "a success between keeps normal work running");
+          yield* tool("failed");
+          yield* Fiber.join(fiber);
+          assert.deepStrictEqual(
+            yield* sql`SELECT status FROM kin_wakeups WHERE org_id = ${orgId}`,
+            [{ status: "interrupted" }],
+          );
+          // Settled, not requeued: the loop doesn't start again on the next wake-up.
+          assert.deepStrictEqual(
+            yield* sql`SELECT state FROM kin_events WHERE event_id = 'refused-loop'`,
+            [{ state: "done" }],
+          );
+        }).pipe(Effect.provide(harness({ untilInterrupted: true, domainEvents })));
+      }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect.each(["mark", "clear"] as const)(

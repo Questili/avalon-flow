@@ -16,10 +16,9 @@ type Repo = "company" | "thirdParty";
 let scenario!: Scenario;
 
 // ── Routing (github/GitHubWatch.ts, github/githubTriggers.ts, reply/KinReplyBridge.ts) ────────
-// The agent is a model: the server enforces `github_only` only through the turn's instructions
-// (github/eventPrompt.ts:273-277). This constant says the agent follows them; set it false to see
-// what the server alone allows.
-const AGENT_FOLLOWS_PROMPT = true;
+// The agent is a model and may ignore its instructions (github/eventPrompt.ts:273-277), so it may
+// try any level; the server refuses a routine `github_only` turn's sends below `now`
+// (KinReplyBridge.ts githubOnly).
 const LIVE: readonly Agent[] = ["lead", "reviewer"];
 
 let configured = false;
@@ -68,19 +67,12 @@ export const triggerWakes = (called: Called, asked: boolean) => {
   askedBy = asked;
 };
 
-const promptAllows = (level: Level) =>
-  askedBy ||
-  (mode === "github_only"
-    ? level === "skip" || level === "now"
-    : mode === "chat"
-      ? level === "skip" || level === "quiet"
-      : level === "skip" || level === "check_in" || level === "now");
-
-// KinReplyBridge.ts:1586-1606 githubNotifyChat, :1612-1630 routineGitHub, :1812-1858 the level.
+// KinReplyBridge.ts githubNotifyChat, routineGitHub, githubOnly, and the level in `send`. A refused
+// send changes nothing: the agent may still send `now` or skip.
 export const agentSends = (level: Level) => {
   if (scenario !== "routing" || woken === "none" || place !== "none" || sentLevel !== "skip")
     return;
-  if (AGENT_FOLLOWS_PROMPT && !promptAllows(level)) return;
+  if (mode === "github_only" && !askedBy && level !== "skip" && level !== "now") return;
   sentLevel = level;
   if (level === "skip") {
     place = "none";
@@ -94,7 +86,7 @@ export const agentSends = (level: Level) => {
 };
 
 export const githubOnlyNeverPostsToOwnerDirectChat = () =>
-  !(mode === "github_only" && !askedBy && place === "ownerDirect" && sentLevel !== "now") &&
+  !(mode === "github_only" && !askedBy && place !== "none" && sentLevel !== "now") &&
   !(mode === "github_only" && place === "notifyChat");
 
 export const wokenAgentIsLiveAndHonorsRepoChoice = () =>

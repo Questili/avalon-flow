@@ -3,11 +3,13 @@
 // ends between them is explored. Paths are under apps/server/src/kin/lead/.
 
 // opencode1: OpenCode 1.x on its own private server. opencode1Shared: 1.x pointed at a shared
-// server URL. opencode2: OpenCode 2.x, which has no MCP tools and so is never shaped.
+// server URL. opencode2: OpenCode 2.x, which has no MCP tools and so is never shaped. kiro stands
+// for the ACP harnesses with a keep list of their own (kiro, fx).
 type Driver =
   | "claudeAgent"
   | "codex"
   | "antigravity"
+  | "kiro"
   | "opencode1"
   | "opencode1Shared"
   | "opencode2";
@@ -21,7 +23,8 @@ type EnvKey =
   | "GITHUB_TOKEN"
   | "OPENAI_API_KEY"
   | "ANTHROPIC_API_KEY"
-  | "AWS_SECRET_ACCESS_KEY";
+  | "AWS_SECRET_ACCESS_KEY"
+  | "KIRO_API_KEY";
 type Server = "t3" | "userServer";
 
 const HOST_ENV: readonly EnvKey[] = [
@@ -31,6 +34,7 @@ const HOST_ENV: readonly EnvKey[] = [
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
   "AWS_SECRET_ACCESS_KEY",
+  "KIRO_API_KEY",
 ];
 // Not provider sign-in: no company seat may carry these. `ANTHROPIC_*` and `AWS_*` reach Claude by
 // design, as its model's sign-in (claudeConfinement.ts:392-400, :418).
@@ -40,6 +44,7 @@ const SECRETS: readonly EnvKey[] = ["GITHUB_TOKEN", "OPENAI_API_KEY"];
 const FENCE_HOOKED: readonly Driver[] = [
   "claudeAgent",
   "antigravity",
+  "kiro",
   "opencode1",
   "opencode1Shared",
   "opencode2",
@@ -131,10 +136,15 @@ const keptForClaude = (key: EnvKey) =>
 const seatEnvironment = (s: Seat): EnvKey[] => {
   if (s === "unshaped") return [...HOST_ENV];
   if (driver === "claudeAgent") return HOST_ENV.filter(keptForClaude);
-  // codex.ts:156-175 shellEnvironment's include_only, the same keep list; a confined seat has no
-  // execution environment at all (codex.ts:197-207).
-  if (driver === "codex") return s === "confined" ? [] : HOST_ENV.filter(keptForClaude);
-  // acp.ts:545-552 (Antigravity) and opencode.ts:144-147: seat variables only.
+  // codex.ts shellEnvironment's include_only: the same keep list less Claude's sign-in
+  // (`claudeModelVariable`); a confined seat has no execution environment at all.
+  if (driver === "codex")
+    return s === "confined"
+      ? []
+      : HOST_ENV.filter((key) => keptForClaude(key) && !/^(?:ANTHROPIC_|AWS_)/.test(key));
+  // acp.ts `harnessVariable`: a harness's own sign-in beside the seat variables.
+  if (driver === "kiro") return HOST_ENV.filter((key) => seatVariable(key) || /^KIRO_/.test(key));
+  // acp.ts (Antigravity) and opencode.ts: seat variables only.
   return HOST_ENV.filter((key) => seatVariable(key));
 };
 
@@ -191,3 +201,13 @@ export const userMcpServersNeverMountedInCompanySeat = () =>
 
 export const secretEnvVarsNeverInheritedBySeat = () =>
   !(phase === "open" && company() && SECRETS.some((key) => env.includes(key)));
+
+// One provider's sign-in never reaches another provider's seat.
+const signInOf = (key: EnvKey): Driver | undefined =>
+  /^(?:ANTHROPIC_|AWS_)/.test(key) ? "claudeAgent" : /^KIRO_/.test(key) ? "kiro" : undefined;
+export const providerSignInStaysWithItsProvider = () =>
+  !(
+    phase === "open" &&
+    company() &&
+    env.some((key) => signInOf(key) !== undefined && signInOf(key) !== driver)
+  );

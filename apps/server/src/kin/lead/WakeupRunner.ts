@@ -184,6 +184,7 @@ import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
 import { noticeRecords, runsFrom, turnRecords } from "./wakeupRuns.ts";
 import { RUN_SILENCE_MS, activityAt, waitAsking } from "./runSilence.ts";
+import { KIN_MAX_CONSECUTIVE_REFUSALS, makeRefusalLoop } from "./refusalLoop.ts";
 import { KinAgentSessions } from "../mcp/KinAgentSessions.ts";
 import {
   captureChatCursor,
@@ -622,13 +623,35 @@ const make = Effect.gen(function* () {
   const runActivity = yield* PubSub.unbounded<string>();
   /** When the provider last worked on each waited-on wake-up's thread, by the event's own time. */
   const lastWork = new Map<string, number>();
+  const refusalLoop = makeRefusalLoop();
+  // The same interrupt as Stop: the wake-up ends `interrupted` and its events settle, not requeue.
+  const breakRefusalLoop = Effect.fn("WakeupRunner.breakRefusalLoop")(
+    function* (threadId: ThreadId, itemId: string) {
+      yield* Effect.logWarning("Kin stopped a run stuck on failing tool calls", {
+        threadId,
+        limit: KIN_MAX_CONSECUTIVE_REFUSALS,
+      });
+      const projection = yield* threads.getThreadRecords(threadId, []);
+      yield* threads.interruptThread({
+        projectId: projection.thread.projectId,
+        threadId,
+        commandId: CommandId.make(`kin-refusal-loop:${itemId}`),
+      });
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin could not stop a run stuck on failing tool calls", { cause }),
+    ),
+  );
   yield* threads.streamDomainEvents.pipe(
     Stream.runForEach((event) => {
       if (event.type === "thread.deleted")
         return sessionContext?.forget(event.threadId).pipe(provideSql) ?? Effect.void;
-      const at = lastWork.has(event.threadId) ? activityAt(event) : undefined;
+      const waited = lastWork.has(event.threadId);
+      const at = waited ? activityAt(event) : undefined;
       if (at !== undefined)
         lastWork.set(event.threadId, Math.max(at, lastWork.get(event.threadId) ?? at));
+      if (waited && event.type === "turn-item.updated" && refusalLoop.observe(event))
+        return breakRefusalLoop(event.threadId, event.payload.id).pipe(Effect.forkScoped);
       return event.type === "run.updated" ||
         (event.type === "provider-turn.updated" && event.payload.completedAt !== null)
         ? PubSub.publish(runActivity, event.threadId)
@@ -1532,6 +1555,7 @@ const make = Effect.gen(function* () {
       };
       const waitingSince = yield* Clock.currentTimeMillis;
       lastWork.set(threadId, waitingSince);
+      refusalLoop.forget(threadId);
       const lastActivity = () => lastWork.get(threadId) ?? waitingSince;
       const quietUntil = () => lastActivity() + RUN_SILENCE_MS;
       // The grant lasts as long as the wake-up may run, so a slow first reply still lands.
@@ -1958,7 +1982,9 @@ const make = Effect.gen(function* () {
         Effect.ensuring(endReply(row)),
         Effect.ensuring(
           Effect.sync(() => {
-            if (row.threadId !== null) lastWork.delete(row.threadId);
+            if (row.threadId === null) return;
+            lastWork.delete(row.threadId);
+            refusalLoop.forget(row.threadId);
           }),
         ),
       ),

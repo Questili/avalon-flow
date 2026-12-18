@@ -313,6 +313,7 @@ export class KinReplySendError extends Schema.TaggedError<KinReplySendError>()(
       "not posted",
       "repeat",
       "page owed",
+      "github only",
     ]),
   },
 ) {
@@ -1625,6 +1626,23 @@ const make = Effect.gen(function* () {
     return next !== undefined;
   });
 
+  /**
+   * A turn only GitHub triggers started, for no one who asked, on repos set to `github_only`
+   * (the default): only a `now` send reaches anyone; the turn's prompt is not the only guard.
+   */
+  const githubOnly = Effect.fn("KinReplyBridge.githubOnly")(function* (wake: Wake) {
+    if (wake.startedByPerson) return false;
+    const [row] = yield* sql<{ total: number; githubOnly: number }>`SELECT COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE e.tag = 'github' AND json_extract(e.json, '$.trigger') IS NOT NULL
+          AND json_extract(e.json, '$.askedBy') IS NULL
+          AND COALESCE(p.notify_mode, 'github_only') NOT IN ('check_in', 'chat')) AS "githubOnly"
+      FROM kin_events e
+      LEFT JOIN kin_github_repo_prefs p
+        ON p.org_id = e.org_id AND p.repo = lower(trim(json_extract(e.json, '$.repo')))
+      WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId}`;
+    return row !== undefined && row.total > 0 && row.githubOnly === row.total;
+  });
+
   const storedSend = Effect.fn("KinReplyBridge.storedSend")(function* (
     wake: Pick<Wake, "orgId" | "wakeupId" | "agentId">,
     chatId: KinChatId,
@@ -1853,6 +1871,8 @@ const make = Effect.gen(function* () {
                           )) !== null
                         ? "quiet"
                         : requestedLevel;
+              if (level !== "now" && (yield* githubOnly(wake)))
+                return yield* new KinReplySendError({ reason: "github only" });
               if (stored !== undefined) {
                 if (!stored.held || level !== "check_in") return yield* alreadySent;
                 return {
