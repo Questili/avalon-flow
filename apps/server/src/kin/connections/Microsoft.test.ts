@@ -127,6 +127,40 @@ const fakeGraph = (mail: ReadonlyArray<GraphMessage> = messages) => {
           return json({ value: [{ id: "m1", conversationId: "c1" }] });
         return json({ value: [] });
       }
+      if (path === "/messages/m1/attachments/forward")
+        return json({
+          "@odata.type": "#microsoft.graph.itemAttachment",
+          id: "forward",
+          name: "forward.eml",
+          item: {
+            "@odata.type": "#microsoft.graph.message",
+            attachments: [
+              {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                id: "nested",
+                name: "invoice.pdf",
+                size: 100,
+              },
+            ],
+          },
+        });
+      if (path === "/messages/m1/attachments/large")
+        return json({
+          "@odata.type": "#microsoft.graph.fileAttachment",
+          id: "large",
+          name: "invoice.pdf",
+          size: 69999,
+          contentBytes: Buffer.alloc(70000, 255).toString("base64"),
+        });
+      if (path === "/messages/m1/attachments/raw")
+        return json({
+          "@odata.type": "#microsoft.graph.fileAttachment",
+          id: "raw",
+          name: "invoice.pdf",
+          size: 2,
+        });
+      if (path === "/messages/m1/attachments/raw/$value")
+        return new Response(new Uint8Array([0, 255, 128]));
       if (path === "/messages/m1") return json(project(mail[1]!));
       if (path === "/messages/missing-value" || path === "/messages/other-receiver")
         return json({
@@ -166,6 +200,29 @@ const resultJson = (result: { readonly content: ReadonlyArray<unknown> }) =>
   JSON.parse((result.content[0] as { readonly text: string }).text);
 
 describe("Microsoft mail", () => {
+  it.effect(
+    "reuses large inline bytes despite selection and downloads raw files when omitted",
+    () => {
+      const graph = fakeGraph();
+      return Effect.gen(function* () {
+        const context = { http: yield* HttpClient.HttpClient, token: TOKEN, mailbox };
+        const large = yield* microsoftMail.attachment(context, "m1", "large");
+        assert.deepStrictEqual(large.bytes, Buffer.alloc(70000, 255));
+        assert.strictEqual(
+          graph.seen.filter(({ url }) => url.pathname.endsWith("/large")).length,
+          1,
+        );
+        const raw = yield* microsoftMail.attachment(context, "m1", "raw");
+        assert.deepStrictEqual([...raw.bytes], [0, 255, 128]);
+        const missing = yield* microsoftMail
+          .attachment(context, "m1", "forward#nested")
+          .pipe(Effect.flip);
+        assert.include(missing.message, "separate attachment");
+        assert.isFalse(graph.seen.some(({ url }) => url.pathname.endsWith("/forward/$value")));
+      }).pipe(Effect.provide(graph.layer));
+    },
+  );
+
   it.effect("lists conversations once each, by account and receiving address", () => {
     const graph = fakeGraph();
     return Effect.gen(function* () {

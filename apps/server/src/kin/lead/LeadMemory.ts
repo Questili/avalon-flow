@@ -395,7 +395,7 @@ const WRITE_REFUSALS: Readonly<Record<string, string>> = {
   "Cannot overwrite malformed recorded item":
     "Not saved: the note already saved under this id is damaged and can't be read, so Avalon Flow won't write over it. Save this as a new item instead, leaving out id, and tell the person the old note is still there, damaged, until whoever looks after Avalon Flow repairs it.",
   "Supersession requires the same source and kind":
-    "Not saved: the item it would replace is closed, of another kind or came from somewhere else, so that item still stands. Update it instead, or save this as a new item; then your reply says the old one still stands beside it.",
+    "Not saved: the old item still stands. Use supersede only for an open item of the same kind and privacy, with an equally trusted or stronger source and a new id. The replacement cannot predate the old item.",
 };
 const UNAVAILABLE = "Avalon Flow memory is unavailable.";
 const WRITE_UNAVAILABLE =
@@ -415,7 +415,7 @@ const failure = (error: unknown) => {
   if (isConflict(error))
     return new KinChatError({
       reason: "conflict",
-      message: `Memory item ${error.existingId} already exists. Update it, or leave out \`id\` to make a new item.`,
+      message: `Memory item ${error.existingId} already exists. To revise an open item, use supersede with a new id. For a separate item, leave out \`id\`.`,
     });
   if (isRejected(error)) {
     if (authorityRejections.has(error.reason)) return denied();

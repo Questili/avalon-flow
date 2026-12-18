@@ -9,7 +9,7 @@ import {
 import { changedKeys, parseFrontMatter } from "../memory/frontMatter.ts";
 import { quoteMatches } from "../memory/keeping.ts";
 import { kinShapeFailure } from "../memory/lint.ts";
-import { withAttribution, withLabel, withRecordedAt } from "./labels.ts";
+import { withAttribution, withDefaultReview, withLabel, withRecordedAt } from "./labels.ts";
 import type { MaterialEntry } from "./material.ts";
 
 const Sources = Schema.Array(Schema.String).check(Schema.isMinLength(1));
@@ -94,10 +94,10 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     input.material.flatMap((entry) => (entry.trust === "agent" ? [] : [entry.saidBy])),
   );
   const listed = new Map(report?.changes.map((change) => [change.path, change.sources]));
-  /** New items refused only for their edit quote or body, by path: candidates to leave out. */
-  const untyped = new Map<string, { readonly id: string; readonly reason: string }>();
+  type Candidate = { issues: string[]; id?: string; reason?: string };
+  const candidates = new Map<string, Candidate>();
 
-  for (const [path, text] of changes) {
+  for (const [path, original] of changes) {
     if (path === "rules.md") {
       failures.push("rules.md changed");
       continue;
@@ -116,78 +116,113 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
       continue;
     }
     const cited = listed.get(path);
-    if (report !== undefined && cited === undefined)
-      failures.push(`${path} is not listed in dream.json`);
-    if (!isItemPath(path)) continue;
-    const parsed = yield* parseFrontMatter(input.orgId, path, text).pipe(Effect.result);
-    if (parsed._tag === "Failure") {
-      failures.push(`${path} does not parse: ${parsed.failure.reason}`);
+    const unlisted = report !== undefined && cited === undefined;
+    if (!isItemPath(path)) {
+      if (unlisted) failures.push(path + " is not listed in dream.json");
       continue;
     }
-    const fm = parsed.success.frontMatter;
-    // `keepLabels` settles the label after this check, so either one must be writable.
-    if (withLabel(text, true) === undefined || withLabel(text, false) === undefined)
-      failures.push(`${path} can't be labelled as it is formatted`);
-    const folder = fm.kind === "person" ? "people" : `${fm.kind}s`;
-    if (!path.startsWith(`${folder}/`))
-      failures.push(`${path} kind ${fm.kind} is in the wrong folder`);
     const before = input.base.get(path);
     const previous =
       before === undefined
         ? undefined
         : yield* parseFrontMatter(input.orgId, path, before).pipe(Effect.option);
     const earlier = previous?._tag === "Some" ? previous.value.frontMatter : undefined;
-    // What a teammate's chat left stays theirs as written, and only the owner clears an item.
+    const parsed = yield* parseFrontMatter(input.orgId, path, original, true).pipe(Effect.result);
+    // Never write the model's copy of a person's words, even when only the label changed.
+    if (
+      previous?._tag === "Some" &&
+      earlier &&
+      (earlier.trust === "owner" || earlier.trust === "member")
+    ) {
+      const stored = input.stored.get(path);
+      if (stored === undefined) {
+        failures.push(path + " has no stored original");
+        continue;
+      }
+      const item = parsed._tag === "Success" ? parsed.success : undefined;
+      if (
+        unlisted ||
+        !item ||
+        earlier.shared_from !== undefined ||
+        changedKeys(earlier, item.frontMatter).some((key) => key !== "sensitive") ||
+        previous.value.body.trim() !== item.body.trim()
+      )
+        dropped.set(path, "kept the person's original statement");
+      const sensitive = item?.frontMatter.sensitive;
+      if (
+        earlier.shared_from === undefined &&
+        sensitive !== undefined &&
+        sensitive !== earlier.sensitive
+      ) {
+        const labelled = withLabel(stored, sensitive);
+        if (labelled !== undefined) changes.set(path, labelled);
+        else {
+          changes.delete(path);
+          dropped.set(path, "could not label the original statement");
+        }
+      } else changes.delete(path);
+      continue;
+    }
+    const candidate: Candidate = { issues: [] };
+    const { issues } = candidate;
+    candidates.set(path, candidate);
+    if (unlisted) issues.push(path + " is not listed in dream.json");
+    if (cited?.some((ref) => !material.has(ref)) && !input.stored.has(path))
+      issues.push(path + " cites a source outside the material");
+    if (parsed._tag === "Failure") {
+      const id = /^\s*id:\s*["']?([^"'\s#]+)/m.exec(original)?.[1];
+      if (id) candidate.id = id;
+      candidate.reason = "does not parse: " + parsed.failure.reason;
+      issues.push(path + " does not parse: " + parsed.failure.reason);
+      continue;
+    }
+    const fm = parsed.success.frontMatter;
+    candidate.id = fm.id;
+    const text = withDefaultReview(original, fm.review_by);
+    if (
+      text === undefined ||
+      withLabel(text, true) === undefined ||
+      withLabel(text, false) === undefined
+    ) {
+      issues.push(path + " can't be labelled as it is formatted");
+      continue;
+    }
+    if (text !== original) changes.set(path, text);
+    const folder = fm.kind === "person" ? "people" : fm.kind + "s";
+    if (!path.startsWith(folder + "/"))
+      issues.push(path + " kind " + fm.kind + " is in the wrong folder");
     if (earlier?.shared_from !== undefined || fm.shared_from !== undefined)
-      failures.push(`${path} came from a chat other people read and is not a dream's to change`);
+      issues.push(path + " came from a chat other people read and is not a dream's to change");
     if (
       earlier?.shared_by?.person !== fm.shared_by?.person ||
       earlier?.shared_by?.at !== fm.shared_by?.at
     )
-      failures.push(`${path} changes who let the team know it`);
-    // What a person stated stays exactly as stored until a person changes it. The dream may
-    // only label it, and `keepLabels` decides that label; its own copy is never written back.
-    if (earlier !== undefined && (earlier.trust === "owner" || earlier.trust === "member")) {
-      const changed = changedKeys(earlier, fm).filter((key) => key !== "sensitive");
-      if (previous?._tag === "Some" && previous.value.body !== parsed.success.body)
-        changed.push("body");
-      for (const field of changed)
-        failures.push(`${path} holds what a person stated, so a dream may not change its ${field}`);
-      const stored = input.stored.get(path);
-      if (changed.length > 0 || stored === undefined) continue;
-      if (fm.sensitive === undefined || fm.sensitive === earlier.sensitive) changes.delete(path);
-      else {
-        const labelled = withLabel(stored, fm.sensitive);
-        if (labelled === undefined) failures.push(`${path} can't be labelled as it is formatted`);
-        else changes.set(path, labelled);
-      }
-      continue;
-    }
+      issues.push(path + " changes who let the team know it");
     const kept =
       previous?._tag === "Some" &&
       previous.value.frontMatter.trust === fm.trust &&
       previous.value.frontMatter.said_by === fm.said_by &&
       previous.value.frontMatter.source === fm.source;
     if (kept) {
-      if (earlier?.quote !== fm.quote) failures.push(`${path} changes its quote`);
+      if (earlier?.quote !== fm.quote) issues.push(`${path} changes its quote`);
       continue;
     }
     const author = material.get(fm.source);
     if (author === undefined) {
-      failures.push(`${path} source ${fm.source} is not in the material`);
+      issues.push(`${path} source ${fm.source} is not in the material`);
       continue;
     }
     // What a dream makes from memory is its own conclusion, whoever said the item it cites.
     if (author.kind === "item") {
       if (
-        author.saidBy !== fm.said_by ||
+        (author.saidBy !== fm.said_by && fm.said_by !== "kin-dream") ||
         rank(fm.trust) > Math.min(rank(author.trust), rank("agent"))
       )
-        failures.push(
+        issues.push(
           `${path} claims ${fm.trust} from ${fm.source}; what is made from a memory item is at most agent`,
         );
       if (fm.quote !== undefined)
-        failures.push(
+        issues.push(
           `${path} quote: an item made from a memory item is the agent's own and carries no quote`,
         );
       continue;
@@ -196,7 +231,7 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     if (author.kind === "edit") {
       const sameAuthor = author.trust === fm.trust && author.saidBy === fm.said_by;
       if (!sameAuthor)
-        failures.push(
+        issues.push(
           `${path} claims ${fm.trust} from ${fm.said_by}; the source was ${author.trust} from ${author.saidBy}`,
         );
       const quote = fm.quote;
@@ -215,16 +250,16 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
             })
           : (author.changed ?? []).some((part) => quoteMatches(quote, part.now));
       if (!typed) {
-        failures.push(`${path} quote: ${EDIT_QUOTE}`);
-        untyped.set(path, { id: fm.id, reason: EDIT_QUOTE });
+        if (!issues.length) candidate.reason = EDIT_QUOTE;
+        issues.push(`${path} quote: ${EDIT_QUOTE}`);
       } else if (sameAuthor && quote !== undefined) {
         if (parsed.success.body.trim() !== quote.trim()) {
-          failures.push(`${path} body: ${EDIT_BODY}`);
-          untyped.set(path, { id: fm.id, reason: EDIT_BODY });
+          if (!issues.length) candidate.reason = EDIT_BODY;
+          issues.push(`${path} body: ${EDIT_BODY}`);
           continue;
         }
         const dated = withRecordedAt(text, author.at);
-        if (dated === undefined) failures.push(`${path} can't be dated as it is formatted`);
+        if (dated === undefined) issues.push(`${path} can't be dated as it is formatted`);
         else changes.set(path, dated);
       }
       continue;
@@ -236,7 +271,7 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
       (personTrust && fm.said_by !== author.saidBy) ||
       (!personTrust && fm.said_by !== author.saidBy && people.has(fm.said_by))
     ) {
-      failures.push(
+      issues.push(
         `${path} claims ${fm.trust} from ${fm.said_by}; the source was ${author.trust} from ${author.saidBy}`,
       );
       continue;
@@ -259,11 +294,39 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
           ...(needsDreamAuthor ? { saidBy: "kin-dream" } : {}),
           ...(dropQuote ? { dropQuote: true } : {}),
         });
-        if (attributed === undefined)
-          failures.push(`${path} can't be attributed as it is formatted`);
+        if (attributed === undefined) issues.push(`${path} can't be attributed as it is formatted`);
         else changes.set(path, attributed);
       }
     }
+  }
+
+  const named = new Set([
+    ...(report?.merges.flatMap((entry) => [entry.into, ...entry.from]) ?? []),
+    ...(report?.supersessions.flatMap((entry) => [entry.id, entry.superseded_by ?? ""]) ?? []),
+    ...(report?.contradictions.flatMap((entry) => entry.items) ?? []),
+  ]);
+  // Only independent additions can be discarded without breaking another change.
+  for (const [path, { issues, id, reason }] of candidates) {
+    if (!issues.length) continue;
+    if (
+      input.base.has(path) ||
+      input.stored.has(path) ||
+      (id !== undefined && named.has(id)) ||
+      report?.changes.some(
+        (change) =>
+          change.path !== path &&
+          change.sources.some((ref) => ref === id || ref === path || ref === "memory:" + path),
+      ) ||
+      [...changes].some(
+        ([other, text]) =>
+          other !== path && (text.includes(path) || (id !== undefined && text.includes(id))),
+      )
+    ) {
+      failures.push(...issues);
+      continue;
+    }
+    changes.delete(path);
+    dropped.set(path, reason ?? "invalid item or attribution");
   }
 
   // Two files with one id leave neither readable by it, so no file may take an id another holds.
@@ -283,8 +346,8 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     if (id !== undefined) holders.set(id, [{ path, kept: true, heldBack: true }]);
   }
   for (const [path, text] of input.tree) {
-    if (isHeldBack(path)) continue;
-    const id = yield* idOf(path, text);
+    if (isHeldBack(path) || (dropped.has(path) && !input.stored.has(path))) continue;
+    const id = yield* idOf(path, changes.get(path) ?? input.stored.get(path) ?? text);
     if (id === undefined) continue;
     const kept = (yield* idOf(path, input.base.get(path))) === id;
     holders.set(id, [...(holders.get(id) ?? []), { path, kept, heldBack: false }]);
@@ -296,8 +359,6 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
       if (clashesHeldBack && isItemPath(taker.path)) {
         changes.delete(taker.path);
         dropped.set(taker.path, "takes the id of a held-back item");
-        for (let i = failures.length - 1; i >= 0; i--)
-          if (failures[i]!.startsWith(`${taker.path} `)) failures.splice(i, 1);
       } else {
         failures.push(
           `${taker.path} takes the id of ${held.find((file) => file.path !== taker.path)!.path}`,
@@ -322,34 +383,12 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
         if (!contradiction.resolution && !contradiction.question)
           failures.push(`contradiction ${index + 1} has no resolution or question`);
   }
-  // A new item whose only fault is its edit quote or body costs that item, not the night, when
-  // nothing else in the night names it. Anything else still fails the night.
-  const named = new Set([
-    ...(report?.merges.flatMap((entry) => [entry.into, ...entry.from]) ?? []),
-    ...(report?.supersessions.flatMap((entry) => [entry.id, entry.superseded_by ?? ""]) ?? []),
-    ...(report?.contradictions.flatMap((entry) => entry.items) ?? []),
-  ]);
-  for (const [path, { id, reason }] of untyped) {
-    if (dropped.has(path)) continue;
-    const own = failures.filter((line) => line.startsWith(`${path} `));
-    if (
-      input.base.has(path) ||
-      input.stored.has(path) ||
-      own.length !== 1 ||
-      named.has(id) ||
-      [...changes].some(([other, text]) => other !== path && text.includes(id))
-    )
-      continue;
-    failures.splice(failures.indexOf(own[0]!), 1);
-    changes.delete(path);
-    dropped.set(path, reason);
-  }
   const committed = new Map<string, string>();
   for (const [path, text] of input.stored) if (isHeldBack(path)) committed.set(path, text);
   for (const path of input.tree.keys()) {
     if (isHeldBack(path)) continue;
     if (dropped.has(path)) {
-      const prior = input.stored.get(path);
+      const prior = changes.get(path) ?? input.stored.get(path);
       if (prior !== undefined) committed.set(path, prior);
       continue;
     }

@@ -14,7 +14,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 
 import type { KinGatewayError } from "./McpGateway.ts";
-import { vendorRequest } from "./MailTools.ts";
+import { attachmentBinaryLimit, attachmentBytes, vendorRequest } from "./MailTools.ts";
 
 // An invented vendor and token only.
 const VENDOR = { name: "Invented Mail", refused: "Its sign-in lacks a permission." };
@@ -50,7 +50,36 @@ const send = (http: HttpClient.HttpClient, bytes: number) =>
     TOKEN,
   );
 
+it.effect(
+  "accepts wrapped base64 and an approximate size but still checks exact url encoding sizes",
+  () =>
+    Effect.gen(function* () {
+      const file = { name: "file.pdf", type: "application/pdf", bytes: 2 };
+      assert.deepStrictEqual(
+        [...(yield* attachmentBytes("AP\r\n +A ", file, "base64"))],
+        [0, 255, 128],
+      );
+      assert.strictEqual(
+        (yield* attachmentBytes("AP-A", file, "base64url").pipe(Effect.flip)).reason,
+        "protocol",
+      );
+    }),
+);
+
 describe("vendorRequest", () => {
+  it.effect("limits a binary attachment by the streamed bytes even without a length header", () =>
+    Effect.gen(function* () {
+      const problem = yield* vendorRequest(
+        VENDOR,
+        vendor("0 seconds", { pieces: 0 }),
+        HttpClientRequest.get("https://mail.invented.example/download"),
+        TOKEN,
+        { ...attachmentBinaryLimit, bytes: 1 },
+      ).pipe(Effect.flip, Effect.orDie);
+      assert.strictEqual(problem.message, attachmentBinaryLimit.message);
+    }),
+  );
+
   it.effect("never cuts off a write whose bytes are still moving, however long it takes", () =>
     Effect.gen(function* () {
       const seen = { pieces: 0 };

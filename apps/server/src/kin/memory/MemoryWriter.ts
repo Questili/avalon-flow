@@ -760,6 +760,7 @@ const make = Effect.gen(function* () {
     )
       return yield* new MemoryWriteRejected({ reason: REFUSAL_WORDS.shareItem });
 
+    const rank = (trust: string) => ["external", "agent", "member", "owner"].indexOf(trust);
     const superseded =
       change.supersedes === undefined
         ? undefined
@@ -777,8 +778,9 @@ const make = Effect.gen(function* () {
       (!superseded ||
         superseded.status !== "open" ||
         superseded.kind !== fm.kind ||
-        superseded.source !== source.source ||
-        Date.parse(fm.recorded_at) <= Date.parse(superseded.recorded_at) ||
+        rank(source.trust) < rank(superseded.trust) ||
+        superseded.private_to !== fm.private_to ||
+        Date.parse(fm.recorded_at) < Date.parse(superseded.recorded_at) ||
         superseded.id === fm.id)
     )
       return yield* new MemoryWriteRejected({
@@ -795,7 +797,6 @@ const make = Effect.gen(function* () {
     for (const item of items) {
       if (item.id === fm.id && item.kind === fm.kind && item.id !== change.supersedes) {
         const different = yield* differs(item);
-        const rank = (trust: string) => ["external", "agent", "member", "owner"].indexOf(trust);
         if (
           (change.label === undefined && rank(source.trust) < rank(item.trust)) ||
           (fm.status !== item.status &&

@@ -199,6 +199,7 @@ interface PlaybookMatch {
   readonly line: KinPulseOutsideLine;
   /** Money threads go to Finance; client mail and meetings to the Chief of staff. */
   readonly domain: "finance" | "chief";
+  readonly replyAgentId?: string;
   /** The client whose contact wrote it: mail from a client is contact with that client. */
   readonly clientId?: string;
   readonly arrivalId?: string;
@@ -351,12 +352,24 @@ export const matchAgents = Effect.fn("KinPulseOutside.matchAgents")(function* (
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} AND l.domain = 'finance' ORDER BY a.created_at, l.agent_id LIMIT 1`
     : [];
+  const senders = new Map<string, KinAgentId | undefined>();
+  for (const match of matched) {
+    if (!("domain" in match) || match.replyAgentId === undefined || senders.has(match.replyAgentId))
+      continue;
+    const lead = yield* liveLead(sql, orgId, {
+      agentId: match.replyAgentId,
+      prefer: CHIEF_OF_STAFF_DOMAIN,
+    });
+    senders.set(match.replyAgentId, lead?.agentId);
+  }
   return (match: Matched): KinAgentId | undefined =>
     "rule" in match
       ? match.rule.agentId
-      : match.domain === "finance"
-        ? (finance?.agentId ?? chief?.agentId)
-        : chief?.agentId;
+      : match.replyAgentId !== undefined
+        ? senders.get(match.replyAgentId)
+        : match.domain === "finance"
+          ? (finance?.agentId ?? chief?.agentId)
+          : chief?.agentId;
 });
 
 export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (

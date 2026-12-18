@@ -1543,6 +1543,42 @@ const deliverHour = (fake: FakeMail, from: number) =>
     }),
   );
 
+it.effect.each([false, true])(
+  "a reply goes to the sending lead, falling back to chief if retired: %s",
+  (retired) =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const hello = yield* connect(fake, "microsoft", HELLO);
+        yield* readMail(hello);
+        yield* TestClock.adjust("2 minutes");
+        const reply = fake.deliver({
+          to: HELLO,
+          from: CLIENT,
+          subject: "Re: Terms",
+          body: "Agreed",
+          at: NOW + 60_000,
+        });
+        yield* sql`INSERT INTO kin_connection_asks (org_id, ask_id, connection_id, tool_name, pin_digest,
+          payload_json, agent_id, wakeup_id, chat_id, state, proposed_at, decided_at, decided_by)
+          VALUES (${orgId}, 'sent', ${hello}, 'send', 'p', ${JSON.stringify({ threadId: reply.threadId })}, ${finance}, 'w', 'chat', 'sent', ${NOW}, ${NOW}, ${owner})`;
+        yield* readMail(hello);
+        if (retired)
+          yield* sql`UPDATE kin_agents SET retired_at = ${NOW} WHERE agent_id = ${finance}`;
+        yield* digestHeldMail(
+          {
+            connections: yield* KinConnections,
+            digester: readingDigester([]),
+            budget: Option.none(),
+          },
+          NOW + HOUR_MS + 120_000,
+        );
+        assert.deepInclude((yield* arrivalRows)[0], { class: "reply_to_us", state: "settled" });
+        assert.deepInclude((yield* digestEvents)[0], { agentId: retired ? lead : finance });
+      }),
+    ),
+);
+
 it.effect("ordinary mail waits for its mailbox's hourly digest and wakes its agent once", () =>
   setUp((fake) =>
     Effect.gen(function* () {
@@ -1592,7 +1628,7 @@ it.effect("ordinary mail waits for its mailbox's hourly digest and wakes its age
       assert.notInclude(JSON.stringify(event), SIGN_IN_CODE);
       assert.deepStrictEqual(
         (yield* arrivalRows).map(({ state }) => state),
-        ["new", "new", "new"],
+        ["settled", "settled", "settled"],
       );
 
       // Mail after the digest starts the next hour; the digest already sent is not repeated.
@@ -1642,7 +1678,7 @@ it.effect.each([false, true])("sign-in mail reaches only the digest (fails: %s)"
         start + HOUR_MS + 60_000,
       );
       assert.lengthOf(given, 1);
-      assert.strictEqual((yield* arrivalRows)[0]!.state, "new");
+      assert.strictEqual((yield* arrivalRows)[0]!.state, "settled");
       assert.strictEqual(given[0]![0]!.text, "[sign-in or security mail, contents withheld]");
       const events = yield* digestEvents;
       assert.lengthOf(events, fails ? 0 : 1);
@@ -1770,7 +1806,7 @@ it.effect("an over-long digest is cut to fit and queues once", () =>
       );
       assert.deepStrictEqual(
         (yield* arrivalRows).map(({ state }) => state),
-        ["new", "new", "new"],
+        ["settled", "settled", "settled"],
       );
 
       const many = Array.from({ length: 300 }, (_, index) => ({
@@ -2716,6 +2752,13 @@ it.effect("mail classified as own or sign_in never starts a rule, and failed che
         ["held_unverified"],
       );
       assert.deepStrictEqual(yield* sql`SELECT rule_id FROM kin_mail_rules WHERE fired > 0`, []);
+      const [wake] = yield* pulseEvents;
+      assert.strictEqual(wake?.agentId, lead);
+      const [failed] =
+        yield* sql`SELECT arrival_id AS arrivalId, state, settled_at AS settledAt, refs_json AS refs
+        FROM kin_arrivals WHERE org_id = ${orgId} AND class = 'failed_checks'`;
+      assert.deepInclude(failed, { arrivalId: wake?.arrivalId, state: "settled", refs: null });
+      assert.isNumber(failed?.settledAt);
       // A normal eligible mail in the same mailbox proves the filter was live.
       ruleMail(fake, ACCOUNTS, NOW, 1);
       yield* readMail(mailbox);
@@ -4366,7 +4409,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.deepStrictEqual(
           (yield* arrivalRows).map((row) => [row.class, row.state]),
           [
-            ["client", "new"],
+            ["client", "settled"],
             ["automated", "settled"],
           ],
         );
@@ -4397,6 +4440,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.lengthOf((yield* readMail(hello)).recorded, 0);
           yield* watchMail();
           yield* failedDigests;
+          assert.isTrue((yield* arrivalRows).every((row) => row.state === "settled"));
           const woken = yield* sql<{ who: string }>`SELECT
               json_extract(json, '$.outside[0].who') AS who FROM kin_events
             WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY who`;
@@ -4472,6 +4516,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           reason: "someone Avalon Flow doesn't know yet",
         });
         yield* failedDigests;
+        assert.deepInclude((yield* arrivalRows)[0], { messageId: bank.id, state: "settled" });
         const woken = yield* sql<{ who: string }>`SELECT
           json_extract(json, '$.outside[0].who') AS who FROM kin_events
           WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY who`;
@@ -4601,7 +4646,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             (yield* arrivalRows).find((row) => row.messageId === code.id),
             {
               class: "sign_in",
-              state: "new",
+              state: "settled",
             },
           );
         }
@@ -4698,13 +4743,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             { class: "automated_notice", state: "settled" },
           );
           assert.lengthOf(yield* pulseEvents, limited ? 7 : 9);
-          // Past the cap, it stays held for the next pass instead of being let go unread.
+          // Mail past the fallback cap is settled too, not retried every hour.
           if (limited)
             assert.deepInclude(
               (yield* arrivalRows).find(({ messageId }) => messageId === extra.id),
               {
                 class: "automated_notice",
-                state: "looking",
+                state: "settled",
                 agentId: null,
               },
             );
@@ -8109,7 +8154,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.lengthOf((yield* readMail(accounts)).recorded, 0);
           assert.deepStrictEqual(
             (yield* arrivalRows).map((row) => [row.messageId, row.state, row.class, row.agentId]),
-            [[first.id, "new", "client", null]],
+            [[first.id, "settled", "client", null]],
           );
           assert.deepStrictEqual(yield* pulseEvents, [{ agentId: lead, arrivalId }]);
 
@@ -8133,7 +8178,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.deepInclude(yield* pulseEvents, { agentId: finance, arrivalId: paymentArrivalId });
           assert.deepInclude((yield* arrivalRows).at(-1), {
             messageId: stuck.id,
-            state: "new",
+            state: "settled",
             class: "names_money",
             agentId: null,
           });
