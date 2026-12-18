@@ -23,12 +23,18 @@ import * as Stream from "effect/Stream";
 
 import { IMPORTED_SERIES, ruleProblem, seriesOf, voidEntry } from "../gendocs/numbering.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { instructionsOf, writeInstructions } from "../lead/agentInstructions.ts";
+import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { KinHandovers, make as makeHandovers } from "../people/KinHandovers.ts";
+import { holds } from "../people/handoverRows.ts";
 import { sectionOnFor as sectionOn } from "../shell/KinShell.ts";
 import { DEALS_OFF } from "../shell/sections.ts";
 import { contactAll, contactFields } from "./contactDetails.ts";
 import { createAs } from "./deals.ts";
 import {
   entryMatchWithExtraKeys,
+  type ImportAgentInstruction,
+  type ImportHandover,
   ImportHeader,
   type ImportContact,
   type ImportDeal,
@@ -213,6 +219,16 @@ export type ImportReport = {
   readonly problems: ReadonlyArray<ImportProblem>;
   /** Problems, changed entries and matches past the ones listed. */
   readonly more: number;
+  readonly handovers: {
+    readonly granted: number;
+    readonly alreadyHeld: number;
+    readonly leftOut: number;
+  };
+  readonly instructions: {
+    readonly written: number;
+    readonly alreadySet: number;
+    readonly leftOut: number;
+  };
 };
 /** The file's lines; `fromFile` reads one from this host's disk. */
 export type Lines = Stream.Stream<string, KinChatError>;
@@ -236,6 +252,7 @@ export type RunOptions = {
   readonly file?: string | undefined;
   /** CSV has already resolved every client. Explicit New decisions carry the name the owner distinguished. */
   readonly checkedClients?: ReadonlyMap<string, CheckedClient>;
+  readonly checkedContacts?: Readonly<Record<string, { readonly id: string }>> | undefined;
 };
 
 export class KinImport extends Context.Service<
@@ -286,6 +303,10 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   // The command line has no session: deals, whose rules are a person's, come in from the screen.
   const identity = yield* Effect.serviceOption(KinIdentity);
+  const providedHandovers = yield* Effect.serviceOption(KinHandovers);
+  const handovers = Option.isSome(providedHandovers)
+    ? providedHandovers.value
+    : yield* makeHandovers;
   // An undo that takes a discussed task away closes its chat too.
   const chatRepo = yield* Effect.serviceOption(KinChatRepository);
   const chatHub = yield* Effect.serviceOption(KinChatHub);
@@ -375,6 +396,8 @@ const make = Effect.gen(function* () {
     watched.of = scan.rows;
 
     const problems: Array<ImportProblem> = [];
+    const handoverCounts = { granted: 0, alreadyHeld: 0, leftOut: 0 };
+    const instructionCounts = { written: 0, alreadySet: 0, leftOut: 0 };
     let fileProblems = 0;
     let more = 0;
     const counts = {
@@ -671,8 +694,18 @@ const make = Effect.gen(function* () {
       list: "clients" | "contacts",
       given: { readonly notes?: string | undefined; readonly fields: Record<string, FieldValue> },
       checked?: CheckedClient,
+      contactId?: string,
     ) {
       const had = yield* byKey(orgId, key);
+      if (
+        contactId !== undefined &&
+        (had?.recordId !== contactId ||
+          had.state === "dropped" ||
+          !checked ||
+          !("recordId" in checked) ||
+          had.partyId !== checked.recordId)
+      )
+        return yield* invalid("The contact changed since the check.");
       if (
         checked &&
         (!("recordId" in checked) ||
@@ -748,6 +781,7 @@ const make = Effect.gen(function* () {
         ...(spec.address === undefined ? {} : { address: spec.address }),
         ...(spec.cameFrom === undefined ? {} : { source: spec.cameFrom }),
         ...(spec.tags === undefined || spec.tags.length === 0 ? {} : { tags: [...spec.tags] }),
+        ...(spec.nickname === undefined ? {} : { nickname: spec.nickname }),
       };
       if (spec.match !== undefined) {
         const key = spec.match;
@@ -1261,6 +1295,18 @@ const make = Effect.gen(function* () {
           const fields: Record<string, FieldValue> = {};
           for (const [key, value] of Object.entries(spec.fields ?? {}))
             fields[key] = yield* fieldValue(line, def, key, value);
+          for (const [key, list] of Object.entries(spec.fieldLists ?? {})) {
+            const fieldSpec = def.fields.find((one) => one.key === key);
+            if (fieldSpec?.type === "file")
+              return yield* invalid(
+                `${fieldSpec.label} holds files; Avalon Flow doesn't import files.`,
+              );
+            if (fieldSpec?.type === "money")
+              return yield* invalid(`${fieldSpec.label} takes an amount.`);
+            if (fieldSpec?.type === "person")
+              return yield* invalid(`${fieldSpec.label} takes one person.`);
+            fields[key] = [...list];
+          }
           const rule = numberingOf(def);
           if (spec.number !== undefined) {
             if (rule === undefined)
@@ -1346,6 +1392,7 @@ const make = Effect.gen(function* () {
         ...(spec.phones === undefined || spec.phones.length === 0
           ? {}
           : { phones: [...spec.phones] }),
+        ...(spec.tags === undefined || spec.tags.length === 0 ? {} : { tags: [...spec.tags] }),
       };
       if (spec.match !== undefined) {
         const key = spec.match;
@@ -1361,6 +1408,7 @@ const make = Effect.gen(function* () {
               fields: given,
             },
             options.checkedClients?.get(spec.client),
+            options.checkedContacts?.[spec.source]?.id,
           ),
         );
         if (matched !== undefined) counts.contacts.matched += 1;
@@ -1445,6 +1493,106 @@ const make = Effect.gen(function* () {
       if (made !== undefined) counts.deals.create += 1;
     });
 
+    const [importingOwner] = yield* sql<{ handle: string }>`SELECT handle FROM kin_people
+      WHERE org_id = ${orgId} AND person_id = ${owner} AND removed_at IS NULL`;
+    const importingOwnerHandle = importingOwner?.handle.toLowerCase();
+
+    const handover = Effect.fn("KinImport.handover")(function* (spec: ImportHandover) {
+      const matchedPeople = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
+        FROM kin_people p
+        WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+          AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+          AND lower(p.handle) = lower(${spec.handle})
+          AND lower(trim(p.display_name)) = lower(trim(${spec.person}))`;
+      if (matchedPeople.length !== 1) {
+        handoverCounts.leftOut += 1;
+        return;
+      }
+      const targetPersonId = KinPersonId.make(matchedPeople[0]!.personId);
+      let scope: string | undefined;
+      if (spec.thing === "mailbox") {
+        if (spec.mailbox === undefined) {
+          handoverCounts.leftOut += 1;
+          return;
+        }
+        const matchedBoxes = yield* sql<{
+          connectionId: string;
+        }>`SELECT connection_id AS "connectionId"
+          FROM kin_connections
+          WHERE org_id = ${orgId} AND kind = 'builtin' AND person_id IS NULL
+            AND removed_at IS NULL AND COALESCE(account_label, label) = ${spec.mailbox}`;
+        if (matchedBoxes.length !== 1) {
+          handoverCounts.leftOut += 1;
+          return;
+        }
+        scope = matchedBoxes[0]!.connectionId;
+      }
+      const already = yield* holds(orgId, targetPersonId, spec.thing, scope).pipe(
+        Effect.orElseSucceed(() => false),
+      );
+      if (already) {
+        handoverCounts.alreadyHeld += 1;
+        return;
+      }
+      const gave = yield* handovers
+        .give(
+          { orgId, personId: owner, via: "import" },
+          {
+            orgId,
+            personId: targetPersonId,
+            thing: spec.thing,
+            ...(scope === undefined ? {} : { scope }),
+          },
+        )
+        .pipe(Effect.result);
+      if (gave._tag === "Failure") {
+        handoverCounts.leftOut += 1;
+        return;
+      }
+      handoverCounts.granted += 1;
+    });
+
+    const agentInstruction = Effect.fn("KinImport.agentInstruction")(function* (
+      spec: ImportAgentInstruction,
+    ) {
+      if (
+        importingOwnerHandle === undefined ||
+        importingOwnerHandle !== spec.exporterHandle.toLowerCase()
+      ) {
+        instructionCounts.leftOut += 1;
+        return;
+      }
+      const byDomain =
+        spec.domain === undefined
+          ? []
+          : yield* sql<{ agentId: string }>`SELECT a.agent_id AS "agentId"
+              FROM kin_agents a
+              JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
+              WHERE a.org_id = ${orgId} AND a.role = 'lead' AND a.retired_at IS NULL
+                AND lower(l.domain) = lower(${spec.domain})`;
+      const matched =
+        byDomain.length === 1
+          ? byDomain
+          : yield* sql<{ agentId: string }>`SELECT a.agent_id AS "agentId"
+              FROM kin_agents a
+              WHERE a.org_id = ${orgId} AND a.role = 'lead' AND a.retired_at IS NULL
+                AND lower(a.display_name) = lower(${spec.agent})`;
+      if (matched.length !== 1) {
+        instructionCounts.leftOut += 1;
+        return;
+      }
+      const agentId = matched[0]!.agentId;
+      const existing = yield* instructionsOf(orgId, agentId, owner);
+      if (existing !== undefined && existing.body.trim() !== "") {
+        instructionCounts.alreadySet += 1;
+        return;
+      }
+      yield* writeInstructions(orgId, agentId, owner, spec.body).pipe(
+        Effect.provideService(KinRefreshObserver, refreshes),
+      );
+      instructionCounts.written += 1;
+    });
+
     const rowStep = Effect.fn("KinImport.row")(function* (decoded: Decoded, dealsOn: boolean) {
       const { line } = decoded;
       if ("extraMatchKeys" in decoded)
@@ -1462,6 +1610,8 @@ const make = Effect.gen(function* () {
           `This line doesn't fit the format: ${capText(decoded.failure, 500)}`,
         );
       const one = decoded.row;
+      if ("handover" in one) return yield* handover(one.handover);
+      if ("agentInstruction" in one) return yield* agentInstruction(one.agentInstruction);
       if ("client" in one) {
         if (clients.has(one.client.source))
           return problem(line, "client", one.client.source, "Another client has this source id.");
@@ -1498,7 +1648,7 @@ const make = Effect.gen(function* () {
       const origins = new Set<string>();
       const named: Array<ImportClient> = [];
       for (const { row: one } of chunk) {
-        if (one === undefined) continue;
+        if (one === undefined || "handover" in one || "agentInstruction" in one) continue;
         if ("client" in one) {
           origins.add(originOf("client", one.client.source));
           if (!options.checkedClients && one.client.match === undefined) named.push(one.client);
@@ -1593,6 +1743,7 @@ const make = Effect.gen(function* () {
           spec.confirmed === true ||
           (spec.payments?.length ?? 0) > 0 ||
           Object.keys(spec.fields ?? {}).length > 0 ||
+          Object.keys(spec.fieldLists ?? {}).length > 0 ||
           seen.entry.has(spec.source) ||
           sources.has(spec.source) ||
           memo.found.get(originOf("entry", spec.source)) !== undefined
@@ -1772,6 +1923,8 @@ const make = Effect.gen(function* () {
       prospects,
       problems,
       more,
+      handovers: handoverCounts,
+      instructions: instructionCounts,
     };
     if (runSeq !== undefined) {
       const finished = yield* Clock.currentTimeMillis;

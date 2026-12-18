@@ -4,6 +4,7 @@ import { KIN_DEAL_STAGES } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
 import { TEAM_FIELDS_COPY as fieldsCopy } from "@t3tools/client-runtime/kin/react/kinTeamFields";
 import {
+  type ArchiveReceipt,
   kinTeamLayoutCreates,
   useTeamLayout,
 } from "@t3tools/client-runtime/kin/react/kinTeamLayout";
@@ -17,13 +18,19 @@ import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { kinListsOf, useKinLists } from "./state/useKinMoney";
 import { useKinShell } from "./state/useKinShell";
 
-export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => void }) {
+export function KinTeamLayout({
+  kit,
+  close,
+}: {
+  kit: KinSpaceKit;
+  close: (archived?: ArchiveReceipt) => void;
+}) {
   const { view, send, m } = kit;
   const navigation = useNavigation();
   const shell = useKinShell(kit.target.environmentId);
   const lists = useKinLists(kit.target, { enabled: kinTeamLayoutCreates(view) });
-  const finish = (space?: string) => {
-    close();
+  const finish = (space?: string, archived?: ArchiveReceipt) => {
+    close(archived);
     if (space) navigation.dispatch(StackActions.push("KinSpace", { ...kit.target, space }));
   };
   const edit = useTeamLayout(view, send.shape, finish, m, uuidv4, kinListsOf(lists), shell);
@@ -130,7 +137,7 @@ export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => v
     );
   }
   return (
-    <KinWorkFrame form title={m(copy.teamLayout)} onBack={close} showTop={edit.problem}>
+    <KinWorkFrame form title={m(copy.teamLayout)} onBack={() => close()} showTop={edit.problem}>
       {edit.problem ? (
         <Text accessibilityRole="alert" className="text-danger-foreground">
           {edit.problem}
@@ -251,7 +258,7 @@ export function KinTeamLayout({ kit, close }: { kit: KinSpaceKit; close: () => v
           onPress={item.run}
         />
       ))}
-      <ListActionRow label={m(copy.cancel)} disabled={edit.busy} onPress={close} />
+      <ListActionRow label={m(copy.cancel)} disabled={edit.busy} onPress={() => close()} />
     </KinWorkFrame>
   );
 }

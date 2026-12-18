@@ -5,8 +5,8 @@ import type { M } from "gt-i18n";
 /** What shows where a limit's control was while the host switches limits off, on web and phone. */
 const KIN_LIMITS_OFF = {
   line: msg("Limits are switched off on Avalon Flow's computer."),
-  /** Owners can ask the person who runs the host. */
-  where: msg("To turn them on, ask whoever set up Avalon Flow's computer."),
+  /** Owners are told the host setting itself, true whether they installed it or someone else did. */
+  where: msg("To turn them on, set KIN_AGENT_WORK_LIMITS=true where Avalon Flow is installed."),
 };
 
 /** Whether a view's limits hold any work. A host that doesn't say is older and still applies them. */

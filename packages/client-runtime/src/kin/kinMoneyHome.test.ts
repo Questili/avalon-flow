@@ -626,6 +626,18 @@ describe("kinOwedRows", () => {
     expect(kinOwedRows(summary(), lists, true)[0]?.entry).toBeNull();
   });
 
+  it("says in all only when the estimate counted every currency", () => {
+    const about = (missing: ReadonlyArray<string>) =>
+      kinOwedRows(
+        summary({ about: { owed: { home: "INR", total: inr(25_000_000), missing } } }),
+        lists,
+        true,
+      )[0];
+    expect(about([])).toMatchObject({ about: "about ₹2,50,000 in all" });
+    // A currency with no rate, or a rate read that failed, leaves only the amounts themselves.
+    expect(about(["EUR"])).toMatchObject({ amounts: ["₹2,10,000", "€4,800"], about: null });
+  });
+
   it("is empty with nothing owed either way, and leaves clients out while invoices are off", () => {
     const { toPay: _, ...noBills } = summary({
       owed: { total: [], overdue: [], invoices: 0, overdueInvoices: 0, byClient: [] },

@@ -3389,6 +3389,23 @@ describe("KinPushDevices", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
+  it.effect("takes back a phone that can't read its token by its session, and only it", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, devices } = yield* seed;
+      assert.isTrue(
+        (yield* devices.unregister(caller("sess-owner-phone", owner), { orgId })).removed,
+      );
+      assert.isFalse(
+        (yield* devices.unregister(caller("sess-owner-phone", owner), { orgId })).removed,
+      );
+      assert.deepStrictEqual((yield* tokens(sql)).map((row) => row.session_id).toSorted(), [
+        "sess-member",
+        "sess-owner-tablet",
+      ]);
+    }).pipe(Effect.provide(build(apns)));
+  });
+
   it.effect("moves a re-registered device to the caller's session and DPoP key", () => {
     const apns = makeApns();
     return Effect.gen(function* () {

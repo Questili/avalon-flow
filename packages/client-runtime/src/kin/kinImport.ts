@@ -430,6 +430,7 @@ const countsParts = (
 ];
 
 export const kinImportDoneLine = (applied: KinImportApplied, shell?: KinShell | null) => {
+  if (applied.receipt) return applied.receipt;
   const added = countsParts(applied.added, shell);
   const total =
     applied.added.prospects + applied.added.clients + applied.added.contacts + applied.added.deals;

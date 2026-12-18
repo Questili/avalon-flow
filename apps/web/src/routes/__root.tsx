@@ -48,7 +48,7 @@ import { GUEST_PAGE_PATH } from "../guestPage";
 import { KinLiveAccessEndedGate, KinOwnerSessionGate } from "../kin/KinAccessEndedGate";
 import { KinChatOnlyRoot, isKinTeammateGate, routeKinSession } from "../kin/KinChatOnlyRoot";
 import { KinCodingHosts } from "../kin/KinCodingHosts";
-import { kinRootLanding } from "../kin/kinNoCode";
+import { kinRootLanding } from "../kin/kinRootLanding";
 import { KinReplayFrame } from "../kin/KinReplayBanner";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";

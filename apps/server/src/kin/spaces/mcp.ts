@@ -498,8 +498,8 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
     if (!chief) return yield* chiefOnly;
     if (Object.keys(input).some((key) => key !== "archive" && key !== "space" && key !== "team"))
       return yield* invalid("Send only space and archive.");
-    const { snapshot, canResume } = yield* KinSpaces.retirement(person, input.space);
-    const { space, rev, name, archived, workflows } = snapshot;
+    const { snapshot, canResume, card } = yield* KinSpaces.retirement(person, input.space);
+    const { space, rev, name, archived } = snapshot;
     if (archived === input.archive)
       return yield* invalid(
         archived ? "This Space is already archived." : "This Space is already open.",
@@ -544,14 +544,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
           {
             chatId: chat.chatId,
             clientMessageId: `archive:${lead.wakeupId}:${space}:${rev}`,
-            question: `Archive “${name}”${space.startsWith("team-") ? " for everyone" : ""}?`,
-            detail: [
-              workflows.length ? "These workflows will pause:" : "No workflows will pause.",
-              ...workflows.map((one) => "• " + one.name),
-              "Records stay. Restore from Spaces → Archived.",
-            ].join("\n"),
-            yes: "Archive space",
-            no: "Keep space",
+            ...card,
           },
           (id) =>
             sealPlans({

@@ -9,9 +9,11 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
@@ -238,6 +240,35 @@ describe("KinGitHubLogin", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a failed owner read warns and leaves GitHub sign-in unchanged until retry", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      const warnings: unknown[] = [];
+      const failure = yield* refusal(h.login.cancel(coOwner, { orgId })).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (_, sql) =>
+          Effect.succeed(sql.unsafe("SELECT * FROM missing_people_fixture")),
+        ),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Warn") warnings.push(message);
+            }),
+          ]),
+        ),
+      );
+      assert.deepEqual(failure, {
+        reason: "unavailable",
+        message: "Avalon Flow couldn't reach its GitHub login.",
+      });
+      assert.strictEqual(yield* h.calls, "");
+      assert.include(
+        JSON.stringify(warnings),
+        "Kin couldn't check the owner level for GitHub sign-in",
+      );
+      assert.isNull((yield* h.login.cancel(coOwner, { orgId })).signIn);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("only the owner and co-owners reach it", () =>
     Effect.gen(function* () {
       const h = yield* harness;
@@ -246,6 +277,7 @@ describe("KinGitHubLogin", () => {
         message: "Only an owner manages connections.",
       });
       assert.equal((yield* refusal(h.login.start(member, { orgId }))).reason, "not_allowed");
+      assert.equal((yield* refusal(h.login.cancel(member, { orgId }))).reason, "not_allowed");
       assert.equal((yield* refusal(h.login.disconnect(member, { orgId }))).reason, "not_allowed");
       assert.equal((yield* refusal(h.login.status(stranger, { orgId }))).reason, "not_found");
       assert.isNull((yield* h.login.status(coOwner, { orgId })).account);

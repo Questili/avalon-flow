@@ -1,6 +1,6 @@
 import * as Shared from "@t3tools/shared/mobileTheme";
 
-import { kinOnlyThemeIds, kinOnlyThemeOptions } from "./kinOnly";
+import { kinOnlyThemeIds, kinOnlyThemeOptions } from "./kinOnly.ts";
 
 export * from "@t3tools/shared/mobileTheme";
 

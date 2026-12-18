@@ -30,6 +30,7 @@ import {
   KIN_FIELD_FILES_MAX,
   kinCategoryLabel,
   kinListCanOpenToTeam,
+  kinListOffersArchiveOrRestore,
   kinListCanTogglePayments,
   kinListEntryView,
   kinListStateLabel,
@@ -295,6 +296,7 @@ export function KinListEntryBody(
   const finish =
     invoice !== null || !states.some((choice) => choice.state === "done") ? null : entry.finish;
   const recordsPayment = invoice !== null && draftNote === null && entry.finish?.pays != null;
+  const paysLeft = invoice === null && entry.finish?.pays != null;
   const invoiceHead =
     invoice === null
       ? null
@@ -900,10 +902,10 @@ export function KinListEntryBody(
           busy={busy}
           onMakePdf={props.onMake}
         />
-      ) : !canChange && !(recordsPayment && canPay) ? null : (
+      ) : !canChange && !((recordsPayment || paysLeft) && canPay) ? null : (
         // Recording a payment is its own gate: a teammate keeping the books has it without `canChange`.
         <View className="gap-2">
-          {finish === null ? null : (
+          {finish === null || !canChange ? null : (
             <Button
               tone="primary"
               fullWidth
@@ -929,7 +931,7 @@ export function KinListEntryBody(
               }
             />
           )}
-          {finish?.pays == null || !canPay ? null : (
+          {!paysLeft || !canPay ? null : (
             <Button
               tone="secondary"
               fullWidth
@@ -1515,7 +1517,7 @@ function KinListSettingsForm(props: KinWorkTarget & { readonly def: KinListDefin
           })}
         </ListSection>
       )}
-      {!ownerLevel && def.archivedAt === null && def.open > 0 ? null : (
+      {!kinListOffersArchiveOrRestore(def, ownerLevel) ? null : (
         <ListSection {...(def.archivedAt === null ? { footer: KIN_LISTS.edit.archiveDetail } : {})}>
           <ListActionRow
             label={def.archivedAt === null ? KIN_LISTS.edit.archive : KIN_LISTS.edit.restoreList}

@@ -1,20 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRouteContext } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { peekPairingTokenFromUrl } from "../environments/primary";
 import { fetchSessionState } from "../environments/primary/auth";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { kinPrimaryAccessEndedAtom, kinPrimaryDroppedAtom } from "./kinPrimaryAccessEnded";
+import { KinRecoveryEntry } from "./KinRecoveryEntry";
 import { onKinSignOutElsewhere } from "./kinSignedOutHere";
-import { KinRecoveryEntry } from "./KinRecoveryCode";
 import { leftKinTeam, wasKinTeammate } from "./kinTeammateMark";
 import { kinCachedOrgs } from "./useKinHost";
 
 // Lazy: the sweep reaches the outbox, which a host that never ends a session need not load.
+const loadKinSessionEnd = () => import("./kinSessionEnd");
 const startKinSessionEnds = () =>
-  void import("./kinSessionEnd").then((ends) => ends.startKinSessionEnds());
+  void loadKinSessionEnd().then((ends) => ends.startKinSessionEnds());
 
 /** A Kin teammate whose session ended hears that, and whom to ask, before any pairing form. */
 function KinAccessEndedGate(props: { readonly children: ReactNode }) {
@@ -58,6 +60,8 @@ export function KinOwnerSessionGate(props: {
   readonly signedIn?: () => Promise<boolean>;
 }) {
   const environmentId = useAtomValue(kinPrimaryAccessEndedAtom);
+  const primary = useAtomValue(primaryEnvironmentIdAtom);
+  const leaving = useRef(false);
   const dropped = useAtomValue(kinPrimaryDroppedAtom);
   const [endedHere, setEndedHere] = useState(false);
   const ended = environmentId !== null || endedHere;
@@ -81,11 +85,22 @@ export function KinOwnerSessionGate(props: {
   }, [dropped, signedIn]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves the page once this browser's session ended
   useEffect(() => {
-    if (!ended) return;
-    startKinSessionEnds();
-    if (onEnded === undefined) window.location.replace("/pair");
-    else onEnded();
-  }, [ended, onEnded]);
+    if (!ended || leaving.current) return;
+    leaving.current = true;
+    const leave = () => {
+      if (onEnded === undefined) window.location.replace("/pair");
+      else onEnded();
+    };
+    // A storage note or signed-out session read need not change the connection or inbox.
+    if (environmentId === null && primary !== null) {
+      void loadKinSessionEnd()
+        .then(({ endKinSession }) => endKinSession(primary, "sign_out"))
+        .then(leave, leave);
+    } else {
+      startKinSessionEnds();
+      leave();
+    }
+  }, [ended, environmentId, primary, onEnded]);
   return ended ? null : props.children;
 }
 

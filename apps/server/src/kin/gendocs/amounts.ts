@@ -240,6 +240,7 @@ export const issueEntry = Effect.fn("KinDocAmounts.issue")(function* (
   writer: Writer,
   key: string,
   confirmedNumber?: string,
+  cardDay?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
@@ -249,7 +250,7 @@ export const issueEntry = Effect.fn("KinDocAmounts.issue")(function* (
         row === undefined || row.state === "dropped" || (yield* Numbers.alreadyIssued(orgId, row))
           ? undefined
           : yield* documented(orgId, row);
-      return yield* Numbers.issue(orgId, writer, key, figures, confirmedNumber);
+      return yield* Numbers.issue(orgId, writer, key, figures, confirmedNumber, cardDay);
     }),
   );
 });

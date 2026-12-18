@@ -16,7 +16,7 @@ project_more() {
   kv as "$1" web open "clients?project=$2" >/dev/null
   kv as "$1" web wait "Tasks · " >/dev/null || fail "$1's $2 page never loaded"
   kv as "$1" web click --name "More Milestones, note for every task, history, details" >/dev/null
-  kv as "$1" web wait "Milestones" >/dev/null
+  kv as "$1" web wait "Add milestone" >/dev/null
 }
 no_money() {
   local hits

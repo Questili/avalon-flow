@@ -1254,8 +1254,7 @@ const meetingPrep = Effect.fnUntraced(function* (
       ? yield* touchesOf(orgId, meeting.partyId, input.at, 3, viewer)
       : [];
   const overdue =
-    viewer._tag === "ownerLevel" &&
-    (yield* KinShell.sectionOnFor(orgId, "invoices").pipe(Effect.orElseSucceed(() => false)))
+    viewer._tag === "ownerLevel" && (yield* KinShell.sectionOnFor(orgId, "invoices"))
       ? (yield* owedInvoices({ orgId, now: input.at, partyId: meeting.partyId })).filter(
           (one) => one.overdue,
         )

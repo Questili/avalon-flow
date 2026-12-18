@@ -3102,6 +3102,31 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("layout editor offers match the home a teammate can open and keep revocation", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const copy = "team-moneycopy00000001";
+    const team = { orgId, space: "money", team: true as const, rev: 0 };
+    yield* KinSpaces.shape(caller("rhea"), { ...team, create: { id: copy, name: "Team money" } });
+    const offers = (space: string) =>
+      Effect.map(KinSpaces.view(who("rhea"), { orgId, space }), (view) => view.team?.eligible);
+    for (const space of ["money", copy]) assert.deepStrictEqual(yield* offers(space), [id("mira")]);
+    for (const space of ["clients", "projects"])
+      assert.deepStrictEqual(yield* offers(space), [id("mira"), id("zoya")]);
+    assert.deepStrictEqual(yield* offers("tasks"), [id("dev"), id("mira"), id("zoya")]);
+    const change = (grant: boolean, rev: number) =>
+      KinSpaces.shape(caller("rhea"), { ...team, editor: { personId: id("mira"), grant, rev } });
+    assert.isTrue((yield* change(true, 0)).ok);
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_people SET sees_money=0 WHERE org_id=${orgId} AND person_id='mira'`;
+    yield* scopesNamed(orgId);
+    const current = (yield* KinSpaces.view(who("rhea"), team)).team;
+    assert.deepStrictEqual(current?.eligible, [id("mira")]);
+    assert.deepStrictEqual(current?.editors, [id("mira")]);
+    assert.isTrue((yield* change(false, 1)).ok);
+    assert.deepStrictEqual(yield* offers("money"), []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a closed home refuses direct, paged and personal layout access before saving", () =>
   Effect.gen(function* () {
     yield* seed;

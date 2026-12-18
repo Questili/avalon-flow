@@ -9,6 +9,8 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 
+import { bombadilAvailable, summarizeUiFuzz } from "./summarize.ts";
+
 const here = import.meta.dirname;
 const root = NodePath.resolve(here, "../../..");
 const { values: args } = NodeUtil.parseArgs({
@@ -21,6 +23,12 @@ const { values: args } = NodeUtil.parseArgs({
   },
 });
 if (!args.out) throw new Error("--out <dir> is required (outside ~/.t3)");
+if (!bombadilAvailable(args.bombadil)) {
+  console.error(
+    `[kin-ui] could not run Bombadil at ${args.bombadil}: set BOMBADIL to its executable path`,
+  );
+  process.exit(1);
+}
 const out = NodePath.resolve(args.out);
 if (out.startsWith(NodePath.join(NodeOS.homedir(), ".t3")))
   throw new Error(`Refusing to write under ~/.t3: ${out}`);
@@ -186,7 +194,7 @@ try {
     );
     const started = Date.now();
     const log = NodeFS.openSync(NodePath.join(dir, "bombadil.log"), "w");
-    const code = await new Promise<number>((resolve) => {
+    const code = await new Promise<number>((resolve, reject) => {
       NodeChildProcess.spawn(
         args.bombadil,
         [
@@ -215,7 +223,13 @@ try {
           ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
         ],
         { stdio: ["ignore", log, log] },
-      ).on("exit", (c) => resolve(c ?? 1));
+      )
+        .once("error", (error) =>
+          reject(
+            new Error(`${role}: could not run Bombadil at ${args.bombadil}: ${error.message}`),
+          ),
+        )
+        .once("exit", (c) => resolve(c ?? 1));
     });
     await stopServer();
     summary[role] = {
@@ -233,9 +247,29 @@ try {
     NodePath.join(out, "run.json"),
     JSON.stringify({ people: seeded.people, summary }, null, 2),
   );
-  NodeChildProcess.execFileSync("node", [NodePath.join(here, "summarize.ts"), out], {
-    stdio: "inherit",
+  const roles = args.roles.split(",").filter(Boolean);
+  const { summary: summarized, problems } = summarizeUiFuzz(out, {
+    roles,
+    bombadil: args.bombadil,
   });
+  const incomplete = roles.flatMap((role) => {
+    const one = summary[role];
+    if (problems[role] !== undefined)
+      return [`${role}: ${problems[role]} (exit ${one?.exit ?? "?"})`];
+    if (one === undefined) return [`${role}: missing run result`];
+    if (one.exit === 0) return [];
+    if (one.exit === 2 && Object.keys(summarized[role]?.violations ?? {}).length > 0) return [];
+    return [
+      one.exit === 2
+        ? `${role}: exited 2 with no violations in trace`
+        : `${role}: bombadil exit ${one.exit}`,
+    ];
+  });
+  if (incomplete.length > 0 || Object.keys(problems).length > 0) {
+    const detail =
+      incomplete.length > 0 ? incomplete.join("; ") : Object.values(problems).join("; ");
+    throw new Error(`ui fuzz incomplete: ${detail}`);
+  }
 } finally {
   await stopServer();
 }

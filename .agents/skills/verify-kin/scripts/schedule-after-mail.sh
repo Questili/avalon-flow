@@ -22,7 +22,12 @@ runs "sch-m$RUN" && fail "after the mail the schedule runs without Rhea's tap ($
 expect_in "$out" "Resume" "the agent isn't told the schedule waits for a Resume"
 expect_row "select 1 from kin_scheduled_control where id = 'native:sch-m$RUN' and note like '%outside text%'" "the pause doesn't say why"
 
-card_of() { q "select widget_id from kin_widgets where type = 'scheduled_task' and state_json like '%$1%' and state_json like '%\"status\":\"paused\"%'"; }
+# Empty until the card is there: an empty read prints "(no rows)", which would end the wait at once.
+card_of() {
+  local id
+  id="$(q "select widget_id from kin_widgets where type = 'scheduled_task' and state_json like '%$1%' and state_json like '%\"status\":\"paused\"%'")"
+  [[ "$id" == "(no rows)" ]] || echo "$id"
+}
 for _ in $(seq 1 30); do [[ -n "$(card_of "sch-m$RUN")" ]] && break; sleep 1; done
 CARD="$(card_of "sch-m$RUN")"
 [[ -n "$CARD" ]] || fail "the schedule has no card showing it paused"

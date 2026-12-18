@@ -72,6 +72,8 @@ import * as People from "../people/KinPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { listedOnSharedThread } from "./SharedTools.ts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
+import { sha256Hex } from "../shortHash.ts";
 import * as Reach from "./Reach.ts";
 
 const chief = KinAgentId.make("chief");
@@ -2282,21 +2284,442 @@ it.effect("an agent sends a Files item only to people who can already open it", 
       threadId,
       startedAt: 0,
     });
+    const replyText = "Sent Zoya the call notes; the rates are here.";
+    const alreadySentMessage =
+      "Nothing more was sent: this turn's one message is already sent. End the turn.";
     const replied = yield* call("kin_send", {
-      text: "Sent Zoya the call notes; the rates are here.",
+      text: replyText,
       level: "now",
       files: [rates.id],
     });
     assert.isTrue(replied.ok, JSON.stringify(replied.value));
     assert.deepStrictEqual(replied.value.files, ["Rates.md"]);
-    const [reply] = yield* sql<{
+    const ownerReplies = sql<{
       attachments: string | null;
     }>`SELECT attachments_json AS attachments
       FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerChat}
-        AND author_kind = 'agent' ORDER BY seq DESC LIMIT 1`;
-    assert.strictEqual(
-      (JSON.parse(reply!.attachments!) as Array<{ name: string }>)[0]?.name,
-      "Rates.md",
-    );
+        AND author_kind = 'agent' ORDER BY seq`;
+    const postedNames = () =>
+      ownerReplies.pipe(
+        Effect.map((rows) =>
+          rows.map((row) =>
+            (JSON.parse(row.attachments ?? "[]") as Array<{ name: string }>).map((one) => one.name),
+          ),
+        ),
+      );
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+    const copiesAfterFirst = storedCopies.length;
+
+    // Same-file replay returns the original receipt with its file list and copies no new bytes.
+    const sameFile = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(sameFile.ok, JSON.stringify(sameFile.value));
+    assert.deepStrictEqual(sameFile.value, replied.value);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+    // Files-then-plain with matching text and level returns the original receipt.
+    const filesThenPlain = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+    });
+    assert.isTrue(filesThenPlain.ok, JSON.stringify(filesThenPlain.value));
+    assert.deepStrictEqual(filesThenPlain.value, replied.value);
+
+    // A different file or superset is refused with already sent, posting and copying nothing.
+    for (const extraFiles of [[notes.id], [rates.id, notes.id]] as const) {
+      const different = yield* call("kin_send", {
+        text: replyText,
+        level: "now",
+        files: extraFiles,
+      });
+      assert.isFalse(different.ok, `expected refusal for files=${JSON.stringify(extraFiles)}`);
+      assert.strictEqual(different.value.message, alreadySentMessage);
+    }
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+    // After bridge recovery, persisted receipts keep the same replay and refusal rules.
+    const bridge = yield* ReplyBridge.KinReplyBridge;
+    const recover = (id: string) =>
+      Effect.gen(function* () {
+        yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(id) });
+        yield* bridge.begin({
+          orgId,
+          agentId: chief,
+          wakeupId: KinWakeupId.make(id),
+          threadId,
+          startedAt: 0,
+        });
+      });
+    yield* recover(wakeupId);
+    const recoveredSame = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(recoveredSame.ok, JSON.stringify(recoveredSame.value));
+    assert.deepStrictEqual(recoveredSame.value, replied.value);
+    const recoveredDifferent = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [notes.id],
+    });
+    assert.isFalse(recoveredDifferent.ok);
+    assert.strictEqual(recoveredDifferent.value.message, alreadySentMessage);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+    // A main-format receipt row (bare sha256 of [text, level]) matches as main does: same text
+    // and level returns the original receipt (with posted file names) for any files, copying nothing.
+    const mainHash = sha256Hex(stableStringify([replyText, "now"]));
+    yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${mainHash}
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND call_key GLOB 'kin-send:*'`;
+    yield* recover(wakeupId);
+    const mainSame = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(mainSame.ok, JSON.stringify(mainSame.value));
+    assert.deepStrictEqual(mainSame.value, replied.value);
+    // A different file or a renamed file on a main-format row returns the same receipt, copying nothing.
+    const mainDifferent = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [notes.id],
+    });
+    assert.isTrue(mainDifferent.ok, JSON.stringify(mainDifferent.value));
+    assert.deepStrictEqual(mainDifferent.value, replied.value);
+    yield* sql`UPDATE kin_files SET name = 'Rates-v2.md' WHERE org_id = ${orgId} AND file_id = ${rates.id}`;
+    yield* recover(wakeupId);
+    const mainRenamed = yield* call("kin_send", {
+      text: replyText,
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isTrue(mainRenamed.ok, JSON.stringify(mainRenamed.value));
+    assert.deepStrictEqual(mainRenamed.value, replied.value);
+    yield* sql`UPDATE kin_files SET name = 'Rates.md' WHERE org_id = ${orgId} AND file_id = ${rates.id}`;
+    const mainPlain = yield* call("kin_send", { text: replyText, level: "now" });
+    assert.isTrue(mainPlain.ok, JSON.stringify(mainPlain.value));
+    assert.deepStrictEqual(mainPlain.value, replied.value);
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"]]);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
+    yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(wakeupId) });
+
+    // Control: plain-then-plain deduplicates as today, and plain-then-file is refused without copying.
+    const askedAgain = yield* chats.send(owner!, {
+      chatId: ownerChat,
+      body: "Confirm you're done.",
+      clientMessageId: "confirm-done",
+    });
+    const plainWakeup = yield* startAgentWakeup({
+      orgId,
+      agentId: chief,
+      threadId,
+      message: askedAgain,
+    });
+    yield* bridge.begin({
+      orgId,
+      agentId: chief,
+      wakeupId: KinWakeupId.make(plainWakeup),
+      threadId,
+      startedAt: 0,
+    });
+    const plainFirst = yield* call("kin_send", { text: "All done.", level: "now" });
+    assert.isTrue(plainFirst.ok, JSON.stringify(plainFirst.value));
+    const plainReplay = yield* call("kin_send", { text: "All done.", level: "now" });
+    assert.isTrue(plainReplay.ok, JSON.stringify(plainReplay.value));
+    assert.deepStrictEqual(plainReplay.value, plainFirst.value);
+    const plainPlusFile = yield* call("kin_send", {
+      text: "All done.",
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isFalse(plainPlusFile.ok);
+    assert.strictEqual(plainPlusFile.value.message, alreadySentMessage);
+    yield* recover(plainWakeup);
+    const plainPlusFileRecovered = yield* call("kin_send", {
+      text: "All done.",
+      level: "now",
+      files: [rates.id],
+    });
+    assert.isFalse(plainPlusFileRecovered.ok);
+    assert.strictEqual(plainPlusFileRecovered.value.message, alreadySentMessage);
+    assert.strictEqual(storedCopies.length, copiesAfterFirst);
+    yield* bridge.end({ orgId, agentId: chief, wakeupId: KinWakeupId.make(plainWakeup) });
+
+    // Reordered same file set returns the original receipt both in-memory and from a main-format row.
+    const askedPair = yield* chats.send(owner!, {
+      chatId: ownerChat,
+      body: "Send both files.",
+      clientMessageId: "send-both-files",
+    });
+    const pairWakeup = yield* startAgentWakeup({
+      orgId,
+      agentId: chief,
+      threadId,
+      message: askedPair,
+    });
+    yield* bridge.begin({
+      orgId,
+      agentId: chief,
+      wakeupId: KinWakeupId.make(pairWakeup),
+      threadId,
+      startedAt: 0,
+    });
+    const pairFirst = yield* call("kin_send", {
+      text: "Both files are here.",
+      level: "now",
+      files: [rates.id, notes.id],
+    });
+    assert.isTrue(pairFirst.ok, JSON.stringify(pairFirst.value));
+    assert.deepStrictEqual(pairFirst.value.files, ["Rates.md", "Call notes.md"]);
+    const copiesAfterPair = storedCopies.length;
+    const reordered = yield* call("kin_send", {
+      text: "Both files are here.",
+      level: "now",
+      files: [notes.id, rates.id],
+    });
+    assert.isTrue(reordered.ok, JSON.stringify(reordered.value));
+    assert.deepStrictEqual(reordered.value, pairFirst.value);
+    const pairMainHash = sha256Hex(stableStringify(["Both files are here.", "now"]));
+    yield* sql`UPDATE kin_lead_tool_calls SET request_hash = ${pairMainHash}
+      WHERE org_id = ${orgId} AND wakeup_id = ${pairWakeup} AND call_key GLOB 'kin-send:*'`;
+    yield* recover(pairWakeup);
+    const reorderedRecovered = yield* call("kin_send", {
+      text: "Both files are here.",
+      level: "now",
+      files: [notes.id, rates.id],
+    });
+    assert.isTrue(reorderedRecovered.ok, JSON.stringify(reorderedRecovered.value));
+    assert.deepStrictEqual(reorderedRecovered.value, pairFirst.value);
+    assert.strictEqual(storedCopies.length, copiesAfterPair);
+    assert.deepStrictEqual(yield* postedNames(), [["Rates.md"], [], ["Rates.md", "Call notes.md"]]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["member", "owner"] as const)(
+  "kin_relay repeats keep posted file names and refuse different files (%s turn)",
+  (role) =>
+    Effect.gen(function* () {
+      storedCopies.length = 0;
+      const services = Option.getOrThrow((yield* Kin.KinServer).services);
+      const identity = Context.get(services, KinIdentity);
+      const chats = Context.get(services, KinChatService);
+      const files = Context.get(services, KinFiles);
+      const sql = yield* SqlClient.SqlClient;
+      yield* pairSession(AuthSessionId.make("owner"));
+      const [owner] = yield* identity.resolve({
+        sessionId: AuthSessionId.make("owner"),
+        subject: "browser",
+        method: "browser-session-cookie",
+        scopes: AuthStandardClientScopes,
+      });
+      const { orgId, personId } = owner!;
+      for (const [id, name, access] of [
+        ["zoya", "Zoya Sheikh", "member"],
+        ["meera", "Meera Iyer", "member"],
+      ] as const) {
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+            VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, ${access})`;
+        yield* signIn(orgId, id);
+      }
+      const person = (id: string) => ({
+        _tag: "person" as const,
+        orgId,
+        personId: KinPersonId.make(id),
+      });
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${personId}, ${at})`;
+      yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+      const ownerChat = (yield* chats.createDirect(owner!, { orgId, agentId: chief })).chatId;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+            worker_projects_json, owner_chat_id)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat})`;
+      const zoyasChat = (yield* chats.createDirect(person("zoya"), { orgId, agentId: chief }))
+        .chatId;
+      const sender = role === "member" ? person("meera") : owner!;
+      const sourceChatId = (yield* chats.createDirect(sender, { orgId, agentId: chief })).chatId;
+
+      const openTurn = (body: string, clientMessageId: string) =>
+        Effect.gen(function* () {
+          yield* sql`UPDATE kin_wakeups SET ended_at = 1 WHERE org_id = ${orgId} AND ended_at IS NULL`;
+          const asked = yield* chats.send(sender, {
+            chatId: sourceChatId,
+            body,
+            clientMessageId,
+          });
+          return yield* startAgentWakeup({ orgId, agentId: chief, threadId, message: asked });
+        });
+
+      const wakeupId = yield* openTurn(
+        "Send the call notes to Zoya so she can make the changes.",
+        `send-call-notes-${role}`,
+      );
+      yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+          VALUES (${orgId}, 'clients', 'Clients', 'C', 1)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+            owner_id, created_by_kind, origin_key, created_at, updated_at, state)
+          VALUES (${orgId}, 'c-lumen', 'clients', 'C-1', 'Lumen Grove Clinics', 'person', ${personId},
+            'person', 'seed:c-lumen', 1, 1, 'open')`;
+      const folder = yield* files.folderFor(orgId, "client:c-lumen");
+      const save = (name: string, text: string) =>
+        files.saveForAgent(
+          orgId,
+          Effect.succeed({
+            _tag: "agent" as const,
+            agentId: chief,
+            people: [personId],
+            forPerson: personId,
+            wakeupId,
+          }),
+          { parentId: folder, name },
+          name,
+          () => Effect.succeed(new TextEncoder().encode(text)),
+        );
+      const notes = yield* save("Call notes.md", "A darker teal and a bigger Book now button.");
+      const rates = yield* save("Rates.md", "Invented day rates.");
+
+      const filesInZoyas = sql<{ attachments: string | null }>`SELECT
+            attachments_json AS attachments FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND author_kind <> 'human' ORDER BY seq`.pipe(
+        Effect.map((rows) =>
+          rows.map((row) =>
+            (JSON.parse(row.attachments ?? "[]") as Array<{ name: string }>).map((one) => one.name),
+          ),
+        ),
+      );
+      const alreadySentWithNotes =
+        "You already sent Zoya Sheikh a message this turn with Call notes.md. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.";
+      const alreadySentPlain =
+        "You already sent Zoya Sheikh a message this turn. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.";
+      const relay = (turnWakeupId: string, text: string, fileIds?: ReadonlyArray<string>) =>
+        call("kin_relay", {
+          to: "Zoya Sheikh",
+          text,
+          sourceEventId: `event:${turnWakeupId}`,
+          ...(fileIds === undefined ? {} : { files: fileIds }),
+        });
+
+      const text = "Here are the call notes from the Lumen Grove call.";
+      const first = yield* relay(wakeupId, text, [notes.id]);
+      assert.isTrue(first.ok, JSON.stringify(first.value));
+      assert.isTrue(first.value.sent);
+      assert.deepStrictEqual(first.value.files, ["Call notes.md"]);
+      assert.deepStrictEqual(yield* filesInZoyas, [["Call notes.md"]]);
+      const copiesAfterFirst = storedCopies.length;
+      assert.strictEqual(copiesAfterFirst, 1);
+
+      // Same-file replay returns the posted file list and copies no new bytes.
+      const sameFile = yield* relay(wakeupId, text, [notes.id]);
+      assert.isTrue(sameFile.ok, JSON.stringify(sameFile.value));
+      assert.isTrue(sameFile.value.sent);
+      assert.deepStrictEqual(sameFile.value.files, ["Call notes.md"]);
+      assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+      // Files-then-plain returns the same receipt with posted file names and copies nothing.
+      const filesThenPlain = yield* relay(wakeupId, text);
+      assert.isTrue(filesThenPlain.ok, JSON.stringify(filesThenPlain.value));
+      assert.isTrue(filesThenPlain.value.sent);
+      assert.deepStrictEqual(filesThenPlain.value.files, ["Call notes.md"]);
+      assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+      // Send-card tap path (relayCard.ts): same messageId and body with no attachments replays cleanly.
+      if (role === "member") {
+        const [posted] = yield* sql<{ messageId: string; body: string }>`SELECT
+              message_id AS "messageId", body FROM kin_messages
+            WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND author_kind <> 'human'
+            ORDER BY seq LIMIT 1`;
+        const tapped = yield* chats.notice({
+          orgId,
+          chatId: zoyasChat,
+          audience: "chat",
+          messageId: KinMessageId.make(posted!.messageId),
+          waitingFor: KinPersonId.make("zoya"),
+          body: posted!.body,
+          from: chief,
+        });
+        assert.deepStrictEqual(
+          (tapped.message.attachments ?? []).map((one) => one.name),
+          ["Call notes.md"],
+        );
+      }
+
+      // Different file, superset, and different text all explain that the turn already relayed.
+      for (const [body, extraFiles] of [
+        [text, [rates.id]],
+        [text, [notes.id, rates.id]],
+        ["Different follow-up words.", [notes.id]],
+        ["Different follow-up words.", undefined],
+      ] as const) {
+        const refused = yield* relay(wakeupId, body, extraFiles);
+        assert.isFalse(refused.ok, `expected refusal for ${body} ${JSON.stringify(extraFiles)}`);
+        assert.strictEqual(refused.value.message, alreadySentWithNotes);
+      }
+      assert.deepStrictEqual(yield* filesInZoyas, [["Call notes.md"]]);
+      assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+      // Plain-then-file in a fresh turn writes no receipt row on the plain send, refuses the added file, and copies nothing.
+      const plainWakeup = yield* openTurn("Tell Zoya the meeting moved.", `plain-relay-${role}`);
+      const plainFirst = yield* relay(plainWakeup, "The meeting moved to Friday.");
+      assert.isTrue(plainFirst.ok, JSON.stringify(plainFirst.value));
+      assert.isUndefined(plainFirst.value.files);
+      const plainReceipts = yield* sql<{ callKey: string }>`SELECT call_key AS "callKey"
+          FROM kin_lead_tool_calls
+          WHERE org_id = ${orgId} AND wakeup_id = ${plainWakeup} AND call_key GLOB 'kin-relay:*'`;
+      assert.deepStrictEqual(plainReceipts, []);
+      const plainPlusFile = yield* relay(plainWakeup, "The meeting moved to Friday.", [notes.id]);
+      assert.isFalse(plainPlusFile.ok);
+      assert.strictEqual(plainPlusFile.value.message, alreadySentPlain);
+      const plainDiffText = yield* relay(plainWakeup, "Actually Monday.");
+      assert.isFalse(plainDiffText.ok);
+      assert.strictEqual(plainDiffText.value.message, alreadySentPlain);
+      assert.strictEqual(storedCopies.length, copiesAfterFirst);
+
+      // Reordered same file set, subset, and pre-upgrade message without a receipt row all replay cleanly.
+      const pairWakeup = yield* openTurn("Send Zoya both files.", `pair-relay-${role}`);
+      const pairFirst = yield* relay(pairWakeup, "Both files for Lumen Grove.", [
+        notes.id,
+        rates.id,
+      ]);
+      assert.isTrue(pairFirst.ok, JSON.stringify(pairFirst.value));
+      assert.deepStrictEqual(pairFirst.value.files, ["Call notes.md", "Rates.md"]);
+      const copiesAfterPair = storedCopies.length;
+
+      const reordered = yield* relay(pairWakeup, "Both files for Lumen Grove.", [
+        rates.id,
+        notes.id,
+      ]);
+      assert.isTrue(reordered.ok, JSON.stringify(reordered.value));
+      assert.deepStrictEqual(reordered.value.files, ["Call notes.md", "Rates.md"]);
+      const subset = yield* relay(pairWakeup, "Both files for Lumen Grove.", [rates.id]);
+      assert.isTrue(subset.ok, JSON.stringify(subset.value));
+      assert.deepStrictEqual(subset.value.files, ["Call notes.md", "Rates.md"]);
+      assert.strictEqual(storedCopies.length, copiesAfterPair);
+
+      // Missing receipt row (e.g. pre-upgrade row): never claim an unverified file as sent,
+      // answer truthfully with what was actually delivered; plain-text retry still replays.
+      yield* sql`DELETE FROM kin_lead_tool_calls
+          WHERE org_id = ${orgId} AND wakeup_id = ${pairWakeup} AND call_key GLOB 'kin-relay:*'`;
+      const missingReceiptWithFile = yield* relay(pairWakeup, "Both files for Lumen Grove.", [
+        rates.id,
+      ]);
+      assert.isFalse(missingReceiptWithFile.ok);
+      assert.strictEqual(
+        missingReceiptWithFile.value.message,
+        "You already sent Zoya Sheikh a message this turn with Call notes.md, Rates.md. That earlier message was delivered; send a different message or file in a later turn. Nothing was passed on.",
+      );
+      const missingReceiptPlain = yield* relay(pairWakeup, "Both files for Lumen Grove.");
+      assert.isTrue(missingReceiptPlain.ok, JSON.stringify(missingReceiptPlain.value));
+      assert.deepStrictEqual(missingReceiptPlain.value.files, ["Call notes.md", "Rates.md"]);
+      assert.strictEqual(storedCopies.length, copiesAfterPair);
+      assert.deepStrictEqual(yield* filesInZoyas, [
+        ["Call notes.md"],
+        [],
+        ["Call notes.md", "Rates.md"],
+      ]);
+    }).pipe(Effect.provide(layer)),
 );

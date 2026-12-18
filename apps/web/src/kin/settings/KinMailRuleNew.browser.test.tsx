@@ -442,12 +442,30 @@ describe("KinMailRuleEdit: a rule's Edit", () => {
     await expect
       .element(page.getByText("Mail from a sender whose bill was filed before"))
       .not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(/condition, mail from a sender whose bill was filed before, isn't/))
+      .toBeVisible();
     await page.getByRole("button", { name: "Save" }).click();
+    await expect
+      .element(
+        page.getByText("Choose a filter to replace the condition that isn't supported anymore."),
+      )
+      .toBeVisible();
+    expect(host.updated).toEqual([]);
+
+    await userEvent.fill(page.getByLabelText("From"), "junipercold.example");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(host.updated).toEqual([
       {
         orgId: "org_1",
         ruleId: "rule_retired",
-        match: { from: [], subjectHas: [], withFile: null, classes: null },
+        match: {
+          from: [{ domain: "junipercold.example" }],
+          subjectHas: [],
+          withFile: null,
+          classes: null,
+        },
         what: "File the bill.",
       },
     ]);

@@ -17,6 +17,7 @@ export function kinFileMenuActions(
     | "kind"
     | "doc"
     | "trashed"
+    | "canTrash"
     | "parentId"
     | "audience"
     | "narrower"

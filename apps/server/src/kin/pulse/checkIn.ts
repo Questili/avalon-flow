@@ -35,7 +35,7 @@ import * as KinPulse from "./KinPulse.ts";
 import { markMailLines, matchLines, outsideKey, type OutsideRead } from "./outside.ts";
 import { importedSince } from "./personMorning.ts";
 import { openDeclines, reserveDeclines } from "./declines.ts";
-import { leftOpen, reserveLeft } from "./leftForCheckIn.ts";
+import { leftOpen, reservedByCheckIn, reserveLeft } from "./leftForCheckIn.ts";
 import { markTold, toldBy, untold } from "./told.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfList } from "../shell/sections.ts";
@@ -335,54 +335,62 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const tell = fresh.filter(
     (fact) => fact.subject.recordId === undefined || !imported.has(fact.subject.recordId),
   );
-  const left = yield* leftOpen(orgId, input.agentId, told.personId);
-  const declines = { ...told, replacing: heldPast.map(({ eventId }) => eventId) };
-  if (
-    tell.length === 0 &&
-    sent.length === 0 &&
-    left.length === 0 &&
-    input.scheduleId !== WEEKLY &&
-    (yield* openDeclines(declines)).length === 0
-  ) {
-    const weekDay = DateTime.toParts(
-      DateTime.makeZonedUnsafe(minute ?? at, { timeZone: company }),
-    ).weekDay;
-    const workingMorning =
-      input.scheduleId === MORNING &&
-      (Option.getOrUndefined(decodeHours(agent.hours))?.days ?? WEEKDAYS).includes(weekDay);
-    const manualBrief =
-      day === undefined && (input.scheduleId === MORNING || input.scheduleId === EVENING);
-    if (!workingMorning && !manualBrief) {
-      const due =
-        day !== undefined && (input.scheduleId === MORNING || input.scheduleId === EVENING)
-          ? yield* hasDueToday(orgId, day, company)
-          : false;
-      if (!due && input.sumUp !== true) return { _tag: "nothing_new" } as const;
+  const candidates = yield* leftOpen(orgId, input.agentId, told.personId);
+  // The fallback can post while we prepare. Recheck the selected lines in the same
+  // transaction as the empty-check, enqueue and reservation so we never wake for a lost race.
+  const commit = Effect.gen(function* () {
+    const left =
+      candidates.length === 0
+        ? []
+        : (yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM kin_held_posts
+            WHERE org_id=${orgId} AND hold_id IN ${sql.in(candidates)}
+              AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql)}`).map((row) => row.holdId);
+    const declines = { ...told, replacing: heldPast.map(({ eventId }) => eventId) };
+    if (
+      tell.length === 0 &&
+      sent.length === 0 &&
+      left.length === 0 &&
+      input.scheduleId !== WEEKLY &&
+      (yield* openDeclines(declines)).length === 0
+    ) {
+      const weekDay = DateTime.toParts(
+        DateTime.makeZonedUnsafe(minute ?? at, { timeZone: company }),
+      ).weekDay;
+      const workingMorning =
+        input.scheduleId === MORNING &&
+        (Option.getOrUndefined(decodeHours(agent.hours))?.days ?? WEEKDAYS).includes(weekDay);
+      const manualBrief =
+        day === undefined && (input.scheduleId === MORNING || input.scheduleId === EVENING);
+      if (!workingMorning && !manualBrief) {
+        const due =
+          day !== undefined && (input.scheduleId === MORNING || input.scheduleId === EVENING)
+            ? yield* hasDueToday(orgId, day, company)
+            : false;
+        if (!due && input.sumUp !== true) return { _tag: "nothing_new" } as const;
+      }
     }
-  }
-  // Nobody asked for it: one that lands in the owner's quiet hours waits for them to end.
-  const quietUntil =
-    input.manualId !== undefined
-      ? undefined
-      : input.forPerson === undefined
-        ? yield* agentQuietUntil(orgId, input.agentId, minute ?? at)
-        : yield* personQuietUntil(orgId, input.forPerson.personId, minute ?? at);
-  const notBefore = quietUntil ?? minute;
-  // The evening summary sums up its own day; held past it, it isn't sent.
-  if (
-    input.scheduleId === EVENING &&
-    day !== undefined &&
-    notBefore !== undefined &&
-    dayIn(notBefore, company) !== day
-  )
-    return { _tag: "past_its_day" } as const;
-  const figures =
-    input.scheduleId === WEEKLY ||
-    (input.scheduleId === MORNING &&
+    // Nobody asked for it: one that lands in the owner's quiet hours waits for them to end.
+    const quietUntil =
+      input.manualId !== undefined
+        ? undefined
+        : input.forPerson === undefined
+          ? yield* agentQuietUntil(orgId, input.agentId, minute ?? at)
+          : yield* personQuietUntil(orgId, input.forPerson.personId, minute ?? at);
+    const notBefore = quietUntil ?? minute;
+    // The evening summary sums up its own day; held past it, it isn't sent.
+    if (
+      input.scheduleId === EVENING &&
       day !== undefined &&
-      (yield* weeklyDue(orgId, day, minute ?? at, { host: input.zone, company })));
-  const queued = yield* sql.withTransaction(
-    queue
+      notBefore !== undefined &&
+      dayIn(notBefore, company) !== day
+    )
+      return { _tag: "past_its_day" } as const;
+    const figures =
+      input.scheduleId === WEEKLY ||
+      (input.scheduleId === MORNING &&
+        day !== undefined &&
+        (yield* weeklyDue(orgId, day, minute ?? at, { host: input.zone, company })));
+    const queued = yield* queue
       .enqueue(
         yield* decodeEvent({
           _tag: "pulse",
@@ -453,12 +461,13 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
           KinEventQueueUnknownAgent: () => Effect.succeed("no_agent" as const),
           KinEventQueueRetiredAgent: () => Effect.succeed("no_agent" as const),
         }),
-      ),
-  );
-  return {
-    _tag: queued,
-    facts: tell.length,
-    outside: sent.length,
-    notBefore: notBefore ?? at,
-  } as const;
+      );
+    return {
+      _tag: queued,
+      facts: tell.length,
+      outside: sent.length,
+      notBefore: notBefore ?? at,
+    } as const;
+  });
+  return yield* sql.withTransaction(commit);
 });

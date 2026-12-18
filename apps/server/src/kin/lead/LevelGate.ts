@@ -144,6 +144,7 @@ export class KinLevelGate extends Context.Service<
       agent: AgentIdentity,
       personId: KinPersonId,
       input: PostToInput,
+      bind?: (message: KinMessage) => Effect.Effect<void, SqlError.SqlError>,
     ) => Effect.Effect<(KinMessage & { readonly replaced?: number }) | HeldPost, KinChatError>;
     /** Adds to an existing message under the same gate as a post. */
     readonly extend: (
@@ -695,7 +696,7 @@ const make = Effect.gen(function* () {
     ),
     // Words, and files only as `chatFiles.ts` let them through: no doc reference, which could
     // carry what the text check can't read.
-    postTo: Effect.fn("KinLevelGate.postTo")((agent, personId, input) =>
+    postTo: Effect.fn("KinLevelGate.postTo")((agent, personId, input, bind) =>
       gated(
         "gated message",
         agent,
@@ -728,6 +729,7 @@ const make = Effect.gen(function* () {
               ? {}
               : { preStoredAttachments: input.preStoredAttachments }),
           });
+          if (bind !== undefined) yield* bind(sent);
           if (senderId !== null && senderId !== personId) {
             const source = turn === undefined ? undefined : yield* turnChat(turn);
             yield* queuePersonPush(

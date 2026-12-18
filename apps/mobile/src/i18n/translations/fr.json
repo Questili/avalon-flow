@@ -8351,18 +8351,18 @@
   "0242e39cacd83e6d": "En faire ma propre boîte mail",
   "9cab3f7090ca746b": "Avalon Flow cesse de la surveiller pour l'entreprise. Votre connexion reste active.",
   "e6d419ad4672bd94": ["Faire de ", ["address"], " votre propre boîte mail ?"],
-  "1935e6b1eeb6ecc6": "Avalon Flow cessera de surveiller cette boîte mail pour l'entreprise et aucune alerte bancaire n'y sera lue. Désormais, vos agents ne la lisent que lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Jamais pour quelqu'un d'autre ni dans une discussion partagée ou de groupe. Vous seul confirmez ce qui en part. Les cartes en attente d'envoi sont fermées sans être envoyées. Les notes, tâches et brouillons déjà créés par Avalon Flow restent à l'entreprise.",
+  "10e101ed2aa4cdba": "Avalon Flow cessera de surveiller cette boîte mail pour l'entreprise et aucune alerte bancaire n'y sera lue. Désormais, vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Avalon Flow la consulte toutes les heures pour un résumé privé. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil. Vous seul confirmez ce qui en part. Les cartes en attente d'envoi sont fermées sans être envoyées. Les notes, tâches et brouillons déjà créés par Avalon Flow restent à l'entreprise.",
   "415c9675cae25366": "La rendre personnelle",
   "fd1ade6736b95823": "En faire la boîte mail de l'entreprise",
   "0f48c8f8a26146d2": ["Faire de ", ["address"], " la boîte mail de l'entreprise ?"],
   "2a6f6534ae148d78": "La passer à l'entreprise",
-  "3478cdab6a59ef06": [
+  "12741f917bf2a55c": [
     [
       "count",
       "plural",
       {
-        "=1": "Vos agents ne la lisent que lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Jamais pour quelqu'un d'autre ni dans une discussion partagée ou de groupe, et Avalon Flow ne la surveille jamais pour l'entreprise.",
-        "other": "Vos agents ne les lisent que lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Jamais pour quelqu'un d'autre ni dans une discussion partagée ou de groupe, et Avalon Flow ne les surveille jamais pour l'entreprise."
+        "=1": "Vos agents la lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Avalon Flow la consulte toutes les heures pour un résumé privé, jamais pour le compte de l'entreprise. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil.",
+        "other": "Vos agents les lisent lorsqu'ils travaillent pour vous seul : dans vos propres discussions avec eux et lorsqu'Avalon Flow prépare quelque chose pour vous. Avalon Flow les consulte toutes les heures pour un résumé privé, jamais pour le compte de l'entreprise. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil."
       }
     ]
   ],
@@ -8809,7 +8809,7 @@
   "c78f941fb7ddf58d": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce téléphone. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "a99a18b3c434a921": "La personne qui gère l’espace Avalon Flow de votre équipe a retiré votre accès ou déconnecté ce navigateur. Demandez-lui un nouveau lien d’invitation. En l’ouvrant, vous retrouverez vos conversations et vos tâches.",
   "7b7b7987fa461b91": "Les limites sont désactivées sur l’ordinateur d’Avalon Flow.",
-  "b679486bad73767b": "Pour les activer, demandez à la personne qui a installé l'ordinateur d'Avalon Flow.",
+  "cecb7f260b6d2f03": "Pour les activer, définissez KIN_AGENT_WORK_LIMITS=true là où Avalon Flow est installé.",
   "67d60b5a28d6623a": "Nouvelle liste",
   "bd00c756e373fda6": "Suivez tout ce qui a un nom et quelques détails. Elle apparaît ici sous Listes, et les agents peuvent y ajouter des éléments.",
   "bb3fb21e1082762a": "Créer la liste",
@@ -16288,6 +16288,10 @@
   "7e1e50a25986d222": "Restaurer l’espace",
   "512c0fd8ae5f4b68": "Archivé",
   "f26cb365b98987ae": "Confirmer l’archivage",
+  "3e2fd7b827575b4d": ["Espace d’équipe archivé. En pause : ", ["names"]],
+  "815508929accc408": ["Espace archivé. En pause : ", ["names"]],
+  "637be67c3449cdaf": "Espace d’équipe archivé.",
+  "09b0a6f3971b2075": "Espace archivé.",
   "b06682d8d3448947": "Ces workflows seront suspendus :",
   "8f8812eb9fc04866": "Les exécutions en attente de ces workflows en pause s’arrêteront :",
   "d15e010dd8feafd9": "Aucun workflow ne tourne dans cet espace.",
@@ -16377,7 +16381,7 @@
   "c4ae3553bcda1aaa": "Le workflow continue à partir d’ici.",
   "bc3cfdcfa09a5ab4": "Le workflow s’arrête cette fois-ci et rien d’autre n’est exécuté.",
   "09534de63bd5c762": "Arrêter les exécutions en attente ?",
-  "8706eab7ee5f3d8d": "Les exécutions en attente dans ce workflow s’arrêtent et rien de plus n’est fait. Il reste en pause.",
+  "c2b211875827cdf6": "Les exécutions en attente et les étapes en échec s’arrêtent. Rien de plus ne sera fait pour elles. Le workflow reste en pause.",
   "b54c06b9defb5da8": "Retirer ce workflow ?",
   "11ab479d1f5f88f5": "Il quitte cet espace et les exécutions en attente s’arrêtent. Son historique est conservé et votre Chief peut le restaurer.",
   "d9e1765307098ba6": "Démarré",
@@ -16441,7 +16445,7 @@
   "fa4ed4ba3e58b479": "Ce n'est pas une sauvegarde complète : l'import restaure les clients, contacts, projets et entrées. Les clés, les connexions et les coordonnées bancaires restent dehors, tout comme les discussions archivées, la mémoire privée et Trash.",
   "631ee75d005b9f39": [["names"], " connecté"],
   "9ae4000ba3327b70": "Seulement les chiffres partagés avec l'équipe.",
-  "0eea9719fe9b2c5f": "Rien n'est partagé avec vous",
+  "23177baa054a5a39": "Chiffres partagés avec vous et issus de vos projets.",
   "0ad9235df250bfc5": "Créé par un workflow",
   "01668d2f3d2961e4": ["Créé par le workflow ", ["name"]],
   "fd11d2b11236decf": "Obtenir de l’aide",
@@ -16628,13 +16632,13 @@
   "4d2c27e28b023bb2": "L’équipe utilise les outils partagés via les agents de l’entreprise. Un propriétaire doit confirmer chaque paiement, envoi d’e-mail, changement d’accès, suppression définitive ou action aux effets incertains.",
   "00c8e27bbc4fef48": "Connectez votre boîte personnelle Google ou Microsoft pour qu’Avalon Flow puisse rédiger des brouillons de relance. Vous seul pouvez confirmer un envoi. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails.",
   "3db3a5118c85b020": "Avalon Flow commence dès maintenant à la surveiller pour l'entreprise. Les e-mails reçus pendant qu'elle vous appartenait ne seront pas signalés, mais les agents de l'entreprise pourront les lire, ainsi que tout le reste, sur demande. Ce qui en part nécessite la confirmation d'un propriétaire. Les cartes en attente d'envoi sont fermées sans être envoyées. Ce que vous en avez envoyé reste à vous.",
-  "ea9f93dea1eabe36": [
+  "78fc933b027bb3cd": [
     [
       "count",
       "plural",
       {
-        "=1": "Les agents ne la lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
-        "other": "Les agents ne les lisent que dans vos discussions directes avec eux, jamais pour surveiller l’entreprise. Les propriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
+        "=1": "Les agents la lisent dans vos discussions directes avec eux, jamais pour le compte de l’entreprise. Avalon Flow la consulte toutes les heures pour un résumé privé. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil. Les propriétaires voient l’adresse et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi.",
+        "other": "Les agents les lisent dans vos discussions directes avec eux, jamais pour le compte de l’entreprise. Avalon Flow les consulte toutes les heures pour un résumé privé. Pour la demande de quelqu'un d'autre, touchez « Allow once » pour partager une recherche ou un fil. Les propriétaires voient les adresses et le statut de connexion, pas vos e-mails. Vous seul pouvez confirmer un envoi."
       }
     ]
   ],
@@ -16648,6 +16652,9 @@
   "1dbe55ee6d9f14e0": "Membre de l’équipe",
   "732cef65b246c22e": "Vous êtes la seule personne propriétaire. Choisissez un membre de l’équipe pour lui donner ce rôle aussi.",
   "f362ffb35a2dc106": "Un propriétaire partage les factures, paiements et dépenses avec l'équipe. Rien n'est encore partagé.",
+  "e47f5745aee4827b": "Les chiffres partagés avec vous ou issus de vos projets s'affichent ici.",
+  "fd8c7c8efccc6d9f": "Rien à afficher pour l'instant",
+  "87d98af6f0324d72": "Les entrées étiquetées et les lignes bancaires restent chez les propriétaires.",
   "b83ea1da7a69fd8d": "Ouvre une discussion avec un agent pour envoyer des photos ou des PDF. Les propriétaires peuvent voir les factures numérisées.",
   "885fe4af92ce56e9": "Tient les comptes",
   "b025c0d93ed74c81": "Voit Argent et enregistre les paiements, les factures fournisseurs et les remboursements. Seuls les propriétaires émettent des factures ou envoient de l'argent.",
@@ -16665,5 +16672,7 @@
   "c1130c03d2e967e4": "Il voit toujours les tâches partagées avec l'équipe. Chaque accès reste jusqu'à ce que vous le désactiviez.",
   "b64f8b362fc11a3b": ["Envoie depuis ", ["name"]],
   "e4dca5b9ccb53ffb": ["Dirige ", ["projects"]],
-  "bba7e095c8d9db46": "Lit et envoie depuis cette boîte partagée."
+  "bba7e095c8d9db46": "Lit et envoie depuis cette boîte partagée.",
+  "1a2a74a70186c67c": "La condition de cette règle, un e-mail d’un expéditeur dont une facture a déjà été classée, n’est plus prise en charge. Choisissez un expéditeur, une expression dans l’objet, un fichier ou un type d’e-mail pour la remplacer.",
+  "b1104ba59db21fa5": "Choisissez un filtre pour remplacer la condition qui n’est plus prise en charge."
 }

@@ -1,5 +1,7 @@
 import {
   KinMailRuleOfferedClass,
+  kinMailRuleHasFilter,
+  kinMailRuleRetiredOnly,
   type KinAgentId,
   type KinChatId,
   type KinMailRule,
@@ -106,6 +108,10 @@ export const KIN_MAIL_RULE_DRAFT = {
   withFile: msg("Only mail with a file"),
   kinds: msg("Kinds of mail"),
   kindsHelp: msg("Leave them all unticked for any kind of mail."),
+  /** Edit of a stored rule whose condition the host no longer runs. */
+  retired: msg(
+    "This rule's condition, mail from a sender whose bill was filed before, isn't supported anymore. Choose a sender, subject phrase, file or kind of mail to replace it.",
+  ),
   what: msg("What the lead does"),
   whatHelp: msg("Say what to do with each mail that fits, as you would ask in chat."),
   kindNames: {
@@ -128,6 +134,7 @@ export const KIN_MAIL_RULE_DRAFT = {
     phrase: msg("Each subject phrase needs 2 to 60 characters."),
     whatEmpty: msg("Say what the lead should do."),
     whatLong: msg("Keep the instruction under 2,000 characters."),
+    retired: msg("Choose a filter to replace the condition that isn't supported anymore."),
   },
 } as const;
 
@@ -142,9 +149,17 @@ export interface KinMailRuleDraft {
   /** None ticked means any kind. */
   readonly kinds: ReadonlyArray<KinMailRuleKind>;
   readonly what: string;
+  /** Edit of a rule whose only condition isn't supported anymore: it needs another filter. */
+  readonly retired?: true;
 }
 
-export type KinMailRuleDraftField = "connectionId" | "agentId" | "from" | "subjectHas" | "what";
+export type KinMailRuleDraftField =
+  | "connectionId"
+  | "agentId"
+  | "from"
+  | "subjectHas"
+  | "kinds"
+  | "what";
 
 export const kinMailRuleEmptyDraft = (connectionId: string | null = null): KinMailRuleDraft => ({
   connectionId,
@@ -165,6 +180,7 @@ export const kinMailRuleDraftOf = (rule: KinMailRule): KinMailRuleDraft => ({
   withFile: rule.match?.withFile === true,
   kinds: (rule.match?.classes ?? []).filter(isOfferedKind),
   what: rule.what,
+  ...(kinMailRuleRetiredOnly(rule.match) ? { retired: true as const } : {}),
 });
 
 /** What the form sends once its lead's chat is known. */
@@ -235,21 +251,25 @@ export function kinMailRuleDraftCheck(
   if (draft.connectionId === null) problems.connectionId = resolve(copy.mailbox);
   if (draft.agentId === null) problems.agentId = resolve(copy.lead);
 
+  const classes = KIN_MAIL_RULE_KINDS.filter((kind) => draft.kinds.includes(kind));
+  const match = {
+    from,
+    subjectHas,
+    withFile: draft.withFile ? (true as const) : null,
+    classes: classes.length === 0 ? null : classes,
+  };
+  if (draft.retired === true && !kinMailRuleHasFilter(match))
+    problems.kinds = resolve(copy.retired);
+
   if (Object.keys(problems).length > 0 || draft.connectionId === null)
     return { ok: false, problems };
-  const classes = KIN_MAIL_RULE_KINDS.filter((kind) => draft.kinds.includes(kind));
   return {
     ok: true,
     input: {
       orgId,
       connectionId: draft.connectionId,
       agentId: draft.agentId as KinAgentId,
-      match: {
-        from,
-        subjectHas,
-        withFile: draft.withFile ? true : null,
-        classes: classes.length === 0 ? null : classes,
-      },
+      match,
       what,
     },
   };

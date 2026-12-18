@@ -535,28 +535,12 @@ export interface KinClientsFilter {
   readonly tag?: string | null;
 }
 
-export const KIN_CLIENTS_DEFAULT_FILTER: KinClientsFilter = {
-  show: "open",
-  lookedAfter: "anyone",
-  text: "",
-};
-
-/** Who sees every client's row: the owner level, and a teammate with the Clients switch on. */
-export const kinSeesClients = (
-  me: Pick<KinAccessMeResult, "access" | "places"> | null | undefined,
-): boolean => me != null && (kinOwnerLevel(me.access) || me.places?.clients === true);
-
-/** A teammate with Clients on starts on their own; the owner level starts on everyone's. */
-export function kinClientsStartFilter(
-  me: Pick<KinAccessMeResult, "access" | "places" | "personId"> | null | undefined,
-): KinClientsFilter {
-  if (me == null || kinOwnerLevel(me.access) || me.places?.clients !== true)
-    return KIN_CLIENTS_DEFAULT_FILTER;
-  return {
-    ...KIN_CLIENTS_DEFAULT_FILTER,
-    lookedAfter: { _tag: "person", personId: me.personId },
-  };
-}
+import { KIN_CLIENTS_DEFAULT_FILTER } from "./kinSeesClients.ts";
+export {
+  KIN_CLIENTS_DEFAULT_FILTER,
+  kinClientsStartFilter,
+  kinSeesClients,
+} from "./kinSeesClients.ts";
 
 /**
  * The clients a person last chose to show (which, whose, came from, tag), kept on this device
@@ -870,6 +854,8 @@ export function kinClientRow(
   const late = row.late > 0 || row.overdue > 0;
   const mark = prospect ? KIN_CLIENTS.kindProspect : null;
   const name = clientLabel(row);
+  // Readers may not pronounce a final period, even though it distinguishes two client names.
+  const spoken = name.endsWith(".") && !row.namesake ? `${name} · ${row.key}` : name;
   return {
     key: row.key,
     name,
@@ -882,7 +868,7 @@ export function kinClientRow(
     nextLate: row.next?.late === true,
     private: row.sensitive,
     closed: !row.active,
-    accessibilityLabel: [name, mark, line, next, row.sensitive ? "Private" : null]
+    accessibilityLabel: [spoken, mark, line, next, row.sensitive ? "Private" : null]
       .filter((part): part is string => part !== null && part !== "")
       .map((part) => part.replace(/\.$/, ""))
       .join(". "),

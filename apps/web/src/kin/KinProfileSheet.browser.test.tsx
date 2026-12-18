@@ -10,8 +10,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { act, render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { KinProfileSheetHost, openKinProfile } from "./KinProfileSheet";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { KinGroupDialogHost } from "./KinGroupDialog";
+import { kinGroupFormAtom } from "./kinGroupForm";
+import { openKinProfile } from "./KinProfileSheet";
+import { KinProfileSheetGate } from "./KinProfileSheetGate";
 import { KinGithubLoginRow, KinTeammateStatus } from "./KinGithubLogin";
 import { KinSettingsRow } from "./settings/KinSettingsLayout";
 
@@ -103,15 +106,25 @@ vi.mock("./useKinOwnerLevel", () => ({
   useKinOwnerLevel: () => state.ownerLevel,
   useKinOwnerLevelKnown: () => state.ownerLevel,
 }));
-vi.mock("./KinPeopleChat", () => ({ useOpenKinPeopleChat: () => async () => null }));
+vi.mock("./useOpenKinPeopleChat", () => ({ useOpenKinPeopleChat: () => async () => null }));
 vi.mock("./kinClient", async (importOriginal) => {
   const original = await importOriginal<typeof import("./kinClient")>();
-  const { Atom } = await import("effect/reactivity");
+  const { AsyncResult: R, Atom } = await import("effect/reactivity");
   const allowed = Atom.make(true);
+  const denied = Atom.make(false);
+  // What New group lists: nobody here but the reader's teammates.
+  const leads = Atom.make(() => R.success({ leads: [] }));
+  const people = Atom.make(() =>
+    R.success({ people: [{ personId: "zoya", displayName: "Zoya" }], joined: ["zoya"] }),
+  );
   return {
     ...original,
     kinClient: {
       ...original.kinClient,
+      leads: () => leads,
+      people: () => people,
+      // Not one who hands out access, so New group reads no invites.
+      inviteCreate: { ...original.kinClient.inviteCreate, permissionAtom: () => denied },
       personSetGithubLogin: {
         ...original.kinClient.personSetGithubLogin,
         permissionAtom: () => allowed,
@@ -161,7 +174,7 @@ vi.mock("../state/use-atom-command", async () => {
 const opened = async (path: string, personId: KinPersonId) => {
   const screen = await render(
     <AppAtomRegistryProvider>
-      <KinProfileSheetHost />
+      <KinProfileSheetGate />
     </AppAtomRegistryProvider>,
     { router: path },
   );
@@ -174,6 +187,52 @@ describe("a person's profile over a Kin page", () => {
     await using _screen = await opened("/kin", zoya);
     await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
     await expect.element(page.getByText("Tasks zoya holds")).toBeVisible();
+  });
+
+  it("opens, closes, and opens again without reloading", async () => {
+    await using _screen = await opened("/kin", zoya);
+    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect.element(page.getByRole("heading", { name: "Zoya" })).not.toBeInTheDocument();
+    await act(() => openKinProfile({ environmentId, orgId, personId: rhea }));
+    await expect.element(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit name: Rhea" })).toBeVisible();
+  });
+});
+
+/** Sheets and dialogs on screen, counted as the UI walk's one-sheet rule counts them. */
+const overlaysShown = () =>
+  [...document.querySelectorAll("[data-slot=dialog-popup],[data-slot=sheet-popup]")].filter(
+    (one) =>
+      (one as HTMLElement).offsetParent !== null || getComputedStyle(one).position === "fixed",
+  ).length;
+
+describe("a profile and New group", () => {
+  it("Back to a profile while New group is open keeps one sheet, and the profile comes after", async () => {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinProfileSheetGate />
+        <KinGroupDialogHost />
+      </AppAtomRegistryProvider>,
+      { router: "/kin" },
+    );
+    await act(() => openKinProfile({ environmentId, orgId, personId: zoya }));
+    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
+    // On to another page, then New group with a name typed, then Back to the profile's page.
+    await act(() => screen.router!.history.push("/kin/tasks"));
+    await expect.element(page.getByRole("heading", { name: "Zoya" })).not.toBeInTheDocument();
+    await act(() => appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId: null }));
+    const group = page.getByRole("dialog", { name: "New group" });
+    await userEvent.fill(group.getByRole("textbox", { name: "Name" }), "Launch crew");
+    await act(() => screen.router!.history.back());
+    await expect.poll(() => screen.router!.history.location.search).toContain("profile=zoya");
+    await expect.poll(overlaysShown).toBe(1);
+    await expect.element(group.getByRole("textbox", { name: "Name" })).toHaveValue("Launch crew");
+    // Done with New group, the profile its page holds is there.
+    await userEvent.click(group.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
+    await expect.poll(overlaysShown).toBe(1);
   });
 });
 

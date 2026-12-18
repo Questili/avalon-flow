@@ -25,6 +25,7 @@ import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -4018,21 +4019,23 @@ it.effect("a turn private to the owner passes words on to anyone else only on hi
   ),
 );
 
-it.effect("after outside text, a check-in relay waits on the Send card before being queued", () =>
-  run(({ ctx, handoff }) =>
-    Effect.gen(function* () {
-      const { sql, orgId, owner, chats, services, chiefChat } = ctx;
-      const { postTo } = Context.get(services, KinLevelGate);
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+/** Meera's check-in relay for the owner, after outside text: its Send card waits on her tap. */
+const checkInRelayCard = Effect.fn("HandoffTest.checkInRelayCard")(function* (
+  ctx: Effect.Success<typeof setup>,
+  handoff: Handoff.KinHandoff["Service"],
+) {
+  const { sql, orgId, owner, chats, services, chiefChat } = ctx;
+  const { postTo } = Context.get(services, KinLevelGate);
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
-      const meeraChat = (yield* chats.createDirect(
-        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
-        { orgId, agentId: chief },
-      )).chatId;
-      const [meeraMember] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+  const meeraChat = (yield* chats.createDirect(
+    { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+    { orgId, agentId: chief },
+  )).chatId;
+  const [meeraMember] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
           FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${meeraChat}
             AND person_id = 'meera'`;
-      yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
+  yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
             project_id, workspace_strategy_json, model_selection_json, runtime_mode,
             interaction_mode, created_by, creation_source, created_at, updated_at,
             last_run_status, run_count, next_run_at)
@@ -4040,65 +4043,152 @@ it.effect("after outside text, a check-in relay waits on the Send card before be
             '{"type":"fixed_time","timeOfDay":"15:30","weekdays":[1,2,3,4,5]}', 'project', '{}',
             '{}', 'approval-required', 'plan', 'system', 'server', ${at}, ${at}, 'never', 0,
             '2026-11-17T23:30:00.000Z')`;
-      yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+  yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
             updated_at, check_in)
           VALUES ('task-check-in-card', ${orgId}, 'checkin-afternoon', ${chief}, ${chiefChat},
             'kin-seed', ${owner.personId}, 'owner_only', 'hash', 'inbox', 0, 0, 1)`;
-      const asked = yield* chats.send(
-        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
-        {
-          chatId: meeraChat,
-          body: "Leave the kickoff note for Rhea's check-in.",
-          clientMessageId: "meera-checkin-outside",
-        },
-      );
-      yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+  const asked = yield* chats.send(
+    { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+    {
+      chatId: meeraChat,
+      body: "Leave the kickoff note for Rhea's check-in.",
+      clientMessageId: "meera-checkin-outside",
+    },
+  );
+  yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
           WHERE org_id = ${orgId} AND wakeup_id = ${`${chief}-wake`}`;
-      yield* sql`UPDATE kin_wakeups SET audience = NULL WHERE wakeup_id = ${`${chief}-wake`}`;
-      yield* ctx.claim("meera-checkin-ev", chief, {
-        provenance: { _tag: "human", personId: "meera", memberId: meeraMember!.memberId },
-        chatId: meeraChat,
-        messageId: asked.messageId,
-      });
-      const [ownerRow] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+  yield* sql`UPDATE kin_wakeups SET audience = NULL WHERE wakeup_id = ${`${chief}-wake`}`;
+  yield* ctx.claim("meera-checkin-ev", chief, {
+    provenance: { _tag: "human", personId: "meera", memberId: meeraMember!.memberId },
+    chatId: meeraChat,
+    messageId: asked.messageId,
+  });
+  const [ownerRow] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
           WHERE org_id = ${orgId} AND person_id = ${owner.personId}`;
-      yield* markOutside({ orgId, wakeupId: `${chief}-wake` }, "mail");
-      const relayed = yield* handoff
-        .relay(
-          scopeFor(chief),
-          {
-            to: ownerRow!.name,
-            text: "Kickoff moved to Tuesday 11:00.",
-            sourceEventId: "meera-checkin-ev",
-            checkIn: true,
-          },
-          postTo,
-        )
-        .pipe(Effect.provideContext(services));
-      assert.isFalse(relayed.sent);
-      const queuedBefore = yield* sql`SELECT 1 FROM kin_held_posts
+  yield* markOutside({ orgId, wakeupId: `${chief}-wake` }, "mail");
+  const relayed = yield* handoff
+    .relay(
+      scopeFor(chief),
+      {
+        to: ownerRow!.name,
+        text: "Kickoff moved to Tuesday 11:00.",
+        sourceEventId: "meera-checkin-ev",
+        checkIn: true,
+      },
+      postTo,
+    )
+    .pipe(Effect.provideContext(services));
+  assert.isFalse(relayed.sent);
+  const queuedBefore = yield* sql`SELECT 1 FROM kin_held_posts
           WHERE org_id = ${orgId} AND kind GLOB 'kin-relay:*:checkin-*'`;
-      assert.lengthOf(queuedBefore, 0);
-      const [card] = yield* sql<{ widgetId: KinWidgetId }>`SELECT widget_id AS "widgetId"
+  assert.lengthOf(queuedBefore, 0);
+  const [card] = yield* sql<{ widgetId: KinWidgetId }>`SELECT widget_id AS "widgetId"
           FROM kin_card_plans WHERE org_id = ${orgId}
             AND json_extract(plan_json, '$.kind') = 'relay_send'
             AND json_extract(plan_json, '$.send') = 1`;
-      assert.isDefined(card);
-      yield* chats.act(
-        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
-        {
-          widgetId: card!.widgetId,
-          revision: 1,
-          actionId: "choose",
-          value: "option-1",
-          clientActionId: `${card!.widgetId}:option-1`,
-        },
-      );
+  assert.isDefined(card);
+  return () =>
+    chats.act(
+      { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+      {
+        widgetId: card!.widgetId,
+        revision: 1,
+        actionId: "choose",
+        value: "option-1",
+        clientActionId: `${card!.widgetId}:option-1`,
+      },
+    );
+});
+
+it.effect("after outside text, a check-in relay waits on the Send card before being queued", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId } = ctx;
+      const send = yield* checkInRelayCard(ctx, handoff);
+      yield* send();
       const queuedAfter = yield* sql<{ body: string }>`SELECT body
           FROM kin_held_posts WHERE org_id = ${orgId} AND kind GLOB 'kin-relay:*:checkin-*'`;
       assert.lengthOf(queuedAfter, 1);
       assert.include(queuedAfter[0]!.body, "Kickoff moved to Tuesday 11:00.");
+    }),
+  ),
+);
+
+const relayReceipts = (ctx: Effect.Success<typeof setup>) =>
+  ctx.sql<{ state: string }>`SELECT request_hash AS state FROM kin_lead_tool_calls
+      WHERE org_id = ${ctx.orgId} AND call_key GLOB 'relay:card:*'`.pipe(
+    Effect.map((rows) => rows.map((row) => row.state)),
+  );
+
+// Reproduced: the tap marked the relay sent, then leaving the line failed; the card said
+// "Left for check-in", nothing was left, and no tap or retry could leave it again.
+it.effect(
+  "a check-in relay's Send tap whose line couldn't be left leaves it when tapped again",
+  () =>
+    run(({ ctx, handoff }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        const send = yield* checkInRelayCard(ctx, handoff);
+        const lines = sql<{ body: string }>`SELECT body FROM kin_held_posts
+          WHERE org_id = ${orgId} AND kind GLOB 'kin-relay:*:checkin-*'`;
+        yield* sql`CREATE TRIGGER held_line_fails BEFORE INSERT ON kin_held_posts
+          WHEN NEW.kind GLOB 'kin-relay:*:checkin-*'
+          BEGIN SELECT RAISE(ABORT, 'held posts unavailable'); END`;
+        const failed = yield* Effect.exit(send());
+        assert.isTrue(Exit.isFailure(failed), "the tap must not report a line it didn't leave");
+        assert.deepStrictEqual(yield* relayReceipts(ctx), []);
+        assert.lengthOf(yield* lines, 0);
+        yield* sql`DROP TRIGGER held_line_fails`;
+        yield* send();
+        const left = yield* lines;
+        assert.lengthOf(left, 1);
+        assert.include(left[0]!.body, "Kickoff moved to Tuesday 11:00.");
+        assert.deepStrictEqual(yield* relayReceipts(ctx), ["sent"]);
+        yield* send();
+        assert.lengthOf(yield* lines, 1);
+      }),
+    ),
+);
+
+it.effect("a relay's Send tap whose message couldn't be posted posts it when tapped again", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats, services } = ctx;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
+      yield* markPrivate({ orgId, wakeupId: "chief-wake" }, owner.personId);
+      const { postTo } = Context.get(services, KinLevelGate);
+      const words = "The crate from Lumen arrives Thursday.";
+      yield* handoff.relay(
+        scopeFor(chief),
+        { to: "Meera", text: words, sourceEventId: "ask-event" },
+        postTo,
+      );
+      const meeraChat = (yield* chats.createDirect(
+        { _tag: "person", orgId, personId: KinPersonId.make("meera") },
+        { orgId, agentId: chief },
+      )).chatId;
+      const posted = sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${meeraChat} AND author_kind = 'agent'`.pipe(
+        Effect.map((rows) => rows.map((row) => row.body)),
+      );
+      const [card] = (yield* ownerCard(ctx)).filter((one) =>
+        one.state.question.startsWith("Send this to Meera Shah?"),
+      );
+      const send = () => tap(ctx, card!.widgetId, card!.state.options[0]!.optionId);
+      yield* sql`CREATE TRIGGER relay_post_fails BEFORE INSERT ON kin_messages
+          WHEN NEW.body = 'The crate from Lumen arrives Thursday.' BEGIN SELECT RAISE(ABORT, 'messages unavailable'); END`;
+      const failed = yield* Effect.exit(send());
+      assert.isTrue(Exit.isFailure(failed), "the tap must not report a message it didn't post");
+      assert.deepStrictEqual(yield* relayReceipts(ctx), []);
+      assert.deepStrictEqual(yield* posted, []);
+      yield* sql`DROP TRIGGER relay_post_fails`;
+      yield* send();
+      assert.deepStrictEqual(yield* posted, [words]);
+      assert.deepStrictEqual(yield* relayReceipts(ctx), ["sent"]);
+      yield* send();
+      assert.deepStrictEqual(yield* posted, [words]);
     }),
   ),
 );

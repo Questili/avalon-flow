@@ -69,7 +69,7 @@ import {
   type WatchRow,
 } from "./githubWatchStore.ts";
 import { gitHubApp } from "./KinGitHubApp.ts";
-import { type DiffSelection, reviewText, selectChanges } from "./reviewDiff.ts";
+import { reviewText } from "./reviewDiff.ts";
 import { KinGitHubHook } from "./appHook.ts";
 import {
   CHECKS_OFFER,
@@ -1081,7 +1081,7 @@ export const readDiff = (
   wholeDiff(get, repo, at).pipe(
     Effect.map((read) => {
       if (read === undefined) return undefined;
-      return promptDiff(reviewText(read.text, at.base), read.partial, at.canReadOn);
+      return promptDiff(reviewText(read.text), read.partial, at.canReadOn);
     }),
   );
 
@@ -1167,7 +1167,6 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
   /** With `askedBy`: the ask's chat and turn, where its result is told. */
   readonly asked?: { readonly chatId: KinChatId; readonly wakeupId: KinWakeupId } | undefined;
   readonly reReview?: ReReview | undefined;
-  readonly selection?: typeof DiffSelection.Type | undefined;
   readonly related?: KinGithubTrigger["related"];
   readonly conversation?: KinGithubTrigger["conversation"];
   readonly ownerAuthored?: true | undefined;
@@ -1286,7 +1285,8 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
         }),
       );
       if (trigger.kind === "review" || trigger.kind === "review_request")
-        yield* sql`UPDATE kin_events SET json = json_set(json, '$._reviewDiff', json(${toJson({ selection: input.selection })}))
+        // Marks a diff that `kin_github_diff` reads on as the prompt showed it, headers compacted.
+        yield* sql`UPDATE kin_events SET json = json_set(json, '$._reviewDiff', json('{}'))
           WHERE org_id = ${orgId} AND event_id = ${eventId}`;
       if (reask)
         yield* sql`UPDATE kin_events SET json = json_set(json, '$._reask', 1)
@@ -1805,17 +1805,29 @@ export const make = Effect.gen(function* () {
     } satisfies LookContext;
   });
 
+  /** Only the last event window per org, and only PRs already weighed. */
+  const lateSeen = new Map<KinOrgId, Set<string>>();
   /** Threads read since the org's cursors last moved, with what GitHub said of each then. */
   const weighed = new Map<KinOrgId, Map<string, number>>();
-  /** Each agent PR's ETag as last read, so an unchanged one costs a conditional call. */
-  const pullTags = new Map<string, string>();
+  /** Each agent PR's ETag as last read, per org, so an unchanged one costs a conditional call. */
+  const pullTags = new Map<KinOrgId, Map<string, string>>();
+  const pullTagsOf = (orgId: KinOrgId) => {
+    const known = pullTags.get(orgId);
+    if (known !== undefined) return known;
+    const made = new Map<string, string>();
+    pullTags.set(orgId, made);
+    return made;
+  };
   /** Whether an agent's open PR changed: its checks first, by the stored ETag, then the PR. */
-  const agentPullMoved = Effect.fn("KinGitHubWatch.agentPullMoved")(function* (pull: {
-    readonly repo: string;
-    readonly number: number;
-    readonly headSha: string;
-    readonly etag: string | null;
-  }) {
+  const agentPullMoved = Effect.fn("KinGitHubWatch.agentPullMoved")(function* (
+    orgId: KinOrgId,
+    pull: {
+      readonly repo: string;
+      readonly number: number;
+      readonly headSha: string;
+      readonly etag: string | null;
+    },
+  ) {
     const cachedPages = parseChecksEtags(pull.etag);
     if (cachedPages.length === 0) return true;
     for (const entry of cachedPages) {
@@ -1826,12 +1838,13 @@ export const make = Effect.gen(function* () {
       if (checks.status !== 304) return true;
     }
     const key = `${pull.repo.toLowerCase()}#${pull.number}`;
-    const tag = pullTags.get(key);
+    const tags = pullTagsOf(orgId);
+    const tag = tags.get(key);
     const answer = yield* get(
       `repos/${pull.repo}/pulls/${pull.number}`,
       tag === undefined ? undefined : { "If-None-Match": tag },
     );
-    if (answer.headers.etag !== undefined) pullTags.set(key, answer.headers.etag);
+    if (answer.headers.etag !== undefined) tags.set(key, answer.headers.etag);
     return answer.status !== 304;
   });
 
@@ -1902,26 +1915,16 @@ export const make = Effect.gen(function* () {
     const ahead =
       range.status === 200 &&
       Option.exists(decodeCompare(range.body), (found) => found.status === "ahead");
-    const since = ahead ? yield* wholeDiff(get, thread.repo, { base: from, headSha }) : undefined;
-    if (since !== undefined) {
-      let selection;
-      const noMerge = linear(range.body) && range.body.total_commits === range.body.commits.length;
-      if (
-        baseSha !== undefined &&
-        !noMerge &&
-        !since.partial &&
-        since.text.startsWith("diff --git ")
-      ) {
-        const before = yield* wholeDiff(get, thread.repo, { base: baseSha, headSha: from });
-        if (before && !before.partial) {
-          const after = yield* wholeDiff(get, thread.repo, { base: baseSha, headSha });
-          if (after && !after.partial)
-            selection = selectChanges(since.text, before.text, after.text);
-        }
-      }
-      const text = reviewText(since.text, baseRef, selection);
-      return { diff: promptDiff(text, since.partial), reReview: { from, whole: false }, selection };
-    }
+    // A merge of the base can undo the base's own change and leave the range showing nothing of
+    // it, so a range that may hold a merge is reviewed as what the PR changes on its base now.
+    const noMerge = linear(range.body) && range.body.total_commits === range.body.commits.length;
+    const since =
+      ahead && noMerge ? yield* wholeDiff(get, thread.repo, { base: from, headSha }) : undefined;
+    if (since !== undefined)
+      return {
+        diff: promptDiff(reviewText(since.text), since.partial),
+        reReview: { from, whole: false },
+      };
     const whole = yield* readDiff(get, thread.repo, { base: baseSha ?? baseRef, headSha });
     return whole === undefined ? null : { diff: whole, reReview: { from, whole: true } };
   });
@@ -1987,7 +1990,8 @@ export const make = Effect.gen(function* () {
         (by(account.login) &&
           (recorded !== undefined || isAgentsOwn(current.body, current.author, bot, posts))));
     if (kinsPull) {
-      if (read.pullTag !== undefined) pullTags.set(at, read.pullTag);
+      if (!current.open) pullTags.get(orgId)?.delete(at);
+      else if (read.pullTag !== undefined) pullTagsOf(orgId).set(at, read.pullTag);
       const failing = current.open ? yield* failingChecks(orgId, current) : undefined;
       if (!current.open)
         yield* sql`UPDATE kin_github_agent_pulls SET open = 0
@@ -2182,7 +2186,6 @@ export const make = Effect.gen(function* () {
         happenedAt: moved === undefined ? happenedAt : (current.pull?.updatedAt ?? now),
         diff,
         reReview: moved?.reReview,
-        selection: moved?.selection,
         ownerAuthored,
         related: related?.map(({ author: _, ...item }) => item),
         conversation,
@@ -2309,8 +2312,16 @@ export const make = Effect.gen(function* () {
     }
 
     // His own comments and labels never notify him, so his events carry what he does himself.
+    // GitHub lists pushes and branch creations with older dates among newer rows, so an old row
+    // is skipped, never taken as the end of what is new.
     const readEvents = Effect.fn("KinGitHubWatch.readEvents")(function* () {
       const collected: Array<typeof OwnEvent.Type> = [];
+      const late: Array<typeof OwnEvent.Type> = [];
+      const take = (event: typeof OwnEvent.Type) => {
+        const at = parsed(event.created_at);
+        if (at >= since) collected.push(event);
+        else if (at >= row.startedAt && event.type === "PullRequestEvent") late.push(event);
+      };
       let nextEtag: string | null | undefined = undefined;
       let incomplete = false;
       const maxPages = Math.ceil(EVENTS_MAX / EVENTS_PER_PAGE);
@@ -2325,6 +2336,7 @@ export const make = Effect.gen(function* () {
         if (page === 1 && answer.status === 304)
           return {
             events: collected,
+            late: undefined,
             nextEtag: answer.headers.etag ?? row.eventsEtag,
             incomplete: false,
           };
@@ -2362,13 +2374,9 @@ export const make = Effect.gen(function* () {
             }
             for (const event of decoded.value) {
               if (collected.length >= EVENTS_MAX) break;
-              if (parsed(event.created_at) < since) {
-                stop = true;
-                break;
-              }
-              collected.push(event);
+              take(event);
             }
-            if (stop || decoded.value.length < EVENTS_FALLBACK_PER_PAGE) {
+            if (decoded.value.length < EVENTS_FALLBACK_PER_PAGE) {
               stop = true;
               break;
             }
@@ -2382,18 +2390,13 @@ export const make = Effect.gen(function* () {
           break;
         }
         if (page === 1) nextEtag = answer.headers.etag ?? row.eventsEtag;
-        let hitSince = false;
         for (const event of decoded.value) {
           if (collected.length >= EVENTS_MAX) break;
-          if (parsed(event.created_at) < since) {
-            hitSince = true;
-            break;
-          }
-          collected.push(event);
+          take(event);
         }
-        if (hitSince || decoded.value.length < EVENTS_PER_PAGE) break;
+        if (decoded.value.length < EVENTS_PER_PAGE) break;
       }
-      return { events: collected, nextEtag, incomplete };
+      return { events: collected, late, nextEtag, incomplete };
     });
     const eventsResult = yield* readEvents();
     for (const event of eventsResult.events) {
@@ -2401,17 +2404,60 @@ export const make = Effect.gen(function* () {
         event.payload.issue?.number ?? event.payload.pull_request?.number ?? event.payload.number;
       if (number !== undefined) note(event.repo.name, number, false, parsed(event.created_at));
     }
+    // GitHub can list an event long after its date, behind the cursors: a PR opened since the
+    // watch started whose first review was never decided is weighed once more.
+    const previous = lateSeen.get(orgId);
+    const seenNow = new Set<string>();
+    const late = (eventsResult.late ?? []).flatMap((event) => {
+      const number = event.payload.pull_request?.number ?? event.payload.number;
+      if (number === undefined || !watched.has(event.repo.name.toLowerCase())) return [];
+      const seen = `${keyOf(event.repo.name, number)}:${event.created_at}`;
+      if (previous?.has(seen)) {
+        seenNow.add(seen);
+        return [];
+      }
+      return [{ repo: event.repo.name, number, seen }];
+    });
+    // A late PR this look leaves for the next one must come back, so its event counts as seen
+    // only once the PR was weighed.
+    const lateNoted = new Map<string, Array<string>>();
+    if (late.length > 0) {
+      const decided = new Set(
+        (yield* sql<{ key: string }>`SELECT trigger_key AS key FROM kin_github_handled
+          WHERE org_id = ${orgId}
+            AND trigger_key IN ${sql.in(late.map((one) => `review:${keyOf(one.repo, one.number)}`))}`).map(
+          (found) => found.key,
+        ),
+      );
+      for (const one of late) {
+        const key = keyOf(one.repo, one.number);
+        if (decided.has(`review:${key}`)) {
+          seenNow.add(one.seen);
+          continue;
+        }
+        note(one.repo, one.number);
+        lateNoted.set(key, [...(lateNoted.get(key) ?? []), one.seen]);
+      }
+    }
 
     // An agent's open PRs, for checks that fail with nothing else changing on the PR: each is
     // read whole only when GitHub says its checks or the PR changed.
-    for (const pull of yield* sql<{
+    const agentPulls = yield* sql<{
       repo: string;
       number: number;
       headSha: string;
       etag: string | null;
     }>`SELECT repo, number, head_sha AS "headSha", checks_etag AS etag
-      FROM kin_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`)
-      if (!threads.has(keyOf(pull.repo, pull.number)) && (yield* agentPullMoved(pull)))
+      FROM kin_github_agent_pulls WHERE org_id = ${orgId} AND open = 1 ORDER BY repo, number LIMIT 20`;
+    // Only this org's tags: another org's look must not cost this one its conditional reads.
+    const openKeys = new Set(agentPulls.map((pull) => keyOf(pull.repo, pull.number)));
+    const tags = pullTags.get(orgId);
+    if (tags !== undefined) {
+      for (const key of tags.keys()) if (!openKeys.has(key)) tags.delete(key);
+      if (tags.size === 0) pullTags.delete(orgId);
+    }
+    for (const pull of agentPulls)
+      if (!threads.has(keyOf(pull.repo, pull.number)) && (yield* agentPullMoved(orgId, pull)))
         note(pull.repo, pull.number);
 
     // New commits notify no one: a reviewed PR's head is read from one list per such repo.
@@ -2433,11 +2479,22 @@ export const make = Effect.gen(function* () {
       const before = tally.later;
       tally.later = false;
       yield* weigh(context, thread, tally);
-      if (!tally.later) read.set(keyOf(thread.repo, thread.number), thread.activeAt ?? 0);
+      if (!tally.later) {
+        const key = keyOf(thread.repo, thread.number);
+        read.set(key, thread.activeAt ?? 0);
+        for (const seen of lateNoted.get(key) ?? []) seenNow.add(seen);
+      }
       tally.later ||= before;
     }
     const later =
       tally.later || ordered.slice(THREADS_PER_LOOK).some(due) || eventsResult.incomplete;
+    // A 304 has no replacement window, and a failed read only part of one: both keep what was
+    // remembered. A full read forgets events that fell off its pages.
+    if (eventsResult.late !== undefined) {
+      const kept = eventsResult.incomplete ? new Set([...(previous ?? []), ...seenNow]) : seenNow;
+      if (kept.size > 0) lateSeen.set(orgId, kept);
+      else lateSeen.delete(orgId);
+    }
     if (later) weighed.set(orgId, read);
     else weighed.delete(orgId);
     const asked = Number(notifications.headers["x-poll-interval"]);

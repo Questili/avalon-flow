@@ -1,4 +1,5 @@
 import { kinSpaceHome } from "../kinSpaceHome.ts";
+import { kinSpaceArchiveWorkflows } from "@t3tools/contracts";
 import type {
   KinListDefinition,
   KinShell,
@@ -21,9 +22,10 @@ import {
   type KinSpaceMorph,
 } from "../kinSpace.ts";
 import { useTeamFields } from "./kinTeamFields.ts";
+import { KIN_NAV_ARCHIVED_LABEL } from "../kinNavCopy.ts";
 import { visibleParts } from "./kinProspectSearch.ts";
 
-export const SPACE_MANAGE = {
+const SPACE_MANAGE = {
   create: msg("New team space"),
   createHint: msg(
     "Start with the same records and a fresh layout. Everyone keeps their existing access.",
@@ -40,7 +42,7 @@ export const SPACE_MANAGE = {
     "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
   ),
   restore: msg("Restore space"),
-  archived: msg("Archived"),
+  archived: KIN_NAV_ARCHIVED_LABEL,
   confirm: msg("Confirm archive"),
   willPause: msg("These workflows will pause:"),
   willStopWaiting: msg("Waiting runs on these paused workflows will stop:"),
@@ -78,9 +80,9 @@ export const kinSpaceSourceLists = (
 
 /** Plain-words workflow impact shown before archiving a private or team Space. */
 export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
-  const processes = view.processes ?? [];
-  const active = processes.filter((flow) => flow.status === "active");
-  const waiting = processes.filter((flow) => flow.status === "paused" && flow.pending === true);
+  const workflows = kinSpaceArchiveWorkflows(view.processes);
+  const active = workflows.filter((flow) => !flow.pending);
+  const waiting = workflows.filter((flow) => flow.pending);
   const parts = [
     ...(active.length > 0
       ? [[m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")]
@@ -92,10 +94,28 @@ export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
   return parts.length > 0 ? parts.join("\n\n") : m(SPACE_MANAGE.nothing);
 }
 
+export type ArchiveReceipt = Pick<Extract<KinSpaceShapeResult, { ok: true }>, "rev" | "receipt">;
+
+export function kinSpaceArchiveReceipt(
+  result: Extract<KinSpaceShapeResult, { ok: true }>,
+  team: boolean,
+  m: M,
+): string {
+  if (result.pausedWorkflows === undefined) return result.receipt;
+  const names = result.pausedWorkflows.join(", ");
+  if (names)
+    return team
+      ? m(msg`Team space archived. Paused: ${{ names }}`)
+      : m(msg`Space archived. Paused: ${{ names }}`);
+  return team
+    ? m(msg({ context: "Space archive receipt" })`Team space archived.`)
+    : m(msg({ context: "Space archive receipt" })`Space archived.`);
+}
+
 export function useTeamLayout(
   view: KinSpaceView,
   shape: (change: Change) => Promise<KinListOutcome<KinSpaceShapeResult>>,
-  close: (created?: string) => void,
+  close: (created?: string, archived?: ArchiveReceipt) => void,
   m: M,
   newId: () => string,
   lists: ReadonlyArray<KinListDefinition>,
@@ -137,7 +157,12 @@ export function useTeamLayout(
     setBusy(false);
     if (!out.ok) return setProblem(out.problem);
     if (!out.value.ok) return setProblem(out.value.errors[0]?.message ?? failure);
-    close(change.create?.id);
+    close(
+      change.create?.id,
+      change.archive
+        ? { rev: out.value.rev, receipt: kinSpaceArchiveReceipt(out.value, !personal, m) }
+        : undefined,
+    );
   };
   const fields = useTeamFields(
     view,
@@ -231,8 +256,10 @@ export function useTeamLayout(
                   custom
                     ? {
                         label: m(archived ? SPACE_MANAGE.restore : SPACE_MANAGE.archive),
-                        run: () =>
-                          archived ? void submit({ archive: false }) : setAction("archive"),
+                        run: () => {
+                          if (archived) return void submit({ archive: false });
+                          setAction("archive");
+                        },
                       }
                     : {
                         label: m(SPACE_MANAGE.create),
@@ -298,11 +325,13 @@ export function useTeamLayout(
           },
           save: () =>
             void submit(
-              retiring
-                ? { archive: action === "archive" }
-                : action === "create"
-                  ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
-                  : { ops: [{ op: "name", name: name.trim() }] },
+              action === "archive"
+                ? { archive: true }
+                : action === "restore"
+                  ? { archive: false }
+                  : action === "create"
+                    ? { create: { id, name: name.trim(), ...(chosen ? { list: chosen.ref } : {}) } }
+                    : { ops: [{ op: "name", name: name.trim() }] },
             ),
         }
       : null,

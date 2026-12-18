@@ -112,7 +112,11 @@ export const recordBill = Effect.fn("KinBillCard.record")(function* (
 ) {
   const notRecorded = yield* billNotRecorded(orgId, plan, records);
   if (notRecorded !== undefined) return notRecorded;
-  yield* records.update(orgId, writer, plan.key, { confirmed: true }, plan.rev);
+  const kept = yield* records.update(orgId, writer, plan.key, { confirmed: true }, plan.rev);
+  if (kept.confirmed !== 1 || kept.rev === plan.rev)
+    return yield* refuse(
+      `${plan.key} wasn't recorded, so nothing changed. It is still in Money's suggestions; the owner or a co-owner can keep it there.`,
+    );
   return {
     title: "Recorded",
     text: `${plan.key} is recorded: ${amount(plan)} to ${lineVendor(plan.vendor)}, due ${dueText(plan.dueDay)}. It counts in To pay.`,

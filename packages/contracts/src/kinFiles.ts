@@ -71,6 +71,8 @@ export const KinFileItem = Schema.Struct({
   ownersFixed: Schema.optional(Schema.Literal(true)),
   /** A folder Kin made and files into by role; a person may still rename or move it. */
   role: Schema.optional(KinTrimmedText),
+  /** This folder is or contains a filing home only an owner can move to Trash. */
+  canTrash: Schema.optional(Schema.Literal(false)),
   /** A Kin document: it opens in the doc reader, with its history. */
   doc: Schema.optional(
     Schema.Struct({

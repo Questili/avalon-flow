@@ -5334,12 +5334,21 @@ describe("KinConnections Dates calendar", () => {
           [google, true],
           [microsoft, true],
         ]);
-        assert.deepStrictEqual(yield* view(zoya), [[zoyaMail, false]]);
-        assert.lengthOf(reads, 7);
+        // A member's chat reads the company calendars too.
+        assert.sameDeepMembers(yield* view(zoya), [
+          [zoyaMail, false],
+          [google, true],
+          [microsoft, true],
+        ]);
+        assert.lengthOf(reads, 9);
 
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'meera'`;
-        assert.deepStrictEqual(yield* view(meera), [[meeraMail, false]]);
-        assert.lengthOf(reads, 7);
+        assert.sameDeepMembers(yield* view(meera), [
+          [meeraMail, false],
+          [google, true],
+          [microsoft, true],
+        ]);
+        assert.lengthOf(reads, 9);
 
         // Taking a company mailbox belongs to the acting owner.
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = 'rhea'`;
@@ -5356,15 +5365,18 @@ describe("KinConnections Dates calendar", () => {
           [google, false],
           [microsoft, true],
         ]);
-        assert.deepStrictEqual(yield* view(zoya), [[zoyaMail, false]]);
+        assert.sameDeepMembers(yield* view(zoya), [
+          [zoyaMail, false],
+          [microsoft, true],
+        ]);
 
-        // Moved down while a vendor answers: the company calendar is not in that answer.
+        // Paused while a vendor answers: the company calendar is not in that answer.
         const hold = holdNextRead();
         const reading = yield* Effect.forkChild(
           connections.mineCalendar(meera, { ...calendarWindow, to: "2026-12-02T00:00:00.000Z" }),
         );
         yield* Effect.promise(() => hold.entered);
-        yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = 'meera'`;
+        yield* sql`UPDATE kin_connections SET paused_at = ${at} WHERE account_label = ${microsoft}`;
         hold.release();
         const answered = yield* Fiber.join(reading);
         assert.sameMembers(

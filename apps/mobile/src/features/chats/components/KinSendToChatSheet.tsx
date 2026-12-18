@@ -62,6 +62,8 @@ export function KinSendToChatSheet(props: {
   const inboxResult = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
   const openChat = useKinOpenChat();
   const [pending, setPending] = useState<KinChatId | null>(null);
+  // The chat it was put in: the sheet closes first, and the chat opens once it is gone.
+  const [sentTo, setSentTo] = useState<KinChatId | null>(null);
   const grows = useKinTextGrows();
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState<{
@@ -91,20 +93,26 @@ export function KinSendToChatSheet(props: {
     setPending(chat.chatId);
     setProblem(null);
     const outcome = await props.send(chat, confirmed, confirmedCannotOpen);
+    if (outcome._tag === "staged") return setSentTo(chat.chatId);
     setPending(null);
     if (outcome._tag === "confirm")
       return setAsking({ chat, line: outcome.line, cannotOpen: outcome.cannotOpen });
-    if (outcome._tag === "refused") return setProblem(outcome.message);
+    setProblem(outcome.message);
+  };
+
+  const closed = () => {
     props.onClose();
-    if (props.onSent === undefined) openChat(environmentId, orgId, chat.chatId);
-    else props.onSent(chat.chatId);
+    if (sentTo === null) return;
+    if (props.onSent === undefined) openChat(environmentId, orgId, sentTo);
+    else props.onSent(sentTo);
   };
 
   return (
     <Sheet
       title={m(KIN_FILE_SEND.title)}
+      open={sentTo === null}
       dismissDisabled={pending !== null}
-      onClose={props.onClose}
+      onClose={closed}
     >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"

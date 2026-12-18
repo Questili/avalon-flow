@@ -11,6 +11,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinComposerAttachments } from "./KinComposerAttachments";
 import { kinAttachmentTarget, kinDraftAtom } from "./kinDraft";
 import { reloadPage, serverBuildAtom } from "./kinPageBuild";
+import { KinAlertNotice } from "./KinNotifications";
 import { KinUpdatedLine } from "./KinUpdatedLine";
 
 vi.mock("./kinPageBuild", () => ({
@@ -155,4 +156,33 @@ describe("a Kin chat's typed text", () => {
       await expect.element(box).toHaveValue("");
     }
   });
+});
+
+it("stops listening when the alert notice unmounts before its permission answer", async () => {
+  setup();
+  const status = await navigator.permissions.query({ name: "notifications" });
+  const pending = Promise.withResolvers<PermissionStatus>();
+  using query = vi.spyOn(navigator.permissions, "query").mockReturnValue(pending.promise);
+  using permission = vi.spyOn(Notification, "permission", "get").mockReturnValue("default");
+  const notice = () =>
+    render(
+      <AppAtomRegistryProvider>
+        <KinUpdatedLine otherwise={<KinAlertNotice />} />
+      </AppAtomRegistryProvider>,
+    );
+  for (let i = 0; i < 3; i++) {
+    await using _screen = await notice();
+  }
+  expect(query).toHaveBeenCalledTimes(3);
+  pending.resolve(status);
+  const changesHeard = () => {
+    permission.mockClear();
+    status.dispatchEvent(new Event("change"));
+    return permission.mock.calls.length;
+  };
+  {
+    await using _live = await notice();
+    expect.soft(changesHeard()).toBe(1);
+  }
+  expect(changesHeard()).toBe(0);
 });
