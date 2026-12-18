@@ -52,8 +52,11 @@ export const KIN_CODING_SETTING_ROWS: ReadonlySet<string> = new Set([
   "separate-fonts",
   "html-preview-width",
   "sidebar-row-layout",
-  // Providers
+  // Providers: its page in the Kin web app is account sign-in alone (`KinProvidersPage`)
   "text-generators",
+  "compact-idle-threads",
+  "provider-auto-update",
+  "provider-health-check-interval",
   // Environments
   "load-balancing",
   "pull-request-routing",

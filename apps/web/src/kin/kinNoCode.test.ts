@@ -191,9 +191,6 @@ describe("the Kin web app's settings", () => {
           "storage-delete-now",
         ],
         "/settings/providers": [
-          "compact-idle-threads",
-          "provider-auto-update",
-          "provider-health-check-interval",
           "providers",
           "usage-providers",
         ],

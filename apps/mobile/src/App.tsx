@@ -54,6 +54,7 @@ import {
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
+import { KIN_ONLY } from "./lib/kinOnly";
 import { kinOnlyActionFromState, kinOnlyStateFromPath } from "./lib/kinOnlyStackNavigator";
 import { kinJoinFragmentAsQuery } from "@t3tools/shared/kinJoinLink";
 import { I18nProvider } from "./i18n/I18nProvider";
@@ -280,6 +281,9 @@ const SPLASH_WAIT_MS = 1_500;
 // Bundled images decode in a few frames; Welcome must open before the splash hold ends.
 const WELCOME_PRELOAD_MS = 1_500;
 
+// A Kin-only app registers no Welcome route (`kinOnlyRoutes.ts`): going there would hold its splash.
+const connectWelcome = !KIN_ONLY && hasCloudPublicConfig();
+
 function ConnectLaunch() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const empty = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) =>
@@ -395,7 +399,7 @@ function AppContent() {
 
   return (
     <>
-      {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
+      {connectWelcome ? <ConnectLaunch /> : <SplashScreenCoordinator />}
       <QuickActionsLanguage />
       <SubscriptionUsageCoordinator />
       <ConnectDeviceApprovalCoordinator />
@@ -425,7 +429,7 @@ function AppContent() {
               </NativeLayoutMetricsProvider>
             </GlobalVoiceInputControl>
             <OverlayPortalHost />
-            {hasCloudPublicConfig() ? <WelcomeAfterSignOut /> : null}
+            {connectWelcome ? <WelcomeAfterSignOut /> : null}
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>
