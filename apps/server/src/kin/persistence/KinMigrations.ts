@@ -225,6 +225,7 @@ import ConnectionInsideHost from "./migrations/K311_ConnectionInsideHost.ts";
 import HelperAsker from "./migrations/K312_HelperAsker.ts";
 import WorkflowAudience from "./migrations/K313_WorkflowAudience.ts";
 import CheckInNativeEdit from "./migrations/K314_CheckInNativeEdit.ts";
+import GitHubRepoRouting from "./migrations/K315_GitHubRepoRouting.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -551,6 +552,7 @@ const migrations = {
   "312_HelperAsker": HelperAsker,
   "313_WorkflowAudience": WorkflowAudience,
   "314_CheckInNativeEdit": CheckInNativeEdit,
+  "315_GitHubRepoRouting": GitHubRepoRouting,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

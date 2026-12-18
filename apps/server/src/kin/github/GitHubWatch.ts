@@ -1754,7 +1754,14 @@ export const make = Effect.gen(function* () {
     readonly account: { readonly login: string };
     readonly startedAt: number;
     readonly since: number;
-    readonly watched: ReadonlyMap<string, { readonly repo: string; readonly mentions: boolean }>;
+    readonly watched: ReadonlyMap<
+      string,
+      {
+        readonly repo: string;
+        readonly mentions: boolean;
+        readonly agentId?: string | null | undefined;
+      }
+    >;
     readonly triage: ReadonlyMap<string, { readonly outcome: "on" | "off"; readonly at: number }>;
     readonly agents: ReadonlyArray<{ readonly agentId: string; readonly name: string }>;
     readonly bot: string | undefined;
@@ -2048,10 +2055,15 @@ export const make = Effect.gen(function* () {
       current.comments.some((comment) => isAgentsOwn(comment.body, comment.author, bot, posts));
     const fresh = current.comments.filter((comment) => !seen.has(seenKey(comment)));
     current = { ...current, comments: fresh };
+    const configuredAgent = context.watched.get(repo)?.agentId;
+    const repoAgentId =
+      configuredAgent != null && agents.some((agent) => agent.agentId === configuredAgent)
+        ? configuredAgent
+        : lead.agentId;
     const base = {
       ownerLogin: account.login,
       agents,
-      defaultAgentId: lead.agentId,
+      defaultAgentId: repoAgentId,
       mentions: context.watched.get(current.repo.toLowerCase())?.mentions ?? false,
       since: context.startedAt,
       draftSeen: draft !== undefined,

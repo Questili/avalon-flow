@@ -11,6 +11,7 @@ import {
   KinReaction,
   KinReactionEmoji,
   OrchestratorMcpFailure,
+  KinGitHubNotifyMode,
   KinGitHubRepos,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -66,6 +67,9 @@ const WatchInput = Schema.Struct({
   watch: Schema.optional(Schema.Boolean),
   mentions: Schema.optional(Schema.Boolean),
   triage: Schema.optional(Schema.Boolean),
+  agentId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  notifyMode: Schema.optional(KinGitHubNotifyMode),
+  notifyChatId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
 
 const enabled = McpToolAccess.threadBoundGate(() => {

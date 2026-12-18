@@ -593,8 +593,38 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
             message:
               "Avalon Flow doesn't watch that repo: it isn't the owner's or their organisations', or GitHub isn't connected.",
           });
+        if (
+          (input.agentId !== undefined && input.agentId !== null) ||
+          (input.notifyChatId !== undefined && input.notifyChatId !== null)
+        ) {
+          const sql = yield* SqlClient.SqlClient;
+          if (input.agentId !== undefined && input.agentId !== null) {
+            const [targetLead] = yield* sql`SELECT 1 FROM kin_leads l
+              JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
+              WHERE l.org_id = ${lead.orgId} AND l.agent_id = ${input.agentId} LIMIT 1`;
+            if (targetLead === undefined)
+              return yield* new KinChatError({
+                reason: "not_found",
+                message: "That agent doesn't exist or is retired.",
+              });
+          }
+          if (input.notifyChatId !== undefined && input.notifyChatId !== null) {
+            const [targetChat] = yield* sql`SELECT 1 FROM kin_chats
+              WHERE org_id = ${lead.orgId} AND chat_id = ${input.notifyChatId} AND archived_at IS NULL LIMIT 1`;
+            if (targetChat === undefined)
+              return yield* new KinChatError({
+                reason: "not_found",
+                message: "That chat doesn't exist or is archived.",
+              });
+          }
+        }
         const changed =
-          input.watch === undefined && input.mentions === undefined && input.triage === undefined
+          input.watch === undefined &&
+          input.mentions === undefined &&
+          input.triage === undefined &&
+          input.agentId === undefined &&
+          input.notifyMode === undefined &&
+          input.notifyChatId === undefined
             ? repos
             : yield* setRepo(
                 {
@@ -603,6 +633,9 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
                   ...(input.watch === undefined ? {} : { watched: input.watch }),
                   ...(input.mentions === undefined ? {} : { mentions: input.mentions }),
                   ...(input.triage === undefined ? {} : { triage: input.triage }),
+                  ...(input.agentId === undefined ? {} : { agentId: input.agentId }),
+                  ...(input.notifyMode === undefined ? {} : { notifyMode: input.notifyMode }),
+                  ...(input.notifyChatId === undefined ? {} : { notifyChatId: input.notifyChatId }),
                 },
                 yield* Clock.currentTimeMillis,
               );

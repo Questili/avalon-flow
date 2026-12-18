@@ -11,6 +11,7 @@ import {
   type KinChatId,
   type KinChatMember,
   type KinEvent,
+  type KinGitHubNotifyMode,
   type KinGithubTrigger,
   githubWakeHasShell,
   type KinMessage,
@@ -82,7 +83,7 @@ import {
 import { KIN_OWNER_LEVEL, listNumberSeenBy, personSees, viewerOfPeople } from "../work/teamView.ts";
 import { isOwnService, personConnections } from "../connections/ConnectionRows.ts";
 import { readingPerson } from "../connections/turnMailbox.ts";
-import { companyRepo } from "../github/githubWatchStore.ts";
+import { companyRepo, repoRouting } from "../github/githubWatchStore.ts";
 import {
   inheritOutside,
   itemSource,
@@ -1047,6 +1048,17 @@ export class KinLeadPrompt extends Context.Service<
                   Effect.provideService(SqlClient.SqlClient, sql),
                   Effect.orElseSucceed(() => undefined),
                 )) === undefined;
+              const routing =
+                event.askedBy === undefined
+                  ? yield* repoRouting(orgId, event.repo).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                      Effect.orElseSucceed(() => ({
+                        agentId: null,
+                        notifyMode: "github_only" as const,
+                        notifyChatId: null,
+                      })),
+                    )
+                  : undefined;
               events.push(
                 githubTriggerEvent(
                   event.eventId,
@@ -1056,6 +1068,7 @@ export class KinLeadPrompt extends Context.Service<
                     ? undefined
                     : (asker?.name ?? "Someone in the company"),
                   chatOnly,
+                  routing?.notifyMode,
                 ),
               );
               continue;
@@ -3751,8 +3764,9 @@ export const githubTriggerEvent = (
   { ownerAuthored, ...trigger }: KinGithubTrigger,
   askedBy?: string,
   chatOnly = false,
+  notifyMode?: KinGitHubNotifyMode,
 ) =>
-  `${githubTriggerText(repo, { ...trigger, ownerAuthored }, askedBy, chatOnly)}\n\n${quote(
+  `${githubTriggerText(repo, { ...trigger, ownerAuthored }, askedBy, chatOnly, notifyMode)}\n\n${quote(
     trigger.inside ? QUOTE_LABELS.githubTrigger : QUOTE_LABELS.githubTriggerOutside,
     { event: eventId, repo, ...trigger },
   )}`;

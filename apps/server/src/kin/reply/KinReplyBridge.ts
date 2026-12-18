@@ -1593,6 +1593,31 @@ const make = Effect.gen(function* () {
   );
 
   /**
+   * When an automated GitHub wake is configured for `notifyMode = 'chat'` with a live target chat
+   * in the same org (e.g. a `#github` channel), route its `kin_send` there instead of owner DM.
+   */
+  const githubNotifyChat = Effect.fn("KinReplyBridge.githubNotifyChat")(function* (wake: Wake) {
+    if (wake.startedByPerson) return undefined;
+    const [row] = yield* sql<{ chatId: KinChatId }>`SELECT p.notify_chat_id AS "chatId"
+      FROM kin_events e
+      JOIN kin_github_repo_prefs p
+        ON p.org_id = e.org_id AND p.repo = lower(json_extract(e.json, '$.repo'))
+      JOIN kin_chats c
+        ON c.org_id = p.org_id AND c.chat_id = p.notify_chat_id AND c.archived_at IS NULL
+      JOIN kin_chat_members cm
+        ON cm.org_id = c.org_id AND cm.chat_id = c.chat_id
+          AND cm.principal_kind = 'agent' AND cm.agent_id = ${wake.agentId} AND cm.left_at IS NULL
+      WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId}
+        AND e.tag = 'github' AND json_extract(e.json, '$.askedBy') IS NULL
+        AND p.notify_mode = 'chat' AND p.notify_chat_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM kin_events other WHERE other.org_id = e.org_id
+          AND other.wakeup_id = e.wakeup_id
+          AND (other.tag <> 'github' OR json_extract(other.json, '$.askedBy') IS NOT NULL))
+      ORDER BY e.event_id LIMIT 1`;
+    return row?.chatId;
+  });
+
+  /**
    * A turn only GitHub started, for no one who asked, in the agent's chat with its owner while a
    * check-in reaches the owner: its quiet line waits for that check-in with the rest.
    */
@@ -1796,7 +1821,12 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               if (yield* wasStopped(wake)) return yield* notRunning;
               if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-              const stored = yield* storedSend(wake, wake.lane.chatId);
+              const routedChatId = yield* githubNotifyChat(wake);
+              const sendWake =
+                routedChatId === undefined
+                  ? wake
+                  : { ...wake, lane: { ...wake.lane, chatId: routedChatId } };
+              const stored = yield* storedSend(sendWake, sendWake.lane.chatId);
               if (stored !== undefined) {
                 const parsed = stored.hash === undefined ? undefined : parseSendHash(stored.hash);
                 if (parsed !== undefined && parsed.baseHash !== baseHash) return yield* alreadySent;
@@ -1824,16 +1854,20 @@ const make = Effect.gen(function* () {
               const level =
                 wake.startedByPerson || reminder !== undefined || paged
                   ? "now"
-                  : requestedLevel === "quiet" &&
-                      (attachments?.length ?? 0) === 0 &&
-                      (yield* routineGitHub(wake))
-                    ? "check_in"
-                    : requestedLevel === "check_in" &&
-                        (yield* privateTo(wake).pipe(
-                          Effect.provideService(SqlClient.SqlClient, sql),
-                        )) !== null
+                  : routedChatId !== undefined
+                    ? requestedLevel === "check_in"
                       ? "quiet"
-                      : requestedLevel;
+                      : requestedLevel
+                    : requestedLevel === "quiet" &&
+                        (attachments?.length ?? 0) === 0 &&
+                        (yield* routineGitHub(wake))
+                      ? "check_in"
+                      : requestedLevel === "check_in" &&
+                          (yield* privateTo(wake).pipe(
+                            Effect.provideService(SqlClient.SqlClient, sql),
+                          )) !== null
+                        ? "quiet"
+                        : requestedLevel;
               if (stored !== undefined) {
                 if (!stored.held || level !== "check_in") return yield* alreadySent;
                 return {
@@ -1873,7 +1907,7 @@ const make = Effect.gen(function* () {
                 level === "check_in"
                   ? undefined
                   : yield* sentWords(
-                      wake,
+                      sendWake,
                       clientMessageId,
                       body,
                       level === "quiet" ? true : undefined,
