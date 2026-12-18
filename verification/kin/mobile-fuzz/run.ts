@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-console, effecttsgo/global-date, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 // Native iOS & Android property fuzzer driven via T3's bound `agent-device` CLI.
 // Usage:
 //   node verification/kin/mobile-fuzz/run.ts --agent-device "<cmd>" --role owner --steps 60 --out <dir>
@@ -176,7 +176,10 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+const sleep = (ms: number) => {
+  Atomics.wait(sleepBuffer, 0, 0, ms);
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -703,7 +706,7 @@ for (let step = 0; step < steps; step++) {
     break;
   }
   if (action !== null && delayMs > 0) {
-    await sleep(delayMs);
+    sleep(delayMs);
   }
 }
 
