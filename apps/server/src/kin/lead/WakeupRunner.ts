@@ -219,6 +219,7 @@ import {
   ulid,
   type PromptFingerprint,
 } from "./sessionCarry.ts";
+import { inheritOwnMailbox } from "../connections/privateCarry.ts";
 import { helpersReading } from "./helperTurn.ts";
 import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
 import {
@@ -701,6 +702,10 @@ const make = Effect.gen(function* () {
       fromWakeupIds: earlier.map((wake) => wake.wakeupId),
       outside,
     }).pipe(provideSql);
+    yield* inheritOwnMailbox(
+      row,
+      earlier.map((wake) => wake.wakeupId),
+    ).pipe(provideSql);
   });
   const deferEvents = Effect.fn("WakeupRunner.deferEvents")(function* (
     input: Parameters<KinBudget.KinBudget["Service"]["defer"]>[0],

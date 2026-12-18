@@ -6,7 +6,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { aborted, chatAsker, scheduleSetter, turnAsker, turnChat } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { endCarry } from "../lead/sessionCarry.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { mailboxPerson } from "./turnMailbox.ts";
 import { typedBy } from "../chat/keySent.ts";
@@ -49,8 +48,7 @@ export const confinedAsker = Effect.fn("KinPrivateTurn.confinedAsker")(function*
 
 /**
  * In the caller's transaction, before a read's result leaves: the turn is `personId`'s from now
- * on, and so is every connection call it made, refused ones included. Its session ends with it:
- * the next turn there starts fresh, so their mail is never carried into a turn that isn't theirs.
+ * on, and so is every connection call it made, refused ones included.
  */
 export const markPrivate = Effect.fn("KinPrivateTurn.markPrivate")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
@@ -63,7 +61,6 @@ export const markPrivate = Effect.fn("KinPrivateTurn.markPrivate")(function* (
     ON CONFLICT (org_id, wakeup_id) DO UPDATE SET from_history = 0`;
   yield* sql`UPDATE kin_operations SET private_to = ${personId}
     WHERE org_id = ${turn.orgId} AND via = ${`turn:${turn.wakeupId}`} AND private_to IS NULL`;
-  yield* endCarry(turn, "own_mailbox");
 });
 
 /**

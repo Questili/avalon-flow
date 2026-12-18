@@ -9,7 +9,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as NodeURL from "node:url";
 
-import { markPrivate } from "../connections/privateTurn.ts";
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { SALES_OUTSIDE_TOOLS } from "../sales/policies.ts";
@@ -773,15 +772,6 @@ export const inheritSession = Effect.fn("KinOutsideContent.inheritSession")(func
         if (stamp !== undefined) yield* markOutside(input, stamp, undefined, "wakeup");
         if (yield* turnSensitive(input.orgId, wakeupId)) yield* sensitiveShown(input);
       }
-      // A run already going on a session that read someone's own mailbox (a finished task's)
-      // can't start fresh: it is theirs too. Carried and copied turns never follow such a read.
-      const [own] =
-        input.fromWakeupIds.length === 0
-          ? []
-          : yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM kin_private_turns
-              WHERE org_id = ${input.orgId} AND wakeup_id IN ${sql.in(input.fromWakeupIds)}
-                AND from_history = 0 ORDER BY marked_at DESC, wakeup_id LIMIT 1`;
-      if (own !== undefined) yield* markPrivate(input, own.personId);
     }),
   );
 });

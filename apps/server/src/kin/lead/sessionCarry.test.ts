@@ -5,8 +5,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { it as effectIt } from "@effect/vitest";
 import { describe, expect, it } from "vite-plus/test";
 
+import { inheritOwnMailbox } from "../connections/privateCarry.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
-import { inheritSession } from "./OutsideContent.ts";
 import { WARM_SESSION_MS, type CarryFacts, carryFacts, decideCarry } from "./sessionCarry.ts";
 import { agentId, harness, orgId, seedCarry, selection, wake } from "./WakeupRunner.testkit.ts";
 import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
@@ -250,7 +250,7 @@ effectIt.effect("names the lane, mark source and ending behind a refusal", () =>
       carry: false,
       reason: "own_mailbox",
     });
-    yield* inheritSession({ orgId, wakeupId, fromWakeupIds: [prior!.wakeupId], outside: false });
+    yield* inheritOwnMailbox({ orgId, wakeupId }, [prior!.wakeupId]);
     expect(yield* privateTo({ orgId, wakeupId })).toBe("person-zoya");
     yield* sql`DELETE FROM kin_private_turns WHERE org_id = ${orgId}`;
     yield* sql`UPDATE kin_wakeups SET carry_json = json_remove(carry_json, '$.endsCarry')
