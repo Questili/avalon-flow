@@ -29,8 +29,12 @@ import {
   singleChatWake,
 } from "./sessionAudience.ts";
 
-/** Why a turn ends its session's carry itself: what it showed can't be kept true when carried. */
-const CARRY_ENDS = ["chat_search", "sensitive_read"] as const;
+/**
+ * Why a turn ends its session's carry itself: what it showed can't be kept true when carried.
+ * `own_mailbox`: the turn is one person's alone (`markPrivate`), and a later turn of the session
+ * would hold their mail with no mark of whose it is.
+ */
+const CARRY_ENDS = ["chat_search", "sensitive_read", "own_mailbox"] as const;
 export type CarryEnd = (typeof CARRY_ENDS)[number];
 const isCarryEnd = (value: unknown): value is CarryEnd =>
   CARRY_ENDS.some((reason) => reason === value);
