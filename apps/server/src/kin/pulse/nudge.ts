@@ -1,17 +1,20 @@
 import {
   KinChatError,
   KinPersonId,
+  KinPersonQuietHours,
   type KinAgentId,
   type KinChatId,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
-import { KIN_DEFAULT_QUIET_HOURS, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { type KinQuietHours, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
@@ -29,13 +32,25 @@ export const inHoursAt = (
   person: { readonly timeZone: string | null; readonly workHours: string | null },
   ownerZoneId: string,
   at: number,
+  companyQuiet?: KinQuietHours,
 ) => {
   const zone = validZone(person.timeZone) ?? validZone(ownerZoneId) ?? "UTC";
   const hours = storedWorkHours(person.workHours);
-  return hours !== undefined
-    ? workingAt(hours, zone, at)
-    : !isInQuietHours(at, zone, KIN_DEFAULT_QUIET_HOURS);
+  if (hours !== undefined) return workingAt(hours, zone, at);
+  return companyQuiet === undefined || !isInQuietHours(at, zone, companyQuiet);
 };
+
+const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonQuietHours));
+
+/** The company's quiet hours when it has set them; undefined when it has none. */
+export const companyQuietHours = Effect.fn("KinPulse.companyQuietHours")(function* (
+  orgId: KinOrgId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [settings] = yield* sql<{ hours: string | null }>`SELECT quiet_hours_json AS hours
+    FROM kin_trigger_settings WHERE org_id = ${orgId} ORDER BY org_id`;
+  return Option.getOrUndefined(decodeQuiet(settings?.hours ?? undefined));
+});
 
 /** Each teammate (not the owner), and whether they are inside their hours now. */
 export const teamHoursNow = Effect.fn("KinPulse.teamHoursNow")(function* (
@@ -44,6 +59,7 @@ export const teamHoursNow = Effect.fn("KinPulse.teamHoursNow")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(orgId);
+  const quiet = yield* companyQuietHours(orgId);
   const people = yield* sql<{ name: string; timeZone: string | null; workHours: string | null }>`
     SELECT p.display_name AS name, p.time_zone AS "timeZone", p.work_hours_json AS "workHours"
     FROM kin_people p
@@ -55,7 +71,7 @@ export const teamHoursNow = Effect.fn("KinPulse.teamHoursNow")(function* (
     ORDER BY p.display_name, p.person_id LIMIT 50`;
   return people.map((person) => ({
     name: person.name,
-    insideTheirHoursNow: inHoursAt(person, zone, at),
+    insideTheirHoursNow: inHoursAt(person, zone, at, quiet),
   }));
 });
 

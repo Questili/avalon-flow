@@ -21,7 +21,7 @@ import type { WriteAudience } from "../chat/KinChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours, workingAt } from "./quietHours.ts";
+import { stillAway, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
 
 export { validZone };
@@ -57,11 +57,11 @@ export const personQuietSettings = Effect.fn("KinQuiet.config")(function* (
   const company = yield* ownerZone(orgId);
   const own = validZone(person?.zone) ?? company;
   const zone = owner ? company : own;
-  const quiet = Option.getOrElse(
+  // Quiet hours hold only once the person or the company sets them.
+  const quiet = Option.getOrUndefined(
     Option.orElse(decodeJsonQuiet(person?.quiet ?? undefined), () =>
       decodeJsonQuiet(settings?.hours),
     ),
-    () => KIN_DEFAULT_QUIET_HOURS,
   );
   return {
     zone,
@@ -123,7 +123,7 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   const { zone, own, quiet, workHours, away } = yield* personQuietSettings(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
   // Away and off hours still let people and requested replies ring; quiet hours do not.
-  if (isInQuietHours(now, zone, quiet)) return "quiet" as const;
+  if (quiet !== undefined && isInQuietHours(now, zone, quiet)) return "quiet" as const;
   if (away !== null && stillAway(away, own, now)) return "away" as const;
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;

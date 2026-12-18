@@ -6,8 +6,11 @@ import { DAY_MS } from "../durations.ts";
 
 export type KinQuietHours = { readonly from: string; readonly to: string };
 
-/** Used until the owner sets their own in Avalon Flow's settings: alerts are muted from 22:00 to 07:00. */
-export const KIN_DEFAULT_QUIET_HOURS: KinQuietHours = { from: "22:00", to: "07:00" };
+/**
+ * No quiet hours: an empty window (equal ends) mutes nothing. Quiet hours hold only once a person
+ * or the company sets them; until then this fills a settings field that must carry a window.
+ */
+export const KIN_NO_QUIET_HOURS: KinQuietHours = { from: "00:00", to: "00:00" };
 
 /** Whether someone away until `day` (their calendar) still is at `now`, on their clock. */
 export const stillAway = (day: string | null | undefined, zone: string, now: number) =>

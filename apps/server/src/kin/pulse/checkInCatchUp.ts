@@ -14,8 +14,9 @@ import { recordSkips, slotsBetween, type SkipReason } from "../host/offlineSkips
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { lastNativeTapAt } from "../triggers/nativeFire.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { inHoursAt } from "./nudge.ts";
+import { companyQuietHours, inHoursAt } from "./nudge.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
+import type { KinQuietHours } from "../triggers/quietHours.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
 
 /** With the host's work limits on, a check-in the host slept through is caught up this long. */
@@ -81,6 +82,7 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
     readonly zone: string;
     readonly anchor: string;
     readonly owners: string;
+    readonly quiet: KinQuietHours | undefined;
     readonly firing: boolean;
     readonly limited: boolean;
   },
@@ -128,7 +130,7 @@ const recordPassed = Effect.fn("KinPulse.recordPassedSlots")(function* (
       if (at.now < closes) {
         let hoursLeft = false;
         for (let t = at.now; t < closes && !hoursLeft; t += STEP_MS)
-          hoursLeft = inHoursAt(row, at.owners, t);
+          hoursLeft = inHoursAt(row, at.owners, t, at.quiet);
         if (hoursLeft) continue;
         reason = "outside_hours";
       }
@@ -174,6 +176,7 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
   const zone = KinSchedules.hostTimeZone();
   const limited = yield* agentWorkLimits;
   const owners = yield* ownerZone(orgId);
+  const quiet = yield* companyQuietHours(orgId);
   const due: Array<{ readonly row: (typeof rows)[number]; readonly opens: number }> = [];
   for (const row of rows) {
     if (row.timeOfDay === null || row.nextRunAt === null) continue;
@@ -190,8 +193,8 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
     };
     const anchor = validZone(row.timeZone) ?? owners;
     const opens = row.checkIn === 1 ? missedSlot(task, now, zone, limited, anchor) : undefined;
-    const firing = opens !== undefined && inHoursAt(row, owners, now);
-    yield* recordPassed(orgId, row, task, { now, zone, anchor, owners, firing, limited });
+    const firing = opens !== undefined && inHoursAt(row, owners, now, quiet);
+    yield* recordPassed(orgId, row, task, { now, zone, anchor, owners, quiet, firing, limited });
     if (firing) due.push({ row, opens });
   }
   // One catch-up per person: the latest slot carries what the earlier ones would have told. A
