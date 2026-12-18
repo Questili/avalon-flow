@@ -7,7 +7,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinMessageId,
   KinMemberId,
@@ -1091,7 +1090,7 @@ it.effect.each([
         assert.isNotNull(next);
         const elsewhere = yield* Effect.flip(control("pause", nativeId));
         assert.strictEqual(elsewhere.reason, "not_found");
-        assert.include(elsewhere.message, "space_shape");
+        assert.strictEqual(elsewhere.message, "No schedule or check-in matches that.");
         assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
         yield* service.pause(owner, key(scheduleId));
         const held = yield* control("pause", schedule.itemId);
@@ -1890,55 +1889,6 @@ it.effect.each([
     [],
     scenario.endsWith("asked in a group") ? legacyGroup : office,
   ),
-);
-
-it.effect(
-  "fails a memory scheduled run into the Team room whose setter keeps only a stale row there",
-  () => {
-    const teamChatId = KinChatId.make("team-room-sched");
-    const teamMemoryItem = item("sch-team-room", {
-      kind: "deferral",
-      path: "deferrals/sch-team-room.md",
-      title: "Team room scheduled check",
-      every: { at: "23:55", days: [0, 1, 2, 3, 4, 5, 6] },
-      chat: teamChatId,
-      said_by: coOwner.personId,
-    });
-    return Effect.gen(function* () {
-      yield* seed();
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
-      VALUES (${coOwner.personId}, ${orgId}, 'co-owner', 'Co-Owner', 'co_owner', ${timestamp})`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
-      VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', ${KIN_TEAM_ROOM_TEAM_ID}, 0, ${timestamp})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('tr-co', ${orgId}, ${teamChatId}, 'person', ${coOwner.personId}, 'member', ${timestamp})`;
-      const triggers = yield* TriggerService.KinTriggerService;
-      yield* triggers.syncOrg(orgId, [teamMemoryItem]);
-      const fire: KinTriggerFired = {
-        orgId,
-        fireId: KinTriggerFireId.make(`schedule:${teamMemoryItem.id}:1`),
-        dueAt: timestamp,
-        firedAt: timestamp,
-        lateByMs: 0,
-        payload: {
-          kind: "time",
-          triggerId: KinTriggerId.make(`schedule:${teamMemoryItem.id}`),
-          subject: { type: "scheduled_task", itemId: KinMemoryItemId.make(teamMemoryItem.id) },
-        },
-      };
-      assert.strictEqual((yield* scheduledGate(sql, fire, at)).kind, "run");
-
-      // A row from before demotion ended Team room rows: still active, now below owner level.
-      yield* sql`UPDATE kin_people SET access = 'member'
-      WHERE org_id = ${orgId} AND person_id = ${coOwner.personId}`;
-      const gated = yield* scheduledGate(sql, fire, at);
-      assert.strictEqual(gated.kind, "failed");
-      if (gated.kind === "failed") {
-        assert.strictEqual(gated.reason, "The person who set it can no longer use its chat.");
-      }
-    }).pipe(Effect.provide(layersFor([teamMemoryItem])));
-  },
 );
 
 it.effect(

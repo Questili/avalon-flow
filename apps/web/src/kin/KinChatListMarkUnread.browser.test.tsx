@@ -72,8 +72,6 @@ const row = (unread: number): KinChatListRow =>
     fresh: false,
     retired: false,
     company: false,
-    teamRoom: false,
-    quietNew: false,
     pinnedAt: null,
   }) as never;
 

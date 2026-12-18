@@ -26,11 +26,6 @@ const WHO_FIELDS = new Set(["owner", "waitingOn", "assignedBy"]);
 const quoted = (value: string) => JSON.stringify(value);
 const shown = (value: string | null) => (value === null ? "empty" : quoted(cutText(value, VALUE)));
 
-/** Changes made in Team-room turns: the wake-ups a discussion woke, by its event keys. */
-const inDiscussion = (sql: SqlClient.SqlClient, orgId: KinOrgId, discussionId: string) =>
-  sql`c.wakeup_id IN (SELECT e.wakeup_id FROM kin_events e WHERE e.org_id = ${orgId}
-    AND e.wakeup_id IS NOT NULL AND e.dedupe_key LIKE 'team:' || ${discussionId} || ':%')`;
-
 type ChatTurn = {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
@@ -93,7 +88,7 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
       }`,
     });
 
-  // A private layout or a workflow belongs only in its maker's own direct chat.
+  // A private layout belongs only in its maker's own direct chat.
   if (personId !== turn.directWith) return changes;
   const shapes = yield* sql<{
     wakeupId: string;
@@ -110,31 +105,10 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
     WHERE ${here} AND s.via = 'turn:' || w.wakeup_id AND s.set_by = ${"agent:" + agentId}
       AND s.person_id IN ('', ${personId}) AND s.set_at >= ${since}
     ORDER BY s.set_at DESC, s.rev DESC LIMIT ${CHANGES}`;
-  // All three writes use the draft operation. Its transaction bounds distinguish the
-  // agent's write from a later screen action, even though both keep the maker's agent_id.
-  const flows = yield* sql<{
-    wakeupId: string;
-    at: number;
-    space: string;
-    id: string;
-    name: string;
-    status: string;
-    rev: number;
-    version: number;
-  }>`SELECT DISTINCT w.wakeup_id AS "wakeupId", p.changed_at AS at, p.space_id AS space,
-      p.process_id AS id, json_extract(v.body, '$.name') AS name, p.status, p.rev, p.version
-    FROM kin_space_processes p JOIN kin_process_versions v USING(org_id, process_id, version)
-    JOIN kin_operations o ON o.org_id = p.org_id AND o.target = p.space_id
-      AND o.actor_kind = 'agent' AND o.actor_id = p.agent_id AND o.operation = 'space.workflow.draft'
-      AND o.status = 'ok' AND o.at >= ${since} AND p.changed_at BETWEEN o.at - o.ms AND o.at
-    JOIN kin_wakeups w ON w.org_id = o.org_id AND w.wakeup_id = substr(o.via, 6)
-    WHERE ${here} AND o.via = 'turn:' || w.wakeup_id AND p.agent_id = ${agentId}
-      AND p.person_id = ${personId} AND p.status IN ('draft', 'paused') AND p.changed_at >= ${since}
-    ORDER BY p.changed_at DESC LIMIT ${CHANGES}`;
-  if (!shapes.length && !flows.length) return changes;
+  if (!shapes.length) return changes;
   const open = new Set<string>();
-  for (const space of new Set([...shapes, ...flows].map((row) => row.space))) {
-    if (yield* Effect.isSuccess(KinSpaces.checkProcessSpace({ orgId, personId, space })))
+  for (const space of new Set(shapes.map((row) => row.space))) {
+    if (yield* Effect.isSuccess(KinSpaces.checkSpaceOpen({ orgId, personId, space })))
       open.add(space);
   }
   const checked = new Set<string>();
@@ -166,26 +140,11 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
       line: `${team ? "Team" : "Personal"} Space ${name ? shown(name) + " " : ""}${space} ${shown(why ?? "layout changed")}; ${back}`,
     });
   }
-  for (const { wakeupId, at, space, name, id, status, rev, version } of flows) {
-    if (!open.has(space)) continue;
-    const back =
-      status === "paused"
-        ? "Workflows → Resume"
-        : version === 1
-          ? `space_shape workflow:{id:${quoted(id)},rev:${rev},discard:true}`
-          : `space_shape workflow:{id:${quoted(id)},rev:${rev},restore:${version - 1}}`;
-    changes.push({
-      wakeupId,
-      at,
-      line: `${space} workflow ${shown(name)} ${status} v${version}; ${back}`,
-    });
-  }
   return changes;
 });
 
 /**
- * What changed for this chat lately, newest first: this
- * agent's last few turns here, and what each Team-room discussion told in this chat changed.
+ * What changed for this chat lately, newest first: this agent's last few turns here.
  * One list serves every "undo it", whoever made the change.
  */
 export const recentChanges = Effect.fn("KinLeadPrompt.recentChanges")(function* (input: ChatTurn) {
@@ -205,20 +164,11 @@ export const recentChanges = Effect.fn("KinLeadPrompt.recentChanges")(function* 
       AND c.at >= ${since}
       AND (c.chat_id = ${input.chatId} OR c.chat_id IS NULL)
     ORDER BY c.seq DESC LIMIT ${CHANGES}`;
-  const discussions = yield* sql<{ discussionId: string; topic: string }>`SELECT DISTINCT
-      d.discussion_id AS "discussionId", d.topic FROM kin_discussions d
-    JOIN kin_messages m ON m.org_id = d.org_id AND m.discussion_id = d.discussion_id
-    WHERE d.org_id = ${input.orgId} AND m.chat_id = ${input.chatId} AND d.ended_at >= ${since}
-    ORDER BY d.discussion_id`;
   const turns: Array<string | null> = [];
   const combined = [...rows, ...(yield* setupChanges(input))].toSorted((a, b) => b.at - a.at);
   for (const row of combined)
     if (!turns.includes(row.wakeupId) && turns.length < TURNS) turns.push(row.wakeupId);
   const own = combined.filter((row) => turns.includes(row.wakeupId));
-  const team: Array<{ readonly from: string; readonly row: (typeof rows)[number] }> = [];
-  for (const discussion of discussions)
-    for (const row of yield* changesIn(input.orgId, discussion.discussionId))
-      team.push({ from: `Team room, "${discussion.topic.replaceAll('"', "'")}"`, row });
   const name = yield* leadNamer(input.orgId, input.agentId);
   const named = (field: string, value: string | null) =>
     value !== null && WHO_FIELDS.has(field) ? toolNameOfText(value, name) : value;
@@ -231,42 +181,15 @@ export const recentChanges = Effect.fn("KinLeadPrompt.recentChanges")(function* 
       .join("; ");
     return `${row.key} ${quoted(row.title)} ${row.kind}${fields === "" ? "" : `: ${fields}`}`;
   };
-  const seen = new Set(
-    own.flatMap((row) => ("line" in row ? [] : [`${row.key}:${row.at}:${row.kind}`])),
-  );
-  return [
-    ...own.map((row) => ({
+  return own
+    .map((row) => ({
       from: `turn ${turns.indexOf(row.wakeupId) + 1}`,
       at: row.at,
       line: "line" in row ? row.line : line(row),
-    })),
-    ...team
-      .filter((one) => !seen.has(`${one.row.key}:${one.row.at}:${one.row.kind}`))
-      .map((one) => ({ from: one.from, at: one.row.at, line: line(one.row) })),
-  ]
+    }))
     .toSorted((a, b) => b.at - a.at)
     .slice(0, CHANGES);
 });
 
-/** What the agents' turns in one discussion changed, newest first. */
-export const changesIn = Effect.fn("KinTeam.changesIn")(function* (
-  orgId: KinOrgId,
-  discussionId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{
-    wakeupId: string | null;
-    at: number;
-    key: string;
-    title: string;
-    kind: string;
-    fieldsJson: string;
-  }>`SELECT c.wakeup_id AS "wakeupId", c.at, r.key, r.title, c.kind, c.fields_json AS "fieldsJson"
-    FROM kin_record_changes c
-    JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    WHERE c.org_id = ${orgId} AND c.actor_kind = 'agent' AND ${inDiscussion(sql, orgId, discussionId)}
-    ORDER BY c.seq DESC LIMIT ${CHANGES}`;
-});
-
 export const UNDO_RULE =
-  "What changed here lately, newest first, with previous values or ways back: your turns (turn 1 is your latest) and what a Team-room discussion told here changed. Undo with the tool shown or put values back (record_update, record_assign, doc_restore to the version before). Say what you undid and what needs a person or can't be undone, such as a sent message.";
+  "What changed here lately, newest first, with previous values or ways back: your turns (turn 1 is your latest). Undo with the tool shown or put values back (record_update, record_assign, doc_restore to the version before). Say what you undid and what needs a person or can't be undone, such as a sent message.";

@@ -128,7 +128,6 @@ import {
 } from "./components/KinComposer";
 import { KinEmptyChat } from "./components/KinEmptyChat";
 import { KinFilesUndoToast as KinUndoToast } from "./components/KinFilesUndoToast";
-import { KinFoldLine } from "./components/KinFoldLine";
 import { KinFeedReveal } from "./components/kinFeedReveal";
 import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
 import { askForKinNotifications } from "./notifications/installKinNotifications";
@@ -392,7 +391,7 @@ function KinLiveChat(props: {
   const streamed = useAtomValue(quiet.feed);
   const workingChats = useAtomValue(kinInboxWorkingChats(session.inboxAtom));
   const retire = useKinAgentRetire(props.environmentId);
-  const { teamRoomId, ownedAgentId, contact, pairWith, muted } = screen;
+  const { ownedAgentId, contact, pairWith, muted } = screen;
   // While agents are stopped, a message waiting for one is not work under way.
   const pauseNow = useKinPauseNow(
     environmentId === null || summary === undefined
@@ -455,7 +454,6 @@ function KinLiveChat(props: {
         agentName={screen.agentName}
         task={kinChatStreamTask(streamed) ?? summary?.task ?? null}
         unread={session.unread}
-        teamRoomId={teamRoomId}
         mute={
           environmentId === null || chatId === null || summary === undefined || !canMute
             ? null
@@ -764,8 +762,6 @@ function KinChatPage(props: {
   readonly agentName: string | null;
   /** The inbox's unread count for this chat; null until the inbox loads. */
   readonly unread: number | null;
-  /** The org's Team room, where a discussion's outcome links to. */
-  readonly teamRoomId?: KinChatId | null;
   /** Null where nothing can be marked, such as the dev fixture. */
   readonly markRead: MarkRead | null;
   /** Interrupts a wake-up in this chat; null where nothing here can be stopped. */
@@ -899,7 +895,6 @@ function KinChatPage(props: {
             viewer={props.viewer}
             readHistory={props.readHistory}
             unread={props.unread}
-            teamRoomId={props.teamRoomId ?? null}
             markRead={props.markRead}
             presence={presenceAll}
             held={held}
@@ -1121,7 +1116,6 @@ function KinChatFeed(props: {
   readonly viewer: KinFeedViewer;
   readonly readHistory: ReadHistory | null;
   readonly unread: number | null;
-  readonly teamRoomId: KinChatId | null;
   readonly markRead: MarkRead | null;
   readonly presence: ReadonlyArray<KinPresence>;
   /** The chat's label hold, shared with the bar's face. */
@@ -1303,7 +1297,6 @@ function KinChatFeed(props: {
   };
   const openLink = useOpenPullRequest();
   const [heldPaging, setPaging] = useState<KinPaging>(initialKinPaging);
-  const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(new Set());
   const [follow, setFollow] = useState(() =>
     initialKinFeedFollow(
       kinLatestReadableSeq(props.chat.value.messages, props.chat.value.presence),
@@ -1343,9 +1336,7 @@ function KinChatFeed(props: {
     exhausted: paging.exhausted,
     outbox,
     viewer: props.viewer,
-    expandedRuns,
     dayStart: new Date(dayStartMs),
-    teamRoomId: props.teamRoomId,
     direct: props.direct === true,
     formatTime: formatHeadTime,
     landOn,
@@ -1733,14 +1724,6 @@ function KinChatFeed(props: {
     endRoom.current = leavingRoom;
   }, [leavingRoom, endRoom]);
 
-  const toggleRun = (runId: string) => {
-    setExpandedRuns((current) => {
-      const next = new Set(current);
-      if (!next.delete(runId)) next.add(runId);
-      return next;
-    });
-  };
-
   const onLinkPress = (href: string) => {
     const url = kinLinkToOpen(href);
     if (url !== null) void openLink(url);
@@ -1859,7 +1842,6 @@ function KinChatFeed(props: {
         return renderMessage(item.first, item);
       case "system": {
         const { retry } = item;
-        const room = props.teamRoomId;
         return (
           <KinSystemLine
             row={item}
@@ -1893,24 +1875,10 @@ function KinChatFeed(props: {
                 navigation.navigate("KinDeal", { ...target, deal: open.key });
               else navigation.navigate("KinWorkItem", { ...target, task: open.key });
             }}
-            onOpenDiscussion={
-              room === null
-                ? null
-                : (discussionId) =>
-                    navigation.navigate("KinChat", {
-                      environmentId: props.environmentId,
-                      orgId: props.orgId,
-                      chatId: room,
-                      message: discussionId,
-                    })
-            }
           />
         );
       }
-      case "fold":
-        return <KinFoldLine row={item} onToggle={() => toggleRun(item.runId)} />;
-      case "relay": {
-        const room = props.teamRoomId;
+      case "relay":
         return (
           <KinRelayBubble
             row={item}
@@ -1918,20 +1886,8 @@ function KinChatFeed(props: {
             markdownStyle={markdownStyle}
             onLinkPress={onLinkPress}
             onPressPreview={setPreviewFile}
-            onOpenDiscussion={
-              room === null
-                ? null
-                : () =>
-                    navigation.navigate("KinChat", {
-                      environmentId: props.environmentId,
-                      orgId: props.orgId,
-                      chatId: room,
-                      ...(item.discussionId === null ? {} : { message: item.discussionId }),
-                    })
-            }
           />
         );
-      }
       case "pending":
         return (
           <KinPendingBubble

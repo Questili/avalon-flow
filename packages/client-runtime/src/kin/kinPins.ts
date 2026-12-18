@@ -49,7 +49,6 @@ export interface KinPinnableChat {
   readonly title: string;
   readonly avatar: KinAvatarView;
   readonly company: boolean;
-  readonly teamRoom: boolean;
 }
 
 /** Shared copy for pinned live cards on web and phone. */
@@ -237,7 +236,6 @@ export function kinPinnableChats(input: {
       title: row.view.title ?? "Chat",
       avatar: row.view.avatar,
       company: row.company,
-      teamRoom: row.teamRoom,
     }));
 }
 

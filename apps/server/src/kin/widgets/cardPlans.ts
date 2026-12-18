@@ -899,9 +899,6 @@ export const CardPlan = Schema.Union([
     name: Schema.String,
     rev: Schema.Number,
     archived: Schema.Boolean,
-    workflows: Schema.Array(
-      Schema.Struct({ id: Schema.String, rev: Schema.Number, name: Schema.String }),
-    ),
   }),
   RecordPlan,
   StartPlan,

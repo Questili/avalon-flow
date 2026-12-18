@@ -15,7 +15,6 @@ import type { AppSymbolName } from "../../components/ui/AppSymbol";
 
 export type KinBarSpace = KinNavigationSpace & {
   readonly icon?: KinSpaceIcon;
-  readonly needsYou?: number;
 };
 
 /**
@@ -128,32 +127,12 @@ export function kinAllSpacesAccessState(input: {
   return { kind: "ready" };
 }
 
-export function kinBarSpaceNeedsYou(
-  spaces: readonly KinBarSpace[],
-): Readonly<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  for (const space of spaces) {
-    if (space.archived || !space.needsYou || space.needsYou <= 0) continue;
-    const tab = kinPrimarySpace(space.id) ?? `space:${space.id}`;
-    counts[tab] = space.needsYou;
-  }
-  return counts;
-}
-
 export function kinDockBadges(input: {
   readonly base?: Partial<Readonly<Record<KinDockTab, string>>>;
   readonly tasksNeedsYou: number | null;
-  readonly spaceNeedsYou?: Readonly<Record<string, number>>;
 }): Partial<Readonly<Record<KinDockTab, string>>> {
   const next: Partial<Record<KinDockTab, string>> = { ...input.base };
-  for (const [tab, count] of Object.entries(input.spaceNeedsYou ?? {})) {
-    if (tab === "tasks") continue;
-    const badge = kinAttentionBadge(count);
-    if (badge !== null) next[tab as KinDockTab] = badge;
-  }
-  const tasksSpace = input.spaceNeedsYou?.tasks ?? 0;
-  const tasksTotal = input.tasksNeedsYou === null ? tasksSpace : input.tasksNeedsYou + tasksSpace;
-  const tasksBadge = kinAttentionBadge(tasksTotal);
+  const tasksBadge = kinAttentionBadge(input.tasksNeedsYou ?? 0);
   if (tasksBadge !== null) next.tasks = tasksBadge;
   return next;
 }
@@ -215,8 +194,7 @@ export function kinAllSpacesModel(input: {
     }
     const matched = bySpaceId.get(spaceId);
     const icon = kinSpaceIcon(spaceId, matched?.icon);
-    const spaceNeeds = matched?.needsYou ?? 0;
-    const needsYou = choice.id === "tasks" ? (input.tasksNeedsYou ?? 0) + spaceNeeds : spaceNeeds;
+    const needsYou = choice.id === "tasks" ? (input.tasksNeedsYou ?? 0) : 0;
     const row: KinAllSpaceRow = {
       id: choice.id,
       spaceId,

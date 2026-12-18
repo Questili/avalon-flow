@@ -396,7 +396,7 @@ function ProjectPage(
               ) : null}
             </div>
           )}
-          <KinRecordFields work={page.project} target={props} record={view.key} list="projects" />
+          <KinRecordFields target={props} record={view.key} list="projects" />
           <KinAsideNote
             environmentId={environmentId}
             orgId={orgId}

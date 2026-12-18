@@ -66,7 +66,6 @@ import { inCompanyChat, toolRefusal } from "../lead/SharedTools.ts";
 import { heldUntil } from "../triggers/quietHold.ts";
 import { ownerLevel, ownerLevelAsked } from "../people/KinAccess.ts";
 import { sentMail, SentMailView } from "../connections/Sending.ts";
-import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
 import * as Operations from "../operations/Operations.ts";
 import {
   countryFirst,
@@ -510,20 +509,6 @@ export const GetResult = Schema.Struct({
   notBankWord: Schema.optional(Schema.String),
   notes: Schema.String,
   assignedBy: Schema.optional(Schema.String),
-  /** Set when a Space workflow created this task; details only when the reader may open it. */
-  workflow: Schema.optional(
-    Schema.Union([
-      Schema.Struct({
-        name: Schema.String,
-        space: Schema.String,
-        spaceName: Schema.String,
-        status: Schema.Literals(["active", "paused", "draft"]),
-      }),
-      Schema.Struct({
-        madeByWorkflow: Schema.Literal(true),
-      }),
-    ]),
-  ),
   links: Schema.Array(
     Schema.Struct({
       kind: Schema.String,
@@ -3306,33 +3291,6 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     row,
     yield* dealsShown(lead, team, view, [row]),
   );
-  const workflowReaders =
-    row.registerId !== "work" || team !== undefined
-      ? null
-      : yield* peopleBehind(lead).pipe(
-          Effect.map((behind) =>
-            behind === undefined
-              ? [lead.ownerPersonId]
-              : behind.readers.size > 0
-                ? [...behind.readers]
-                : [behind.owner],
-          ),
-        );
-  const workflowOrigin =
-    row.registerId === "work"
-      ? yield* taskWorkflowOrigin(lead.orgId, row.originKey, workflowReaders)
-      : undefined;
-  const workflow =
-    workflowOrigin === undefined
-      ? undefined
-      : workflowOrigin.openable
-        ? {
-            name: workflowOrigin.name,
-            space: workflowOrigin.space,
-            spaceName: workflowOrigin.spaceName,
-            status: workflowOrigin.status,
-          }
-        : { madeByWorkflow: true as const };
   if (team !== undefined && !whole) {
     // Without Clients, a client or contact reads as its Clients page: a name, and its notes,
     // links and history not at all.
@@ -3344,7 +3302,6 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
       ...(recordAfterReading === undefined ? {} : { afterReading: recordAfterReading }),
       notes: named ? "" : detail.notes,
       ...(assignedBy === undefined ? {} : { assignedBy }),
-      ...(workflow === undefined ? {} : { workflow }),
       links: named
         ? []
         : detail.links.flatMap((link) =>
@@ -3404,7 +3361,6 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
   return {
     ...withDeal(deals, rowFor(view, row, now)),
     ...(recordAfterReading === undefined ? {} : { afterReading: recordAfterReading }),
-    ...(workflow === undefined ? {} : { workflow }),
     ...(notBank ? { notBankWord: NOT_BANK_WORD } : {}),
     ...(mailed.length === 0 ? {} : { mailed }),
     ...(goal === undefined ? {} : { progress: goalLine(goal) }),

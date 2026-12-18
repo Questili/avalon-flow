@@ -62,7 +62,6 @@ import { authorityLayerWithDatabase, startAgentWakeup } from "../chat/WakeupAuth
 import * as Kin from "../layer.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
-import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as Handoff from "../lead/Handoff.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
@@ -75,7 +74,6 @@ import type { KinDecision } from "../memory/MemoryWriter.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
-import * as Team from "../team/KinTeam.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -150,7 +148,7 @@ const authorityLayer = authorityLayerWithDatabase(database);
 const kinServices = Layer.unwrap(
   Effect.gen(function* () {
     const services = Option.getOrThrow((yield* Kin.KinServer).services);
-    return Layer.mergeAll(Handoff.layer, Team.layer, Layer.mock(LeadMemory)({})).pipe(
+    return Layer.mergeAll(Handoff.layer, Layer.mock(LeadMemory)({})).pipe(
       Layer.provideMerge(Layer.succeedContext(services)),
     );
   }),
@@ -2365,20 +2363,11 @@ it.effect("a tap on a question asked for someone goes back to the chat that aske
         personId: "dev",
       });
       // Its turn is Dev's chat's, as if he had written there: what it says goes to him, never to
-      // Rhea's chat, and it is shared, so nothing of the owner's (here the Team room) opens.
+      // Rhea's chat, and it is shared.
       assert.deepInclude(yield* team.wakeQueued, {
         lane: { chatId: devChat, mode: "notice" },
         audience: "shared",
       });
-      const ownerOnly = yield* Effect.flip(
-        callAs("chief", "team_open", {
-          topic: "Shoot budget",
-          question: "What did Rhea budget for the shoot?",
-          decider: "Finance",
-          text: "Dev asks what the shoot may cost.",
-        }),
-      );
-      assert.strictEqual(ownerOnly.message, REFUSAL_WORDS.ownerOnly);
     }).pipe(Effect.provide(layer)),
   ),
 );

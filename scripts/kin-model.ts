@@ -121,18 +121,6 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/lead/mcp/handlers.ts",
     "apps/server/src/kin/triggers/deferralFlow.ts",
   ],
-  discussion: [
-    "apps/server/src/kin/team/turns.ts",
-    "apps/server/src/kin/team/KinTeam.ts",
-    "apps/server/src/kin/team/stakes.ts",
-    "apps/server/src/kin/lead/KinStop.ts",
-    "apps/server/src/kin/lead/groupStop.ts",
-    "apps/server/src/kin/chat/KinChatService.ts",
-    "apps/server/src/kin/chat/KinGroups.ts",
-    "apps/server/src/kin/lead/Handoff.ts",
-    "apps/server/src/kin/lead/WakeupRunner.ts",
-    "apps/server/src/kin/lead/ChatWake.ts",
-  ],
   "github-events": [
     "apps/server/src/kin/github/GitHubWatch.ts",
     "apps/server/src/kin/github/githubTriggers.ts",

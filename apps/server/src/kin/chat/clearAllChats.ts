@@ -1,9 +1,4 @@
-import {
-  KIN_PEOPLE_CHAT_TEAM_PREFIX,
-  KIN_TEAM_ROOM_TEAM_ID,
-  KinChatId,
-  type KinOrgId,
-} from "@t3tools/contracts";
+import { KIN_PEOPLE_CHAT_TEAM_PREFIX, KinChatId, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -292,16 +287,15 @@ export const knownChatColumn = (at: string) =>
 /**
  * Groups and task chats go, unless a row that stays will post there (a live mail rule, schedule,
  * routine, a bill still to read): that one stays empty, and the dry run says why. History that
- * names a group that goes stops naming it where its column allows. Owner chats, two people's
- * chats (a `people:` team) and the Team room stay empty.
+ * names a group that goes stops naming it where its column allows. Owner chats and two people's
+ * chats (a `people:` team) stay empty.
  */
 const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const groups = yield* sql<{ chatId: string; title: string | null }>`SELECT chat_id AS "chatId",
       title FROM kin_chats
     WHERE org_id = ${orgId} AND kind IN ('team_group', 'project_group')
-      AND (team_id IS NULL OR (team_id <> ${KIN_TEAM_ROOM_TEAM_ID}
-        AND team_id NOT LIKE ${`${KIN_PEOPLE_CHAT_TEAM_PREFIX}%`}))
+      AND (team_id IS NULL OR team_id NOT LIKE ${`${KIN_PEOPLE_CHAT_TEAM_PREFIX}%`})
     ORDER BY chat_id`;
   if (groups.length === 0) return { deleted: 0, kept: [], left: {} };
   const columns = yield* chatColumns();

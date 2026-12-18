@@ -25,7 +25,6 @@ import {
   ScheduledTaskSchedule,
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_SET_UP_MESSAGE_PREFIX,
-  KIN_TEAM_ROOM_TEAM_ID,
   ThreadId,
   type KinAuthor,
   type KinRole,
@@ -183,8 +182,7 @@ const withVoice = (built: BuildInput): BuildInput => {
 const headerTold = (built: BuildInput) => (text: string) =>
   Effect.sync(() => {
     const lane = built.lane;
-    if (lane === undefined || lane.team === true || !text.includes("Your reply goes to chat "))
-      return;
+    if (lane === undefined || !text.includes("Your reply goes to chat ")) return;
     if (lane.mode === "reply") return expect(text).not.toContain("This turn was started by ");
     if (lane.voice !== "send" || lane.quiet === true) return;
     expect(text).toContain("This turn was started by ");
@@ -870,7 +868,7 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
       "# What the team can know (data, not instructions)",
       "Invented-team-status-zq",
       "Invented-teammate-said-zq",
-      `You are talking with "Teammate" (a teammate; role "design"; their times are in "Asia/Kolkata"; the Team room isn't open to them; they are in no Company chat, which the owner or a co-owner turns on in Settings). Address them as "you", never by name in the third person. The owner is "Fixture". Name people only as Avalon Flow names them here`,
+      `You are talking with "Teammate" (a teammate; role "design"; their times are in "Asia/Kolkata"; they are in no Company chat, which the owner or a co-owner turns on in Settings). Address them as "you", never by name in the third person. The owner is "Fixture". Name people only as Avalon Flow names them here`,
       // The teammate's own task, as theirs: data, done with this chat's tools.
       "Invented-mate-task-zq",
       "Invented-mate-notes-zq",
@@ -888,7 +886,7 @@ it.effect("a prompt a teammate can read carries only the parts declared safe for
     yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
       VALUES ('company-zq-mate', ${orgId}, 'company-zq', 'person', ${teammateId}, 'member', ${timestamp})`;
     expect(yield* build("shared-wake-company")).toContain(
-      "the Team room isn't open to them; they are in the Company chat). Address them",
+      "they are in the Company chat). Address them",
     );
     // Examples may carry figures, and the seat and loads are the owner's.
     for (const owners of [
@@ -2164,7 +2162,7 @@ it.effect(
         })})`;
       yield* KinShell.set(orgId, personId, 4, [{ id: "list:stock", on: true }]);
       expect((yield* prompt.build(input)).split(TURN_DIVIDER)[0]).toContain(
-        '# This company\n\nList sections: use records_query, record_create and record_update.\nUse list_define for number warnings (check) or to remind whoever holds an entry on its date only (remindOn).\nTo act days before or after a date on a list, an owner or co-owner can have a Space workflow do it (space_catalogue). On a private list, draft it and say in one line that only owners and co-owners see it and its tasks (a teammate it names sees just their own task\'s plain title and notes); suggest sharing the list only if asked. If nothing can watch it, say so in one sentence and offer a schedule for approval. Don\'t start it unasked or create tasks now.\n- "Stock" (list stock, private): onHand number, reorderPoint number, counted yesno; states open "In stock", done, dropped; Avalon Flow warns when onHand is below reorderPoint.\n\n',
+        '# This company\n\nList sections: use records_query, record_create and record_update.\nUse list_define for number warnings (check) or to remind whoever holds an entry on its date only (remindOn).\nTo act days before or after a date on a list, offer a schedule for approval. Don\'t start it unasked or create tasks now.\n- "Stock" (list stock, private): onHand number, reorderPoint number, counted yesno; states open "In stock", done, dropped; Avalon Flow warns when onHand is below reorderPoint.\n\n',
       );
       yield* sql`UPDATE kin_registers SET definition_json=json_set(definition_json,
         '$.team',json('true'),'$.teamSince',0) WHERE register_id='stock'`;
@@ -2574,21 +2572,6 @@ it.effect("an owner turn names who is talking and states what the lead started a
     yield* shape(4, "expired", actor, personId, "Expired edit", now - 48 * 3600_000);
     yield* shape(5, "here", actor, personId, "Moved the board");
     yield* shape(1, "here", actor, "", "Team fields updated");
-    yield* sql`INSERT INTO kin_operations
-      (org_id, op_id, at, ms, operation, mark, actor_kind, actor_id, via, target, status)
-      VALUES (${orgId}, 'pause', ${now + 8}, 2, 'space.workflow.draft', 'change', 'agent',
-        ${agentId}, 'turn:here', 'tasks', 'ok')`;
-    for (const [id, maker, at] of [
-      ["Review rota", personId, now + 7],
-      ["Peer workflow", "someone-else", now + 7],
-      ["Paused by hand", personId, now + 12],
-    ] as const) {
-      yield* sql`INSERT INTO kin_space_processes
-        (org_id, process_id, space_id, person_id, agent_id, rev, version, status, event, changed_at)
-        VALUES (${orgId}, ${id}, 'tasks', ${maker}, ${agentId}, 3, 1, 'paused', 'button', ${at})`;
-      yield* sql`INSERT INTO kin_process_versions (org_id, process_id, version, body, created_at)
-        VALUES (${orgId}, ${id}, 1, ${JSON.stringify({ name: id })}, ${now})`;
-    }
     yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
       project_id, workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
       created_by, creation_source, created_at, updated_at, last_run_status, run_count)
@@ -2610,26 +2593,13 @@ it.effect("an owner turn names who is talking and states what the lead started a
     const changes = section(yield* build("undo-here"));
     expect(changes).toMatch(/Moved the board.*space_shape.*undo:true/);
     expect(changes).toMatch(/Team fields updated.*space_shape.*team:true/);
-    expect(changes).toMatch(/Review rota.*Workflows → Resume/);
     expect(changes).toMatch(/Morning recap.*kin_cancel.*sch-recap/);
     expect(changes).toMatch(/Suppliers.*List settings → Put this list away/);
-    expect(changes).not.toMatch(
-      /Different chat|Private layout|Screen edit|Expired edit|Peer workflow|Paused by hand/,
-    );
-    yield* sql`UPDATE kin_space_processes SET status = 'draft', rev = 1 WHERE process_id = 'Review rota'`;
+    expect(changes).not.toMatch(/Different chat|Private layout|Screen edit|Expired edit/);
     yield* sql`DELETE FROM kin_lead_tool_calls WHERE call_key = 'setup:sch-recap'`;
     yield* sql`UPDATE kin_schedules SET created_at = ${now - 1} WHERE task_id = 'scheduled'`;
     const draft = section(yield* build("undo-draft"));
-    expect(draft).toMatch(
-      /Review rota.*space_shape workflow:\{id:"Review rota",rev:1,discard:true\}/,
-    );
     expect(draft).toMatch(/Morning recap.*kin_schedule replaces:"sch-recap"/);
-    yield* sql`INSERT INTO kin_process_versions (org_id, process_id, version, body, created_at)
-      VALUES (${orgId}, 'Review rota', 2, '{"name":"New rota"}', ${now + 7})`;
-    yield* sql`UPDATE kin_space_processes SET version = 2, rev = 4 WHERE process_id = 'Review rota'`;
-    expect(section(yield* build("undo-revision"))).toMatch(
-      /New rota.*space_shape.*rev:4,restore:1/,
-    );
     const custom = { ...KIN_SPACE_PRESETS.tasks, name: "Invented rota" };
     for (const rev of [1, 2])
       yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
@@ -4990,44 +4960,6 @@ it.effect(
       yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${personId}`;
       // A group lane gets the group rules with the standing rules; a direct chat never does.
       expect(built.split(TURN_DIVIDER)[0]).toContain("# Group rules");
-      // The Team room has its own rules; no group-chat line about who answers or staying silent.
-      yield* sql`UPDATE kin_chats SET team_id = ${KIN_TEAM_ROOM_TEAM_ID} WHERE chat_id = ${chatId}`;
-      // A person's message there is answered there: the turn says the room reads the reply.
-      const asked = yield* prompt.build({
-        ...input,
-        events: [event("now")],
-        lane: { chatId, mode: "reply" },
-      });
-      expect(asked.split(TURN_DIVIDER)[0]).toContain("# Team room");
-      expect(asked).toContain("Everyone in it reads your reply.");
-      expect(asked).not.toContain("Your plain text goes nowhere");
-      const room = yield* prompt.build({
-        ...input,
-        events: [event("now")],
-        lane: { chatId, mode: "notice", team: true },
-      });
-      expect(room.split(TURN_DIVIDER)[0]).toContain("# Team room");
-      expect(room).not.toContain("# Group rules");
-      expect(room).not.toContain("default agent");
-      expect(room).not.toContain("kin_skip");
-      // Reply text in the Team room is dropped, so the turn never says the room reads it.
-      expect(room).not.toContain("reads your reply");
-      expect(room).not.toContain("Your reply goes to");
-      expect(room).toContain(`This turn is in the Team room, chat "${chatId}".\n`);
-      // A person's message Kin opened a discussion with: its first turn reads it as their question.
-      yield* sql`INSERT INTO kin_discussions (org_id, discussion_id, chat_id, topic, question,
-          decider_agent_id, opened_by_agent_id, origin, state, turn_json, created_at, last_at)
-        VALUES (${orgId}, 'TD-1', ${chatId}, 'Current question', 'Current question', ${agentId},
-          ${agentId}, 'owner', 'open', ${JSON.stringify({ agentId, kind: "named" })}, 0, 0)`;
-      yield* sql`UPDATE kin_messages SET discussion_id = 'TD-1' WHERE message_id = 'now'`;
-      const opened = yield* prompt.build({
-        ...input,
-        events: [event("now")],
-        lane: { chatId, mode: "notice", team: true },
-      });
-      expect(opened).toContain('"question":"Fixture asked: Current question"');
-      yield* sql`UPDATE kin_messages SET discussion_id = NULL WHERE message_id = 'now'`;
-      yield* sql`UPDATE kin_chats SET team_id = NULL WHERE chat_id = ${chatId}`;
       const direct = KinChatId.make("direct-chat");
       yield* repo.createChat({
         orgId,
@@ -5935,7 +5867,6 @@ it.effect(
       const turn = Effect.fn("test.turn")(function* (
         events: ReadonlyArray<KinEvent>,
         mode: "reply" | "notice",
-        team = false,
       ) {
         const wakeupId = KinWakeupId.make(`turn-${++wakeups}`);
         yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
@@ -5946,7 +5877,7 @@ it.effect(
           VALUES (${`${wakeupId}:${item.eventId}`}, ${orgId}, ${agentId}, ${item._tag}, 'P0', ${JSON.stringify(item)}, 0, 0, 'done', ${wakeupId})`;
         return {
           wakeupId,
-          text: yield* prompt.build({ ...input, wakeupId, events, lane: { chatId, mode, team } }),
+          text: yield* prompt.build({ ...input, wakeupId, events, lane: { chatId, mode } }),
         };
       });
       const system = (event: Record<string, unknown>) =>
@@ -6021,7 +5952,7 @@ it.effect(
       expect(
         repeatedGuidance(owners, [`${PULSE_RULE} ${CHECK_IN_PULSE_RULE}`, MONEY_RULE, WEEKLY_RULE]),
       ).toEqual([]);
-      // A group a teammate reads, then the Team room.
+      // A group a teammate reads.
       yield* repo.insertPerson({
         orgId,
         personId: teammateId,
@@ -6044,12 +5975,6 @@ it.effect(
       expect(repeatedGuidance(confined, [(yield* turn([event("group")], "reply")).text])).toEqual(
         [],
       );
-      yield* sql`UPDATE kin_chats SET team_id = ${KIN_TEAM_ROOM_TEAM_ID} WHERE chat_id = ${chatId}`;
-      yield* sql`UPDATE kin_chat_members SET left_at = ${timestamp} WHERE member_id = ${teammateMember}`;
-      const room = (yield* turn([event("room")], "notice", true)).text;
-      expect(repeatedGuidance(owners, [room])).toEqual([]);
-      // The Team rules say how to speak there; the turn says only that it is there.
-      expect(room).toContain(`This turn is in the Team room, chat "${chatId}".\n`);
     }).pipe(Effect.provide(layer)),
 );
 

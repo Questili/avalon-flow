@@ -22,7 +22,6 @@ import {
   KIN_CHOICE_UNDO_ACTION,
   KIN_FIGURE_SCHEME,
   KinEmbed,
-  KIN_TEAM_ROOM_TEAM_ID,
   KIN_PEOPLE_CHAT_TEAM_PREFIX,
   KIN_REPLY_FAILURE_PREFIX,
   kinIsPeopleChat,
@@ -79,7 +78,6 @@ import {
   type KinChatMember,
   type KinChatsCreateDirectInput,
   type KinAttachment,
-  type KinDiscussionId,
   type KinMessage,
   type KinMessageOrigin,
   type KinMessageRelay,
@@ -379,7 +377,6 @@ export type KinChatServiceShape = {
     readonly relay?: KinMessageRelay;
     /** The agent and wake-up that wrote `body`: their outside reads decide its outside pictures. */
     readonly composedIn?: OutsideMediaComposer;
-    readonly discussionId?: KinDiscussionId;
     /** Shown, but never pushed or counted as unread. */
     readonly silent?: true;
     /** The time `body` names, which each reader's client puts on their own clock. */
@@ -3170,8 +3167,7 @@ const make = Effect.gen(function* () {
             : [member],
         lastMessage: lastByChat.get(chat.chatId) ?? null,
         ...(authorName === undefined ? {} : { lastAuthorName: authorName }),
-        // The Team room never counts toward a badge: a quiet "new" dot at most.
-        ...(chat.teamId === KIN_TEAM_ROOM_TEAM_ID ? { unread: 0, fresh: unread > 0 } : { unread }),
+        unread,
         working: lines.some((line) => WORKING_PRESENCE.has(line.state)),
         ...(activeWakeups.length === 0 ? {} : { activeWakeups }),
         ...(isPicturedGroup(chat)
@@ -3353,9 +3349,7 @@ const make = Effect.gen(function* () {
     }
     if (
       input.keyTeamMessage === true &&
-      (identity._tag !== "person" ||
-        chat.teamId === KIN_TEAM_ROOM_TEAM_ID ||
-        (chat.kind !== "team_group" && chat.kind !== "project_group"))
+      (identity._tag !== "person" || (chat.kind !== "team_group" && chat.kind !== "project_group"))
     )
       return yield* notFound;
     const groupKey = input.reply === true ? Repository.replyGroupKey(input.clientMessageId) : null;
@@ -3589,9 +3583,7 @@ const make = Effect.gen(function* () {
     const lane = yield* laneFor({ ...agent, wakeupId: agent.wakeupId }).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
-    return Option.isSome(lane) && lane.value.chatId === chatId && lane.value.team !== true
-      ? agent.wakeupId
-      : null;
+    return Option.isSome(lane) && lane.value.chatId === chatId ? agent.wakeupId : null;
   });
   const figureRows = Effect.fn("KinChatService.figureRows")(
     function* (agent: AgentIdentity, chatId: KinChatId, pendingOnly: boolean) {
@@ -3831,7 +3823,6 @@ const make = Effect.gen(function* () {
           : { attachments: input.attachments }),
         ...(input.relay === undefined ? {} : { relay: input.relay }),
         ...(input.composedIn === undefined ? {} : { composedIn: input.composedIn }),
-        ...(input.discussionId === undefined ? {} : { discussionId: input.discussionId }),
         ...(input.silent === undefined ? {} : { silent: input.silent }),
         ...(input.when === undefined ? {} : { when: input.when }),
         ...(input.form === undefined ? {} : { form: input.form }),

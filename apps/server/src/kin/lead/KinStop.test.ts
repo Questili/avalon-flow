@@ -2702,7 +2702,7 @@ describe("KinStop", () => {
   );
 
   it.effect(
-    "active membership row alone never grants Stop when the person cannot read the chat (demoted Team room, removed from company, hidden task, removed place, archived chat)",
+    "active membership row alone never grants Stop when the person cannot read the chat (removed from company, hidden task, removed place, archived chat)",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -2734,24 +2734,6 @@ describe("KinStop", () => {
         // Removed from the company, but still has an active kin_chat_members row.
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = ${removed}`;
         yield* scopesNamed(orgId);
-
-        // 1) Team room: demoted co-owner keeps an active membership row (`KinPeople.ts:1621`).
-        const teamRoom = KinChatId.make("team-room-chat");
-        const wRoom = KinWakeupId.make("w-team-room");
-        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
-          VALUES (${teamRoom}, ${orgId}, 'team_group', 'Team', 'team-room', 0, ${at})`;
-        yield* sql`INSERT INTO kin_chat_members
-          (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
-          VALUES ('m-tr-own', ${orgId}, ${teamRoom}, 'person', 'owner', 'owner', ${at}, NULL),
-            ('m-tr-dem', ${orgId}, ${teamRoom}, 'person', ${demoted}, 'member', ${at}, NULL)`;
-        yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, model, started_at, status, event_ids)
-          VALUES (${orgId}, ${agentId}, ${wRoom}, 'fixture', 0, 'running', json_array('e-tr'))`;
-        yield* sql`INSERT INTO kin_events (org_id, agent_id, event_id, tag, priority, json, state,
-          wakeup_id, received_at, queued_at)
-          VALUES (${orgId}, ${agentId}, 'e-tr', 'chat.message', 'P2',
-            json_object('chatId', ${teamRoom}, 'messageId', 'm-tr-1'), 'claimed', ${wRoom}, 0, 0),
-            (${orgId}, ${agentId}, 'e-tr-q', 'chat.message', 'P2',
-            json_object('chatId', ${teamRoom}, 'messageId', 'm-tr-2'), 'queued', NULL, 0, 0)`;
 
         // 2) Ordinary group where `removed` still has an active row (`left_at IS NULL`).
         const groupChat = KinChatId.make("group-removed-co");
@@ -2840,7 +2822,6 @@ describe("KinStop", () => {
 
         // Every unreadable case returns "hidden" and matches missing-run / missing-chat identically.
         for (const [label, who, chatId, wakeupId] of [
-          ["demoted Team room", demoted, teamRoom, wRoom],
           ["removed from company", removed, groupChat, wGroup],
           ["sensitive task chat", member, taskChat, wTask],
           ["removed Clients place", member, placeChat, wPlace],
@@ -2867,28 +2848,6 @@ describe("KinStop", () => {
             `${label} stopAll`,
           );
         }
-
-        // Team room queued event was NOT expired and no notice was posted.
-        assert.deepStrictEqual(
-          yield* sql<{ state: string }>`SELECT state FROM kin_events
-            WHERE org_id = ${orgId} AND event_id = 'e-tr-q'`,
-          [{ state: "queued" }],
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT message_id FROM kin_messages
-            WHERE org_id = ${orgId} AND chat_id = ${teamRoom}`,
-          [],
-        );
-
-        // Owner in the Team room is still allowed.
-        assert.strictEqual(
-          yield* kinStopRule({
-            orgId,
-            personId: KinPersonId.make("owner"),
-            target: { chatId: teamRoom },
-          }),
-          "allowed",
-        );
       }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 });

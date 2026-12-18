@@ -12,7 +12,6 @@ import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_SIGN_IN_APP_RETURN_URL,
   KIN_SIGN_IN_RETURN_BY_SCHEME,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatError,
   KinConnectionId,
@@ -5831,7 +5830,6 @@ describe("a person's own key connection", () => {
   const MATE_KEY = "phx_INVENTED_mates_own_key_90ce";
   const TYPED = "phx_INVENTED_mates_card_key_3f72";
   const LABEL = "Analytics (Mate)";
-  const ROOM = "room";
   const PAY: FakeTool = { name: "pay_invoice", result: () => text("paid") };
   /**
    * Asha, a co-owner, and Lia, who leads a project, beside the seed's owner and Mate; each person
@@ -5868,9 +5866,6 @@ describe("a person's own key connection", () => {
     yield* chat("project", "project_group", [liaId, mateId]);
     yield* chat("solo", "team_group", [mateId]);
     yield* chat("task", "team_group", [mateId], { task: "task-1" });
-    yield* chat(ROOM, "team_group", [ownerId, ashaId, mateId, liaId], {
-      teamId: KIN_TEAM_ROOM_TEAM_ID,
-    });
     yield* chat("company", "team_group", [ownerId, ashaId, mateId, liaId], {
       teamId: KIN_COMPANY_CHAT_TEAM_ID,
     });
@@ -5917,11 +5912,9 @@ describe("a person's own key connection", () => {
     [mateId, "project"],
     [mateId, "solo"],
     [mateId, "task"],
-    [mateId, ROOM],
     [mateId, "company"],
     [ownerId, "lead-chat"],
     [ownerId, "team"],
-    [ownerId, ROOM],
     [ashaId, `${ashaId}-chat`],
     [ashaId, "team"],
     [liaId, `${liaId}-chat`],

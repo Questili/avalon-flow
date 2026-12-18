@@ -36,7 +36,6 @@ import {
   KinChatId,
   KinMemberId,
   type KinChatListEvent,
-  KIN_TEAM_ROOM_TEAM_ID,
   type KinChatStreamEvent,
   KinActionId,
   KinMessageId,
@@ -588,8 +587,7 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
         VALUES (CAST(${first} AS INTEGER)) UNION ALL SELECT n + 1 FROM ids WHERE n + 1 < ${size}
       ) INSERT INTO kin_chats (org_id, chat_id, kind, title, team_id, last_seq, last_message_at, created_at)
         SELECT ${orgId}, 'list-' || n, 'team_group', 'Venue ' || n,
-          CASE WHEN n = 1 THEN ${KIN_TEAM_ROOM_TEAM_ID}
-            WHEN n = 5 THEN 'people:list-mate:owner' END, 26,
+          CASE WHEN n = 5 THEN 'people:list-mate:owner' END, 26,
           '2026-11-08T09:00:26.000Z', ${timestamp} FROM ids`;
       yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind, person_id,
         role, joined_at, left_at, joined_seq)
@@ -635,7 +633,6 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
           event._tag === "snapshot"
             ? event.chats.find((chat) => chat.chatId === chatId)
             : undefined;
-        assert.deepInclude(row(result, "list-1"), { unread: 0, fresh: true });
         assert.strictEqual(row(result, "list-2")?.lastMessage?.messageId, "list-2:25");
         assert.strictEqual(row(result, "list-3")?.lastMessageAt, "2026-11-08T09:00:25.000Z");
         assert.strictEqual(row(result, "list-4")?.lastMessage?.messageId, "list-4:25");
@@ -643,7 +640,6 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
         assert.strictEqual(row(result, "list-6")?.lastAuthorName, mate);
         assert.strictEqual(row(result, "list-5")?.lastMessage?.refs?.[0]?.title, "Venue costs");
         const teammate = yield* open({ ...person, personId: mate });
-        assert.isUndefined(row(teammate, "list-1"));
         assert.strictEqual(
           row(teammate, "list-5")?.lastMessage?.refs?.[0]?.title,
           "a private document",

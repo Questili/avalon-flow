@@ -9,8 +9,6 @@ import {
   KinChatId,
   KinEventId,
   KinMessageId,
-  KinMemberId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinPersonId,
   KIN_SCOPE_COMPANY,
   KIN_SCOPE_OWNERS,
@@ -345,62 +343,6 @@ it.effect(
         assert.isUndefined(yield* ownerSessionAudience(scope, chatId));
       }),
     ),
-);
-
-it.effect("demotion removes the Team room row and re-promotion restores and fences it", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      const { orgId, sql } = ctx;
-      const repo = yield* KinChatRepository;
-      const identity = yield* KinIdentity;
-      const { chatId } = yield* repo.createChat({
-        orgId,
-        chatId: KinChatId.make("ambermill-team"),
-        kind: "team_group",
-        title: "Team",
-        directKey: null,
-        teamId: KIN_TEAM_ROOM_TEAM_ID,
-        lastMessageAt: null,
-        createdAt: at,
-        archivedAt: null,
-      });
-      for (const [personId, role] of [
-        [ctx.owner.personId, "owner"],
-        [meeraId, "member"],
-      ] as const)
-        yield* repo.addMember({
-          orgId,
-          chatId,
-          memberId: KinMemberId.make(`team-${personId}`),
-          principal: { _tag: "person", personId },
-          role,
-          joinedAt: at,
-          leftAt: null,
-          mutedUntil: null,
-        });
-      yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
-      const member = { orgId, personId: meeraId };
-      const [row] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
-      assert.isNotNull(row?.left_at);
-      const page = { chatId, beforeSeq: 1_000, limit: 100 };
-      assert.strictEqual(
-        (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
-        "Failure",
-      );
-      const threadId = ThreadId.make("kin-shared:ambermill-team");
-      yield* identity.registerAgentThread({ orgId, agentId: chief, threadId, chatId });
-      yield* ctx.people.setAccess(ownerSession, { ...member, access: "co_owner" });
-      const [restored] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
-      assert.isNull(restored?.left_at);
-      assert.isFalse(identity.isLeadThread(threadId));
-      assert.strictEqual(
-        (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
-        "Success",
-      );
-    }),
-  ),
 );
 
 it.effect(

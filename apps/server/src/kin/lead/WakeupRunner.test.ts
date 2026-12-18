@@ -4771,7 +4771,7 @@ describe("WakeupRunner", () => {
         const queue = yield* KinEventQueue.KinEventQueue;
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, team_id)
             VALUES ('private', ${orgId}, 'team_group', 'Dispatch', 0, '2026-11-26', NULL),
-                   ('team', ${orgId}, 'team_group', 'Team', 0, '2026-11-26', 'team-room')`;
+                   ('team', ${orgId}, 'team_group', 'Team', 0, '2026-11-26', NULL)`;
         const latest = carryRows.pipe(Effect.map((rows) => rows.at(-1)!));
         if (scenario === "legacy") {
           yield* (yield* ThreadLaunch.ThreadLaunchService).launch({

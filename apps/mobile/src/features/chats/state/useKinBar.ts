@@ -16,12 +16,7 @@ import {
   kinDockNativeTitles,
 } from "../components/kinDockTitles";
 import { kinBarLayout } from "@t3tools/client-runtime/kin/kinBar";
-import {
-  kinBarChoiceTitle,
-  kinBarSpaceNeedsYou,
-  kinBarSpaceTitle,
-  type KinBarSpace,
-} from "../kinBar";
+import { kinBarChoiceTitle, kinBarSpaceTitle, type KinBarSpace } from "../kinBar";
 import { kinPlacesAtom } from "./kinChatOnly";
 import { kinClient, kinReads } from "./kinClient";
 import type { KinWorkTarget } from "./useKinWork";
@@ -63,7 +58,6 @@ const family = Atom.family((key: string) => {
       ...layout,
       work,
       spaces,
-      spaceNeedsYou: kinBarSpaceNeedsYou(spaces),
       refreshing: result !== null && AsyncResult.isWaiting(result),
       answered: places.answered && (allowed === "granted" || allowed === "refused"),
       known: !loading && result?._tag !== "Failure" && lists?._tag !== "Failure",

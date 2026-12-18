@@ -57,7 +57,6 @@ import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "./Handoff.ts";
-import * as Team from "../team/KinTeam.ts";
 import { LeadMemory } from "./LeadMemory.ts";
 import { KinLevelGate } from "./LevelGate.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
@@ -129,7 +128,6 @@ const kinServices = (journal: string[]) =>
             }),
           ),
         ),
-        Team.layer,
         Layer.mock(LeadMemory)({
           defer: (_scope, input) =>
             Effect.succeed({

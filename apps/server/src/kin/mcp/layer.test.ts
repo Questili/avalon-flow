@@ -62,7 +62,6 @@ import {
   KinMemoryItemId,
   KinOrgId,
   KinPersonId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KIN_CHARACTER_SEATS,
   KinWakeupId,
   KinWidgetId,
@@ -588,10 +587,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent and Space workflows.
+        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent.
         // T3's replay harness builds the real pull request cache, which parks its hourly prune.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 14 : 0) + 1);
+          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 13 : 0) + 1);
         const services = yield* Deferred.await(ready);
         const kin = Context.get(services, Kin.KinServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);
@@ -1485,14 +1484,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           assert.include(found?.description ?? "", "JSON object, not a string");
           assert.include(JSON.stringify(found?.inputSchema), "unpin");
         }
-        const pauseWorkflow = (yield* search("pause workflow")).find(
-          (tool) => tool.name === "space_shape",
-        );
-        assert.include(pauseWorkflow?.description ?? "", "Pause a workflow");
-        assert.include(
-          pauseWorkflow?.description ?? "",
-          'Call via tool_call {"name":"space_shape"',
-        );
         const stringifiedArgs = JSON.parse(
           yield* leadCall("tool_call", {
             name: "space_shape",
@@ -2160,7 +2151,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         for (const name of ["kin_chat_post", "records_query", "kin_relay", "kin_defer"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
-        for (const name of ["team_say", "kin_tool_added_later"])
+        for (const name of ["kin_tool_added_later"])
           assert.isFalse(yield* visibleOnKinEndpoint(name, sharedThread), name);
         // Listed on shared threads, and checked per turn below owner level.
         for (const name of ["statement_read", "kin_issue", "mail_rule"])
@@ -3519,15 +3510,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* sql`UPDATE kin_events SET tag = 'chat.message' WHERE event_id = ${sourceEventId}`;
         const [direct] = yield* sql<{ directKey: string }>`SELECT direct_key AS "directKey"
           FROM kin_chats WHERE chat_id = ${chat.chatId}`;
-        for (const teamId of ["grp-juniper-orders", KIN_TEAM_ROOM_TEAM_ID]) {
-          yield* sql`UPDATE kin_chats SET kind = 'team_group', team_id = ${teamId}, direct_key = NULL
-            WHERE chat_id = ${chat.chatId}`;
-          expect
-            .soft(yield* propose(proposal))
-            .toContain(
-              "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
-            );
-        }
+        yield* sql`UPDATE kin_chats SET kind = 'team_group', team_id = 'grp-juniper-orders', direct_key = NULL
+          WHERE chat_id = ${chat.chatId}`;
+        expect
+          .soft(yield* propose(proposal))
+          .toContain(
+            "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
+          );
         yield* sql`UPDATE kin_chats SET kind = 'direct', team_id = NULL, direct_key = ${direct!.directKey}
           WHERE chat_id = ${chat.chatId}`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;

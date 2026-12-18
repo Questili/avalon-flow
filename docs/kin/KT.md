@@ -25,7 +25,6 @@ All Avalon Flow work is on branch `main` of `Questili/avalon-flow`, a public for
 | `apps/server/src/kin/floor/`           | Who may speak: `FloorManager` (pure rules) and `KinFloor` (runs and grants in SQLite)                                                                             |
 | `apps/server/src/kin/lead/`            | Agent turns: the event queue, wake-up runner, instructions, sessions per provider, budget, stop switch, workers                                                   |
 | `apps/server/src/kin/reply/`           | The reply bridge (lead text → chat messages) and presence ("thinking", "working")                                                                                 |
-| `apps/server/src/kin/team/`            | Agent-to-agent discussions in the Team room, kept out of Chats                                                                                                    |
 | `apps/server/src/kin/people/`          | People, roles and who may do what (`KinAccess`), profiles, a leaver's hand-over                                                                                   |
 | `apps/server/src/kin/questions/`       | An agent's open questions to a person, and the default it takes                                                                                                   |
 | `apps/server/src/kin/sales/`           | The sales seat: its instructions, pipeline reads and policies                                                                                                     |

@@ -961,7 +961,6 @@ it.effect(
       // (carrying the outside mark), while changing an agent's model/config stays refused.
       assert.isTrue(yield* outsideToolAllowed(turn, "record_create", {}));
       assert.isTrue(yield* outsideToolAllowed(turn, "pipeline_read", {}));
-      assert.isTrue(yield* outsideToolAllowed(turn, "team_open", {}));
       assert.isFalse(yield* outsideToolAllowed(turn, "agent_update", {}));
 
       // Now an address could carry what the turn knows: any address not typed by a person here or

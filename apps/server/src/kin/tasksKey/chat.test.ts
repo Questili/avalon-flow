@@ -33,7 +33,6 @@ import { startedBy } from "../connections/privateTurn.ts";
 import { ownMessages } from "../questions/askPerson.ts";
 import { wokenByTheirWords } from "../questions/openQuestions.ts";
 import * as Presence from "../reply/KinPresence.ts";
-import { KinTeam } from "../team/KinTeam.ts";
 import { personInTurn, personSpokeInTurn } from "../work/dismissedHold.ts";
 import { askedBy, type Lead } from "../work/leadWork.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -77,7 +76,6 @@ it.effect(
         ChatWake.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
-              Layer.mock(KinTeam)({ personAsked: () => Effect.succeed(false) }),
               Layer.succeed(KinChatHub, {
                 ...hub,
                 subscribeAll: hub.subscribeAll.pipe(

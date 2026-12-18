@@ -179,7 +179,6 @@
     "apps/server/src/kin/pictures/picture.test.ts",
     "apps/server/src/kin/scheduled/KinScheduled.test.ts",
     "apps/server/src/kin/social/Social.test.ts",
-    "apps/server/src/kin/team/KinTeam.test.ts",
     "apps/server/src/textGeneration/CodexTextGeneration.kin.test.ts",
     "apps/web/src/components/settings/KeybindingsSettings.kin.browser.test.tsx",
     "apps/web/src/kin/KinAccessEndedGate.browser.test.tsx",

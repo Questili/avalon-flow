@@ -50,7 +50,6 @@ export interface KinChatFeedStateInput {
   readonly connected: boolean;
   readonly viewer: KinFeedViewer;
   readonly members: ReadonlyArray<KinChatMember>;
-  readonly teamRoomId: KinChatId | null;
   /** Undefined until the chat is read: its cards show their neutral form meanwhile. */
   readonly direct: boolean | undefined;
   readonly landOn: string | null;
@@ -86,7 +85,6 @@ export function makeKinChatFeedStateHooks<R, ER>(
   function useKinChatFeedState(input: KinChatFeedStateInput) {
     const live = input.chat.value;
     const [heldPaging, setPaging] = useState<KinPaging>(initialKinPaging);
-    const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(new Set());
     // Opens on today's and yesterday's messages; "Load earlier activity" shows the rest held.
     const [allHeld, setAllHeld] = useState(false);
     const [follow, setFollow] = useState(() =>
@@ -124,9 +122,7 @@ export function makeKinChatFeedStateHooks<R, ER>(
       exhausted: paging.exhausted,
       outbox: entries,
       viewer: input.viewer,
-      expandedRuns,
       dayStart,
-      teamRoomId: input.teamRoomId,
       direct: input.direct === true,
       formatTime: input.formatTime,
       landOn: input.landOn,
@@ -215,12 +211,6 @@ export function makeKinChatFeedStateHooks<R, ER>(
       setAllHeld(true);
       transition({ type: "page-settled", added: true });
     };
-    const toggleRun = (runId: string) =>
-      setExpandedRuns((current) => {
-        const next = new Set(current);
-        if (!next.delete(runId)) next.add(runId);
-        return next;
-      });
 
     // Marks read what the reader has seen, one call in flight at a time.
     const markedSeq = useRef(0);
@@ -286,8 +276,6 @@ export function makeKinChatFeedStateHooks<R, ER>(
       canLoadEarlier,
       loadEarlier,
       showHeld,
-      expandedRuns,
-      toggleRun,
       follow,
       followRef,
       transition,

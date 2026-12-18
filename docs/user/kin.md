@@ -182,7 +182,7 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   history brings an older one back. A character never changes what an agent may do.
 - **Anyone can add their own instructions.** Tell an agent in your own chat how to work with you:
   "answer me in Hindi", "keep it to three lines". It keeps them as yours and follows them in your
-  own chat and your own schedules, not in groups or discussions; its character wins where the
+  own chat and your own schedules, not in groups; its character wins where the
   two differ. Nobody else sees them. "Forget my instructions" clears them, and **Your
   instructions** on its page shows and edits them.
 - **It does, then tells.** Inside the company an agent acts and tells you in a line: it moves a
@@ -374,30 +374,10 @@ Team** and pick which agent answers general messages.
 The **team agent**, set under **Settings → Team**, is the one every teammate can chat with. It sees only
 what each person may see.
 
-### Group questions and agent discussions
+### Group questions
 
 Change the group’s coordinator in group details. A group conversation never brings in anyone’s
 private chat with an agent.
-
-Agents can also settle a question between themselves in the Team room. It stays out of Chats and
-unread counts; only owners can follow a discussion, from the link in the original chat or in a check-in.
-
-- Whose call it is decides. Agents with a stake may speak once uninvited, a decision can be objected
-  to once, and every discussion ends: decided, parked, or brought to you.
-- You hear the outcome once, as one line in the chat you asked in, with **See how they got there**.
-  When an agent started it, the line comes with your next check-in, or right away if no check-in is
-  set (silenced during quiet hours).
-- A real disagreement comes as one card with both sides, the Chief of staff's lean and two choices.
-  One from a discussion an agent started waits for the same moment.
-- Agents act inside the company, then tell you what they changed. Say "undo it" and they reverse
-  those changes. Anything that leaves the company, such as an email, still waits for your Confirm.
-- A discussion runs until its agents end it, however many agents it asks or messages it takes.
-  With the server's limits switch off (the default), nothing else bounds what one discussion
-  spends: only its agents ending it, or you pressing Stop. To end one yourself, press Stop in the
-  Team room: Stop all parks every open discussion there where it stands, stopping one agent parks
-  the ones it was taking part in, and the outcome line says you stopped it. Only owners
-  can stop a discussion. While one is open, a message naming two agents
-  doesn't start another; the room tells you so, and you can ask again once it ends.
 
 ## Tasks
 
@@ -620,9 +600,8 @@ Find it under **More spaces** in the sidebar, or **Settings → Spaces** on the 
 same chat: “Move bank setup to its own tab” or “Hide the chart.” Adding a setup button doesn’t turn
 alerts on, and removing it doesn’t turn them off.
 
-To put away a Space you no longer use, ask the Chief to archive it. A card lists the workflows that
-will pause, and nothing changes until you confirm. Archived Spaces stay under **Archived**. Ask to
-restore one; its workflows come back paused, so turn each on again when you're ready.
+To put away a Space you no longer use, ask the Chief to archive it. Nothing changes until you
+confirm on its card. Archived Spaces stay under **Archived**. Ask to restore one.
 
 Changes are personal unless you ask for a team Space. Owners can create team Spaces.
 Owners and their chosen editors can change a team layout without replacing anyone’s
@@ -650,36 +629,6 @@ separate from Tasks. The Space uses the list’s fields and access rules.
 
 On built-in records, owners and editors can add fields and workflow steps. Completing a step doesn’t close the task. Retiring a
 field hides it without deleting its values. Restore it to see them again.
-
-### Workflows
-
-An owner can ask the Chief of Staff in a direct chat to handle repeat work. For
-example:
-
-> In Proof desk, when a shared task moves to Doing, ask me whether to send it for
-> review. If I approve, create a team task for the colour check. Show me what
-> would happen before saving anything.
-
-A preview uses example values and takes no action. Ask the Chief to save a draft,
-then open the Space and choose **Turn on**. Only you see your workflow controls.
-Tasks it creates are shared with the team. A review lets the workflow continue;
-it never replaces an approval that Avalon Flow already requires.
-
-Workflows can start when a shared task, project or shared list entry is added or
-changes, a set number of days before, on or after a date on a team list's entries, at a regular
-interval, or when you choose **Run now**. They can check conditions, calculate figures, wait, link
-records, give a task to a teammate and send you a private message.
-Private and sensitive records are excluded, with one exception: an owner can have a
-workflow act on a date in a list kept to owners. Only they see that workflow, and
-each task it makes is marked Only me. A teammate it names for a task sees that task's plain title
-and notes, nothing from the list. A workflow's own changes don't start other workflows.
-
-The host keeps working when you close the app. If it was offline for several
-intervals, it runs once when it comes back. **Pause** holds pending work.
-**Stop pending runs** ends that work without undoing completed steps. You can also ask the Chief
-to pause, resume or run a workflow; its reply names who turned it on and when. Ask the
-Chief to change a paused workflow, explain a recent run or bring back an earlier
-version. Review the new draft before turning it on again.
 
 ### Prospects
 
@@ -850,8 +799,7 @@ suggestion goes to the owner as a question. Mark a playbook private to keep it t
 equipment, renewals, anything with a name and a few details. Anyone can start or edit a team list
 with **New list**, or ask an agent. Lists with amounts or money fields, private lists, sharing
 changes and archiving a list that has entries stay with owners. A list shared with
-the team can be used in a Space, and its dates can start a workflow.
-A private list's dates can start one too, kept to owners (see Workflows above).
+the team can be used in a Space.
 
 ## Email and connections
 
@@ -1183,8 +1131,7 @@ remove it here and save. Saving an empty list withdraws every rule.
 ### Finding a decision again
 
 Avalon Flow keeps a decision as soon as it's made: when you or an owner answer an agent's question card
-(a plan, a choice), and when a discussion ends decided. It is saved in the card's or the
-outcome's own words, with who decided and when, and is **Only you** until you let the team know.
+(a plan, a choice). It is saved in the card's own words, with who decided and when, and is **Only you** until you let the team know.
 
 To find one months later, open **Search** (the magnifier on Tasks, Money, Clients or Files, or the
 command palette) and type a word from it. Decisions show as **Remembered**; open one to see it in
@@ -1267,7 +1214,7 @@ current docs and their files. It includes teammates, roles, access and who is on
 also get the chats, attachments, files and folders you can open. Company memory comes in full, with
 the standing rules and social posts. It also holds who each task is with and how it repeats, every
 change to entries, earlier doc versions and the last number in each numbering series, the Spaces you
-can open with their workflows, schedules and check-ins, agents and their characters, company
+can open, schedules and check-ins, agents and their characters, company
 settings, and which services are connected. Import restores clients, contacts, projects and entries.
 Keep the other files for reference.
 

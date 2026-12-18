@@ -230,7 +230,7 @@ features:
       saved as that connection's key, so no file and no agent ever holds it. Any other value goes
       to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within
       25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value):
-      the agent points them to Settings → Connections. Refused in a group, the Team room, a task's
+      the agent points them to Settings → Connections. Refused in a group, a task's
       chat, words Kin copied from a group, a scheduled run or a coding agent's message.
     proof:
       - apps/server/src/kin/lead/secretRequestGate.test.ts
@@ -286,23 +286,7 @@ features:
       - apps/server/src/kin/contract/relay.kin-contract.test.ts
       - .agents/skills/verify-kin/scripts/relay-owner-to-member.sh
       - .agents/skills/verify-kin/scripts/member-request-to-owner.sh
-      - .agents/skills/verify-kin/scripts/team-room-discussion.sh
       - .agents/skills/verify-kin/scripts/relay-marked.sh
-    walk: [web, phone]
-
-  - id: team-room
-    name: Agents settle something in the Team room and tell the owner once
-    tab: chats
-    web: [home, chat]
-    phone: [tab:chats, KinChat]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [team_open, team_say]
-    note: Not listed in Chats. Only owners and co-owners can open the discussion history from its outcome.
-    proof:
-      - apps/server/src/kin/team/KinTeam.test.ts
-      - apps/server/src/kin/team/turns.property.test.ts
-      - verification/kin/discussion/Discussion.tla
-      - .agents/skills/verify-kin/scripts/team-room-discussion.sh
     walk: [web, phone]
 
   - id: coding-tasks
@@ -2435,17 +2419,6 @@ features:
       - apps/server/src/kin/widgets/cardActions.test.ts
       - apps/web/src/kin/KinSpacePage.browser.test.tsx
     walk: [phone]
-
-  - id: space-workflows
-    name: Space workflows
-    synonyms: [Workflows, Pause workflow, Resume workflow, Run workflow]
-    tab: chats
-    web: [home, "section:Spaces", "section:Workflows"]
-    phone: [SettingsKin, KinBarPlaces, KinSpace, "section:Workflows"]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    proof:
-      - apps/mobile/src/features/chats/KinSpaceActions.test.tsx
-      - apps/web/src/kin/KinSpaceProcesses.browser.test.tsx
 
   - id: appearance
     name: Theme and text size on the phone

@@ -680,9 +680,8 @@ function KinChatsFoldedList(props: {
       : undefined;
   const canMute = useAtomValue(kinClient.mute.permissionAtom(state.environmentId));
   const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
-  // The Team room is muted for good: it offers no unmute.
   const muteOf = (row: KinChatListRow) =>
-    canMute && !row.teamRoom
+    canMute
       ? {
           muted: row.view.muted,
           onToggle: () => {

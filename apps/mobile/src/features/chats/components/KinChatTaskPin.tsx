@@ -181,7 +181,7 @@ export function KinChatTaskPinLive(props: {
     kinChatTask(kinClient.chat({ environmentId, input: { chatId } })),
   );
   const inboxSlice = useAtomValue(
-    kinChatInbox(kinClient.inbox({ environmentId, input: {} }), chatId, props.orgId),
+    kinChatInbox(kinClient.inbox({ environmentId, input: {} }), chatId),
   );
   const task = streamedTask ?? inboxSlice.summary?.task ?? null;
   const zones = useKinPinZones({ environmentId, orgId }, props.personId, task !== null);

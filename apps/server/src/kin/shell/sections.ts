@@ -42,8 +42,6 @@ export const SECTIONS = {
     kin_hand_off: null,
     kin_take_private: null,
     kin_relay: null,
-    team_open: null,
-    team_say: null,
     memory_search: null,
     memory_read: null,
     memory_write: null,

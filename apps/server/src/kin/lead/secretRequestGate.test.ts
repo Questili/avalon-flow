@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KIN_TEAM_ROOM_TEAM_ID, KinChatId, KinMemberId, ThreadId } from "@t3tools/contracts";
+import { KinChatId, KinMemberId, ThreadId } from "@t3tools/contracts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 
@@ -250,14 +250,11 @@ const ownerOnlyGroup = Effect.fn("test.ownerOnlyGroup")(function* (
   return id;
 });
 
-it.effect.each([
-  { chatId: "company-chat", teamId: null, where: "a group" },
-  { chatId: "team-room-chat", teamId: KIN_TEAM_ROOM_TEAM_ID, where: "the Team room" },
-] as const)("refused in $where even when the owner is its only person", ({ chatId, teamId }) =>
+it.effect("refused in a group even when the owner is its only person", () =>
   Effect.gen(function* () {
     yield* seed();
-    const id = yield* ownerOnlyGroup(chatId, teamId);
-    const turn = yield* askTurn(`turn-${chatId}`, id, rhea);
+    const id = yield* ownerOnlyGroup("company-chat", null);
+    const turn = yield* askTurn("turn-company-chat", id, rhea);
     assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
   }).pipe(Effect.provide(layer)),
 );

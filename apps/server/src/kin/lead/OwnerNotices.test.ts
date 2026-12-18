@@ -1,7 +1,6 @@
 import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatId,
   KinMemberId,
@@ -203,77 +202,62 @@ it.effect.each(["burst", "restart", "loss"] as const)(
     ),
 );
 
-it.effect(
-  "postPrivateNotice denies a stale Team room row below owner level, archived chats, and removed people",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const ownerId = KinPersonId.make("owner");
-      const aliceId = KinPersonId.make("alice");
-      const removedId = KinPersonId.make("removed");
-      const teamChatId = KinChatId.make("team-room-notice");
-      const archivedChatId = KinChatId.make("archived-notice");
+it.effect("postPrivateNotice denies archived chats and removed people", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const ownerId = KinPersonId.make("owner");
+    const removedId = KinPersonId.make("removed");
+    const teamChatId = KinChatId.make("group-notice");
+    const archivedChatId = KinChatId.make("archived-notice");
 
-      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Org', ${at})`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at, removed_at)
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Org', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at, removed_at)
         VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', 'owner', ${at}, NULL),
-               (${aliceId}, ${orgId}, 'alice', 'Alice', 'member', ${at}, NULL),
                (${removedId}, ${orgId}, 'removed', 'Removed', 'co_owner', ${at}, '2026-11-12T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at, archived_at)
-        VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', ${KIN_TEAM_ROOM_TEAM_ID}, 0, ${at}, NULL),
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at, archived_at)
+        VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', NULL, 0, ${at}, NULL),
                (${archivedChatId}, ${orgId}, 'team_group', 'Archived', NULL, 0, ${at}, '2026-11-12T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
         VALUES ('m-owner-tr', ${orgId}, ${teamChatId}, 'person', ${ownerId}, 'owner', ${at}, NULL),
-               ('m-alice-tr', ${orgId}, ${teamChatId}, 'person', ${aliceId}, 'member', ${at}, NULL),
                ('m-removed-tr', ${orgId}, ${teamChatId}, 'person', ${removedId}, 'member', ${at}, NULL),
                ('m-owner-ar', ${orgId}, ${archivedChatId}, 'person', ${ownerId}, 'owner', ${at}, NULL)`;
 
-      assert.isFalse(
-        yield* postPrivateNotice({
-          orgId,
-          sourceChatId: teamChatId,
-          isGroup: false,
-          personId: aliceId,
-          messageId: KinMessageId.make("notice-alice-tr"),
-          body: "Should not post below owner level",
-        }),
-      );
-      assert.isFalse(
-        yield* postPrivateNotice({
-          orgId,
-          sourceChatId: teamChatId,
-          isGroup: false,
-          personId: removedId,
-          messageId: KinMessageId.make("notice-removed-tr"),
-          body: "Should not post to removed person",
-        }),
-      );
-      assert.isFalse(
-        yield* postPrivateNotice({
-          orgId,
-          sourceChatId: archivedChatId,
-          isGroup: false,
-          personId: ownerId,
-          messageId: KinMessageId.make("notice-owner-ar"),
-          body: "Should not post to archived chat",
-        }),
-      );
-      assert.isTrue(
-        yield* postPrivateNotice({
-          orgId,
-          sourceChatId: teamChatId,
-          isGroup: false,
-          personId: ownerId,
-          messageId: KinMessageId.make("notice-owner-tr"),
-          body: "Allowed for owner",
-        }),
-      );
-    }).pipe(
-      Effect.provide(
-        KinChatHub.layer.pipe(
-          Layer.provideMerge(KinChatRepository.layer),
-          Layer.provideMerge(database),
-        ),
+    assert.isFalse(
+      yield* postPrivateNotice({
+        orgId,
+        sourceChatId: teamChatId,
+        isGroup: false,
+        personId: removedId,
+        messageId: KinMessageId.make("notice-removed-tr"),
+        body: "Should not post to removed person",
+      }),
+    );
+    assert.isFalse(
+      yield* postPrivateNotice({
+        orgId,
+        sourceChatId: archivedChatId,
+        isGroup: false,
+        personId: ownerId,
+        messageId: KinMessageId.make("notice-owner-ar"),
+        body: "Should not post to archived chat",
+      }),
+    );
+    assert.isTrue(
+      yield* postPrivateNotice({
+        orgId,
+        sourceChatId: teamChatId,
+        isGroup: false,
+        personId: ownerId,
+        messageId: KinMessageId.make("notice-owner-tr"),
+        body: "Allowed for owner",
+      }),
+    );
+  }).pipe(
+    Effect.provide(
+      KinChatHub.layer.pipe(
+        Layer.provideMerge(KinChatRepository.layer),
+        Layer.provideMerge(database),
       ),
     ),
+  ),
 );

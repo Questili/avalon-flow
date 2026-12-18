@@ -27,7 +27,6 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { InitialPass } from "../host/offlineCatchUp.ts";
 import { recordSkips } from "../host/offlineSkips.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
-import { KinTeam } from "../team/KinTeam.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import { noticeExcerpt, postPrivateNotice } from "./privateNoticeChat.ts";
 import {
@@ -230,7 +229,7 @@ const catchUp = Effect.fn("KinChatWake.catchUp")(
 );
 
 /**
- * Listens for committed human widget taps, Team room asks, and catch-up messages after downtime.
+ * Listens for committed human widget taps and catch-up messages after downtime.
  * Ordinary text posts are queued atomically inside `KinChatService.post` via `queueForMessage`.
  */
 const make = Effect.gen(function* () {
@@ -240,7 +239,6 @@ const make = Effect.gen(function* () {
   const queue = yield* KinEventQueue;
   const deliveries = yield* Effect.serviceOption(LeadDelivery.KinLeadDelivery);
   const presence = yield* Effect.serviceOption(KinPresence);
-  const team = yield* Effect.serviceOption(KinTeam);
   const noticeServices = Effect.provideContext(
     Context.make(SqlClient.SqlClient, sql).pipe(
       Context.add(KinChatRepository, repo),
@@ -353,12 +351,6 @@ const make = Effect.gen(function* () {
       if (message.kind !== "text" && message.kind !== "widget_action") return;
       // Kin's copy of a person's words (`kin_hand_off`) is woken once by the hand-off itself.
       if (message.origin !== undefined) return;
-      // Agents it names in the Team room talk it over: the discussion's turns answer it.
-      if (
-        Option.isSome(team) &&
-        (yield* team.value.personAsked(message).pipe(Effect.orElseSucceed(() => false)))
-      )
-        return;
       if (alreadyQueued && message.kind === "text") return;
       const tap =
         message.kind === "widget_action"

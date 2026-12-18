@@ -2,8 +2,6 @@ import {
   kinBodyMarkdown,
   kinChangedAfterReading,
   kinChangedMark,
-  kinFoldDecision,
-  kinFoldTalk,
   kinMessageLabel,
   kinNoteParts,
   kinViaCodingAgentBadge,
@@ -15,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
-import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { kinCardDraws } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinAskInPlace, kinAskRefStatus } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import {
   kinDraftMarkdown,
@@ -77,7 +75,6 @@ import { KinFoldText } from "./KinFold";
 import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
 import { KinOutsideMediaPlaceContext } from "./KinOutsideMedia";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
-import { WorkGroupHeader } from "../components/chat/TimelineWorkGroupRows";
 import { Button } from "../components/ui/button";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { cn } from "../lib/utils";
@@ -93,7 +90,6 @@ import { KinTurnReceipt } from "./KinTurnReceipt";
 
 type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
 type DraftRow = Extract<KinFeedRow, { readonly type: "draft" }>;
-type FoldRow = Extract<KinFeedRow, { readonly type: "fold" }>;
 type RelayRow = Extract<KinFeedRow, { readonly type: "relay" }>;
 
 const timeFormat = kinWhenFormat("time");
@@ -778,17 +774,9 @@ export function KinSystemRow(props: {
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
   readonly open?: Assignment | null;
-  /** The Team-room discussion the notice names, opened there; null for none. */
-  readonly discussion?: {
-    readonly discussionId: string;
-    readonly teamRoomId: string;
-    readonly environmentId: EnvironmentId;
-    readonly orgId: string;
-  } | null;
 }) {
   const m = useMessages();
   const open = props.open ?? null;
-  const discussion = props.discussion ?? null;
   const title = props.title ?? null;
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title !== null)
@@ -834,25 +822,6 @@ export function KinSystemRow(props: {
       {open === null ? null : (
         <KinAssignmentLink {...open}>{inline ? props.body : open.target.label}</KinAssignmentLink>
       )}
-      {discussion === null ? null : (
-        <Button
-          size="sm"
-          variant="outline"
-          render={
-            <Link
-              to="/kin/$environmentId/$orgId/$chatId"
-              params={{
-                environmentId: discussion.environmentId,
-                orgId: discussion.orgId,
-                chatId: discussion.teamRoomId,
-              }}
-              search={{ message: discussion.discussionId }}
-            />
-          }
-        >
-          {KIN_CARD_COPY.openDiscussion}
-        </Button>
-      )}
       {props.onRetry === null ? null : (
         <Button size="sm" variant="outline" disabled={props.retryDisabled} onClick={props.onRetry}>
           {m(KIN_RETRY)}
@@ -865,13 +834,12 @@ export function KinSystemRow(props: {
 /**
  * One agent's words in another's chat, on the left on a quiet bordered surface whichever way they
  * went: an arrow says sent, a reply arrow says answered. Each folds to its first line as T3 folds
- * a message from another thread; a Team-room outcome keeps its way to the discussion in view.
+ * a message from another thread.
  */
 export function KinRelayRow(props: {
   readonly row: RelayRow;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
-  readonly teamRoomId: string | null;
   readonly previewKey: string;
 }) {
   const { row } = props;
@@ -929,41 +897,13 @@ export function KinRelayRow(props: {
     );
   }
   const body = row.message.body;
-  const seeHow =
-    row.discussionId === null || props.teamRoomId === null ? null : (
-      <Link
-        to="/kin/$environmentId/$orgId/$chatId"
-        params={{
-          environmentId: props.environmentId,
-          orgId: props.orgId,
-          chatId: props.teamRoomId,
-        }}
-        search={{ message: row.discussionId }}
-        className="self-start rounded-sm text-xs text-foreground underline underline-offset-2 outline-none ring-ring hover:text-primary focus-visible:ring-2 focus-visible:ring-inset dark:hover:text-info-foreground"
-      >
-        {KIN_CARD_COPY.seeHow}
-      </Link>
-    );
-  // A Team-room outcome is its decision line, then "Done: …" quieter under it.
-  const [line, ...rest] = body.split("\n");
-  const done = row.discussionId === null ? "" : rest.join("\n").trim();
-  const words =
-    row.discussionId === null ? (
-      <KinBody
-        markdown={body}
-        environmentId={props.environmentId}
-        outsideMedia={kinMessageOutsideMedia(row.message)}
-      />
-    ) : (
-      <>
-        <KinBody
-          markdown={line ?? ""}
-          environmentId={props.environmentId}
-          outsideMedia={kinMessageOutsideMedia(row.message)}
-        />
-        {done === "" ? null : <p className="text-xs text-muted-foreground">{done}</p>}
-      </>
-    );
+  const words = (
+    <KinBody
+      markdown={body}
+      environmentId={props.environmentId}
+      outsideMedia={kinMessageOutsideMedia(row.message)}
+    />
+  );
   const sent = row.relay === "sent_by";
   const label = sent ? `Sent by ${row.agentLabel}` : `${row.agentLabel} replied`;
   // Folded as T3 folds a message from another thread: the whole of it is in the chat it came from.
@@ -990,7 +930,6 @@ export function KinRelayRow(props: {
           {expanded ? (
             <div className="flex max-h-96 flex-col gap-1 overflow-auto px-3 pb-3">{words}</div>
           ) : null}
-          {seeHow === null ? null : <div className="flex px-3 pb-2">{seeHow}</div>}
         </div>
         {files}
       </div>
@@ -1012,7 +951,7 @@ export function KinRelayRow(props: {
           {label}
           <span className="tabular-nums">· {time}</span>
         </p>
-        {row.discussionId === null && kinPageShape(body) === "page" ? (
+        {kinPageShape(body) === "page" ? (
           // Its figures draw in place, as they do in the chat it came from.
           <KinMessagePage
             environmentId={props.environmentId}
@@ -1026,7 +965,6 @@ export function KinRelayRow(props: {
         ) : (
           words
         )}
-        {seeHow}
       </div>
       {files}
     </div>
@@ -1041,24 +979,6 @@ export function KinDayRow(props: { readonly label: string }) {
     >
       {props.label}
     </p>
-  );
-}
-
-/** Folded agent talk, as T3's work-group row: who talked, what they settled, how much. */
-export function KinFoldRow(props: { readonly row: FoldRow; readonly onToggle: () => void }) {
-  const { row } = props;
-  const label = [kinFoldTalk(row), kinFoldDecision(row), `${row.count} messages`]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-1">
-      <WorkGroupHeader
-        label={label}
-        iconName="message-circle"
-        expanded={row.expanded}
-        onToggle={props.onToggle}
-      />
-    </div>
   );
 }
 

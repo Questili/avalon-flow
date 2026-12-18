@@ -446,7 +446,7 @@ export const kinAgentChangeOffer = (change: Change, undoneHere = false) =>
 
 /** Under "Your instructions": who sees them and where they apply, from the person's side. */
 export const kinInstructionsDetail = (name: string) =>
-  `Only you see these. ${name} follows them in your own chat and your own schedules, not in groups or the Team room. Its character wins where the two differ.`;
+  `Only you see these. ${name} follows them in your own chat and your own schedules, not in groups. Its character wins where the two differ.`;
 export const kinInstructionsEmpty = (name: string) =>
   `Nothing yet. Add how you want ${name} to work with you, or tell it in your chat.`;
 /** The count under the editor; past the limit it says by how much. */
