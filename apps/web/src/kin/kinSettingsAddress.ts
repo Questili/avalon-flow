@@ -2,6 +2,10 @@ import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation";
 import { type RouterHistory, useLocation, useRouter } from "@tanstack/react-router";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinGroupFormAtom } from "./kinGroupForm";
+import { kinLeadFormAtom } from "./kinLeadForm";
+import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { kinListAt, kinReturnHref } from "./kinListSwitch";
 import { kinSettingsPageHolding, kinSettingsRowHolding } from "./kinSettingsHolding";
 import { kinHostKeptTarget } from "./useKinHost";
@@ -70,6 +74,9 @@ export function openKinSettings(
   find?: string,
   target?: string,
 ): void {
+  appAtomRegistry.set(kinPeoplePickAtom, null);
+  appAtomRegistry.set(kinGroupFormAtom, null);
+  appAtomRegistry.set(kinLeadFormAtom, null);
   const { pathname, search, hash, state } = history.location;
   if (kinListAt(pathname) !== "kin") {
     history.push(kinSettingsHref(section, find, target));

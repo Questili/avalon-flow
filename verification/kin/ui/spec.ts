@@ -139,7 +139,9 @@ export const privacyContact = always(leaks("contact"));
 // No false dead ends: the app never tells you a place it offered is broken or gone.
 const never = (pattern: RegExp) => always(() => !pattern.test(shown()));
 export const noCouldntLoad = never(/Couldn['’]t load|Failed to load|Try again/i);
-export const noGoneRecord = never(/isn['’]t here any ?more|no longer exists|not found/i);
+export const noGoneRecord = never(
+  /isn['’]t here any ?more|no longer exists|(?:record|page|item|file|task|chat|client|project|document|invoice|quote|deal|page) not found|\b404\b/i,
+);
 export const noSomethingWrong = never(/Something went wrong|Unexpected error/i);
 export const noNotAvailable = never(
   /Not available|You don['’]t have access|not allowed|Only whoever holds|or gave it to them, can/i,

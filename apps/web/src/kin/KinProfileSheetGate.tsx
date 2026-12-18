@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom } from "./kinLeadForm";
+import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { kinProfileSheetAtom, PROFILE_PARAM, setKinProfileHistory } from "./kinProfileState";
@@ -27,10 +28,17 @@ export function KinProfileSheetGate() {
       setKinProfileHistory(null);
     };
   }, [router]);
-  // A New group or New lead form, kept outside the URL, stays on top alone; the profile comes after.
+  // A New group, New lead, or Message someone sheet stays on top alone; the profile comes after.
   const groupForm = useAtomValue(kinGroupFormAtom);
   const leadForm = useAtomValue(kinLeadFormAtom);
-  if (target === null || shown !== target.personId || groupForm !== null || leadForm !== null)
+  const peoplePick = useAtomValue(kinPeoplePickAtom);
+  if (
+    target === null ||
+    shown !== target.personId ||
+    groupForm !== null ||
+    leadForm !== null ||
+    peoplePick !== null
+  )
     return null;
   return (
     <KinLazy
