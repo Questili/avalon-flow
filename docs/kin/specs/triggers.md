@@ -468,8 +468,7 @@ Avalon Flow runs on one always-on machine, the **Avalon Flow host**. The laptop 
 - **CHAT:** `KinOrgId`; delivering messages and pings; `KinWidget` payloads `KinDeferralCard`, `KinHeadsUpCard`, `KinOwnerCheckCard`, `KinDreamReviewCard`; the chat message store for dream material; verified authors for trust checks.
 - **APPR:**
   - action kinds `memory.dream_review`, `kin.secret_allow`; `memory_purge` is a legacy wire value only;
-  - the standing `dream:auto` delegation;
-  - `KinAuditEntry`.
+  - the standing `dream:auto` delegation.
 - **MOB:** renders the cards above; settings for routine times, quiet hours and timezone.
 
 ## Security notes

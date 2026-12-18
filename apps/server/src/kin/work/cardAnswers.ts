@@ -242,7 +242,6 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
   // to remember.
   if (
     input.plan?.kind === "let_talk" ||
-    input.plan?.kind === "recommend" ||
     input.plan?.kind === "bill_sender" ||
     input.plan?.kind === "leaver" ||
     input.plan?.kind === "undo_repaid" ||

@@ -28,10 +28,6 @@ const READS = [
   "kin.work.lists",
   // What a teammate's screens should read again, Money's lists among it.
   "kin.refreshes.subscribe",
-  // What Kin keeps watch on, and its log.
-  "kin.watches.list",
-  "kin.watches.followUps",
-  "kin.watches.log",
   // Whether Kin is stopped, and the agents a person may chat with.
   "kin.org.get",
   "kin.leads.list",

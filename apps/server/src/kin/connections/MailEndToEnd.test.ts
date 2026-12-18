@@ -117,7 +117,6 @@ import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { personSees } from "../work/teamView.ts";
-import { round } from "../watches/KinWatchRounds.ts";
 import { alertsOnMail } from "../work/statements/alertMail.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
 import { unreadableBankAlerts } from "../pulse/senses/bank.ts";
@@ -4302,9 +4301,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         const beforeReplay = yield* arrivalRows;
         assert.lengthOf(beforeReplay, 2);
         assert.deepStrictEqual(yield* pulseEvents, [{ agentId: lead, arrivalId }]);
-        yield* round(orgId, yield* Clock.currentTimeMillis, { find: true }).pipe(
-          Effect.provideService(KinRefreshObserver, { touch: () => Effect.void }),
-        );
         yield* TestClock.adjust("1 minute");
         yield* watchMail();
         yield* readMail(hello);

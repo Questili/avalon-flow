@@ -220,7 +220,7 @@ Delegation is a future design, not an Avalon Flow approval path. Any new delegat
 
 ### 9.7 Audit
 
-Owners and co-owners can list and check the append-only audit chain. Device sessions are managed separately. Historical grant entries stay readable.
+Governed actions are recorded in the operations log. The separate append-only audit chain was removed. Device sessions are managed separately.
 
 ### 9.8 Agents from other owners
 

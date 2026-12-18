@@ -181,7 +181,6 @@ import { kinClient } from "./kinClient";
 import { KinTaskLoadingBars, KinTaskLoadingHeader, KinTaskOpeningTitle } from "./KinTaskOpening";
 import { openDestination } from "./KinNotifications";
 import { KinRecordFields } from "./space/RecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import {
   KinSinceLookedLine,
   scrollIntoViewRespectingMotion,
@@ -1119,7 +1118,6 @@ function KinWorkItem(
             </p>
           ))}
           <div className="flex flex-wrap items-start gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
-            <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
             <KinSinceLookedLine
               view={props.sinceLooked}
               className="w-auto"

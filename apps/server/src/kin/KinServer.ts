@@ -48,9 +48,6 @@ import type { KinShell } from "./shell/KinShell.ts";
 import type { KinFiles } from "./files/KinFiles.ts";
 
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
-
-import type { KinFollowUpItems } from "./watches/followUps.ts";
-
 import type { KinWhy } from "./agentReasons/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
 import type { AgentFence } from "./fence/AgentFence.ts";
@@ -64,7 +61,6 @@ export type Services =
   | Operations
   | KinWhy
   | KinAsks
-  | KinFollowUpItems
   | KinNumbers
   | KinShell
   | KinFiles

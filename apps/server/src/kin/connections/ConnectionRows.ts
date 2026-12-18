@@ -109,7 +109,7 @@ export const addressKey = (address: string) => {
 /** The host (and any port but the default) a connection's address names: one vendor's servers. */
 export const addressHost = (address: string) => new URL(address).host;
 
-/** A call on a paused connection is refused, and logged, with this; Recommendations count by it. */
+/** A call on a paused connection is refused, and logged, with this. */
 export const pausedRefusal = (label: string) =>
   `The owner paused ${label}. Only the owner can resume it.`;
 /** Single policy switch: whether teammates may reach a company remote connection at all. */

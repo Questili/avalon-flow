@@ -66,7 +66,7 @@ import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testk
 import * as KinWhy from "../agentReasons/KinWhy.ts";
 import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/scheduledTaskCard.ts";
 import * as Scheduled from "./KinScheduled.ts";
-import * as FollowUps from "../watches/followUps.ts";
+import { restartFollowUp } from "../triggers/startAgain.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
 import { PRIVATE_SCHEDULE_TITLE, scheduledId } from "./rows.ts";
@@ -1949,11 +1949,6 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES ('outsider-a', ${orgId}, 'outsider', 'Outsider', ${timestamp}, 'member')`;
-      (yield* FollowUps.KinFollowUpItems).remember(orgId, {
-        head: "invented",
-        items: seedItems.map((head) => ({ head, body: "" })),
-        duplicateIds: new Set(),
-      });
       const readerOf = (personId: string) => ({
         personId: KinPersonId.make(personId),
         viewer: viewerOfPeople([KinPersonId.make(personId)]),
@@ -1966,17 +1961,22 @@ it.effect(
       for (const round of [1, 2]) {
         yield* service.delete(member, key(reminderId));
         assert.isFalse(yield* shown(), `round ${round}: deleted`);
-        const listed = (yield* FollowUps.list(orgId, setter)).followUps.find(
-          ({ itemId }) => itemId === reminder.id,
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(snapshot_json, '$.stoppedBy') AS "stoppedBy"
+            FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${reminder.id}`,
+          [{ stoppedBy: member.personId }],
         );
-        assert.deepInclude(listed?.stopped?.by, { personId: member.personId, you: true });
         // Someone who never could see it can't start it again.
         assert.include(
-          yield* FollowUps.start(orgId, readerOf("outsider-a"), reminder.id).pipe(Effect.flip),
+          yield* restartFollowUp(orgId, readerOf("outsider-a"), reminder.id, reminder).pipe(
+            Effect.flip,
+          ),
           { reason: "not_found" },
         );
         assert.isFalse(yield* shown());
-        yield* FollowUps.start(orgId, setter, reminder.id);
+        assert.isTrue(
+          yield* sql.withTransaction(restartFollowUp(orgId, setter, reminder.id, reminder)),
+        );
         assert.isTrue(yield* shown(), `round ${round}: Start again brings it back to Scheduled`);
       }
       yield* TestClock.setTime(at + 600_000);
@@ -1987,7 +1987,7 @@ it.effect(
           AND body LIKE 'Reminder:%' ORDER BY seq`,
         [{ body: "Reminder: Call the shop." }],
       );
-    }).pipe(Effect.provide(Layer.merge(layer, FollowUps.itemsLayer))),
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

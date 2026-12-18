@@ -59,7 +59,6 @@ import {
   type KinConnectionRef,
   type KinConnectionsInput,
   type KinTasksKeysListInput,
-  type KinRecommendationsInput,
   type KinGitHubInput,
   type KinProjectPageInput,
   type KinDealsInput,
@@ -143,7 +142,6 @@ import {
 import { makeKinBankSenders } from "./kinBankSenders.ts";
 import { makeKinMailRules } from "./kinMailRulesRpc.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
-import { makeKinWatches } from "./kinWatches.ts";
 import { makeKinOutsideMedia } from "./kinOutsideMedia.ts";
 
 /** A dropped connection can leave a read pending; "Load earlier" fails after this and offers Retry. */
@@ -326,11 +324,6 @@ export function makeKinClient<R, ER>(
     tag: "kin.tasksKeys.list",
   });
   const readTasksKeys = kinGuardedRead(tasksKeysRead);
-  const recommendationsRead = createKinRpcCommand(runtime, {
-    label: "kin:recommendations:read",
-    tag: "kin.recommendations.list",
-  });
-  const readRecommendations = kinGuardedRead(recommendationsRead);
 
   const memoryRead = createKinRpcCommand(runtime, {
     label: "kin:memory:read",
@@ -849,7 +842,6 @@ export function makeKinClient<R, ER>(
     ...makeKinBankSenders(runtime, kinGuardedRead),
     ...makeKinMailRules(runtime, kinGuardedRead),
     ...makeKinBillSenders(runtime, kinGuardedRead),
-    ...makeKinWatches(runtime, kinGuardedRead),
     ...makeKinOutsideMedia(runtime, kinGuardedRead),
     orgs: createKinQueryAtomFamily(runtime, {
       label: "kin:orgs",
@@ -1248,31 +1240,6 @@ export function makeKinClient<R, ER>(
       }),
       staleTimeMs: 30_000,
       refreshTrigger: kinRefreshOn("people"),
-    }),
-    /**
-     * What Kin suggested to the owner and what came of each: his alone. Read again when a
-     * suggestion moves, or a setting a done row reads live does: an agent, the limit, a connection.
-     */
-    recommendations: createKinQueryAtomFamily(runtime, {
-      label: "kin:recommendations",
-      execute: Effect.fn("KinClient.recommendations")(function* (input: KinRecommendationsInput) {
-        return yield* readRecommendations(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: (target: {
-        readonly environmentId: EnvironmentId;
-        readonly input: KinRecommendationsInput;
-      }) =>
-        Atom.make(
-          (get) =>
-            `${get(kinRefreshOn("recommendations")(target))}|${get(kinRefreshOn("leads")(target))}|${get(kinRefreshOn("budget")(target))}|${get(kinRefreshOn("connections")(target))}`,
-        ),
-    }),
-    /** Its `permissionAtom` is whether Settings shows Recommendations at all. */
-    recommendationAskAgain: createKinRpcCommand(runtime, {
-      label: "kin:recommendation:ask-again",
-      tag: "kin.recommendations.askAgain",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.recId },
     }),
     /** Makes a key for the caller. The answer carries the secret once; nothing here keeps it. */
     tasksKeyIssue: createKinRpcCommand(runtime, {

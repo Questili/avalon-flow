@@ -57,8 +57,6 @@ import * as Repository from "../chat/KinChatRepository.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import { authorise, fingerprint, retireLabels } from "../memory/sensitivity.ts";
 import * as People from "../people/KinPeople.ts";
-import * as Watches from "../watches/KinWatches.ts";
-import { watchReader } from "../watches/readRpcs.ts";
 import { taskNewsBanner } from "../work/assignNotices.ts";
 import { setBudget } from "../work/budgets.ts";
 import * as Docs from "../work/docs.ts";
@@ -467,7 +465,6 @@ it.effect(
         nudge_task: write,
         hand_over_tasks: write,
         add_link: write,
-        restart_watch: write,
         find: read,
         open_project: read,
         open_client: read,
@@ -2863,60 +2860,6 @@ it.effect(
           reason: "not_found",
         },
       );
-    }).pipe(Effect.scoped, Effect.provide(roundTwoLayer)),
-);
-
-it.effect(
-  "Rhea restarts a reachable watch while Arjun is refused and the retry leaves its next look alone",
-  () =>
-    Effect.gen(function* () {
-      const { orgId, sql, make, rhea, arjun } = yield* roundTwo;
-      const task = yield* make("Invented kiln check");
-      const hidden = yield* make("Invented private kiln check", { sensitive: true });
-      const seedWatch = (id: string, recordId: string) =>
-        sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, record_id, about,
-        closes_when, audience, why, set_by_kind, next_look_at, interval_ms, state, created_at, updated_at)
-        VALUES (${orgId}, ${id}, 'task_out', 'task', ${id}, ${recordId}, 'Invented watch',
-          'Task done', 'owner', 'Invented reason', 'code', 100, 100, 'stopped', 0, 0)`;
-      yield* seedWatch("app-watch", task.recordId);
-      yield* seedWatch("key-watch", task.recordId);
-      yield* seedWatch("quiet-watch", hidden.recordId);
-      const reader = yield* watchReader(rhea.app, orgId);
-      const member = yield* watchReader(arjun.app, orgId);
-      const denied = yield* Watches.again(orgId, member, "key-watch").pipe(Effect.flip);
-      refusedLike(yield* arjun.use("restart_watch", { watchId: "key-watch" }), denied.message);
-      const quiet = yield* rhea.use("restart_watch", { watchId: "quiet-watch" });
-      refusedLike(quiet, "Avalon Flow isn't watching that.");
-      assert.deepInclude(quiet.structuredContent, { reason: "not_found" });
-      const [privateWatch] = yield* sql`SELECT state FROM kin_watches
-        WHERE org_id = ${orgId} AND watch_id = 'quiet-watch'`;
-      assert.deepStrictEqual(privateWatch, { state: "stopped" });
-      yield* TestClock.setTime(1_000);
-      const byHand = yield* Watches.again(orgId, reader, "app-watch");
-      const input = { watchId: "key-watch" };
-      hasResult(yield* rhea.use("restart_watch", input), { state: byHand.watch.state });
-      yield* TestClock.setTime(2_000);
-      hasResult(yield* rhea.use("restart_watch", input), { state: byHand.watch.state });
-      const rows = yield* sql`SELECT state, asked_look_at, next_look_at, interval_ms, updated_at
-      FROM kin_watches WHERE org_id = ${orgId} AND watch_id IN ('app-watch', 'key-watch')
-      ORDER BY watch_id`;
-      assert.lengthOf(rows, 2);
-      assert.deepStrictEqual(rows[1], rows[0]);
-      assert.deepInclude(rows[1], { updated_at: 1_000 });
-      const ops = yield* sql<{
-        operation: string;
-        target: string | null;
-        status: string;
-        via: string;
-      }>`SELECT operation, target, status, via
-        FROM kin_operations WHERE org_id = ${orgId} AND operation = 'watches.again' ORDER BY rowid`;
-      assert.isAtLeast(ops.length, 1);
-      assert.strictEqual(ops[0]!.target, "key-watch");
-      assert.strictEqual(ops[0]!.status, "ok");
-      assert.isTrue(ops[0]!.via.startsWith("key:"));
-      const auditRows = yield* sql<{ event: string }>`SELECT event FROM kin_audit
-        WHERE org_id = ${orgId} AND event = 'watch_restarted'`;
-      assert.isAtLeast(auditRows.length, 1);
     }).pipe(Effect.scoped, Effect.provide(roundTwoLayer)),
 );
 

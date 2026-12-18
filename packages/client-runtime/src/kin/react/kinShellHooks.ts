@@ -16,12 +16,7 @@ import {
   type KinSectionChange,
   type KinSectionId,
 } from "../kinShell.ts";
-import type { KinClient } from "../kinClient.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
-
-/** The company's follow-ups, which a section switch changes. */
-export const kinFollowUpsAtom = (kinClient: KinClient, { environmentId, orgId }: KinScreenTarget) =>
-  kinClient.followUps({ environmentId, input: { orgId } });
 
 const noMe = Atom.make<KinAccessMeResult | null>(null);
 
@@ -110,7 +105,6 @@ export function makeKinShellHooks<R, ER>(app: KinHookApp<R, ER>) {
 export function useKinHeldShell(
   shell: KinShell | null | undefined,
   set: (from: KinShell, change: KinSectionChange) => Promise<KinListOutcome<KinShell>>,
-  onSwitched: () => void,
 ) {
   const [saved, setSaved] = useState<KinShell | null>(null);
   const held =
@@ -126,7 +120,6 @@ export function useKinHeldShell(
       const outcome = await set(from, change);
       if (outcome.ok) {
         setSaved(outcome.value);
-        if ("on" in change) onSwitched();
         return null;
       }
       // Changed elsewhere: the host's answer is read again, so drop ours.

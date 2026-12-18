@@ -40,7 +40,6 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerOwnership from "../../serverOwnership.ts";
-import * as Audit from "../audit/Audit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { managedRoots, runClearAllChats } from "../cli/chatsCommand.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -155,8 +154,7 @@ const NOT_CHAT_POINTERS: Record<string, string> = {
     "NOT NULL history: the message a bill came in; bills.ts finds it by join and does without",
   "kin_bill_reads.widget_id":
     "NOT NULL history: always bills:<batch>; bills.ts looks the card up and stops when it is gone",
-  "kin_recommendations.widget_id":
-    "NOT NULL history: the per-chat clear keeps it the same way; KinRecommend checks the card exists",
+  "kin_recommendations.widget_id": "NOT NULL history of retired recommendations; nothing reads it",
   "kin_kept_files.attachment_id": "the kept names of files, checked by the text walk below",
   "kin_file_changes.chat_id":
     "kept as written: Files' record of where a change was made; nothing reads it",
@@ -660,9 +658,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
       target, status)
     VALUES (${orgId}, 'ask-send', ${at}, 'send_mail', 'send', 'agent', ${ana}, 'mcp',
       'client@invented.invalid', 'held')`;
-  const audit = yield* Audit.make;
-  yield* audit.append({ orgId, event: "key_registered" });
-  yield* audit.append({ orgId, event: "key_registered" });
   yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id, source_event,
       said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
     VALUES ('sched-1', ${orgId}, 'weekly', ${ana}, ${anaChat.chatId}, 'src', ${owner.personId},
@@ -1074,7 +1069,6 @@ const WRITTEN = new Set([
   "kin_session_seen",
   "kin_push_about",
   "kin_push_sent",
-  "kin_audit",
   "kin_records",
   "kin_connection_asks",
   "kin_operations",
@@ -1258,11 +1252,6 @@ describe("clearing every chat in a company", () => {
           })),
         );
         assert.deepStrictEqual(after.kin_mail_rules, before.kin_mail_rules);
-        assert.deepStrictEqual(
-          after.kin_audit!.slice(0, before.kin_audit!.length),
-          before.kin_audit,
-        );
-        assert.deepInclude(yield* (yield* Audit.make).verify({ orgId }), { ok: true });
         // Decided proposals stay without their card; undecided ones went with it.
         for (const [table, key, kept] of [
           ["kin_list_proposals", "proposal_id", ["lp-decided"]],

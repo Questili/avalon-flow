@@ -138,7 +138,7 @@ import { answerByReply, askedForCard, questionForCard } from "../questions/openQ
 import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/KinTriggerService.ts";
 import { START_AGAIN_ACTIONS } from "../triggers/deferrals.ts";
-import * as FollowUps from "../watches/followUps.ts";
+import { restartFollowUp } from "../triggers/startAgain.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
@@ -2129,8 +2129,8 @@ const make = Effect.gen(function* () {
       const isOwner = yield* ownerLevel(identity.orgId, identity.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      // The list's own restart: the same sight, state and subject checks, and the restarter's reach.
-      const restarted = yield* FollowUps.restartFollowUp(
+      // The same sight, state and subject checks, and the restarter's reach.
+      const restarted = yield* restartFollowUp(
         identity.orgId,
         {
           personId: identity.personId,
@@ -2714,7 +2714,7 @@ const make = Effect.gen(function* () {
     // A shared chat's own reminder or routine is its asker's, the owner's or a co-owner's.
     const asker = chatOwnAsker(widget);
     // A shared chat's own: its setter, or the owner or a co-owner by their live access.
-    // Start again is decided once, by its own rule (`FollowUps.restartFollowUp`).
+    // Start again is decided once, by its own rule (`restartFollowUp`).
     if (
       asker !== undefined &&
       !(widget.type === "deferral" && request.actionId === "start_again") &&
@@ -4068,7 +4068,6 @@ const make = Effect.gen(function* () {
       for (const item of cleared.waiting)
         yield* hub.publish({ type: "waiting.updated", orgId: chat.orgId, item });
       if (cleared.removedPins) yield* refresh.touch(chat.orgId, "pins");
-      if (cleared.endedSuggestion) yield* refresh.touch(chat.orgId, "recommendations");
       if (cleared.staleSends) yield* refresh.touch(chat.orgId, "connections");
       yield* hub.publish({
         type: "chat.cleared",

@@ -8,7 +8,6 @@ import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
 import { prunePushSent } from "../push/KinPushTopics.ts";
 import { pruneHeldAlerts } from "../work/statements/bankSenderRows.ts";
-import { pruneLooks } from "../watches/KinWatches.ts";
 
 /** How long history stays after its wake-up ended, and how much one pass deletes. */
 const KEEP = Duration.days(90);
@@ -55,8 +54,6 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
       ORDER BY id LIMIT ${BATCH}) RETURNING 1`;
     if (gone.length < BATCH) break;
   }
-  // What Kin checked keeps 30 days (`watches/KinWatches.ts`).
-  yield* pruneLooks(yield* Clock.currentTimeMillis);
   yield* pruneHeldAlerts(now);
   // What pushes told each person of keeps 7 days (`push/KinPushTopics.ts`).
   yield* prunePushSent(yield* Clock.currentTimeMillis);

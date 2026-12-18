@@ -114,7 +114,6 @@ import { KinAvatar } from "./KinAvatar";
 import { KinClientContact } from "./KinClientTouches";
 import { KinAsideNote } from "./KinAttention";
 import { KinRecordFields, useRecordPanelFields } from "./space/RecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import { KinFileList } from "./KinFileList";
 import { KinClientDialog, KinContactDialog, KinProjectDialog } from "./KinWorkForms";
 import { KinNewInvoiceDialog } from "./KinMoneyForms";
@@ -1145,7 +1144,6 @@ function ClientPage(
             record={view.key}
             names={names}
           />
-          <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
         </div>
         <KinRecordFields target={props} record={view.key} list="clients" />
         {main === null && balance === undefined ? null : (

@@ -143,13 +143,6 @@ export const OPERATION_REGISTRY = {
     mark: "change",
     transactional: true,
   },
-  "watches.again": {
-    name: "watches.again",
-    rpcTag: "kin.watches.again",
-    access: accessFromRpc("kin.watches.again"),
-    mark: "change",
-    transactional: true,
-  },
   // A space's rows go through the list's own writer, which applies each person's finer rules.
   "record.add": {
     name: "record.add",

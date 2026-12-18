@@ -549,7 +549,7 @@ export const draftWakes = Effect.fn("KinPulse.draftWakes")(function* (input: {
           ORDER BY record_id`).map((row) => [row.recordId, row.personId]),
   );
   // A project's missing plan, and a deal nobody looks after, are the owner's: the one the
-  // company's suggestions go to (`recommend/ledger.ts`), a stored owner before an inferred one.
+  // company owner, a stored owner before an inferred one.
   const [orgOwner] = due.some((fact) => PROPOSALS.has(fact.sense) && fact.actor._tag !== "person")
     ? yield* sql<{ personId: string }>`SELECT p.person_id AS "personId" FROM kin_people p
         WHERE p.org_id = ${orgId} AND p.removed_at IS NULL

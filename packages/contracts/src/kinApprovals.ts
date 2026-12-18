@@ -1,17 +1,7 @@
 import * as Schema from "effect/Schema";
-import * as Rpc from "effect/rpc/Rpc";
 
-import {
-  EnvironmentAuthorizationError,
-  type AuthEnvironmentScope,
-  AuthKinChatScope,
-} from "./auth.ts";
-import {
-  AuthSessionId,
-  NonNegativeInt,
-  PositiveInt,
-  TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
+import { type AuthEnvironmentScope } from "./auth.ts";
+import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { kinEntityId } from "./kinSchemas.ts";
 import {
   KinAgentId,
@@ -19,7 +9,6 @@ import {
   KinMessageId,
   KinOrgId,
   KinPersonId,
-  KinText,
   KinTrimmedText,
 } from "./kinChat.ts";
 import { CanonicalUtcTimestamp, KinLevel } from "./kinLead.ts";
@@ -273,76 +262,12 @@ export const KinGrant = Schema.Struct({
 });
 export type KinGrant = typeof KinGrant.Type;
 
-export const KinAuditEvent = Schema.Literals([
-  "action_requested",
-  "action_refreshed",
-  "grant_accepted",
-  "grant_rejected",
-  "action_rejected",
-  "action_cancelled",
-  "action_expired",
-  "action_voided",
-  "execution_started",
-  "execution_finished",
-  "execution_reconciled",
-  "execution_held",
-  "key_registered",
-  "key_confirmed",
-  "key_revoked",
-  "credential_check_failed",
-  "watch_restarted",
-]);
-export type KinAuditEvent = typeof KinAuditEvent.Type;
-
-export const KinAuditEntry = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  orgId: KinOrgId,
-  seq: PositiveInt,
-  at: CanonicalUtcTimestamp,
-  event: KinAuditEvent,
-  actionId: Schema.optional(KinActionId),
-  kind: Schema.optional(KinActionKind),
-  target: Schema.optional(KinActionTarget),
-  headSha: Schema.optional(Sha40),
-  grantJti: Schema.optional(KinText),
-  keyThumbprint: Schema.optional(KinKeyThumbprint),
-  deviceLabel: Schema.optional(KinText),
-  sessionId: Schema.optional(AuthSessionId),
-  provenance: Schema.optional(KinProvenance),
-  result: Schema.optional(KinText),
-  prevHash: Hex64,
-  hash: Hex64,
-});
-export type KinAuditEntry = typeof KinAuditEntry.Type;
-
+// One approval card per action, so a client reads the action from a waiting item's widget id.
 const KIN_APPROVAL_WIDGET_PREFIX = "kin-approval:";
 export const kinApprovalWidgetId = (actionId: KinActionId): string =>
   `${KIN_APPROVAL_WIDGET_PREFIX}${actionId}`;
 export const KinApprovalsOrgInput = Schema.Struct({ orgId: KinOrgId });
 export type KinApprovalsOrgInput = typeof KinApprovalsOrgInput.Type;
-export const KinAuditListInput = Schema.Struct({
-  orgId: KinOrgId,
-  afterSeq: Schema.optional(NonNegativeInt),
-  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(200)),
-});
-export type KinAuditListInput = typeof KinAuditListInput.Type;
-/** A stored row that no longer decodes; `kin.audit.verify` reports where the chain breaks. */
-export const KinAuditCorruptEntry = Schema.Struct({
-  seq: PositiveInt,
-  corrupt: Schema.Literal(true),
-});
-export type KinAuditCorruptEntry = typeof KinAuditCorruptEntry.Type;
-export const KinAuditListResult = Schema.Struct({
-  entries: Schema.Array(Schema.Union([KinAuditEntry, KinAuditCorruptEntry])),
-  hasMore: Schema.Boolean,
-});
-export type KinAuditListResult = typeof KinAuditListResult.Type;
-export const KinAuditVerifyResult = Schema.Struct({
-  ok: Schema.Boolean,
-  checked: NonNegativeInt,
-  firstBadSeq: Schema.NullOr(PositiveInt),
-});
-export type KinAuditVerifyResult = typeof KinAuditVerifyResult.Type;
 
 export class KinApprovalError extends Schema.TaggedError<KinApprovalError>()("KinApprovalError", {
   reason: Schema.Union([
@@ -362,30 +287,11 @@ export class KinApprovalError extends Schema.TaggedError<KinApprovalError>()("Ki
   message: Schema.String,
 }) {}
 
-export const KIN_APPROVAL_WS_METHODS = {
-  auditList: "kin.audit.list",
-  auditVerify: "kin.audit.verify",
-} as const;
+export const KIN_APPROVAL_WS_METHODS = {} as const;
 
-const error = Schema.Union([KinApprovalError, EnvironmentAuthorizationError]);
+export const KinApprovalRpcs = [] as const;
 
-export const KinApprovalRpcs = [
-  Rpc.make(KIN_APPROVAL_WS_METHODS.auditList, {
-    payload: KinAuditListInput,
-    success: KinAuditListResult,
-    error,
-  }),
-  Rpc.make(KIN_APPROVAL_WS_METHODS.auditVerify, {
-    payload: KinApprovalsOrgInput,
-    success: KinAuditVerifyResult,
-    error,
-  }),
-] as const;
-
-export const KIN_APPROVAL_RPC_SCOPES = {
-  [KIN_APPROVAL_WS_METHODS.auditList]: AuthKinChatScope,
-  [KIN_APPROVAL_WS_METHODS.auditVerify]: AuthKinChatScope,
-} as const satisfies Record<
+export const KIN_APPROVAL_RPC_SCOPES = {} as const satisfies Record<
   (typeof KIN_APPROVAL_WS_METHODS)[keyof typeof KIN_APPROVAL_WS_METHODS],
   AuthEnvironmentScope
 >;

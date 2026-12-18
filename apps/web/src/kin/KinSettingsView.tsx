@@ -58,7 +58,6 @@ import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
 import { KinSettingsNotifications } from "./settings/KinNotificationsPage";
 import { kinSettingsShown } from "./kinNoCode";
-import { KinRecommendationsSettings } from "./KinRecommendations";
 import {
   kinMovedSettingsSearch,
   openKinSettings,
@@ -85,7 +84,6 @@ import {
 } from "./settings/KinSettingsLayout";
 import { KinRulesPage } from "./settings/KinRulesPage";
 import { KinProfilePage } from "./settings/KinProfilePage";
-import { KinWatchLogPage } from "./settings/KinWatchLogPage";
 import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSettingsModalFrame";
 import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
@@ -103,7 +101,6 @@ const MENU_ICON: Readonly<Record<KinSettingsMenuId, LucideIcon>> = {
 const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
   notifications: BellIcon,
   deals: TrendingUpIcon,
-  watches: EyeIcon,
   host: HardDriveIcon,
 };
 
@@ -143,9 +140,6 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   const dealsOn = useKinSectionOn(environmentId, "deals");
   const deals = seesClients && dealsOn;
   const company = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
-  const recommendations = useAtomValue(
-    kinClient.recommendationAskAgain.permissionAtom(environmentId),
-  );
   const agents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
   // The owner level, or a teammate handed `people`, as the host gates `kin.people.createInvite`.
@@ -155,7 +149,6 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
     company,
     computer: !isChatOnlySession(),
     notifications: true,
-    recommendations,
     deals,
     agents,
     rules,
@@ -451,8 +444,6 @@ function KinSettingsPageBody(props: {
       return <KinAgentsPage {...target} />;
     case "check-ins":
       return <KinCheckInsPage {...target} />;
-    case "watches":
-      return <KinWatchLogPage key={target.orgId} {...target} />;
     case "connections":
       return <KinConnectionsPage />;
     case "sections":
@@ -467,7 +458,5 @@ function KinSettingsPageBody(props: {
       return <KinCompanyPage />;
     case "host":
       return <KinHostPage {...target} />;
-    case "recommendations":
-      return <KinRecommendationsSettings key={target.orgId} {...target} />;
   }
 }

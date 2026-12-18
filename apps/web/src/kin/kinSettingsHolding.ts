@@ -3,11 +3,9 @@ import type { KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation"
 // A whole page found by name: it opens with no row to land on.
 const KIN_SETTING_PAGES: Readonly<Record<string, KinSettingsPage>> = {
   "kin-sections": "sections",
-  "kin-watch-log": "watches",
   "kin-memory": "memory",
   "kin-rules": "rules",
   "kin-host": "host",
-  "kin-recommendations": "recommendations",
 };
 
 // A found Kin setting that Kin's Settings keeps on another page than its app address names.

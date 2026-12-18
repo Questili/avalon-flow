@@ -9,7 +9,6 @@
   "apps/mobile/src/features/chats/notifications/installKinNotifications.ts": 1,
   "apps/mobile/src/features/chats/notifications/kinNotificationSync.ts": 1,
   "apps/mobile/src/features/chats/state/kinJoin.ts": 1,
-  "apps/server/src/kin/audit/Audit.ts": 1,
   "apps/server/src/kin/blocks/KinBlocks.test.ts": 1,
   "apps/server/src/kin/claudeConfinement.ts": 1,
   "apps/server/src/kin/connections/ConnectionsService.ts": 2,

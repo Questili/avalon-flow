@@ -14,7 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { invoiceCandidates } from "../../work/statements/statementReview.ts";
 import { dayIn, formatMoney, formatMoneyPlain, monthOf, shiftMonth } from "../../work/money.ts";
 import { endOfDay, owedInvoices, recordName, startOfDay } from "../../work/recordRows.ts";
-import { BANK_SENDER_RULE, liveHeldMail } from "../../work/statements/bankSenderRows.ts";
+import { liveHeldMail } from "../../work/statements/bankSenderRows.ts";
 import { bankKnown, shortDay } from "../../work/statements/bankKnown.ts";
 import { UNREAD_ALERT_MARKER } from "../../work/statements/bankAlerts.ts";
 import { DISMISSED_ALERT } from "../../work/statements/bankAlertCard.ts";
@@ -75,12 +75,11 @@ export const bankSenderWaiting = Effect.fn("KinPulse.bankSenderWaiting")(functio
   const { orgId, at } = ctx;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ address: string; bankName: string; postedAt: number }>`
-    SELECT s.address, s.bank_name AS "bankName", MAX(r.posted_at) AS "postedAt"
-    FROM kin_recommendations r JOIN kin_bank_senders s
-      ON s.org_id = r.org_id AND s.address = r.subject AND s.state = 'candidate'
-    WHERE r.org_id = ${orgId} AND r.rule = ${BANK_SENDER_RULE} AND r.state = 'open'
-      AND r.ended_at IS NULL AND r.posted_at > ${at - KIN_CHOICE_CARD_TTL_MS} AND r.posted_at <= ${at}
-    GROUP BY s.address ORDER BY s.address`;
+    SELECT s.address, s.bank_name AS "bankName",
+      COALESCE(s.first_seen_at, ${at}) AS "postedAt"
+    FROM kin_bank_senders s
+    WHERE s.org_id = ${orgId} AND s.state = 'candidate'
+    ORDER BY s.address`;
   if (rows.length === 0) return [];
   const held = Map.groupBy(yield* liveHeldMail(orgId, at), (row) => row.address);
   return rows.flatMap(({ address, bankName, postedAt }): ReadonlyArray<SensedFact> => {

@@ -2037,12 +2037,9 @@ it.effect.each([
     });
     if (row.measured === true) {
       const due = Date.UTC(1969, 11, 24);
-      yield* sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, about,
-          closes_when, audience, why, set_by_kind, latest_by, next_look_at, interval_ms,
-          state, closed_at, created_at, updated_at)
-        VALUES (${owner.orgId}, 'follow-up', 'work', 'promise', 'follow-up', 'Follow up',
-          'When finished', 'owner', 'Promised', 'agent', ${due}, ${due}, 3600000,
-          'closed', ${due}, ${due - 1}, ${due})`;
+      yield* sql`INSERT INTO kin_deferral_runs (org_id, item_id, state, due_at, on_due,
+          snapshot_json, updated_at)
+        VALUES (${owner.orgId}, 'follow-up', 'started', ${due}, 'start', '{}', ${due})`;
     }
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });

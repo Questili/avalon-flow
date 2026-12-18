@@ -44,7 +44,7 @@ import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { allowance, readRuns } from "./runs.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
-import { followUpsMoved, LIVE_RUN_STATES, scheduledMoved } from "./wait.ts";
+import { LIVE_RUN_STATES, scheduledMoved } from "./wait.ts";
 
 const absent = new KinChatError({
   reason: "not_found",
@@ -476,7 +476,6 @@ const make = Effect.gen(function* () {
             closed: "cancelled",
             restartable: true,
           });
-          yield* followUpsMoved(orgId);
         }
       }
       const triggers = row.kind === "once" ? [row.id, `deferral:${row.itemId}:heads_up`] : [row.id];

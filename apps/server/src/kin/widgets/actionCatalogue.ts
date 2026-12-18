@@ -56,8 +56,6 @@ import {
 import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { factCardShown } from "../pulse/factCards.ts";
 import { runFactCard } from "../pulse/factCardTaps.ts";
-import { recommendShown, runRecommend } from "../recommend/card.ts";
-import { storedRows } from "../recommend/ledger.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -165,7 +163,6 @@ import {
   type HandoverPlan,
   type LeaverPlan,
   type RelayPlan,
-  type RecommendPlan,
   type InvoiceAmountPlan,
   type IssuePlan,
   type MailPlan,
@@ -1321,51 +1318,6 @@ const dueEntry = (name: "facts.move_due" | "facts.keep_due", kind: DuePlan["kind
     }),
   });
 
-const suggestionShown = (plan: RecommendPlan) => {
-  const shown = recommendShown(plan);
-  return { button: shown.label, line: shown.line };
-};
-/** A suggestion's row while it still waits: none yet while its card is being drawn. */
-const suggestionWaits = Effect.fn("KinActionCatalogue.suggestionWaits")(function* (
-  orgId: KinOrgId,
-  plan: RecommendPlan,
-) {
-  const [row] = yield* storedRows(orgId, { recId: plan.recId }, 1);
-  return row === undefined || row.state === "open";
-});
-
-const suggestionEntry = define({
-  name: "recommend.suggestion",
-  kind: "recommend",
-  protected: true,
-  tapper: CARD_HANDOVERS.recommend,
-  sealedBy: "host",
-  input: HostPlan,
-  shown: (plan: RecommendPlan) => suggestionShown(plan),
-  prepare: Effect.fn("KinActionCatalogue.prepareSuggestion")(function* (
-    input: typeof HostPlan.Type,
-    ctx: HostCtx,
-  ) {
-    const plan = input.plan;
-    if (plan.kind !== "recommend") return yield* notTheKind();
-    if (!(yield* suggestionWaits(ctx.orgId, plan)))
-      return yield* refuse("This suggestion was already answered.");
-    return { plan, ...suggestionShown(plan) };
-  }),
-  check: Effect.fn("KinActionCatalogue.checkSuggestion")(function* (
-    plan: RecommendPlan,
-    ctx: TapCtx,
-  ) {
-    if (!(yield* canTap(ctx, plan)))
-      return yield* notAllowed("Only the owner or a co-owner can answer this.");
-    if (!(yield* suggestionWaits(ctx.tap.orgId, plan)))
-      return yield* stale("this was already answered");
-  }),
-  run: Effect.fn("KinActionCatalogue.runSuggestion")(function* (plan: RecommendPlan, ctx: TapCtx) {
-    return yield* runRecommend(ctx.tap, plan);
-  }),
-});
-
 const handoverPlanShown = (plan: HandoverPlan) => {
   const shown = handoverShown(plan);
   return { button: shown.label, line: shown.line };
@@ -1464,7 +1416,6 @@ const KIN_CARD_ENTRIES = [
   waitedEntry,
   dueEntry("facts.move_due", "move_due"),
   dueEntry("facts.keep_due", "keep_due"),
-  suggestionEntry,
 ] as const;
 
 /** What only an agent's live call can seal: its turn's own chat and writer go into the plan. */

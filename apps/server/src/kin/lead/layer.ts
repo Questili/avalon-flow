@@ -70,9 +70,6 @@ import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import * as FollowUps from "../watches/followUps.ts";
-import * as KinWatchRounds from "../watches/KinWatchRounds.ts";
-import * as KinRecommend from "../recommend/KinRecommend.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
 import { importWork } from "../work/importWork.ts";
 import { fillDraftAmounts, reportIssuedWithoutAmount } from "../gendocs/amounts.ts";
@@ -130,8 +127,6 @@ const routineRuntime = Layer.mergeAll(
   SessionUpkeep.layer,
   KinPulse.layer,
   ArrivalFeed.liveLayer,
-  KinWatchRounds.layer,
-  KinRecommend.layer,
 ).pipe(
   Layer.provideMerge(LeadDelivery.sweepLayer),
   Layer.provideMerge(TriggerScheduler.layer),
@@ -326,8 +321,7 @@ const ownerNotices = OwnerNotices.layer.pipe(Layer.provide(KinChatRepository.lay
 export const memoryLayer = Memory.layer.pipe(
   Layer.provide(ownerNotices),
   Layer.provide(
-    FollowUps.rememberSnapshots.pipe(
-      Layer.provide(TriggerService.syncHooksLayer),
+    TriggerService.syncHooksLayer.pipe(
       Layer.provide(TriggerService.layer),
       Layer.provide(KinChatRepository.layer),
     ),

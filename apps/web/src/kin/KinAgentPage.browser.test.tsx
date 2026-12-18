@@ -126,17 +126,14 @@ async function editRemit(remit: string) {
 }
 
 describe("an agent's page", () => {
-  it("leads straight to what the agent remembers and to what was checked", async () => {
+  it("leads straight to what the agent remembers", async () => {
     setup(null);
     await using _screen = await render(screen());
 
     await userEvent.click(page.getByRole("button", { name: "Memory" }));
-    // What was checked is read-only history, folded with the agent's other details.
-    await userEvent.click(page.getByRole("button", { name: "Advanced" }));
-    await userEvent.click(page.getByRole("button", { name: "What Avalon Flow checked" }));
 
     // Memory opens filtered to this agent, by its name.
-    expect(host.settings).toEqual([["memory", "Finance"], ["watches"]]);
+    expect(host.settings).toEqual([["memory", "Finance"]]);
   });
 
   it("saves a changed remit as only that change, once", async () => {

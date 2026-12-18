@@ -177,11 +177,6 @@ export const weekMeasure = Effect.fn("KinWeekMeasure.read")(function* (input: {
     late: number;
     missed: number;
   }>`WITH commitments AS (
-      SELECT latest_by AS due, CASE WHEN state = 'closed' THEN closed_at END AS done
-      FROM kin_watches WHERE org_id = ${orgId} AND source = 'promise'
-        AND latest_by >= ${from} AND latest_by < ${until}
-        AND (state <> 'stopped' OR closed_at >= latest_by)
-      UNION ALL
       SELECT r.due_at AS due, CASE
           WHEN r.on_due = 'start' AND r.state = 'started' THEN r.updated_at
           WHEN r.on_due = 'remind' THEN CAST(ROUND(unixepoch(m.created_at, 'subsec') * 1000) AS INTEGER)

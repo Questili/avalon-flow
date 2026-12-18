@@ -183,8 +183,6 @@ export const pruneHeldAlerts = Effect.fn("KinBankSenders.pruneHeld")(function* (
     AND sent_at < ${now - HELD_ALERT_WINDOW}`;
 });
 
-export const BANK_SENDER_RULE = "bank_sender";
-
 export const companyAlertMailbox = (sql: SqlClient.SqlClient) =>
   sql`c.person_id IS NULL AND c.state = 'active' AND c.removed_at IS NULL AND c.paused_at IS NULL
     AND c.preset IN ${sql.in(MAIL_PRESETS)}`;

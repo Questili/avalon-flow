@@ -64,7 +64,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/questions/approval.ts": [0, 1, 0, ROUTINE],
   "kin/questions/askPerson.ts": [0, 1, 0, OWN_WORD],
   "kin/questions/openQuestions.ts": [1, 0, 0, SHOWN],
-  "kin/recommend/rules.ts": [0, 2, 0, SHOWN],
   "kin/reply/KinPresence.ts": [0, 1, 0, SHOWN],
   "kin/reply/KinReplyBridge.ts": [3, 0, 0, SHOWN],
   "kin/reply/replyLane.ts": [0, 2, 0, OWN_WORD],

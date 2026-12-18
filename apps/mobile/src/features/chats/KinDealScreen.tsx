@@ -80,7 +80,6 @@ import { useKinDealPage, useKinDealSend } from "./state/useKinDeals";
 import { useKinSectionNamed, useKinShell } from "./state/useKinShell";
 import { useKinInvoiceFromQuote } from "./state/useKinMoneyAnswers";
 import { useKinWorkDirectory, type KinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
-import { KinWatchLine } from "./KinWatchLine";
 import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 
 const useKinAgreement = makeKinAgreement(kinHookApp);
@@ -323,7 +322,6 @@ function KinDealBody(
         )}
       </View>
       <KinAsideNote {...target} record={deal.key} names={names} />
-      <KinWatchLine {...target} recordKey={deal.key} />
       {!props.fieldsOnPage && deal.state === "open" ? (
         <KinRecordFields list="deals" record={deal.key} target={target} />
       ) : null}
