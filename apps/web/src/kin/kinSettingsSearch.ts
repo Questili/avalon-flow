@@ -302,7 +302,7 @@ const KIN_SEARCH_IDS: ReadonlySet<string> = new Set(
 /**
  * What the app's settings search leaves out for Kin: Kin's own settings without a host running
  * Kin, Deal stages while Deals is off, in the Kin web app the coding settings, and over Kin the
- * coding pages the sidebar leaves out until Developer mode (`codingPagesHidden`).
+ * coding pages the sidebar leaves out (`codingPagesHidden`).
  */
 export const kinSettingsSearchHidden =
   (

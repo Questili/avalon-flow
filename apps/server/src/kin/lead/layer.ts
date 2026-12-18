@@ -1,4 +1,3 @@
-import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import * as SocialMcp from "../social/mcp.ts";
@@ -7,7 +6,6 @@ import * as HelperBatch from "./helperBatch.ts";
 import * as SalesMcp from "../sales/mcp.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
-import * as SealedScheduler from "../replay/sealedScheduler.ts";
 import * as Routines from "../triggers/routines.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
 import * as ScheduledTasks from "../triggers/scheduledTasks.ts";
@@ -45,7 +43,6 @@ import { makeDecisionOutsideStampRepairRunner } from "../memory/repairDecisionOu
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
-import { whyHealthState } from "../why/healthState.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
 import * as Cause from "effect/Cause";
@@ -151,7 +148,7 @@ const routineRuntime = Layer.mergeAll(
         const initialPass = yield* OfflineCatchUp.InitialPass;
         return initialPass?.observe(scheduler) ?? scheduler;
       }),
-    ).pipe(Layer.provide(SealedScheduler.layer)),
+    ).pipe(Layer.provide(Scheduler.layer)),
   ),
 );
 const dreamRuntime = DreamRunner.layer.pipe(
@@ -261,7 +258,7 @@ const runner = Layer.effectDiscard(
     const hub = yield* KinChatHub;
     const team = yield* Effect.serviceOption(Team.KinTeam);
     // A cleared chat's messages are gone, so are the words memory quoted from them.
-    if (!(yield* isSealed) && Option.isSome(writer))
+    if (Option.isSome(writer))
       yield* (yield* hub.subscribeAll).pipe(
         Stream.filter((event) => event.type === "chat.cleared"),
         Stream.runForEach((event) => stripQuotes(writer.value, event.orgId)),
@@ -319,7 +316,7 @@ const runner = Layer.effectDiscard(
           runner.start.pipe(Effect.provideContext(context), Effect.withSpan("WakeupRunner.start")),
         ),
       );
-      yield* unlessSealed(startRunner);
+      yield* startRunner;
     }).pipe(Effect.withSpan("KinLead.activate"), forkParked);
   }),
 ).pipe(
@@ -416,7 +413,6 @@ const documents = Layer.merge(Render.layer, PictureRenderer.layer).pipe(
 // Once per item, at every start: what leads tracked before Work existed becomes entries.
 const workImport = Layer.effectDiscard(
   Effect.gen(function* () {
-    if (yield* isSealed) return;
     const memory = yield* Memory.Memory;
     const { repositories } = yield* MemoryConfig.MemoryConfig;
     yield* Effect.forEach(
@@ -446,7 +442,6 @@ const workImport = Layer.effectDiscard(
 // written (`gendocs/amounts.ts`).
 const issuedAmounts = Layer.effectDiscard(
   Effect.gen(function* () {
-    if (yield* isSealed) return;
     const sql = yield* SqlClient.SqlClient;
     // A startup scan across orgs: only those holding such an invoice not yet named.
     const orgs = yield* sql<{ orgId: KinOrgId }>`SELECT DISTINCT n.org_id AS "orgId"
@@ -484,36 +479,32 @@ const issuedAmounts = Layer.effectDiscard(
 );
 // At every start: a draft with a document and no amount takes its document's (`gendocs/amounts.ts`).
 const draftAmounts = Layer.effectDiscard(
-  unlessSealed(
-    fillDraftAmounts().pipe(
-      Effect.tap((filled) =>
-        filled === 0
-          ? Effect.void
-          : Effect.logInfo("Kin gave drafts their documents' amounts", { filled }),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          "Kin couldn't give drafts their documents' amounts; the next start tries again",
-          {
-            cause: Cause.pretty(cause),
-          },
-        ),
-      ),
-      forkParked,
+  fillDraftAmounts().pipe(
+    Effect.tap((filled) =>
+      filled === 0
+        ? Effect.void
+        : Effect.logInfo("Kin gave drafts their documents' amounts", { filled }),
     ),
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "Kin couldn't give drafts their documents' amounts; the next start tries again",
+        {
+          cause: Cause.pretty(cause),
+        },
+      ),
+    ),
+    forkParked,
   ),
 );
 // Once per project, at every start: Kin's projects from before it archived them at creation.
 const earlierProjects = Layer.effectDiscard(
-  unlessSealed(
-    archiveEarlierKinProjects().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Kin couldn't archive its earlier projects; the next start tries again", {
-          cause: Cause.pretty(cause),
-        }),
-      ),
-      forkParked,
+  archiveEarlierKinProjects().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin couldn't archive its earlier projects; the next start tries again", {
+        cause: Cause.pretty(cause),
+      }),
     ),
+    forkParked,
   ),
 );
 const production = withServices(
@@ -551,18 +542,7 @@ const configured = <R, R2>(
   type WithMemory = ReturnType<typeof withMemory>;
   type Runtime = Layer.Layer<never, Layer.Error<WithMemory>, Layer.Services<WithMemory> | R2>;
   const selected = Effect.gen(function* () {
-    if (yield* isSealed) return withMemory(MemoryConfig.layer([]));
     const repositories = yield* MemoryConfig.configuredRepositories;
-    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    if (Option.isSome(sql)) {
-      const orgs = yield* sql.value<{
-        orgId: KinOrgId;
-      }>`SELECT org_id AS "orgId" FROM kin_orgs`.pipe(Effect.orElseSucceed(() => []));
-      whyHealthState(sql.value).memory = new Set([
-        ...orgs.map((row) => row.orgId),
-        ...repositories.map((repo) => repo.orgId),
-      ]);
-    }
     return withMemory(MemoryConfig.layer(repositories));
   }).pipe(Effect.map((layer): Runtime => layer));
   return Layer.unwrap(selected).pipe(

@@ -1,4 +1,3 @@
-import { whyHealthState } from "../why/healthState.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
@@ -1950,7 +1949,6 @@ it.effect.each<{
       row.stored,
     );
     // Plain text reaches the chat here (no send-only voice), so no turn was told to post a page.
-    assert.isUndefined(whyHealthState(sql).pageMisses.get(owner.orgId));
     // As the clients draw it: the first a page under the greeting, never a bubble; all after it
     // ordinary messages under it. Beside its own page, the takeaway is no page of its own.
     if (row.scheduleId === "checkin-morning" && row.page !== true)
@@ -5484,7 +5482,6 @@ it.effect.each(["mixed", "steered"] as const)(
       assert.strictEqual(yield* endingOf(sql, wakeupId), "text");
       assert.lengthOf(fake.prompts, 0);
       // Someone spoke in it: the turn answers them, and isn't judged on a page.
-      assert.isUndefined(whyHealthState(sql).pageMisses.get(orgId));
     }).pipe(Effect.provide(layer)),
 );
 
@@ -5516,8 +5513,6 @@ it.effect.each([
       const send = (words: string) => bridge.send({ orgId, wakeupId, text: words, level: "now" });
       if (go === "its page first") {
         yield* page;
-        // An earlier miss: this check-in's page clears it.
-        whyHealthState(sql).pageMisses.set(orgId, { count: 2, since: 0 });
         yield* send(text);
       } else if (go === "kin_visual refused") {
         yield* bridge.pageFailed(threadId);
@@ -5570,8 +5565,6 @@ it.effect.each([
               : headed,
         ],
       );
-      const paged = go === "its page first" || go === "its page on the second go";
-      assert.strictEqual(whyHealthState(sql).pageMisses.get(orgId)?.count, paged ? undefined : 1);
       assert.lengthOf(fake.prompts, 0);
     }).pipe(Effect.provide(layer)),
 );

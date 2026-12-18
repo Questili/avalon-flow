@@ -1,4 +1,3 @@
-import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import {
   calendarTimeMillis,
@@ -385,8 +384,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     input: KinSocialCheckInput,
   ) {
     yield* ownerOf(people, input.orgId, true);
-    if (yield* isSealed)
-      return yield* invalid("Connecting social accounts is off in a sealed replay.");
     const now = yield* Clock.currentTimeMillis;
     for (const [id, one] of held) if (one.expiresAt <= now) held.delete(id);
     const groups = yield* ownerLevelGroups(input.orgId);
@@ -600,8 +597,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     input: KinSocialLinkInput,
   ) {
     yield* ownerOf(people, input.orgId);
-    if (yield* isSealed)
-      return yield* invalid("Connecting social accounts is off in a sealed replay.");
     const group = yield* ownerLevelGroup(input.orgId, input.groupId);
     if (group === undefined)
       return yield* invalid("Those social accounts aren't connected any more.");
@@ -1761,22 +1756,20 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
 
   // One pass now, one after every change to a card, and one every few minutes.
   const hub = yield* KinChatHub;
-  if (!(yield* isSealed)) {
-    const events = yield* hub.subscribeAll;
-    yield* Stream.runForEach(events, (event) => {
-      if (event.type !== "widget.updated" || event.widget.type !== KIN_SOCIAL_WEEK_CARD)
-        return Effect.void;
-      const card = Cards.readWeek(event.widget.state);
-      const making = Option.isSome(card) && card.value.clientReview?.making === true;
-      return making
-        ? makePreview(event.orgId, event.widget.widgetId).pipe(
-            Effect.provide(context),
-            Effect.catchCause((cause) => Effect.logWarning("Kin social preview failed", { cause })),
-          )
-        : runDue;
-    }).pipe(Effect.forkScoped);
-    yield* Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK)))).pipe(Effect.forkScoped);
-  }
+  const events = yield* hub.subscribeAll;
+  yield* Stream.runForEach(events, (event) => {
+    if (event.type !== "widget.updated" || event.widget.type !== KIN_SOCIAL_WEEK_CARD)
+      return Effect.void;
+    const card = Cards.readWeek(event.widget.state);
+    const making = Option.isSome(card) && card.value.clientReview?.making === true;
+    return making
+      ? makePreview(event.orgId, event.widget.widgetId).pipe(
+          Effect.provide(context),
+          Effect.catchCause((cause) => Effect.logWarning("Kin social preview failed", { cause })),
+        )
+      : runDue;
+  }).pipe(Effect.forkScoped);
+  yield* Effect.forever(runDue.pipe(Effect.andThen(Effect.sleep(TICK)))).pipe(Effect.forkScoped);
 
   return KinSocial.of({
     provider,
@@ -1795,7 +1788,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     week: Effect.fn("KinSocial.week")((scope, input) => week(scope, input), bind),
     pack: Effect.fn("KinSocial.pack")((scope, input) => pack(scope, input), bind),
     isSocialSeat,
-    runDue: unlessSealed(runDue),
+    runDue,
   });
 });
 

@@ -56,7 +56,6 @@ import { cn } from "../lib/utils";
 import { KinCheckInsPage } from "./KinCheckIns";
 import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
-import { kinDeveloperOnAtom } from "./kinDeveloperState";
 import { KinSettingsNotifications } from "./settings/KinNotificationsPage";
 import { kinSettingsShown } from "./kinNoCode";
 import { KinRecommendationsSettings } from "./KinRecommendations";
@@ -129,22 +128,12 @@ function kinSettingsMenu(groups: ReadonlyArray<KinSettingsGroup>): ReadonlyArray
   }));
 }
 
-/**
- * The app's own settings that still matter to whoever runs the server. The rest of T3 Code's
- * settings are about coding threads; they stay a click away under All app settings. Pages only a
- * developer reads show while Developer mode is on.
- */
 const THIS_COMPUTER = [
   { to: "/settings/providers", label: "AI accounts" },
-  { to: "/settings/keybindings", label: "Keyboard shortcuts", developer: true },
   { to: "/settings/access", label: "Sharing & access" },
-  { to: "/settings/connections", label: "Environments", developer: true },
-  // Simulators and emulators for coding agents, not the person's signed-in devices.
-  { to: "/settings/devices", label: "Devices", developer: true },
   { to: "/settings/maintenance", label: "Maintenance" },
   { to: "/settings/about", label: "About" },
   { to: "/usage", label: "Usage" },
-  { to: "/settings/general", label: "All app settings", developer: true },
 ] as const;
 
 function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSettingsGroup> {
@@ -339,7 +328,6 @@ function KinSettingsMenu(props: {
   const target = kinHostKeptTarget(useKinHost());
   const attention = useKinComputerAttention(kinClient, target);
   const [computerOpen, setComputerOpen] = useState(false);
-  const developer = useAtomValue(kinDeveloperOnAtom);
   const menu = kinSettingsMenu(props.groups);
   const computer = props.groups.some((group) => group.id === "computer");
   return (
@@ -393,9 +381,7 @@ function KinSettingsMenu(props: {
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                   {computerOpen
-                    ? kinSettingsShown(
-                        THIS_COMPUTER.filter((item) => developer || !("developer" in item)),
-                      ).map((item) => (
+                    ? kinSettingsShown(THIS_COMPUTER).map((item) => (
                         <SidebarMenuItem key={item.to}>
                           <SidebarMenuButton render={<Link to={item.to} />}>
                             <span className="truncate">{item.label}</span>

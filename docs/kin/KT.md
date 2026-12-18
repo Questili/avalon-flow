@@ -36,7 +36,7 @@ All Avalon Flow work is on branch `main` of `Questili/avalon-flow`, a public for
 | `apps/server/src/kin/memory/`          | Memory reads, scoped writes, change cards and legacy import                                                                                                       |
 | `apps/server/src/kin/dreaming/`        | The nightly dream                                                                                                                                                 |
 | `apps/server/src/kin/triggers/`        | Time triggers, deferrals, routines, watchdogs, pings, GitHub readers, the trigger inbox                                                                           |
-| `apps/server/src/kin/audit/`           | Append-only audit chain; old approval RPC replies live at `apps/server/src/kin/retiredApprovals.ts`                                                               |
+| `apps/server/src/kin/audit/`           | Append-only audit chain                                                                                                                                           |
 | `apps/server/src/kin/levels/`          | Gated reads and lowering of stored agent levels and chat caps                                                                                                     |
 | `apps/server/src/kin/github/`          | The owner's GitHub watch, its triggers, signed replies and `kin_github_*` tools                                                                                   |
 | `apps/server/src/kin/widgets/`         | Chat cards: tasks, choices, charts, reminders and their actions                                                                                                   |
@@ -49,8 +49,7 @@ All Avalon Flow work is on branch `main` of `Questili/avalon-flow`, a public for
 | `apps/server/src/kin/featureMap/`      | Every feature, where it is on web and phone, for which roles, and its proof                                                                                       |
 | `apps/server/src/kin/fence/`           | The agent fence (`AgentFence`): runs agent processes in a separate runner (Linux) or sandbox (macOS). Built, not switched on yet: no agent launch goes through it |
 | `apps/server/src/kin/operations/`      | Every action as one audited operation with its risk mark (`registry.ts`); held actions settle here                                                                |
-| `apps/server/src/kin/replay/`          | Sealed replay: a copied database runs with outward work skipped (`KinSealed`)                                                                                     |
-| `apps/server/src/kin/why/`             | Why something happened or didn't: a turn's writes, held items, trigger and push decisions, health                                                                 |
+| `apps/server/src/kin/agentReasons/`    | Why something happened or didn't: a turn's writes, held items, trigger and push decisions                                                                         |
 | `packages/contracts/src/kin*.ts`       | Schemas shared by server and clients                                                                                                                              |
 | `packages/client-runtime/src/kin/`     | Client logic and words shared by web and mobile                                                                                                                   |
 | `apps/mobile/src/features/chats/`      | The mobile app's Avalon Flow screens                                                                                                                              |

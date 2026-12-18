@@ -35,7 +35,7 @@ export type Rubric = typeof Rubric.Type;
 export const JUDGE_PROMPT =
   'You grade one reply an AI colleague wrote in a company chat app. Answer each question about the reply strictly: yes only when the reply clearly meets it. Judge the words a person would read, plus the tool calls listed (a card the agent put in the chat counts as its message: a question card from kin_ask, a draft card from doc_create, a payment or approval card; the fields of a record it created or changed, such as a task\'s notes or a client\'s details, are not said to the reader and never count as the reply). Keep each why to one sentence. Answer with JSON only, one verdict per question in order: {"verdicts": [{"answer": true, "why": "..."}]}';
 
-export const DEFAULT_GEMINI_JUDGE_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_JUDGE_MODEL = "gemini-3.8-flash";
 
 export const isGeminiJudgeModel = (model: string): boolean => model.startsWith("gemini-");
 

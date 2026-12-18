@@ -53,7 +53,7 @@ import type { KinNumbers } from "./numbers/KinNumbers.ts";
 
 import type { KinFollowUpItems } from "./watches/followUps.ts";
 
-import type { KinWhy } from "./why/KinWhy.ts";
+import type { KinWhy } from "./agentReasons/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
 import type { AgentFence } from "./fence/AgentFence.ts";
 import type { BlobStore } from "./storage/BlobStore.ts";

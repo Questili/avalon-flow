@@ -15,7 +15,6 @@ import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { kinBrandDevPlugin } from "../../scripts/lib/kinBrandDev";
-import { replayBrowserHeaders } from "./src/kin/replayBrowserHeaders";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
@@ -506,7 +505,6 @@ export default defineConfig(({ command, mode }) => {
       host,
       port,
       strictPort: true,
-      ...(process.env.KIN_SEALED === "1" ? { headers: replayBrowserHeaders } : {}),
       allowedHosts,
       // Warm the module graph before first request to avoid serial import transforms over tailnet.
       // Bundled dev ignores this; warmBundledDevPlugin handles it there.

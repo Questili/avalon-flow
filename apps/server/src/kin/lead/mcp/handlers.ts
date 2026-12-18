@@ -46,7 +46,7 @@ import { KinLevelGate } from "../LevelGate.ts";
 import { LeadMemory, resolveLead } from "../LeadMemory.ts";
 import { readPeople } from "../peopleRead.ts";
 import { readKinComputer } from "../../host/agentRead.ts";
-import { readWhy } from "../../why/agentRead.ts";
+import { readWhy } from "../../agentReasons/agentRead.ts";
 import { updatePeople } from "../peopleUpdate.ts";
 import { setAway } from "../awaySet.ts";
 import { updateAgent } from "../agentUpdate.ts";

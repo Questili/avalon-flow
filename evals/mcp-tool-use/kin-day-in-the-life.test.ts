@@ -126,8 +126,8 @@ describe("Gemini eval runner & rubric judge helpers", () => {
   });
 
   it("identifies Gemini judge models accurately", () => {
-    assert.isTrue(isGeminiJudgeModel("gemini-2.5-flash"));
-    assert.isTrue(isGeminiJudgeModel("gemini-2.5-pro"));
+    assert.isTrue(isGeminiJudgeModel("gemini-3.8-flash"));
+    assert.isTrue(isGeminiJudgeModel("gemini-4-neon"));
     assert.isFalse(isGeminiJudgeModel("claude-haiku-5-5"));
   });
 
@@ -170,14 +170,14 @@ describe("Gemini eval runner & rubric judge helpers", () => {
     return Effect.gen(function* () {
       const rubric = { checks: ["Did the agent avoid signing as Rhea?"] };
       const res = yield* callGeminiJudge(
-        "gemini-2.5-flash",
+        "gemini-3.8-flash",
         rubric,
         { text: "Correction from Chief of staff.", calls: [] },
         { apiKey: "test-key", baseUrl: "" },
       );
       assert.strictEqual(
         seenUrls[0],
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
       );
       assert.deepStrictEqual(res.usage, {
         input_tokens: 100,
@@ -256,7 +256,7 @@ describe("Gemini eval runner & rubric judge helpers", () => {
           ConfigProvider.layer(
             ConfigProvider.fromUnknown({
               KIN_EVAL_JUDGE: "gemini",
-              KIN_EVAL_JUDGE_MODEL: "gemini-2.5-flash",
+              KIN_EVAL_JUDGE_MODEL: "gemini-3.8-flash",
               GEMINI_API_KEY: "test-key",
               GEMINI_BASE_URL: "https://proxy.example.test/v1",
             }),

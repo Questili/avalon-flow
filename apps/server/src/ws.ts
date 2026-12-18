@@ -309,7 +309,7 @@ import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
-import * as RpcAuthorization from "./kin/replay/socketPolicy.ts";
+import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
@@ -5264,4 +5264,4 @@ export const layer = Layer.unwrap(
       );
     return makeWsRoute(startRpcServer, connectKinApp);
   }),
-).pipe(Layer.provide(RpcAuthorization.releaseLayer));
+).pipe(Layer.provide(NpmRelease.layer));

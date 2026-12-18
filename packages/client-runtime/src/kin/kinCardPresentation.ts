@@ -32,7 +32,6 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { kinHeldLine } from "./kinAgentRetire.ts";
 import { kinBillBatchCardView, type KinBillBatchCardView } from "./kinBills.ts";
-import { kinApprovalWidgetView, type KinApprovalWidgetView } from "./kinApprovalPresentation.ts";
 import { kinChartCardView, type KinChartView } from "./kinChart.ts";
 import { kinDocCardView, type KinDocCardView } from "./kinDocs.ts";
 import { kinHostTroubleCardView } from "./kinHostCare.ts";
@@ -116,7 +115,6 @@ export type KinCardView =
   | { readonly kind: "visual"; readonly orgId: KinOrgId; readonly visual: KinVisualCardState }
   | { readonly kind: "digest"; readonly digest: KinDigestCardView }
   | { readonly kind: "memory_changes"; readonly changes: KinMemoryChangesCardView }
-  | { readonly kind: "approval"; readonly approval: KinApprovalWidgetView }
   | { readonly kind: "doc"; readonly doc: KinDocCardView }
   | { readonly kind: "statement_review"; readonly review: KinStatementReviewView }
   | { readonly kind: "statement_password"; readonly password: KinStatementPasswordView }
@@ -682,10 +680,6 @@ function kinLiveCardView(
       return Option.isSome(card)
         ? { kind: "digest", digest: kinRoutineView(card.value) }
         : unknown(widget, resolve);
-    }
-    case "approval": {
-      const approval = kinApprovalWidgetView(widget);
-      return approval === null ? unknown(widget, resolve) : { kind: "approval", approval };
     }
     case KIN_DOC_CARD: {
       const doc = kinDocCardView(widget);

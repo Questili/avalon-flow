@@ -9,10 +9,10 @@ import {
   KinOrgId,
   KinPersonId,
   KinWakeupId,
-  KinWhyCode,
   NonNegativeInt,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import { KinWhyCode } from "../agentReasons/schema.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -43,7 +43,7 @@ import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { passiveAsk } from "./passiveAsk.ts";
 import { iso } from "../dayText.ts";
 
-import { rememberTurn } from "../why/turnWrites.ts";
+import { rememberTurn } from "../agentReasons/turnWrites.ts";
 
 const EventJson = Schema.fromJsonString(KinEvent);
 const encodeEvent = Schema.encodeEffect(EventJson);

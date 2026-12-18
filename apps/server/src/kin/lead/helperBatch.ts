@@ -30,7 +30,6 @@ import { inheritSession } from "./OutsideContent.ts";
 import { quote } from "./quote.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
-import { isSealed } from "../replay/sealed.ts";
 import { forkParked } from "../../serverActivation.ts";
 
 /** How many helpers one turn may start, and how long they may read, in minutes. */
@@ -472,7 +471,6 @@ const stopChild = Effect.fnUntraced(function* (
 /** Looks once, after start, for batches a restart left unreported. */
 export const sweepLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    if (yield* isSealed) return;
     const context = yield* Effect.context<
       SqlClient.SqlClient | ThreadManagement.ThreadManagementService | KinChatService
     >();

@@ -28,12 +28,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigation } from "@react-navigation/native";
-import {
-  EnvironmentId,
-  kinApprovalActionIdOf,
-  type KinLeadsListResult,
-  type KinOrgId,
-} from "@t3tools/contracts";
+import { EnvironmentId, type KinLeadsListResult, type KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
@@ -61,7 +56,6 @@ import { KinFoldSection } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 import { useKinInboxShown } from "./state/useKinAttention";
 import { useKinInbox } from "./state/useKinInbox";
-import { KinApprovalCard } from "./widgets/KinApprovalCard";
 
 const NO_ENVIRONMENT = EnvironmentId.make("kin:none");
 type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown> | null;
@@ -343,17 +337,7 @@ export function KinWaitingScreen() {
             chatId: item.chatId,
             ...(item.messageId === null ? {} : { message: item.messageId }),
           });
-        const approvals = view.waiting.flatMap((item) => {
-          const actionId =
-            item.reason === "approval" && item.widgetId !== null
-              ? kinApprovalActionIdOf(item.widgetId)
-              : null;
-          return actionId === null ? [] : [{ item, actionId }];
-        });
-        const rest = view.waiting.filter(
-          (item) => !approvals.some((approval) => approval.item.waitingId === item.waitingId),
-        );
-        const waitingRows = rest.map((item) => {
+        const waitingRows = view.waiting.map((item) => {
           const row = kinWaitingRowView(item, ready.inbox.value.chats, agentNames);
           const ask = row.asking === null ? kinWaitingAskView(item, nowMs) : null;
           return { item, row, ask };
@@ -364,19 +348,6 @@ export function KinWaitingScreen() {
           <>
             {needsHeader}
             {dismissFeedback}
-            {approvals.map(({ item }) => (
-              <View key={item.waitingId} className="gap-1">
-                <KinApprovalCard />
-                <View className="flex-row">
-                  <Button
-                    tone="text"
-                    size="compact"
-                    label="Open in chat"
-                    onPress={() => openChat(item)}
-                  />
-                </View>
-              </View>
-            ))}
             {asks.map(({ item, row, ask }) => (
               <ListSection key={item.waitingId}>
                 {row.opensChat ? (

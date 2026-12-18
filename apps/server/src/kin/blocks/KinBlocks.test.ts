@@ -17,7 +17,6 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../../persistence/Sqlite.ts";
-import { KinSealed } from "../replay/sealed.ts";
 import * as KinBlocks from "./KinBlocks.ts";
 
 it.effect("swallows an insert failure without changing the caller's refusal", () =>
@@ -27,7 +26,7 @@ it.effect("swallows an insert failure without changing the caller's refusal", ()
     assert.isTrue(Exit.isFailure(sqlFailure));
     const refusal = "fixture refusal";
     const result = yield* (yield* KinBlocks.KinBlocks)
-      .record({ rule: "role", attempted: "kin.blocks.top", place: "member", orgId })
+      .record({ rule: "role", attempted: "kin.host.status", place: "member", orgId })
       .pipe(Effect.andThen(Effect.fail(refusal)), Effect.flip);
     assert.strictEqual(result, refusal);
   }).pipe(Effect.provide(KinBlocks.layer.pipe(Layer.provide(Sqlite.layerMemory)))),
@@ -77,23 +76,6 @@ const withTables = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     yield* tables;
     return yield* effect;
   });
-
-it.effect("leaves existing block history unchanged in sealed replay", () =>
-  withTables(
-    Effect.gen(function* () {
-      const blocks = yield* KinBlocks.KinBlocks;
-      const orgId = KinOrgId.make("fixture");
-      const hit = { orgId, rule: "hold.turn_hours", attempted: "turn", place: "chat" } as const;
-      const before = yield* blocks.top(orgId, 7);
-      const buffered: Array<KinBlocks.BlockHit> = [];
-      const sealed = Effect.provideService(KinSealed, { takenAt: NOW });
-      yield* blocks.record(hit).pipe(sealed);
-      yield* blocks.record(hit).pipe(Effect.provideService(KinBlocks.heldBlocks, buffered), sealed);
-      assert.deepStrictEqual(yield* blocks.top(orgId, 7), before);
-      assert.isEmpty(buffered);
-    }),
-  ).pipe(Effect.provide(layer)),
-);
 
 it.effect(
   "groups a company's blocks by rule, attempt and place, most first, within the days asked, leaving out claims",
@@ -219,7 +201,7 @@ it.effect("stores scoped direct chat and release time, and distinguishes the det
         orgId,
         chatId,
         rule: "role",
-        attempted: "kin.blocks.top",
+        attempted: "kin.host.status",
         place: "member",
       } as const;
       yield* blocks.record({ ...role, detail: "owner_level" });
@@ -274,7 +256,7 @@ it.effect("stores scoped direct chat and release time, and distinguishes the det
       const groups = yield* blocks.top(orgId, 7);
       assert.deepStrictEqual(
         groups
-          .filter((row) => row.rule === "role" && row.attempted === "kin.blocks.top")
+          .filter((row) => row.rule === "role" && row.attempted === "kin.host.status")
           .map((row) => [row.detail, row.count]),
         [
           ["owner_level", 3],

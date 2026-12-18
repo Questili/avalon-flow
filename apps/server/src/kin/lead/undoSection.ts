@@ -2,7 +2,6 @@ import type { KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { isSealed } from "../replay/sealed.ts";
 import * as KinSpaces from "../spaces/KinSpaces.ts";
 import { cutText } from "../text.ts";
 import { parseChanges } from "../work/recordRows.ts";
@@ -64,7 +63,6 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
       line: `List ${shown(name)} created; Lists → List settings → Put this list away`,
     });
 
-  const native = (yield* isSealed) ? "kin_replay_native_schedules" : "scheduled_tasks";
   const schedules = yield* sql<{
     wakeupId: string;
     at: number;
@@ -75,7 +73,7 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
       EXISTS (SELECT 1 FROM kin_lead_tool_calls setup WHERE setup.org_id = w.org_id
         AND setup.wakeup_id = w.wakeup_id AND setup.call_key = 'setup:' || s.schedule_id
         AND setup.request_hash = 'schedule') AS created
-    FROM kin_schedules s JOIN ${sql.literal(native)} n USING(task_id)
+    FROM kin_schedules s JOIN scheduled_tasks n USING(task_id)
     JOIN kin_events e ON e.org_id = s.org_id AND e.event_id = s.source_event AND e.agent_id = s.agent_id
     JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
     JOIN kin_lead_tool_calls c ON c.org_id = w.org_id AND c.wakeup_id = w.wakeup_id

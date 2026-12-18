@@ -13,7 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { forkParked } from "../../serverActivation.ts";
 import { HOUR_MS, MINUTE_MS } from "../durations.ts";
-import { isSealed } from "../replay/sealed.ts";
 import { KinHostCare } from "./KinHostCare.ts";
 import { SKIP_KEEP_MS } from "./offlineSkips.ts";
 import * as Status from "./statusRows.ts";
@@ -229,7 +228,6 @@ const initialPassLayer = (reportOffline: boolean) =>
   Layer.effect(
     InitialPass,
     Effect.gen(function* () {
-      if (yield* isSealed) return undefined;
       const sql = yield* SqlClient.SqlClient;
       const care = reportOffline ? yield* Effect.serviceOption(KinHostCare) : Option.none();
       const started = yield* Deferred.make<ReadonlyMap<KinOrgId, number> | null>();

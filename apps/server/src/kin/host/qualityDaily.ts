@@ -13,7 +13,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { isSealed } from "../replay/sealed.ts";
 import { dailyWindow } from "./dailyWindow.ts";
 
 type QualityEvent =
@@ -31,7 +30,6 @@ export const recordQualityEvent = Effect.fn("KinQualityDaily.record")(function* 
   orgId: KinOrgId,
   ...[kind, ok, detail]: QualityEvent
 ) {
-  if (yield* isSealed) return;
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
   // A check-in can still own the writer. Don't wait for it or let a detached write

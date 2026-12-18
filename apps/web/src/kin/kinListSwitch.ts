@@ -31,7 +31,6 @@ import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 
 import { kinClient } from "./kinClient";
-import { toggleKinDeveloperPanel } from "./kinDeveloperState";
 import { KIN_PLACE_PATH, KIN_SPACE_PATH } from "./kinPlacePaths";
 import type { KinWorkTarget } from "./useKinWork";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
@@ -362,14 +361,6 @@ export function registerKinListCommands(
         event.stopPropagation();
         if (event.repeat) return;
         void router.navigate({ href: kinReturnHref() });
-      },
-      "kin.developer": (event) => {
-        const host = registry.get(kinHostAtom);
-        if (host._tag !== "host") return false;
-        if (!registry.get(kinClient.blocksTopRead.permissionAtom(host.environmentId))) return false;
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) toggleKinDeveloperPanel();
       },
     },
     { keybindings },

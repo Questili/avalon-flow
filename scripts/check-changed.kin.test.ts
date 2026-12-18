@@ -63,7 +63,6 @@ it.each([
     "apps/server/src/kin/agentWorkLimits.ts",
     ["budgets", "wire", "limits", "kinTree", "serverTree"],
   ],
-  [".agents/skills/verify-kin/scripts/owner-devices.sh", ["releaseCheck"]],
   [
     "packages/client-runtime/src/kin/kinOutbox.ts",
     ["phone", "wire", "outboxMobile", "client", "places"],
@@ -83,10 +82,7 @@ it.each([
     rpc: ["apps/server/src/kin/tasksKey/reach.test.ts", "apps/server/src/kin/rpcAccess.test.ts"],
     pattern: ["evals/mcp-tool-use/pattern.test.ts"],
     case: ["evals/mcp-tool-use/kin-checks.test.ts"],
-    leaver: [
-      "apps/server/src/kin/people/leaver.test.ts",
-      "apps/server/src/kin/replay/import.test.ts",
-    ],
+    leaver: ["apps/server/src/kin/people/leaver.test.ts"],
     phone: [
       "apps/mobile/src/features/chats/contract/mcpAppWebView.kin-contract.test.ts",
       "apps/mobile/src/features/chats/widgets/kinVisualMessage.test.ts",
@@ -109,7 +105,6 @@ it.each([
       "apps/server/src/kin/pictures/picture.test.ts",
       "apps/server/src/kin/lead/sharedChatTools.test.ts",
     ],
-    releaseCheck: ["scripts/kin-release-check.test.ts"],
     seats: [
       "apps/server/src/kin/mcp/outsideWork.test.ts",
       "apps/server/src/kin/mcp/KinToolGate.test.ts",

@@ -179,8 +179,6 @@ import {
 import { KinComposerContextStrip } from "./KinComposerContextStrip";
 import { KinApprovalDock } from "./KinApprovalDock";
 import { KinWorkTrail } from "./KinWorkTrail";
-import { useKinDeveloperHints } from "./KinDeveloper";
-import { kinDeveloperChatHints, kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
 import { KinStandInLine } from "./KinStandInLine";
 import { kinLazy, KinLazy } from "./KinLazy";
@@ -950,10 +948,6 @@ function KinChatFeed(props: {
     return true;
   };
 
-  const developerHints = useKinDeveloperHints(environmentId);
-  const hints = developerHints
-    ? kinDeveloperChatHints(live.messages, { presence, connected })
-    : null;
   const canReply = feed.composer === "open";
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
@@ -987,9 +981,6 @@ function KinChatFeed(props: {
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           previewKey={previewKey}
           connected={connected}
-          developer={
-            hints === null ? null : { chatId: props.chatId, hint: kinDeveloperHint(message, hints) }
-          }
           mentionNames={session.mentionNames}
           seenBy={
             ownLatest?.messageId === message.messageId && connected ? (
@@ -1274,7 +1265,6 @@ function KinChatFeed(props: {
             streamed.reactions,
             reactions.canReact,
             display,
-            hints,
             canReply,
           ]}
           estimatedItemSize={72}

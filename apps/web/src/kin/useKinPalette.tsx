@@ -10,7 +10,6 @@ import { useGT, useMessages } from "gt-react";
 import {
   BotIcon,
   BrainIcon,
-  CodeXmlIcon,
   FileTextIcon,
   ListChecksIcon,
   MessagesSquareIcon,
@@ -26,12 +25,9 @@ import {
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
 import { useOpenKinAgentPage, useKinPaletteAgents } from "./kinAgentPageLink";
-import { KIN_DEVELOPER_COPY } from "@t3tools/client-runtime/kin/kinBlocks";
-import { KIN_DEVELOPER_PANEL_COPY } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
 import { isInKinDesktopWindow } from "./kinDesktopWindow";
-import { kinDeveloperOnAtom, openKinDeveloperPanel, setKinDeveloperOn } from "./kinDeveloperState";
 import { kinListShownAt, kinReturnHref } from "./kinListSwitch";
 import { kinSearchHitPlace } from "./kinPlaces";
 import { kinNewLeadTarget, noKinLeadPermissionAtom, openKinLeadForm } from "./KinNewLeadButton";
@@ -108,11 +104,6 @@ export function useKinPalette(input: {
       ? noKinLeadPermissionAtom
       : kinClient.inviteCreate.permissionAtom(kinNewLead.environmentId),
   );
-  const canDevelop = useAtomValue(
-    kinNewLead === null
-      ? noKinLeadPermissionAtom
-      : kinClient.blocksTopRead.permissionAtom(kinNewLead.environmentId),
-  );
   const ownerLevel = useAtomValue(
     kinNewLead === null ? noKinLeadPermissionAtom : kinOwnerLevelHereAtom(kinNewLead.environmentId),
   );
@@ -142,7 +133,6 @@ export function useKinPalette(input: {
       team: canManageKinTeam,
     }).flatMap((group) => group.pages),
   );
-  const developerOn = useAtomValue(kinDeveloperOnAtom);
   const kinAgents = useKinPaletteAgents(kinNewLead, canCreateKinLead);
   const kinShell = useKinShell(kinNewLead?.environmentId ?? null);
   const kinChatRows = useKinChatRows(
@@ -254,40 +244,6 @@ export function useKinPalette(input: {
         // As the list's Add teammate: the Team page opens with its form up.
         appAtomRegistry.set(kinTeamAddRequestAtom, true);
         openKinSettings(router.history, "team");
-      },
-    });
-  }
-
-  if (kinNewLead !== null && canDevelop) {
-    actionItems.push({
-      kind: "action",
-      value: "action:kin-developer-panel",
-      searchTerms: [
-        "kin",
-        "developer",
-        "panel",
-        "debug",
-        "blocked",
-        "why",
-        "overlay",
-        "notifications",
-      ],
-      title: KIN_DEVELOPER_PANEL_COPY.open,
-      icon: <CodeXmlIcon className={ITEM_ICON_CLASS} />,
-      shortcutCommand: "kin.developer",
-      run: async () => {
-        if (!developerOn) setKinDeveloperOn(true);
-        openKinDeveloperPanel();
-      },
-    });
-    actionItems.push({
-      kind: "action",
-      value: "action:kin-developer",
-      searchTerms: ["kin", "developer", "debug", "blocked", "blocks", "rules", "overlay", "mode"],
-      title: developerOn ? KIN_DEVELOPER_COPY.turnOff : KIN_DEVELOPER_COPY.turnOn,
-      icon: <CodeXmlIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        setKinDeveloperOn(!developerOn);
       },
     });
   }

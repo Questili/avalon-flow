@@ -48,7 +48,7 @@ node scripts/kin-verify.ts connector-journeys --fresh --down
 node scripts/kin-verify.ts verify connector-journeys --fresh --down
 ```
 
-Driven from one declarative table (`scripts/kin-verify/connector-journeys.table.ts`) and a known-gaps file (`scripts/kin-verify/connector-journeys.known-gaps.json`). Cells failing on `main` are asserted as the desired behavior and recorded with their fixing branch in `connector-journeys.known-gaps.json`: a run is green only when every listed gap still fails and every other cell passes, so a PR fixing a gap must remove its line. Writes `GRID.md` and `grid.json` into the scenario's evidence folder. Also wired as the `connector-journeys` stage of `scripts/kin-release-check.ts`.
+Driven from one declarative table (`scripts/kin-verify/connector-journeys.table.ts`) and a known-gaps file (`scripts/kin-verify/connector-journeys.known-gaps.json`). Cells failing on `main` are asserted as the desired behavior and recorded with their fixing branch in `connector-journeys.known-gaps.json`: a run is green only when every listed gap still fails and every other cell passes, so a PR fixing a gap must remove its line. Writes `GRID.md` and `grid.json` into the scenario's evidence folder.
 
 ## Start, check, stop
 
@@ -231,8 +231,6 @@ bash .agents/skills/verify-kin/scripts/relay-owner-to-member.sh   # one, on the 
 
 `provider-conformance.sh <provider instance id> <model> [effort]` is the live half of the providers' conformance suite and is not in `run-all.sh`: it spends real model turns. It runs fourteen fixed turns (a plain reply, a Kin tool, a deferred tool, a choice card, a picture, scanned, text and compressed PDFs, a spreadsheet, the owner's signed shell and the web, then a teammate's same picture and PDF and no shell) and prints a table. Start the instance with `KIN_VERIFY_REAL_MODELS=1` and the provider's credentials in its environment (without it, `up` puts failing provider CLIs first on the server's `PATH` and drops provider keys); see [Providers for Kin agents](../../../docs/kin/providers.md).
 
-`node scripts/kin-release-check.ts` runs all ten with the models, property tests and UI fuzz before a release ([Releasing Kin](../../../docs/operations/kin-release.md)).
-
 A script that sees a known product bug prints a `known` line on stderr instead of passing
 silently. Write a new script from `lib.sh`: `kv`, `fail`, `pass`, `known`, `expect_in`, `expect_not_in`,
 `expect_row`, `expect_no_row`, `rows`, `keep` (saves an output into the evidence folder),
@@ -247,27 +245,6 @@ break the behaviour in the product, watch it fail, and revert.
   chat. A screen that fails to load hides everything; check it loaded.
 - A claim about mail needs `mail sent` before and after; count, thread and `inReplyTo`.
 - A claim that something happens once needs the second attempt and its refusal.
-
-## Benchmark
-
-`node scripts/kin-bench.ts --out <dir>` measures speed and prompt size on the `bench` seed: Ambermill
-at a busy year's size (a 2,000-message group with chart and choice cards, 500 tasks, 200 clients,
-300 docs, 12 months of invoices and expenses). It seeds its own instance (`bench`) from cold, then:
-
-- captures the real prompt of each turn kind on the dev server, with the scripted agent keeping
-  every prompt it is sent (`<verify dir>/capture-prompts`); tokens are UTF-8 bytes / 4;
-- restarts the server as an installed host runs it (`t3 serve`, the production web build it
-  serves itself) and times start-up and the hot reads;
-- walks the web client in the owner's headless Chrome (cold load, long chat, switching, the four
-  dock places, a task sheet, typing, scrolling, idle CPU) with WebSocket frames from CDP;
-- opens all five people's browsers and counts what each receives after one change.
-
-It writes `baseline-<commit>.json`, `.md` and `report.html`, then stops everything with `down`.
-A run takes about 15 minutes; `--runs <n>` sets samples per action (default 5), `--reuse` skips
-re-seeding, and `--only prompts` captures just the prompts and tool lists (about 4 minutes). A tool
-listed as deferred (`_meta` anthropic/alwaysLoad false) counts apart from the upfront ones. `--compare <old.json> [--threshold 15]` adds old, new and change per metric and flags
-what got worse. `--render <run.json> --findings <findings.json>` redraws the page with a written
-"what stands out" list (`[{title, number, cause, where, worth}]`). It never calls a model.
 
 ## Phone
 

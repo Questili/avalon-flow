@@ -96,7 +96,6 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { cn } from "../lib/utils";
 import { kinChatRowWords } from "./kinChatRowTime";
 import { useKinPageVisible } from "./KinSinceLookedLine";
-import { ApproveOnPhone } from "./ApproveOnPhone";
 import { KinRestoreButton, useKinRestore } from "./KinAgentRetire";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
@@ -1072,7 +1071,6 @@ export function KinWaiting(props: {
                 {row.asking === null ? null : (
                   <span className="text-xs text-muted-foreground">{row.asking}</span>
                 )}
-                {item.reason === "approval" ? <ApproveOnPhone /> : null}
               </>
             );
             return (

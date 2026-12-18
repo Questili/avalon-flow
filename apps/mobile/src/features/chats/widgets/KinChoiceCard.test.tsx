@@ -307,7 +307,6 @@ vi.mock("../components/KinSenderAddress", () => ({
   KinAddressSentence: ({ text }: Props) => <span>{text as string}</span>,
 }));
 // The other cards a widget can be, and what a message row draws besides its words.
-vi.mock("./KinApprovalCard", () => ({ KinApprovalCard: () => null }));
 vi.mock("./KinBillBatchCard", () => ({ KinBillBatchCard: () => null }));
 vi.mock("./KinChart", () => ({ KinChart: () => null }));
 vi.mock("./KinCountryCard", () => ({ KinCountryCard: () => null }));

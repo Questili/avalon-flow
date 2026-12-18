@@ -27,7 +27,6 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { memoryReader } from "../connections/privateTurn.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
-import { isSealed } from "../replay/sealed.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
@@ -1346,7 +1345,7 @@ const make = Effect.gen(function* () {
     const paths = yield* pathsFor(orgId);
     const readTarget = readDirFor(paths, view);
     // Check-ins and shared turns also need the project root, but must not erase a running turn's files.
-    if ((view !== undefined || turn?.files === true) && !(yield* isSealed)) {
+    if (view !== undefined || turn?.files === true) {
       if (turn?.files === true) yield* discardFolder(orgId, readTarget);
       yield* io(orgId, "prepareWakeup", fs.makeDirectory(readTarget, { recursive: true }));
     }

@@ -45,7 +45,6 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import { scheduledWake } from "../pulse/briefPage.ts";
-import { whyHealthState } from "../why/healthState.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1058,21 +1057,10 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
       Effect.orElseSucceed(() => []),
     );
-  // A schedule's turn that said something without its page: the text stood in for it (the page
-  // repair above), and Health counts the miss.
   const notePageMiss = Effect.fn("KinReplyBridge.notePageMiss")(
     function* (wake: Wake) {
       if (!(yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane))) return;
-      const misses = whyHealthState(sql).pageMisses;
-      // A later page clears the count, as the pulse's next good run clears its error.
-      if (yield* postedPage(wake)) {
-        misses.delete(wake.orgId);
-        return;
-      }
-      if (!wake.replied) return;
-      const now = yield* Clock.currentTimeMillis;
-      const before = misses.get(wake.orgId);
-      misses.set(wake.orgId, { count: (before?.count ?? 0) + 1, since: before?.since ?? now });
+      if (!wake.replied || (yield* postedPage(wake))) return;
       yield* Effect.logWarning("Kin scheduled turn posted no page", {
         orgId: wake.orgId,
         wakeupId: wake.wakeupId,
