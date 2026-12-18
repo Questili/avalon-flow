@@ -22,11 +22,12 @@ export function KinApprovalDock({
   direct,
 }: KinApprovalDockProps) {
   const gt = useGT();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const { item, positionLabel } = docks;
   if (item === null || viewerPersonId === null || !item.widget.awaiting.includes(viewerPersonId))
     return null;
   const { widget } = item;
+  const heading = item.kind === "approval" ? gt`Review before confirming` : gt`Question for you`;
   return (
     <ComposerBanner.Root detached>
       <div className="flex min-w-0 items-center gap-1 px-2">
@@ -42,11 +43,7 @@ export function KinApprovalDock({
             <ChevronDownIcon className="size-4 shrink-0" />
           )}
           <span className="truncate font-medium">
-            {collapsed
-              ? item.inline.ask.question
-              : item.kind === "approval"
-                ? gt`Review before confirming`
-                : gt`Question for you`}
+            {collapsed ? `${heading} · ${item.inline.ask.question}` : heading}
           </span>
         </button>
         {positionLabel === null ? null : (

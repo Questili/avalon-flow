@@ -1384,7 +1384,7 @@ function KinChatFeed(props: {
           <>
             {paused === null ? null : <KinPausedLine environmentId={environmentId} {...paused} />}
             {connected && chat.live && trail.steps.length > 0 ? (
-              <div className="pb-2">
+              <ComposerSurface.Shell className="pb-2">
                 <KinWorkTrail
                   environmentId={environmentId}
                   trail={trail}
@@ -1392,17 +1392,17 @@ function KinChatFeed(props: {
                   onStop={onStop}
                   openStep={openStep}
                 />
-              </div>
+              </ComposerSurface.Shell>
             ) : null}
             {docks.item === null ? null : (
-              <div className="pb-2">
+              <ComposerSurface.Shell className="pb-2">
                 <KinApprovalDock
                   docks={docks}
                   environmentId={environmentId}
                   viewerPersonId={props.viewer.personId}
                   direct={session.direct}
                 />
-              </div>
+              </ComposerSurface.Shell>
             )}
             <KinComposer
               handle={composerHandle}

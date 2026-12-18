@@ -26,12 +26,13 @@ export function KinApprovalDock({
   direct,
 }: KinApprovalDockProps) {
   const gt = useGT();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const access = useAtomValue(kinAccessAtom(connectionAtomRuntime, environmentId));
   const { item, positionLabel } = docks;
   if (item === null || viewerPersonId === null || !item.widget.awaiting.includes(viewerPersonId))
     return null;
   const { widget } = item;
+  const heading = item.kind === "approval" ? gt`Review before confirming` : gt`Question for you`;
   return (
     <View className="max-h-[40%] shrink rounded-[20px] bg-card-alt">
       <View className="flex-row items-center px-2">
@@ -51,11 +52,7 @@ export function KinApprovalDock({
             className="flex-1 font-t3-medium text-foreground-secondary"
             numberOfLines={1}
           >
-            {collapsed
-              ? item.inline.ask.question
-              : item.kind === "approval"
-                ? gt`Review before confirming`
-                : gt`Question for you`}
+            {collapsed ? `${heading} · ${item.inline.ask.question}` : heading}
           </Text>
         </Pressable>
         {positionLabel === null ? null : (
