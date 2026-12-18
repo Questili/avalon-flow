@@ -9,7 +9,10 @@ import {
   kinWaitingAway,
   kinWaitingChatView,
   kinWaitingCount,
+  kinWaitingEdit,
   kinWaitingListView,
+  kinWaitingMove,
+  kinWaitingQueue,
   kinWaitingRows,
   kinWaitingSendFailed,
   kinWaitingStep,
@@ -447,5 +450,54 @@ describe("kinWaitingCount", () => {
     expect(kinWaitingCount([])).toBeNull();
     expect(kinWaitingCount(kinWaitingRows(twoWaiting().items, "s-1"))).toBe("2 waiting");
     expect(kinWaitingCount(kinWaitingRows(twoWaiting().items, "s-2"))).toBe("2 held");
+  });
+});
+
+describe("the inline queue", () => {
+  const item = (id: string, elsewhere = false) => ({
+    id,
+    body: `Message ${id}`,
+    createdAt: T(0),
+    session: "s1",
+    held: null,
+    error: null,
+    ...(elsewhere ? { elsewhere: true as const } : {}),
+  });
+  const state: KinWaitingState = {
+    ...KIN_WAITING_EMPTY,
+    items: [item("a"), item("b"), item("c"), item("d", true)],
+  };
+  const ids = (next: KinWaitingState) => next.items.map((one) => one.id).join("");
+
+  it("reorders this window's messages, never past or of another window's", () => {
+    expect(ids(kinWaitingMove(state, "c", 0))).toBe("cabd");
+    expect(ids(kinWaitingMove(state, "a", 2))).toBe("bcad");
+    expect(kinWaitingMove(state, "c", 3)).toBe(state);
+    expect(kinWaitingMove(state, "d", 0)).toBe(state);
+    expect(kinWaitingMove(state, "a", 0)).toBe(state);
+  });
+
+  it("edits in place keeping its turn, and lists each row's place and moves", () => {
+    const edited = kinWaitingEdit(state, "b", "  Friday works  ");
+    expect(edited.items.map((one) => one.body)).toEqual([
+      "Message a",
+      "Friday works",
+      "Message c",
+      "Message d",
+    ]);
+    expect(kinWaitingEdit(state, "b", "   ")).toBe(state);
+    expect(
+      kinWaitingQueue(kinWaitingRows(state.items, "s1")).map((row) => [
+        row.position,
+        row.canMoveUp,
+        row.canMoveDown,
+        row.canAct,
+      ]),
+    ).toEqual([
+      [1, false, true, true],
+      [2, true, true, true],
+      [3, true, false, true],
+      [4, false, false, false],
+    ]);
   });
 });

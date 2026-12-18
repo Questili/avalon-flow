@@ -398,6 +398,90 @@ export function selectKinInboxView(state: KinInboxState): KinInboxView {
   };
 }
 
+// Who a chat waits on: the viewer, someone else who is on it, or someone else gone quiet.
+
+/**
+ * `needsYou`: something waits on the viewer. `stalled`: it waits on someone else (a teammate's
+ * answer, an agent's run) and nothing has moved for too long. `covered`: someone else has it and
+ * it is moving. `quiet`: nothing waits.
+ */
+export type KinThreadStatus = "needsYou" | "stalled" | "covered" | "quiet";
+
+/** A teammate's answer unanswered this long is stalled. */
+export const KIN_WAITS_FOR_STALLED_MS = 24 * 60 * 60_000;
+/** An agent's run with nothing new in the chat this long is stalled. */
+export const KIN_WORK_STALLED_MS = 30 * 60_000;
+
+const STATUS_ORDER: Record<KinThreadStatus, number> = {
+  needsYou: 0,
+  stalled: 1,
+  covered: 2,
+  quiet: 3,
+};
+
+/** Higher first: needs you, then stalled above covered, then quiet. */
+export const kinThreadStatusOrder = (a: KinThreadStatus, b: KinThreadStatus) =>
+  STATUS_ORDER[a] - STATUS_ORDER[b];
+
+export function kinThreadStatus(input: {
+  readonly chat: Pick<KinChatSummary, "chatId" | "orgId" | "createdAt" | "lastMessageAt">;
+  /** The viewer's own waiting count here (`KinInboxRow.waitingCount`). */
+  readonly waitingCount: number;
+  /** An agent is on it now; pass the paused-aware value where the list has one. */
+  readonly working: boolean;
+  /** What waits on others (`KinInboxView.waitsFor`), any chat's. */
+  readonly waitsFor: ReadonlyArray<KinWaitsForGroup>;
+  readonly now: number;
+}): KinThreadStatus {
+  if (input.waitingCount > 0) return "needsYou";
+  const { chat, now } = input;
+  let oldestAsk: number | null = null;
+  for (const group of input.waitsFor)
+    for (const item of group.items) {
+      if (item.chatId !== chat.chatId || item.orgId !== chat.orgId || item.resolvedAt !== null)
+        continue;
+      const at = Date.parse(item.createdAt);
+      if (!Number.isNaN(at) && (oldestAsk === null || at < oldestAsk)) oldestAsk = at;
+    }
+  if (oldestAsk === null && !input.working) return "quiet";
+  if (oldestAsk !== null && now - oldestAsk >= KIN_WAITS_FOR_STALLED_MS) return "stalled";
+  if (input.working) {
+    const moved = Date.parse(chat.lastMessageAt ?? chat.createdAt);
+    if (!Number.isNaN(moved) && now - moved >= KIN_WORK_STALLED_MS) return "stalled";
+  }
+  return "covered";
+}
+
+export const KIN_THREAD_GROUP_COPY = {
+  needsYou: "Needs you",
+  waitingOnOthers: "Waiting on others",
+  stalled: "Stalled",
+  covered: "Covered",
+} as const;
+
+/**
+ * The Needs you and Waiting on others groups, each in the list's own order: stalled chats lead
+ * Waiting on others, so what went quiet is seen before what is in hand.
+ */
+export function kinThreadGroups<Row>(
+  rows: ReadonlyArray<Row>,
+  statusOf: (row: Row) => KinThreadStatus,
+): {
+  readonly needsYou: ReadonlyArray<Row>;
+  readonly waitingOnOthers: ReadonlyArray<Row>;
+  readonly rest: ReadonlyArray<Row>;
+} {
+  const tagged = rows.map((row, index) => ({ row, index, status: statusOf(row) }));
+  const others = tagged
+    .filter((one) => one.status === "stalled" || one.status === "covered")
+    .sort((a, b) => kinThreadStatusOrder(a.status, b.status) || a.index - b.index);
+  return {
+    needsYou: tagged.filter((one) => one.status === "needsYou").map((one) => one.row),
+    waitingOnOthers: others.map((one) => one.row),
+    rest: tagged.filter((one) => one.status === "quiet").map((one) => one.row),
+  };
+}
+
 // One chat's feed
 
 export const KinChatState = Schema.Struct({

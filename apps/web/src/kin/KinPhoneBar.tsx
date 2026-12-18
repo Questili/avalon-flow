@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import {
   KIN_DOCK_PLACES,
   KIN_PROSPECTS_NAME,
@@ -12,7 +13,7 @@ import { FolderIcon, ListIcon, MessagesSquareIcon } from "lucide-react";
 
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
-import { kinDestinationAt, kinDestinationLink } from "./kinListSwitch";
+import { kinDestinationAt, kinDestinationLink, kinInboxUnreadAtom } from "./kinListSwitch";
 import { useKinNavLayout } from "./KinNavPins";
 import { kinNavRowOf, useKinNavDirectory, type KinNavSpace } from "./kinNavSpaces";
 import { KIN_SPACE_PATH } from "./kinPlaces";
@@ -20,6 +21,7 @@ import { kinPlacesAtom } from "./kinPlacesAtom";
 import { kinSpaceLucide } from "./kinSpaceIcon";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinSeesClients } from "./useKinOwnerLevel";
+import { useKinTasksNeedsYou } from "./useKinSidebarAttention";
 import { useKinShell } from "./useKinShell";
 import type { KinWorkTarget } from "./useKinWork";
 
@@ -43,6 +45,8 @@ export function KinPhoneBar() {
 function KinPhoneTabs(target: KinWorkTarget) {
   const m = useMessages();
   const places = useAtomValue(kinPlacesAtom(target));
+  const unread = useAtomValue(kinInboxUnreadAtom(target.environmentId));
+  const tasksNeedYou = useKinTasksNeedsYou(target);
   const { spaces, bar, answered } = useKinNavDirectory(target);
   const shell = useKinShell(target.environmentId);
   const seesClients = useKinSeesClients(target.environmentId);
@@ -76,6 +80,13 @@ function KinPhoneTabs(target: KinWorkTarget) {
         : page === "list"
           ? tab === `list:${id}`
           : current === tab;
+    const space = spaces.find((one) => one.id === kinNavRowOf(tab) && !one.archived);
+    const badgeCount =
+      tab === "chats" ? unread : tab === "tasks" ? (tasksNeedYou ?? 0) : (space?.needsYou ?? 0);
+    const badge = kinAttentionBadge(badgeCount);
+    const urgent = tab !== "chats";
+    const badgeAria =
+      badge === null ? undefined : `${title}, ${badge} ${urgent ? "need you" : "unread"}`;
     return (
       <Link
         key={tab}
@@ -83,6 +94,7 @@ function KinPhoneTabs(target: KinWorkTarget) {
         activeOptions={{ exact: true, includeSearch: false }}
         data-kin-tab={tab}
         aria-current={active ? "page" : undefined}
+        aria-label={badgeAria}
         className={cn(
           "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-2xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           active
@@ -90,7 +102,22 @@ function KinPhoneTabs(target: KinWorkTarget) {
             : "text-muted-foreground hover:text-foreground",
         )}
       >
-        <Icon aria-hidden className="size-5" strokeWidth={active ? 2.5 : 1.75} />
+        <span className="relative inline-flex items-center justify-center">
+          <Icon aria-hidden className="size-5" strokeWidth={active ? 2.5 : 1.75} />
+          {badge === null ? null : (
+            <span
+              aria-hidden
+              className={cn(
+                "absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs leading-none font-semibold tabular-nums",
+                urgent
+                  ? "bg-warning text-warning-foreground"
+                  : "bg-primary text-primary-foreground",
+              )}
+            >
+              {badge}
+            </span>
+          )}
+        </span>
         <span className="max-w-full truncate">{title}</span>
       </Link>
     );

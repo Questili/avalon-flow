@@ -40,12 +40,13 @@ import {
 import { Link, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { BrainIcon, ChevronRightIcon, ScrollTextIcon } from "lucide-react";
-import { useState } from "react";
+import { BrainIcon, ChevronRightIcon, PencilIcon, ScrollTextIcon } from "lucide-react";
+import { useId, useState } from "react";
 
 import { KinMarkdown } from "./KinMarkdown";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import { Label } from "../components/ui/label";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/ui/collapsible";
 import {
   Sheet,
@@ -54,6 +55,7 @@ import {
   SheetPopup,
   SheetTitle,
 } from "../components/ui/sheet";
+import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { isChatOnlySession } from "./kinChatOnlySession";
@@ -209,8 +211,9 @@ function KinAgentSheet(props: { readonly target: KinAgentPageTarget }) {
 }
 
 /**
- * Everything owner-level people see and change about one agent, read from the host's page:
- * what it does, its model, its character, when it speaks, who reaches it and what it reaches.
+ * Everything owner-level people see and change about one agent, read from the host's page, in
+ * three tiers: Pause, Edit and the viewer's mute on top; what it is for and their instructions;
+ * then one Advanced fold for its model, character, check-ins, reach, playbooks and changes.
  */
 export function KinAgentDetails(props: {
   readonly environmentId: EnvironmentId;
@@ -220,6 +223,10 @@ export function KinAgentDetails(props: {
   readonly onClose: () => void;
   /** Kin's Settings dialog on a section, in place of this agent's details; Memory filtered to `find`. */
   readonly onOpenSettings: KinAgentOpenSettings;
+  /** The viewer's mute and pin for its chat, beside Pause. */
+  readonly top?: React.ReactNode;
+  /** Rarer actions the caller adds at the end of Advanced, such as clearing its chat. */
+  readonly advanced?: React.ReactNode;
 }) {
   const { environmentId, orgId, agentId } = props;
   const pageAtom = kinClient.agentPage({ environmentId, input: { orgId, agentId } });
@@ -256,6 +263,8 @@ function AgentPageBody(props: {
   readonly onClose: () => void;
   readonly onOpenSettings: KinAgentOpenSettings;
   readonly onChanged: () => void;
+  readonly top?: React.ReactNode;
+  readonly advanced?: React.ReactNode;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -275,6 +284,7 @@ function AgentPageBody(props: {
   const resume = useAtomCommand(kinClient.leadResume, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const pauseId = useId();
 
   const setPaused = async (paused: boolean) => {
     setBusy(true);
@@ -323,23 +333,55 @@ function AgentPageBody(props: {
           <AlertDescription>{KIN_AGENT_PAGE.pausedLine(lead.name)}</AlertDescription>
         </Alert>
       )}
-      <KinAgentSection
-        title="Responsible for"
-        action={
-          canEdit ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => {
-                props.onClose();
-                appAtomRegistry.set(kinLeadFormAtom, { environmentId, orgId, lead });
-              }}
-            >
-              Edit agent
-            </Button>
-          ) : null
-        }
-      >
+      <div className="flex flex-col gap-3">
+        {canPause ? (
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor={pauseId}>
+              {KIN_AGENT_PAGE.pause} {lead.name}
+            </Label>
+            <Switch
+              id={pauseId}
+              checked={lead.paused !== undefined}
+              disabled={busy}
+              onCheckedChange={(checked) => void setPaused(checked)}
+            />
+          </div>
+        ) : null}
+        {problem === null ? null : (
+          <p role="alert" className="text-xs text-destructive-foreground">
+            {problem}
+          </p>
+        )}
+        {props.top}
+        {canEdit || canOpenMemory ? (
+          <div className="flex flex-wrap gap-1">
+            {canEdit ? (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  props.onClose();
+                  appAtomRegistry.set(kinLeadFormAtom, { environmentId, orgId, lead });
+                }}
+              >
+                <PencilIcon />
+                Edit agent
+              </Button>
+            ) : null}
+            {canOpenMemory ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => props.onOpenSettings("memory", lead.name)}
+              >
+                <BrainIcon />
+                {KIN_SETTINGS_PAGE_TITLES.memory}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <KinAgentSection title="Responsible for">
         <p className="whitespace-pre-line text-sm text-foreground">
           {lead.charter.trim() === "" ? KIN_AGENT_PAGE.charterNone : lead.charter}
         </p>
@@ -347,20 +389,6 @@ function AgentPageBody(props: {
           <p className="text-xs text-muted-foreground">Teammates see: {lead.intro}</p>
         )}
       </KinAgentSection>
-      {canOpenMemory ? (
-        <div className="flex flex-wrap gap-1">
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => props.onOpenSettings("memory", lead.name)}
-          >
-            <BrainIcon />
-            {KIN_SETTINGS_PAGE_TITLES.memory}
-          </Button>
-        </div>
-      ) : null}
-      <AgentModels {...props} retired={retired} />
-      <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
       <KinAgentInstructions
         environmentId={environmentId}
         orgId={orgId}
@@ -368,53 +396,33 @@ function AgentPageBody(props: {
         name={lead.name}
         retired={retired}
       />
-      <AgentCheckIns
+      <AgentInHand
+        lead={lead}
         environmentId={environmentId}
         orgId={orgId}
-        page={page}
-        onOpenSettings={props.onOpenSettings}
+        onClose={props.onClose}
       />
-      {canShare ? (
-        <KinAgentReach lead={lead} environmentId={environmentId} section={KinAgentSection} />
-      ) : null}
       <Collapsible>
         <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md py-1 text-start text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           <ChevronRightIcon
             aria-hidden
             className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
           />
-          {gt`Details & activity`}
+          {gt`Advanced`}
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="flex flex-col gap-4 pt-3">
-            <Button
-              size="xs"
-              variant="ghost"
-              className="self-start"
-              onClick={() => props.onOpenSettings("watches")}
-            >
-              <ScrollTextIcon />
-              {KIN_SETTINGS_PAGE_TITLES.watches}
-            </Button>
-            <KinAgentSection
-              title={KIN_AGENT_PAGE.teamAgent}
-              action={
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  render={
-                    <Link to="/kin/$environmentId/$orgId/team" params={{ environmentId, orgId }} />
-                  }
-                  onClick={props.onClose}
-                >
-                  Team
-                </Button>
-              }
-            >
-              <p className="text-sm text-foreground">
-                {page.teamAgent ? KIN_AGENT_PAGE.teamAgentDetail : KIN_AGENT_PAGE.notTeamAgent}
-              </p>
-            </KinAgentSection>
+            <AgentModels {...props} retired={retired} />
+            <AgentCharacter {...props} retired={retired} onRewrite={openChatWith} />
+            <AgentCheckIns
+              environmentId={environmentId}
+              orgId={orgId}
+              page={page}
+              onOpenSettings={props.onOpenSettings}
+            />
+            {canShare ? (
+              <KinAgentReach lead={lead} environmentId={environmentId} section={KinAgentSection} />
+            ) : null}
             <KinAgentSection
               title={KIN_AGENT_PAGE.reach}
               action={
@@ -446,7 +454,6 @@ function AgentPageBody(props: {
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.reachDetail}</p>
             </KinAgentSection>
             <KinAgentSection title={KIN_AGENT_PAGE.playbooks}>
               {page.playbooks.length === 0 ? (
@@ -468,14 +475,7 @@ function AgentPageBody(props: {
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.playbooksDetail}</p>
             </KinAgentSection>
-            <AgentInHand
-              lead={lead}
-              environmentId={environmentId}
-              orgId={orgId}
-              onClose={props.onClose}
-            />
             {page.changed === undefined ? null : (
               <AgentChanged
                 environmentId={environmentId}
@@ -486,33 +486,34 @@ function AgentPageBody(props: {
                 onChanged={props.onChanged}
               />
             )}
+            <div className="flex flex-wrap gap-1">
+              <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("watches")}>
+                <ScrollTextIcon />
+                {KIN_SETTINGS_PAGE_TITLES.watches}
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                render={
+                  <Link to="/kin/$environmentId/$orgId/team" params={{ environmentId, orgId }} />
+                }
+                onClick={props.onClose}
+              >
+                Team
+              </Button>
+            </div>
+            {page.teamAgent ? (
+              <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.teamAgentDetail}</p>
+            ) : null}
+            {props.advanced}
+            {canRetire && !retired ? (
+              <KinAgentSection title="Retire">
+                <KinRetireAgent agent={target} activeAgents={props.activeAgents} />
+              </KinAgentSection>
+            ) : null}
           </div>
         </CollapsiblePanel>
       </Collapsible>
-      {canPause ? (
-        <KinAgentSection title={lead.paused === undefined ? KIN_AGENT_PAGE.pause : "Paused"}>
-          <p className="text-xs text-muted-foreground">{KIN_AGENT_PAGE.pauseDetail}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            disabled={busy}
-            onClick={() => void setPaused(lead.paused === undefined)}
-          >
-            {lead.paused === undefined ? KIN_AGENT_PAGE.pause : KIN_AGENT_PAGE.resume} {lead.name}
-          </Button>
-          {problem === null ? null : (
-            <p role="alert" className="text-xs text-destructive-foreground">
-              {problem}
-            </p>
-          )}
-        </KinAgentSection>
-      ) : null}
-      {canRetire && !retired ? (
-        <KinAgentSection title="Retire">
-          <KinRetireAgent agent={target} activeAgents={props.activeAgents} />
-        </KinAgentSection>
-      ) : null}
     </>
   );
 }
@@ -831,41 +832,37 @@ function AgentInHand(props: {
   const retired = lead.retired !== undefined;
   const names = useKinWorkDirectory({ environmentId, orgId }, true).names;
   const inHand = kinAgentInHand(lead.tracking);
+  // Shown only while it holds something, so the page stays short.
+  if (inHand.length === 0) return null;
   return (
     <KinAgentSection title={retired ? "On hold" : KIN_AGENT_PAGE.activity}>
-      {inHand.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {retired ? KIN_AGENT_PAGE.nothingWaiting : KIN_AGENT_PAGE.activityNone}
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {inHand.map((item, index) => {
-            const detail = kinLeadTrackingDetail(item, undefined, undefined, names);
-            return (
-              // Titles can repeat and items carry no id; the host's order is stable.
-              // oxlint-disable-next-line react/no-array-index-key
-              <li key={index} className="flex flex-col gap-0.5">
-                {detail === null ? null : (
-                  <span className="text-xs text-muted-foreground">{detail}</span>
-                )}
-                {item.key === undefined ? (
-                  <span className="text-sm text-foreground">{item.title}</span>
-                ) : (
-                  <Link
-                    to={KIN_PLACE_PATH.tasks}
-                    params={{ environmentId, orgId }}
-                    search={{ task: item.key }}
-                    onClick={props.onClose}
-                    className="text-sm text-foreground underline-offset-4 hover:underline"
-                  >
-                    {item.title}
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ul className="flex flex-col gap-2">
+        {inHand.map((item, index) => {
+          const detail = kinLeadTrackingDetail(item, undefined, undefined, names);
+          return (
+            // Titles can repeat and items carry no id; the host's order is stable.
+            // oxlint-disable-next-line react/no-array-index-key
+            <li key={index} className="flex flex-col gap-0.5">
+              {detail === null ? null : (
+                <span className="text-xs text-muted-foreground">{detail}</span>
+              )}
+              {item.key === undefined ? (
+                <span className="text-sm text-foreground">{item.title}</span>
+              ) : (
+                <Link
+                  to={KIN_PLACE_PATH.tasks}
+                  params={{ environmentId, orgId }}
+                  search={{ task: item.key }}
+                  onClick={props.onClose}
+                  className="text-sm text-foreground underline-offset-4 hover:underline"
+                >
+                  {item.title}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </KinAgentSection>
   );
 }

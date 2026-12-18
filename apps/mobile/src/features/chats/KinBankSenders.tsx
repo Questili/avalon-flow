@@ -203,7 +203,6 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   return (
     <ListSection
       title={rows.length > 0 ? KIN_BANK_SENDERS.titleCount(rows.length) : KIN_BANK_SENDERS.title}
-      {...(rows.length > 0 ? { footer: KIN_BANK_SENDERS.description } : {})}
     >
       {problem === null ? null : (
         <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
@@ -219,6 +218,7 @@ export function KinBankSendersSection(props: KinWorkTarget) {
           <BankSenderMobileRow
             key={row.address}
             row={row}
+            details={showAll}
             canAdd={permissions.canAdd}
             canRemove={permissions.canRemove}
             decisions={[
@@ -279,6 +279,8 @@ function useRefreshWhenShown(refresh: () => void, enabled: boolean, cached: bool
 
 function BankSenderMobileRow(props: {
   readonly row: KinBankSenderRowView;
+  /** Its counts and who decided, shown once the person opens the rest of the list. */
+  readonly details: boolean;
   readonly canAdd: boolean;
   readonly canRemove: boolean;
   readonly decisions: ReadonlyArray<KinBankSenderDecision>;
@@ -309,12 +311,12 @@ function BankSenderMobileRow(props: {
           {row.waitingLine}
         </Text>
       )}
-      {row.countsLine === null ? null : (
+      {!props.details || row.countsLine === null ? null : (
         <Text textRole="footnote" className="text-foreground-muted">
           {row.countsLine}
         </Text>
       )}
-      {row.decidedLine === null ? null : (
+      {!props.details || row.decidedLine === null ? null : (
         <Text textRole="footnote" className="text-foreground-muted">
           {row.decidedLine}
         </Text>

@@ -28,22 +28,41 @@ export function KinAvatar(props: {
 }) {
   const size = PIXELS[props.size ?? "md"];
   const { avatar } = props;
+  if (avatar.kind === "agent") {
+    // People and groups are circles; an agent sits in a squircle, so who is software reads at a glance.
+    const inner = Math.round(size * AGENT_INSET);
+    return (
+      <span
+        aria-hidden
+        data-kin-avatar="agent"
+        className="flex shrink-0 items-center justify-center bg-muted ring-1 ring-border ring-inset"
+        style={{ width: size, height: size, borderRadius: AGENT_RADIUS }}
+      >
+        {props.face !== undefined ? (
+          <KinAgentFace seed={avatar.seed} size={inner} face={props.face} />
+        ) : props.size === "header" ? (
+          <KinFittedBlobatar seed={avatar.seed} size={inner} />
+        ) : (
+          <Blobatar name={avatar.seed} size={inner} alt="" draggable={false} />
+        )}
+      </span>
+    );
+  }
   return (
     <span aria-hidden data-kin-avatar={avatar.kind} className="flex shrink-0">
       {avatar.kind === "person" ? (
         <KinPersonAvatar avatar={avatar} size={size} />
-      ) : avatar.kind === "group" ? (
-        <KinGroupAvatar avatar={avatar} size={size} />
-      ) : avatar.kind === "agent" && props.face !== undefined ? (
-        <KinAgentFace seed={avatar.seed} size={size} face={props.face} />
-      ) : props.size === "header" ? (
-        <KinFittedBlobatar seed={avatar.seed} size={size} />
       ) : (
-        <Blobatar name={avatar.seed} size={size} alt="" draggable={false} />
+        <KinGroupAvatar avatar={avatar} size={size} />
       )}
     </span>
   );
 }
+
+// The face inside an agent's squircle, so its body never touches the frame.
+const AGENT_INSET = 0.84;
+// A squircle's corner, as a share of its side so every size keeps one shape.
+const AGENT_RADIUS = "28%";
 
 // Opaque, so each face's ring hides the one it overlaps; near the phone's grouped card in both themes.
 const GROUP_FILL = "bg-message";

@@ -12,6 +12,8 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { kinGerund } from "./kinGerund.ts";
+
 // Hub-only stream state: a lead's streaming reply and what it is doing. Never cached.
 
 type DraftEvent = Extract<KinChatStreamEvent, { readonly _tag: "draft" }>;
@@ -700,6 +702,23 @@ export function kinComposerAction(input: {
     } {
   if (input.hasContent) return { kind: "send" };
   if (input.sentAt !== null && input.now < input.sentAt + KIN_SEND_HOLD_MS) return { kind: "send" };
+  const stop = kinComposerStopTargets(input);
+  return stop === null ? { kind: "send" } : { kind: "stop", ...stop };
+}
+
+/**
+ * What the composer's Stop can end, whatever is typed: null when no run here is one this person
+ * may stop. Read apart from `kinComposerAction` so Stop can stay beside Send while they type.
+ */
+export function kinComposerStopTargets(input: {
+  readonly presence: ReadonlyArray<KinPresence>;
+  readonly mayStop: (agentId: string, presence?: KinPresence) => boolean;
+  readonly stops: ReadonlyMap<string, KinStopState>;
+}): {
+  readonly targets: ReadonlyArray<KinStopTarget>;
+  readonly stopping: boolean;
+  readonly several: boolean;
+} | null {
   const stoppable = input.presence
     .flatMap((entry): Array<KinStopTarget & { readonly startedAt: string }> =>
       entry.wakeupId !== null && kinPresenceStop(entry, input.mayStop) !== "none"
@@ -707,14 +726,51 @@ export function kinComposerAction(input: {
         : [],
     )
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.agentId.localeCompare(b.agentId));
-  if (stoppable.length === 0) return { kind: "send" };
+  if (stoppable.length === 0) return null;
   const targets = stoppable
     .filter((entry) => input.stops.get(entry.wakeupId) !== "stopping")
     .map(({ agentId, wakeupId }) => ({ agentId, wakeupId }));
-  return {
-    kind: "stop",
-    targets,
-    stopping: targets.length === 0,
-    several: stoppable.length > 1,
-  };
+  return { targets, stopping: targets.length === 0, several: stoppable.length > 1 };
+}
+
+// The work trail: what each agent is doing, said as plain "-ing" words.
+
+const TOOL_PREFIX = /^(?:mcp__[^_]+(?:_[^_]+)*__|kin_)/u;
+
+/**
+ * A tool or step label as the work trail says it: "check_email" or "Check email" reads
+ * "Checking email…", "update_task" "Updating task…". A label that doesn't start with a verb
+ * keeps its words; the ellipsis says it is still going.
+ */
+export function kinWorkGerund(label: string): string {
+  const words = label
+    .trim()
+    .replace(TOOL_PREFIX, "")
+    .replace(/[_-]+/gu, " ")
+    .replace(/[.…]+$/u, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (words === "") return DEFAULT_TEXT.working;
+  const [first = "", ...rest] = words.split(" ");
+  const doing = kinGerund(first);
+  const said = doing ?? `${first.charAt(0).toUpperCase()}${first.slice(1)}`;
+  const text = clip([said, ...rest].join(" "));
+  return text.endsWith("…") ? text : `${text}…`;
+}
+
+/** One agent's line in the work trail: its label as "-ing" words while it works, else its line. */
+export function kinWorkTrailText(presence: KinPresence, now: number): string | null {
+  const line = kinPresenceLine(presence, now);
+  if (line === null) return null;
+  const label = presence.label?.trim();
+  if (line.stalled || label === undefined || label === "") return line.text;
+  switch (presence.state) {
+    case "starting":
+    case "thinking":
+    case "working":
+    case "writing":
+      return kinWorkGerund(label);
+    default:
+      return line.text;
+  }
 }

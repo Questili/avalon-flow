@@ -47,13 +47,17 @@ import { createKinChatSwipeGroup, KinChatSwipeGroupContext } from "./components/
 import { KinInboxNotice, KinScreenState } from "./components/KinScreenState";
 import { KinWaitingBanner } from "./components/KinWaitingBanner";
 import {
+  KIN_THREAD_GROUP_COPY,
   kinChatWaitingMessage,
   selectKinInboxView,
+  type KinInboxView,
+  type KinThreadStatus,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { kinPausedAgents, type KinPausedAgents } from "@t3tools/client-runtime/kin/kinStop";
 import {
   kinChatListAgents,
   kinChatListFold,
+  kinChatListGroups,
   kinChatListMatches,
   kinChatListRowLabel,
   kinChatListRows,
@@ -78,6 +82,8 @@ import {
   type KinDirectory,
   type KinInboxScreenState,
 } from "@t3tools/client-runtime/kin/kinScreenState";
+import { useNowMinuteMs } from "../../lib/clock";
+import { cn } from "../../lib/cn";
 import { msUntilRelativeTimeChange, relativeTime } from "../../lib/time";
 import { kinClient } from "./state/kinClient";
 import { kinWaiting } from "./state/kinWaiting";
@@ -527,6 +533,7 @@ export function KinChatsView(props: {
       <KinChatsFoldedList
         pull={pull}
         state={state}
+        inbox={view}
         rows={rows}
         filter={words && canSearch ? { words, orgId: searchOrg } : null}
         directory={props.directory}
@@ -563,7 +570,19 @@ export function KinChatsView(props: {
 }
 
 type KinChatsItem =
-  | { readonly type: "chat"; readonly row: KinChatListRow; readonly pinnable: boolean }
+  | {
+      readonly type: "section";
+      readonly id: string;
+      readonly title: string;
+      readonly count?: number;
+      readonly tone?: "warning" | "default";
+    }
+  | {
+      readonly type: "chat";
+      readonly row: KinChatListRow;
+      readonly pinnable: boolean;
+      readonly status?: KinThreadStatus;
+    }
   | { readonly type: "settled"; readonly count: number };
 
 const NOBODY_KEPT: ReadonlySet<KinChatId> = new Set();
@@ -577,6 +596,7 @@ function KinChatsFoldedList(props: {
   readonly pull: ChatPull;
   readonly filter: { readonly words: string; readonly orgId: KinOrgId } | null;
   readonly state: Extract<KinInboxScreenState, { _tag: "ready" }>;
+  readonly inbox: Pick<KinInboxView, "rows" | "waitsFor">;
   readonly rows: ReadonlyArray<KinChatListRow>;
   readonly directory: KinDirectory;
   readonly mainAgentId: KinAgentId | null;
@@ -592,6 +612,7 @@ function KinChatsFoldedList(props: {
   const { state, onOpenChat, banner, filter } = props;
   const gt = useGT();
   const m = useMessages();
+  const nowMs = useNowMinuteMs();
   const [swipes] = useState(createKinChatSwipeGroup);
   const focused = useIsFocused();
   const active = useAppActive();
@@ -619,6 +640,15 @@ function KinChatsFoldedList(props: {
     keptNext !== kept.ids
   )
     setKept({ inView, settleAfterHours: props.settleAfterHours, now: foldNow, ids: keptNext });
+  const groups = kinChatListGroups(props.rows, props.inbox, nowMs);
+  const priorityIds = new Set([
+    ...groups.needsYou.map((row) => row.chat.chatId),
+    ...groups.waitingOnOthers.map((row) => row.chat.chatId),
+  ]);
+  const restUp = fold.up.filter((row) => !priorityIds.has(row.chat.chatId));
+  const restSettled = fold.settled.filter((row) => !priorityIds.has(row.chat.chatId));
+  const hasPriority = groups.needsYou.length > 0 || groups.waitingOnOthers.length > 0;
+  const anyStalled = groups.waitingOnOthers.some((row) => groups.statuses.get(row) === "stalled");
   const saved = useAtomValue(kinChatsSettledOpenAtom);
   const saveOpen = useAtomSet(setKinChatsSettledOpenAtom);
   const [openNow, setOpenNow] = useState<boolean | null>(null);
@@ -663,21 +693,61 @@ function KinChatsFoldedList(props: {
           },
         }
       : undefined;
-  const chat = (row: KinChatListRow): KinChatsItem => ({
+  const chat = (row: KinChatListRow, status?: KinThreadStatus): KinChatsItem => ({
     type: "chat",
     row,
     pinnable: !fold.fixed.has(row.chat.chatId),
+    ...(status === undefined ? {} : { status }),
   });
   // Search the same inbox rows, including collapsed conversations, not work records.
   const items: ReadonlyArray<KinChatsItem> = filter
-    ? kinChatListMatches(fold, filter.orgId, filter.words).map(chat)
+    ? kinChatListMatches(fold, filter.orgId, filter.words).map((row) =>
+        chat(row, groups.statuses.get(row)),
+      )
     : [
-        ...fold.up.map(chat),
-        ...(fold.settled.length === 0
+        ...(groups.needsYou.length === 0
           ? []
           : [
-              { type: "settled" as const, count: fold.settled.length },
-              ...(open ? fold.settled.map(chat) : []),
+              {
+                type: "section" as const,
+                id: "section:needs-you",
+                title: KIN_THREAD_GROUP_COPY.needsYou,
+                count: groups.needsYou.length,
+                tone: "warning" as const,
+              },
+              ...groups.needsYou.map((row) => chat(row, "needsYou")),
+            ]),
+        ...(groups.waitingOnOthers.length === 0
+          ? []
+          : [
+              {
+                type: "section" as const,
+                id: "section:waiting-on-others",
+                title: KIN_THREAD_GROUP_COPY.waitingOnOthers,
+                count: groups.waitingOnOthers.length,
+                tone: anyStalled ? ("warning" as const) : ("default" as const),
+              },
+              ...groups.waitingOnOthers.map((row) => chat(row, groups.statuses.get(row))),
+            ]),
+        ...(restUp.length === 0
+          ? []
+          : [
+              ...(hasPriority
+                ? [
+                    {
+                      type: "section" as const,
+                      id: "section:chats",
+                      title: gt`Chats`,
+                    },
+                  ]
+                : []),
+              ...restUp.map((row) => chat(row, groups.statuses.get(row))),
+            ]),
+        ...(restSettled.length === 0
+          ? []
+          : [
+              { type: "settled" as const, count: restSettled.length },
+              ...(open ? restSettled.map((row) => chat(row, groups.statuses.get(row))) : []),
             ]),
       ];
   return (
@@ -702,11 +772,47 @@ function KinChatsFoldedList(props: {
             />
           ) : null
         }
-        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
+        keyExtractor={(item) =>
+          item.type === "chat"
+            ? item.row.chat.chatId
+            : item.type === "section"
+              ? item.id
+              : "settled"
+        }
         getItemType={(item) => item.type}
         estimatedItemSize={64}
         recycleItems
         renderItem={({ item, index }) => {
+          if (item.type === "section")
+            return (
+              <View
+                accessibilityRole="header"
+                className="flex-row items-center gap-2 px-5 pb-1 pt-3"
+              >
+                <Text
+                  textRole="caption"
+                  className={cn(
+                    "min-w-0 flex-1 font-t3-semibold",
+                    item.tone === "warning" ? "text-warning-foreground" : "text-foreground-muted",
+                  )}
+                >
+                  {item.title}
+                </Text>
+                {item.count === undefined ? null : (
+                  <Text
+                    textRole="caption"
+                    className={cn(
+                      "tabular-nums",
+                      item.tone === "warning"
+                        ? "font-t3-medium text-warning-foreground"
+                        : "text-foreground-muted",
+                    )}
+                  >
+                    {item.count}
+                  </Text>
+                )}
+              </View>
+            );
           if (item.type === "settled")
             return (
               <Pressable
@@ -743,6 +849,7 @@ function KinChatsFoldedList(props: {
                   environmentId={state.environmentId}
                   me={props.directory.me}
                   onPress={() => onOpenChat(item.row.chat.chatId)}
+                  {...(item.status === undefined ? {} : { status: item.status })}
                   {...(mute === undefined ? {} : { mute })}
                 />
               ) : (
@@ -750,6 +857,7 @@ function KinChatsFoldedList(props: {
                   row={item.row}
                   environmentId={state.environmentId}
                   onPress={() => onOpenChat(item.row.chat.chatId)}
+                  {...(item.status === undefined ? {} : { status: item.status })}
                   {...(pin === undefined ? {} : { pin })}
                   {...(onMarkUnread === undefined ? {} : { onMarkUnread })}
                   {...(mute === undefined ? {} : { mute })}
@@ -838,6 +946,7 @@ function KinListChatRow(props: {
   readonly row: KinChatListRow;
   readonly environmentId: EnvironmentId;
   readonly onPress: () => void;
+  readonly status?: KinThreadStatus;
   readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
   readonly onMarkUnread?: () => void;
   readonly mute?: KinChatRowMute;
@@ -862,6 +971,7 @@ function KinListChatRow(props: {
       draft={draft.line}
       accessibilityLabel={waiting === null ? label : `${label}, ${waiting}`}
       onPress={props.onPress}
+      {...(props.status === undefined ? {} : { status: props.status })}
       {...(props.pin === undefined ? {} : { pin: props.pin })}
       {...(props.onMarkUnread === undefined ? {} : { onMarkUnread: props.onMarkUnread })}
       {...(props.mute === undefined ? {} : { mute: props.mute })}
@@ -875,6 +985,7 @@ function KinCompanyChatRow(props: {
   readonly environmentId: EnvironmentId;
   readonly me: ReadonlySet<string>;
   readonly onPress: () => void;
+  readonly status?: KinThreadStatus;
   readonly mute?: KinChatRowMute;
 }) {
   const members = Option.getOrNull(
@@ -905,6 +1016,7 @@ function KinCompanyChatRow(props: {
         .filter((part) => part !== null)
         .join(" ")}
       onPress={props.onPress}
+      {...(props.status === undefined ? {} : { status: props.status })}
       {...(props.mute === undefined ? {} : { mute: props.mute })}
     />
   );

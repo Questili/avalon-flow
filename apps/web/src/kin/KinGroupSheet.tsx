@@ -229,6 +229,33 @@ export function KinGroupSheet(props: {
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
           )}
+          {canMute ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor={muteId}>Mute notifications</Label>
+                <Switch
+                  id={muteId}
+                  checked={props.muted}
+                  disabled={busy}
+                  onCheckedChange={(muted) =>
+                    void change("change notifications", () =>
+                      mute({ environmentId, input: { chatId, muted } }),
+                    )
+                  }
+                />
+              </div>
+              {
+                // The company chat is always on top, so it offers no pin.
+                group.chat.teamId === KIN_COMPANY_CHAT_TEAM_ID || personId === null ? null : (
+                  <KinPinSwitch
+                    environmentId={environmentId}
+                    chatId={chatId}
+                    pinned={kinChatPinned(group, new Set([personId]))}
+                  />
+                )
+              }
+            </div>
+          ) : null}
           <Section title={resolve(KIN_GROUP_FORM.readers)}>
             <ul className="flex flex-col gap-1">
               {members.map((member) => (
@@ -342,33 +369,6 @@ export function KinGroupSheet(props: {
                   <AlertDescription>{problem}</AlertDescription>
                 </Alert>
               )}
-            </Section>
-          ) : null}
-          {canMute ? (
-            <Section title="Notifications">
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor={muteId}>Mute notifications</Label>
-                <Switch
-                  id={muteId}
-                  checked={props.muted}
-                  disabled={busy}
-                  onCheckedChange={(muted) =>
-                    void change("change notifications", () =>
-                      mute({ environmentId, input: { chatId, muted } }),
-                    )
-                  }
-                />
-              </div>
-              {
-                // The company chat is always on top, so it offers no pin.
-                group.chat.teamId === KIN_COMPANY_CHAT_TEAM_ID || personId === null ? null : (
-                  <KinPinSwitch
-                    environmentId={environmentId}
-                    chatId={chatId}
-                    pinned={kinChatPinned(group, new Set([personId]))}
-                  />
-                )
-              }
             </Section>
           ) : null}
           {canChange && (!taskChat || canClear) ? (

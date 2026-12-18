@@ -1,0 +1,290 @@
+import { useAtomValue } from "@effect/atom-react";
+import type {
+  EnvironmentId,
+  KinMessage,
+  KinMessageId,
+  KinMessageRef,
+  KinPresence,
+} from "@t3tools/contracts";
+import { useState } from "react";
+
+import { kinPlainText } from "../kinChatFeed.ts";
+import { kinApplyMention, kinMentionQuery, type KinMentionTarget } from "../kinGroups.ts";
+import { kinComposerAction, kinComposerStopTargets, type KinStopState } from "../kinLive.ts";
+import { KIN_COMPOSER_COPY, KIN_MESSAGE_MAX_LENGTH, type KinOutbox } from "../kinOutbox.ts";
+import { kinPendingRefAtom, type KinPendingRef } from "../kinPendingRef.ts";
+import {
+  KIN_WAITING_COPY,
+  KIN_WAITING_DEFAULT,
+  kinWaitingQueue,
+  kinWaitingRefusal,
+  type KinSendChoice,
+  type KinWaitingQueueRow,
+} from "../kinWaiting.ts";
+import type { KinHookApp } from "./kinHookApp.ts";
+import { useKinSendHoldNow } from "./kinSendHold.ts";
+import type { KinWaitingControls } from "./kinWaitingHooks.ts";
+
+/** The message a reply answers, as the composer's context line shows it. */
+export interface KinReplyTarget {
+  readonly messageId: KinMessageId;
+  readonly author: string;
+  /** Its first words, plain. */
+  readonly line: string;
+}
+
+const REPLY_LINE_MAX = 80;
+const lengthFormat = new Intl.NumberFormat();
+
+/** A message as the reply line quotes it: who wrote it and its first words. */
+export function kinReplyTarget(
+  message: Pick<KinMessage, "messageId" | "body">,
+  author: string,
+): KinReplyTarget {
+  const plain = kinPlainText(message.body).replace(/\s+/gu, " ").trim();
+  return {
+    messageId: message.messageId,
+    author,
+    line:
+      plain.length <= REPLY_LINE_MAX ? plain : `${plain.slice(0, REPLY_LINE_MAX - 1).trimEnd()}…`,
+  };
+}
+
+/**
+ * What sits over the box, inline: the message being answered, the doc section pointed at, and
+ * the messages queued to go after the reply, first to go first. No modal: each has its own way out.
+ */
+export interface KinComposerContext {
+  readonly replyTo: KinReplyTarget | null;
+  readonly pendingRef: KinPendingRef | null;
+  readonly queued: ReadonlyArray<KinWaitingQueueRow>;
+  /** "2 waiting" or "2 held"; null with none. */
+  readonly queuedCount: string | null;
+  readonly empty: boolean;
+}
+
+export function kinComposerContext(input: {
+  readonly replyTo: KinReplyTarget | null;
+  readonly pendingRef: KinPendingRef | null;
+  readonly waiting: Pick<KinWaitingControls, "rows" | "count"> | null;
+}): KinComposerContext {
+  const queued = input.waiting === null ? [] : kinWaitingQueue(input.waiting.rows);
+  return {
+    replyTo: input.replyTo,
+    pendingRef: input.pendingRef,
+    queued,
+    queuedCount: input.waiting?.count ?? null,
+    empty: input.replyTo === null && input.pendingRef === null && queued.length === 0,
+  };
+}
+
+/** The box's words as the app keeps them (web's draft store, the phone's draft atom). */
+export interface KinComposerDraft {
+  readonly text: string;
+  /** The words now, read outside render, so a send never takes stale text. */
+  readonly read: () => string;
+  readonly write: (text: string) => void;
+}
+
+/** What the box's attachments say, from the app's own uploader; null where none can be added. */
+export interface KinComposerFiles {
+  readonly count: number;
+  readonly blockReason: string | null;
+  readonly refusal: string | null;
+}
+
+export type KinComposerSendResult = "sent" | "waiting" | "kept" | "refused" | "blocked";
+
+/**
+ * One chat's composer, shared by web and phone: the words, what is attached over them (the
+ * reply, a doc section, the queue), `@` suggestions, what blocks a send, and the two ways a send
+ * goes while an agent works: Steer (now, the agent reads it while it works) or Queue (after its
+ * reply, first in first out). Stop's targets are read whatever is typed, so Stop stays in sight.
+ */
+export function makeKinComposerHooks<R, ER>(
+  app: KinHookApp<R, ER>,
+  outbox: Pick<KinOutbox, "fullAtom">,
+) {
+  const { registry } = app;
+
+  function useKinComposerState(input: {
+    readonly environmentId: EnvironmentId;
+    readonly draft: KinComposerDraft;
+    readonly pendingRefKey: string;
+    readonly mentionable: ReadonlyArray<KinMentionTarget>;
+    readonly files: KinComposerFiles | null;
+    /** While a direct chat's agent works: a message can queue behind its reply. */
+    readonly waiting: KinWaitingControls | null;
+    readonly stop: {
+      readonly presence: ReadonlyArray<KinPresence>;
+      readonly mayStop: (agentId: string, presence?: KinPresence) => boolean;
+      readonly stops: ReadonlyMap<string, KinStopState>;
+    } | null;
+    /** When this person last sent here, from any send path; null before any. */
+    readonly sentAt: number | null;
+    /** Sends now; false when the outbox didn't keep it, and the words go back in the box. */
+    readonly onSend: (message: {
+      readonly body: string;
+      readonly refs: ReadonlyArray<KinMessageRef>;
+      readonly replyTo: KinMessageId | null;
+    }) => Promise<boolean>;
+  }) {
+    const { draft, waiting } = input;
+    const text = draft.text;
+    const pendingAtom = kinPendingRefAtom(input.pendingRefKey);
+    const pendingRef = useAtomValue(pendingAtom);
+    const full = useAtomValue(outbox.fullAtom(input.environmentId));
+    const [replyTo, setReplyTo] = useState<KinReplyTarget | null>(null);
+    const [sending, setSending] = useState(false);
+    // The text a queue was refused for, and why: said until the box changes.
+    const [refused, setRefused] = useState<{ readonly text: string; readonly why: string } | null>(
+      null,
+    );
+
+    const length = text.trim().length;
+    const tooLong = length > KIN_MESSAGE_MAX_LENGTH;
+    const fileCount = input.files?.count ?? 0;
+    const hasContent = length > 0 || fileCount > 0;
+    const blockReason = input.files?.blockReason ?? null;
+    const canSend = hasContent && !tooLong && !full && blockReason === null && !sending;
+    const hint = tooLong
+      ? KIN_COMPOSER_COPY.tooLong(
+          lengthFormat.format(length),
+          lengthFormat.format(KIN_MESSAGE_MAX_LENGTH),
+        )
+      : full
+        ? KIN_COMPOSER_COPY.tooMany
+        : blockReason;
+    const notice = hint ?? input.files?.refusal ?? (refused?.text === text ? refused.why : null);
+
+    // Stop sits beside Send while anything here can be stopped, typed words or not; the older
+    // swap (Stop in Send's place with an empty box) is `action`, kept for screens not moved yet.
+    const now = useKinSendHoldNow(input.sentAt);
+    const stop = input.stop === null ? null : kinComposerStopTargets(input.stop);
+    const action =
+      input.stop === null || sending
+        ? ({ kind: "send" } as const)
+        : kinComposerAction({ ...input.stop, hasContent, sentAt: input.sentAt, now });
+
+    // `@` suggestions: where the caret is, and the text they were last dismissed for.
+    const [caret, setCaret] = useState(0);
+    const [dismissed, setDismissed] = useState<string | null>(null);
+    const mention = dismissed === text ? null : kinMentionQuery(text, caret, input.mentionable);
+    const mentionKey = mention === null ? "" : text.slice(mention.start, caret);
+    const [moved, setMoved] = useState({ key: "", index: 0 });
+    const activeMention =
+      mention === null || moved.key !== mentionKey
+        ? 0
+        : Math.min(moved.index, mention.matches.length - 1);
+
+    const send = async (
+      choice: KinSendChoice = KIN_WAITING_DEFAULT,
+    ): Promise<KinComposerSendResult> => {
+      const drafted = draft.read();
+      const body = drafted.trim();
+      if (body.length > KIN_MESSAGE_MAX_LENGTH) return "blocked";
+      if (choice === "wait" && waiting !== null && waiting.offered) {
+        const onlyText = kinWaitingRefusal(fileCount, registry.get(pendingAtom) !== null);
+        if (onlyText !== null) {
+          setRefused({ text: drafted, why: onlyText });
+          return "refused";
+        }
+        if (body.length === 0) return "blocked";
+        setSending(true);
+        const added = await waiting.add(body).finally(() => setSending(false));
+        if (added === "notSaved") {
+          setRefused({ text: drafted, why: KIN_WAITING_COPY.notKept });
+          return "refused";
+        }
+        if (added === "added") {
+          // Only once it is kept; anything typed meanwhile stays.
+          const typed = draft.read();
+          draft.write(typed.startsWith(drafted) ? typed.slice(drafted.length) : typed);
+          return "waiting";
+        }
+      }
+      if (body.length === 0 && fileCount === 0) return "blocked";
+      setSending(true);
+      const held = registry.get(pendingAtom);
+      const reply = replyTo;
+      // The words leave the box as their Sending bubble appears; anything typed meanwhile stays.
+      const typed = draft.read();
+      const took = typed.startsWith(drafted);
+      if (took) draft.write(typed.slice(drafted.length));
+      const kept = await input
+        .onSend({
+          body,
+          refs: held === null ? [] : [held.ref],
+          replyTo: reply?.messageId ?? null,
+        })
+        .catch(() => false);
+      setSending(false);
+      if (!kept) {
+        if (took) draft.write(drafted + draft.read());
+        return "kept";
+      }
+      if (registry.get(pendingAtom) === held) registry.set(pendingAtom, null);
+      setReplyTo((current) => (current === reply ? null : current));
+      return "sent";
+    };
+
+    return {
+      text,
+      setText: (next: string, cursor?: number) => {
+        draft.write(next);
+        if (cursor !== undefined) setCaret(cursor);
+      },
+      length,
+      tooLong,
+      full,
+      hasContent,
+      canSend,
+      sending,
+      hint,
+      notice,
+      context: kinComposerContext({ replyTo, pendingRef, waiting }),
+      replyTo,
+      setReplyTo,
+      clearReplyTo: () => setReplyTo(null),
+      clearPendingRef: () => registry.set(pendingAtom, null),
+      /** Always-visible Stop: what it can end now, or null when nothing here can be stopped. */
+      stop,
+      action,
+      /** Queue sends after the reply; Steer (`now`) sends while the agent works. */
+      canQueue: waiting !== null && waiting.offered,
+      send,
+      queue: {
+        sendNow: (id: string) => waiting?.sendNow(id) ?? Promise.resolve(),
+        remove: (id: string) => waiting?.remove(id) ?? Promise.resolve(),
+        /** Puts the message back in the box to change and send again. */
+        edit: async (id: string) => {
+          const body = (await waiting?.take(id)) ?? null;
+          if (body !== null) draft.write(body + (draft.read() === "" ? "" : `\n${draft.read()}`));
+          return body !== null;
+        },
+        sendAll: () => waiting?.sendAll() ?? Promise.resolve(),
+      },
+      mention: {
+        query: mention,
+        active: activeMention,
+        setCaret,
+        dismiss: () => setDismissed(text),
+        move: (by: 1 | -1) => {
+          if (mention === null) return;
+          const count = mention.matches.length;
+          setMoved({ key: mentionKey, index: (activeMention + by + count) % count });
+        },
+        /** Puts the name in; returns where the caret goes, for the app to place it. */
+        pick: (target: KinMentionTarget) => {
+          if (mention === null) return null;
+          const next = kinApplyMention(text, mention.start, caret, target.insert);
+          draft.write(next.text);
+          setCaret(next.cursor);
+          return next.cursor;
+        },
+      },
+    };
+  }
+
+  return { useKinComposerState };
+}

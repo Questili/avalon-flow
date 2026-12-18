@@ -19,10 +19,11 @@ import { KIN_FORM_DISCARD } from "@t3tools/client-runtime/kin/kinWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { KinMemoryRules } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ChevronRightIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 
 import { Button } from "../../components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -306,28 +307,42 @@ function KinRulesEditorSection(props: {
         </p>
       ) : null}
       {view.examples.length === 0 || view.saving ? null : (
-        <KinSettingsSection title={KIN_RULES_COPY.examples}>
-          {view.examples.map((example) => (
-            <KinSettingsRow
-              key={example}
-              title={example}
-              wrap
-              control={
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={KIN_RULES_COPY.addExample(example)}
-                  onClick={() => {
-                    setAdded(new Set(added).add(example));
-                    editor.type(held, kinRuleAdd(view.text, example));
-                  }}
-                >
-                  <PlusIcon />
-                </Button>
-              }
+        <Collapsible>
+          <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-md px-1 py-1 text-start text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
             />
-          ))}
-        </KinSettingsSection>
+            {KIN_RULES_COPY.examples}
+            <span className="text-muted-foreground">{view.examples.length}</span>
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="pt-2">
+              <KinSettingsSection>
+                {view.examples.map((example) => (
+                  <KinSettingsRow
+                    key={example}
+                    title={example}
+                    wrap
+                    control={
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={KIN_RULES_COPY.addExample(example)}
+                        onClick={() => {
+                          setAdded(new Set(added).add(example));
+                          editor.type(held, kinRuleAdd(view.text, example));
+                        }}
+                      >
+                        <PlusIcon />
+                      </Button>
+                    }
+                  />
+                ))}
+              </KinSettingsSection>
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
       )}
       {/* Held at the foot of Settings' scroller, so Save stays in reach however long the list. */}
       <div className="sticky bottom-0 z-10 -mt-6 flex min-h-8 items-center justify-end gap-3 border-t bg-background py-2">
