@@ -6,6 +6,7 @@
 //   node scripts/kin-tla-ts.ts --list                 list discovered models without running
 //   node scripts/kin-tla-ts.ts --legacy               also include surviving verification/kin/*/*.tla specs
 //   node scripts/kin-tla-ts.ts --legacy <name>        run a legacy spec (e.g. people, money, send)
+//   node scripts/kin-tla-ts.ts --jobs 4               check up to 4 models at once (CI)
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -16,6 +17,8 @@ import * as NodeURL from "node:url";
 const ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 const TS_MODELS_DIR = NodePath.join(ROOT, "verification", "kin", "ts");
 const LEGACY_MODELS_DIR = NodePath.join(ROOT, "verification", "kin");
+// The checker every model was confirmed with; a newer one must be re-confirmed before CI uses it.
+const TLA_TS_VERSION = "0.0.21";
 
 interface ModelEntry {
   readonly name: string;
@@ -87,13 +90,15 @@ function isTlaTsCli(cliPath: string): boolean {
     if (!NodeFS.existsSync(pkgPath)) return false;
     const pkg = JSON.parse(NodeFS.readFileSync(pkgPath, "utf8")) as {
       readonly name?: string;
+      readonly version?: string;
       readonly description?: string;
     };
     return (
-      pkg.name === "tla-ts" ||
-      (pkg.name === "tla" &&
-        typeof pkg.description === "string" &&
-        pkg.description.includes("TLA+"))
+      pkg.version === TLA_TS_VERSION &&
+      (pkg.name === "tla-ts" ||
+        (pkg.name === "tla" &&
+          typeof pkg.description === "string" &&
+          pkg.description.includes("TLA+")))
     );
   } catch {
     return false;
@@ -150,8 +155,8 @@ function resolveTlaCommand(): TlaCommand {
   // Explicitly request the `tla-ts` package so npm min-release-age settings cannot resolve the unrelated legacy `tla@3.0.0` package.
   return {
     command: "npx",
-    baseArgs: ["--yes", "--package", "tla-ts", "tla"],
-    label: "npx --yes --package tla-ts tla",
+    baseArgs: ["--yes", "--package", `tla-ts@${TLA_TS_VERSION}`, "tla"],
+    label: `npx --yes --package tla-ts@${TLA_TS_VERSION} tla`,
   };
 }
 
@@ -178,17 +183,24 @@ function extractFailureSummary(output: string): string {
   return lines.slice(-3).join(" | ") || "Model check failed";
 }
 
-function runModel(tla: TlaCommand, model: ModelEntry): ModelRunResult {
+async function runModel(tla: TlaCommand, model: ModelEntry): Promise<ModelRunResult> {
   const relPath = NodePath.relative(ROOT, model.filePath);
   const args = [...tla.baseArgs, "-noGenerateSpecTE", relPath];
   const startedAt = Date.now();
-  const proc = NodeChildProcess.spawnSync(tla.command, args, {
-    cwd: ROOT,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
+  const proc = await new Promise<{ readonly status: number | null; readonly output: string }>(
+    (resolve) => {
+      const child = NodeChildProcess.spawn(tla.command, args, { cwd: ROOT });
+      const chunks: Array<Buffer> = [];
+      child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+      child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk));
+      child.on("error", (error) => resolve({ status: null, output: String(error) }));
+      child.on("close", (status) =>
+        resolve({ status, output: Buffer.concat(chunks).toString("utf8") }),
+      );
+    },
+  );
   const elapsedMs = Date.now() - startedAt;
-  const combined = `${proc.stdout ?? ""}\n${proc.stderr ?? ""}`;
+  const combined = proc.output;
 
   const statesMatch = /([\d,]+)\s+states generated,\s+([\d,]+)\s+distinct states found/.exec(
     combined,
@@ -281,18 +293,21 @@ function printUsage(): void {
       "Options:",
       "  --list      List discovered models and exit",
       "  --legacy    Include surviving verification/kin/*/*.tla specs",
+      "  --jobs <n>  Check up to n models at once (default 1)",
       "  -h, --help  Show this help message",
     ].join("\n"),
   );
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const rawArgs = process.argv.slice(2);
   let listOnly = false;
   let includeLegacy = false;
+  let jobs = 1;
   const requested: Array<string> = [];
 
-  for (const arg of rawArgs) {
+  for (let index = 0; index < rawArgs.length; index += 1) {
+    const arg = rawArgs[index]!;
     if (arg === "--help" || arg === "-h") {
       printUsage();
       return;
@@ -303,6 +318,17 @@ function main(): void {
     }
     if (arg === "--legacy") {
       includeLegacy = true;
+      continue;
+    }
+    if (arg === "--jobs") {
+      const value = Number.parseInt(rawArgs[index + 1] ?? "", 10);
+      if (!Number.isInteger(value) || value < 1) {
+        console.error("--jobs takes a whole number of at least 1");
+        process.exitCode = 1;
+        return;
+      }
+      jobs = value;
+      index += 1;
       continue;
     }
     if (arg.startsWith("-")) {
@@ -351,20 +377,29 @@ function main(): void {
   const tla = resolveTlaCommand();
   console.log(`Running ${selected.length} Avalon Flow TLA-ts model(s) via ${tla.label}...`);
 
-  const results: Array<ModelRunResult> = [];
-  for (const model of selected) {
-    const result = runModel(tla, model);
-    results.push(result);
-    if (!result.passed && result.failureSummary !== null) {
-      console.error(`\n[FAIL] ${model.name}: ${result.failureSummary}`);
+  // Results keep the selection's order; up to `jobs` checkers run at once.
+  const startedAt = Date.now();
+  const results = new Array<ModelRunResult>(selected.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < selected.length) {
+      const index = next;
+      next += 1;
+      const model = selected[index]!;
+      const result = await runModel(tla, model);
+      results[index] = result;
+      if (!result.passed && result.failureSummary !== null) {
+        console.error(`\n[FAIL] ${model.name}: ${result.failureSummary}`);
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(jobs, selected.length) }, worker));
 
   printSummaryTable(results);
 
   const failed = results.filter((result) => !result.passed);
   const totalDistinct = results.reduce((sum, result) => sum + (result.distinctStates ?? 0), 0);
-  const totalMs = results.reduce((sum, result) => sum + result.elapsedMs, 0);
+  const totalMs = Date.now() - startedAt;
   console.log(
     `${results.length - failed.length}/${results.length} passed (${totalDistinct.toLocaleString("en-US")} distinct states in ${formatDuration(totalMs)})`,
   );
@@ -374,4 +409,4 @@ function main(): void {
   }
 }
 
-main();
+await main();
