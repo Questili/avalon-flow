@@ -572,6 +572,7 @@ const install = <E, R>(base: Layer.Layer<CodexAdapter.CodexAppServerClientFactor
 export const codex = {
   driver: DRIVER,
   lookup: "kin",
+  sessionCarry: "live",
   turnContextBeside: false,
   instructionPlacement: "system",
   capabilities: {

@@ -281,6 +281,8 @@ export type Approval = {
   readonly ownerId: KinPersonId;
   readonly askerId: KinPersonId;
   readonly forChatId: string;
+  /** The approver's chat, where the card was. */
+  readonly chatId: string;
   readonly question: string;
   readonly answer: string | null;
   readonly draft: StoredDraft;
@@ -292,7 +294,7 @@ type Turn = { readonly orgId: KinOrgId; readonly agentId: string; readonly wakeu
 /**
  * What a wake runs for, read off its stored events: `none` when no event names an approval;
  * `approved` only when its one event is exactly the event `approveDraft` writes, for a question
- * still approved by the agent's owner, owner-level now; anything else naming one is `invalid`.
+ * still approved by an owner or co-owner, owner-level now; anything else naming one is `invalid`.
  */
 export const approvalOf = Effect.fn("KinApproval.of")(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
@@ -323,11 +325,12 @@ export const approvalOf = Effect.fn("KinApproval.of")(function* (turn: Turn) {
     ownerId: string;
     askerId: string;
     forChatId: string;
+    chatId: string;
     question: string;
     answer: string | null;
     draft: string;
     made: string | null;
-  }>`SELECT q.question_id AS "questionId", q.person_id AS "ownerId",
+  }>`SELECT q.question_id AS "questionId", q.person_id AS "ownerId", q.chat_id AS "chatId",
       q.for_person_id AS "askerId", q.for_chat_id AS "forChatId", q.question, q.answer,
       q.draft_json AS draft, q.draft_made_json AS made
     FROM kin_questions q
@@ -335,7 +338,6 @@ export const approvalOf = Effect.fn("KinApproval.of")(function* (turn: Turn) {
     WHERE q.org_id = ${turn.orgId} AND q.question_id = ${questionId}
       AND q.agent_id = ${turn.agentId} AND q.state = 'answered' AND q.approved_at IS NOT NULL
       AND q.draft_json IS NOT NULL AND q.for_person_id IS NOT NULL AND q.for_chat_id IS NOT NULL
-      AND q.person_id = a.owner_person_id
       AND ${sql.literal(ownerLevelSql("q.org_id", "q.person_id"))}`;
   const stored =
     row === undefined ? undefined : Option.getOrUndefined(decodeStoredDraft(row.draft));
@@ -349,6 +351,7 @@ export const approvalOf = Effect.fn("KinApproval.of")(function* (turn: Turn) {
       ownerId: KinPersonId.make(row.ownerId),
       askerId: KinPersonId.make(row.askerId),
       forChatId: row.forChatId,
+      chatId: row.chatId,
       question: row.question,
       answer: row.answer,
       draft,

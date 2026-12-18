@@ -20,6 +20,7 @@ import {
   NodeId,
   type OrchestrationV2Run,
   ProjectId,
+  type ProviderSessionId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -47,6 +48,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
 import { reconnect } from "../followDomainEvents.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
@@ -202,7 +204,7 @@ import {
   singleChatWake,
 } from "./sessionAudience.ts";
 import { KinSessionContext, type SessionSnapshot } from "./turn/sessionContext.ts";
-import { claude } from "./turn/providers/claude.ts";
+import { kinProviderOf } from "./turn/providers.ts";
 import {
   KinCacheSessions,
   recordCopyRequest,
@@ -324,6 +326,9 @@ const make = Effect.gen(function* () {
     return { now, wallNow: wallMillis === Clock.currentTimeMillis ? now : yield* wallMillis };
   });
   const workspace = Option.getOrUndefined(yield* Effect.serviceOption(KinWorkspace));
+  const providerSessions = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProviderSessionManager.ProviderSessionManagerV2),
+  );
   const agentSessions = Option.getOrUndefined(yield* Effect.serviceOption(KinAgentSessions));
   const refreshHub = Option.getOrUndefined(yield* Effect.serviceOption(KinRefreshHub));
   // A held mail rule run shows in Settings; a turn's own fiber may not carry the observer.
@@ -458,7 +463,8 @@ const make = Effect.gen(function* () {
     // A Team-room turn that said nothing passed; a hand-off's answer goes back to who asked.
     if (Option.isSome(team)) yield* team.value.wakeupEnded(row);
     if (Option.isSome(handoff)) {
-      yield* handoff.value.reportBack(row);
+      // Only a settled turn's last word goes back; a failed one is retried and answers then.
+      if (result !== "failed") yield* handoff.value.reportBack(row);
       if (owed.length > 0) yield* handoff.value.workDone({ ...row, owed });
     }
     if (Option.isNone(bridge) || Option.isNone(lane)) return;
@@ -2723,11 +2729,13 @@ const make = Effect.gen(function* () {
               );
             let promptFingerprint: PromptFingerprint = { standing: null, index: null };
             const driver = driverOf(hostSettings, modelSelection);
-            const claudeCarry = hostSettings.kinSessionCarry && driver === claude.driver;
+            const provider = kinProviderOf(driver);
+            const canCarry = hostSettings.kinSessionCarry && !!provider?.sessionCarry;
+            const canFork = hostSettings.kinSessionFork && provider?.promptCache !== undefined;
             const initialAudience = yield* turnAudience(row).pipe(provideSql);
             const turnChatId = (yield* turnChat(row).pipe(provideSql))?.chatId ?? null;
             const confinedCandidate =
-              claudeCarry && initialAudience === "shared" && turnChatId !== null;
+              canCarry && initialAudience === "shared" && turnChatId !== null;
             const audienceAtBuild =
               confinedCandidate && turnChatId !== null
                 ? yield* sessionAudience(orgId, turnChatId).pipe(provideSql)
@@ -2746,7 +2754,7 @@ const make = Effect.gen(function* () {
               (yield* ownerSessionWake(row, turnChatId, ownerReaders).pipe(provideSql))
                 ? ownerReaders
                 : undefined;
-            const candidate = claudeCarry && ownerAtBuild !== undefined;
+            const candidate = canCarry && ownerAtBuild !== undefined;
             const candidateThread =
               candidate && turnChatId !== null
                 ? yield* ownerThreadOf(orgId, agentId, turnChatId)
@@ -2872,8 +2880,8 @@ const make = Effect.gen(function* () {
             const { built, full } = rendered;
             const outsideAtBuild = yield* outsideRead(row).pipe(provideSql);
             const forkWanted =
-              hostSettings.kinSessionFork &&
-              claudeCarry &&
+              canFork &&
+              canCarry &&
               outsideAtBuild &&
               candidateThread?.startsWith(OWNER_CHAT_THREAD_PREFIX) === true &&
               row.runId === null;
@@ -3110,15 +3118,15 @@ const make = Effect.gen(function* () {
               }),
             );
             row = claimed;
-            const ownerClaude = ownerScoped && driver === claude.driver;
-            const confinedClaude =
+            const ownerCarry = ownerScoped && !!provider?.sessionCarry;
+            const confinedCarry =
               confinedCandidate &&
               shared &&
               confined === undefined &&
               chatId !== null &&
               threadId.startsWith(SHARED_THREAD_PREFIX) &&
               built !== undefined;
-            const confinedStanding = confinedClaude ? (built?.confinedStandingKey ?? null) : null;
+            const confinedStanding = confinedCarry ? (built?.confinedStandingKey ?? null) : null;
             let capturedAudience: string | null = null;
             const stampDisposableFresh = (reason: "fork_prepare") =>
               sql`UPDATE kin_wakeups SET carry_json = json_set(COALESCE(carry_json, '{}'),
@@ -3133,8 +3141,24 @@ const make = Effect.gen(function* () {
                 sessionContext?.previous({ orgId, agentId, threadId: carryThreadId }) ??
                 Effect.undefined
               );
+              // A provider without a local transcript must still hold this exact native thread.
+              const present = Effect.gen(function* () {
+                if (stored === undefined || sessionContext === undefined) return false;
+                if (provider?.sessionCarry !== "live") return yield* sessionContext.present(stored);
+                const [live] = yield* sql<{
+                  id: ProviderSessionId | null;
+                }>`SELECT provider_session_id AS id
+                  FROM orchestration_v2_projection_provider_threads
+                  WHERE thread_id = ${carryThreadId} AND provider_thread_id = ${stored.providerThreadId}
+                    AND json_extract(payload_json, '$.nativeThreadRef.nativeId') = ${stored.nativeSessionId}`;
+                return (
+                  live?.id != null &&
+                  providerSessions !== undefined &&
+                  (yield* providerSessions.isLive(live.id))
+                );
+              });
               const chatSnapshot =
-                !claudeCarry || turnChatId === null || mixed || confined !== undefined
+                !canCarry || turnChatId === null || mixed || confined !== undefined
                   ? undefined
                   : yield* (
                       sessionContext?.previous({
@@ -3144,14 +3168,14 @@ const make = Effect.gen(function* () {
                       }) ?? Effect.undefined
                     );
               const ownerNow =
-                ownerClaude && chatId !== null
+                ownerCarry && chatId !== null
                   ? yield* ownerSessionAudience(row, chatId)
                   : undefined;
-              const expectedAudience = ownerClaude
+              const expectedAudience = ownerCarry
                 ? (ownerAtBuild?.audience ?? null)
                 : audienceAtBuild;
               const audienceNow =
-                confinedClaude && chatId !== null
+                confinedCarry && chatId !== null
                   ? yield* sessionAudience(orgId, chatId)
                   : (ownerNow?.audience ?? null);
               const scopedAudience = expectedAudience === audienceNow ? audienceNow : null;
@@ -3161,16 +3185,17 @@ const make = Effect.gen(function* () {
                 liveToolList === null &&
                 stored?.roster !== undefined &&
                 cacheSessions !== undefined &&
-                ownerClaude &&
+                provider?.promptCache !== undefined &&
+                ownerCarry &&
                 hostSettings.kinSessionCarry
                   ? yield* verifyRoster(cacheSessions, stored.roster, hostSettings)
                   : liveToolList;
               const facts = yield* carryFacts(row, {
                 threadId: carryThreadId,
                 ownerThread: ownerScoped,
-                copies: hostSettings.kinSessionFork,
+                copies: canFork,
                 outsideEndsCarry: hostSettings.kinSessionOutsideEndsCarry,
-                ...(ownerClaude && chatId !== null && ownerAtBuild !== undefined
+                ...(ownerCarry && chatId !== null && ownerAtBuild !== undefined
                   ? {
                       ownerChat: {
                         chatId,
@@ -3185,7 +3210,7 @@ const make = Effect.gen(function* () {
                       },
                     }
                   : {}),
-                ...(confinedClaude && chatId !== null
+                ...(confinedCarry && chatId !== null
                   ? {
                       confined: {
                         chatId,
@@ -3209,9 +3234,9 @@ const make = Effect.gen(function* () {
                         ),
                       ),
                 summaryAvailable:
-                  !confinedClaude && stored?.summary != null && stored.summaryAt !== null,
+                  !confinedCarry && stored?.summary != null && stored.summaryAt !== null,
                 toolListSha,
-                standing: confinedClaude ? confinedStanding : promptFingerprint.standing,
+                standing: confinedCarry ? confinedStanding : promptFingerprint.standing,
                 ...(stored?.standing === undefined
                   ? {}
                   : { seenStanding: { wakeupId: stored.wakeupId, key: stored.standing } }),
@@ -3221,7 +3246,7 @@ const make = Effect.gen(function* () {
                 compactAtTokens: hostSettings.kinSessionCompactAtTokens,
               });
               const seen =
-                ownerClaude && built?.standingRules !== undefined && workspace !== undefined
+                ownerCarry && built?.standingRules !== undefined && workspace !== undefined
                   ? yield* readSessionDefinitions(orgId, built.standingRules).pipe(
                       Effect.provideService(KinWorkspace, workspace),
                       Effect.catch((error) =>
@@ -3237,7 +3262,7 @@ const make = Effect.gen(function* () {
                 ? decision
                 : decideCarry({ ...facts.facts, enabled: true });
               let reason: string | null =
-                mixed && claudeCarry
+                mixed && canCarry
                   ? "other_chat"
                   : shadowDecision.carry
                     ? null
@@ -3251,7 +3276,7 @@ const make = Effect.gen(function* () {
               const cursorChat = cursor?.chatId;
               const hasCursor =
                 cursor !== null &&
-                (confinedClaude || (cursor.memoryHead !== null && cursor.memoryHead.length > 0)) &&
+                (confinedCarry || (cursor.memoryHead !== null && cursor.memoryHead.length > 0)) &&
                 cursorChat != null &&
                 cursorChat === facts.previousCursor?.chatId &&
                 cursor.chatVersions.some(({ id }) => id === cursorChat);
@@ -3266,7 +3291,7 @@ const make = Effect.gen(function* () {
                 (reason === "ended" || reason === "thread" || reason === "chat")
               )
                 reason = "members";
-              if (confinedClaude && decision.carry) {
+              if (confinedCarry && decision.carry) {
                 if (
                   built === undefined ||
                   stored === undefined ||
@@ -3277,13 +3302,13 @@ const make = Effect.gen(function* () {
                   sessionContext === undefined
                 )
                   reason = "unseen";
-                else if (!(yield* sessionContext.present(stored))) reason = "no_file";
+                else if (!(yield* present)) reason = "no_file";
                 else {
                   sent = "carried";
                   text = [built.message, built.confinedDelta(stored)].filter(Boolean).join("\n\n");
                 }
               } else if (
-                !confinedClaude &&
+                !confinedCarry &&
                 (decision.carry ||
                   decision.reason === "summary" ||
                   decision.reason === "cold_large")
@@ -3334,7 +3359,7 @@ const make = Effect.gen(function* () {
                   );
                   if (changes === undefined) reason = "changes";
                   else if (changes._tag !== "ready") reason = changes._tag;
-                  else if (!(yield* sessionContext.present(stored))) {
+                  else if (!(yield* present)) {
                     reason = "no_file";
                   } else {
                     if (decision.refill) {
@@ -3346,7 +3371,7 @@ const make = Effect.gen(function* () {
                       const delta = withSessionChanges(built.delta, changes.rendered);
                       if (
                         taken === undefined &&
-                        claude.turnContextBeside &&
+                        provider?.turnContextBeside &&
                         delta.length <= SESSION_CONTEXT_CHARS
                       ) {
                         beside = delta;
@@ -3482,10 +3507,10 @@ const make = Effect.gen(function* () {
                 }).pipe(Effect.andThen(stampDisposableFresh("fork_prepare")), Effect.as(fresh));
               }),
             );
-            const standing = confinedClaude ? confinedStanding : promptFingerprint.standing;
+            const standing = confinedCarry ? confinedStanding : promptFingerprint.standing;
             if (
-              ((ownerClaude && (ownerAtBuild?.direct || capturedAudience !== null)) ||
-                (confinedClaude && capturedAudience !== null)) &&
+              ((ownerCarry && (ownerAtBuild?.direct || capturedAudience !== null)) ||
+                (confinedCarry && capturedAudience !== null)) &&
               built !== undefined &&
               (taken === undefined || !send.freshContext)
             )
@@ -3504,8 +3529,8 @@ const make = Effect.gen(function* () {
                 billPhotos,
                 offersBillsAdd: canAddBills,
               }));
-            if (chatId !== null && (ownerClaude || (confinedClaude && !send.freshContext))) {
-              const changed = ownerClaude
+            if (chatId !== null && (ownerCarry || (confinedCarry && !send.freshContext))) {
+              const changed = ownerCarry
                 ? yield* ownerSessionAudience(row, chatId).pipe(
                     Effect.flatMap((audience) =>
                       audience !== undefined && audience.audience === ownerAtBuild?.audience

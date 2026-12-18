@@ -51,7 +51,8 @@ import { KinIdentity, type AgentIdentity, type PersonIdentity } from "../chat/Ki
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
-import { ownerOnlyChat, turnAudience, turnPeople } from "../lead/Audience.ts";
+import { sharedToolAllowed } from "../lead/SharedTools.ts";
+import { destination, ownerOnlyChat, turnAudience, turnPeople } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { liveScopes } from "../access/liveScopes.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
@@ -601,6 +602,23 @@ it.effect(
         if (forAgent._tag !== "solo") return assert.fail("expected a direct agent suggestion");
         assert.strictEqual(forAgent.agentId, holder);
         assert.strictEqual(forAgent.agentChatId, holderChat.chatId);
+        const legacy = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: held.row.key });
+        assert.deepStrictEqual(legacy, forAgent);
+        const teammate = yield* discuss([ctx.meera], { orgId: ctx.orgId, key: held.row.key });
+        if (teammate._tag !== "solo") return assert.fail("expected a direct agent chat");
+        assert.strictEqual(teammate.agentId, holder);
+        assert.isNotNull(teammate.agentChatId);
+        assert.notStrictEqual(teammate.agentChatId, holderChat.chatId);
+        yield* ctx.sql`UPDATE kin_records SET fields_json = ${JSON.stringify({ alsoOn: ["agent:chief", "person:zoya"] })}
+          WHERE org_id = ${ctx.orgId} AND record_id = ${held.row.recordId}`;
+        const group = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: held.row.key });
+        if (group._tag !== "chat") return assert.fail("expected group");
+        assert.strictEqual(group.chat.leadAgentId, holder);
+        assert.notStrictEqual(group.chat.defaultAnswerer, false);
+        const agents = (yield* ctx.repo.listMembers(group.chat)).flatMap((m) =>
+          m.principal._tag === "agent" && m.leftAt === null ? [m.principal.agentId] : [],
+        );
+        assert.deepStrictEqual(agents.toSorted(), [chief, holder].toSorted());
         const soloResult = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: solo.key });
         if (soloResult._tag !== "solo") return assert.fail("expected solo result");
         assert.strictEqual(soloResult.agentChatId, ctx.ownerAgentChat.chatId);
@@ -948,6 +966,11 @@ it.effect(
             ${JSON.stringify({ chatId: sent.chat, messageId: sent.message })},
             ${NOW}, ${NOW}, 'claimed', ${wakeupId})`;
         const agentOnTurn = { ...ctx.chiefAgent, wakeupId };
+        const turn = { orgId: ctx.orgId, agentId: chief, wakeupId };
+        for (const tool of ["kin_chat_post", "kin_chat_read"]) {
+          assert.isTrue(yield* sharedToolAllowed(turn, tool, { task: task.key }));
+          assert.isFalse(yield* sharedToolAllowed(turn, tool, { task: "W-999" }));
+        }
         const agentChatId = yield* resolveTaskChatForAgent(agentOnTurn, task.key, "post");
         assert.strictEqual(agentChatId, sent.chat);
         const agentMsg = yield* ctx.chats.send(agentOnTurn, {
@@ -963,6 +986,13 @@ it.effect(
           limit: 10,
         });
         assert.isTrue(afterAgent.messages.some((m) => m.body === "CI checks passed on the patch."));
+        yield* ctx.sql`UPDATE kin_events SET tag = 'record.changed', json = ${JSON.stringify({ recordId: task.recordId })}
+          WHERE org_id = ${ctx.orgId} AND wakeup_id = ${wakeupId}`;
+        assert.isTrue(yield* sharedToolAllowed(turn, "kin_chat_post", { task: task.key }));
+        assert.isFalse(yield* sharedToolAllowed(turn, "kin_chat_read", { task: task.key }));
+        assert.isFalse(yield* sharedToolAllowed(turn, "kin_widget_upsert", { task: task.key }));
+        assert.strictEqual(yield* destination(turn, sent.chat, true), "allowed");
+        assert.strictEqual(yield* destination(turn, sent.chat), "elsewhere");
       }),
     ),
 );

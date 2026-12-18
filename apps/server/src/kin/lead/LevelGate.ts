@@ -474,11 +474,10 @@ const make = Effect.gen(function* () {
                     );
               if (!KinLevels.atLeast(level, "L1") && !(yield* isOwnerChat(agent, chatId)))
                 return yield* notAllowed;
-              // Authorised against the destination chat, in this transaction: a shared turn speaks
-              // only in its own chat, an owner-only prompt only where every human is the owner.
+              // Only task-key posts carry an opener. Recheck the actual destination after it runs.
               const turn = yield* turnOf(agent);
               if (turn === undefined) return yield* notAllowed;
-              const where = yield* destination(turn, chatId).pipe(
+              const where = yield* destination(turn, chatId, open !== undefined).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               );
               if (where === "moved" || where === "aborted")

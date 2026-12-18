@@ -6,7 +6,11 @@ import { SecretRequests } from "../../secrets/SecretRequests.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { OrchestratorMcpService } from "../../mcp/OrchestratorMcpService.ts";
 import * as McpService from "../../mcp/OrchestratorMcpService.ts";
-import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
+import {
+  ThreadManagementService,
+  layer as threadManagement,
+} from "../../orchestration-v2/ThreadManagementService.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
@@ -431,6 +435,12 @@ it.effect.each(["completed", "missing"] as const)(
         const before = reads;
         shell = {
           ...liveThreadShell(threadId),
+          latestVisibleMessage: {
+            id: MessageId.make("summary"),
+            role: "assistant",
+            text: "  Reviewing\n  the patch. ",
+            updatedAt: liveThreadShell(threadId).updatedAt,
+          },
           lastError: "provider error",
           pullRequests,
           pendingRuntimeRequest: {
@@ -455,6 +465,10 @@ it.effect.each(["completed", "missing"] as const)(
         assert.strictEqual(decision._tag, "widget");
         if (decision._tag !== "widget") return;
         assert.strictEqual(TaskCard.decodeTaskCard(decision.widget.state).status, "needs_decision");
+        assert.strictEqual(
+          TaskCard.decodeTaskCard(decision.widget.state).progress,
+          "Reviewing the patch.",
+        );
         assert.strictEqual(reads, before + 1);
         const edited = yield* service.upsertWidget(agent, {
           chatId: chat.chatId,
@@ -465,6 +479,7 @@ it.effect.each(["completed", "missing"] as const)(
         });
         assert.strictEqual(TaskCard.decodeTaskCard(edited.state).status, "needs_decision");
         assert.strictEqual(TaskCard.decodeTaskCard(edited.state).lastError, "provider error");
+        assert.strictEqual(TaskCard.decodeTaskCard(edited.state).progress, "Reviewing the patch.");
         assert.deepEqual(TaskCard.decodeTaskCard(edited.state).pullRequests, [
           { url: pullRequests[0]!.url, number: 1 },
         ]);
@@ -515,146 +530,177 @@ it.effect.each(["completed", "missing"] as const)(
     }),
 );
 
-it.effect("streams a real delegated child state change through kin.chat.subscribe", () =>
-  Effect.gen(function* () {
-    const adapterContext = yield* Layer.build(
-      Layer.mock(ProviderAdapter.ProviderAdapter)({
-        instanceId,
-        driver: ProviderDriverKind.make("codex"),
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
-      }),
-    );
-    const database = makeMigratedSqliteLayer();
-    const runtime = ProviderReplayHarness.layerWithRegistry(
-      { name: "kin-task-card" },
-      ProviderAdapterRegistry.layerSingle(
-        Context.get(adapterContext, ProviderAdapter.ProviderAdapter),
-      ),
-      { runEffectWorker: false, databaseLayer: database },
-    ).pipe(Layer.provideMerge(database));
-    yield* Effect.gen(function* () {
-      const orchestrator = yield* OrchestratorV2;
-      const { service, agent, person, chat } = yield* seed;
-      const parent = ThreadId.make("lead-parent");
-      const identity = yield* KinIdentity;
-      yield* identity.registerAgentThread({ ...person, agentId: agent.agentId, threadId: parent });
-      const modelSelection = { instanceId, model: "test-model" };
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("create-parent"),
-        threadId: parent,
-        projectId: ProjectId.make("project"),
-        title: "Lead",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdBy: "user",
-        creationSource: "web",
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("start-parent"),
-        threadId: parent,
-        messageId: MessageId.make("prompt"),
-        text: "Delegate work",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "user",
-        creationSource: "web",
-      });
-      const mcpContext = yield* Layer.build(
-        McpService.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(ThreadManagementService)({
-                dispatch: orchestrator.dispatch,
-                getThreadRecords: orchestrator.getThreadRecords,
-                getThreadShell: orchestrator.getThreadShell,
-                hasReceipt: () => Effect.succeed(false),
-                isProviderInstanceEnabledForProject: () => Effect.succeed(true),
-              }),
-              Layer.mock(SecretRequests)({}),
-              Layer.mock(ThreadLaunchService)({}),
-              Layer.mock(ProjectService)({ getById: () => Effect.succeedNone }),
-              Layer.mock(ScheduledTaskService)({}),
-              Layer.mock(RemoteDelegation)({}),
-              Layer.mock(GitVcsDriver)({}),
-              NodeCrypto.layer,
-              ServerSettings.layerTest(),
-              ProviderAdapterRegistry.layerSingle(
-                Context.get(adapterContext, ProviderAdapter.ProviderAdapter),
+it.effect.each(["cancel", "steer"] as const)(
+  "controls a real delegated child via its card: %s",
+  (action) =>
+    Effect.gen(function* () {
+      const adapterContext = yield* Layer.build(
+        Layer.mock(ProviderAdapter.ProviderAdapter)({
+          instanceId,
+          driver: ProviderDriverKind.make("codex"),
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+        }),
+      );
+      const database = makeMigratedSqliteLayer();
+      const runtime = ProviderReplayHarness.layerWithRegistry(
+        { name: "kin-task-card" },
+        ProviderAdapterRegistry.layerSingle(
+          Context.get(adapterContext, ProviderAdapter.ProviderAdapter),
+        ),
+        { runEffectWorker: false, databaseLayer: database },
+      ).pipe(Layer.provideMerge(database));
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* OrchestratorV2;
+        const { service, agent, person, chat } = yield* seed;
+        const parent = ThreadId.make("lead-parent");
+        const identity = yield* KinIdentity;
+        yield* identity.registerAgentThread({
+          ...person,
+          agentId: agent.agentId,
+          threadId: parent,
+        });
+        const modelSelection = { instanceId, model: "test-model" };
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create-parent"),
+          threadId: parent,
+          projectId: ProjectId.make("project"),
+          title: "Lead",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("start-parent"),
+          threadId: parent,
+          messageId: MessageId.make("prompt"),
+          text: "Delegate work",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const mcpContext = yield* Layer.build(
+          McpService.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ThreadManagementService)({
+                  dispatch: orchestrator.dispatch,
+                  getThreadRecords: orchestrator.getThreadRecords,
+                  getThreadShell: orchestrator.getThreadShell,
+                  hasReceipt: () => Effect.succeed(false),
+                  isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+                }),
+                Layer.mock(SecretRequests)({}),
+                Layer.mock(ThreadLaunchService)({}),
+                Layer.mock(ProjectService)({ getById: () => Effect.succeedNone }),
+                Layer.mock(ScheduledTaskService)({}),
+                Layer.mock(RemoteDelegation)({}),
+                Layer.mock(GitVcsDriver)({}),
+                NodeCrypto.layer,
+                ServerSettings.layerTest(),
+                ProviderAdapterRegistry.layerSingle(
+                  Context.get(adapterContext, ProviderAdapter.ProviderAdapter),
+                ),
+                ProviderRegistryMock.layer([
+                  {
+                    instanceId,
+                    driver: ProviderDriverKind.make("codex"),
+                    enabled: true,
+                    installed: true,
+                    version: "test",
+                    status: "ready",
+                    auth: { status: "authenticated" },
+                    checkedAt: timestamp,
+                    models: [],
+                    slashCommands: [],
+                    skills: [],
+                  },
+                ]),
               ),
-              ProviderRegistryMock.layer([
-                {
-                  instanceId,
-                  driver: ProviderDriverKind.make("codex"),
-                  enabled: true,
-                  installed: true,
-                  version: "test",
-                  status: "ready",
-                  auth: { status: "authenticated" },
-                  checkedAt: timestamp,
-                  models: [],
-                  slashCommands: [],
-                  skills: [],
-                },
-              ]),
             ),
           ),
+        );
+        const task = yield* Context.get(mcpContext, OrchestratorMcpService).delegateTask(
+          {
+            environmentId: TaskCard.decodeTaskCard(state).environmentId,
+            requestNamespace: "lead",
+            issuedAt: 0,
+            client: undefined,
+            capabilities: new Set(["orchestration"]),
+            thread: {
+              threadId: parent,
+              providerSessionId: "lead-session",
+              providerInstanceId: instanceId,
+            },
+          },
+          { task: "Work", clientRequestId: "delegate", mode: "async" },
+        );
+        const child = task.childThreadId!;
+        const widget = yield* service.createTaskCard({
+          audience: "chat",
+          orgId: person.orgId,
+          chatId: chat.chatId,
+          authorAgentId: agent.agentId,
+          threadId: child,
+          title: state.title,
+          model: state.model,
+        });
+        assert.strictEqual(TaskCard.decodeTaskCard(widget.state).status, "working");
+        const stream = yield* Stream.toQueue(service.subscribe([person], { chatId: chat.chatId }), {
+          capacity: "unbounded",
+        });
+        yield* Queue.take(stream);
+        yield* Layer.build(Updater.layer);
+        const control = { widgetId: widget.widgetId };
+        const stranger = { ...person, personId: KinPersonId.make("not-the-owner") };
+        assert.include(yield* Effect.flip(service.controlTaskCard(stranger, control)), {
+          reason: "not_allowed",
+        });
+        if (action === "steer") {
+          const run = (yield* orchestrator.getThreadProjection(child)).runs[0]!;
+          const text = "Check the updated draft instead.";
+          yield* service.controlTaskCard(person, { ...control, text });
+          const projection = yield* orchestrator.getThreadProjection(child);
+          const sent = projection.messages.find((m) => m.text === text && m.role === "user");
+          assert.isDefined(sent);
+          const queued = projection.runs.find((r) => r.userMessageId === sent?.id);
+          assert.strictEqual(queued?.steerWhenReadyRunId, run.id);
+          return;
+        }
+        yield* service.controlTaskCard(person, control);
+        yield* TestClock.adjust("1 second");
+        const updated = yield* Queue.take(stream);
+        assert.strictEqual(updated._tag, "widget");
+        if (updated._tag !== "widget") return;
+        assert.strictEqual(TaskCard.decodeTaskCard(updated.widget.state).status, "cancelled");
+        assert.isAbove(updated.widget.revision, widget.revision);
+        assert.strictEqual(
+          (yield* service.history(person, { chatId: chat.chatId, beforeSeq: 999, limit: 100 }))
+            .messages.length,
+          1,
+        );
+        assert.include(
+          yield* Effect.flip(service.controlTaskCard(person, { ...control, text: "Retry" })),
+          { reason: "invalid_state" },
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            base,
+            threadManagement.pipe(
+              Layer.provide(ServerSettings.layerTest()),
+              Layer.provide(CommandReceiptStore.layer),
+            ),
+          ).pipe(Layer.provideMerge(runtime)),
         ),
       );
-      const task = yield* Context.get(mcpContext, OrchestratorMcpService).delegateTask(
-        {
-          environmentId: TaskCard.decodeTaskCard(state).environmentId,
-          requestNamespace: "lead",
-          issuedAt: 0,
-          client: undefined,
-          capabilities: new Set(["orchestration"]),
-          thread: {
-            threadId: parent,
-            providerSessionId: "lead-session",
-            providerInstanceId: instanceId,
-          },
-        },
-        { task: "Work", clientRequestId: "delegate", mode: "async" },
-      );
-      const child = task.childThreadId!;
-      const widget = yield* service.createTaskCard({
-        audience: "chat",
-        orgId: person.orgId,
-        chatId: chat.chatId,
-        authorAgentId: agent.agentId,
-        threadId: child,
-        title: state.title,
-        model: state.model,
-      });
-      assert.strictEqual(TaskCard.decodeTaskCard(widget.state).status, "working");
-      const stream = yield* Stream.toQueue(service.subscribe([person], { chatId: chat.chatId }), {
-        capacity: "unbounded",
-      });
-      yield* Queue.take(stream);
-      yield* Layer.build(Updater.layer);
-      const childRun = (yield* orchestrator.getThreadProjection(child)).runs[0]!;
-      yield* orchestrator.dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make("stop-child"),
-        threadId: child,
-        runId: childRun.id,
-      });
-      const updated = yield* Queue.take(stream);
-      assert.strictEqual(updated._tag, "widget");
-      if (updated._tag !== "widget") return;
-      assert.strictEqual(TaskCard.decodeTaskCard(updated.widget.state).status, "cancelled");
-      assert.isAbove(updated.widget.revision, widget.revision);
-      assert.strictEqual(
-        (yield* service.history(person, { chatId: chat.chatId, beforeSeq: 999, limit: 100 }))
-          .messages.length,
-        1,
-      );
-    }).pipe(Effect.provide(base.pipe(Layer.provideMerge(runtime))));
-  }),
+    }),
 );
 
 it.effect("publishes Done when background work ends after the run completes", () =>

@@ -520,6 +520,15 @@ export const KinMessage = Schema.Struct({
   /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
   groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
   toolLapsed: Schema.optional(KinToolLapsed),
+  /**
+   * Sent through a person's coding agent key (`tasksKey/chat.ts`): the key's label, drawn as
+   * `<label> via <personName>`. Absent on messages typed directly by a person or from older hosts.
+   */
+  viaCodingAgent: Schema.optional(
+    Schema.Struct({
+      label: KinTrimmedText.check(Schema.isMaxLength(80)),
+    }),
+  ),
   // Outside pictures, video, audio, and link site icons in this message, decided by the server for
   // this viewer; absent when the message has none or on older hosts.
   outsideMedia: Schema.optional(Schema.Array(KinOutsideMediaItem)),
@@ -972,7 +981,13 @@ export type KinTaskFailure = typeof KinTaskFailure.Type;
 /** A task card's brief is cut to this, so it can't swell every chat read that carries the card. */
 export const KIN_TASK_BRIEF_MAX = 2_000;
 
+export const KIN_TASK_PROGRESS_MAX = 200;
+export const KIN_TASK_STEER_MAX = 2000;
+
 export const KinTaskCardState = Schema.Struct({
+  workKey: Schema.optional(KinRefKey),
+  workRecordId: Schema.optional(TrimmedNonEmptyString),
+  progress: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(KIN_TASK_PROGRESS_MAX))),
   taskId: NodeId,
   environmentId: EnvironmentId,
   threadId: Schema.NullOr(ThreadId),
@@ -1007,6 +1022,17 @@ export const KinTaskCardState = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 export type KinTaskCardState = typeof KinTaskCardState.Type;
+
+export const kinTaskCardActive = (status: KinTaskCardState["status"]) =>
+  status === "working" || status === "waiting" || status === "needs_decision";
+
+export const KinTaskCardCancelInput = Schema.Struct({ widgetId: KinWidgetId });
+export type KinTaskCardCancelInput = typeof KinTaskCardCancelInput.Type;
+export const KinTaskCardSteerInput = Schema.Struct({
+  widgetId: KinWidgetId,
+  text: KinTrimmedText.check(Schema.isMaxLength(KIN_TASK_STEER_MAX)),
+});
+export type KinTaskCardSteerInput = typeof KinTaskCardSteerInput.Type;
 
 export const KinWaitingReason = Schema.Literals([
   "approval",
@@ -1727,6 +1753,8 @@ export const KIN_CHAT_WS_METHODS = {
   messagesMarkRead: "kin.messages.markRead",
   asksGet: "kin.asks.get",
   widgetsAct: "kin.widgets.act",
+  taskCardCancel: "kin.taskCard.cancel",
+  taskCardSteer: "kin.taskCard.steer",
   messagesReact: "kin.messages.react",
 } as const;
 
@@ -1845,6 +1873,16 @@ export const KinChatRpcs = [
     success: KinMessage,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
+  Rpc.make(KIN_CHAT_WS_METHODS.taskCardCancel, {
+    payload: KinTaskCardCancelInput,
+    success: Schema.Struct({}),
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(KIN_CHAT_WS_METHODS.taskCardSteer, {
+    payload: KinTaskCardSteerInput,
+    success: Schema.Struct({}),
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(KIN_CHAT_WS_METHODS.messagesReact, {
     payload: KinMessagesReactInput,
     success: KinReaction,
@@ -1885,6 +1923,8 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.messagesRetry]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.messagesMarkRead]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.asksGet]: AuthKinChatScope,
+  [KIN_CHAT_WS_METHODS.taskCardCancel]: AuthKinChatScope,
+  [KIN_CHAT_WS_METHODS.taskCardSteer]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.widgetsAct]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.messagesReact]: AuthKinChatScope,
 } as const satisfies Record<

@@ -19,6 +19,7 @@ import { KinBudget } from "./KinBudget.ts";
 import { modelNotOffered } from "./leadModels.ts";
 import { KinRefusedModels } from "./refusedModels.ts";
 import { SHARED_THREAD_PREFIX } from "./Audience.ts";
+import { wakeupOfRun } from "../chat/wakeupRuns.ts";
 import { taskChat } from "./TaskWake.ts";
 import { isHelperRun } from "./helperTurn.ts";
 
@@ -37,6 +38,32 @@ const titleOf = (task: OrchestrationV2Subagent) =>
 
 const briefOf = (task: OrchestrationV2Subagent) =>
   capText(task.prompt.replaceAll("\0", ""), KIN_TASK_BRIEF_MAX);
+
+const workLink = Effect.fn("KinDelegatedTasks.workLink")(function* (
+  lead: NonNullable<Effect.Success<ReturnType<typeof taskChat>>>,
+  task: OrchestrationV2Subagent,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (lead.workKey !== null && lead.workRecordId !== null)
+    return { workKey: lead.workKey, workRecordId: lead.workRecordId };
+  if (task.runId === null) return undefined;
+  const [wake] = yield* wakeupOfRun(
+    sql,
+    { threadId: task.threadId, runId: task.runId },
+    sql`w.org_id = ${lead.orgId} AND w.agent_id = ${lead.agentId}`,
+  );
+  if (wake === undefined) return undefined;
+  // Never guess which task a batched turn meant, or use a later wake-up on this thread.
+  const links = yield* sql<{ workKey: string; workRecordId: string }>`
+    SELECT DISTINCT r.key AS "workKey", r.record_id AS "workRecordId" FROM kin_events e
+      LEFT JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
+      JOIN kin_records r ON r.org_id = e.org_id AND r.register_id = 'work'
+        AND r.record_id = CASE WHEN e.tag = 'record.changed' THEN json_extract(e.json, '$.recordId')
+          ELSE c.task_record_id END
+      WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId} AND e.wakeup_id = ${wake.wakeupId}
+      LIMIT 2`;
+  return links.length === 1 ? links[0] : undefined;
+});
 
 /**
  * A task an agent hands to T3 (`delegate_task`) gets a card in the chat its reply lands in
@@ -106,6 +133,7 @@ export const make = Effect.gen(function* () {
           title: titleOf(task),
           model: task.model,
           brief: briefOf(task),
+          ...(yield* workLink(lead, task).pipe(services)),
         })
         .pipe(services);
       carded.add(child);

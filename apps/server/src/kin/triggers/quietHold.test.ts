@@ -34,6 +34,10 @@ it.effect(
       // Quiet hours mute alerts only; messages post immediately.
       assert.isFalse(yield* holdIfQuiet({ ...input, kind: "notice" }));
       assert.isUndefined(yield* holdFor({ orgId, personId, chatId }));
+      // No quiet hours hold until someone sets them.
+      assert.isUndefined(yield* personHoldNow(orgId, personId));
+      yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"22:00","to":"07:00"}'
+        WHERE person_id = ${personId}`;
       assert.strictEqual(yield* personHoldNow(orgId, personId), "quiet");
       assert.isEmpty(yield* hits);
       const heldAt = Date.parse("2026-11-17T07:00:00Z");

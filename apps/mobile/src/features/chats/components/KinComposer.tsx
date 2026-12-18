@@ -183,6 +183,7 @@ export function KinComposer({
   readonly ref?: Ref<KinComposerHandle>;
   /** The group's leads, offered on `@`; a message that names one is answered by it. */
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
+  readonly onlyWhenNamed?: boolean;
   /** What an empty composer's Stop can end; null where this person can stop nothing here. */
   readonly stop: {
     readonly presence: ReadonlyArray<KinPresence>;
@@ -669,9 +670,11 @@ export function KinComposer({
                 placeholder={
                   pending !== null
                     ? kinDocAskPlaceholder(pending)
-                    : props.recipient === null
-                      ? "Message"
-                      : `Message ${props.recipient}`
+                    : props.onlyWhenNamed
+                      ? gt`Name an agent with @ to get an answer`
+                      : props.recipient === null
+                        ? "Message"
+                        : `Message ${props.recipient}`
                 }
                 readOnly={voice.freezesEditor || sending}
                 selection={selection}

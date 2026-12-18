@@ -387,6 +387,7 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
           orgId={orgId}
           personId={profile.personId}
           holder={mine ? null : profile.displayName}
+          {...(mine ? { searchId: "kin-coding-agent-keys" } : {})}
         />
       ) : null}
     </>

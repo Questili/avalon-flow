@@ -83,13 +83,21 @@ export const noticeState = (
 
 /**
  * A task's reporter goes to its original chat only while that chat can still hear the work.
- * A retired owner-chat thread may have delegated before a new reader joined.
+ * A task discussion is shared even before its next reader joins: keep the Work link but
+ * report privately, as for an owner-chat thread retired when a new reader joined.
  */
 export const taskChat = Effect.fn("KinTaskWake.taskChat")(function* (threadId: ThreadId) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ orgId: KinOrgId; agentId: KinAgentId; chatId: string }>`
+  const [row] = yield* sql<{
+    orgId: KinOrgId;
+    agentId: KinAgentId;
+    chatId: string;
+    workKey: string | null;
+    workRecordId: string | null;
+  }>`
     SELECT t.org_id AS "orgId", t.agent_id AS "agentId",
-      CASE WHEN t.chat_id IS NULL
+      r.key AS "workKey",r.record_id AS "workRecordId",
+      CASE WHEN t.chat_id IS NULL OR c.task_record_id IS NOT NULL
         OR (t.ended_at IS NOT NULL
           AND substr(t.thread_id, 1, ${OWNER_CHAT_THREAD_PREFIX.length}) = ${OWNER_CHAT_THREAD_PREFIX})
         OR EXISTS (SELECT 1 FROM kin_chat_members m
@@ -98,6 +106,8 @@ export const taskChat = Effect.fn("KinTaskWake.taskChat")(function* (threadId: T
         THEN l.owner_chat_id ELSE t.chat_id END AS "chatId"
     FROM kin_agent_threads t
     JOIN kin_leads l ON l.org_id = t.org_id AND l.agent_id = t.agent_id
+    LEFT JOIN kin_chats c ON c.org_id = t.org_id AND c.chat_id = t.chat_id
+    LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id AND r.register_id = 'work'
     WHERE t.thread_id = ${threadId}
     ORDER BY t.org_id, t.agent_id LIMIT 1`;
   return row === undefined ? undefined : { ...row, chatId: KinChatId.make(row.chatId) };

@@ -166,6 +166,9 @@ it("treats only sign-in, account access and unknown model failures as ones no re
     "model",
   );
   expect(said("api_error_400", "API Error: 400 prompt is too long")).toBeNull();
+  expect(said("APIError", "Model fixture/model not found")).toBe("model");
+  expect(said("-32602", "Unknown model: fixture/model")).toBe("model");
+  expect(said("APIError", "Model fixture/model is not available right now")).toBeNull();
   expect(
     said(
       "",

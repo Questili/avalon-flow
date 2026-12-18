@@ -29,7 +29,7 @@ export const KIN_CAPABILITY_WORDS: Readonly<Record<KinCapability, string>> = {
 /**
  * What Kin can't promise on a provider: its own config (skills, settings) still loads, tools the
  * agent runs without asking can't be taken from a chat others read, or its shell inherits the
- * server's environment. Such a provider stays dev-only.
+ * server's environment.
  */
 export type KinProviderLimit = "ownConfigLoads" | "ownToolsStay" | "hostEnvironment";
 
@@ -48,7 +48,7 @@ export interface KinProviderFacts {
   readonly effortOption: string;
   /** Offered only with the host's switch for agents on other providers on. */
   readonly behindSwitch: boolean;
-  /** Offered only on a dev server: a scripted provider that runs no model. */
+  /** Offered only on a dev server: the scripted provider that runs no model. */
   readonly devOnly: boolean;
   /** Built-ins it lacks; the agent is told, and so is the owner on the agent's page. */
   readonly lacks: ReadonlyArray<KinCapability>;
@@ -81,7 +81,7 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     driver: "codex",
     label: "OpenAI",
     effortOption: "reasoningEffort",
-    behindSwitch: true,
+    behindSwitch: false,
     devOnly: false,
     // Under full access Codex sends stdin to an open session unasked (`stdin_approval.rs`).
     lacks: ["backgroundShell", "webFetch"],
@@ -104,10 +104,20 @@ export const KIN_PROVIDER_FACTS: ReadonlyArray<KinProviderFacts> = [
     driver: "antigravity",
     label: "Gemini",
     effortOption: "thinking_level",
-    behindSwitch: true,
-    devOnly: true,
+    behindSwitch: false,
+    devOnly: false,
     lacks: [...KIN_CAPABILITIES],
-    limits: ["ownConfigLoads", "ownToolsStay", "hostEnvironment"],
+    limits: ["ownToolsStay"],
+    heavyModels: [],
+  },
+  {
+    driver: "opencode",
+    label: "OpenCode",
+    effortOption: "variant",
+    behindSwitch: false,
+    devOnly: false,
+    lacks: ["backgroundShell", "subAgents"],
+    limits: [],
     heavyModels: [],
   },
 ];

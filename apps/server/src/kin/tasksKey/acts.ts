@@ -47,8 +47,8 @@ import { findBankList } from "../work/statements/bankList.ts";
 import { MATERIAL, taskSheet } from "../you/projection.ts";
 import { whoNamed } from "./people.ts";
 import { unknownKey } from "./reads.ts";
-import { asPerson, getMine, keyed, reachable, reachKey, requestIdOf } from "./tasks.ts";
-import type { TasksKeyHolder } from "./TasksKeys.ts";
+import { asPerson, getMine, keyed, reachable, reachKey, requestIdOf, withTask } from "./tasks.ts";
+import type { LiveTasksKey, TasksKeyHolder } from "./TasksKeys.ts";
 
 /**
  * What a person does by hand beyond their tasks, through their coding agent's key: each through
@@ -507,9 +507,17 @@ const stillReached = Effect.fn("KinTasksKeyActs.stillReached")(function* (
 });
 
 export const addLink = Effect.fn("KinTasksKeyActs.addLink")(function* (
-  holder: TasksKeyHolder,
+  holder: LiveTasksKey,
   input: Omit<KinWorkLinkAddInput, "orgId">,
 ) {
+  if (holder.reach === "tasks") {
+    return yield* withTask(holder, input.key, (people) =>
+      Effect.gen(function* () {
+        const entry = yield* Work.addLink(people, { orgId: holder.orgId, ...input });
+        return { key: entry.key };
+      }),
+    );
+  }
   return yield* keyed(holder, (people) =>
     Effect.gen(function* () {
       yield* reachKey(holder, input.key, notFound);

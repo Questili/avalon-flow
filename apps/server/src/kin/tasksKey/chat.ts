@@ -20,13 +20,16 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -64,9 +67,7 @@ const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
   personId: holder.personId,
 });
 
-const keyMessagePrefix = (label: string) => `*Sent by my coding agent, ${label}.*\n\n`;
-export const KEY_TEAM_MESSAGE_MAX_LENGTH =
-  KIN_MESSAGE_BODY_MAX_LENGTH - keyMessagePrefix("x".repeat(KIN_TASKS_KEY_LABEL_MAX_LENGTH)).length;
+export const KEY_TEAM_MESSAGE_MAX_LENGTH = KIN_MESSAGE_BODY_MAX_LENGTH;
 
 const keyLabel = Effect.fn("KinTasksKeyChat.keyLabel")(function* (holder: TasksKeyHolder) {
   const sql = yield* SqlClient.SqlClient;
@@ -77,14 +78,18 @@ const keyLabel = Effect.fn("KinTasksKeyChat.keyLabel")(function* (holder: TasksK
 });
 
 /**
- * The person's words to one of Kin's agents, in their own direct chat with it, with a first line
- * saying their coding agent wrote them. It starts the agent's turn as their message would, but
- * answers nothing (`replies: false`), and the stamp that tells the turn where the words came from
- * commits with the message.
+ * The person's words to one of Kin's agents, in their own direct chat with it, carrying structured
+ * coding-agent provenance. It starts the agent's turn as their message would, but answers nothing
+ * (`replies: false`), and the stamp that tells the turn where the words came from commits with the
+ * message.
  */
 export const askAgent = Effect.fn("KinTasksKeyChat.ask")(function* (
   holder: TasksKeyHolder,
-  input: { readonly agent: string; readonly text: string },
+  input: {
+    readonly agent: string;
+    readonly text: string;
+    readonly requestId?: string | undefined;
+  },
 ) {
   const who = yield* whoNamed(holder, input.agent);
   if (who._tag !== "agent") return yield* notAnAgent;
@@ -92,15 +97,28 @@ export const askAgent = Effect.fn("KinTasksKeyChat.ask")(function* (
   const sql = yield* SqlClient.SqlClient;
   const label = yield* keyLabel(holder);
   const me = personOf(holder);
-  const request = { clientRequestId: "", agentId: who.agentId, text: input.text };
+  const askRequest =
+    input.requestId === undefined
+      ? null
+      : {
+          clientRequestId: "",
+          agentId: who.agentId,
+          requestId: input.requestId,
+          text: input.text,
+        };
+  const clientMessageId =
+    askRequest === null
+      ? keySentClientId(holder.sessionId, SecureRandom.uuidV4Unsafe())
+      : keySentClientId(holder.sessionId, requestHashOf(askRequest).slice(0, 40));
   return yield* keyed(holder, () =>
     Effect.gen(function* () {
       const chat = yield* chats.createDirect(me, { orgId: holder.orgId, agentId: who.agentId });
       const sent = yield* chats.send(me, {
         chatId: chat.chatId,
-        clientMessageId: keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40)),
-        body: keyMessagePrefix(label) + input.text,
+        clientMessageId,
+        body: input.text,
         replies: false,
+        keySource: codingAgentSource(label),
       });
       yield* stampEvent(
         holder.orgId,
@@ -346,86 +364,126 @@ export const agentReply = Effect.fn("KinTasksKeyChat.agentReply")(function* (
     readonly turnId: KinMessageId;
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
+    readonly waitSeconds?: number | undefined;
   },
 ) {
   const repo = yield* KinChatRepository;
   const sql = yield* SqlClient.SqlClient;
   const beforeSeq =
     input.cursor === undefined ? Number.MAX_SAFE_INTEGER : yield* offsetOf(input.cursor);
-  return yield* keyed(holder, () =>
+  const readOnce = () =>
+    keyed(holder, () =>
+      Effect.gen(function* () {
+        const { message } = yield* readMessage(holder, input.turnId);
+        const service = yield* KinChatService;
+        if (message.author._tag !== "human" || message.author.personId !== holder.personId)
+          return yield* notFound;
+        const chat = Option.getOrUndefined(yield* repo.getChat(message));
+        if (chat?.kind !== "direct" || kinIsPeopleChat(chat)) return yield* notFound;
+        const asked = (yield* repo.listMembers(chat)).find(
+          (member) => member.principal._tag === "agent",
+        )?.principal;
+        if (asked?._tag !== "agent") return yield* notFound;
+        const event = wakeEvent(message, asked.agentId, undefined);
+        // The origin stamp identifies ask_agent, including the window before ChatWake queues it.
+        const [turn] = yield* sql<{
+          state: string | null;
+          wakeupId: string | null;
+          repliedAt: number | null;
+          ending: string | null;
+          status: string | null;
+          source: string;
+          ids: string | null;
+          refusal: string | null;
+        }>`SELECT e.state, e.wakeup_id AS "wakeupId", e.replied_at AS "repliedAt", w.ending, w.status, s.outside_from AS source, json_extract(e.json, '$._keyReply') AS ids,
+          json_extract(e.json, '$._admissionRefusal') AS refusal
+        FROM kin_event_outside s LEFT JOIN kin_events e ON e.org_id = s.org_id AND e.event_id = s.event_id
+        LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
+        WHERE s.org_id = ${holder.orgId} AND s.event_id = ${event.eventId}`;
+        if (turn === undefined || !turn.source.startsWith(codingAgentSource("")))
+          return yield* notFound;
+        const limit = input.limit ?? 10;
+        const ids = Option.getOrElse(decodeReplyIds(turn.ids), () => []);
+        const page =
+          ids.length === 0
+            ? { messages: [], widgets: [], hasMore: false }
+            : yield* service.history(
+                personOf(holder),
+                { chatId: chat.chatId, beforeSeq, limit },
+                ids,
+              );
+        const shown = yield* Effect.forEach(page.messages.toReversed(), (row) =>
+          projectMessage(holder, row, page.widgets),
+        );
+        const expired =
+          turn.state === null &&
+          Date.parse(message.createdAt) <
+            DateTime.toEpochMillis(DateTime.subtract(yield* DateTime.now, CATCH_UP_WINDOW));
+        const more = page.hasMore;
+        const pending =
+          !expired && (turn.state === null || turn.state === "queued" || turn.state === "claimed");
+        return {
+          chatId: chat.chatId,
+          result: {
+            state:
+              shown.length > 0
+                ? ("replied" as const)
+                : pending
+                  ? ("still_working" as const)
+                  : ("did_not_reply" as const),
+            reason:
+              shown.length > 0 || pending
+                ? null
+                : expired
+                  ? "expired"
+                  : turn.state === "expired"
+                    ? (turn.refusal ?? "expired")
+                    : turn.repliedAt !== null
+                      ? "no_visible_reply"
+                      : (turn.ending ?? turn.status ?? turn.state),
+            messages: shown,
+            more,
+            next: more ? String(page.messages[0]!.seq) : null,
+            material: MATERIAL,
+          },
+        };
+      }),
+    );
+
+  const first = yield* readOnce();
+  const waitSeconds = input.waitSeconds ?? 0;
+  if (first.result.state !== "still_working" || waitSeconds <= 0 || input.cursor !== undefined)
+    return first.result;
+  const hubOpt = yield* Effect.serviceOption(KinChatHub);
+  if (Option.isNone(hubOpt)) return first.result;
+
+  const settled = yield* Effect.scoped(
     Effect.gen(function* () {
-      const { message } = yield* readMessage(holder, input.turnId);
-      const service = yield* KinChatService;
-      if (message.author._tag !== "human" || message.author.personId !== holder.personId)
-        return yield* notFound;
-      const chat = Option.getOrUndefined(yield* repo.getChat(message));
-      if (chat?.kind !== "direct" || kinIsPeopleChat(chat)) return yield* notFound;
-      const asked = (yield* repo.listMembers(chat)).find(
-        (member) => member.principal._tag === "agent",
-      )?.principal;
-      if (asked?._tag !== "agent") return yield* notFound;
-      const event = wakeEvent(message, asked.agentId, undefined);
-      // The origin stamp identifies ask_agent, including the window before ChatWake queues it.
-      const [turn] = yield* sql<{
-        state: string | null;
-        wakeupId: string | null;
-        repliedAt: number | null;
-        ending: string | null;
-        status: string | null;
-        source: string;
-        ids: string | null;
-        refusal: string | null;
-      }>`SELECT e.state, e.wakeup_id AS "wakeupId", e.replied_at AS "repliedAt", w.ending, w.status, s.outside_from AS source, json_extract(e.json, '$._keyReply') AS ids,
-        json_extract(e.json, '$._admissionRefusal') AS refusal
-      FROM kin_event_outside s LEFT JOIN kin_events e ON e.org_id = s.org_id AND e.event_id = s.event_id
-      LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
-      WHERE s.org_id = ${holder.orgId} AND s.event_id = ${event.eventId}`;
-      if (turn === undefined || !turn.source.startsWith(codingAgentSource("")))
-        return yield* notFound;
-      const limit = input.limit ?? 10;
-      const ids = Option.getOrElse(decodeReplyIds(turn.ids), () => []);
-      const page =
-        ids.length === 0
-          ? { messages: [], widgets: [], hasMore: false }
-          : yield* service.history(
-              personOf(holder),
-              { chatId: chat.chatId, beforeSeq, limit },
-              ids,
-            );
-      const shown = yield* Effect.forEach(page.messages.toReversed(), (row) =>
-        projectMessage(holder, row, page.widgets),
+      const events = yield* hubOpt.value.subscribeForViewer(personOf(holder), first.chatId);
+      // Re-check after subscribing so a reply committed in the gap is never missed.
+      const afterSub = yield* readOnce();
+      if (afterSub.result.state !== "still_working") return afterSub.result;
+      return yield* events.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "message.posted" ||
+            event.type === "message.changed" ||
+            (event.type === "presence.updated" && event.presence === null) ||
+            event.type === "waiting.updated",
+        ),
+        Stream.mapEffect(() => readOnce()),
+        Stream.filter(({ result }) => result.state !== "still_working"),
+        Stream.runHead,
+        Effect.map((found) => (Option.isSome(found) ? found.value.result : undefined)),
       );
-      const expired =
-        turn.state === null &&
-        Date.parse(message.createdAt) <
-          DateTime.toEpochMillis(DateTime.subtract(yield* DateTime.now, CATCH_UP_WINDOW));
-      const more = page.hasMore;
-      const pending =
-        !expired && (turn.state === null || turn.state === "queued" || turn.state === "claimed");
-      return {
-        state:
-          shown.length > 0
-            ? ("replied" as const)
-            : pending
-              ? ("still_working" as const)
-              : ("did_not_reply" as const),
-        reason:
-          shown.length > 0 || pending
-            ? null
-            : expired
-              ? "expired"
-              : turn.state === "expired"
-                ? (turn.refusal ?? "expired")
-                : turn.repliedAt !== null
-                  ? "no_visible_reply"
-                  : (turn.ending ?? turn.status ?? turn.state),
-        messages: shown,
-        more,
-        next: more ? String(page.messages[0]!.seq) : null,
-        material: MATERIAL,
-      };
     }),
+  ).pipe(
+    workFailure,
+    Effect.timeoutOption(Duration.seconds(waitSeconds)),
+    Effect.map((outcome) => (Option.isSome(outcome) ? outcome.value : undefined)),
   );
+  if (settled !== undefined) return settled;
+  return (yield* readOnce()).result;
 });
 
 export type KeySendFileInput = {
@@ -512,19 +570,40 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
     });
   }
 
-  const request = {
-    clientRequestId: "",
-    kind: input.task !== undefined ? "task-chat" : "chat",
-    target: input.task ?? targetChatId,
-    requestId: input.requestId ?? "",
-    text,
-    files: decodedFiles.map((f) => `${f.name}:${f.mimeType}:${f.hash}`),
-  };
-  const clientMessageId = keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40));
+  const sendRequest =
+    input.requestId === undefined
+      ? null
+      : {
+          clientRequestId: "",
+          kind: input.task !== undefined ? "task-chat" : "chat",
+          target: input.task ?? targetChatId,
+          requestId: input.requestId,
+          text,
+          files: decodedFiles.map((f) => `${f.name}:${f.mimeType}:${f.hash}`),
+        };
+  const clientMessageId =
+    sendRequest === null
+      ? keySentClientId(holder.sessionId, SecureRandom.uuidV4Unsafe())
+      : keySentClientId(holder.sessionId, requestHashOf(sendRequest).slice(0, 40));
 
-  // Decode and store files outside the send transaction, skipping if this retry already committed.
-  let storedAttachments: Array<KinAttachment> = [];
-  if (decodedFiles.length > 0) {
+  const sendResult = (message: KinMessage) => {
+    const attached = (message.attachments ?? []).map((f) => ({
+      id: f.id,
+      name: f.name,
+      mimeType: f.mimeType,
+      sizeBytes: f.sizeBytes,
+    }));
+    return {
+      sent: true as const,
+      chat: message.chatId,
+      message: message.messageId,
+      ...(attached.length === 0 ? {} : { files: attached }),
+    };
+  };
+
+  // If a retry with an explicit requestId already committed, return it without re-uploading or
+  // ever risking deletion of committed attachments on a downstream error.
+  if (input.requestId !== undefined) {
     const member = yield* repo
       .activeMember({ orgId: holder.orgId, chatId: targetChatId, principal: me })
       .pipe(workFailure);
@@ -540,33 +619,36 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
           .pipe(workFailure)
       : Option.none();
     if (Option.isSome(existing)) {
-      storedAttachments = [...(existing.value.attachments ?? [])];
-    } else {
-      if (Option.isNone(storeOpt))
-        return yield* new KinChatError({
-          reason: "unavailable",
-          message: "Files can't be kept here right now.",
-        });
-      const store = storeOpt.value;
-      const saved: Array<KinAttachment> = [];
-      for (const file of decodedFiles) {
-        const attachment = yield* store
-          .storeUpload({ bytes: file.bytes, name: file.name, mimeType: file.mimeType })
-          .pipe(
-            Effect.onError(() =>
-              saved.length > 0 ? store.remove(saved.map((a) => a.id)) : Effect.void,
-            ),
-          );
-        saved.push(attachment);
-      }
-      storedAttachments = saved;
+      return yield* keyed(holder, () => Effect.succeed(sendResult(existing.value)));
     }
   }
 
-  const body = text.length > 0 ? keyMessagePrefix(label) + text : keyMessagePrefix(label).trim();
+  // Upload files outside the send transaction, tracking only newly stored ids for cleanup.
+  const storedAttachments: Array<KinAttachment> = [];
+  const newlyStoredIds: Array<string> = [];
+  if (decodedFiles.length > 0) {
+    if (Option.isNone(storeOpt))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Files can't be kept here right now.",
+      });
+    const store = storeOpt.value;
+    for (const file of decodedFiles) {
+      const attachment = yield* store
+        .storeUpload({ bytes: file.bytes, name: file.name, mimeType: file.mimeType })
+        .pipe(
+          Effect.onError(() =>
+            newlyStoredIds.length > 0 ? store.remove(newlyStoredIds) : Effect.void,
+          ),
+        );
+      storedAttachments.push(attachment);
+      newlyStoredIds.push(attachment.id);
+    }
+  }
+
   const cleanup =
-    storedAttachments.length > 0 && Option.isSome(storeOpt)
-      ? storeOpt.value.remove(storedAttachments.map((a) => a.id))
+    newlyStoredIds.length > 0 && Option.isSome(storeOpt)
+      ? storeOpt.value.remove(newlyStoredIds)
       : Effect.void;
 
   return yield* keyed(holder, () =>
@@ -574,7 +656,7 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
       .send(me, {
         chatId: targetChatId,
         clientMessageId,
-        body,
+        body: text,
         replies: false,
         keyTeamMessage: true,
         keySource: codingAgentSource(label),
@@ -582,20 +664,13 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
       })
       .pipe(
         Effect.onError(() => cleanup),
-        Effect.map((message) => {
-          const attached = (message.attachments ?? []).map((f) => ({
-            id: f.id,
-            name: f.name,
-            mimeType: f.mimeType,
-            sizeBytes: f.sizeBytes,
-          }));
-          return {
-            sent: true as const,
-            chat: message.chatId,
-            message: message.messageId,
-            ...(attached.length === 0 ? {} : { files: attached }),
-          };
+        Effect.tap((message) => {
+          if (newlyStoredIds.length === 0 || Option.isNone(storeOpt)) return Effect.void;
+          const kept = new Set((message.attachments ?? []).map((a) => a.id));
+          const unused = newlyStoredIds.filter((id) => !kept.has(id));
+          return unused.length > 0 ? storeOpt.value.remove(unused) : Effect.void;
         }),
+        Effect.map(sendResult),
       ),
   );
 });
