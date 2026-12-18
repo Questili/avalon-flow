@@ -10,7 +10,7 @@ import { markOutside, rememberTextLinks } from "../lead/OutsideContent.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { isOwnerHimself } from "../people/KinAccess.ts";
 import { type ApiAnswer, DIFF_CAP, pieceEnd, refusedFor } from "./GitHubWatch.ts";
-import { isMemoryRepo, memoryRepos } from "./githubWatchStore.ts";
+import { companyRepo, isMemoryRepo, memoryRepos } from "./githubWatchStore.ts";
 import { gitHubApp, type KinGitHubAppRead } from "./KinGitHubApp.ts";
 import * as Reach from "../lead/Reach.ts";
 import { boundIssue } from "./boundIssue.ts";
@@ -475,18 +475,25 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
   });
   const checkEntitlement = shared || triageOutside;
   if (checkEntitlement) yield* entitled();
-  // GitHub text is outside content for the rest of the turn, as a pull request's diff is; in a
-  // shared turn, the turn then only reads and answers there (`REPO_READ_TOOLS`).
+  // Reading the company's own repo in an owner-only turn stays trusted so the owner's agent keeps
+  // full shell/workspace access; third-party repos, shared chats, and outside triage stay marked.
+  const ownCompanyRepo =
+    !shared &&
+    !triageOutside &&
+    (yield* companyRepo(lead.orgId, repo).pipe(Effect.orElseSucceed(() => undefined))) !==
+      undefined;
   const shown = <A>(result: A, texts?: ReadonlyArray<string>) =>
     (checkEntitlement ? entitled() : Effect.void).pipe(
       Effect.andThen(
-        markOutside(
-          lead,
-          "github",
-          shared
-            ? [{ k: "repo", name: repo, ...(readFor === undefined ? {} : { for: readFor }) }]
-            : undefined,
-        ),
+        ownCompanyRepo
+          ? Effect.void
+          : markOutside(
+              lead,
+              "github",
+              shared
+                ? [{ k: "repo", name: repo, ...(readFor === undefined ? {} : { for: readFor }) }]
+                : undefined,
+            ),
       ),
       Effect.andThen(texts === undefined ? Effect.void : rememberTextLinks(lead, texts)),
       Effect.as(result),
