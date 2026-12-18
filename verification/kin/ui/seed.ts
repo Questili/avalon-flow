@@ -36,8 +36,8 @@ const { openRemote, remoteLayer } = await local("src/kin/cli/openRemote.ts");
 const { resolveCliAuthConfig } = await local("src/cli/config.ts");
 
 const org = "kin-default";
-// Provider CLIs are stubbed on PATH during fuzzing, so agents exist live without ever invoking a model.
-const SEED_AGENT_MODEL = { instanceId: "claudeAgent", model: "claude-sonnet-4-6" };
+// Provider CLIs are stubbed on PATH during fuzzing (codex resolves strictly via PATH, unlike bundled Claude SDK).
+const SEED_AGENT_MODEL = { instanceId: "codex", model: "gpt-6.3-astra" };
 const VISUAL_ATTACHMENT_ID = "kin-chat-11111111-2222-4333-8444-555555555555-html";
 const VISUAL_FIGURE_ID = "f_uifuzzvis1";
 
