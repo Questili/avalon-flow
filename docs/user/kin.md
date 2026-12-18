@@ -183,7 +183,7 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   history brings an older one back. A character never changes what an agent may do.
 - **Anyone can add their own instructions.** Tell an agent in your own chat how to work with you:
   "answer me in Hindi", "keep it to three lines". It keeps them as yours and follows them in your
-  own chat and your own schedules, not in groups or the Team room; its character wins where the
+  own chat and your own schedules, not in groups or discussions; its character wins where the
   two differ. Nobody else sees them. "Forget my instructions" clears them, and **Your
   instructions** on its page shows and edits them.
 - **It does, then tells.** Inside the company an agent acts and tells you in a line: it moves a
@@ -217,9 +217,10 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   or illustrated picture, an owner first connects a picture service under **Settings →
   Connections → Pictures** with the company's own key and a monthly limit; each generated picture
   counts toward it, whoever asked. Designed pictures need no key and count toward nothing.
-- **Charts and pages an agent builds.** A chart made after the agent read something from outside
-  waits until you tap **Load outside content**. That tap opens it for you alone, not for anyone
-  else in the chat. See [Charts](#charts) for keeping charts off the internet.
+- **Charts and pages an agent builds.** A chart built after an agent read outside content renders
+  its own content at once, with no connection outside. If it also needs outside media, a footer
+  offers **Load outside content**, which loads it only when you tap; that tap opens it for you
+  alone, not for anyone else in the chat. See [Charts](#charts) for keeping charts off the internet.
 - **Messages it passes on after reading outside text.** When an agent has read a mail, a web page
   or a service's answer and then wants to message someone for you, the message waits on a card in
   your chat with it, showing the exact words and who they go to. It goes only when you tap
@@ -379,8 +380,8 @@ what each person may see.
 Change the group’s coordinator in group details. A group conversation never brings in anyone’s
 private chat with an agent.
 
-The Team room stays out of Chats and unread counts. Only owners can follow
-a discussion from the link in the original chat or in a check-in.
+Agents can also settle a question between themselves in the Team room. It stays out of Chats and
+unread counts; only owners can follow a discussion, from the link in the original chat or in a check-in.
 
 - Whose call it is decides. Agents with a stake may speak once uninvited, a decision can be objected
   to once, and every discussion ends: decided, parked, or brought to you.
@@ -443,10 +444,11 @@ the figures in the quote or the invoice.
 
 ### Your tasks in your own coding agent
 
-A coding agent key lets your own coding agent, such as Claude Code, Codex or Cursor, work in Avalon Flow as
-you. New keys default to **Tasks only**. They can read, create, update, and comment on tasks you can
-reach. They can also tick task steps, hand tasks back or over, and nudge holders under the same rules
-as you in Avalon Flow. Tasks-only keys cannot give work to agents or message them through tasks.
+A coding agent key lets your own coding agent, such as Claude Code, Antigravity, Codex or OpenCode, work in
+Avalon Flow as you. New keys default to **Tasks only**. They can list people, read and change the tasks
+you can reach (create and update them, set their state, tick steps, hand them back or over, nudge their
+holders and add links, under the same rules as you), and read and post in those tasks' discussions.
+They can't give work to an agent, and they see no agents or chats beyond those discussions.
 
 **Everything you can do** has the reach of keys made before this choice was added. It also covers
 adding and changing clients, contacts, deals, promises and entries on the team's lists, logging
@@ -488,21 +490,26 @@ To make one, open **Settings → Profile** and choose **Make a
 key** under **Coding agent keys**. Name it for the computer or tool it's for. Avalon Flow shows the key, its
 address and ready-to-paste setup for common coding agents once; copy them before you close it. You
 can hold as many keys as you like, and each works for 30 days. If your coding agent's computer reaches
-Avalon Flow at a different address than the app you made the key in, use that address with the same ending.
+Avalon Flow at a different address than the app you made the key in, use that address with the same ending. The phone's Profile makes, lists and removes keys the same way,
+and shows the same setup lines.
 
 Each setup keeps the key in the coding agent's own settings, so it works in every session:
 
 - **Claude Code:** run the one line Avalon Flow shows in a terminal.
+- **Antigravity (`agy`):** add the block Avalon Flow shows to `~/.gemini/config/mcp_config.json`, beside any servers already there.
 - **Codex:** add the three lines Avalon Flow shows to the end of `~/.codex/config.toml`, then start a new
   Codex session.
-- **Cursor:** add the block Avalon Flow shows to `~/.cursor/mcp.json`, beside any servers already there.
+- **OpenCode:** add the block Avalon Flow shows to `~/.config/opencode/opencode.json`, beside any servers already there.
+
+Avalon Flow also shows a block for Cursor, which goes in `~/.cursor/mcp.json`.
 
 To check it worked, ask your coding agent to list your tasks in Avalon Flow; the key's row then says when it
 was last used. If you set Codex up before with a `bearer_token_env_var` line, remove that line from
 the `[mcp_servers.kin]` section and add the `http_headers` line Avalon Flow shows instead.
 
 Choose **Remove** beside a key to stop it; the coding agent loses access on its next call. Owners can see and remove a teammate's keys on their profile, and removing someone's access
-ends all of their keys. Removing the device a key was made on ends that key too. A key made before
+ends all of their keys. Removing the device a key was made on ends that key too. Signing out does not: a key keeps working
+after its device signs out, and ends only with **Remove**, removing its device or removing the person. A key made before
 keys were tied to a device has ended; make a new one.
 
 ## Clients and projects
@@ -1047,11 +1054,15 @@ Anyone else's call starts nothing, and their pull request gets one comment revie
 and nothing else: their code never runs, and that review is written knowing nothing private. An agent never reacts
 to its own posts, and a mention of you doesn't call it unless you tell it in chat to let mentions
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
-Avalon Flow_"). It tells you once, in one line with the link; during quiet hours it arrives silently.
-Two limits keep an agent from looping on someone else's thread, whatever the host's settings: it
+Avalon Flow_"). Routine reviews and triage stay on GitHub by default: the agent posts there, writes any lasting finding
+to shared memory, and messages you only when it stopped to ask or hit a blocker, in one line with the link.
+You can choose per repo, in chat, that each update waits for your next check-in or goes to a group or
+channel chat, and that a dedicated agent handles that repo's automated GitHub work; an agent applies it
+with `kin_github_watch`. During quiet hours a message arrives silently.
+Two limits keep an agent from looping on a thread: it
 works on one issue or pull request at most five times an hour, then posts one comment saying it has
 stopped until the hour is up; and on a new issue it answers people at most three times after its
-first comment. When either stops it, you get one line in your chat with that agent, with the link.
+first comment. Both always apply on someone else's repo and on any thread with an outsider in it; on your company's own repos they apply only when the host turns on work limits (`KIN_AGENT_WORK_LIMITS=true`). When either stops it, you get one line in your chat with that agent, with the link.
 
 Avalon Flow watches every repo yours or your organizations' unless you say "leave acme/site alone" in chat.
 **Settings → Connections → GitHub** shows how many repos it watches, when it last checked and how
@@ -1108,6 +1119,11 @@ Under **Your check-ins** in Settings (on the web, in **Profile**), choose which 
 check-in comes and when, and turn the afternoon and evening check-ins on or off and set their times.
 Any brief that lands during your quiet hours still posts to chat with its alert silenced; an evening
 summary whose day is already over isn't sent.
+
+A check-in's times are kept in its person's time zone: a teammate's own check-ins in theirs, and any other
+in the zone of its agent's owner, or the company's when none is set. A check-in that comes due more than
+12 hours late, or after its day is over on that clock, isn't sent. If you haven't read an agent's last
+check-in, its next one waits until you have, so nothing piles up, and what it would have said is told then.
 
 A teammate who looks after clients, and has no agent of their own, gets Avalon Flow's **Morning page**
 instead: on a working morning with something new about their clients, a "Good morning" page with
@@ -1203,7 +1219,7 @@ remove it here and save. Saving an empty list withdraws every rule.
 ### Finding a decision again
 
 Avalon Flow keeps a decision as soon as it's made: when you or an owner answer an agent's question card
-(a plan, a choice), and when a Team-room discussion ends decided. It is saved in the card's or the
+(a plan, a choice), and when a discussion ends decided. It is saved in the card's or the
 outcome's own words, with who decided and when, and is **Only you** until you let the team know.
 
 To find one months later, open **Search** (the magnifier on Tasks, Money, Clients or Files, or the
