@@ -1,3 +1,5 @@
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { KinChatAndBudgetRpcs, KinChatError, type KinLeadRetireInput } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -160,6 +162,27 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
     const { identity, chat } = yield* services;
     return { chat, people: yield* identity.resolve(session) };
   });
+  const taskHost = Option.all({
+    threads: yield* Effect.serviceOption(ThreadManagementService),
+    environment: yield* Effect.serviceOption(ServerEnvironment),
+  });
+  const controlTaskCard = (input: Parameters<KinChatService["Service"]["controlTaskCard"]>[1]) =>
+    viewer.pipe(
+      Effect.flatMap(({ chat, people }) =>
+        Option.isNone(taskHost)
+          ? Effect.fail(unavailable)
+          : chat
+              .controlTaskCard(people, input)
+              .pipe(
+                Effect.provideService(ThreadManagementService, taskHost.value.threads),
+                Effect.provideService(ServerEnvironment, taskHost.value.environment),
+              ),
+      ),
+      Effect.as({}),
+      Effect.tapError(logInfra),
+      Effect.mapError(mapError),
+      Effect.catchDefect(defect),
+    );
   const setLeadPaused = (input: KinLeadRetireInput, paused: boolean) =>
     services.pipe(
       Effect.flatMap(() =>
@@ -456,6 +479,8 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
       ),
+    "kin.taskCard.cancel": ({ widgetId }) => controlTaskCard({ widgetId }),
+    "kin.taskCard.steer": controlTaskCard,
     "kin.widgets.act": (input) =>
       viewer.pipe(
         Effect.flatMap(({ chat, people }) => chat.act(people, input)),

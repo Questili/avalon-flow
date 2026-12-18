@@ -6,10 +6,16 @@ import { laneFor } from "../reply/replyLane.ts";
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import * as Floor from "../floor/KinFloor.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as TaskCard from "../widgets/taskCard.ts";
 import {
   type KinAskBlocks,
+  CommandId,
+  MessageId,
+  kinTaskCardActive,
+  type KinTaskCardCancelInput,
+  type KinTaskCardSteerInput,
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_CARD_ACTION,
   KIN_MESSAGE_BODY_MAX_LENGTH,
@@ -487,7 +493,13 @@ export type KinChatServiceShape = {
     identity: Identity,
     input: WidgetUpsertInput,
   ) => Effect.Effect<KinWidget, ServiceError>;
+  readonly controlTaskCard: (
+    caller: PersonCaller,
+    input: KinTaskCardCancelInput | KinTaskCardSteerInput,
+  ) => Effect.Effect<void, ServiceError, ThreadManagementService | ServerEnvironment>;
   readonly createTaskCard: (input: {
+    readonly workKey?: string;
+    readonly workRecordId?: string;
     readonly orgId: KinOrgId;
     readonly chatId: KinChatId;
     readonly audience: WriteAudience;
@@ -5293,6 +5305,70 @@ const make = Effect.gen(function* () {
         });
       }
     }),
+    controlTaskCard: Effect.fn("KinChatService.controlTaskCard")(function* (caller, input) {
+      const identity = yield* personFor(caller, input);
+      if (
+        identity.orgId !== "kin-default" ||
+        !(yield* ownerLevel(identity.orgId, identity.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* notAllowed;
+      const { widget } = yield* tapTarget(identity, input.widgetId);
+      if (widget.type !== "task" || widget.widgetClass !== "native" || widget.closedAt !== null)
+        return yield* invalidState;
+      const state = yield* TaskCard.decodeTaskCardEffect(widget.state).pipe(
+        Effect.mapError(() => invalidState),
+      );
+      const { threadId } = state;
+      if (
+        threadId === null ||
+        state.remoteEnvironmentId !== null ||
+        state.environmentId !== (yield* (yield* ServerEnvironment).getEnvironmentId) ||
+        widget.widgetId !== (yield* taskCardWidgetId({ chatId: widget.chatId, threadId }))
+      )
+        return yield* notAllowed;
+      const threads = yield* ThreadManagementService;
+      const shell = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError(() => invalidState));
+      if (
+        !kinTaskCardActive(state.status) ||
+        shell === null ||
+        !kinTaskCardActive(TaskCard.statusFor(shell))
+      )
+        return yield* invalidState;
+      const projectId = shell.projectId;
+      const id = SecureRandom.uuidV4Unsafe();
+      const commandId = CommandId.make(`kin-task:${id}`);
+      if ("text" in input) {
+        // Bind the steer to this run even while its provider starts. Never start a new turn.
+        if (shell.activeRunId === null) return yield* invalidState;
+        yield* threads
+          .dispatch({
+            type: "message.dispatch",
+            threadId,
+            commandId,
+            messageId: MessageId.make(`kin-task-msg:${id}`),
+            text: input.text,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "server",
+            dispatchMode: { type: "steer_active", targetRunId: shell.activeRunId },
+          })
+          .pipe(Effect.mapError(() => invalidState));
+      } else {
+        const result = yield* threads
+          .interruptThread({
+            threadId,
+            projectId,
+            commandId,
+            ...(shell.activeRunId === null ? {} : { runId: shell.activeRunId }),
+          })
+          .pipe(Effect.mapError(() => invalidState));
+        if (result.type !== "interrupt_requested") return yield* invalidState;
+      }
+    }),
     createTaskCard: Effect.fn("KinChatService.createTaskCard")(function* (input) {
       if (input.orgId !== "kin-default") return yield* notFound;
       const environment = yield* ServerEnvironment;
@@ -5338,6 +5414,9 @@ const make = Effect.gen(function* () {
       const updatedAt = yield* now;
       const state = yield* TaskCard.decodeTaskCardEffect({
         taskId: input.taskId ?? input.threadId,
+        ...(input.workKey === undefined
+          ? {}
+          : { workKey: input.workKey, workRecordId: input.workRecordId }),
         environmentId: yield* environment.getEnvironmentId,
         threadId: input.threadId,
         remoteEnvironmentId: null,
@@ -5775,7 +5854,8 @@ const make = Effect.gen(function* () {
             return yield* invalidState;
           state = {
             // The brief is what the task was handed: the server's record, never the caller's.
-            ...Struct.omit(next, ["failure", "brief"]),
+            ...Struct.omit(next, ["failure", "brief", "progress", "workKey", "workRecordId"]),
+            ...Struct.pick(previous, ["workKey", "workRecordId", "progress"]),
             status: previous.status,
             pullRequests: previous.pullRequests,
             lastError: previous.lastError,

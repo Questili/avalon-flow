@@ -81,6 +81,30 @@ const task = (id: string, status: string, model: string | null) =>
   });
 
 describe("grouped cards", () => {
+  it("shows progress and a Work link without offering controls to a read-only viewer", async () => {
+    const active = card("task:march", "task", {
+      ...(task("march", "working", null).state as object),
+      workKey: "W-12",
+      workRecordId: "rec-12",
+      progress: "Checking the March totals against the ledger.",
+    });
+    await using screen = await render(
+      <KinCardGroup
+        question={undefined}
+        tasks={[active]}
+        readOnly
+        environmentId={ENV}
+        viewerPersonId={RHEA}
+      />,
+    );
+    await expect
+      .element(screen.getByRole("link", { name: "W-12" }))
+      .toHaveAttribute("href", "/kin/env-1/org-1/tasks?task=W-12");
+    await expect
+      .element(screen.getByText("Checking the March totals against the ledger."))
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Steer" })).not.toBeInTheDocument();
+  });
   it("draws the question, its answer and one row per task that opens that task's thread", async () => {
     await using screen = await render(
       <KinCardGroup

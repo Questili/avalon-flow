@@ -296,6 +296,7 @@ export function KinMessageRow(props: {
       />
     ) : (
       <KinCardGroup
+        readOnly={props.readOnly === true}
         question={props.group.question}
         tasks={props.group.tasks}
         environmentId={props.environmentId}

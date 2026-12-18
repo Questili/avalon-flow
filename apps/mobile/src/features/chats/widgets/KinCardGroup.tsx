@@ -1,3 +1,4 @@
+import { KinTaskDetails } from "./KinTaskCard";
 import { useAtomValue } from "@effect/atom-react";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
@@ -41,6 +42,7 @@ const TONE_CLASSES: Record<KinTaskTone, string> = {
  */
 export function KinCardGroup(props: {
   readonly question: KinWidget | undefined;
+  readonly readOnly?: boolean;
   readonly tasks: ReadonlyArray<KinWidget | undefined>;
   readonly environmentId: EnvironmentId;
   readonly viewerPersonId: KinPersonId | null;
@@ -66,6 +68,7 @@ export function KinCardGroup(props: {
           <KinTaskRow
             key={widget?.widgetId ?? index}
             widget={widget}
+            readOnly={props.readOnly === true}
             environmentId={props.environmentId}
             index={index}
             flush={props.question === undefined}
@@ -133,6 +136,7 @@ const KinGroupQuestion = memo(function KinGroupQuestion(props: {
 // Memoized on its widget, so a task changing state redraws only its own row.
 const KinTaskRow = memo(function KinTaskRow(props: {
   readonly widget: KinWidget | undefined;
+  readonly readOnly: boolean;
   readonly environmentId: EnvironmentId;
   readonly index: number;
   /** No rule above the group: its first row starts at the card's top. */
@@ -156,81 +160,85 @@ const KinTaskRow = memo(function KinTaskRow(props: {
   const task = KIN_ONLY ? kinTaskCardWithoutThread(view.task) : view.task;
   const open = task.open;
   return (
-    <Pressable
-      accessible
-      accessibilityRole={open === null ? undefined : "button"}
-      accessibilityLabel={task.accessibilityLabel}
-      accessibilityActions={task.pullRequests.map((pr) => ({
-        name: pr.url,
-        label: `Open ${pr.label}`,
-      }))}
-      onAccessibilityAction={(event) => {
-        const pr = task.pullRequests.find((item) => item.url === event.nativeEvent.actionName);
-        if (pr) props.onOpenLink(pr.url);
-      }}
-      onPress={open === null ? undefined : () => openDetail({ name: "Thread", params: open })}
-      {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
+    <View
       className={cn(
-        "gap-1 py-2",
+        "gap-2 py-2",
         props.index > 0 && "border-t border-border",
         props.index === 0 && props.flush && "pt-0",
-        open !== null && "active:opacity-80",
       )}
     >
-      <View className="flex-row items-baseline gap-3">
-        <Text className="flex-1 text-foreground" numberOfLines={2}>
-          {task.title}
-        </Text>
-        <Text textRole="footnote" className={cn("font-t3-medium", TONE_CLASSES[task.tone])}>
-          {task.statusLabel}
-        </Text>
-      </View>
-      {task.lines.map((line) =>
-        line.role === "detail" ? (
-          <Text
-            key={line.role}
-            textRole="footnote"
-            // What went wrong and when to try again is read whole; other details stay short.
-            numberOfLines={task.tone === "attention" ? undefined : 2}
-            className="text-foreground-secondary"
-          >
-            {line.text}
+      <Pressable
+        accessible
+        accessibilityRole={open === null ? undefined : "button"}
+        accessibilityLabel={task.accessibilityLabel}
+        accessibilityActions={task.pullRequests.map((pr) => ({
+          name: pr.url,
+          label: `Open ${pr.label}`,
+        }))}
+        onAccessibilityAction={(event) => {
+          const pr = task.pullRequests.find((item) => item.url === event.nativeEvent.actionName);
+          if (pr) props.onOpenLink(pr.url);
+        }}
+        onPress={open === null ? undefined : () => openDetail({ name: "Thread", params: open })}
+        {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
+        className={cn("gap-1", open !== null && "active:opacity-80")}
+      >
+        <View className="flex-row items-baseline gap-3">
+          <Text className="flex-1 text-foreground" numberOfLines={2}>
+            {task.title}
           </Text>
-        ) : (
-          <Text
-            key={line.role}
-            textRole="caption"
-            numberOfLines={4}
-            className="text-foreground-muted"
-          >
-            {line.text}
+          <Text textRole="footnote" className={cn("font-t3-medium", TONE_CLASSES[task.tone])}>
+            {task.statusLabel}
           </Text>
-        ),
-      )}
-      {task.unknownEnvironment ? (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {KIN_DEVICE_COPY.unknownEnvironment("phone")}
-        </Text>
-      ) : null}
-      {task.pullRequests.length === 0 && task.model === null ? null : (
-        <View className="flex-row flex-wrap items-center gap-x-2 gap-y-5.5">
-          {task.pullRequests.map((pr) => (
-            <Chip
-              key={pr.url}
-              size="small"
-              icon={PullRequestGlyph.pullRequest}
-              label={pr.label}
-              accessibilityLabel={`Open ${pr.label}`}
-              onPress={() => props.onOpenLink(pr.url)}
-            />
-          ))}
-          {task.model === null ? null : (
-            <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
-              {task.model}
-            </Text>
-          )}
         </View>
-      )}
-    </Pressable>
+        {task.lines.map((line) =>
+          line.role === "detail" ? (
+            <Text
+              key={line.role}
+              textRole="footnote"
+              // What went wrong and when to try again is read whole; other details stay short.
+              numberOfLines={task.tone === "attention" ? undefined : 2}
+              className="text-foreground-secondary"
+            >
+              {line.text}
+            </Text>
+          ) : (
+            <Text
+              key={line.role}
+              textRole="caption"
+              numberOfLines={4}
+              className="text-foreground-muted"
+            >
+              {line.text}
+            </Text>
+          ),
+        )}
+        {task.unknownEnvironment ? (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {KIN_DEVICE_COPY.unknownEnvironment("phone")}
+          </Text>
+        ) : null}
+        {task.pullRequests.length === 0 && task.model === null ? null : (
+          <View className="flex-row flex-wrap items-center gap-x-2 gap-y-5.5">
+            {task.pullRequests.map((pr) => (
+              <Chip
+                key={pr.url}
+                size="small"
+                icon={PullRequestGlyph.pullRequest}
+                label={pr.label}
+                accessibilityLabel={`Open ${pr.label}`}
+                onPress={() => props.onOpenLink(pr.url)}
+              />
+            ))}
+            {task.model === null ? null : (
+              <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+                {task.model}
+              </Text>
+            )}
+          </View>
+        )}
+      </Pressable>
+      <KinTaskDetails task={task} environmentId={props.environmentId} readOnly={props.readOnly} />
+    </View>
   );
 });
