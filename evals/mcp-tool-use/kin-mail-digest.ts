@@ -97,6 +97,7 @@ const liveRun = Effect.fn("KinMailDigestEval.run")(function* (
 async function main() {
   const { values } = NodeUtil.parseArgs({
     options: {
+      "dry-run": { type: "boolean" },
       cases: { type: "string" },
       case: { type: "string" },
       samples: { type: "string", default: "3" },
@@ -107,7 +108,6 @@ async function main() {
   const samples = Number(values.samples);
   if (!Number.isSafeInteger(samples) || samples < 1)
     throw new Error("Use a positive --samples count.");
-  if (!values.config || !values.out) throw new Error("Use --config <file> --out <file>.");
   const only = values.case?.split(",");
   const cases = NodeFS.readFileSync(values.cases ?? defaultCases, "utf8")
     .split(/\r?\n/)
@@ -115,6 +115,15 @@ async function main() {
     .map((line) => decodeCase(line))
     .filter((testCase) => only === undefined || only.includes(testCase.id));
   if (cases.length === 0) throw new Error("No cases to run.");
+  if (values["dry-run"]) {
+    await Effect.runPromise(Effect.forEach(cases, (testCase) => digestRequestData(testCase)));
+    process.stdout.write(
+      `DRY RUN PASS: ${cases.length} mail-digest cases built; ${cases.length * samples} model calls in a live run.\n`,
+    );
+    return;
+  }
+  if (!values.config || !values.out)
+    throw new Error("Use --dry-run or --config <file> --out <file>.");
   const results = await Effect.runPromise(
     liveRun(NodeFS.readFileSync(values.config, "utf8"), cases, samples),
   );
