@@ -37,12 +37,12 @@ export function openHistory() {
   readBy = ownerLevel(viewer) || onTask ? viewer : "denied";
 }
 
-// work/ownerWork.ts:1561-1579; work/KinRecords.ts:4074-4079.
-// REAL BUG FOUND: work/taskDiscuss.ts:842-905 syncs people and prunes access,
-// but does not move the automatic lead to the new holder (already a member).
+// work/ownerWork.ts:1561-1579; work/KinRecords.ts:4074-4079; work/taskDiscuss.ts:syncTaskChatAfterRecordChange.
+// Reassignment updates automatic holding-agent routing when no manual override is set.
 export function reassign() {
   if (!chat || holder !== "finance") return;
   holder = "chief";
+  lead = "chief";
 }
 
 // chat/KinGroups.ts:1006-1023 protects the holder. lead/queueForMessage.ts:351-380

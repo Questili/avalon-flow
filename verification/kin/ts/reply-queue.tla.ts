@@ -133,8 +133,8 @@ export function providerEnds(result: "completed" | "failed") {
 }
 
 // reply/KinReplyBridge.ts:1384-1399,1427-1436,1464-1468,1513-1516,2803.
-// REAL BUG FOUND: !failed bypasses the send-voice fence. The failed case in
-// KinReplyBridge.test.ts:5353-5411 explicitly expects this contrary behavior.
+// Per KinReplyBridge.test.ts:5376 & verification/kin/reply/README.md, a failed run posts its
+// finished held text; only a completed send-voice trigger turn suppresses plain text.
 /** @fair */
 export function flushOriginal() {
   if ((runner !== "completed" && runner !== "failed") || restart === "down" || abort !== "none")
@@ -149,7 +149,7 @@ export function flushOriginal() {
   ) {
     firstReplies += 1;
     afterStop = afterStop || stopped;
-    triggerTextPosted = triggerTextPosted || sendVoice;
+    triggerTextPosted = triggerTextPosted || (sendVoice && !failed);
   }
   runner = failed ? "failedSteer" : "flushSteer";
 }

@@ -34,9 +34,7 @@ import {
 import { kinCardStopOptions } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
@@ -841,25 +839,18 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     )
       return updateReview({ lesson: failed });
     const input = { orgId: choice.orgId, agentId: author.agentId };
-    const instructions = kinClient.instructions({ environmentId, input });
-    updateReview({ lesson: gt`Saving lesson…` });
-    appAtomRegistry.refresh(instructions);
-    const latest = await Effect.runPromiseExit(
-      AtomRegistry.getResult(appAtomRegistry, instructions, { suspendOnWaiting: true }).pipe(
-        Effect.timeout("10 seconds"),
-      ),
-    );
-    if (Exit.isFailure(latest)) return updateReview({ lesson: failed });
     const note = `- ${reason.replace(/\s+/gu, " ")}`;
-    const prior = latest.value.body;
-    const body = prior.split("\n").includes(note)
-      ? prior
-      : [prior.trimEnd(), note].filter(Boolean).join("\n");
-    if (body.length > KIN_AGENT_INSTRUCTIONS_MAX) return updateReview({ lesson: failed });
-    const result = await saveInstructions({ environmentId, input: { ...input, body } });
+    if (note.length > KIN_AGENT_INSTRUCTIONS_MAX) return updateReview({ lesson: failed });
+    updateReview({ lesson: gt`Saving lesson…` });
+    const result = await saveInstructions({
+      environmentId,
+      input: { ...input, body: "", appendLine: note },
+    });
     updateReview({
       lesson:
-        AsyncResult.isSuccess(result) && result.value.body === body ? gt`Lesson saved` : failed,
+        AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
+          ? gt`Lesson saved`
+          : failed,
     });
   };
   const [lastStatus, setLastStatus] = useState<KinChoiceCardStatus>(null);
