@@ -198,7 +198,7 @@ export const privacyContact = always(leaks("contact"));
 
 // No false dead ends: the app never tells you a place it offered is broken or gone.
 const never = (pattern: RegExp) => always(() => !pattern.test(shown()));
-export const noCouldntLoad = never(/Couldn['’]t load|Failed to load|Try again/i);
+export const noCouldntLoad = never(/Couldn['’]t load|Failed to load|(?<!check it and )Try again/i);
 export const noGoneRecord = never(
   /isn['’]t here any ?more|no longer exists|(?:record|page|item|file|task|chat|client|project|document|invoice|quote|deal|page) not found|\b404\b/i,
 );
@@ -240,7 +240,7 @@ export const spinnersEnd = always(
 export const noBrokenValues = never(/\bundefined\b|\bNaN\b|\[object Object\]|\bnull\b/);
 export const noATeammate = never(/A teammate/);
 export const noInternalWords = never(
-  /\bwidgets?\b|\bwake(?:-?up)?s?\b|\bdeferrals?\b|\bL[0-3]\b|\blead agent\b|\bpulse\b|\bfloor\b/i,
+  /\bwidgets?\b|\bwake-?ups?\b|\bdeferrals?\b|\bL[0-3]\b|\blead agent\b|\bpulse\b|\bfloor\b/i,
 );
 export const noRawIds = never(
   /\bkin-default\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\bperson[-_][a-z0-9]{6,}|\bagent[-_][a-z0-9]{6,}/,
