@@ -52,11 +52,11 @@ describe("kinRouteModel", () => {
   });
 
   it("never forces a provider agents may not use", () => {
-    const refused = route({ routineSetting: other });
+    expect(route({ routineSetting: other }).model).toEqual(other);
+    const refused = route({ routineSetting: pick("gone", "x") });
     expect(refused.model).toEqual(flagship);
-    expect(refused.passedOver).toContain("codex");
+    expect(refused.passedOver).toContain("gone");
     expect(route({ routineSetting: other, otherProviders: true }).model).toEqual(other);
-    expect(route({ routineSetting: pick("gone", "x") }).model).toEqual(flagship);
   });
 
   it("falls back to the agent's own model when the routine one can't run now", () => {

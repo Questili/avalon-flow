@@ -52,7 +52,7 @@ export function KinAgentDefaultsSections(props: KinWorkTarget) {
     <>
       {canSet ? <CompanyDefault {...props} /> : null}
       {owner ? <ClearUpdates {...props} /> : null}
-      {owner ? <OpenAiAgents {...props} /> : null}
+      {owner && KIN_OTHER_PROVIDER_AGENTS.available ? <OtherProviderAgents {...props} /> : null}
     </>
   );
 }
@@ -105,8 +105,8 @@ function ClearUpdates(props: KinWorkTarget) {
   );
 }
 
-/** The host's experimental switch that lets agents run on Codex models too; it saves on flip. */
-function OpenAiAgents(props: KinWorkTarget) {
+/** The host's experimental switch that lets agents use providers behind a switch; it saves on flip. */
+function OtherProviderAgents(props: KinWorkTarget) {
   const settings = useEnvironmentSettings(props.environmentId);
   const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
   const managedBy = useKinManagedBy(props.environmentId, "kinNonClaudeAgents");

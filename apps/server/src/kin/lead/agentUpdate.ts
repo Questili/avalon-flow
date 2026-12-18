@@ -68,7 +68,7 @@ export const matchModel = (
         ({ model }) => squash(model.name).includes(wanted) || squash(model.slug).includes(wanted),
       );
   if (found === undefined && words !== current.model)
-    return `This server offers no ${otherProviders ? "" : "Claude "}model called ${words}. It has: ${offered
+    return `This server offers no model called ${words}. It has: ${offered
       .filter(({ model }) => model.isLegacy !== true)
       .map(({ model }) => model.name)
       .join(", ")}.`;

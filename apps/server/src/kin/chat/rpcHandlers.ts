@@ -48,7 +48,7 @@ const leadReasons = {
   not_owner: "not_allowed",
   unknown_project: "invalid_state",
   no_models: "no_models",
-  not_claude: "invalid_state",
+  unsupported_model: "invalid_state",
   not_found: "not_found",
   retired: "not_found",
   conflict: "conflict",

@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { explicitModelRefusal } from "../reply/classify.ts";
 import { ServerConfig } from "../../config.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { deriveProviderInstanceConfigMap } from "../../provider/ProviderInstanceRegistryHydration.ts";
@@ -69,9 +70,7 @@ export const leadProviderProblem = (
       ? "it isn't a configured provider"
       : facts === undefined
         ? `Avalon Flow doesn't run agents on ${driver} yet`
-        : facts.devOnly && !devServer
-          ? "it runs agents only on a dev server"
-          : "turn on Agents on other providers in Avalon Flow's Settings first"
+        : "it runs agents only on a dev server"
   }. Helper tasks follow the same rule.`;
 };
 
@@ -132,7 +131,7 @@ export const providerModelProblem = (
 };
 
 /**
- * Why a turn can't run on this model: not Claude, or (when the host's providers are known) its
+ * Why a turn can't run on this model: unsupported provider, or (when the host's providers are known) its
  * instance is off or not installed, or it no longer lists the model. Undefined when it can.
  */
 export const leadModelProblem = (
@@ -152,7 +151,7 @@ export const leadModelProblem = (
   return providerModelProblem(settings, provider, selection.model);
 };
 
-/** The provider turned the request away (400 or 404) naming `model`: it doesn't serve it here. */
+/** Hide only an explicit model refusal, never a generic transport, sign-in or quota error. */
 export const modelNotOffered = (
   failure: {
     readonly code: string | null | undefined;
@@ -160,9 +159,11 @@ export const modelNotOffered = (
   },
   model: string,
 ) =>
-  (failure.code === "api_error_400" || failure.code === "api_error_404") &&
   model !== "" &&
-  (failure.message ?? "").includes(model);
+  (failure.message ?? "").includes(model) &&
+  (failure.code === "api_error_400" ||
+    failure.code === "api_error_404" ||
+    explicitModelRefusal(failure));
 
 /** A model the owner hid from this host's model list; Kin's agent pickers leave it out too. */
 const hiddenModel = (

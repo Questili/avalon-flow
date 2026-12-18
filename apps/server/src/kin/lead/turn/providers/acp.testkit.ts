@@ -248,8 +248,7 @@ export const makeAcpFake = (
                 ),
               ),
           ),
-          // The agent's own skills and settings load as it decides (`ownConfigLoads`).
-          personalConfig: true,
+          personalConfig: driver !== "antigravity" || given.isolatedProfile !== true,
           // Kin serves an ACP agent no search of its own.
           webSearch: false,
           builtins:
@@ -262,8 +261,9 @@ export const makeAcpFake = (
               : {
                   path: env.PATH,
                   agentName: env.KIN_AGENT_NAME,
-                  // The agent inherits the host's environment (`hostEnvironment`).
-                  variables: Object.keys(environment),
+                  variables: Object.entries({ ...environment, ...env }).flatMap(([key, value]) =>
+                    value === undefined ? [] : [key],
+                  ),
                 },
           askShell: served$("terminal", { command: "gh", args: ["pr", "list"] }),
           runTurn: (steps: Effect.Effect<void>) =>

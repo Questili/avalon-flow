@@ -17,6 +17,7 @@ import {
   kinHelperProviders,
   leadModelProblem,
   leadProviderProblem,
+  modelNotOffered,
   providerModelProblem,
 } from "./leadModels.ts";
 
@@ -35,17 +36,28 @@ const on = (instanceId: string) => ({
   model: "m",
 });
 
+it.each([
+  ["APIError", "Model fixture/model not found", true],
+  ["-32602", "Unknown model: fixture/model", true],
+  ["model_not_found", "fixture/model", true],
+  ["APIError", "Model other not found", false],
+  ["APIError", "Rate limit exceeded for fixture/model", false],
+] as const)("classifies model refusal %s: %s", (code, message, expected) => {
+  expect(modelNotOffered({ code, message }, "fixture/model")).toBe(expected);
+});
+
 describe("leadProviderProblem", () => {
   it.each([
     ["Claude, anywhere", "claudeAgent", false, false, false],
     ["the scripted agent, off a dev server", "kinVerifyScript", false, false, true],
     ["the scripted agent, on a dev server", "kinVerifyScript", true, false, false],
-    ["another ACP or Codex instance, even on a dev server", "codex", true, false, true],
+    ["Codex, without the switch", "codex", false, false, false],
+    ["OpenCode, without the switch", "opencode", false, false, false],
     ["Codex, with the host's switch on", "codex", false, true, false],
     ["another ACP instance, even with the switch on", "kinVerifyScript", false, true, true],
     ["Antigravity, on a dev server with the switch on", "antigravity", true, true, false],
-    ["Antigravity, on a dev server with the switch off", "antigravity", true, false, true],
-    ["Antigravity, off a dev server with the switch on", "antigravity", false, true, true],
+    ["Antigravity, on a dev server with the switch off", "antigravity", true, false, false],
+    ["Antigravity, off a dev server with the switch on", "antigravity", false, true, false],
   ] as const)("%s", (_name, instanceId, devServer, codex, refused) => {
     expect(
       leadProviderProblem({ ...settings, kinNonClaudeAgents: codex }, on(instanceId), devServer) !==
@@ -85,8 +97,9 @@ const pick = (model: string) => ({ instanceId: ProviderInstanceId.make("claudeAg
 
 it.effect.each([
   [true, true, true],
-  [false, true, false],
-  [true, false, false],
+  [false, true, true],
+  [true, false, true],
+  [false, false, true],
 ] as const)("offers Antigravity models (switch %s, dev %s)", ([enabled, devServer, offered]) =>
   Effect.sync(() => {
     const gemini = {
@@ -223,7 +236,7 @@ describe("matchModel", () => {
       options: [{ id: "effort", value: "high" }],
     });
   });
-  it("finds a Codex model, with its reasoning effort, only with the host's switch on", () => {
+  it("finds a Codex model, with its reasoning effort, without the legacy switch", () => {
     const codex = {
       ...claude(["gpt-6-astra"]),
       instanceId: ProviderInstanceId.make("codex"),
@@ -246,18 +259,14 @@ describe("matchModel", () => {
         },
       })),
     } as unknown as ServerProvider;
-    assert.match(String(matchModel([...providers, codex], "astra", "high", current)), /no Claude/);
-    assert.deepStrictEqual(matchModel([...providers, codex], "astra", "high", current, true), {
+    assert.deepStrictEqual(matchModel([...providers, codex], "astra", "high", current), {
       instanceId: ProviderInstanceId.make("codex"),
       model: "gpt-6-astra",
       options: [{ id: "reasoningEffort", value: "high" }],
     });
   });
   it("says what it has when the words name nothing offered", () => {
-    assert.match(
-      String(matchModel(providers, "gpt", undefined, current)),
-      /no Claude model called gpt/,
-    );
+    assert.match(String(matchModel(providers, "gpt", undefined, current)), /no model called gpt/);
     assert.match(String(matchModel(providers, "sonnet", "turbo", current)), /no turbo effort/);
   });
 });
@@ -307,10 +316,16 @@ describe("helperModelRefusal", () => {
       callerInstanceId: own,
       target,
     });
-  const ALLOWED = "invented-quill (Invented Quill), invented-ember (Invented Ember) on claudeAgent";
+  const ALLOWED =
+    "invented-quill (Invented Quill), invented-ember (Invented Ember) on claudeAgent; invented-lark (Invented Lark) on codex";
 
   it.each([
     ["no target", undefined],
+    [
+      "another offered provider",
+      { providerInstanceId: ProviderInstanceId.make("codex"), model: "invented-lark" },
+    ],
+    ["the provider default", { providerInstanceId: ProviderInstanceId.make("codex") }],
     ["no model named", { isolation: "worktree" } as never],
     ["its own provider, no model", { providerInstanceId: own }],
     ["a listed model", { model: "invented-quill" }],
@@ -338,13 +353,13 @@ describe("helperModelRefusal", () => {
     ],
     [
       "a listed model on a provider agents may not use",
-      { providerInstanceId: ProviderInstanceId.make("codex"), model: "invented-lark" },
-      "Avalon Flow's agents don't run on codex",
+      { providerInstanceId: ProviderInstanceId.make("cursor"), model: "invented-lark" },
+      "Avalon Flow's agents don't run on cursor",
     ],
     [
       "another provider with no model named",
-      { providerInstanceId: ProviderInstanceId.make("codex") },
-      "Avalon Flow's agents don't run on codex",
+      { providerInstanceId: ProviderInstanceId.make("cursor") },
+      "Avalon Flow's agents don't run on cursor",
     ],
     [
       "a provider this server doesn't have",
@@ -358,7 +373,7 @@ describe("helperModelRefusal", () => {
     const offered = text.split("Models you may use")[1] ?? "";
     assert.notInclude(offered, "invented-moth");
     assert.notInclude(offered, "invented-wren");
-    assert.notInclude(offered, "invented-lark");
+    assert.include(offered, "invented-lark");
     assert.include(text, "leave target.model and target.providerInstanceId out");
   });
 
@@ -385,7 +400,10 @@ describe("helperModelRefusal", () => {
         one.instanceId,
         one.models.map((listed) => listed.slug),
       ]),
-      [["claudeAgent", ["invented-quill", "invented-ember"]]],
+      [
+        ["claudeAgent", ["invented-quill", "invented-ember"]],
+        ["codex", ["invented-lark"]],
+      ],
     );
     assert.deepStrictEqual(
       kinHelperProviders({ ...host, kinNonClaudeAgents: true }, providers).map(

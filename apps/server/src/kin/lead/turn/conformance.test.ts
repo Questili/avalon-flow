@@ -66,6 +66,7 @@ import { acp, antigravity, NO_ASK_FIRST_REFUSAL } from "./providers/acp.ts";
 import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
+import { openCodeFake } from "./providers/opencode.testkit.ts";
 import { codexFake } from "./providers/codex.testkit.ts";
 import {
   BILLS_SEAT_INSTRUCTIONS,
@@ -78,7 +79,13 @@ import {
 } from "./session.ts";
 
 /** Every registered provider has a fake; a provider without one fails here, not in production. */
-const FAKES: ReadonlyArray<ProviderFake> = [claudeFake, codexFake, acpFake, antigravityFake];
+const FAKES: ReadonlyArray<ProviderFake> = [
+  claudeFake,
+  codexFake,
+  acpFake,
+  antigravityFake,
+  openCodeFake,
+];
 
 const AGENT = "Tech lead";
 const PINNED = "/kin-home/kin-tools/gh-pinned";
@@ -346,8 +353,13 @@ it("every registered provider has a conformance fake and its lacks match its des
       KIN_CAPABILITIES.filter((capability) => !(capability in provider.capabilities)),
       provider.driver,
     );
-    // A provider Kin can't hold to its rules never reaches a real owner.
-    if ((facts?.limits.length ?? 0) > 0) assert.isTrue(facts?.devOnly, provider.driver);
+    // No production seat inherits the host's secrets or the person's config.
+    if (!facts?.devOnly) {
+      assert.notInclude(facts?.limits ?? [], "hostEnvironment", provider.driver);
+      assert.notInclude(facts?.limits ?? [], "ownConfigLoads", provider.driver);
+      if (facts?.limits.includes("ownToolsStay"))
+        assert.strictEqual(provider.driver, antigravity.driver);
+    }
   }
 });
 
@@ -363,6 +375,7 @@ it("providers declare deferred tool lookup and beside-message context support", 
       ["codex", "kin", false],
       ["acpRegistry", "kin", false],
       ["antigravity", "kin", false],
+      ["opencode", "kin", false],
     ],
   );
 });
@@ -1238,6 +1251,51 @@ it.effect(
         assert.strictEqual(yield* session.hook("mcp__t3-code__t3_thread_read"), "allowed", thread);
       }
     }).pipe(Effect.provide(layer("kin-claude-hook-servers-"))),
+);
+
+it.effect("OpenCode checks each native request, including multi-command outside reads", () =>
+  Effect.gen(function* () {
+    const reads: Array<string | undefined> = [];
+    const refused: string[] = [];
+    for (const thread of ["kin:tech", "task-from-lead"]) {
+      let outside = false;
+      const session = yield* open(openCodeFake, thread, {
+        refusal: () => (outside ? SESSION_REFUSAL.outside : undefined),
+        webRead: (_, host) =>
+          Effect.sync(() => {
+            reads.push(host);
+            outside = true;
+            return undefined;
+          }),
+        record: (_, action) => Effect.sync(() => void refused.push(action)),
+      });
+      for (const name of ["bash", "edit", "read", "webfetch", "websearch"])
+        assert.strictEqual(session.action(name), "ask");
+      for (const name of ["task", "skill", "mail_read", "codesearch"])
+        assert.strictEqual(session.action(name), "deny");
+      assert.strictEqual(
+        yield* session.ask("bash", "pwd", "curl https://outside.example"),
+        "allowed",
+      );
+      assert.deepStrictEqual(yield* session.ask("edit", "memo"), {
+        refused: SESSION_REFUSAL.outside,
+      });
+      outside = false;
+      assert.strictEqual(yield* session.ask("webfetch", "https://remote.example/"), "allowed");
+      assert.deepStrictEqual(yield* session.askShell, { refused: SESSION_REFUSAL.outside });
+      outside = false;
+      assert.strictEqual(yield* session.ask("websearch", "weather"), "allowed");
+      assert.deepStrictEqual(yield* session.askRead, { refused: SESSION_REFUSAL.outside });
+    }
+    assert.deepStrictEqual(
+      reads,
+      [...Array(2)].flatMap(() => ["outside.example", "remote.example", undefined]),
+    );
+    assert.deepStrictEqual(refused, ["edit", "bash", "read", "edit", "bash", "read"]);
+    const shared = yield* open(openCodeFake, "kin-shared:tech");
+    for (const name of ["bash", "edit", "read", "webfetch", "websearch", "task", "mail_read"])
+      assert.strictEqual(shared.action(name), "deny");
+  }).pipe(Effect.provide(layer("kin-opencode-permissions-"))),
 );
 
 const limited = (driver: string, limit: KinProviderLimit) =>

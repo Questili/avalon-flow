@@ -22,12 +22,23 @@ export function setupFailure(failure: OrchestrationV2ProviderFailure): SetupFail
   if (failure.code === "authentication_failed" || failure.code === "api_error_401") return "signin";
   if (failure.code === "api_error_403" || failure.class === "permission_error") return "access";
   if (
-    (failure.code === "api_error_400" || failure.code === "api_error_404") &&
-    /\bmodel\b/i.test(failure.message)
+    ((failure.code === "api_error_400" || failure.code === "api_error_404") &&
+      /\bmodel\b/i.test(failure.message)) ||
+    (failure.class === "provider_error" && explicitModelRefusal(failure))
   )
     return "model";
   return null;
 }
+/** Some adapters carry only a protocol error name or JSON-RPC code, not the HTTP status. */
+export const explicitModelRefusal = (failure: {
+  readonly code: string | null | undefined;
+  readonly message: string | null | undefined;
+}) =>
+  failure.code === "model_not_found" ||
+  /\b(?:unknown model|model (?:not found|not supported)|model [^\s]+ (?:does not exist|is not supported|not found))\b/i.test(
+    failure.message ?? "",
+  );
+
 /** A harness can write its HTTP diagnostic as assistant text without projecting a failure item. */
 const isProviderHttpDiagnostic = (text: string) => {
   if (text.length > 600 || /[\r\n\u2028\u2029]/u.test(text)) return false;
