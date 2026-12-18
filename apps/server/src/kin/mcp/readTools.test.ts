@@ -12,6 +12,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { McpSchema, McpServer } from "effect/ai";
+import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -57,6 +58,7 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { setProfile } from "../work/companyProfile.ts";
 import { registerLeadToolkit } from "./registerToolkit.ts";
 import { KIN_READ_TOOLS, onToolReader } from "./readTools.ts";
+import { WHY_READ_MEMBER } from "../why/agentRead.ts";
 
 // Invented company: Ambermill, its owner Rhea and its Chief of staff.
 const chief = KinAgentId.make("chief");
@@ -243,6 +245,7 @@ it.effect("runs every listed agent read tool on a reader, and still marks what i
       pipeline_read: { view: "totals" },
       people_read: {},
       kin_computer: {},
+      kin_why_read: {},
       kin_leads: {},
       docs_search: { text: "Grove" },
       doc_read: { key: docKey },
@@ -289,6 +292,47 @@ it.effect("runs every listed agent read tool on a reader, and still marks what i
       message:
         "Avalon Flow's computer has a problem its owner has been told about; your request will run when it is fixed.",
     });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("kin_why_read tells the owner the recorded reason, and a teammate only their own", () =>
+  Effect.gen(function* () {
+    const { orgId, chats, wake } = yield* startOwner();
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url_host, auth,
+        reach, state, account_label, created_at, updated_at)
+      VALUES (${orgId}, 'company', 'google', 'Mail', 'builtin', 'gmail.googleapis.com', 'oauth',
+        'closed', 'active', 'hello@ambermill.example', ${now}, ${now})`;
+    yield* sql`INSERT INTO kin_bank_alerts (org_id, alert_id, connection_id, thread_id, outcome,
+        seen_at, sender_address)
+      VALUES (${orgId}, 'alert-1', 'company', 'thread-1', 'unverified', ${now},
+        'alerts@tidewater-bank.example')`;
+    const wakeupId = yield* wake("Why didn't you alert me about the bank mail?");
+    const owner = yield* call("kin_why_read", { kind: "bank_alert" });
+    assert.isTrue(owner.ok, owner.text);
+    assert.include(owner.text, "did not confirm the sender");
+    assert.notInclude(owner.text, "tidewater-bank.example");
+    assert.isUndefined(yield* outsideStamp({ orgId, wakeupId }));
+    // The company's reasons are the owner's: what this turn writes down stays theirs.
+    assert.isTrue(yield* turnSensitive(orgId, wakeupId));
+
+    const teammate = { _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") };
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${teammate.personId}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+    const chat = yield* chats.createDirect(teammate, { orgId, agentId: chief });
+    const question = yield* chats.send(teammate, {
+      chatId: chat.chatId,
+      body: "Why didn't the owner get a bank alert?",
+      clientMessageId: "why-bank",
+    });
+    yield* startAgentWakeup({ orgId, agentId: chief, threadId, message: question });
+    const refused = yield* call("kin_why_read", { kind: "bank_alert" });
+    assert.isFalse(refused.ok);
+    assert.include(refused.text, WHY_READ_MEMBER);
+    const own = yield* call("kin_why_read", {});
+    assert.isTrue(own.ok, own.text);
+    assert.deepStrictEqual(JSON.parse(own.text).facts, []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

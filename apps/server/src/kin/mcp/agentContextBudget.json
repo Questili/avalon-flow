@@ -149,6 +149,10 @@
       "desc": 298,
       "schema": 46
     },
+    "kin_why_read": {
+      "desc": 459,
+      "schema": 231
+    },
     "kin_connection_call": {
       "desc": 1008,
       "schema": 178
@@ -465,11 +469,11 @@
     "groupReply": 3108,
     "teamRoom": 2874
   },
-  "kinToolIndexBytes": 9583,
+  "kinToolIndexBytes": 9615,
   "kinTurnStartBytes": {
-    "claudeAgent": 38409,
-    "codex": 38271,
-    "acpRegistry": 39869,
-    "antigravity": 38660
+    "claudeAgent": 38459,
+    "codex": 38321,
+    "acpRegistry": 39919,
+    "antigravity": 38710
   }
 }

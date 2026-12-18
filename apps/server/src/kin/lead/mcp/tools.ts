@@ -48,6 +48,7 @@ import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import * as Team from "../../team/KinTeam.ts";
 import * as PeopleRead from "../peopleRead.ts";
 import * as AgentRead from "../../host/agentRead.ts";
+import * as WhyRead from "../../why/agentRead.ts";
 import * as PeopleUpdate from "../peopleUpdate.ts";
 import * as AwaySet from "../awaySet.ts";
 import * as AgentUpdate from "../agentUpdate.ts";
@@ -126,6 +127,13 @@ export const KinLeadToolkit = turnEventToolkit(
     description:
       "Read how Avalon Flow's computer is doing. In an owner-only turn, this shows stopped agents, what the owner can do, space, backups and runtime status. In any other turn, it only says whether your work in this chat is held. When asked why work stopped, use the answer you get, not a guess. Read-only.",
     success: AgentRead.KinComputerResult,
+  }).annotate(McpSchema.EnabledWhen, enabled),
+  Tool.make("kin_why_read", {
+    ...chat,
+    description:
+      "Look up why something didn't happen: a bank alert, mail rule or bill mail skipped, a notification, a reply, a check-in or schedule, a refused tool, or a connection that needs sign-in. Newest first, last 24 hours unless hours is set (up to 336); kind and about (a name the person used) narrow it. Each fact says when, what it was about, why, and the fix when known. Owner's own chat only; a teammate reads only their own mailboxes and notifications. Read-only.",
+    parameters: WhyRead.WhyReadInput,
+    success: WhyRead.WhyReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("people_read", {
     ...chat,

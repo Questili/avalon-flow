@@ -186,6 +186,7 @@ export const OUTSIDE_TOOLS = {
   // Outside text could move an agent onto a costlier model.
   agent_update: "refused",
   kin_computer: "allowed",
+  kin_why_read: "allowed",
   kin_place: "allowed",
   people_read: "allowed",
   // After outside text, profile edits and own instructions wait on a card for the person they

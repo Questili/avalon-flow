@@ -273,6 +273,8 @@ export const SHARED_TOOLS = {
   kin_leads: "allowed",
   // Why agents can't work and the computer's state: no company data, and the asker's answer.
   kin_computer: "allowed",
+  // Refuses itself outside a person's own chat; a teammate reads only their own (`readWhy`).
+  kin_why_read: "allowed",
   kin_place: "allowed",
   // What everyone in the org sees on profiles; workload only in the owner's own turns.
   people_read: "allowed",
