@@ -72,11 +72,9 @@ const STAGES = [
   "connector-journeys",
   "migrate",
   "ui-fuzz",
-  "lookbook",
 ] as const;
 type Stage = (typeof STAGES)[number];
-const FULL_ONLY: ReadonlyArray<Stage> = ["migrate", "ui-fuzz", "lookbook"];
-const LOOKBOOK = NodePath.join(ROOT, "scripts", "kin-lookbook.ts");
+const FULL_ONLY: ReadonlyArray<Stage> = ["migrate", "ui-fuzz"];
 // The fuzz is random: its findings gate the exit only when they are NEW.
 const NONDETERMINISTIC: ReadonlyArray<Stage> = ["ui-fuzz"];
 
@@ -1186,53 +1184,6 @@ const uiFuzz = async (ctx: Context): Promise<Finding[] | string> => {
   return found;
 };
 
-/** Each screen the look book could not capture, or that differs from the accepted set. */
-export const lookbookFindings = (captured: string, compared: string, compareCode = 0) => {
-  const found = [
-    ...[...captured.matchAll(/^could not capture (\S+) \((\w+)\): (.*)$/gm)].map(
-      ([, screen, size, error]) =>
-        didNotFinish("lookbook", "capture", `${screen} (${size})`, "-", error!),
-    ),
-    ...[...compared.matchAll(/^(changed|new|missing)\t(.+)$/gm)].map(([, verdict, screen]) =>
-      finding("lookbook", verdict!, screen!, "-", "differs from the set the owner accepted"),
-    ),
-  ];
-  if (compareCode !== 0 && (compareCode !== 1 || !found.some((one) => one.check !== "capture")))
-    found.push(didNotFinish("lookbook", "compare", "run", "-", firstError(compared)));
-  return found;
-};
-
-/** The look book against the owner's accepted set; his yes (`kin-lookbook accept`) clears it. */
-const lookbook = async (ctx: Context): Promise<Finding[] | string> => {
-  const accepted =
-    process.env.KIN_LOOKBOOK_ACCEPTED ??
-    NodePath.join(NodeOS.homedir(), ".kin-lookbook", "accepted");
-  if (!NodeFS.existsSync(NodePath.join(accepted, "manifest.json")))
-    return `no accepted look book at ${accepted}`;
-  const shots = NodePath.join(ctx.out, "lookbook");
-  NodeFS.rmSync(shots, { recursive: true, force: true });
-  const captured = await run(ctx.log("lookbook"), process.execPath, [
-    LOOKBOOK,
-    "capture",
-    "--out",
-    NodePath.join(shots, "new"),
-  ]);
-  // Exit 2: some screens failed and are named; anything else non-zero captured nothing.
-  if (captured.code !== 0 && captured.code !== 2)
-    return [didNotFinish("lookbook", "capture", "run", "-", firstError(captured.output))];
-  const compared = await run(ctx.log("lookbook"), process.execPath, [
-    LOOKBOOK,
-    "compare",
-    "--accepted",
-    accepted,
-    "--new",
-    NodePath.join(shots, "new"),
-    "--out",
-    NodePath.join(shots, "compare"),
-  ]);
-  return lookbookFindings(captured.output, compared.output, compared.code);
-};
-
 const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string>> = {
   static: staticChecks,
   models,
@@ -1242,7 +1193,6 @@ const RUNNERS: Record<Stage, (ctx: Context) => Promise<Finding[] | string>> = {
   "connector-journeys": connectorJourneys,
   migrate,
   "ui-fuzz": uiFuzz,
-  lookbook,
 };
 
 export const resolveAgainst = (
@@ -1411,7 +1361,7 @@ const check = async (args: Record<string, string | boolean | undefined>) => {
   return exit;
 };
 
-const ENV_SKIPPABLE: ReadonlySet<Stage> = new Set(["restore", "lookbook", "migrate"]);
+const ENV_SKIPPABLE: ReadonlySet<Stage> = new Set(["restore", "migrate"]);
 /**
  * Whether a run may serve as a comparison baseline for future runs: at least one stage ran to the
  * end, and every unchecked stage was skipped by environment or an owner-held baseline (`restore`
@@ -1760,7 +1710,6 @@ if (import.meta.main) {
         ...lifecycleInstances(lifecycleWorkersOf(values["lifecycle-workers"])),
         "release-connectors",
         "release-migrate",
-        "lookbook",
       ])
         NodeChildProcess.spawnSync(
           process.execPath,

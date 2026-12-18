@@ -111,8 +111,6 @@ import * as SandboxMaterializer from "./storage/SandboxMaterializer.ts";
 import * as FollowUps from "./watches/followUps.ts";
 import * as KinWhy from "./why/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
-import * as MoneyLedger from "./money/MoneyLedger.ts";
-import { backfillMoneyLedger } from "./money/backfill.ts";
 import { fenceLayer } from "./fence/scope.ts";
 import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
 
@@ -196,17 +194,6 @@ const enabled = Layer.effect(
     yield* (yield* Connections.KinConnections).attachFiles(kinFiles);
     if (!sealed)
       yield* kinFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
-    // Money's ledger copies what it lacks and brings back in step what it already holds, a record
-    // to a short transaction; live writes keep it in step from then on.
-    if (!sealed)
-      yield* backfillMoneyLedger(owner.orgId, { reconcile: true }).pipe(
-        Effect.provide(services),
-        Effect.tap((result) => Effect.logDebug("Kin money ledger backfill", result)),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin couldn't copy Money into its ledger", Cause.pretty(cause)),
-        ),
-        Effect.forkIn(scope),
-      );
     // What pushes told of a task is withdrawn once it is done, dropped or handed on.
     if (!sealed)
       yield* KinPushDispatch.settleTasks(
@@ -316,7 +303,6 @@ const enabled = Layer.effect(
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
-      Layer.merge(MoneyLedger.layer),
       Layer.merge(KinFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(KinScheduled.layer),
       Layer.merge(FollowUps.itemsLayer),

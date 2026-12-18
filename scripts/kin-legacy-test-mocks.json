@@ -40,7 +40,6 @@
     "apps/server/src/kin/lead/turn/providers/claude.testkit.ts",
     "apps/server/src/kin/mcp/companyGateway.test.ts",
     "apps/server/src/kin/mcp/taskChatTools.test.ts",
-    "apps/server/src/kin/money/sync.test.ts",
     "apps/server/src/kin/open/KinOpen.test.ts",
     "apps/server/src/kin/people/coOwnerParity.test.ts",
     "apps/server/src/kin/people/http.test.ts",
