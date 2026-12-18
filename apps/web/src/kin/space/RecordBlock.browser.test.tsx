@@ -269,3 +269,98 @@ describe("status move rules", () => {
     expect(card("R-3").closest("[draggable]")?.getAttribute("draggable")).toBe("true");
   });
 });
+
+it("edits amounts in major units, opens a linked target and keeps reverse totals separate", async () => {
+  const edits: unknown[] = [];
+  const opened: string[] = [];
+  function Repair() {
+    const m = useMessages();
+    const fields: KinSpaceField[] = [
+      { name: "title", label: "Repair", kind: "text", writes: true },
+      { name: "charge", label: "Repair charge", kind: "money", writes: true },
+      { name: "account", label: "Account", kind: "link", to: "list:accounts", writes: true },
+      { name: "due", label: "Inspection date", kind: "date", writes: true },
+      { name: "evidence", label: "File", kind: "text", attachment: true, writes: true },
+    ];
+    const row: KinSpaceRow = {
+      key: "REP-3",
+      rev: 8,
+      can: { edit: true, remove: false },
+      values: {
+        title: "Boiler service",
+        charge: { minor: 1245, currency: "EUR" },
+        account: { key: "ACC-1", title: "North Manufacturing and Distribution" },
+        due: "2026-12-19",
+      },
+      files: { evidence: ["repair-photo"] },
+      rollups: {
+        parts_used: {
+          count: 3,
+          totals: [
+            { minor: 7400, currency: "EUR" },
+            { minor: 2500, currency: "GBP" },
+          ],
+        },
+      },
+    };
+    const view: KinSpaceView = {
+      space: "repairs",
+      body: {
+        name: "Repairs",
+        version: 1,
+        pages: [
+          {
+            id: "home",
+            blocks: [{ ...RELEASE_BOARD, source: { list: "list:accounts" }, opens: "account" }],
+          },
+          {
+            id: "account",
+            param: "key",
+            blocks: [{ type: "record", id: "customer", list: "list:accounts", fields: ["title"] }],
+          },
+        ],
+      },
+      from: "starter",
+      rev: 1,
+      history: [],
+      can: { add: [] },
+      me: "me",
+      people: [],
+      lists: [{ list: "list:repairs", fields, rows: [row], more: 0 }],
+    };
+    const kit = makeTestKit(view, m, {
+      param: row.key,
+      openKey: row.key,
+      open: (page, key) => opened.push(page + ":" + key),
+      edit: async (_list, _row, values) => {
+        edits.push(values);
+        return true;
+      },
+    });
+    return (
+      <div className="mx-auto max-w-lg p-4">
+        <RecordBlock
+          kit={kit}
+          block={{
+            type: "record",
+            id: "repair",
+            list: "list:repairs",
+            fields: fields.map((one) => one.name),
+          }}
+        />
+      </div>
+    );
+  }
+  await using screen = await render(<Repair />);
+  await expect.element(screen.getByText("Parts used")).toBeVisible();
+  await expect.element(screen.getByText("EUR €74")).toBeVisible();
+  await expect.element(screen.getByText("GBP £25")).toBeVisible();
+  const charge = screen.getByRole("textbox", { name: "Repair charge" });
+  await expect.element(charge).toHaveValue("EUR 12.45");
+  await userEvent.fill(charge, "GBP 54.21");
+  await userEvent.click(
+    screen.getByRole("button", { name: "North Manufacturing and Distribution" }),
+  );
+  expect(edits).toEqual([{ charge: { minor: 5421, currency: "GBP" } }]);
+  expect(opened).toEqual(["account:ACC-1"]);
+});

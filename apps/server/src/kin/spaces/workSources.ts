@@ -6,6 +6,8 @@ import {
   type WorkClientAccess,
   type WorkFocusPlan,
 } from "./workFocusPaging.ts";
+import { registerOpen, registerPolicy } from "./registerPolicy.ts";
+import { registerRollups, registerFiles } from "./registerRelations.ts";
 import { allowedNextStates } from "../work/listMoves.ts";
 import { customValues } from "./customFields.ts";
 import {
@@ -20,6 +22,7 @@ import { milestoneLinks } from "../work/projectSpine.ts";
 import { parseFields } from "../work/lists.ts";
 import {
   type KinOrgId,
+  type KinPersonId,
   type KinRecordKey,
   type KinRecordState,
   type KinSpaceCustomField,
@@ -42,7 +45,7 @@ import {
   toRecord,
   type RecordRow,
 } from "../work/recordRows.ts";
-import { listDef, stateLabel, PRESETS } from "../work/registers.ts";
+import { isBankRegister, listDef, stateLabel, PRESETS } from "../work/registers.ts";
 import {
   allSeeMoney,
   hasLiveTeamSession,
@@ -143,28 +146,20 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   viewer: KinViewer,
   list: WorkList,
 ) {
-  if (isSpaceRegister(list)) {
+  const expenses = list === "list:expenses";
+  if (expenses && (viewer.keyed || (yield* isBankRegister(orgId, "expenses")))) return null;
+  if (!expenses && isSpaceRegister(list)) {
     const def = yield* resolveCustomRegister(orgId, viewer, list);
     if (def === null) return null;
     return (yield* customPlan(orgId, viewer, def)).fields;
   }
-  if (viewer._tag === "people") {
-    if (!viewer.people.length) return null;
-    if (list !== "work")
-      for (const person of viewer.people) {
-        // Money and Clients follow each reader's own switch; rows stay on `seenBy`.
-        const places = yield* placesOf(orgId, person);
-        if (!(list === "invoices" ? places.money : places.clients)) return null;
-      }
-  }
-  if (
-    list !== "work" &&
-    !(yield* sectionOnFor(orgId, list === "projects" ? "clients" : "invoices"))
-  )
-    return null;
-  const def = yield* listDef(orgId, list);
+  const register = expenses ? "expenses" : list;
+  if (!(yield* registerOpen(orgId, viewer, registerPolicy(register)))) return null;
+  if (list === "invoices" && !(yield* sectionOnFor(orgId, "invoices"))) return null;
+  const def = yield* listDef(orgId, register);
   if (def && def.archivedAt !== null) return null;
-  const source = def ?? (list === "invoices" ? PRESETS.invoices : undefined);
+  const source =
+    def ?? (expenses ? PRESETS.expenses : list === "invoices" ? PRESETS.invoices : undefined);
   if (!source) return null;
   const editsTask =
     list === "work" &&
@@ -173,7 +168,13 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   const fields: KinSpaceField[] = [
     {
       name: "title",
-      label: list === "work" ? "Task" : list === "projects" ? "Project" : "Invoice",
+      label: expenses
+        ? "Expense"
+        : list === "work"
+          ? "Task"
+          : list === "projects"
+            ? "Project"
+            : "Invoice",
       kind: "text",
       writes: editsTask,
     },
@@ -193,8 +194,13 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   ];
   if (list === "work" && (yield* workSeesClients(orgId, viewer)))
     fields.push({ name: "party", label: "Client", kind: "link", to: "clients", writes: false });
-  if (list === "invoices")
-    fields.push({ name: "amount", label: "Invoice total", kind: "money", writes: false });
+  if (expenses || list === "invoices")
+    fields.push({
+      name: "amount",
+      label: expenses ? "Amount" : "Invoice total",
+      kind: "money",
+      writes: !expenses && !viewer.keyed && viewer._tag === "ownerLevel",
+    });
   return fields;
 });
 
@@ -211,11 +217,16 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   list: WorkList,
   page: WorkPage | undefined,
   extra: readonly KinSpaceCustomField[],
+  person?: KinPersonId,
 ) {
   const focus = page?.focus;
-  const customRef = isSpaceRegister(list) ? list : null;
+  const expenses = list === "list:expenses";
+  const customRef = !expenses && isSpaceRegister(list) ? list : null;
   const customDef = customRef ? yield* resolveCustomRegister(orgId, viewer, customRef) : null;
-  if (customRef && customDef === null) {
+  if (
+    (customRef && customDef === null) ||
+    (expenses && !(yield* workFields(orgId, viewer, list)))
+  ) {
     return {
       rows: [] as KinSpaceRow[],
       ...(page !== undefined && page.limit > 0 && focus?.kind !== "fallback"
@@ -234,18 +245,19 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
             .map((field) => field.key),
         ];
   const hiddenMeta = hiddenColumns.length > 0 ? { hiddenColumns } : {};
-  const registerId = customDef?.id ?? list;
+  const registerId = expenses ? "expenses" : (customDef?.id ?? list);
   const sql = yield* SqlClient.SqlClient;
   const due = list === "invoices" && viewer._tag === "ownerLevel" ? invoiceDue(sql) : sql`r.due_at`;
   const visible = list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer);
   const where = sql`r.org_id = ${orgId} AND r.register_id = ${registerId} AND ${visible}`;
-  const excludeDone = page !== undefined && list !== "invoices";
+  const excludeDone = page !== undefined && list !== "invoices" && !expenses;
   const baseFilter = excludeDone ? sql`${where} AND r.state <> 'done'` : where;
-  const writes = (list === "work" || plan !== null || extra.length > 0) && !viewer.keyed;
+  const writes =
+    (list === "work" || list === "invoices" || plan !== null || extra.length > 0) && !viewer.keyed;
   const member =
     writes && viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
   const readJson = extra.length > 0 || (plan !== null && plan.storedFields.length > 0);
-  const readAmount = list === "invoices" || plan?.hasAmount === true;
+  const readAmount = expenses || list === "invoices" || plan?.hasAmount === true;
   const clientAccess = list === "work" ? yield* workClientAccess(orgId, viewer) : null;
   const readParty = clientAccess !== null;
   const rawPartyMatch =
@@ -327,6 +339,22 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       plan && parsedByRow
         ? yield* resolveRegisterLinks(orgId, viewer, plan.linkFields, parsedByRow)
         : new Map();
+    const rollups = customDef
+      ? yield* registerRollups(
+          orgId,
+          viewer,
+          customDef,
+          rows.map((row) => row.recordId),
+        )
+      : undefined;
+    const files =
+      person &&
+      plan &&
+      parsedByRow &&
+      !viewer.keyed &&
+      (viewer._tag === "ownerLevel" || (viewer.people.length === 1 && viewer.people[0] === person))
+        ? yield* registerFiles(orgId, person, plan, parsedByRow)
+        : [];
     const parties = readParty ? yield* resolveWorkParties(orgId, viewer, rows) : undefined;
     const can =
       member && list !== "projects" && rows.length
@@ -358,15 +386,19 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
           return (
             typeof raw === "string" &&
             field.link !== undefined &&
-            links.get(`${field.link}:${raw}`)?.private === true
+            links.get(`${field.linkList ?? field.link}:${raw}`)?.private === true
           );
         });
       return {
         key: row.key,
         rev: row.rev,
+        ...(rollups?.has(row.recordId) ? { rollups: rollups.get(row.recordId) } : {}),
+        ...(files[index] && Object.keys(files[index]).length ? { files: files[index] } : {}),
         can: {
           edit:
             writes &&
+            (list !== "invoices" ||
+              (row.state === "open" && (extra.length > 0 || viewer._tag === "ownerLevel"))) &&
             (viewer._tag === "ownerLevel" ||
               (list === "projects"
                 ? projectEditor && row.owner === `person:${member}` && !row.private
@@ -374,7 +406,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
           remove: false,
           ...(customDef?.moves ? { states: allowedNextStates(customDef, row.state) } : {}),
         },
-        ...(row.private || party?.private || privateLink || list === "invoices"
+        ...(expenses || row.private || party?.private || privateLink || list === "invoices"
           ? { sensitive: true }
           : {}),
         values: {
@@ -421,7 +453,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       ? {
           page: {
             total: stats.n,
-            private: stats.private === 1 || (list === "invoices" && stats.n > 0),
+            private: stats.private === 1 || ((expenses || list === "invoices") && stats.n > 0),
           },
         }
       : {}),

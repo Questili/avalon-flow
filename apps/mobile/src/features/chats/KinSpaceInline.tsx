@@ -102,9 +102,9 @@ export function KinSpaceInlineList<T>(props: {
   readonly data: readonly T[];
   readonly keyExtractor: (item: T) => string;
   readonly renderItem: (row: { item: T }) => ReactNode;
-  readonly ListHeaderComponent: ReactNode;
-  readonly ListEmptyComponent: ReactNode;
-  readonly ListFooterComponent: ReactNode;
+  readonly ListHeaderComponent?: ReactNode;
+  readonly ListEmptyComponent?: ReactNode;
+  readonly ListFooterComponent?: ReactNode;
 }) {
   const m = useMessages();
   const [limit, setLimit] = useState(STEP);

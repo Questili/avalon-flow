@@ -1,3 +1,5 @@
+import { SpaceLink } from "./SpacePicker";
+import { kinSpaceCell } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 
 import { cn } from "../../lib/utils";
@@ -112,14 +114,15 @@ export function ListTable(props: Drawn) {
                     onClick={open}
                   >
                     {columns.map((name, index) => {
-                      // FieldValue draws nothing for an empty value, so ask the text itself.
-                      const empty =
-                        index > 0 && kit.text(fieldOf(props, name), row.values[name]) === null;
+                      const field = fieldOf(props, name);
+                      const empty = index > 0 && kinSpaceCell(name, field, row, kit.text) === null;
                       const value =
-                        index === 0 || empty ? null : (
+                        index === 0 || empty ? null : field?.kind === "link" && field.to ? (
+                          <SpaceLink kit={kit} field={field} value={row.values[name]} />
+                        ) : (
                           <FieldValue
                             kit={kit}
-                            field={fieldOf(props, name)}
+                            field={field}
                             row={row}
                             name={name}
                             className={name === amount ? "font-semibold" : undefined}

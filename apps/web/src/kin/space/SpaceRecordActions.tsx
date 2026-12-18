@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinInMoney, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
-import {
-  kinSpaceRecordActionScope,
-  kinSpaceRecordActionTarget,
-} from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import { kinSpaceBoundAction } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
 import {
   kinWorkEntryKind,
@@ -89,10 +86,10 @@ export function SpaceRecordActions(props: {
   readonly kit: Kit;
   readonly slot: KinSpaceRecordSlot;
 }) {
-  const { kit, slot } = props;
-  const resolved = kinSpaceRecordActionTarget(kit, slot);
-  if (resolved === null) return null;
-  const scope = kinSpaceRecordActionScope(kit, resolved);
+  const { kit } = props;
+  const bound = kinSpaceBoundAction(props.kit, props.slot);
+  if (!bound) return null;
+  const { resolved, scope } = bound;
   return (
     <section className="flex min-w-0 flex-col max-sm:-mx-4" data-kin-record-actions={resolved.slot}>
       <RecordPanel key={scope} kit={kit} slot={resolved.slot} recordKey={resolved.key} />

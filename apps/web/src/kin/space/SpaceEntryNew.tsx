@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { spaceEntryAdds, type SpaceEntryAdd } from "@t3tools/client-runtime/kin/kinSpaceEntry";
+import { AskForm } from "./SpaceAskForm";
+import {
+  spaceEntryAction,
+  spaceEntryAdds,
+  type SpaceEntryAdd,
+} from "@t3tools/client-runtime/kin/kinSpaceEntry";
 import {
   KIN_LISTS,
   KIN_LISTS_PAGE,
@@ -48,10 +53,14 @@ import type { Kit } from "./kit";
  */
 export function useSpaceEntryAdds(
   page: KinSpacePage | undefined,
-  kit: Pick<Kit, "view" | "target" | "openKey">,
+  kit: Pick<Kit, "view" | "target" | "openKey" | "mayChange">,
 ): ReadonlyArray<SpaceEntryAdd> {
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(kit.target.environmentId));
-  return canCreate ? spaceEntryAdds(page, kit.view, kit.openKey) : [];
+  return canCreate
+    ? spaceEntryAdds(page, kit.view, kit.openKey).filter(
+        (add) => kit.mayChange !== false || !spaceEntryAction(kit.view, add.list, ""),
+      )
+    : [];
 }
 
 /**
@@ -59,11 +68,30 @@ export function useSpaceEntryAdds(
  * title, notes and the fields this reader may fill. Work adds it under the person's own rules.
  */
 export function SpaceEntryNewDialog(props: {
-  readonly kit: Pick<Kit, "target">;
+  readonly kit: Pick<Kit, "target"> | Kit;
   readonly list: KinListId;
   readonly onAdded: (key: KinRecordKey) => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const kit = props.kit;
+  if ("view" in kit) {
+    const item = spaceEntryAction(kit.view, props.list, gt`Add entry`);
+    if (item)
+      return kit.mayChange === false || !kit.view.can.add.includes(item.list) ? null : (
+        <AskForm
+          key={kit.view.me + item.list}
+          kit={kit}
+          item={item}
+          onAdded={props.onAdded}
+          onDone={props.onClose}
+        />
+      );
+  }
+  return <WorkEntryDialog {...props} />;
+}
+
+function WorkEntryDialog(props: Parameters<typeof SpaceEntryNewDialog>[0]) {
   const gt = useGT();
   const m = useMessages();
   const { target } = props.kit;

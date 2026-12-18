@@ -2,6 +2,7 @@ import type { KinSpaceActions, KinSpaceField, KinSpaceView } from "@t3tools/cont
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
+import { spaceFileChanges, spaceFileEdit, kinSpaceDraft } from "./kinSpaceFields.ts";
 import { spaceAddPlan, spaceAddValues } from "./kinSpaceAdd.ts";
 
 type Item = KinSpaceActions["items"][number];
@@ -118,6 +119,46 @@ describe("spaceAddPlan", () => {
     );
   });
 
+  it("sends only writable register fields, separates attachments and refuses invalid links and dates", () => {
+    const fields: KinSpaceField[] = [
+      leads[0]!,
+      leads[1]!,
+      { name: "owner", label: "Owner", kind: "person", writes: true },
+      { name: "charge", label: "Charge", kind: "money", writes: true },
+      { name: "day", label: "Inspection", kind: "date", writes: true },
+      { name: "account", label: "Account", kind: "link", to: "list:accounts", writes: true },
+      { name: "photo", label: "Evidence", kind: "text", attachment: true, writes: true },
+      { name: "address", label: "Address", kind: "text", writes: false },
+    ];
+    const action = item({ list: "list:leads" });
+    const plan = spaceAddPlan(
+      { ...view, lists: [{ list: "list:leads", fields, rows: [], more: 0 }] },
+      action,
+    );
+    if (plan._tag !== "ask") throw new Error(why(plan));
+    const draft = {
+      title: "Inspection",
+      charge: "EUR 12.34",
+      account: "ACC-1",
+      day: "2026-11-10",
+      address: "Secret",
+    };
+    const files = { photo: [{ id: "proof", name: "Inspection.jpg" }] };
+    const read = (patch: Partial<typeof draft>) =>
+      spaceAddValues(action, plan.ask, { ...draft, ...patch }, "GBP", files);
+    expect(read({})).toEqual({
+      title: "Inspection",
+      charge: { minor: 1234, currency: "EUR" },
+      account: "ACC-1",
+      day: "2026-11-10",
+    });
+    expect(read({ day: "2026-02-30" })).toBeNull();
+    expect(read({ account: "North" })).toBeNull();
+    expect(read({ charge: "GBP 1.0001" })).toBeNull();
+    expect(spaceFileChanges(files)).toEqual({ files: { photo: ["proof"] } });
+    expect(spaceFileEdit("photo", [])).toEqual({ values: {}, files: { photo: null } });
+    expect(kinSpaceDraft(fields[4]!, "2026-12-11T23:30:00Z", "Asia/Tokyo")).toBe("2026-12-12");
+  });
   it("keeps a team list's starting status as a preset and checks each typed value", () => {
     expect(spaceAddPlan(view, item({ list: "list:leads" }))).toEqual({
       _tag: "entry",

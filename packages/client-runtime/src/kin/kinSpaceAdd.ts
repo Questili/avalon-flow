@@ -1,5 +1,8 @@
 import {
   KinPartyCreateInput,
+  KinRecordKey,
+  isCalendarDay,
+  type KinSpaceValue,
   type KinListDefinition,
   type KinListId,
   type KinShell,
@@ -17,7 +20,8 @@ import { KIN_QUOTES_LIST } from "./kinMoneyAnswers.ts";
 import { kinMoneyTabs } from "./kinMoneyHome.ts";
 import { kinSectionOn } from "./kinShell.ts";
 import { kinSpaceOwnerOf } from "./kinSpaceDisplay.ts";
-import { spaceEntryForm } from "./kinSpaceEntry.ts";
+import { kinSpaceMoney, type SpaceFiles } from "./kinSpaceFields.ts";
+import { spaceEntryForm, spaceEntryAction } from "./kinSpaceEntry.ts";
 import { KIN_WORK_FORM_LIMITS } from "./kinWorkForms.ts";
 
 type Item = KinSpaceActions["items"][number];
@@ -26,7 +30,8 @@ type Option = { readonly id: string; readonly name: string };
 export interface SpaceAddQuestion {
   readonly name: string;
   readonly label: string;
-  readonly kind: "text" | "number" | "choice";
+  readonly kind: KinSpaceField["kind"];
+  readonly field: KinSpaceField;
   /** A choice's values, or the people a client can be handed to. */
   readonly options: ReadonlyArray<Option> | undefined;
   readonly multiline: boolean;
@@ -80,7 +85,7 @@ function questionOf(
   field: KinSpaceField,
 ): Omit<SpaceAddQuestion, "required"> | null {
   if (!field.writes) return null;
-  const base = { name: field.name, label: field.label, multiline: field.multiline === true };
+  const base = { field, name: field.name, label: field.label, multiline: field.multiline === true };
   if (list === "clients") {
     if (field.kind === "person" && field.name === "owner") {
       const options = view.people.filter((person) => kinSpaceOwnerOf(person.id) !== null);
@@ -91,12 +96,36 @@ function questionOf(
     const text = clientText[field.name as keyof typeof clientText];
     return { ...base, kind: "text", options: undefined, ...text };
   }
-  if (field.kind === "choice") {
-    const ids = new Set(field.options?.map((option) => option.id));
+  if (
+    field.kind === "date" ||
+    field.kind === "money" ||
+    field.kind === "link" ||
+    field.attachment
+  ) {
+    if (field.kind === "link" && !field.to) return null;
+    return {
+      ...base,
+      kind: field.kind,
+      options: undefined,
+      max: 120,
+      valid:
+        field.kind === "date"
+          ? isCalendarDay
+          : field.kind === "link"
+            ? Schema.is(KinRecordKey)
+            : fits(120),
+    };
+  }
+  if (field.kind === "choice" || field.kind === "person") {
+    const options =
+      field.kind === "person"
+        ? view.people.filter((one) => kinSpaceOwnerOf(one.id) !== null)
+        : (field.options ?? []);
+    const ids = new Set(options.map((option) => option.id));
     return {
       ...base,
       kind: "choice",
-      options: field.options ?? [],
+      options,
       max: 120,
       valid: (value) => ids.has(value),
     };
@@ -118,7 +147,11 @@ export function spaceAddPlan(
   item: Item,
 ): SpaceAddPlan {
   const entry = spaceEntryForm(item);
-  if (entry !== null) return { _tag: "entry", list: entry };
+  if (entry !== null) {
+    const form = spaceEntryAction(view, entry, item.label);
+    if (!form) return { _tag: "entry", list: entry };
+    item = form;
+  }
   const refused = (why: string | Msg) => ({ _tag: "refused", why }) as const;
   const register = kinSpaceRegisterId(item.list) !== null;
   if (!register && item.list !== "clients" && item.list !== "deals")
@@ -156,7 +189,8 @@ export function spaceAddPlan(
     const field = fields.find((one) => one.name === name);
     const question = field && questionOf(view, kindOf, field);
     if (!field || !question) return refused(KIN_SPACE_ADD_COPY.field(labelOf(name)));
-    if (!question.valid(value)) return refused(KIN_SPACE_ADD_COPY.preset(labelOf(name)));
+    if (field.attachment || field.kind === "money" || !question.valid(value))
+      return refused(KIN_SPACE_ADD_COPY.preset(labelOf(name)));
     fixed.push({ field, value });
   }
   return { _tag: "ask", ask, fixed };
@@ -170,10 +204,29 @@ export function spaceAddValues(
   item: Item,
   ask: ReadonlyArray<SpaceAddQuestion>,
   answers: Readonly<Record<string, string | undefined>>,
+  currency?: string,
+  files: SpaceFiles = {},
 ): KinSpaceValues | null {
-  const values: Record<string, string | null> = { ...item.set };
+  const values: Record<string, KinSpaceValue> = { ...item.set };
   for (const question of ask) {
+    if (question.field.attachment) {
+      if (question.required && !files[question.name]?.length) return null;
+      continue;
+    }
     const value = answers[question.name]?.trim() || null;
+    if (
+      value === null &&
+      !question.required &&
+      kinSpaceRegisterId(item.list) !== null &&
+      ["owner", "category", "amount", "date", "due"].includes(question.name)
+    )
+      continue;
+    if (value && question.kind === "money") {
+      const money = kinSpaceMoney(value, currency);
+      if (!money) return null;
+      values[question.name] = money;
+      continue;
+    }
     if (value === null ? question.required : !question.valid(value)) return null;
     values[question.name] = value;
   }
@@ -183,13 +236,17 @@ export function spaceAddValues(
 /** Whether this viewer may run a space action item on this surface. */
 export function kinSpaceActionAllowed(
   item: Item,
-  canAdd: readonly string[],
+  view: Pick<KinSpaceView, "lists" | "can">,
   can: { readonly deal: boolean; readonly entry: boolean; readonly change: boolean },
 ): boolean {
-  if (!canAdd.includes(item.list)) return false;
+  if (!view.can.add.includes(item.list)) return false;
   if (item.list === "deals") return can.deal;
   if (kinSpaceRegisterId(item.list) === null) return can.change;
-  return can.entry && (spaceEntryForm(item) !== null || can.change);
+  const entry = spaceEntryForm(item);
+  return (
+    can.entry &&
+    (can.change || (entry !== null && spaceEntryAction(view, entry, item.label) === null))
+  );
 }
 
 export type KinSpaceMoneyPageCommand =

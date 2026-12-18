@@ -384,6 +384,11 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
       const { viewer } = yield* placeRefusals(people, input.orgId);
       const isOwner = !viewer.teammate;
       if (!isOwner) {
+        if (input.visibility || input.rollups)
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "Only an owner can set list visibility or rollups.",
+          });
         if (
           input.amount === true ||
           input.currency !== undefined ||
@@ -410,6 +415,8 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
       const proposal = yield* proposalFor(input.orgId, {
         name: input.name,
         autoPrefix: true,
+        visibility: input.visibility,
+        rollups: input.rollups,
         fields: input.fields,
         categories: input.categories,
         amount: input.amount,
