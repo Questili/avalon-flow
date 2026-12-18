@@ -104,3 +104,25 @@ export const readablePrivately = Effect.fn("KinPrivateCarry.readable")(function*
   }
   return kept;
 });
+
+/**
+ * A run already going on a session (a finished task's) can't start fresh. Where a turn of that
+ * session read someone's own mailbox, this one is theirs too, marked as by its history.
+ */
+export const inheritOwnMailbox = Effect.fn("KinPrivateCarry.inheritOwnMailbox")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  fromWakeupIds: ReadonlyArray<string>,
+) {
+  if (fromWakeupIds.length === 0 || (yield* privateTo(turn)) !== null) return;
+  const sql = yield* SqlClient.SqlClient;
+  const [own] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
+    FROM kin_private_turns WHERE org_id = ${turn.orgId} AND wakeup_id IN ${sql.in(fromWakeupIds)}
+      AND from_history = 0 ORDER BY marked_at DESC, wakeup_id LIMIT 1`;
+  if (own === undefined) return;
+  const now = yield* Clock.currentTimeMillis;
+  yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at, from_history)
+    VALUES (${turn.orgId}, ${turn.wakeupId}, ${own.personId}, ${now}, 1) ON CONFLICT DO NOTHING`;
+  // As `markPrivate`: a connection call the run made before this is theirs in the owner's log.
+  yield* sql`UPDATE kin_operations SET private_to = ${own.personId}
+    WHERE org_id = ${turn.orgId} AND via = ${`turn:${turn.wakeupId}`} AND private_to IS NULL`;
+});

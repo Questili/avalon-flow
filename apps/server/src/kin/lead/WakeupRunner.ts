@@ -219,6 +219,7 @@ import {
   ulid,
   type PromptFingerprint,
 } from "./sessionCarry.ts";
+import { inheritOwnMailbox } from "../connections/privateCarry.ts";
 import { helpersReading } from "./helperTurn.ts";
 import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
 import {
@@ -677,6 +678,7 @@ const make = Effect.gen(function* () {
   const inheritTaken = Effect.fn("WakeupRunner.inheritTaken")(function* (
     row: typeof RunningRow.Type,
     run: OrchestrationV2Run,
+    outside: boolean,
   ) {
     if (run.freshContext === true) return;
     const earlier = yield* wakeupOfRuns(
@@ -698,7 +700,12 @@ const make = Effect.gen(function* () {
       orgId: row.orgId,
       wakeupId: row.wakeupId,
       fromWakeupIds: earlier.map((wake) => wake.wakeupId),
+      outside,
     }).pipe(provideSql);
+    yield* inheritOwnMailbox(
+      row,
+      earlier.map((wake) => wake.wakeupId),
+    ).pipe(provideSql);
   });
   const deferEvents = Effect.fn("WakeupRunner.deferEvents")(function* (
     input: Parameters<KinBudget.KinBudget["Service"]["defer"]>[0],
@@ -1251,7 +1258,11 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`;
         yield* Effect.logWarning("Kin carried turn context not read", { wakeupId: row.wakeupId });
       }
-      const marked = snapshot !== undefined && (yield* outsideRead(row));
+      // Under the old rule a turn that read outside text leaves no session to carry.
+      const marked =
+        snapshot !== undefined &&
+        (yield* settings.getSettings).kinSessionOutsideEndsCarry &&
+        (yield* outsideRead(row));
       const ownerScoped = threadId.startsWith(OWNER_CHAT_THREAD_PREFIX);
       if (marked && !ownerScoped && snapshot?.audience !== undefined && shadow?.sent === "carried")
         yield* sessionContext?.forget(threadId).pipe(provideSql) ?? Effect.void;
@@ -2390,7 +2401,7 @@ const make = Effect.gen(function* () {
               const claimed = { ...row, threadId: event.threadId, runId: state.run.id };
               yield* sql.withTransaction(
                 Effect.gen(function* () {
-                  yield* inheritTaken(claimed, state.run);
+                  yield* inheritTaken(claimed, state.run, hostSettings.kinSessionOutsideEndsCarry);
                   yield* markFinishedTasks(claimed, [event]);
                   yield* sql`UPDATE kin_wakeups SET thread_id = ${event.threadId}, run_id = ${state.run.id}
                     WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND agent_id = ${agentId}
@@ -3084,7 +3095,8 @@ const make = Effect.gen(function* () {
                   threadId,
                   ...(chatId === null ? {} : { chatId }),
                 });
-                if (taken !== undefined) yield* inheritTaken(claimed, taken);
+                if (taken !== undefined)
+                  yield* inheritTaken(claimed, taken, hostSettings.kinSessionOutsideEndsCarry);
                 yield* markFinishedTasks(claimed, events);
                 // The most recent thread is used by lead-level views.
                 yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
@@ -3157,6 +3169,7 @@ const make = Effect.gen(function* () {
                 threadId: carryThreadId,
                 ownerThread: ownerScoped,
                 copies: hostSettings.kinSessionFork,
+                outsideEndsCarry: hostSettings.kinSessionOutsideEndsCarry,
                 ...(ownerClaude && chatId !== null && ownerAtBuild !== undefined
                   ? {
                       ownerChat: {
@@ -3375,12 +3388,14 @@ const make = Effect.gen(function* () {
                 });
               }
               // Only what the turn is shown of the old session, carried, copied or summarized,
-              // brings that session's marks; a fresh turn starts with its own alone.
+              // brings that session's marks; a fresh turn starts with its own alone. Outside
+              // stamps come along only under the old rule: the session stays in this chat.
               if (sent !== "fresh" || summarized)
                 yield* inheritSession({
                   orgId,
                   wakeupId,
                   fromWakeupIds: facts.sessionWakeupIds.filter((id) => id !== wakeupId),
+                  outside: hostSettings.kinSessionOutsideEndsCarry,
                 });
               const stamp = yield* encodeShadowJson({
                 ...(background ? { background } : {}),
