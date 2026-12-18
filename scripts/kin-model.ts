@@ -127,11 +127,6 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/github/agentMark.ts",
     "apps/server/src/kin/github/ghSign.ts",
   ],
-  social: [
-    "apps/server/src/kin/social/SocialService.ts",
-    "apps/server/src/kin/social/cards.ts",
-    "apps/server/src/kin/social/rows.ts",
-  ],
   ask: [
     "apps/server/src/kin/questions/KinAsks.ts",
     "apps/server/src/kin/questions/openQuestions.ts",
