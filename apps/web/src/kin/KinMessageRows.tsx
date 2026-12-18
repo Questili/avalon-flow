@@ -6,6 +6,7 @@ import {
   kinFoldTalk,
   kinMessageLabel,
   kinNoteParts,
+  kinViaCodingAgentBadge,
   kinWithdrawnLine,
   kinPlainText,
   type KinFeedRow,
@@ -68,7 +69,13 @@ import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
+import {
+  FileTextIcon,
+  MessagesSquareIcon,
+  ReplyIcon,
+  SmilePlusIcon,
+  TerminalIcon,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
@@ -260,6 +267,7 @@ export function KinMessageRow(props: {
     deleted || message.afterReading === undefined
       ? null
       : m(kinChangedAfterReading(message.afterReading));
+  const viaCodingAgent = kinViaCodingAgentBadge(row);
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const hasCard =
@@ -346,6 +354,15 @@ export function KinMessageRow(props: {
                 : undefined
             }
           />
+        )}
+        {viaCodingAgent === null ? null : (
+          <span
+            data-slot="kin-via-coding-agent"
+            className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-2xs font-medium text-muted-foreground"
+          >
+            <TerminalIcon aria-hidden className="size-3 shrink-0" />
+            <span className="truncate">{viaCodingAgent}</span>
+          </span>
         )}
         {attachments.length === 0 ? null : (
           <div

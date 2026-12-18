@@ -703,7 +703,8 @@ it.effect("the owner lists and removes their own paired devices", () =>
       [browser.sessionId],
     );
     assert.isTrue((yield* sessions.verify(device.token).pipe(Effect.result))._tag === "Failure");
-    assert.isTrue(Option.isNone(yield* TasksKeys.admit(codingKey.secret)));
+    // Decoupled from browser/device sign-out: coding-agent keys stay live until explicitly revoked.
+    assert.isTrue(Option.isSome(yield* TasksKeys.admit(codingKey.secret)));
     assert.deepStrictEqual(yield* pairing, []);
     assert.strictEqual((yield* sessions.verify(unpaired.token)).sessionId, unpaired.sessionId);
   }).pipe(Effect.provide(layer)),

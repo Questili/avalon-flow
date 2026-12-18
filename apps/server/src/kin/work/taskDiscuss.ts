@@ -593,8 +593,9 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
 });
 
 /**
- * Resolves or lazily creates a task's discussion chat for a coding-agent send.
- * Never creates a one-member group for a solo task.
+ * Resolves or lazily creates a task's discussion chat for a coding-agent send,
+ * including on a 1-person solo task so coding agents can post updates without
+ * modifying `discuss()` solo routing.
  */
 export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -602,13 +603,95 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
   key: KinWorkDiscussInput["key"],
 ) {
   const result = yield* discuss(people, { orgId, key });
-  if (result._tag !== "chat") {
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: `Task ${key} only has one person on it, so it has no group chat yet. Add a teammate to the task (or open Discuss in Avalon Flow and pick someone), or use ask_agent to talk with your agent about it.`,
-    });
+  if (result._tag === "chat") return result.chat;
+
+  const viewer = yield* viewerOf(people, orgId);
+  const me = viewer.person.personId;
+  const records = yield* KinRecords;
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  const sql = yield* SqlClient.SqlClient;
+
+  const row = yield* records.get(orgId, key);
+  if (row === undefined || row.registerId !== "work") return yield* notFound(key);
+  if (viewer.teammate && !(yield* personSeesRecord(orgId, me, row.recordId).pipe(workFailure)))
+    return yield* notFound(key);
+
+  const nowMs = yield* Clock.currentTimeMillis;
+  const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+  const members = yield* taskPeopleIds(orgId, row, [me]);
+  const candidateChatId = taskChatIdFor(orgId, row.recordId);
+
+  const createdResult = yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        const before = yield* repo.getChatByTask({ orgId, taskRecordId: row.recordId });
+        const chat = Option.isSome(before)
+          ? before.value
+          : yield* repo.createChat({
+              orgId,
+              chatId: candidateChatId,
+              kind: "team_group",
+              title: chatTitleOf(row),
+              teamId: null,
+              directKey: null,
+              lastMessageAt: null,
+              createdAt: nowIso,
+              archivedAt: null,
+              leadAgentId: null,
+              defaultAnswerer: false,
+              taskRecordId: row.recordId,
+            });
+        const created = Option.isNone(before);
+        if (!created && chat.archivedAt !== null) {
+          yield* sql`UPDATE kin_chats SET archived_at = NULL
+            WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+        }
+        const addedMembers: Array<
+          NonNullable<Effect.Success<ReturnType<typeof ensureTaskChatMember>>>
+        > = [];
+        for (const person of members) {
+          const added = yield* ensureTaskChatMember(repo, chat, person.personId, nowIso);
+          if (added !== undefined) addedMembers.push(added);
+        }
+        yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
+            shared_from_seq = COALESCE(shared_from_seq, 1)
+          WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+        if (created) {
+          yield* migrateTaskCommentsForRecord(orgId, row.recordId, chat.chatId);
+        }
+        const hydrated = Option.getOrElse(
+          yield* repo.getChat({ orgId, chatId: chat.chatId }),
+          () => chat,
+        );
+        return {
+          chat: hydrated,
+          created,
+          reopened: !created && chat.archivedAt !== null,
+          addedMembers,
+        };
+      }),
+    )
+    .pipe(Effect.mapError((err) => (err._tag === "KinChatError" ? err : unavailable)));
+
+  if (createdResult.created || createdResult.reopened) {
+    yield* hub.publish({ type: "chat.created", orgId, chat: createdResult.chat });
+    if (createdResult.created) {
+      yield* records
+        .announce(orgId, [row.recordId])
+        .pipe(Effect.catchCause(rereadFailed(orgId, row.recordId)));
+    }
+  } else {
+    for (const member of createdResult.addedMembers) {
+      yield* hub.publish({
+        type: "member.updated",
+        orgId,
+        chatId: createdResult.chat.chatId,
+        member,
+      });
+    }
   }
-  return result.chat;
+  return createdResult.chat;
 });
 
 /**

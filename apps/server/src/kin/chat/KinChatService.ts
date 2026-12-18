@@ -1836,30 +1836,37 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("KinChatService.keySource")),
     );
+    const codingAgentPrefix = codingAgentSource("");
+    const viaLabel =
+      input.keySource !== undefined && input.keySource.startsWith(codingAgentPrefix)
+        ? input.keySource.slice(codingAgentPrefix.length).trim().slice(0, 80)
+        : "";
+    const stampedMessage: KinMessage =
+      viaLabel === "" ? message : { ...message, viaCodingAgent: { label: viaLabel } };
     let queuedInSend = false;
-    if (message.author._tag === "human") {
+    if (stampedMessage.author._tag === "human") {
       const chat = yield* requireRecord(repo.getChat(member));
-      yield* floor.open(message, chat);
+      yield* floor.open(stampedMessage, chat);
       if (
         input.clientId?.kind === "send" &&
         input.keySource === undefined &&
         !input.silent &&
-        message.kind === "text" &&
-        message.origin === undefined &&
-        message.widgetId === null
+        stampedMessage.kind === "text" &&
+        stampedMessage.origin === undefined &&
+        stampedMessage.widgetId === null
       ) {
-        yield* captureChatPromises(message, message.author.personId).pipe(
+        yield* captureChatPromises(stampedMessage, stampedMessage.author.personId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(toPersistenceSqlError("KinChatService.captureChatPromises")),
         );
       }
       if (
         chat.kind !== "direct" &&
-        message.kind === "text" &&
-        message.origin === undefined &&
+        stampedMessage.kind === "text" &&
+        stampedMessage.origin === undefined &&
         Option.isSome(queue)
       ) {
-        const queuedAgents = yield* queueForMessage(message, {
+        const queuedAgents = yield* queueForMessage(stampedMessage, {
           dailyTurns,
           catchingUp: false,
         }).pipe(
@@ -1879,7 +1886,7 @@ const make = Effect.gen(function* () {
             Effect.forEach(
               queuedAgents,
               (agentId) =>
-                showQueuedLine(presence, identity.orgId, message.chatId, agentId).pipe(
+                showQueuedLine(presence, identity.orgId, stampedMessage.chatId, agentId).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
                 ),
               { discard: true },
@@ -1888,18 +1895,18 @@ const make = Effect.gen(function* () {
         }
       }
     }
-    if (input.publish === false) return message;
+    if (input.publish === false) return stampedMessage;
     if (
       identity._tag === "agent" &&
       identity.wakeupId !== undefined &&
       input.clientId?.kind === "send" &&
       relayWakeup(input.clientId.id) === identity.wakeupId
     )
-      yield* resolveRelayedRequest(message, input.clientId.id);
+      yield* resolveRelayedRequest(stampedMessage, input.clientId.id);
     yield* hub.publish({
       type: "message.posted",
       orgId: identity.orgId,
-      message,
+      message: stampedMessage,
       ...(queuedInSend ? { queued: true as const } : {}),
     });
     if (message.author._tag === "agent" && message.intent === "question") {
@@ -1969,7 +1976,7 @@ const make = Effect.gen(function* () {
         if (question.seq < message.seq) yield* resolve(item, "answered");
       }
     }
-    return message;
+    return stampedMessage;
   });
   /** After a refused tap rolled back: what its card's answers hand on, such as a redraw. */
   const refusedTap = (caller: PersonCaller, input: KinWidgetsActInput, error: unknown) => {

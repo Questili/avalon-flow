@@ -11,7 +11,7 @@ import { connectionOf } from "../work/codingAgent.ts";
 import { connectionViewer } from "../work/ownerWork.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { shownName } from "../work/toolNames.ts";
-import type { TasksKeyHolder } from "./TasksKeys.ts";
+import type { LiveTasksKey, TasksKeyHolder } from "./TasksKeys.ts";
 
 /** `list_people`, `create_task` and the like name people and agents by the names this gives. */
 const YOU = /^(me|myself|you|you \(the user\))$/i;
@@ -24,9 +24,9 @@ const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
 
 /**
  * Everyone in the company and the agents the person may message, as their own screens name them:
- * teammates can identify owners, as in Team.
+ * teammates can identify owners, as in Team. A tasks-only key lists people only.
  */
-export const listPeople = Effect.fn("KinTasksKey.people")(function* (holder: TasksKeyHolder) {
+export const listPeople = Effect.fn("KinTasksKey.people")(function* (holder: LiveTasksKey) {
   const sql = yield* SqlClient.SqlClient;
   return yield* Effect.gen(function* () {
     const viewer = yield* connectionViewer([personOf(holder)], connectionOf(holder), holder.orgId);
@@ -34,7 +34,7 @@ export const listPeople = Effect.fn("KinTasksKey.people")(function* (holder: Tas
         p.person_id AS id, p.display_name AS name, ${sql.literal(accessSql("p"))} AS access
       FROM kin_people p WHERE p.org_id = ${holder.orgId} AND p.removed_at IS NULL
       ORDER BY p.display_name, p.person_id`;
-    const agents = yield* messageable(viewer.person);
+    const agents = holder.reach === "tasks" ? [] : yield* messageable(viewer.person);
     const role = (row: (typeof rows)[number]) =>
       row.id === holder.personId
         ? "you"

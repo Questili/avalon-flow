@@ -520,6 +520,15 @@ export const KinMessage = Schema.Struct({
   /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
   groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
   toolLapsed: Schema.optional(KinToolLapsed),
+  /**
+   * Sent through a person's coding agent key (`tasksKey/chat.ts`): the key's label, drawn as
+   * `<label> via <personName>`. Absent on messages typed directly by a person or from older hosts.
+   */
+  viaCodingAgent: Schema.optional(
+    Schema.Struct({
+      label: KinTrimmedText.check(Schema.isMaxLength(80)),
+    }),
+  ),
   // Outside pictures, video, audio, and link site icons in this message, decided by the server for
   // this viewer; absent when the message has none or on older hosts.
   outsideMedia: Schema.optional(Schema.Array(KinOutsideMediaItem)),

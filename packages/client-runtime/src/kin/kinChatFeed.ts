@@ -1328,15 +1328,34 @@ export function kinFoldedWords(words: string, resolve: M = mSource): string {
 }
 
 /** The bubble's one VoiceOver label: "Tech lead, agent. Payments test fixed. 9:30." */
+/** Structured badge text for a message sent through a coding agent key, e.g. `Claude Code via Rhea`. */
+export function kinViaCodingAgentBadge(
+  row: Pick<MessageRow, "message" | "authorLabel" | "own">,
+): string | null {
+  const via = row.message.viaCodingAgent;
+  if (via === undefined || row.message.status === "deleted") return null;
+  const label = via.label.trim();
+  if (label === "") return null;
+  const person =
+    row.authorLabel !== "" && row.authorLabel !== "Member" && row.authorLabel !== "Guest"
+      ? row.authorLabel
+      : row.own
+        ? "you"
+        : row.authorLabel;
+  return `${label} via ${person}`;
+}
+
 export function kinMessageLabel(row: MessageRow, time: string): string {
   const { message } = row;
   const deleted = message.status === "deleted";
   const withdrawn = kinWithdrawnLine(row);
   if (withdrawn !== null) return kinSentences([withdrawn, time]);
+  const via = kinViaCodingAgentBadge(row);
   const parts = [
-    row.own
-      ? "You"
-      : `${row.authorLabel}, ${row.authorKind}${message.progress === true ? ", update" : ""}`,
+    via ??
+      (row.own
+        ? "You"
+        : `${row.authorLabel}, ${row.authorKind}${message.progress === true ? ", update" : ""}`),
   ];
   if (deleted) parts.push("Message deleted");
   else {

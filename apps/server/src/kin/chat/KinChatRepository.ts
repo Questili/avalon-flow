@@ -350,6 +350,7 @@ const {
   lapsedQuestion: _lapsedQuestion,
   groupManager: _groupManager,
   toolLapsed: _toolLapsed,
+  viaCodingAgent: _viaCodingAgent,
   ordinaryTurnAsk: _ordinaryTurnAsk,
   askRef: _askRef,
   ...messageRowFields
@@ -371,6 +372,7 @@ const MessageRowRaw = Schema.Struct({
   storedWhen: Schema.NullOr(Schema.fromJsonString(KinMessageWhen)),
   storedWithdrawn: Schema.NullOr(Schema.fromJsonString(KinMessageWithdrawn)),
   storedAfterReading: Schema.NullOr(Schema.String),
+  storedKeySource: Schema.NullOr(Schema.String),
   storedLapsedQuestion: Schema.NullOr(
     Schema.fromJsonString(KinMessage.fields.lapsedQuestion.schema),
   ),
@@ -387,6 +389,13 @@ const MessageRowRaw = Schema.Struct({
   author: Schema.fromJsonString(KinMessage.fields.author),
   mentions: Schema.fromJsonString(KinMessage.fields.mentions),
 });
+const CODING_AGENT_SOURCE_PREFIX = "coding-agent:";
+const viaCodingAgentOf = (storedKeySource: string | null) => {
+  if (storedKeySource === null || !storedKeySource.startsWith(CODING_AGENT_SOURCE_PREFIX))
+    return undefined;
+  const label = storedKeySource.slice(CODING_AGENT_SOURCE_PREFIX.length).trim().slice(0, 80);
+  return label === "" ? undefined : { label };
+};
 const decodeMessageRow = ({
   storedClientMessageId,
   storedAskRef,
@@ -401,6 +410,7 @@ const decodeMessageRow = ({
   storedWhen,
   storedWithdrawn,
   storedAfterReading,
+  storedKeySource,
   storedLapsedQuestion,
   storedGroupManager,
   storedToolLapsed,
@@ -408,35 +418,39 @@ const decodeMessageRow = ({
   storedEmbeds,
   storedSourceWakeupId,
   ...message
-}: typeof MessageRowRaw.Type): KinMessage => ({
-  ...message,
-  ...(storedAskRef === null ? {} : { askRef: storedAskRef }),
-  ...(storedSourceWakeupId === null ? {} : { sourceWakeupId: storedSourceWakeupId }),
-  ...(storedWhen === null ? {} : { when: storedWhen }),
-  ...(storedWithdrawn === null ? {} : { withdrawn: storedWithdrawn }),
-  ...(storedAfterReading === null ? {} : { afterReading: storedAfterReading }),
-  ...(storedLapsedQuestion === null ? {} : { lapsedQuestion: storedLapsedQuestion }),
-  ...(storedGroupManager === null ? {} : { groupManager: storedGroupManager }),
-  ...(storedToolLapsed === null ? {} : { toolLapsed: storedToolLapsed }),
-  ...(storedDiscussionId === null ? {} : { discussionId: storedDiscussionId }),
-  ...(storedDiscussionOpen === null ? {} : { discussionOpen: storedDiscussionOpen === 1 }),
-  ...(storedRelay === null ? {} : { relay: storedRelay }),
-  ...(storedOrigin === null ? {} : { origin: storedOrigin }),
-  ...(storedEmbeds === null ? {} : { embeds: storedEmbeds }),
-  ...(storedForm === null ? {} : { form: storedForm }),
-  ...(message.author._tag === "agent" &&
-  storedSourceWakeupId !== null &&
-  storedClientMessageId?.startsWith(STORED_UPDATE_PREFIX)
-    ? { progress: true as const }
-    : {}),
-  ...(storedOrdinaryTurnAsk === 1 ? { ordinaryTurnAsk: true as const } : {}),
-  ...(storedAttachments === null ? {} : { attachments: storedAttachments }),
-  ...(storedRefs === null ? {} : { refs: storedRefs }),
-  ...(storedFileRefs === null ? {} : { fileRefs: storedFileRefs }),
-  ...(storedClientMessageId?.startsWith("send:")
-    ? { clientMessageId: storedClientMessageId.slice(5) }
-    : {}),
-});
+}: typeof MessageRowRaw.Type): KinMessage => {
+  const viaCodingAgent = viaCodingAgentOf(storedKeySource);
+  return {
+    ...message,
+    ...(storedAskRef === null ? {} : { askRef: storedAskRef }),
+    ...(storedSourceWakeupId === null ? {} : { sourceWakeupId: storedSourceWakeupId }),
+    ...(storedWhen === null ? {} : { when: storedWhen }),
+    ...(storedWithdrawn === null ? {} : { withdrawn: storedWithdrawn }),
+    ...(storedAfterReading === null ? {} : { afterReading: storedAfterReading }),
+    ...(viaCodingAgent === undefined ? {} : { viaCodingAgent }),
+    ...(storedLapsedQuestion === null ? {} : { lapsedQuestion: storedLapsedQuestion }),
+    ...(storedGroupManager === null ? {} : { groupManager: storedGroupManager }),
+    ...(storedToolLapsed === null ? {} : { toolLapsed: storedToolLapsed }),
+    ...(storedDiscussionId === null ? {} : { discussionId: storedDiscussionId }),
+    ...(storedDiscussionOpen === null ? {} : { discussionOpen: storedDiscussionOpen === 1 }),
+    ...(storedRelay === null ? {} : { relay: storedRelay }),
+    ...(storedOrigin === null ? {} : { origin: storedOrigin }),
+    ...(storedEmbeds === null ? {} : { embeds: storedEmbeds }),
+    ...(storedForm === null ? {} : { form: storedForm }),
+    ...(message.author._tag === "agent" &&
+    storedSourceWakeupId !== null &&
+    storedClientMessageId?.startsWith(STORED_UPDATE_PREFIX)
+      ? { progress: true as const }
+      : {}),
+    ...(storedOrdinaryTurnAsk === 1 ? { ordinaryTurnAsk: true as const } : {}),
+    ...(storedAttachments === null ? {} : { attachments: storedAttachments }),
+    ...(storedRefs === null ? {} : { refs: storedRefs }),
+    ...(storedFileRefs === null ? {} : { fileRefs: storedFileRefs }),
+    ...(storedClientMessageId?.startsWith("send:")
+      ? { clientMessageId: storedClientMessageId.slice(5) }
+      : {}),
+  };
+};
 const MessageRow = MessageRowRaw.pipe(
   Schema.decodeTo(
     Schema.toType(KinMessage),
@@ -456,6 +470,7 @@ const MessageRow = MessageRowRaw.pipe(
         turnChanges: _turnChanges,
         withdrawn,
         afterReading,
+        viaCodingAgent,
         lapsedQuestion,
         groupManager,
         toolLapsed,
@@ -472,6 +487,10 @@ const MessageRow = MessageRowRaw.pipe(
         storedSourceWakeupId: sourceWakeupId ?? null,
         storedWithdrawn: withdrawn === undefined ? null : { why: withdrawn.why, at: withdrawn.at },
         storedAfterReading: afterReading ?? null,
+        storedKeySource:
+          viaCodingAgent === undefined
+            ? null
+            : `${CODING_AGENT_SOURCE_PREFIX}${viaCodingAgent.label}`,
         storedLapsedQuestion: lapsedQuestion ?? null,
         storedGroupManager: groupManager ?? null,
         storedToolLapsed: toolLapsed ?? null,
@@ -526,7 +545,7 @@ export const latestOwnTextAtSql = (
 const messageColumnsWith = (
   body: string,
   embeds: string,
-) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = kin_messages.org_id AND o.event_id = 'message-after-reading:' || kin_messages.message_id) AS "storedAfterReading", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
+) => `file_refs_json AS "storedFileRefs", ask_ref_json AS "storedAskRef", org_id AS "orgId", chat_id AS "chatId", message_id AS "messageId", seq AS "seq", change_seq AS "changeSeq", client_message_id AS "storedClientMessageId", author_role AS "authorRole", kind AS "kind", ${body}, attachments_json AS "storedAttachments", refs_json AS "storedRefs", form AS "storedForm", ${embeds}, intent AS "intent", mentions_json AS "mentions", reply_to AS "replyTo", widget_id AS "widgetId", floor_run_id AS "floorRunId", status AS "status", sent_by AS "sentBy", created_at AS "createdAt", edited_at AS "editedAt", discussion_id AS "storedDiscussionId", (SELECT 1 - final FROM kin_discussions d WHERE d.org_id = kin_messages.org_id AND d.discussion_id = kin_messages.discussion_id) AS "storedDiscussionOpen", relay_json AS "storedRelay", origin_json AS "storedOrigin", when_json AS "storedWhen", withdrawn_json AS "storedWithdrawn", (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = kin_messages.org_id AND o.event_id = 'message-after-reading:' || kin_messages.message_id) AS "storedAfterReading", (SELECT o.outside_from FROM kin_event_outside o WHERE o.org_id = kin_messages.org_id AND o.event_id = 'key-message:' || kin_messages.message_id) AS "storedKeySource", lapsed_question_json AS "storedLapsedQuestion", group_manager_json AS "storedGroupManager", tool_lapsed_json AS "storedToolLapsed", CASE author_kind WHEN 'human' THEN json_object('_tag', 'human', 'personId', author_person_id, 'memberId', author_member_id)
  WHEN 'agent' THEN json_object('_tag', 'agent', 'agentId', author_agent_id, 'memberId', author_member_id,
  'ownerPersonId', author_owner_person_id, 'threadId', author_thread_id)
  ELSE json_object('_tag', author_kind) END AS author, source_wakeup_id AS "storedSourceWakeupId",

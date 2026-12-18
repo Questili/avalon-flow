@@ -18,7 +18,9 @@ import {
 } from "@t3tools/contracts";
 import { spacedName } from "./nameMatch.ts";
 import { get as shellOf, sectionName, sectionOn, sectionOnFor } from "../shell/KinShell.ts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
@@ -29,6 +31,7 @@ import { holds } from "../people/handoverRows.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
+import { CodingAgentCall } from "./keyCall.ts";
 import { LISTS, TEAM_LIST_RESERVED } from "./lists.ts";
 import { listDef, sensitiveKeys } from "./registers.ts";
 import { FUNDED_BY } from "./reimbursement.ts";
@@ -1585,7 +1588,19 @@ export const hasLiveTeamSession = Effect.fn("KinTeamView.hasLiveTeamSession")(fu
   const member = yield* sql`SELECT 1 FROM kin_session_bindings b
     JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = b.person_id
     WHERE b.org_id = ${orgId} AND b.person_id = ${personId} AND b.revoked_at IS NULL LIMIT 1`;
-  return member.length > 0;
+  if (member.length > 0) return true;
+  const call = yield* Effect.serviceOption(CodingAgentCall);
+  if (Option.isNone(call)) return false;
+  const now = yield* Clock.currentTimeMillis;
+  const key = yield* sql`SELECT 1 FROM kin_tasks_keys k
+    JOIN auth_sessions a ON a.session_id = k.session_id
+    JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.person_id
+    WHERE k.org_id = ${orgId} AND k.person_id = ${personId}
+      AND k.session_id = ${call.value}
+      AND k.revoked_at IS NULL AND k.expires_at > ${now} AND k.made_by_session_id IS NOT NULL
+      AND a.revoked_at IS NULL AND p.removed_at IS NULL
+    LIMIT 1`;
+  return key.length > 0;
 });
 
 /** What `teamRule` decides these entries' writes on: read once, inside the write's transaction. */

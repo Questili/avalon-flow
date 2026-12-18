@@ -96,6 +96,12 @@ export const KIN_PROFILE_SETTINGS_SEARCH_ITEMS = [
     to: "/settings/kin-profile",
     searchTerms: ["kin github username login pull requests review"],
   },
+  {
+    id: "kin-coding-agent-keys",
+    title: msg("Coding agent keys"),
+    to: "/settings/kin-profile",
+    searchTerms: ["kin coding agent keys mcp token key cli terminal harness external"],
+  },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 /** Kin's settings as the app's settings search finds them. */
