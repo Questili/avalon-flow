@@ -85,12 +85,20 @@ function harness(
 const send = (
   run: ReturnType<typeof harness>,
   patch: Partial<KinFileItem> = {},
-  extra: { readonly confirmed?: boolean; readonly chat?: string; readonly maxBytes?: number } = {},
+  extra: {
+    readonly confirmed?: boolean;
+    readonly confirmedCannotOpen?: number | null;
+    readonly chat?: string;
+    readonly maxBytes?: number;
+  } = {},
 ) =>
   kinFileSendToChat({
     item: item(patch),
     chat: extra.chat ?? "Rhea",
     confirmed: extra.confirmed ?? false,
+    ...(extra.confirmedCannotOpen === undefined
+      ? {}
+      : { confirmedCannotOpen: extra.confirmedCannotOpen }),
     maxBytes: extra.maxBytes ?? MAX,
     reach: run.reach,
     open: run.open,
@@ -111,11 +119,13 @@ describe("kinFileSendToChat", () => {
     expect(await send(run, {}, { chat: "Harbourline project" })).toEqual({
       _tag: "confirm",
       line: "2 people in Harbourline project can't open this file. Sending it gives them a copy.",
+      cannotOpen: 2,
     });
     expect(run.steps).toEqual(["reach"]);
     expect(await send(harness({ cannotOpen: 1 }), {}, { chat: "Ops" })).toEqual({
       _tag: "confirm",
       line: "1 person in Ops can't open this file. Sending it gives them a copy.",
+      cannotOpen: 1,
     });
 
     const yes = harness({ cannotOpen: 2 });
@@ -134,6 +144,7 @@ describe("kinFileSendToChat", () => {
     expect(await send(owners, { audience: "owners", narrower: true }, { chat: "Ops" })).toEqual({
       _tag: "confirm",
       line: "Only owners can open this file. Sending it gives the people in Ops a copy.",
+      cannotOpen: null,
     });
     expect(owners.steps).toEqual(["reach"]);
     const team = harness({ cannotOpen: "fails" });
@@ -186,6 +197,62 @@ describe("kinFileSendToChat", () => {
     const run = harness({ stageRefuses: "That chat's message is full." });
     expect(await send(run)).toEqual({ _tag: "refused", message: "That chat's message is full." });
     expect(run.staged).toHaveLength(0);
+  });
+
+  it("re-asks on confirm only when more people lack access than asked, not for a newer file alone", async () => {
+    const first = harness({ cannotOpen: 1 });
+    const question = await send(first);
+    expect(question).toEqual({
+      _tag: "confirm",
+      line: "1 person in Rhea can't open this file. Sending it gives them a copy.",
+      cannotOpen: 1,
+    });
+    expect(first.staged).toHaveLength(0);
+
+    // More people lack access at confirm: re-ask with current count and stage nothing.
+    const wider = harness({ cannotOpen: 2, opened: { name: "New version.docx" } });
+    const reasked = await send(
+      wider,
+      {},
+      {
+        confirmed: true,
+        confirmedCannotOpen: question._tag === "confirm" ? question.cannotOpen : 1,
+      },
+    );
+    expect(reasked).toEqual({
+      _tag: "confirm",
+      line: "2 people in Rhea can't open this file. Sending it gives them a copy.",
+      cannotOpen: 2,
+    });
+    expect(wider.steps).toEqual(["reach"]);
+    expect(wider.staged).toHaveLength(0);
+
+    // Confirming again with the updated count stages cleanly.
+    const accepted = harness({ cannotOpen: 2, opened: { name: "New version.docx" } });
+    expect(
+      await send(
+        accepted,
+        {},
+        {
+          confirmed: true,
+          confirmedCannotOpen: reasked._tag === "confirm" ? reasked.cannotOpen : 2,
+        },
+      ),
+    ).toEqual({ _tag: "staged" });
+    expect(accepted.staged.map((one) => one.name)).toEqual(["New version.docx"]);
+
+    // Newer file version alone with same count: stages without a second question.
+    const newerOnly = harness({ cannotOpen: 1, opened: { name: "New version.docx" } });
+    expect(await send(newerOnly, {}, { confirmed: true, confirmedCannotOpen: 1 })).toEqual({
+      _tag: "staged",
+    });
+    expect(newerOnly.staged.map((one) => one.name)).toEqual(["New version.docx"]);
+
+    // Fewer people lacking access at confirm: stages without a second question.
+    const fewer = harness({ cannotOpen: 0 });
+    expect(await send(fewer, {}, { confirmed: true, confirmedCannotOpen: 2 })).toEqual({
+      _tag: "staged",
+    });
   });
 
   it("is offered on a file only: never a folder, a doc or something in Trash", () => {
