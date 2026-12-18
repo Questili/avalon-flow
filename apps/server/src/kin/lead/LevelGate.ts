@@ -108,6 +108,10 @@ type AskToInput = AskInput & {
 };
 type ChartInput = Parameters<KinChatService["Service"]["chart"]>[1];
 type VisualInput = Parameters<KinChatService["Service"]["visual"]>[1];
+type UiInput = Parameters<KinChatService["Service"]["stageUi"]>[1] & {
+  /** Every word and number the figure shows as written (`compileUi`). */
+  readonly literals: ReadonlyArray<string>;
+};
 type ReadInput = Parameters<KinChatService["Service"]["read"]>[1];
 
 /**
@@ -211,6 +215,14 @@ export class KinLevelGate extends Context.Service<
       agent: AgentIdentity,
       input: VisualInput,
     ) => Effect.Effect<KinWidget | { readonly figure: string }, KinChatError>;
+    /**
+     * `kin_ui`'s figure, gated like a post: what it shows as written is checked against everyone
+     * behind the turn. Its Space rows are read later for each viewer with their own rights.
+     */
+    readonly ui: (
+      agent: AgentIdentity,
+      input: UiInput,
+    ) => Effect.Effect<{ readonly figure: string }, KinChatError>;
     /** `kin_picture`'s image, gated like a post; `seen` is what it shows, checked like a visual's. */
     readonly picture: (
       agent: AgentIdentity,
@@ -901,6 +913,10 @@ const make = Effect.gen(function* () {
     visual: Effect.fn("KinLevelGate.visual")(function* (agent, input) {
       yield* everyoneSees(agent, `${input.title}\n${input.html.replace(/<[^>]*>/g, " ")}`);
       return yield* gated("gated visual", agent, input.chatId, chat.visual(agent, input));
+    }),
+    ui: Effect.fn("KinLevelGate.ui")(function* (agent, { literals, ...input }) {
+      yield* everyoneSees(agent, literals.join("\n"));
+      return yield* gated("gated ui", agent, input.chatId, chat.stageUi(agent, input));
     }),
     picture: Effect.fn("KinLevelGate.picture")(function* (agent, { seen, ...input }) {
       yield* everyoneSees(agent, seen);

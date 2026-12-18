@@ -21,7 +21,7 @@ import {
   KIN_CHOICE_UNDISMISS_ACTION,
   KIN_CHOICE_UNDO_ACTION,
   KIN_FIGURE_SCHEME,
-  KinEmbed,
+  type KinUiProgram,
   KIN_PEOPLE_CHAT_TEAM_PREFIX,
   KIN_REPLY_FAILURE_PREFIX,
   kinIsPeopleChat,
@@ -123,7 +123,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { validateState } from "../widgets/registry.ts";
+import { KIN_UI_CARD_TYPE, validateState } from "../widgets/registry.ts";
 import * as DeferralCard from "../widgets/deferralCard.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { cardTapFailureId } from "../lead/cardTapDeliveries.ts";
@@ -709,6 +709,18 @@ export type KinChatServiceShape = {
       readonly intent: "answer" | "evidence";
     },
   ) => Effect.Effect<KinWidget | { readonly figure: string }, ServiceError>;
+  /**
+   * `kin_ui`'s figure, staged for the turn's reply in its own chat: the compiled program stays on
+   * the host and the message gets only its reference. Outside such a turn it is refused.
+   */
+  readonly stageUi: (
+    identity: AgentIdentity,
+    input: {
+      readonly chatId: KinChatId;
+      readonly clientMessageId: string;
+      readonly program: KinUiProgram;
+    },
+  ) => Effect.Effect<{ readonly figure: string }, ServiceError>;
   /**
    * `kin_picture`'s image and its doc's chip, on the turn's reply in that chat, or on a message
    * of its own outside one. `attachmentId` is the image it carries: a retry's is the earlier one.
@@ -2003,7 +2015,12 @@ const make = Effect.gen(function* () {
     reaction: { readonly emoji: KinReactionEmoji } | null,
     committed?: DeferralCard.DeferralCommitted,
   ) {
-    if (widget.type === "chart" || widget.type === KIN_VISUAL_CARD_TYPE) return yield* invalidState;
+    if (
+      widget.type === "chart" ||
+      widget.type === KIN_VISUAL_CARD_TYPE ||
+      widget.type === KIN_UI_CARD_TYPE
+    )
+      return yield* invalidState;
     // A deferral tap that committed answers its exact repeat as it did, whatever the card shows now.
     if (widget.type === "deferral") {
       const repeat = yield* repo.findClientMessage({
@@ -3437,6 +3454,7 @@ const make = Effect.gen(function* () {
         | "chart"
         | typeof KIN_DOC_CARD
         | typeof KIN_VISUAL_CARD_TYPE
+        | typeof KIN_UI_CARD_TYPE
         | typeof KIN_MAIL_RULE_CARD_TYPE;
       readonly intent: KinAgentIntent;
       readonly state: Effect.Effect<unknown, KinChatError>;
@@ -3606,22 +3624,25 @@ const make = Effect.gen(function* () {
   const storedPicture = Schema.fromJsonString(Repository.StagedPicture);
   const encodePicture = Schema.encodeEffect(storedPicture);
   const decodePicture = Schema.decodeEffect(storedPicture);
-  const storedEmbed = Schema.fromJsonString(KinEmbed);
+  const storedEmbed = Schema.fromJsonString(Repository.StagedFigure);
   const decodeEmbed = Schema.decodeEffect(storedEmbed);
   const encodeEmbed = Schema.encodeEffect(storedEmbed);
   const stageFigure = Effect.fn("KinChatService.stageFigure")(function* (
     agent: AgentIdentity & { wakeupId: NonNullable<AgentIdentity["wakeupId"]> },
     input: { chatId: KinChatId; clientMessageId: string },
-    embed: Exclude<KinEmbed, { _tag: "broken" }>,
+    embed: Exclude<Repository.StagedFigure, { _tag: "broken" }>,
   ) {
     const member = yield* memberFor(agent, input.chatId);
     yield* canWrite(agent, member);
     const rows = yield* figureRows(agent, input.chatId, false);
     const existing = rows.find((row) => row.clientId === input.clientMessageId);
-    const title = (embed._tag === "chart" ? embed.chart.title : embed.title).replace(
-      /[[\]\\]/g,
-      "",
-    );
+    const title = (
+      embed._tag === "chart"
+        ? embed.chart.title
+        : embed._tag === "ui"
+          ? embed.program.title
+          : embed.title
+    ).replace(/[[\]\\]/g, "");
     const result = (id: string) => ({ figure: `![${title}](${KIN_FIGURE_SCHEME}${id})` });
     if (existing !== undefined) return { ...result(existing.id), kept: false };
     const id = `f_${Buffer.from(SecureRandom.randomBytesUnsafe(8)).toString("base64url").slice(0, 10)}`;
@@ -5723,6 +5744,8 @@ const make = Effect.gen(function* () {
         input.type === "chart" ||
         // Only kin_visual posts one, and its page is stored once.
         input.type === KIN_VISUAL_CARD_TYPE ||
+        // Only an unplaced kin_ui figure posts one, and it names its stored program.
+        input.type === KIN_UI_CARD_TYPE ||
         input.type === KIN_MONEY_IN_CHECK_CARD ||
         (input.type === "task" && input.widgetId === undefined)
       )
@@ -6114,6 +6137,27 @@ const make = Effect.gen(function* () {
         }
         const embed = yield* decodeEmbed(row.json).pipe(Effect.mapError(cardTapError));
         if (embed._tag === "broken") continue;
+        if (embed._tag === "ui") {
+          // Past what the reply holds, a UI figure is its own card: still only its reference.
+          const card = yield* postCard(agent, {
+            chatId,
+            intent,
+            clientMessageId: `kin-figure:${row.id}`,
+            type: KIN_UI_CARD_TYPE,
+            state: validateState(KIN_UI_CARD_TYPE, {
+              _tag: "ui",
+              v: 1,
+              figureId: row.id,
+              title: embed.program.title,
+              fallback: embed.program.fallback,
+            }),
+          });
+          yield* sql`UPDATE kin_turn_figures SET message_id = ${card.messageId}
+              WHERE org_id = ${agent.orgId} AND figure_id = ${row.id} AND message_id IS NULL`.pipe(
+            Effect.mapError(toPersistenceSqlError("KinChatService.settleFigures")),
+          );
+          continue;
+        }
         const widget = yield* postCard(agent, {
           chatId,
           intent,
@@ -6159,6 +6203,20 @@ const make = Effect.gen(function* () {
         intent: input.intent,
         state: validateState("chart", chart),
       });
+    }, transaction),
+    stageUi: Effect.fn("KinChatService.stageUi")(function* (identity, input) {
+      const wakeupId = yield* figureLane(identity, input.chatId);
+      if (wakeupId === null)
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message:
+            "kin_ui shows in your reply to the chat this turn answers; call it in that turn.",
+        });
+      const { figure } = yield* stageFigure({ ...identity, wakeupId }, input, {
+        _tag: "ui",
+        program: input.program,
+      });
+      return { figure };
     }, transaction),
     visual: Effect.fn("KinChatService.visual")(function* (identity, input) {
       const page = yield* VisualCard.visualPage(input);

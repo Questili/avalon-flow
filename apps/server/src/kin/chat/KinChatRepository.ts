@@ -8,7 +8,11 @@ import {
   KIN_MESSAGE_FIGURES_MAX,
   KIN_MESSAGE_PAGES_MAX,
   KIN_FIGURE_SCHEME,
+  KIN_MESSAGE_UI_MAX,
   KinEmbed,
+  KinMessageEmbed,
+  KinUiProgram,
+  isKinUiRef,
   KinWakeupId,
   KinOrg,
   KinOrgId,
@@ -51,7 +55,7 @@ import {
   kinPageWithLines,
 } from "@t3tools/contracts";
 import { liveScopes } from "../access/liveScopes.ts";
-import { kinDocBlocks } from "@t3tools/shared/kinDocBlocks";
+import { kinMessageBlocks } from "@t3tools/shared/kinDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -285,13 +289,36 @@ const memberColumns = `org_id AS "orgId", chat_id AS "chatId", member_id AS "mem
  ELSE json_object('_tag', principal_kind, 'agentId', agent_id) END AS principal`;
 const StoredAttachments = Schema.Array(KinAttachment);
 const encodeAttachments = Schema.encodeEffect(Schema.fromJsonString(StoredAttachments));
-const StoredEmbeds = Schema.Array(KinEmbed).check(Schema.isMaxLength(KIN_MESSAGE_FIGURES_MAX));
+// A message's figures as stored: a doc's kinds and UI references, split apart on the wire.
+const StoredEmbeds = Schema.Array(KinMessageEmbed).check(
+  Schema.isMaxLength(KIN_MESSAGE_FIGURES_MAX),
+);
 const encodeEmbeds = Schema.encodeEffect(Schema.fromJsonString(StoredEmbeds));
+/**
+ * A `kin_ui` figure as its turn staged it: the program stays on the host, in this row, and only
+ * its `KinUiRef` is ever placed on a message.
+ */
+export const StagedUi = Schema.TaggedStruct("ui", { program: KinUiProgram });
+export type StagedUi = typeof StagedUi.Type;
+/** What `kin_turn_figures.embed_json` holds for a figure other than a picture. Server-only. */
+export const StagedFigure = Schema.Union([KinEmbed, StagedUi]);
+export type StagedFigure = typeof StagedFigure.Type;
 const StoredFigure = Schema.Struct({
   id: Schema.String,
-  embed: Schema.fromJsonString(KinEmbed),
+  embed: Schema.fromJsonString(StagedFigure),
   attachmentId: Schema.NullOr(Schema.String),
 });
+/** What a placed figure puts on its message: a UI figure only by reference. */
+const placedEmbed = (figure: typeof StoredFigure.Type): KinMessageEmbed =>
+  figure.embed._tag === "ui"
+    ? {
+        _tag: "ui",
+        v: 1,
+        figureId: figure.id,
+        title: figure.embed.program.title,
+        fallback: figure.embed.program.fallback,
+      }
+    : figure.embed;
 const decodeFigures = Schema.decodeUnknownEffect(Schema.Array(StoredFigure));
 /** A picture staged for a reply: its chat image and the doc version it was filed as. */
 export const StagedPicture = Schema.Struct({
@@ -320,7 +347,9 @@ const figureBlock = (figure: typeof StoredFigure.Type) => {
       ? `kin_visual ${figure.embed.title.replace(/[\s`]+/g, " ").trim()}`
       : figure.embed._tag === "chart"
         ? `kin_chart ${figure.embed.chart.title.replace(/[\s`]+/g, " ").trim()}`
-        : "kin_visual";
+        : figure.embed._tag === "ui"
+          ? `kin_ui ${figure.embed.program.title.replace(/[\s`]+/g, " ").trim()}`
+          : "kin_visual";
   return `\`\`\`${info}\n${figure.id}\n\`\`\``;
 };
 const StoredRefs = Schema.Array(KinMessageRef);
@@ -338,6 +367,7 @@ const {
   when: _when,
   links: _links,
   embeds: _embeds,
+  ui: _ui,
   form: _form,
   turnChanges: _turnChanges,
   withdrawn: _withdrawn,
@@ -390,6 +420,16 @@ const viaCodingAgentOf = (storedKeySource: string | null) => {
   const label = storedKeySource.slice(CODING_AGENT_SOURCE_PREFIX.length).trim().slice(0, 80);
   return label === "" ? undefined : { label };
 };
+/** Stored figures as a message carries them: a doc's kinds in `embeds`, UI references in `ui`. */
+const embedsOnWire = (stored: ReadonlyArray<KinMessageEmbed> | null) => {
+  if (stored === null) return {};
+  const ui = stored.filter(isKinUiRef);
+  const embeds = stored.filter((embed): embed is KinEmbed => !isKinUiRef(embed));
+  return {
+    ...(embeds.length === 0 ? {} : { embeds }),
+    ...(ui.length === 0 ? {} : { ui }),
+  };
+};
 const decodeMessageRow = ({
   storedClientMessageId,
   storedAskRef,
@@ -425,7 +465,7 @@ const decodeMessageRow = ({
     ...(storedToolLapsed === null ? {} : { toolLapsed: storedToolLapsed }),
     ...(storedRelay === null ? {} : { relay: storedRelay }),
     ...(storedOrigin === null ? {} : { origin: storedOrigin }),
-    ...(storedEmbeds === null ? {} : { embeds: storedEmbeds }),
+    ...embedsOnWire(storedEmbeds),
     ...(storedForm === null ? {} : { form: storedForm }),
     ...(message.author._tag === "agent" &&
     storedSourceWakeupId !== null &&
@@ -464,6 +504,7 @@ const MessageRow = MessageRowRaw.pipe(
         toolLapsed,
         form,
         embeds,
+        ui,
         sourceWakeupId,
         ordinaryTurnAsk: _ask,
         askRef,
@@ -484,7 +525,8 @@ const MessageRow = MessageRowRaw.pipe(
         storedToolLapsed: toolLapsed ?? null,
         storedRelay: relay ?? null,
         storedOrigin: origin ?? null,
-        storedEmbeds: embeds ?? null,
+        storedEmbeds:
+          embeds === undefined && ui === undefined ? null : [...(embeds ?? []), ...(ui ?? [])],
         storedForm: form ?? null,
         storedAttachments: attachments ?? null,
         storedRefs: refs ?? null,
@@ -1564,7 +1606,11 @@ const make = Effect.gen(function* () {
       readonly namedOnly?: boolean;
     },
   ) {
-    const { body: prior = "", embeds: existing = [] } = input.previous ?? {};
+    const prior = input.previous?.body ?? "";
+    const existing: ReadonlyArray<KinMessageEmbed> = [
+      ...(input.previous?.embeds ?? []),
+      ...(input.previous?.ui ?? []),
+    ];
     const figures = yield* decodeFigures(
       yield* sql`SELECT figure_id AS id, embed_json AS embed, attachment_id AS "attachmentId"
       FROM kin_turn_figures WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}
@@ -1584,7 +1630,7 @@ const make = Effect.gen(function* () {
           );
     const tail = input.body
       .slice(prior.length)
-      .replace(/^([ ]{0,3}(?:`{3,}|~{3,})[ \t]*)kin_(?:chart|visual)\b/gm, "$1text");
+      .replace(/^([ ]{0,3}(?:`{3,}|~{3,})[ \t]*)kin_(?:chart|visual|ui)\b/gm, "$1text");
     const candidates = new Map(figures.map((figure) => [figure.id, figure]));
     let body = prior + tail.replace(figureToken, (_token, title: string) => title);
     const placed = new Map<string, typeof StoredFigure.Type>();
@@ -1593,11 +1639,14 @@ const make = Effect.gen(function* () {
     const pagesRoom =
       KIN_MESSAGE_PAGES_MAX - existing.filter((embed) => embed._tag === "visual").length;
     const pages = () => [...placed.values()].filter((one) => one.embed._tag === "visual").length;
+    const uiRoom = KIN_MESSAGE_UI_MAX - existing.filter(isKinUiRef).length;
+    const uis = () => [...placed.values()].filter((one) => one.embed._tag === "ui").length;
     const accept = (next: string, figure: typeof StoredFigure.Type) => {
       if (
         placed.size >= room ||
         (figure.embed._tag === "visual" && pages() >= pagesRoom) ||
-        !kinDocBlocks(next).some((block) => block.content === figure.id)
+        (figure.embed._tag === "ui" && uis() >= uiRoom) ||
+        !kinMessageBlocks(next).some((block) => block.content === figure.id)
       )
         return false;
       body = next;
@@ -1620,13 +1669,13 @@ const make = Effect.gen(function* () {
       for (const figure of figures)
         if (!placed.has(figure.id))
           accept(`${body}${body === "" ? "" : "\n\n"}${figureBlock(figure)}`, figure);
-    const ordered = kinDocBlocks(body).flatMap((block) => {
+    const ordered = kinMessageBlocks(body).flatMap((block) => {
       const figure = placed.get(block.content);
       return figure === undefined ? [] : [figure];
     });
     return {
       body,
-      embeds: [...existing, ...ordered.map((figure) => figure.embed)],
+      embeds: [...existing, ...ordered.map(placedEmbed)],
       figures: [...ordered, ...pictures],
       pictures: pictures.map((one) => one.picture),
     };

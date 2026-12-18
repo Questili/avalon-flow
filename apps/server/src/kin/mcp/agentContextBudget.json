@@ -266,6 +266,10 @@
       "desc": 321,
       "schema": 176
     },
+    "kin_ui": {
+      "desc": 1917,
+      "schema": 68
+    },
     "kin_visual": {
       "desc": 2429,
       "schema": 190

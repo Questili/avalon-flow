@@ -205,6 +205,11 @@ const MEMBER = [
   "kin.tasksKeys.list",
   "kin.tasksKeys.revoke",
   "kin.triggers.getTimeZone",
+  // A figure in a chat the member reads; edits run only on their own Confirm of what they saw.
+  "kin.ui.cancel",
+  "kin.ui.confirm",
+  "kin.ui.propose",
+  "kin.ui.subscribe",
   // A tap on a page the member sees; the server checks they may see it.
   "kin.visuals.outside.load",
   "kin.widgets.act",
