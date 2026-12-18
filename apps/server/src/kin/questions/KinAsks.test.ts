@@ -690,6 +690,44 @@ it.effect(
 );
 
 it.effect(
+  "a plain ask answered in Zoya's own chat wakes the group that asked, with who answered and her readable words",
+  () =>
+    Effect.gen(function* () {
+      const { chat, open, sql } = yield* seed();
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${groupId} AND person_id = ${zoya.personId}`;
+      const result = yield* open({
+        options: [{ label: "Juniper" }],
+        blocks: {
+          v: 1,
+          show: [],
+          ask: [{ type: "words", id: "notes", label: "Notes", fallback: "Notes" }],
+          buttons: [{ id: "submit", label: "Juniper", does: "submit" }],
+        },
+      });
+      const { widget } = yield* chat.readAsk([zoya], result.askId);
+      yield* chat.act([zoya], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "submit", words: "Keep the west bay free." },
+      });
+      const told = yield* askTurnText({
+        orgId,
+        agentId,
+        askId: result.askId,
+        chatId: groupId,
+        ending: "answered",
+      });
+      assert.strictEqual(told, `${result.askId}: Zoya answered: Juniper.\nKeep the west bay free.`);
+      // The asking group's event starts a turn rather than waiting as a receipt.
+      const queued = yield* sql<{ receipt: number | null }>`SELECT
+        json_extract(json, '$.subject.receipt') AS receipt
+        FROM kin_events WHERE tag = 'deferral.due' AND json_extract(json, '$.chatId') = ${groupId}`;
+      assert.deepStrictEqual(queued, [{ receipt: null }]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "retries a request in any state without making another card and caps the sixth open ask",
   () =>
     Effect.gen(function* () {

@@ -463,7 +463,8 @@ const make = Effect.gen(function* () {
     // A Team-room turn that said nothing passed; a hand-off's answer goes back to who asked.
     if (Option.isSome(team)) yield* team.value.wakeupEnded(row);
     if (Option.isSome(handoff)) {
-      yield* handoff.value.reportBack(row);
+      // Only a settled turn's last word goes back; a failed one is retried and answers then.
+      if (result !== "failed") yield* handoff.value.reportBack(row);
       if (owed.length > 0) yield* handoff.value.workDone({ ...row, owed });
     }
     if (Option.isNone(bridge) || Option.isNone(lane)) return;

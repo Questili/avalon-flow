@@ -182,10 +182,9 @@ type Turn = {
 };
 
 /**
- * The people behind a turn, from stored rows only. Readers: every current human member of each
- * chat it answers in or was asked from (else the lead's owner chat). Askers: whoever's act it
- * carries out, by stored author, reactor, `origin.personId` or a task's assigner. Whoever put it
- * on a task (`joined`) and someone whose words a task quotes only read. `owner` is the lead's owner.
+ * The people behind a turn, from stored rows. Readers: human members of each chat it answers in or
+ * was asked from (else the owner chat). Askers: whose act it carries out (author, reactor, origin,
+ * a task's assigner, an answered ask). Who put it on a task (`joined`) or is quoted only reads.
  */
 export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
@@ -212,6 +211,20 @@ export const peopleBehind = Effect.fn("KinAudience.peopleBehind")(function* (tur
         WHEN e.tag IN ('chat.reaction', 'record.changed')
           AND json_extract(e.json, '$.provenance._tag') = 'human'
           THEN json_extract(e.json, '$.provenance.personId')
+        -- An answered ask carries on someone's request: the person whose own chat it wakes, else
+        -- whoever answered it. A receipt starts no turn and asks nothing.
+        WHEN e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.type') = 'ask'
+          AND json_extract(e.json, '$.subject.ending') = 'answered'
+          AND json_extract(e.json, '$.subject.receipt') IS NULL
+          THEN COALESCE((SELECT m.person_id FROM kin_chats c JOIN kin_chat_members m
+              ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+            WHERE c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
+              AND c.kind = 'direct' AND m.principal_kind = 'person' AND m.left_at IS NULL
+              AND m.person_id IS NOT NULL
+            ORDER BY m.person_id LIMIT 1),
+            (SELECT json_extract(a.answer_json, '$.personId') FROM kin_asks a
+            WHERE a.org_id = e.org_id AND a.ask_id = json_extract(e.json, '$.subject.askId')
+              AND a.ending = 'answered'))
         END AS asker,
       (e.tag = 'record.changed' AND json_extract(e.json, '$.reason') = 'joined') AS joined
     FROM kin_events e

@@ -61,7 +61,7 @@ import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
 import { isHeld, type KinLevelGate } from "./LevelGate.ts";
-import { ownerLevel, ownsAgent } from "../people/KinAccess.ts";
+import { ownerLevel } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { signedIn } from "../people/signedIn.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
@@ -276,21 +276,24 @@ const relayFileSetMatches = (
   if (sentFileIds === undefined) return false;
   return [...requested].every((id) => sentFileIds.has(id));
 };
+/** An owner-level person's own direct chat with a lead: the owner's, or a co-owner's. */
+type Home = { readonly chatId: KinChatId; readonly personId: KinPersonId };
+
 /**
- * Whether only the owner could have put this in front of the lead: their own words in its own
- * chat with them, a routine, or a reminder they asked for there. Anything a teammate, another
- * lead, GitHub or a worker could have shaped is not.
+ * Whether only that owner-level person could have put this in front of the lead: their own words
+ * in their own chat with it, a routine, or a reminder they asked for there. Anything a teammate,
+ * another lead, GitHub or a worker could have shaped is not.
  */
-const fromOwnerAlone = (event: KinEvent, self: Colleague) => {
+const fromOwnerAlone = (event: KinEvent, home: Home) => {
   switch (event._tag) {
     case "chat.message":
     case "widget.action":
     case "chat.reaction":
       return (
-        event.chatId === self.ownerChatId &&
+        event.chatId === home.chatId &&
         (event._tag !== "chat.message" || event.origin === undefined) &&
         event.provenance._tag === "human" &&
-        ownsAgent(self, event.provenance.personId)
+        event.provenance.personId === home.personId
       );
     case "routine":
       return true;
@@ -1031,6 +1034,9 @@ const make = Effect.gen(function* () {
     const toOwnerSide =
       (yield* ownerLevel(ctx.orgId, to.personId).pipe(access)) || to.personId === self.owner;
     const sender = yield* turnAsker(ctx).pipe(access);
+    const senderLevel =
+      sender !== null &&
+      (sender === self.owner || (yield* ownerLevel(ctx.orgId, sender).pipe(access)));
     const [senderRow] =
       sender === null
         ? []
@@ -1046,11 +1052,7 @@ const make = Effect.gen(function* () {
       message:
         reach === "removed"
           ? `${to.name} is no longer on the team, so nothing was sent.`
-          : Reach.restrictedLine(
-              to.name,
-              self.name,
-              sender === self.owner ? null : senderRow?.name,
-            ),
+          : Reach.restrictedLine(to.name, self.name, senderLevel ? null : senderRow?.name),
     });
     if (reach !== "allowed") return yield* unreached;
     // Whoever the words are from must reach them too, whichever agent carries them.
@@ -1796,6 +1798,22 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** `chatId` as an owner-level person's own direct chat with this lead, else undefined. */
+  const homeOf = Effect.fnUntraced(function* (ctx: Lead, self: Colleague, chatId: KinChatId) {
+    if (chatId === self.ownerChatId) return { chatId, personId: self.ownerPersonId };
+    const [direct] = yield* sql<{ personId: KinPersonId }>`SELECT m.person_id AS "personId"
+      FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.principal_kind = 'person' AND m.left_at IS NULL AND m.person_id IS NOT NULL
+      WHERE c.org_id = ${ctx.orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
+        AND c.archived_at IS NULL AND c.direct_key = m.person_id || ':' || ${ctx.agentId}
+      ORDER BY m.person_id LIMIT 1`;
+    if (direct === undefined) return undefined;
+    const level = yield* ownerLevel(ctx.orgId, direct.personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    return level ? { chatId, personId: direct.personId } : undefined;
+  });
+
   const handOff = Effect.fn("KinHandoff.handOff")(function* (
     scope: McpInvocationScope,
     input: typeof HandOffInput.Type,
@@ -1829,9 +1847,13 @@ const make = Effect.gen(function* () {
         if (stored === undefined) return yield* missing();
         const event = yield* decodeEvent(stored.json);
         if (event._tag === "pulse") return yield* passFact(ctx, self, all, event, input);
-        // Agents do not summon other agents inside a group, even an owner-only group.
-        if (event._tag === "chat.message" && event.chatId !== self.ownerChatId)
-          return yield* refuse(GROUP_HANDOFF_REFUSAL);
+        // The owner's or a co-owner's own chat with this lead; agents do not summon other agents
+        // inside a group, even an owner-only group.
+        const home =
+          event._tag === "chat.message"
+            ? yield* homeOf(ctx, self, event.chatId)
+            : { chatId: self.ownerChatId, personId: self.ownerPersonId };
+        if (home === undefined) return yield* refuse(GROUP_HANDOFF_REFUSAL);
         // One hop: what was passed on is answered where it landed, so two leads can't trade it.
         if (event._tag === "chat.message" && event.origin !== undefined)
           return yield* refuse(ONE_HOP);
@@ -1842,8 +1864,8 @@ const make = Effect.gen(function* () {
             ? []
             : yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
                 WHERE m.org_id = ${ctx.orgId} AND m.message_id = ${event.messageId}
-                  AND m.chat_id = ${event.chatId} AND m.chat_id = ${self.ownerChatId}
-                  AND ${typedBy(sql, "m", self.ownerPersonId, self.ownerChatId)}
+                  AND m.chat_id = ${event.chatId} AND m.chat_id = ${home.chatId}
+                  AND ${typedBy(sql, "m", home.personId, home.chatId)}
                   AND m.kind = 'text' AND m.status = 'posted'
                 ORDER BY m.message_id`;
         if (asked === undefined || event._tag !== "chat.message")
@@ -1852,7 +1874,7 @@ const make = Effect.gen(function* () {
           );
         // What the lead adds was written with all of this wake-up in view, so it carries only
         // when the owner alone set it off.
-        if (!(yield* wakeEvents(ctx)).every((entry) => fromOwnerAlone(entry, self)))
+        if (!(yield* wakeEvents(ctx)).every((entry) => fromOwnerAlone(entry, home)))
           return yield* refuse(
             "Something from outside your own chat with the owner came in with this, so it can't be passed on now. Say in one line which agent owns it instead.",
           );
@@ -1874,6 +1896,14 @@ const make = Effect.gen(function* () {
         if (before !== undefined) return before;
         const onIt = yield* putOnThisTurn(ctx, target);
         if (onIt !== undefined) return onIt;
+        // A co-owner's request lands in their own chat with the other lead, as the owner's in hers.
+        const toChatId =
+          home.chatId === self.ownerChatId
+            ? target.ownerChatId
+            : (yield* chat.createDirect(
+                { _tag: "person", orgId: ctx.orgId, personId: home.personId },
+                { orgId: ctx.orgId, agentId: target.agentId },
+              )).chatId;
         const dedupeKey = `handoff:${event.messageId}`;
         const id = shortHash(dedupeKey, 32);
         // The lead's own words, then the owner's whole, quoted, so neither passes for the other.
@@ -1893,15 +1923,15 @@ const make = Effect.gen(function* () {
         const claimed = yield* sql<{ toAgentId: KinAgentId }>`INSERT INTO kin_handoffs
             (org_id, message_id, from_agent_id, to_agent_id, event_id, created_at, to_chat_id, wants_answer)
           VALUES (${ctx.orgId}, ${event.messageId}, ${ctx.agentId}, ${target.agentId},
-            ${`handoff-${id}`}, ${yield* Clock.currentTimeMillis}, ${target.ownerChatId},
+            ${`handoff-${id}`}, ${yield* Clock.currentTimeMillis}, ${toChatId},
             ${input.wantsAnswer ? 1 : 0})
           ON CONFLICT (org_id, message_id) DO NOTHING RETURNING to_agent_id AS "toAgentId"`;
         if (claimed.length === 0) return (yield* already()) ?? (yield* unavailable());
         const read = yield* outsideStamp(ctx).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        const named = yield* readNames(ctx, read, target.ownerPersonId);
+        const named = yield* readNames(ctx, read, home.personId);
         const { message } = yield* chat.notice({
           orgId: ctx.orgId,
-          chatId: target.ownerChatId,
+          chatId: toChatId,
           audience: "owner",
           messageId: KinMessageId.make(`kin-handoff:${id}`),
           body,
@@ -1928,9 +1958,9 @@ const make = Effect.gen(function* () {
             ownerPersonId: self.ownerPersonId,
             threadId: ctx.threadId,
           },
-          chatId: target.ownerChatId,
+          chatId: toChatId,
           messageId: message.messageId,
-          origin: { agentId: ctx.agentId, chatId: self.ownerChatId },
+          origin: { agentId: ctx.agentId, chatId: home.chatId },
         });
         // Passed on after an outside read: the other lead's turn starts outside-read too.
         yield* stampEvent(ctx.orgId, `handoff-${id}`, read).pipe(
@@ -1988,8 +2018,13 @@ const make = Effect.gen(function* () {
         toChatId: KinChatId;
         noticeSeq: number;
         wantsAnswer: number | null;
+        askedChatId: KinChatId | null;
       }>`SELECT h.message_id AS "messageId", h.from_agent_id AS "fromAgentId",
           h.to_chat_id AS "toChatId", h.wants_answer AS "wantsAnswer",
+          (SELECT c.chat_id FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id
+              AND m.chat_id = c.chat_id AND m.agent_id = h.from_agent_id AND m.left_at IS NULL
+            WHERE c.org_id = h.org_id AND c.archived_at IS NULL
+              AND c.chat_id = json_extract(e.json, '$.origin.chatId')) AS "askedChatId",
           COALESCE((SELECT n.seq FROM kin_messages n WHERE n.org_id = h.org_id
             AND n.message_id = json_extract(e.json, '$.messageId')), 0) AS "noticeSeq"
         FROM kin_handoffs h JOIN kin_events e ON e.org_id = h.org_id AND e.event_id = h.event_id
@@ -2024,9 +2059,11 @@ const make = Effect.gen(function* () {
                 AND a.retired_at IS NULL
               WHERE l.org_id = ${input.orgId} AND l.agent_id = ${handoff.fromAgentId}`;
             if (asker === undefined) return;
+            // Back where it was asked: the owner's or a co-owner's own chat with the asking lead.
+            const backChat = handoff.askedChatId ?? asker.ownerChatId;
             const where = yield* cardElsewhere(input, handoff);
             // Keyed by the answer, not the hand-off: one reply to several hand-offs is one relay.
-            const key = `handoff-back:${reply.messageId}:${asker.ownerChatId}`;
+            const key = `handoff-back:${reply.messageId}:${backChat}`;
             const id = shortHash(key, 32);
             // An answer written after its turn read outside text goes back marked, like a hand-off.
             const read = yield* outsideStamp(input).pipe(
@@ -2046,7 +2083,7 @@ const make = Effect.gen(function* () {
                   };
             const { message: back } = yield* chat.notice({
               orgId: input.orgId,
-              chatId: asker.ownerChatId,
+              chatId: backChat,
               audience: "owner",
               messageId: KinMessageId.make(`kin-handoff-back:${id}`),
               body: `${message.value.body.slice(0, messageBodyLimit - where.length)}${where}`,
@@ -2070,9 +2107,9 @@ const make = Effect.gen(function* () {
                 receivedAt: DateTime.makeUnsafe(back.createdAt),
                 dedupeKey: key,
                 provenance: author,
-                chatId: asker.ownerChatId,
+                chatId: backChat,
                 messageId: back.messageId,
-                origin: { agentId: handoff.fromAgentId, chatId: asker.ownerChatId },
+                origin: { agentId: handoff.fromAgentId, chatId: backChat },
                 ...(asked.length === 0 ? {} : { askedIn: asked.map((row) => row.wakeupId) }),
               })
               .pipe(

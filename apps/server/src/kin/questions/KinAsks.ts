@@ -91,7 +91,7 @@ import {
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
-import { viewVisible } from "../work/teamView.ts";
+import { unreadableBy, viewVisible } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
@@ -681,10 +681,15 @@ const make = Effect.gen(function* () {
       yield* publish(fullChatId, false, mode === "passive");
       if (fullChatId !== row.askerChatId && mode !== "settled-send") {
         let wakeGroup = false;
+        // A teammate's held call is told by its own outcome below, never by the answer.
+        const held = yield* heldCallOutcome(row.orgId, row.widgetId);
         if (ending === "answered" && outside === undefined && privatePerson === undefined) {
           const [asker] = yield* sql<{ kind: string }>`SELECT kind FROM kin_chats
             WHERE org_id = ${row.orgId} AND chat_id = ${row.askerChatId} LIMIT 1`;
-          if (asker !== undefined && asker.kind !== "direct") {
+          // A plain ask's answer wakes the chat that asked, someone's own or a group, so the
+          // work waiting on it goes on; `askTurn` tells it only what its readers may see.
+          if (asker !== undefined && row.protected === 0 && held === undefined) wakeGroup = true;
+          else if (asker !== undefined && asker.kind !== "direct") {
             let button = answerButton;
             if (button === undefined && row.answer !== null) {
               const parsed = yield* decodeAnswer(row.answer).pipe(Effect.option);
@@ -696,7 +701,6 @@ const make = Effect.gen(function* () {
           }
         }
         // A teammate's held call that was declined or can't run: the teammate is told now.
-        const held = yield* heldCallOutcome(row.orgId, row.widgetId);
         if (held?.state === "declined" || held?.state === "stale") wakeGroup = true;
         yield* publish(row.askerChatId, true, !wakeGroup);
       }
@@ -2092,6 +2096,36 @@ export const openAskLines = Effect.fn("KinAsks.openLines")(function* (input: {
   ];
 });
 
+/**
+ * A plain ask's answer, for a chat that may not read its card: who answered and the button, and
+ * their words when every person in that chat may read them. Undefined for an ask from a private
+ * turn or from outside text, one holding a call, a dismissal, or a button some reader may not see.
+ */
+const plainAnswerSummary = Effect.fn("KinAsks.plainAnswerSummary")(function* (
+  row: AskRow,
+  answer: typeof StoredAnswer.Type,
+  chatId: KinChatId,
+) {
+  if (answer.dismissed === true) return undefined;
+  if ((yield* storedStamp(row.orgId, privateStampKey(row.askId))) !== undefined) return undefined;
+  if ((yield* storedStamp(row.orgId, askStampKey(row.askId))) !== undefined) return undefined;
+  if ((yield* heldCallOutcome(row.orgId, row.widgetId)) !== undefined) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const readers = yield* sql<{ personId: KinPersonId }>`SELECT person_id AS "personId"
+    FROM kin_chat_members WHERE org_id = ${row.orgId} AND chat_id = ${chatId}
+      AND person_id IS NOT NULL AND left_at IS NULL ORDER BY person_id`;
+  const readable = Effect.fnUntraced(function* (text: string) {
+    for (const reader of readers)
+      if ((yield* unreadableBy(row.orgId, reader.personId, text)) !== undefined) return false;
+    return true;
+  });
+  const button = answer.button.trim();
+  if (button === "" || !(yield* readable(button))) return undefined;
+  const words = answer.words?.trim();
+  const shown = words !== undefined && words !== "" && (yield* readable(words)) ? words : undefined;
+  return [`${answer.name} answered: ${button}.`, shown].filter(Boolean).join("\n");
+});
+
 /** How the server's own statement of a card's send opens, apart from any text it quotes. */
 const OWN_RECORD = "Avalon Flow's own record of this card, not text from outside:";
 
@@ -2155,6 +2189,10 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
       return { text: `${row.askId}: the private ask ended: ${STALE_WORDS}.` };
     if (input.ending === "answered" && row.answer !== null) {
       const parsed = yield* decodeAnswer(row.answer).pipe(Effect.option);
+      if (Option.isSome(parsed) && row.protected === 0) {
+        const summary = yield* plainAnswerSummary(row, parsed.value, input.chatId);
+        if (summary !== undefined) return { text: `${row.askId}: ${summary}` };
+      }
       const plain = Option.isSome(parsed) ? plainOutcomeWord(parsed.value.button) : undefined;
       if (plain !== undefined) return { text: `${row.askId}: the private ask was ${plain}.` };
     }
