@@ -188,8 +188,8 @@ export function KinTaskDiscussCard(
                 if (to.principal._tag === "person") void run(to.principal.personId);
               }}
               trigger={
-                <Button size="sm" variant="outline" disabled={busy} aria-label={gt`A teammate`}>
-                  {gt`A teammate`}
+                <Button size="sm" variant="outline" disabled={busy} aria-label={gt`Teammate`}>
+                  {gt`Teammate`}
                   <ChevronDownIcon />
                 </Button>
               }

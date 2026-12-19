@@ -92,6 +92,7 @@ const PINNED = "/kin-home/kin-tools/gh-pinned";
 const host = {
   PATH: "/usr/bin",
   HOME: "/home/kin",
+  KIRO_API_KEY: "kiro-sign-in",
   ...Object.fromEntries(kinSecretVariables.map((name) => [name, "secret"])),
 };
 
@@ -428,6 +429,23 @@ it.effect.each([
       assert.notInclude(shared.wire.prompt, "<pull_request_linking>");
       assert.isFalse(shared.builtins);
     }).pipe(Effect.provide(layer(`kin-acp-instructions-${driver}-`))),
+);
+
+it.effect.each([
+  ["antigravity", []],
+  ["kiro", ["KIRO_API_KEY"]],
+  ["fx", []],
+] as const)(
+  "an ACP seat on %s keeps only its essentials of the host's variables",
+  ([driver, own]) =>
+    Effect.gen(function* () {
+      const owner = yield* open(makeAcpFake(driver), "kin:tech");
+      assert.deepStrictEqual(owner.shell?.variables.filter((name) => name in host).toSorted(), [
+        "HOME",
+        ...own,
+        "PATH",
+      ]);
+    }).pipe(Effect.provide(layer(`kin-acp-environment-${driver}-`))),
 );
 
 it.effect.each([

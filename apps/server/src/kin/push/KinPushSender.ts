@@ -146,6 +146,8 @@ type Recipient = {
   readonly reason?: KinWhyCode | undefined;
   readonly personId: KinPersonId;
   readonly delivery: KinPushDelivery;
+  /** False when a ring is exempt from quiet hours (urgent, direct owner timed, heads-up, device). */
+  readonly quietReCheck?: boolean | undefined;
   /** What a tap opens for them, from what they may open. */
   readonly subject?: KinPushSubject;
   readonly landing?: KinPushLanding | undefined;
@@ -1016,7 +1018,11 @@ const make = Effect.gen(function* () {
             ? { ...told, delivery: "badge" }
             : quietReason !== undefined
               ? { ...told, delivery: "quiet", reason: quietReason }
-              : { ...told, delivery: "ring" },
+              : {
+                  ...told,
+                  delivery: "ring",
+                  quietReCheck: !(mode === "urgent" || (ownerTimed && chat.direct)),
+                },
       );
     }
     const told = recipients.find((recipient) => recipient.subject !== undefined)?.subject;
@@ -1207,7 +1213,12 @@ const make = Effect.gen(function* () {
             }
           : quietReason !== undefined
             ? { personId: person.personId, delivery: "quiet", subject, reason: quietReason }
-            : { personId: person.personId, delivery: "ring", subject },
+            : {
+                personId: person.personId,
+                delivery: "ring",
+                subject,
+                quietReCheck: !(mode === "urgent" || row.phase === "heads_up"),
+              },
       );
     }
     const cardKind =
@@ -1313,6 +1324,7 @@ const make = Effect.gen(function* () {
     device: KinPushDevice,
     recipient: {
       readonly delivery: KinPushDelivery;
+      readonly quietReCheck: boolean | undefined;
       readonly reason: KinWhyCode | undefined;
       readonly badge: number;
       readonly subject: KinPushSubject | undefined;
@@ -1371,6 +1383,13 @@ const make = Effect.gen(function* () {
       if (push.chatId !== undefined && (yield* presence.isWatching(device.sessionId, push.chatId)))
         return false;
       if (!(yield* source)) return false;
+      // Recheck quiet hours at dispatch time so a push queued right before the quiet boundary never rings in quiet hours.
+      if (
+        recipient.delivery === "ring" &&
+        recipient.quietReCheck !== false &&
+        (yield* holdNow(orgId, device.personId)) === "quiet"
+      )
+        return false;
       if (recipient.delivery === "badge") return yield* badgeCurrent(device, recipient.badge);
       if (version === undefined) return !topical || recipient.version === undefined;
       const [row] = yield* topics.live(orgId, { personId: device.personId, topics: [push.topic] });
@@ -1577,6 +1596,7 @@ const make = Effect.gen(function* () {
       KinPersonId,
       {
         delivery: KinPushDelivery;
+        quietReCheck: boolean | undefined;
         reason: KinWhyCode | undefined;
         badge: number;
         subject: KinPushSubject | undefined;
@@ -1598,6 +1618,7 @@ const make = Effect.gen(function* () {
         counted === undefined ? 0 : yield* topics.unreadIn(orgId, recipient.personId, counted);
       recipients.set(recipient.personId, {
         delivery: recipient.delivery,
+        quietReCheck: recipient.quietReCheck,
         reason: recipient.reason,
         badge: yield* badgeFor(orgId, recipient.personId),
         subject: recipient.subject,
@@ -2195,7 +2216,7 @@ const make = Effect.gen(function* () {
         deepLink: `/kin/${host}/${segment(orgId)}/people/${segment(personId)}/devices`,
       },
       // Someone else signing in as them rings through quiet hours.
-      recipients: [{ personId, delivery: "ring" }],
+      recipients: [{ personId, delivery: "ring", quietReCheck: false }],
       exceptSession: sessionId,
     };
     return push;

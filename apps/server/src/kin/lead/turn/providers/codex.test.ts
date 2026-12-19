@@ -449,6 +449,11 @@ it.effect(
       for (const name of ["PATH", "HOME", "KIN_AGENT_NAME", "T3CODE_THREAD_ID"])
         assert.include(kept, name);
       assert.notInclude(kept, "KIN_GITHUB_APP_ID");
+      // Claude's sign-in is no Codex shell's business.
+      assert.deepStrictEqual(
+        kept.filter((name) => /^(?:ANTHROPIC_|CLAUDE_|AWS_)/.test(name)),
+        [],
+      );
       // The shared thread on the same process: no environment, nothing asked, no shell note.
       assert.deepStrictEqual(sharedStart?.environments, []);
       assert.strictEqual(sharedStart?.approvalPolicy, "never");

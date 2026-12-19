@@ -61,6 +61,8 @@ import { KinTaskChatFace } from "./KinWorkStateIcon";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { announceKinClearKept, useKinClearPreview } from "./useKinClearPreview";
 import { kinGroupFormAtom } from "./kinGroupForm";
+import { kinLeadFormAtom } from "./kinLeadForm";
+import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 
 function Section(props: { readonly title: string; readonly children: React.ReactNode }) {
   return (
@@ -306,6 +308,8 @@ export function KinGroupSheet(props: {
                 disabled={busy}
                 onClick={() => {
                   props.onOpenChange(false);
+                  appAtomRegistry.set(kinPeoplePickAtom, null);
+                  appAtomRegistry.set(kinLeadFormAtom, null);
                   appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId });
                 }}
               >

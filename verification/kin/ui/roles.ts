@@ -8,18 +8,12 @@ const MONEY = [
   /INV\/\d{2}-\d{2}\/\d+/, // invoice number
   /\b(?:INV|QT|QUO|Q)-\d+\b/, // invoice and quote keys
 ];
-const OWNER_PRIVATE = [/CANARY-PRIVATE/];
+const OWNER_PRIVATE = [/CANARY-PRIVATE/, /CANARY-PRIVATE-CHAT-SECRET/];
 const CONTACT = [/canary\.anita@/i, /98450\s?73194/];
 
-// What the seed shares with nobody: the invoice, the quotes and P-1's value. A member with Can see
-// Money reads only what is shared with the team, so none of these, though other amounts may show.
-const UNSHARED_MONEY = [
-  /7,31,941/,
-  /INV\/26-27\/731/,
-  /4,18,777/,
-  /3,54,000/,
-  /\b(?:INV|QT|QUO|Q)-\d+\b/,
-];
+// What the seed shares with nobody: the invoice and quotes. A member with Can see Money who is on
+// P-1 legitimately reads P-1's value (teamView.ts `seesProjectTerms`), but never unshared invoices/quotes.
+const UNSHARED_MONEY = [/7,31,941/, /INV\/26-27\/731/, /3,54,000/, /\b(?:INV|QT|QUO|Q)-\d+\b/];
 
 /** The places each member is given (`seed.ts` sets them): the properties key on these. */
 export const PLACES = {

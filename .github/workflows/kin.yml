@@ -109,6 +109,29 @@ jobs:
           MODELS: ${{ steps.models.outputs.models }}
         run: printf '%s\n' "$MODELS" | xargs -r -n 1 -P 2 node scripts/kin-model.ts
 
+  # Every TLA-ts model on every change: pure Node, no Java, a few minutes of CPU spread over the
+  # runner's cores. A model imports pure helpers from client-runtime, so only that package installs.
+  tla-ts:
+    name: Kin TLA-ts models
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/client-runtime...
+
+      # One fetch of the pinned checker (TLA_TS_VERSION in the runner) before the parallel run finds it.
+      - name: Fetch TLA-ts
+        run: npx --yes --package tla-ts@0.0.21 true
+
+      - name: Kin TLA-ts models
+        run: node scripts/kin-tla-ts.ts --jobs "$(nproc)"
+
   host-setup:
     name: Host fence setup
     if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

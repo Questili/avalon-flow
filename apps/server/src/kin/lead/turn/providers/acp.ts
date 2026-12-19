@@ -490,6 +490,19 @@ const shaped = (
 
 type Shaper = (typeof AcpSessionShaper)["Service"];
 
+const reachesNetwork = (key: string) =>
+  /^(?:(?:HTTPS?|NO|ALL)_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_(?:FILE|DIR)|XDG_.*)$/i.test(key);
+
+/**
+ * Host variables a harness keeps beyond `seatVariable`: its own sign-in, data folders and network.
+ * A driver not listed (a registry agent, whose keys can't be known) keeps the host's environment.
+ */
+const harnessVariable = new Map<string, (key: string) => boolean>([
+  ["antigravity", () => false],
+  ["kiro", (key) => key.startsWith("KIRO_") || reachesNetwork(key)],
+  ["fx", (key) => key.startsWith("FX_") || reachesNetwork(key)],
+]);
+
 /** `AcpSessionShaper` is a reference with a default, so a layer never lists it as provided. */
 const install = <E, R>(base: Layer.Layer<never, E, R>) =>
   Layer.effect(
@@ -503,6 +516,7 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
       return (inner, driver): ReturnType<Shaper> => {
         const make = before(inner, driver);
         const isAntigravity = driver === "antigravity";
+        const keeps = harnessVariable.get(driver);
         return (input) =>
           Effect.gen(function* () {
             const thread = yield* AgentScopeThreadId;
@@ -555,13 +569,13 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                 : {}),
               processEnvironment: {
                 // The driver merges thread variables over the host's environment before spawn.
-                ...(isAntigravity
-                  ? Object.fromEntries(
+                ...(keeps === undefined
+                  ? {}
+                  : Object.fromEntries(
                       Object.keys(environment)
-                        .filter((key) => !seatVariable(key))
+                        .filter((key) => !seatVariable(key) && !keeps(key))
                         .map((key) => [key, undefined]),
-                    )
-                  : {}),
+                    )),
                 ...input.processEnvironment,
                 ...(plan.shell === undefined
                   ? {}
