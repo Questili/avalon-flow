@@ -789,6 +789,21 @@ describe("Declarative Spaces across six audiences", () => {
         });
         const row = yield* add("checks", "Audit", { email: "restricted" });
         const input = { orgId, space: spaceOf("checks"), list: "list:checks" as const, ...row };
+        // Hidden `when` fields fail closed: member3 (no Clients) cannot bypass Confirm via plain edit.
+        for (const role of ["member3", "lead"] as const) {
+          const denied = yield* Effect.flip(
+            Spaces.change(caller("kin.spaces.change", role), {
+              orgId,
+              space: input.space,
+              change: { _tag: "edit", list: input.list, ...row, values: { state: "done" } },
+            }),
+          );
+          assert.strictEqual(denied.message, "Use the list action for this change.", role);
+        }
+        assert.strictEqual(
+          (yield* read("owner", "checks", row.key)).opened?.[0]?.row.values.state,
+          "open",
+        );
         yield* Effect.flip(Spaces.proposeAction(who("member3"), { ...input, actionId: "review" }));
         yield* Effect.flip(Spaces.proposeAction(who("member3"), { ...input, actionId: "verify" }));
         yield* Effect.flip(Spaces.proposeAction(who("member2"), { ...input, actionId: "check" }));

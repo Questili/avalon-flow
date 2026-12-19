@@ -31,6 +31,7 @@ import {
   type KinPersonId,
   type KinRecordKey,
   type KinRecordState,
+  type KinRegisterAction,
   type KinSpaceCustomField,
   type KinSpaceField,
   type KinSpaceRegister,
@@ -55,7 +56,6 @@ import {
   type RecordRow,
 } from "../work/recordRows.ts";
 import {
-  actionApplies,
   matchesActionPatch,
   type ListDef,
   isBankRegister,
@@ -489,7 +489,14 @@ export const baseRows = Effect.fn("KinSpaces.baseRows")(function* (
   };
 });
 
-/** Check the same projected values as the action gateway, without letting a missing role bypass Confirm. */
+const governs = (action: KinRegisterAction, values: KinSpaceRow["values"]) =>
+  (!action.whenState || values.state === action.whenState) &&
+  (!action.when ||
+    !Object.hasOwn(values, action.when.field) ||
+    values[action.when.field] == null ||
+    values[action.when.field] === action.when.equals);
+
+/** Check the same projected values as the action gateway, failing closed on hidden or null `when` fields. */
 export const governedTransition = Effect.fn("KinSpaces.governedTransition")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -506,7 +513,7 @@ export const governedTransition = Effect.fn("KinSpaces.governedTransition")(func
     { offset: 0, limit: 0, openKey: key },
     [],
   )).rows;
-  return row !== undefined && matches.some((action) => actionApplies(action, row.values));
+  return row !== undefined && matches.some((action) => governs(action, row.values));
 });
 
 export const workRows = Effect.fn("KinSpaces.workRows")(function* (

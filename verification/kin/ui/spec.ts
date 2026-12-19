@@ -221,7 +221,7 @@ export const privacyContact = always(leaks("contact"));
 const never = (pattern: RegExp) => always(() => !pattern.test(shown()));
 export const noCouldntLoad = never(/Couldn['’]t load|Failed to load|(?<!check it and )Try again/i);
 export const noGoneRecord = never(
-  /isn['’]t here any ?more|no longer exists|(?:record|page|item|file|task|chat|client|project|document|invoice|quote|deal|page) not found|\b404\b/i,
+  /isn['’]t here any ?more|no longer exists|(?:record|page|item|file|task|chat|client|project|document|invoice|quote|deal) not found|\b404\b/i,
 );
 export const noSomethingWrong = never(/Something went wrong|Unexpected error/i);
 export const noNotAvailable = never(
