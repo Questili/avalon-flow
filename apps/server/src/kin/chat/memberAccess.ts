@@ -15,9 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { effectiveAudience, peopleBehind } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { registerOpen, registerPolicy } from "../spaces/registerPolicy.ts";
 import { TEAM_LIST_RESERVED } from "../work/lists.ts";
-import { contactField, listDef, sensitiveKeys } from "../work/registers.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordSight.ts";
 import {
   invoiceReaders,
@@ -107,6 +105,11 @@ export const visibleRecordDiscussions = Effect.fn("KinChatMembers.visibleRecordD
       AND reader.person_id = ${personId} AND reader.removed_at IS NULL
     WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...new Set(ids)])}
       ${owner ? sql`` : sql`AND r.sensitive = 0 AND ${teamListOf(sql, "open")} AND ${personSees(sql, personId)}`}`;
+    if (!rows.length) return seen;
+    const [{ registerOpen, registerPolicy }, { contactField, listDef, sensitiveKeys }] =
+      yield* Effect.promise(() =>
+        Promise.all([import("../spaces/registerPolicy.ts"), import("../work/registers.ts")]),
+      );
     const viewer = owner ? KIN_OWNER_LEVEL : viewerOfPeople([personId]);
     const places = owner ? undefined : yield* placesOf(orgId, personId);
     for (const [id, entries] of Map.groupBy(rows, (row) => row.registerId)) {

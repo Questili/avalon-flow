@@ -12,7 +12,6 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { issueEntry } from "../gendocs/amounts.ts";
 import * as Numbers from "../gendocs/numbering.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import * as Work from "../work/ownerWork.ts";
 import { byKey } from "../work/recordRows.ts";
 import {
   numberingOf,
@@ -89,6 +88,8 @@ const issueRunning = Effect.fn("KinSpaces.issueRunning")(function* (
   return number;
 });
 
+const loadWork = () => Effect.promise(() => import("../work/ownerWork.ts"));
+
 const spawnRecord = Effect.fn("KinSpaces.spawnRecord")(function* (
   people: readonly PersonIdentity[],
   viewer: KinViewer,
@@ -129,6 +130,7 @@ const spawnRecord = Effect.fn("KinSpaces.spawnRecord")(function* (
     clientRequestId,
     ...(list !== "work" ? { list } : {}),
   }).pipe(Effect.mapError(() => refused));
+  const Work = yield* loadWork();
   const made = yield* Work.create(people, input).pipe(
     Effect.provideService(RegisterLinkViewer, viewer),
   );
@@ -156,6 +158,7 @@ export const executeEffects = Effect.fn("KinSpaces.executeEffects")(function* (
   hash: string,
 ) {
   const { orgId, key, rev } = asked;
+  const Work = yield* loadWork();
   const update = (input: KinWorkUpdateInput) =>
     Work.update(people, input).pipe(
       Effect.provideService(RegisterLinkViewer, viewer),
