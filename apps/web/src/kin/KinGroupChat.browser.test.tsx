@@ -102,30 +102,6 @@ vi.mock(import("./KinMessageRows"), async (importOriginal) => {
     }) as typeof Row,
   };
 });
-vi.mock(import("./kinPictures"), async (importOriginal) => {
-  const real = await importOriginal();
-  const { AsyncResult } = await import("effect/reactivity");
-  const profile = (personId: string, displayName: string, handle: string) => ({
-    personId,
-    displayName,
-    handle,
-    pictureId: null,
-    roleTags: [],
-    skills: "",
-    timeZone: null,
-    workHours: null,
-  });
-  const profiles = AsyncResult.success({
-    profiles: [
-      profile("p-meera", "Meera", "meera-i"),
-      profile("p-sam1", "Sam", "samlee"),
-      profile("p-sam2", "Sam", "sampatel"),
-      profile("p-ana", "Ana", "ana-k"),
-      profile("p-ravi", "Ravi", "ravi"),
-    ],
-  });
-  return { ...real, useKinProfiles: (() => profiles) as never };
-});
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
@@ -142,6 +118,28 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const { emptyKinChat } = await import("@t3tools/client-runtime/kin/kinInboxModel");
   const { makeKinFixtureMessages } = await import("@t3tools/client-runtime/kin/kinChatFixtures");
   const [posted] = makeKinFixtureMessages(1);
+  const profile = (personId: string, displayName: string, handle: string) => ({
+    personId,
+    displayName,
+    handle,
+    pictureId: null,
+    roleTags: [],
+    skills: "",
+    timeZone: null,
+    workHours: null,
+  });
+  // The chat session reads people's handles straight from the client, as every avatar does.
+  const profiles = Atom.make(
+    AsyncResult.success({
+      profiles: [
+        profile("p-meera", "Meera", "meera-i"),
+        profile("p-sam1", "Sam", "samlee"),
+        profile("p-sam2", "Sam", "sampatel"),
+        profile("p-ana", "Ana", "ana-k"),
+        profile("p-ravi", "Ravi", "ravi"),
+      ],
+    }),
+  );
   const allowed = Atom.make(true);
   const stopAllAllowed = Atom.make(true);
   host.stopAllAllowed = stopAllAllowed;
@@ -306,6 +304,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     ...real,
     kinClient: {
       ...real.kinClient,
+      profiles: () => profiles,
       chat: ({ input }: { readonly input: { readonly chatId: string } }) => chats.get(input.chatId),
       inbox: () => inbox,
       orgs: () => orgs,

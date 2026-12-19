@@ -183,6 +183,22 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
       Effect.mapError(mapError),
       Effect.catchDefect(defect),
     );
+  const saveInstructions = (input: Parameters<typeof setOwnInstructions>[1]) =>
+    services.pipe(
+      Effect.flatMap(({ identity }) =>
+        Effect.gen(function* () {
+          if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
+          const people = yield* identity.resolve(session);
+          return yield* setOwnInstructions(people, input).pipe(
+            Effect.provideContext(kin.value.services.value),
+          );
+        }),
+      ),
+      Effect.mapError(toLeadError),
+      Effect.tapError(logInfra),
+      Effect.mapError(mapError),
+      Effect.catchDefect(defect),
+    );
   const setLeadPaused = (input: KinLeadRetireInput, paused: boolean) =>
     services.pipe(
       Effect.flatMap(() =>
@@ -700,22 +716,8 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
       ),
-    "kin.lead.instructions.set": (input) =>
-      services.pipe(
-        Effect.flatMap(({ identity }) =>
-          Effect.gen(function* () {
-            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
-            const people = yield* identity.resolve(session);
-            return yield* setOwnInstructions(people, input).pipe(
-              Effect.provideContext(kin.value.services.value),
-            );
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
+    "kin.lead.instructions.set": saveInstructions,
+    "kin.lead.instructions.appendLine": saveInstructions,
     "kin.lead.pause": (input) => setLeadPaused(input, true),
     "kin.lead.resume": (input) => setLeadPaused(input, false),
     "kin.agents.defaults": (input) =>

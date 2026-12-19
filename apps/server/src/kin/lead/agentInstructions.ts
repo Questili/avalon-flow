@@ -2,6 +2,8 @@ import {
   KIN_AGENT_INSTRUCTIONS_MAX,
   KinChatError,
   type KinAgentId,
+  type KinAgentInstructionsAppendLineInput,
+  type KinAgentInstructionsSetInput,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -43,18 +45,24 @@ export const writeInstructions = Effect.fn("KinAgentInstructions.write")(functio
   orgId: KinOrgId,
   agentId: string,
   personId: string,
-  body: string,
+  body: string | { readonly line: string },
   basedOn?: number,
 ) {
-  const text = body.trim();
-  if (text.length > KIN_AGENT_INSTRUCTIONS_MAX) return yield* tooLong;
   const sql = yield* SqlClient.SqlClient;
   const written = yield* sql.withTransaction(
     Effect.gen(function* () {
       const current = yield* instructionsOf(orgId, agentId, personId);
       if (basedOn !== undefined && (current?.updatedAt ?? 0) !== basedOn)
         return { outcome: "moved" as const, body: current?.body ?? "" };
-      if ((current?.body ?? "") === text) return { outcome: "unchanged" as const, body: text };
+      const prior = current?.body ?? "";
+      const text =
+        typeof body === "string"
+          ? body.trim()
+          : prior.split("\n").includes(body.line)
+            ? prior
+            : [prior.trimEnd(), body.line].filter(Boolean).join("\n");
+      if (text.length > KIN_AGENT_INSTRUCTIONS_MAX) return yield* tooLong;
+      if (prior === text) return { outcome: "unchanged" as const, body: text };
       if (text === "") {
         yield* sql`DELETE FROM kin_agent_instructions
           WHERE org_id = ${orgId} AND agent_id = ${agentId} AND person_id = ${personId}`;
@@ -104,12 +112,17 @@ export const ownInstructions = Effect.fn("KinAgentInstructions.own")(function* (
   return { agentId: input.agentId, body: row?.body ?? "" };
 });
 
-/** Saves or clears the caller's own instructions for an agent, from its page. */
+/** Replace, clear, or append to the caller's own instructions for this agent. */
 export const setOwnInstructions = Effect.fn("KinAgentInstructions.setOwn")(function* (
   people: ReadonlyArray<PersonIdentity>,
-  input: { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly body: string },
+  input: KinAgentInstructionsSetInput | KinAgentInstructionsAppendLineInput,
 ) {
   const personId = yield* callerAndAgent(people, input.orgId, input.agentId);
-  const written = yield* writeInstructions(input.orgId, input.agentId, personId, input.body);
+  const written = yield* writeInstructions(
+    input.orgId,
+    input.agentId,
+    personId,
+    "body" in input ? input.body : input,
+  );
   return { agentId: input.agentId, body: written.body };
 });

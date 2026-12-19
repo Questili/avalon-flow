@@ -48,6 +48,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import {
   KinGateView,
+  KinFoldSection,
   KinWorkFrame,
   KinWorkTextField,
   useKinAskBeforeDiscard,
@@ -211,9 +212,11 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
         )
       ) : (
         <>
-          <Text textRole="footnote" className="px-2 text-foreground-muted">
-            {view.empty ? KIN_RULES_COPY.empty : KIN_RULES_COPY.purpose}
-          </Text>
+          {view.empty ? (
+            <Text textRole="footnote" className="px-2 text-foreground-muted">
+              {KIN_RULES_COPY.empty}
+            </Text>
+          ) : null}
           {view.replacing === null ? null : (
             <Notice message={`${view.replacing.title}. ${view.replacing.detail}`} />
           )}
@@ -380,7 +383,7 @@ function KinRulesList(props: {
         {addFirst ? null : addRow}
       </ListSection>
       {view.examples.length === 0 ? null : (
-        <ListSection title={KIN_RULES_COPY.examples}>
+        <KinFoldSection title={KIN_RULES_COPY.examples} summary={String(view.examples.length)}>
           {view.examples.map((example) => (
             <ListActionRow
               key={example}
@@ -395,7 +398,7 @@ function KinRulesList(props: {
               }}
             />
           ))}
-        </ListSection>
+        </KinFoldSection>
       )}
     </>
   );

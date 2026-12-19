@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -56,6 +56,7 @@ import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -73,17 +74,17 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinAvatar } from "./components/KinAvatar";
+import { KinPageFold } from "./components/KinPageFold";
 import { KinHandOverRow } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinDeviceList } from "./KinDevicesScreen";
 import { KinInviteLink } from "./components/KinInviteLink";
-import { KinPageFold } from "./components/KinPageFold";
 import { kinClient } from "./state/kinClient";
 import { KinPersonReachSections } from "./KinReachSections";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
 import { useKinSectionNamed, useKinShell } from "./state/useKinShell";
 import { useKinOpenCounts, useKinProfiles } from "./state/useKinProfiles";
-import { KinFoldSection, KinWorkToggleRow } from "./components/KinWorkPieces";
+import { KinWorkToggleRow } from "./components/KinWorkPieces";
 import { useKinSeesClients } from "./state/kinChatOnly";
 
 export type KinTeammateParams = {
@@ -209,6 +210,7 @@ function KinTeammateDetails(props: {
 }) {
   const { teammate, actions } = props;
   const m = useMessages();
+  const gt = useGT();
   const navigation = useNavigation();
   // A teammate handed `people` links, cancels and removes teammates, never owners.
   const managesPeople = useAtomValue(
@@ -342,36 +344,64 @@ function KinTeammateDetails(props: {
         </View>
       </View>
       {shown === null ? null : <ErrorBanner message={shown} />}
-      {page.canSee && teammate.places !== null && personId !== null ? (
-        <KinTeammatePlaces target={props.target} personId={personId} places={teammate.places} />
-      ) : null}
       {page.canDo && currentRole ? (
-        <KinFoldSection
-          key={kind}
+        <ListSection
           title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
-          summary={`${m(currentRole.label)} · ${named(m(currentRole.detail))}`}
+          footer={named(m(currentRole.detail))}
         >
-          {KIN_ACCESS_CHOICES.map((choice) => {
-            if (choice.access === kind) return null;
-            const copy = kinAccessChangeCopy(
-              teammate.name,
-              choice.access,
-              teammate.backAs !== null,
-              shell,
-            );
-            return (
-              <View key={choice.access} className="border-t border-border-subtle">
-                <ListActionRow
-                  tone="accent"
-                  label={copy.confirm}
-                  description={named(m(choice.detail))}
-                  disabled={busy}
-                  onPress={() => askKind(choice.access, copy)}
-                />
-              </View>
-            );
-          })}
-        </KinFoldSection>
+          <Menu
+            title={teammate.backAs === null ? KIN_TEAM_COPY.canDo : KIN_TEAM_COPY.canDoBack}
+            accessibilityRole="button"
+            accessibilityLabel={`${KIN_TEAM_COPY.canDo}: ${m(currentRole.label)}`}
+            actions={KIN_ACCESS_CHOICES.map((choice) => ({
+              id: choice.access,
+              title: m(choice.label),
+              state: choice.access === kind ? ("on" as const) : ("off" as const),
+            }))}
+            onPressAction={({ nativeEvent }) => {
+              const choice = KIN_ACCESS_CHOICES.find((one) => one.access === nativeEvent.event);
+              if (choice === undefined || busy) return;
+              askKind(
+                choice.access,
+                kinAccessChangeCopy(teammate.name, choice.access, teammate.backAs !== null, shell),
+              );
+            }}
+          >
+            <View pointerEvents="none" className="bg-grouped-card">
+              <ListRowLayout
+                icon="person.crop.circle"
+                label={m(currentRole.label)}
+                disabled={busy}
+                accessory={
+                  <SymbolView
+                    name="chevron.down"
+                    size={13}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                }
+              />
+            </View>
+          </Menu>
+        </ListSection>
+      ) : null}
+      {personId !== null &&
+      ((page.canSee && teammate.places !== null) ||
+        (page.folds.includes("reach") && !teammate.removed)) ? (
+        <KinPageFold title={gt`Custom access`} summary={null}>
+          {page.canSee && teammate.places !== null ? (
+            <KinTeammatePlaces target={props.target} personId={personId} places={teammate.places} />
+          ) : null}
+          {page.folds.includes("reach") && !teammate.removed ? (
+            <KinPersonReachSections
+              environmentId={props.target.environmentId}
+              orgId={props.target.orgId}
+              personId={personId}
+              name={teammate.name}
+              agentsLine={kinTeammateAgentsLine(teammate)}
+            />
+          ) : null}
+        </KinPageFold>
       ) : null}
       {page.link === "open" ? linkSection : null}
       {personId === null ? (
@@ -418,23 +448,12 @@ function KinTeammateDetails(props: {
                 <KinTeammateProjectsFold key={fold} target={props.target} personId={personId} />
               );
             case "reach":
-              if (teammate.removed) return null;
-              return (
-                <KinPersonReachSections
-                  key={fold}
-                  environmentId={props.target.environmentId}
-                  orgId={props.target.orgId}
-                  personId={personId}
-                  name={teammate.name}
-                  agentsLine={kinTeammateAgentsLine(teammate)}
-                />
-              );
+              return null;
             case "profile":
               return (
                 <ListSection key={fold}>
                   <ListRow
                     label={KIN_PROFILE_COPY.title}
-                    description={KIN_TEAM_COPY.profileRow}
                     icon="person.crop.circle"
                     onPress={() =>
                       navigation.navigate("KinProfile", {
@@ -461,7 +480,6 @@ function KinTeammateDetails(props: {
         <ListSection>
           <ListActionRow
             label={KIN_TEAMMATE_PAGE.removeTitle}
-            description={KIN_TEAMMATE_PAGE.removeDetail}
             icon="person.fill.xmark"
             tone="danger"
             disabled={busy}
@@ -603,21 +621,18 @@ function KinTeammatePlaces(props: {
     ...KIN_PLACE_SWITCHES.map((entry) => ({
       key: entry.place as string,
       label: named(entry.label),
-      detail: named(entry.detail),
       on: places[entry.place],
       change: (on: boolean) => void place(entry.place, on),
     })),
     ...KIN_HANDOVER_SWITCHES.map((entry) => ({
       key: entry.thing as string,
       label: m(entry.label),
-      detail: m(entry.detail),
       on: held.some((one) => one.thing === entry.thing),
       change: (on: boolean) => void hand(entry.thing, on),
     })),
     ...mailboxes.map((one) => ({
       key: `mailbox:${one.scope}`,
       label: m(KIN_HANDOVER_COPY.mailbox(mailboxName(one.scope ?? ""))),
-      detail: m(KIN_HANDOVER_COPY.mailboxDetail),
       on: true,
       change: (on: boolean) => void hand("mailbox", on, one.scope),
     })),
@@ -625,7 +640,7 @@ function KinTeammatePlaces(props: {
   // Without the owner level (a teammate handed `people`), what they can see is read only.
   if (!maySetPlaces)
     return (
-      <ListSection title={KIN_TEAM_COPY.canSee} footer={KIN_TEAM_COPY.sharedAlways}>
+      <ListSection title={KIN_TEAM_COPY.canSee}>
         {KIN_PLACE_SWITCHES.map((entry, index) => (
           <View
             key={entry.place}
@@ -633,7 +648,6 @@ function KinTeammatePlaces(props: {
           >
             <ListRowLayout
               label={named(entry.label)}
-              description={named(entry.detail)}
               detail={places[entry.place] ? KIN_BRIEFS.on : KIN_BRIEFS.off}
             />
           </View>
@@ -643,12 +657,11 @@ function KinTeammatePlaces(props: {
   return (
     <View className="gap-2">
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title={m(KIN_HANDOVER_COPY.title)} footer={m(KIN_HANDOVER_COPY.description)}>
+      <ListSection title={m(KIN_HANDOVER_COPY.title)}>
         {rows.map((row, index) => (
           <View key={row.key} className={index === 0 ? undefined : "border-t border-border-subtle"}>
             <KinWorkToggleRow
               label={row.label}
-              description={row.detail}
               value={asked[row.key] ?? row.on}
               disabled={asked[row.key] !== undefined}
               onValueChange={row.change}

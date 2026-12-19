@@ -413,6 +413,14 @@ it("a waiting page draws local content immediately under hosts=[] CSP, shows the
       .toBeGreaterThan(150);
     await tapLoad(view.screen);
     await expect.poll(() => commands.routedHits(PIN), { timeout: 10_000 }).toBe(1);
+    await act(() =>
+      view.screen.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Open full screen"]')!
+        .click(),
+    );
+    await expect
+      .poll(() => document.querySelector('[role="dialog"]')?.textContent)
+      .toContain("Save HTML");
   } finally {
     host.url = "about:blank";
   }

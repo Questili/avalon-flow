@@ -106,7 +106,7 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   const frame = (children: ReactNode, count?: number) => (
     <ListSection
       title={count ? KIN_BILL_SENDERS.titleCount(count) : KIN_BILL_SENDERS.title}
-      {...(count === 0 ? {} : { footer: KIN_BILL_SENDERS.description })}
+      {...(count === undefined ? { footer: KIN_BILL_SENDERS.description } : {})}
     >
       {children}
     </ListSection>
@@ -284,16 +284,17 @@ function BillSenderMobileRow(props: {
   readonly moneyOn: boolean;
 }) {
   const { row } = props;
-  const lines = [row.seenLine, row.askedLine, row.decidedLine].filter((line) => line !== null);
+  // One line under the address: what it waits on, else when it was last seen.
+  const line = row.askedLine ?? row.seenLine ?? row.decidedLine;
   const actions = row.actions.filter(props.can);
   return (
     <View className="gap-1.5 px-4 py-3">
       <KinSenderAddress address={row.address} segments={row.addressSegments} />
-      {lines.map((line) => (
-        <Text key={line} textRole="footnote" className="text-foreground-muted">
+      {line === null ? null : (
+        <Text textRole="footnote" className="text-foreground-muted">
           {line}
         </Text>
-      ))}
+      )}
       {actions.length === 0 ? null : (
         <View className="flex-row flex-wrap gap-2 pt-1">
           {actions.map((action) => (

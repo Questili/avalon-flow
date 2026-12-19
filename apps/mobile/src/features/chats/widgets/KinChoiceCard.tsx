@@ -1,3 +1,4 @@
+import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
@@ -9,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import { KIN_AGENT_INSTRUCTIONS_MAX } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   KinChatId,
@@ -20,7 +22,6 @@ import type {
 import { Image as ExpoImage } from "expo-image";
 import {
   kinAskEnded,
-  kinAskEndedLong,
   kinAskForShown,
   KIN_ASK_SHARED_COPY,
   kinAskSharedShown,
@@ -44,7 +45,8 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { KinOutsideMediaPlaceContext } from "../components/kinOutsidePlace";
-import { kinLines, useKinTextGrows } from "../components/kinTextGrows";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { KinReviewStatusLine } from "../components/KinReviewStatusLine";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
 import { assetImageSource } from "../../../lib/assetImageSource";
@@ -70,12 +72,9 @@ import {
   kinChoiceClosedLine,
   kinChoiceDismissible,
   kinChoiceFailureNotice,
-  createKinHeldPress,
-  kinDeviceTimers,
-  kinMailCancels,
-  KIN_MAIL_CANCEL_COPY,
-  KIN_MAIL_CANCEL_UNDO_MS,
-  kinSendEditBound,
+  kinChoiceInlineView,
+  kinChoiceInlineDirty,
+  KIN_CHOICE_INLINE_COPY,
   kinSendEditControls,
   kinSendEditedLine,
   kinSendEditHeld,
@@ -83,7 +82,6 @@ import {
   kinSendEditHold,
   kinSendEditLeaveSaves,
   kinSendEditOffered,
-  kinSendEditShown,
   kinSendEditStart,
   kinSendEditUnsaved,
   kinSendEditWarned,
@@ -93,7 +91,6 @@ import {
   KIN_SEND_CHECKED,
   KIN_SEND_COPY,
   KIN_SEND_CALL_COPY,
-  KIN_SEND_EDIT_COPY,
   KIN_SEND_TAP_OWNER_COPY,
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
@@ -126,7 +123,7 @@ import {
 // A mid grey: a white logo and a black one both stand out on it, in light and dark themes.
 const IMAGE_GROUND = "#8c8c8c";
 
-/** A send card's labelled lines; `fromAction` sits at the end of its From line. */
+/** The From chip replaces the address only while it can be switched. */
 function SendLines(props: {
   readonly lines: NonNullable<KinChoiceCardView["send"]>["lines"];
   readonly fromAction?: ReactNode;
@@ -136,13 +133,16 @@ function SendLines(props: {
     <View className="gap-0.5">
       {props.lines.map((line) => (
         <View key={line.label} className="flex-row items-center gap-2">
-          <Text textRole="footnote" className="flex-1 text-foreground">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {line.label}{" "}
+          {line.label === "From" && props.fromAction != null ? (
+            props.fromAction
+          ) : (
+            <Text textRole="footnote" className="flex-1 text-foreground">
+              <Text textRole="footnote" className="text-foreground-muted">
+                {line.label}{" "}
+              </Text>
+              {kinAddressPieces(line.value).join("​")}
             </Text>
-            {kinAddressPieces(line.value).join("​")}
-          </Text>
-          {line.label === "From" ? props.fromAction : null}
+          )}
         </View>
       ))}
     </View>
@@ -310,6 +310,7 @@ function SendDetail(props: {
   readonly send: NonNullable<KinChoiceCardView["send"]>;
   /** "Edited by you" while the words shown are a person's saved edit. */
   readonly edited: string | null;
+  readonly editor: ReactNode;
   /** Set while the owner may still switch From. */
   readonly pickFrom: {
     readonly busy: boolean;
@@ -322,7 +323,7 @@ function SendDetail(props: {
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
     <View className="gap-2">
-      {send.call === null ? (
+      {props.editor !== null && send.from.length > 0 ? null : send.call === null ? (
         <Text textRole="footnote" className="text-foreground-muted">
           {send.heading}
         </Text>
@@ -346,17 +347,29 @@ function SendDetail(props: {
         </View>
       )}
       <SendLines
-        lines={send.lines}
+        lines={props.editor === null ? send.lines : send.from}
         fromAction={
           pickFrom === null ? null : (
-            <Button
-              label={choosing ? "Done" : "Change"}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: choosing, disabled: pickFrom.busy }}
               accessibilityHint="Pick another address to send from"
-              tone="text"
-              size="compact"
-              loading={pickFrom.busy}
+              disabled={pickFrom.busy}
               onPress={() => setChoosing(!choosing)}
-            />
+              className="min-h-11 min-w-0 shrink flex-row items-center gap-2 rounded-2xl bg-subtle px-3 py-1"
+            >
+              <Text textRole="footnote" className="shrink text-foreground">
+                {send.from[0]?.label} {kinAddressPieces(send.from[0]?.value ?? "").join("​")}
+              </Text>
+              <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+                {choosing ? "Done" : "Change"}
+              </Text>
+              <SymbolView
+                name={choosing ? "chevron.up" : "chevron.down"}
+                size={12}
+                tintColorClassName="accent-icon-muted"
+              />
+            </Pressable>
           )
         }
       />
@@ -406,13 +419,17 @@ function SendDetail(props: {
           {pickFrom.problem}
         </Text>
       )}
-      {send.call?.args == null ? (
-        send.folds ? null : (
-          <SendMessage body={send.body} quoted={send.quoted} />
-        )
-      ) : send.call.args.length === 0 ? null : (
-        <SendArgs call={send.call} />
-      )}
+      {props.editor ??
+        (send.call?.args == null ? (
+          send.folds ? null : (
+            <SendMessage body={send.body} quoted={send.quoted} />
+          )
+        ) : send.call.args.length === 0 ? null : (
+          <SendArgs call={send.call} />
+        ))}
+      {props.editor !== null && send.quoted !== null ? (
+        <SendMessage body={null} quoted={send.quoted} />
+      ) : null}
       {send.attachments.map((file) => (
         <View key={file.name} className="gap-0.5">
           <Text textRole="footnote" className="font-t3-medium text-foreground">
@@ -545,33 +562,18 @@ function SendFold(props: { readonly send: NonNullable<KinChoiceCardView["send"]>
  * the mail as it stands here; the host checks every field and says what it refused.
  */
 function SendEditor(props: {
-  readonly send: NonNullable<KinChoiceCardView["send"]>;
   readonly draft: KinSendEditDraft;
   readonly busy: boolean;
   readonly problem: string | null;
-  /** The card changed under the editor: who it goes from now is shown again beside Send. */
-  readonly review: boolean;
-  readonly controls: ReturnType<typeof kinSendEditControls>;
   readonly onChange: (draft: KinSendEditDraft) => void;
-  readonly onSave: () => void;
-  readonly onSend: () => void;
-  readonly onDiscard: () => void;
 }) {
   const gt = useGT();
-  const { send, draft, busy, controls } = props;
+  const { draft, busy } = props;
   const addresses = gt`Separate addresses with commas.`;
   const to = gt({ context: "email recipient field" })`To`;
   const subject = gt({ context: "email subject field" })`Subject`;
-  // Who it goes from, in the reader's language; the address itself is never changed.
-  const from = send.from.map((one) =>
-    one.label === "From"
-      ? { ...one, label: gt({ context: "email sender field" })`From` }
-      : one.label === "Account"
-        ? { ...one, label: gt({ context: "the mail account it is sent through" })`Account` }
-        : one,
-  );
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
-    <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
+    <View className="flex-row items-center gap-2 rounded-xl bg-subtle px-3">
       <Text textRole="caption" className="text-foreground-muted">
         {label}
       </Text>
@@ -584,21 +586,14 @@ function SendEditor(props: {
         autoCorrect={!address}
         keyboardType={address ? "email-address" : "default"}
         onChangeText={(value) => props.onChange({ ...draft, [name]: value })}
-        className="min-h-8 font-sans text-base text-foreground"
+        className="min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
       />
     </View>
   );
   return (
     <View className="gap-2">
-      <Text textRole="footnote" className="text-foreground-muted">
-        {send.heading}
-      </Text>
-      {from.length === 0 ? null : <SendLines lines={from} />}
       {line("to", to, true)}
       {line("cc", gt({ context: "email copy-to field" })`Cc`, true)}
-      <Text textRole="caption" className="text-foreground-muted">
-        {addresses}
-      </Text>
       {line("subject", subject, false)}
       <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
         <Text textRole="caption" className="text-foreground-muted">
@@ -611,29 +606,9 @@ function SendEditor(props: {
           multiline
           textAlignVertical="top"
           onChangeText={(body) => props.onChange({ ...draft, body })}
-          className="min-h-24 font-sans text-base text-foreground"
+          className="max-h-44 min-h-16 font-sans text-base text-foreground"
         />
       </View>
-      {send.quoted === null ? null : (
-        <View className="gap-0.5">
-          <SendMessage body={null} quoted={send.quoted} />
-          <Text textRole="caption" className="text-foreground-muted">
-            {gt`The quoted message goes below yours as it is.`}
-          </Text>
-        </View>
-      )}
-      {send.attachments.length === 0 ? null : (
-        <View className="gap-0.5">
-          {send.attachments.map((file) => (
-            <Text key={file.name} textRole="footnote" className="font-t3-medium text-foreground">
-              {gt`Attached: ${{ name: file.name }}`}
-            </Text>
-          ))}
-          <Text textRole="caption" className="text-foreground-muted">
-            {gt`Attached files go as they are.`}
-          </Text>
-        </View>
-      )}
       {props.problem === null ? null : (
         <Text
           accessibilityRole="alert"
@@ -644,54 +619,6 @@ function SendEditor(props: {
           {props.problem}
         </Text>
       )}
-      {/* Who it goes from and to, again beside Send: the fields above are out of view by now. */}
-      <View className="rounded-xl border border-border px-3 py-2">
-        <SendLines
-          lines={[
-            ...from,
-            { label: to, value: draft.to.trim() },
-            ...(draft.subject.trim() === "" ? [] : [{ label: subject, value: draft.subject }]),
-          ]}
-        />
-      </View>
-      {controls.notice === null ? null : (
-        <Text
-          accessibilityLiveRegion="polite"
-          textRole="footnote"
-          className="text-foreground-muted"
-        >
-          {controls.notice}
-        </Text>
-      )}
-      <View className="gap-2 pt-1">
-        <Button
-          label={controls.save.label}
-          tone="outline"
-          size="compact"
-          fullWidth
-          loading={controls.save.label === KIN_SEND_EDIT_COPY.saving}
-          disabled={controls.save.disabled}
-          onPress={props.onSave}
-        />
-        <Button
-          label={controls.send.label}
-          tone="primary"
-          size="compact"
-          fullWidth
-          loading={controls.send.label === KIN_SEND_EDIT_COPY.sending}
-          disabled={controls.send.disabled}
-          onPress={props.onSend}
-        />
-        <Button
-          label={controls.discard.label}
-          tone="outline"
-          size="compact"
-          fullWidth
-          loading={controls.discard.label === KIN_SEND_EDIT_COPY.discarding}
-          disabled={controls.discard.disabled}
-          onPress={props.onDiscard}
-        />
-      </View>
     </View>
   );
 }
@@ -781,16 +708,37 @@ function ChoiceImage(props: {
   );
 }
 
+// The feed and dock can both show this card. They must never show different mail drafts.
+const reviewState = Atom.family((key: string) =>
+  Atom.make<{
+    editing: KinSendEditing | null;
+    busy: KinSendEditBusy;
+    ack: KinSendEditAck | null;
+    lesson: string | null;
+    why: string | null;
+    feedback: string;
+    sentRevision: number | null;
+  }>({
+    editing: kinSendEditHeld(key),
+    busy: null,
+    ack: null,
+    lesson: null,
+    why: null,
+    feedback: "",
+    sentRevision: null,
+  }),
+);
+
 type KinMembersRead = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | null;
 const noMembersAtom: Atom.Atom<KinMembersRead> = Atom.make<KinMembersRead>(null);
 
-/** A lead's question with 2-4 answers. The owner's tap is their reply; it never approves anything. */
 /** What a screen reader says when a card's settled line changes: the new line, never on first sight. */
 export const kinChoiceSettledSay = (heard: string | null | undefined, line: string | null) =>
   heard === undefined || line === null || line === heard ? null : line;
 
 export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
+  readonly docked?: boolean | undefined;
   /** The card as an ask; its blocks are drawn when this build knows them, and never for a mail. */
   readonly ask?: KinAskView | null;
   readonly environmentId: EnvironmentId;
@@ -836,10 +784,77 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   const sendEdited = useAtomCommand(kinClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(kinClient.connectionSaveEdited, { reportFailure: false });
   const heldKey = kinSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
-  const [editing, setEditing] = useState<KinSendEditing | null>(() => kinSendEditHeld(heldKey));
-  const [editBusy, setEditBusy] = useState<KinSendEditBusy>(null);
-  // Kept with the editor closed: Edit before the card's update binds to what the host took.
-  const [ack, setAck] = useState<KinSendEditAck | null>(null);
+  const atom = reviewState(heldKey);
+  const { editing, busy: editBusy, ack, lesson, why, feedback, sentRevision } = useAtomValue(atom);
+  const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
+    appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
+  const setEditing = (next: KinSendEditing | null) => updateReview({ editing: next });
+  const setWhy = (text: string | null) => updateReview({ why: text });
+  const setFeedback = (text: string) => updateReview({ feedback: text });
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const reply = useAtomCommand(kinClient.send, { reportFailure: false });
+  const saveInstructions = useAtomCommand(kinClient.instructionsAppendLine, {
+    reportFailure: false,
+  });
+  const inline = kinChoiceInlineView(choice);
+  const decline = inline.actions.decline;
+  const sendFeedback = async () => {
+    const body = feedback.trim();
+    if (busy || !body) return;
+    if (!appAtomRegistry.get(kinClient.send.permissionAtom(environmentId)))
+      return setFeedbackError(gt`This device can’t send feedback.`);
+    setSendingFeedback(true);
+    const result = await reply({
+      environmentId,
+      input: {
+        chatId: choice.chatId,
+        replyTo: choice.messageId,
+        clientMessageId: uuidv4(),
+        body,
+      },
+    });
+    setSendingFeedback(false);
+    setFeedbackError(
+      AsyncResult.isFailure(result)
+        ? kinFailure(
+            squashAtomCommandFailure(result),
+            gt`Couldn’t send feedback.`,
+            undefined,
+            messages,
+          ).text
+        : null,
+    );
+    if (AsyncResult.isSuccess(result)) setFeedback("");
+  };
+  const saveLesson = async (reason: string) => {
+    const failed = gt`Lesson not saved`;
+    const chat = appAtomRegistry.get(
+      kinClient.chat({ environmentId, input: { chatId: choice.chatId } }),
+    );
+    const author = Option.getOrNull(AsyncResult.value(chat))?.value.messages.find(
+      (message) => message.messageId === choice.messageId,
+    )?.author;
+    if (
+      author?._tag !== "agent" ||
+      !appAtomRegistry.get(kinClient.instructionsAppendLine.permissionAtom(environmentId))
+    )
+      return updateReview({ lesson: failed });
+    const input = { orgId: choice.orgId, agentId: author.agentId };
+    const note = `- ${reason.replace(/\s+/gu, " ")}`;
+    if (note.length > KIN_AGENT_INSTRUCTIONS_MAX) return updateReview({ lesson: failed });
+    updateReview({ lesson: gt`Saving lesson…` });
+    const result = await saveInstructions({
+      environmentId,
+      input: { ...input, line: note },
+    });
+    updateReview({
+      lesson:
+        AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
+          ? gt`Lesson saved`
+          : failed,
+    });
+  };
   const [lastStatus, setLastStatus] = useState<KinChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`kinSendTicked`).
@@ -853,10 +868,12 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       : undefined;
 
   const sentLabel =
-    sentOption?.label ??
-    (status?.holding === true
-      ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
-      : null);
+    sentRevision === choice.revision
+      ? (inline.actions.confirm?.label ?? null)
+      : (sentOption?.label ??
+        (status?.holding === true
+          ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
+          : null));
   const answered = kinChoiceAnswered(choice, props.viewerPersonId, sentLabel);
   const sendOutcome = choice.send?.outcome;
   const settledLine =
@@ -876,11 +893,30 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     answered === null &&
     pending === null &&
     kinSendEditOffered(choice, phase, canAct && canEdit);
-  const shownEdit = kinSendEditShown(editing, editable) ? editing : null;
-  const editBound = shownEdit === null ? null : kinSendEditBound(shownEdit, choice);
+  const shownEdit = editable
+    ? (editing ?? kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack))
+    : null;
+  const dirty = kinChoiceInlineDirty(inline.content.editable, shownEdit?.draft ?? null);
   // The tick answers the press on screen: the editor's for the words typed, else the card's.
   const warnedView = kinSendEditWarned(choice, shownEdit, new Date(nowMs));
   const checked = kinSendTicked(warnedView, ticked) !== null;
+  const controls =
+    shownEdit === null
+      ? null
+      : kinSendEditControls(
+          shownEdit,
+          choice,
+          editBusy,
+          editable,
+          kinSendCheckPending(warnedView, ticked),
+        );
+  const busy = switching || pending !== null || editBusy !== null || sendingFeedback;
+  const choose = (id: string) => {
+    if (busy) return;
+    if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
+    if (id === inline.actions.confirm?.id && dirty) return void sendEdit();
+    void press(id);
+  };
   const undone = kinChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
 
   const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo } =
@@ -891,19 +927,42 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       taps,
       heldKey,
       state: { pending, switching, editing: shownEdit, editBusy, editable, ticked, nowMs },
-      commands: { post, setSendFrom, sendEdited, saveEdited },
+      commands: {
+        post,
+        setSendFrom,
+        saveEdited,
+        sendEdited: async (args) => {
+          const result = await sendEdited(args);
+          if (AsyncResult.isSuccess(result)) {
+            updateReview({ sentRevision: choice.revision });
+            props.onTapped?.();
+          }
+          return result;
+        },
+      },
       set: {
         pending: setPending,
-        lastStatus: setLastStatus,
+        lastStatus: (next) => {
+          setLastStatus(next);
+          if (next?.behind) props.onTapped?.();
+          if (!next?.holding) return;
+          if (next.optionId === decline?.id && why?.trim()) void saveLesson(why.trim());
+          if (choice.send !== null) {
+            kinSendEditHold(heldKey, null);
+            updateReview({ why: null, editing: null, feedback: "" });
+          }
+          props.onTapped?.();
+        },
         switching: setSwitching,
         switchProblem: setSwitchProblem,
-        editBusy: setEditBusy,
+        editBusy: (value) => updateReview({ busy: value }),
         editing: setEditing,
-        ack: setAck,
+        ack: (value) => updateReview({ ack: value }),
         ticked: setTicked,
       },
     });
   const leave = useEffectEvent(() => {
+    if (appAtomRegistry.get(atom).busy !== null) return;
     if (kinSendEditLeaveSaves(shownEdit, editBusy, editable)) void saveEdit(true);
     else if (shownEdit !== null && kinSendEditUnsaved(shownEdit))
       kinSendEditHold(heldKey, shownEdit);
@@ -915,7 +974,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     else navigation.navigate("KinList", { ...target, list: open.list });
   };
   const made = choice.outcome?.open ?? null;
-  const editorOpen = shownEdit !== null;
+  const editorOpen = editing !== null && editable;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved words are kept when the app goes to the background, the chat loses focus or is left.
   useEffect(() => {
     if (!editorOpen) return;
@@ -932,28 +991,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   }, [editorOpen, navigation]);
   const edited = kinSendEditedLine(choice, props.viewerPersonId);
   const decided = kinChoiceDecidedLine(choice, props.viewerPersonId);
-  // A mail's Cancel, once said yes to, waits a few seconds for Undo before it is sent.
-  const [held, setHeld] = useState<string | null>(null);
-  const sendHeld = useEffectEvent(() => {
-    const optionId = held;
-    setHeld(null);
-    if (optionId !== null) void press(optionId);
-  });
-  const [heldPress] = useState(() =>
-    createKinHeldPress({
-      delayMs: KIN_MAIL_CANCEL_UNDO_MS,
-      send: () => sendHeld(),
-      timers: kinDeviceTimers,
-    }),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a held Cancel is sent when its card leaves the screen.
-  useEffect(() => () => heldPress.flush(), [heldPress]);
-  const choose = (optionId: string) => {
-    if (!kinMailCancels(choice, optionId)) return void press(optionId);
-    setHeld(optionId);
-    heldPress.hold();
-  };
-
   /** An ask's submit sends what its fields hold, files uploaded first; its other buttons are options. */
   const tapAsk = async (
     view: Extract<KinAskView, { kind: "blocks" }>,
@@ -961,7 +998,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   ) => {
     if (button.does !== "submit") {
       await press(button.id);
-      props.onTapped?.();
       return;
     }
     if (pending !== null) return;
@@ -1022,13 +1058,13 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     canAct &&
     answered === null &&
     choice.send.fromChoices.length > 1
-      ? { busy: switching, problem: switchProblem, pick: (id: string) => void pickFrom(id) }
+      ? { busy, problem: switchProblem, pick: (id: string) => void pickFrom(id) }
       : null;
 
   const dismissible =
     sendTapOwner === null && canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
-  const grows = useKinTextGrows();
+
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
   const files = useKinAskFiles({
     ask: blocks?.ask ?? [],
@@ -1059,38 +1095,29 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     { pending, status },
   );
 
-  const undoBlock = (
-    <>
-      {undoOffer === null ? null : (
-        <View className="items-start gap-0.5 pt-1">
-          <Button
-            label={undoOffer.label}
-            accessibilityHint={undoOffer.line}
-            tone="outline"
-            size="compact"
-            loading={undoOffer.busy}
-            disabled={undoOffer.disabled}
-            onPress={() => void undo()}
-          />
-          <Text
-            textRole="footnote"
-            className="px-1 text-foreground-muted"
-            importantForAccessibility="no"
-            accessibilityElementsHidden
-          >
-            {undoOffer.line}
-          </Text>
-          {noticeLine(undoOffer.notice)}
-        </View>
-      )}
-      {undone === null ? null : (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {undone}
-        </Text>
-      )}
-    </>
-  );
-  // An ended ask is two quiet lines: what was asked, and what came of it.
+  const undoButton =
+    dismissed?.undo && canAct ? (
+      <Button
+        label={KIN_CHOICE_DISMISS_COPY.undo}
+        accessibilityLabel={KIN_CHOICE_DISMISS_COPY.undoName}
+        tone="text"
+        size="compact"
+        loading={dismissing}
+        disabled={pending !== null}
+        onPress={() => void dismiss(true)}
+      />
+    ) : undoOffer === null ? null : (
+      <Button
+        label={undoOffer.label}
+        accessibilityHint={undoOffer.line}
+        tone="text"
+        size="compact"
+        loading={undoOffer.busy}
+        disabled={undoOffer.disabled}
+        onPress={() => void undo()}
+      />
+    );
+
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
       ? kinAskEnded(
@@ -1112,433 +1139,413 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           messages,
         )
       : null;
-  if (ended !== null)
-    return (
-      <View className="gap-1.5 rounded-[20px] border border-border bg-card-alt p-4">
-        <KinAskEndedQuestion text={ended.question} />
-        {notice}
-        <KinAskEndedOutcome text={ended.outcome} grows={grows} />
+  const question = blocks?.question ?? choice.question;
+  const openForViewer =
+    phase === "open" &&
+    answered === null &&
+    canAct &&
+    sendTapOwner === null &&
+    status?.behind !== true;
+  const canReply =
+    props.viewerPersonId !== null &&
+    choice.awaiting.includes(props.viewerPersonId) &&
+    blocks?.mayTap !== false;
+  const declining = why !== null && decline !== null;
+  const prompt = declining ? messages(KIN_CHOICE_INLINE_COPY.why) : gt`Reply in chat`;
+  const submit = () => (declining ? choose(decline.id) : void sendFeedback());
+  const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
+  return (
+    <KinReviewStatusLine
+      choice={choice}
+      viewerPersonId={props.viewerPersonId}
+      now={new Date(nowMs)}
+      question={question}
+      outcome={undone ?? ended?.outcome ?? null}
+      undo={undoButton}
+      lesson={lesson}
+      notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
+    >
+      <View
+        className={
+          props.docked
+            ? "gap-2 px-3 pb-2"
+            : "gap-2 rounded-[20px] border border-border bg-card-alt p-3"
+        }
+      >
+        <ReviewBody docked={props.docked === true}>
+          <View
+            // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
+            accessible={grouped}
+            accessibilityLabel={kinChoiceAccessibilityLabel(
+              choice,
+              answered?.text ?? null,
+              edited,
+              {
+                message: true,
+              },
+            )}
+            className="gap-1.5"
+          >
+            {blocks === null ||
+            !kinAskForShown(
+              blocks.addressedTo,
+              props.viewerPersonId,
+              props.direct === true,
+            ) ? null : (
+              <KinAskFor
+                addressedTo={blocks.addressedTo}
+                environmentId={environmentId}
+                orgId={choice.orgId}
+                viewerPersonId={props.viewerPersonId}
+              />
+            )}
+            {choice.askedBy === null ? null : (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                {choice.askedBy}
+              </Text>
+            )}
+            <KinAddressSentence
+              text={question}
+              textRole="headline"
+              className="font-t3-bold text-foreground"
+            />
+            {blocks !== null ? (
+              <KinAskShows show={blocks.show} fold={cardFold} />
+            ) : choice.send !== null ? (
+              <SendDetail
+                send={choice.send}
+                edited={edited}
+                pickFrom={fromPicker}
+                editor={
+                  shownEdit === null ? null : (
+                    <SendEditor
+                      draft={shownEdit.draft}
+                      busy={busy}
+                      problem={shownEdit.problem}
+                      onChange={(draft) => setEditing({ ...shownEdit, draft })}
+                    />
+                  )
+                }
+              />
+            ) : choice.draft !== null ? (
+              <ChoiceDraft
+                draft={choice.draft}
+                choice={choice}
+                environmentId={environmentId}
+                onOpen={(open) =>
+                  navigation.navigate("KinDoc", {
+                    environmentId: String(environmentId),
+                    orgId: String(choice.orgId),
+                    doc: open.key,
+                    v: String(open.version),
+                  })
+                }
+              />
+            ) : choice.detail === null ? null : (
+              <KinFoldText text={choice.detail} fold={cardFold}>
+                {(shown) => (
+                  <Text textRole="footnote" className="text-foreground-secondary">
+                    {shown}
+                  </Text>
+                )}
+              </KinFoldText>
+            )}
+          </View>
+          {choice.send !== null && shownEdit === null && choice.send.folds ? (
+            <SendFold send={choice.send} />
+          ) : null}
+          {choice.image === null ? null : (
+            <ChoiceImage environmentId={environmentId} image={choice.image} />
+          )}
+        </ReviewBody>
+        {sendTapOwner !== null ||
+        warnedView.send?.mayHaveGone == null ||
+        answered !== null ||
+        phase !== "open" ? null : (
+          <SendMayHaveGone
+            line={warnedView.send.mayHaveGone.line}
+            grouped={grouped}
+            checked={checked}
+            disabled={!canAct || pending !== null || editBusy !== null}
+            onChange={tick}
+          />
+        )}
+        {ended !== null || answered !== null || phase !== "open" ? (
+          <>
+            {phase === "open" ? notice : null}
+            <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+              {ended?.outcome ??
+                answered?.text ??
+                dismissed?.text ??
+                (phase === "expired"
+                  ? kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
+                  : null)}
+            </Text>
+            {made === null ? null : (
+              <Button
+                tone="text"
+                size="compact"
+                label={KIN_CHOICE_OPEN_LABEL}
+                onPress={() => openMade(made)}
+              />
+            )}
+            {phase === "open" ? null : <AuditTime choice={choice} environmentId={environmentId} />}
+          </>
+        ) : sendTapOwner !== null ? (
+          <SendTapOwnerLine
+            personId={sendTapOwner}
+            environmentId={environmentId}
+            orgId={choice.orgId}
+          />
+        ) : !canAct ? (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {KIN_DEVICE_COPY.cantAct("phone", "answer")}
+          </Text>
+        ) : blocks !== null ? (
+          <>
+            {notice}
+            {status?.behind === true ? null : (
+              <>
+                <KinAskInputs
+                  ask={wordsOnTap === null ? blocks.ask : []}
+                  filled={filled}
+                  disabled={pending !== null || !blocks.mayTap}
+                  environmentId={environmentId}
+                  orgId={choice.orgId}
+                  widgetId={choice.widgetId}
+                  onFill={(id, value) => setFilled((current) => ({ ...current, [id]: value }))}
+                />
+                {files === null ? null : (
+                  <Text
+                    textRole="footnote"
+                    accessibilityLiveRegion="polite"
+                    className={cn(
+                      "px-1",
+                      files === "uploading" ? "text-foreground-muted" : "text-danger-foreground",
+                    )}
+                  >
+                    {files === "uploading"
+                      ? messages(KIN_ASK_FILE_UPLOADING)
+                      : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
+                  </Text>
+                )}
+                {!kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
+                  <Text textRole="footnote" className="px-1 text-foreground-muted">
+                    {messages(KIN_ASK_SHARED_COPY)}
+                  </Text>
+                )}
+                <KinAskButtons
+                  buttons={blocks.buttons}
+                  pending={pending}
+                  disabled={files === "uploading"}
+                  opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
+                  onTap={(button) => {
+                    if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
+                    if (button.main) kinHaptics.confirm();
+                    else kinHaptics.selection();
+                    void tapAsk(blocks, button);
+                  }}
+                >
+                  {wordsOnTap === null || !wordsOpen ? null : (
+                    <KinAskWordsBox
+                      label={wordsOnTap.input.label}
+                      value={filled[wordsOnTap.input.id] ?? ""}
+                      sending={pending === wordsOnTap.button.id}
+                      onChange={(value) =>
+                        setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
+                      }
+                      onCancel={() => setWordsOpen(false)}
+                      onSend={() => {
+                        kinHaptics.confirm();
+                        void tapAsk(blocks, wordsOnTap.button);
+                      }}
+                    />
+                  )}
+                </KinAskButtons>
+              </>
+            )}
+            {blocks.status === null ? null : (
+              <Text textRole="footnote" className="text-foreground-muted">
+                {blocks.status}
+              </Text>
+            )}
+          </>
+        ) : (
+          <>
+            {notice}
+            {status?.behind ? null : (
+              <View className="flex-row flex-wrap items-center gap-2">
+                {stopOptions.map((option) => {
+                  const confirm = option.id === inline.actions.confirm?.id;
+                  const negative = choice.send !== null && option.id === decline?.id;
+                  if (declining && negative) return null;
+                  return (
+                    <Button
+                      key={option.id}
+                      tone={confirm ? "primary" : "outline"}
+                      size="compact"
+                      label={
+                        confirm && dirty
+                          ? messages(KIN_CHOICE_INLINE_COPY.confirmEdits)
+                          : negative
+                            ? gt`Decline`
+                            : option.label
+                      }
+                      accessibilityHint={option.action ?? "Sends this as your reply"}
+                      loading={pending === option.id || (confirm && editBusy === "sending")}
+                      disabled={
+                        busy ||
+                        declining ||
+                        (confirm && dirty
+                          ? controls?.send.disabled
+                          : kinSendCheckPending(choice, ticked, option.id))
+                      }
+                      onPress={() => {
+                        if (confirm) kinHaptics.confirm();
+                        else kinHaptics.selection();
+                        choose(option.id);
+                      }}
+                    />
+                  );
+                })}
+                {dirty && controls !== null && !declining ? (
+                  <>
+                    <Button
+                      label={controls.save.label}
+                      tone="text"
+                      size="compact"
+                      disabled={busy || controls.save.disabled}
+                      onPress={() => void saveEdit(true)}
+                    />
+                    <Button
+                      label={controls.discard.label}
+                      tone="text"
+                      size="compact"
+                      disabled={busy}
+                      onPress={() => void discardEdit()}
+                    />
+                  </>
+                ) : null}
+              </View>
+            )}
+          </>
+        )}
+        {openForViewer && (declining || (canReply && !wordsOpen)) ? (
+          <>
+            <View className="flex-row flex-wrap items-center gap-2">
+              <View className="flex-row items-center gap-1">
+                {declining ? null : <View className="h-px w-3 bg-border" />}
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {declining ? prompt : gt`Or`}
+                </Text>
+                {declining ? null : <View className="h-px w-3 bg-border" />}
+              </View>
+              <TextInput
+                accessibilityLabel={prompt}
+                value={why ?? feedback}
+                editable={!busy}
+                placeholder={declining ? messages(KIN_CHOICE_INLINE_COPY.whyHint) : prompt}
+                className="min-h-11 min-w-24 flex-1 rounded-xl bg-subtle px-3 font-sans text-base text-foreground"
+                onChangeText={declining ? setWhy : setFeedback}
+                onSubmitEditing={submit}
+                returnKeyType="send"
+                maxLength={declining ? 240 : 1000}
+              />
+              <Button
+                label={declining ? gt`Decline` : gt`Send`}
+                tone="outline"
+                size="compact"
+                loading={sendingFeedback || (declining && pending === decline.id)}
+                disabled={busy || (!declining && !feedback.trim())}
+                onPress={submit}
+              />
+              {declining ? (
+                <Button
+                  label={gt`Back`}
+                  tone="text"
+                  size="compact"
+                  disabled={busy}
+                  onPress={() => setWhy(null)}
+                />
+              ) : null}
+            </View>
+            {feedbackError && !declining ? (
+              <Text
+                accessibilityRole="alert"
+                textRole="footnote"
+                className="text-danger-foreground"
+              >
+                {feedbackError}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+        {openForViewer && dismissible ? (
+          <Button
+            label={KIN_CHOICE_DISMISS_COPY.dismiss}
+            accessibilityLabel={KIN_CHOICE_DISMISS_COPY.dismissName}
+            tone="text"
+            size="compact"
+            loading={dismissing}
+            disabled={busy}
+            onPress={() => void dismiss()}
+          />
+        ) : null}
+        {decided === null ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {decided}
+          </Text>
+        )}
         {props.ask?.told == null ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
             {props.ask.told}
           </Text>
         )}
-        {made === null ? null : (
-          <View className="flex-row">
-            <Button
-              tone="text"
-              size="compact"
-              label={KIN_CHOICE_OPEN_LABEL}
-              onPress={() => openMade(made)}
-            />
-          </View>
-        )}
-        {undoBlock}
-      </View>
-    );
-
-  if (phase === "dismissed" && dismissed !== null)
-    return (
-      <View className="gap-1 px-1">
-        <View className={cn("gap-3", grows ? "items-start" : "flex-row items-center")}>
-          <Text
-            textRole="footnote"
-            numberOfLines={kinLines(2, grows)}
-            accessibilityLabel={`${dismissed.text}. ${choice.question}`}
-            className={cn("min-w-0 text-foreground-muted", !grows && "flex-1")}
-          >
-            <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
-              {dismissed.text}
-            </Text>
-            {` · ${choice.question}`}
-          </Text>
-          {dismissed.undo && canAct ? (
-            <Button
-              label={KIN_CHOICE_DISMISS_COPY.undo}
-              accessibilityLabel={KIN_CHOICE_DISMISS_COPY.undoName}
-              tone="text"
-              loading={dismissing}
-              disabled={pending !== null}
-              onPress={() => void dismiss(true)}
-            />
-          ) : null}
-        </View>
-        {notice}
-      </View>
-    );
-
-  const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
-  return (
-    <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <View
-        // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
-        accessible={grouped}
-        accessibilityLabel={kinChoiceAccessibilityLabel(choice, answered?.text ?? null, edited, {
-          message: true,
-        })}
-        className="gap-1.5"
-      >
-        {blocks === null ||
-        !kinAskForShown(blocks.addressedTo, props.viewerPersonId, props.direct === true) ? null : (
-          <KinAskFor
-            addressedTo={blocks.addressedTo}
-            environmentId={environmentId}
-            orgId={choice.orgId}
-            viewerPersonId={props.viewerPersonId}
-          />
-        )}
-        {choice.askedBy === null ? null : (
-          <Text textRole="footnote" className="text-foreground-secondary">
-            {choice.askedBy}
-          </Text>
-        )}
-        <KinAddressSentence
-          text={choice.question}
-          textRole="headline"
-          className="font-t3-bold text-foreground"
-        />
-        {blocks !== null ? (
-          <KinAskShows show={blocks.show} fold={cardFold} />
-        ) : choice.send !== null && shownEdit !== null ? (
-          <SendEditor
-            send={choice.send}
-            draft={shownEdit.draft}
-            busy={editBusy !== null}
-            problem={shownEdit.problem}
-            review={editBound?.review === true}
-            controls={kinSendEditControls(
-              shownEdit,
-              choice,
-              editBusy,
-              editable,
-              kinSendCheckPending(warnedView, ticked),
-            )}
-            onChange={(draft) => setEditing({ ...shownEdit, draft })}
-            onSave={() => void saveEdit()}
-            onSend={() => void sendEdit()}
-            onDiscard={() => void discardEdit()}
-          />
-        ) : choice.send !== null ? (
-          <SendDetail send={choice.send} edited={edited} pickFrom={fromPicker} />
-        ) : choice.draft !== null ? (
-          <ChoiceDraft
-            draft={choice.draft}
-            choice={choice}
-            environmentId={environmentId}
-            onOpen={(open) =>
-              navigation.navigate("KinDoc", {
-                environmentId: String(environmentId),
-                orgId: String(choice.orgId),
-                doc: open.key,
-                v: String(open.version),
-              })
-            }
-          />
-        ) : choice.detail === null ? null : (
-          <KinFoldText text={choice.detail} fold={cardFold}>
-            {(shown) => (
-              <Text textRole="footnote" className="text-foreground-secondary">
-                {shown}
-              </Text>
-            )}
-          </KinFoldText>
-        )}
-      </View>
-      {choice.send !== null && shownEdit === null && choice.send.folds ? (
-        <SendFold send={choice.send} />
-      ) : null}
-      {choice.image === null ? null : (
-        <ChoiceImage environmentId={environmentId} image={choice.image} />
-      )}
-      {sendTapOwner !== null ||
-      warnedView.send?.mayHaveGone == null ||
-      answered !== null ||
-      phase !== "open" ? null : (
-        <SendMayHaveGone
-          line={warnedView.send.mayHaveGone.line}
-          grouped={grouped}
-          checked={checked}
-          disabled={!canAct || pending !== null || editBusy !== null}
-          onChange={tick}
-        />
-      )}
-      {answered !== null && pending === null ? notice : null}
-      {answered !== null ? (
-        answered.text === null ? null : (
-          <View className="gap-1">
-            <Text
-              textRole="footnote"
-              className="font-t3-medium text-foreground-secondary"
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            >
-              {answered.text}
-            </Text>
-            {made === null ? null : (
-              <View className="flex-row">
-                <Button
-                  tone="text"
-                  size="compact"
-                  label={KIN_CHOICE_OPEN_LABEL}
-                  onPress={() => openMade(made)}
-                />
-              </View>
-            )}
-          </View>
-        )
-      ) : phase === "expired" ? (
-        <>
-          {notice}
+        {blocks?.status == null || openAsk ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
-            {kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))}
+            {blocks.status}
           </Text>
-        </>
-      ) : sendTapOwner !== null ? (
-        <SendTapOwnerLine
-          personId={sendTapOwner}
-          environmentId={environmentId}
-          orgId={choice.orgId}
-        />
-      ) : !canAct ? (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {KIN_DEVICE_COPY.cantAct("phone", "answer")}
-        </Text>
-      ) : shownEdit !== null ? null : held !== null ? (
-        <View className="flex-row items-center gap-3 pt-1">
-          <Text
-            accessibilityLiveRegion="polite"
-            textRole="footnote"
-            className="min-w-0 flex-1 font-t3-medium text-foreground-secondary"
-          >
-            {KIN_MAIL_CANCEL_COPY.held}
+        )}
+        {undone === null && undoOffer === null ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {undone ?? undoOffer?.line}
           </Text>
-          <Button
-            label={KIN_MAIL_CANCEL_COPY.undo}
-            tone="outline"
-            size="compact"
-            onPress={() => {
-              heldPress.undo();
-              setHeld(null);
-            }}
-          />
-        </View>
-      ) : blocks !== null ? (
-        <>
-          {notice}
-          {status?.behind === true ? null : (
-            <>
-              <KinAskInputs
-                ask={wordsOnTap === null ? blocks.ask : []}
-                filled={filled}
-                disabled={pending !== null || !blocks.mayTap}
-                environmentId={environmentId}
-                orgId={choice.orgId}
-                widgetId={choice.widgetId}
-                onFill={(id, value) => setFilled((current) => ({ ...current, [id]: value }))}
-              />
-              {files === null ? null : (
-                <Text
-                  textRole="footnote"
-                  accessibilityLiveRegion="polite"
-                  className={cn(
-                    "px-1",
-                    files === "uploading" ? "text-foreground-muted" : "text-danger-foreground",
-                  )}
-                >
-                  {files === "uploading"
-                    ? messages(KIN_ASK_FILE_UPLOADING)
-                    : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
-                </Text>
-              )}
-              {!kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
-                <Text textRole="footnote" className="px-1 text-foreground-muted">
-                  {messages(KIN_ASK_SHARED_COPY)}
-                </Text>
-              )}
-              <KinAskButtons
-                buttons={blocks.buttons}
-                pending={pending}
-                disabled={files === "uploading"}
-                opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
-                onTap={(button) => {
-                  if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
-                  if (button.main) kinHaptics.confirm();
-                  else kinHaptics.selection();
-                  void tapAsk(blocks, button);
-                }}
-              >
-                {wordsOnTap === null || !wordsOpen ? null : (
-                  <KinAskWordsBox
-                    label={wordsOnTap.input.label}
-                    value={filled[wordsOnTap.input.id] ?? ""}
-                    sending={pending === wordsOnTap.button.id}
-                    onChange={(value) =>
-                      setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
-                    }
-                    onCancel={() => setWordsOpen(false)}
-                    onSend={() => {
-                      kinHaptics.confirm();
-                      void tapAsk(blocks, wordsOnTap.button);
-                    }}
-                  />
-                )}
-                {dismissible ? (
-                  <Button
-                    label={KIN_CHOICE_DISMISS_COPY.dismiss}
-                    accessibilityLabel={KIN_CHOICE_DISMISS_COPY.dismissName}
-                    tone="text"
-                    size="compact"
-                    fullWidth
-                    loading={dismissing}
-                    disabled={pending !== null && !dismissing}
-                    onPress={() => void dismiss()}
-                  />
-                ) : null}
-              </KinAskButtons>
-            </>
-          )}
-          {blocks.status === null ? null : (
-            <Text textRole="footnote" className="text-foreground-muted">
-              {blocks.status}
-            </Text>
-          )}
-        </>
-      ) : (
-        <>
-          {notice}
-          <View className="gap-2 pt-1">
-            {(status?.behind === true ? [] : stopOptions).map((option) => (
-              <Button
-                key={option.id}
-                label={option.label}
-                accessibilityHint={option.action ?? "Sends this as your reply"}
-                // The yes of a yes/no pair, a send card's Confirm, is the card's one main action.
-                tone={option.kind === "yes" ? "primary" : "outline"}
-                size="compact"
-                fullWidth
-                loading={pending === option.id}
-                disabled={
-                  (pending !== null && pending !== option.id) ||
-                  switching ||
-                  kinSendCheckPending(choice, ticked, option.id)
-                }
-                onPress={() => {
-                  if (option.kind === "yes") kinHaptics.confirm();
-                  else kinHaptics.selection();
-                  choose(option.id);
-                }}
-              />
-            ))}
-            {editable && status?.behind !== true ? (
-              <Button
-                label={KIN_SEND_EDIT_COPY.edit}
-                accessibilityHint={KIN_SEND_EDIT_COPY.editHint}
-                tone="outline"
-                size="compact"
-                fullWidth
-                disabled={switching}
-                onPress={() =>
-                  setEditing(kinSendEditHeld(heldKey) ?? kinSendEditStart(choice, ack))
-                }
-              />
-            ) : null}
-            {dismissible ? (
-              <Button
-                label={KIN_CHOICE_DISMISS_COPY.dismiss}
-                accessibilityLabel={KIN_CHOICE_DISMISS_COPY.dismissName}
-                tone="text"
-                size="compact"
-                fullWidth
-                loading={dismissing}
-                disabled={(pending !== null && !dismissing) || switching}
-                onPress={() => void dismiss()}
-              />
-            ) : null}
-            {/* What each button does, under them all: between them it pushed the last off screen. */}
-            {(status?.behind === true ? [] : stopOptions).flatMap((option) =>
-              option.action === null
-                ? []
-                : [
-                    <Text
-                      key={option.id}
-                      textRole="footnote"
-                      className="px-1 text-foreground-muted"
-                    >
-                      <Text className="font-t3-medium text-foreground">{option.label}</Text>
-                      {" · "}
-                      <Text>{option.action}</Text>
-                    </Text>,
-                  ],
-            )}
-          </View>
-        </>
-      )}
-      {decided === null ? null : (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {decided}
-        </Text>
-      )}
-      {props.ask?.told == null ? null : (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {props.ask.told}
-        </Text>
-      )}
-      {blocks?.status == null || openAsk ? null : (
-        <Text textRole="footnote" className="text-foreground-muted">
-          {blocks.status}
-        </Text>
-      )}
-      {undoBlock}
-    </View>
+        )}
+      </View>
+    </KinReviewStatusLine>
   );
 });
 
-/**
- * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
- * before Confirm sits behind Show more; a settled long one shows its opening.
- */
-/** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
-function KinAskEndedOutcome(props: { readonly text: string; readonly grows: boolean }) {
-  const [whole, setWhole] = useState(false);
-  const long = kinAskEndedLong(props.text) && !props.grows;
-  const line = (
-    <Text
-      textRole="footnote"
-      numberOfLines={long && !whole ? 2 : undefined}
-      className="text-foreground-secondary"
-    >
-      {props.text}
-    </Text>
-  );
-  if (!long) return line;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: whole }}
-      onPress={() => setWhole((current) => !current)}
-    >
-      {line}
-    </Pressable>
+function ReviewBody(props: { readonly docked: boolean; readonly children: ReactNode }) {
+  return props.docked ? (
+    <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" className="max-h-44">
+      {props.children}
+    </ScrollView>
+  ) : (
+    props.children
   );
 }
 
-/** An ended ask's question on one line; a press shows the whole of it. */
-function KinAskEndedQuestion(props: { readonly text: string }) {
-  const [whole, setWhole] = useState(false);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: whole }}
-      onPress={() => setWhole((current) => !current)}
-    >
-      <Text
-        textRole="body"
-        numberOfLines={whole ? undefined : 1}
-        className="font-t3-medium text-foreground"
-      >
-        {props.text}
-      </Text>
-    </Pressable>
+function AuditTime({
+  choice,
+  environmentId,
+}: {
+  readonly choice: KinChoiceCardView;
+  readonly environmentId: EnvironmentId;
+}) {
+  const chat = useAtomValue(kinClient.chat({ environmentId, input: { chatId: choice.chatId } }));
+  const widget = Option.getOrNull(AsyncResult.value(chat))?.value.widgets.find(
+    (one) => one.widgetId === choice.widgetId,
+  );
+  const at =
+    widget?.closedAt ??
+    choice.dismissed?.atMs ??
+    choice.lapsed?.atMs ??
+    (choice.answer !== null || choice.closed ? widget?.updatedAt : choice.expiresAtMs);
+  return at == null || at === Number.POSITIVE_INFINITY ? null : (
+    <Text textRole="footnote" className="text-foreground-muted">
+      {new Date(at).toLocaleString()}
+    </Text>
   );
 }
 

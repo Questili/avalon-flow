@@ -52,7 +52,6 @@ import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
@@ -389,6 +388,28 @@ function KinGroupDetails(props: {
           </Text>
         </View>
       </View>
+      {canMute && personId !== null ? (
+        <ListSection>
+          <KinWorkToggleRow
+            label="Mute notifications"
+            value={muted}
+            onValueChange={(next) =>
+              void runMute({ environmentId, input: { chatId, muted: next } }).then(props.onChanged)
+            }
+          />
+          {canPin ? (
+            <KinWorkToggleRow
+              label={KIN_CHATS_PIN.setting}
+              value={kinChatPinned(group, new Set([personId]))}
+              onValueChange={(next) =>
+                void runPin({ environmentId, input: { chatId, pinned: next } }).then(
+                  props.onChanged,
+                )
+              }
+            />
+          ) : null}
+        </ListSection>
+      ) : null}
       {problem === null ? null : <ErrorBanner message={problem} />}
       <ListSection title={resolve(KIN_GROUP_FORM.readers)} footer={membersFooter}>
         {members.map((member, index) => {
@@ -441,71 +462,67 @@ function KinGroupDetails(props: {
       </ListSection>
       {choosesAnswerer ? (
         <ListSection
-          title={resolve(KIN_GROUP_FORM.answers)}
-          footer={
-            onlyWhenNamed
-              ? gt`A message that names no agent gets no answer. Name one with @ to ask it.`
-              : silent === null
-                ? KIN_GROUP_FORM.nameAnother
-                : `${silent.name} is retired, so nobody answers until you choose another agent.`
-          }
+          {...(onlyWhenNamed
+            ? {
+                footer: gt`A message that names no agent gets no answer. Name one with @ to ask it.`,
+              }
+            : silent === null
+              ? {}
+              : {
+                  footer: `${silent.name} is retired, so nobody answers until you choose another agent.`,
+                })}
         >
-          {answerers.map((lead, index) => (
-            <ListChoiceRow
-              key={lead.memberId}
-              label={lead.name}
-              leading={<KinAvatar avatar={lead.avatar} size="small" />}
-              selected={!onlyWhenNamed && lead.answers}
-              separated={index > 0}
-              disabled={busy !== null}
-              onPress={() => {
-                if ((!onlyWhenNamed && lead.answers) || lead.principal._tag !== "agent") return;
-                const { agentId } = lead.principal;
+          <Menu
+            title={resolve(KIN_GROUP_FORM.answers)}
+            accessibilityRole="button"
+            accessibilityLabel={resolve(KIN_GROUP_FORM.answers)}
+            actions={[
+              ...answerers.map((lead) => ({
+                id: lead.memberId,
+                title: lead.name,
+                state: !onlyWhenNamed && lead.answers ? ("on" as const) : ("off" as const),
+              })),
+              {
+                id: "__only_when_named__",
+                title: gt`Only when named`,
+                state: onlyWhenNamed ? ("on" as const) : ("off" as const),
+              },
+            ]}
+            onPressAction={({ nativeEvent }) => {
+              if (busy !== null) return;
+              if (nativeEvent.event === "__only_when_named__") {
+                if (onlyWhenNamed) return;
                 void change("lead", "change who answers", () =>
-                  setLead({ environmentId, input: { chatId, agentId } }),
+                  setLead({ environmentId, input: { chatId, agentId: null } }),
                 );
-              }}
-            />
-          ))}
-          <ListChoiceRow
-            label={gt`Only when named`}
-            selected={onlyWhenNamed}
-            separated
-            disabled={busy !== null}
-            onPress={() => {
-              if (onlyWhenNamed) return;
+                return;
+              }
+              const lead = answerers.find((one) => one.memberId === nativeEvent.event);
+              if (lead === undefined) return;
+              if ((!onlyWhenNamed && lead.answers) || lead.principal._tag !== "agent") return;
+              const { agentId } = lead.principal;
               void change("lead", "change who answers", () =>
-                setLead({ environmentId, input: { chatId, agentId: null } }),
+                setLead({ environmentId, input: { chatId, agentId } }),
               );
             }}
-          />
+          >
+            <View pointerEvents="none" className="bg-grouped-card">
+              <ListRowLayout
+                icon="person.2"
+                label={resolve(KIN_GROUP_FORM.answers)}
+                detail={
+                  onlyWhenNamed
+                    ? gt`Only when named`
+                    : (answerers.find((lead) => lead.answers)?.name ?? "…")
+                }
+                disabled={busy !== null}
+              />
+            </View>
+          </Menu>
         </ListSection>
       ) : null}
       {group.chat.teamId === KIN_TEAM_ROOM_TEAM_ID ? (
         <KinTeamRoomTeammates environmentId={environmentId} orgId={orgId} />
-      ) : null}
-      {canMute && personId !== null ? (
-        <ListSection title="Notifications">
-          <KinWorkToggleRow
-            label="Mute notifications"
-            value={muted}
-            onValueChange={(next) =>
-              void runMute({ environmentId, input: { chatId, muted: next } }).then(props.onChanged)
-            }
-          />
-          {canPin ? (
-            <KinWorkToggleRow
-              label={KIN_CHATS_PIN.setting}
-              description={KIN_CHATS_PIN.settingDetail}
-              value={kinChatPinned(group, new Set([personId]))}
-              onValueChange={(next) =>
-                void runPin({ environmentId, input: { chatId, pinned: next } }).then(
-                  props.onChanged,
-                )
-              }
-            />
-          ) : null}
-        </ListSection>
       ) : null}
       {current !== null ? (
         <KinInlineConfirm
@@ -518,11 +535,7 @@ function KinGroupDetails(props: {
         />
       ) : null}
       {canChange && current === null && (!taskChat || canClear) ? (
-        <ListSection
-          {...(taskChat || !deletes
-            ? {}
-            : { footer: gt`Deleting closes the group for everyone in it.` })}
-        >
+        <ListSection>
           {/* A task's chat keeps its task's name and goes with its task. */}
           {taskChat ? null : (
             <ListActionRow
@@ -589,11 +602,15 @@ function KinTeamRoomTeammates(props: {
   return (
     <ListSection
       title={KIN_TEAM_ROOM_TEAMMATES.title}
-      footer={
-        shown === undefined
-          ? KIN_TEAM_ROOM_TEAMMATES.notIn
-          : KIN_TEAM_ROOM_TEAMMATES.companyOn(shown.label)
-      }
+      // Where the owner picks, the row says it; the sentence is for those who only read.
+      {...(canSet
+        ? {}
+        : {
+            footer:
+              shown === undefined
+                ? KIN_TEAM_ROOM_TEAMMATES.notIn
+                : KIN_TEAM_ROOM_TEAMMATES.companyOn(shown.label),
+          })}
     >
       {canSet ? (
         <Menu

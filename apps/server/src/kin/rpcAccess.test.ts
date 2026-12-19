@@ -145,6 +145,7 @@ const MEMBER = [
   "kin.groups.rename",
   "kin.groups.setLead",
   "kin.lead.instructions",
+  "kin.lead.instructions.appendLine",
   "kin.lead.instructions.set",
   "kin.lead.interrupt",
   "kin.leads.list",

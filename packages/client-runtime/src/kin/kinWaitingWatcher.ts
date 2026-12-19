@@ -12,7 +12,9 @@ import {
   kinWaitingAway,
   kinWaitingChat,
   kinWaitingChatView,
+  kinWaitingEdit,
   kinWaitingListView,
+  kinWaitingMove,
   kinWaitingNow,
   kinWaitingSendFailed,
   kinWaitingStep,
@@ -413,6 +415,12 @@ export function createKinWaitingWatcher(options: {
     take: async (key: KinWaitingChatKey, id: string) => (await takeOut(key, id))?.body ?? null,
     /** Remove: true once this window had it and it is gone. */
     remove: async (key: KinWaitingChatKey, id: string) => (await takeOut(key, id)) !== null,
+    /** Puts one waiting message at `to` in the queue (0 goes next). */
+    move: (key: KinWaitingChatKey, id: string, to: number) =>
+      change(key, (current) => kinWaitingMove(current, id, to)),
+    /** Changes a waiting message's words where it stands in the queue. */
+    edit: (key: KinWaitingChatKey, id: string, body: string) =>
+      change(key, (current) => kinWaitingEdit(current, id, body)),
     /** Empties a chat that is no longer one to wait in. */
     clear: (key: KinWaitingChatKey) => change(key, () => KIN_WAITING_EMPTY),
   };

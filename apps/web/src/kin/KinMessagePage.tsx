@@ -1,6 +1,7 @@
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinDocPieceKey, kinDocPieces } from "@t3tools/client-runtime/kin/kinDocs";
 import {
+  kinBriefFold,
   kinLinkedMarkdown,
   kinLinkOf,
   kinLinkTitle,
@@ -15,10 +16,12 @@ import {
   type KinMessageLink,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { type ChatMarkdownContextReference } from "../components/ChatMarkdown";
+import { Button } from "../components/ui/button";
 import { KinMarkdown } from "./KinMarkdown";
 import { cn } from "../lib/utils";
 import { KinEmbedView } from "./KinEmbedView";
@@ -186,31 +189,45 @@ function KinPageSection(props: PageText & { readonly title: string; readonly mar
 
 /**
  * An agent's long or structured message as a page: full column width, no bubble, its headings as
- * headings, each section folding on its own and its figures in place. A brief opens with its
- * greeting and date; the turn's card, when it has one, closes the page.
+ * headings, each section folding on its own and its figures in place. A brief is a card
+ * (`KinBriefCard`); the turn's card, when it has one, closes the page.
  */
 export function KinMessagePage(
   props: PageText & {
     readonly head: { readonly greeting: string; readonly date: string } | null;
     readonly label: string;
     readonly foot?: ReactNode;
+    /** A long brief was folded back: the feed brings its top into view. */
+    readonly onCollapse?: (() => void) | undefined;
   },
 ) {
-  const { head, foot, ...text } = props;
-  const view = kinPageView(props.body, head !== null);
+  const { head, foot, onCollapse, ...text } = props;
+  if (head !== null)
+    return (
+      <KinBriefCard {...text} head={head} foot={foot} onCollapse={onCollapse} label={props.label} />
+    );
   return (
     <article
       aria-label={props.label}
       className="flex w-full min-w-0 flex-col gap-3 py-1 text-sm text-foreground"
     >
-      {head === null ? null : (
-        <header className="flex flex-col gap-0.5">
-          <h2 className="m-0 font-serif text-3xl leading-tight font-normal italic tracking-tight text-foreground">
-            {head.greeting}
-          </h2>
-          <p className="m-0 text-xs text-muted-foreground">{head.date}</p>
-        </header>
-      )}
+      <KinPageBody {...text} brief={false} />
+      {foot === undefined || foot === null ? null : <div className="pt-1">{foot}</div>}
+    </article>
+  );
+}
+
+function KinPageBody(
+  props: PageText & {
+    readonly brief: boolean;
+    /** The part of the body to lay out, when it shows only its start; the whole body by default. */
+    readonly shown?: string;
+  },
+) {
+  const { brief, shown, ...text } = props;
+  const view = kinPageView(shown ?? props.body, brief);
+  return (
+    <>
       {view.lead === null ? null : <KinPageText {...text} markdown={view.lead} />}
       {view.sections.map((section) => (
         <KinPageSection
@@ -220,6 +237,61 @@ export function KinMessagePage(
           markdown={section.markdown}
         />
       ))}
+    </>
+  );
+}
+
+/**
+ * A brief as a calm card: its greeting and date on one line, its first lines, and the rest behind
+ * Read brief. Collapsing a long brief hands back to the feed, which brings the card's top into view.
+ */
+function KinBriefCard(
+  props: PageText & {
+    readonly head: { readonly greeting: string; readonly date: string };
+    readonly label: string;
+    readonly foot: ReactNode;
+    readonly onCollapse: (() => void) | undefined;
+  },
+) {
+  const { head, foot, onCollapse, label, ...text } = props;
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const fold = kinBriefFold(props.body);
+  const folded = fold.hidden > 0 && !open;
+  return (
+    <article
+      aria-label={label}
+      className="flex w-full min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm text-card-foreground"
+    >
+      <header className="flex min-w-0 items-baseline justify-between gap-3">
+        <h2 className="m-0 min-w-0 truncate text-sm font-semibold text-foreground">
+          {head.greeting}
+        </h2>
+        <p className="m-0 shrink-0 text-xs text-muted-foreground tabular-nums">{head.date}</p>
+      </header>
+      <div id={bodyId} className="flex min-w-0 flex-col gap-3">
+        {folded ? (
+          <KinPageBody {...text} brief shown={fold.preview} />
+        ) : (
+          <KinPageBody {...text} brief />
+        )}
+      </div>
+      {fold.hidden === 0 ? null : (
+        <Button
+          size="xs"
+          variant="outline"
+          className="self-start"
+          aria-expanded={!folded}
+          aria-controls={bodyId}
+          onClick={() => {
+            setOpen(folded);
+            if (!folded) onCollapse?.();
+          }}
+        >
+          {folded ? gt`Read brief` : gt`Collapse`}
+        </Button>
+      )}
       {foot === undefined || foot === null ? null : <div className="pt-1">{foot}</div>}
     </article>
   );

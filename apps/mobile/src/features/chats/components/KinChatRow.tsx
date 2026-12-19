@@ -15,9 +15,15 @@ import {
   KIN_CHATS_UNREAD,
   type KinChatListRow,
 } from "@t3tools/client-runtime/kin/kinChatListRows";
+import {
+  KIN_THREAD_GROUP_COPY,
+  type KinThreadStatus,
+} from "@t3tools/client-runtime/kin/kinInboxModel";
+import { KIN_PAUSED_CHAT } from "@t3tools/client-runtime/kin/kinPausedChat";
 import { useMessages } from "gt-react-native";
 import { KinAvatar } from "./KinAvatar";
 import { KinChatSwipe, type KinChatSwipeAction } from "./KinChatSwipe";
+import { KinStatusChip } from "./KinStatusChip";
 import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
 import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
@@ -53,6 +59,8 @@ export function KinChatRow(props: {
   readonly waiting?: string | null;
   /** The first line of what this person typed here and hasn't sent (`kinChatDraftLine`). */
   readonly draft?: string | null;
+  /** Thread waiting status from `kinChatListGroups`; unset outside the grouped inbox. */
+  readonly status?: KinThreadStatus;
 }) {
   const { row } = props;
   const { view } = row;
@@ -61,10 +69,25 @@ export function KinChatRow(props: {
   const taskWords = useKinTaskDiscussWords();
   const resolve = useMessages();
   const task = row.chat.task ?? null;
-  const accessibilityLabel =
+  const baseLabel =
     task === null
       ? props.accessibilityLabel
       : `${task.late ? taskWords.lateTaskChat : taskWords.taskChat}, ${props.accessibilityLabel}`;
+  const statusLabel =
+    row.needsYou || props.status === undefined
+      ? null
+      : props.status === "stalled"
+        ? `${KIN_THREAD_GROUP_COPY.stalled}.`
+        : props.status === "covered"
+          ? `${KIN_THREAD_GROUP_COPY.covered}.`
+          : null;
+  const accessibilityLabel = [
+    baseLabel,
+    row.paused ? `${resolve(KIN_PAUSED_CHAT.label)}.` : null,
+    statusLabel,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
   const content = (
     <>
       {task === null ? (
@@ -135,11 +158,22 @@ export function KinChatRow(props: {
               </Text>
               {props.draft}
             </Text>
+          ) : row.paused ? (
+            <Text
+              textRole="footnote"
+              numberOfLines={kinLines(1, grows)}
+              className="min-w-0 flex-1 text-foreground-muted"
+            >
+              {resolve(KIN_PAUSED_CHAT.label)}
+            </Text>
           ) : row.working ? (
             <Text
               textRole="footnote"
               numberOfLines={kinLines(1, grows)}
-              className="min-w-0 flex-1 font-t3-medium text-primary"
+              className={cn(
+                "min-w-0 flex-1 font-t3-medium",
+                props.status === "stalled" ? "text-warning-foreground" : "text-primary",
+              )}
             >
               Working…
             </Text>
@@ -165,6 +199,19 @@ export function KinChatRow(props: {
             <Text textRole="caption" className="font-t3-bold text-warning-foreground">
               Needs you
             </Text>
+          ) : props.status === "stalled" ? (
+            <KinStatusChip tone="warning" label={KIN_THREAD_GROUP_COPY.stalled} />
+          ) : props.status === "covered" ? (
+            <View className="flex-row items-center gap-1">
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+                className="size-1.5 rounded-full bg-foreground-muted"
+              />
+              <Text textRole="caption" className="text-foreground-muted">
+                {KIN_THREAD_GROUP_COPY.covered}
+              </Text>
+            </View>
           ) : null}
           {row.quietNew ? (
             <View

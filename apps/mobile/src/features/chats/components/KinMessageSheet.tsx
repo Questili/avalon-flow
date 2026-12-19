@@ -72,9 +72,9 @@ export const kinMessageExcerpt = (body: string) => body.replace(/\s+/g, " ").tri
 const ALL_ROWS = [KIN_PICKER_REACTIONS.slice(0, PER_ROW), KIN_PICKER_REACTIONS.slice(PER_ROW)];
 
 /**
- * A message's long-press sheet: five reactions and More on top, then what the reply names to open,
- * then Copy and Select text. Reply and mark as unread are left out until Kin can do them: the lead
- * never reads `replyTo`, and read state only moves forward.
+ * A message's long-press sheet: one row of quick reactions with More, then Reply, Copy and Select
+ * text in one group, then what the reply names to open. Mark as unread is left out: read state
+ * only moves forward.
  */
 export function KinMessageSheet(props: {
   readonly body: string;
@@ -86,6 +86,8 @@ export function KinMessageSheet(props: {
   /** What the reply names, each a row that opens it (`kinReplyButtons`). */
   readonly opens: ReadonlyArray<KinReplyButton>;
   readonly onOpen: (to: KinMessageLinkTarget) => void;
+  /** Quotes this message in the composer; absent where the chat takes no replies. */
+  readonly onReply?: (() => void) | null;
   /** Developer mode: opens the developer screen on this reply or unanswered message. */
   readonly developer?: { readonly label: string; readonly onPress: () => void } | null;
   readonly onClose: () => void;
@@ -201,6 +203,41 @@ export function KinMessageSheet(props: {
               ))}
             </View>
           )}
+          {hasBody || props.onReply != null ? (
+            <ListSection>
+              {props.onReply == null ? null : (
+                <ListActionRow
+                  icon="arrow.uturn.backward"
+                  label={gt({ context: "verb, replies to this message" })`Reply`}
+                  onPress={() => {
+                    onClose();
+                    props.onReply?.();
+                  }}
+                />
+              )}
+              {hasBody ? (
+                <>
+                  <View className={cn(props.onReply != null && "border-t border-border-subtle")}>
+                    <ListActionRow
+                      icon="doc.on.doc"
+                      label={gt({ context: "verb, copies the message text" })`Copy`}
+                      onPress={() => {
+                        copyTextWithHaptic(props.body, { target: "kin-message" });
+                        onClose();
+                      }}
+                    />
+                  </View>
+                  <View className="border-t border-border-subtle">
+                    <ListActionRow
+                      icon="text.alignleft"
+                      label={gt`Select text`}
+                      onPress={() => setSelecting(true)}
+                    />
+                  </View>
+                </>
+              ) : null}
+            </ListSection>
+          ) : null}
           {props.opens.length === 0 ? null : (
             <ListSection>
               {props.opens.map((open, index) => (
@@ -218,25 +255,6 @@ export function KinMessageSheet(props: {
               ))}
             </ListSection>
           )}
-          {hasBody ? (
-            <ListSection>
-              <ListActionRow
-                icon="doc.on.doc"
-                label={gt({ context: "verb, copies the message text" })`Copy`}
-                onPress={() => {
-                  copyTextWithHaptic(props.body, { target: "kin-message" });
-                  onClose();
-                }}
-              />
-              <View className="border-t border-border-subtle">
-                <ListActionRow
-                  icon="text.alignleft"
-                  label={gt`Select text`}
-                  onPress={() => setSelecting(true)}
-                />
-              </View>
-            </ListSection>
-          ) : null}
           {props.developer == null ? null : (
             <ListSection>
               <ListActionRow

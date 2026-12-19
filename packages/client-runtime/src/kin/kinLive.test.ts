@@ -9,11 +9,14 @@ import {
   applyKinPresence,
   createKinLabelHold,
   kinComposerAction,
+  kinComposerStopTargets,
   kinMayStopAgent,
   kinStopPending,
   kinStopsNow,
   KIN_STOP_PENDING_MAX_MS,
+  kinWorkGerund,
   kinWorkingLines,
+  kinWorkTrailText,
   kinWaitingAskHeld,
 } from "./kinLive.ts";
 
@@ -483,5 +486,66 @@ describe("kinWorkingLines label hold", () => {
       [finance, "Thinking", "offer"],
     ]);
     hold.dispose();
+  });
+});
+
+describe("kinComposerStopTargets", () => {
+  const two = [
+    presence({ agentId: finance, wakeupId: "w2" as KinWakeupId, startedAt: iso(5) }),
+    presence(),
+  ];
+  const anyone = () => true;
+
+  it("keeps Stop in reach while the box has words, where the old swap shows Send", () => {
+    const input = { presence: two, mayStop: anyone, stops: new Map(), sentAt: null, now: START };
+    expect(kinComposerAction({ ...input, hasContent: true })).toEqual({ kind: "send" });
+    expect(kinComposerStopTargets(input)).toEqual({
+      targets: [
+        { agentId: ada, wakeupId: "w1" },
+        { agentId: finance, wakeupId: "w2" },
+      ],
+      stopping: false,
+      several: true,
+    });
+  });
+
+  it("says stopping once every run is stopping, and nothing where none may be stopped", () => {
+    const stops = new Map([["w1", "stopping" as const]]);
+    expect(kinComposerStopTargets({ presence: [presence()], mayStop: anyone, stops })).toEqual({
+      targets: [],
+      stopping: true,
+      several: false,
+    });
+    expect(
+      kinComposerStopTargets({ presence: two, mayStop: () => false, stops: new Map() }),
+    ).toBeNull();
+  });
+});
+
+describe("kinWorkGerund", () => {
+  it.each([
+    ["check_email", "Checking email…"],
+    ["Update tasks", "Updating tasks…"],
+    ["mcp__kin__run_report", "Running report…"],
+    ["kin_create_task", "Creating task…"],
+    ["Reading bills", "Reading bills…"],
+    ["Making a doc.", "Making a doc…"],
+    ["Can you look at this", "Can you look at this…"],
+    ["", "Working…"],
+  ])("%j reads %j", (label, text) => {
+    expect(kinWorkGerund(label)).toBe(text);
+  });
+});
+
+describe("kinWorkTrailText", () => {
+  it("puts a working label in -ing words and leaves held and stalled lines as they read", () => {
+    expect(kinWorkTrailText(presence({ state: "working", label: "search_mail" }), START)).toBe(
+      "Searching mail…",
+    );
+    expect(kinWorkTrailText(presence({ state: "thinking", label: null }), START)).toBe("Thinking…");
+    expect(kinWorkTrailText(presence({ state: "paused", label: "Hold" }), START)).toBe("Hold");
+    expect(
+      kinWorkTrailText(presence({ state: "stalled", since: iso(0) }), START + 5 * 60_000),
+    ).toBe("No output for 5 min");
   });
 });

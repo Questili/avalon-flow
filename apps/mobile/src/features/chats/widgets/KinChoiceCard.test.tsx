@@ -1,6 +1,6 @@
 import type { EnvironmentId, KinPersonId, KinWidget, KinWidgetsActInput } from "@t3tools/contracts";
 import type { ReactNode, Ref } from "react";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -20,7 +20,11 @@ const harness = vi.hoisted(() => ({
     providers: { atom: "providers" },
     allowed: { atom: "allowed" },
     people: { atom: "people" },
+    chat: { atom: "chat" },
   },
+  atomValues: new Map<object, unknown>(),
+  atomListeners: new Set<() => void>(),
+  atomVersion: 0,
   /** What `kin.asks.get` gives this reader, by ask id; any other id reads as a line. */
   asks: new Map<string, KinWidget>(),
   askReads: [] as Array<string>,
@@ -92,15 +96,25 @@ vi.mock("react-native", () => {
 });
 vi.mock("@effect/atom-react", async () => {
   const { AsyncResult } = await import("effect/reactivity");
+  const subscribe = (listener: () => void) => {
+    harness.atomListeners.add(listener);
+    return () => harness.atomListeners.delete(listener);
+  };
   return {
     useAtomValue: (atom: object) => {
       const { atoms } = harness;
+      useSyncExternalStore(
+        subscribe,
+        () => harness.atomVersion,
+        () => harness.atomVersion,
+      );
       if (atom === atoms.catalog) return { isReady: false, entries: new Map() };
       if (atom === atoms.access) return "owner";
       if (atom === atoms.providers) return [];
       if (atom === atoms.allowed) return true;
       if (atom === atoms.drafts) return harness.drafts;
       if (atom === atoms.uploads) return harness.uploads;
+      if (atom === atoms.chat) return AsyncResult.initial();
       if (atom === atoms.people)
         return AsyncResult.success({
           people: [
@@ -120,15 +134,18 @@ vi.mock("@effect/atom-react", async () => {
             : { kind: "card", ask: { askId, chatId: widget.chatId, widget } },
         );
       }
-      // A derived atom of the card's own (an ask's files) reads the atoms above.
-      if ("read" in atom && typeof atom.read === "function")
-        return (atom.read as (get: (inner: object) => unknown) => unknown)((inner) =>
-          inner === atoms.drafts
-            ? harness.drafts
-            : inner === atoms.uploads
-              ? harness.uploads
-              : undefined,
-        );
+      // A derived or writable atom of the card's own (files, reviewState).
+      if ("read" in atom && typeof atom.read === "function") {
+        return harness.atomValues.has(atom)
+          ? harness.atomValues.get(atom)
+          : (atom.read as (get: (inner: object) => unknown) => unknown)((inner) =>
+              inner === atoms.drafts
+                ? harness.drafts
+                : inner === atoms.uploads
+                  ? harness.uploads
+                  : harness.atomValues.get(inner),
+            );
+      }
       throw new Error("An atom this test doesn't know");
     },
   };
@@ -141,6 +158,9 @@ vi.mock("../state/kinClient", () => {
       connectionSetSendFrom: command,
       connectionSendEdited: command,
       connectionSaveEdited: command,
+      send: command,
+      instructionsAppendLine: command,
+      chat: () => harness.atoms.chat,
       people: () => harness.atoms.people,
       chatMembers: ({ input }: { readonly input: { readonly chatId: string } }) => ({
         membersOf: input.chatId,
@@ -183,7 +203,24 @@ vi.mock("../../../state/server", () => ({
 vi.mock("../../../state/atom-registry", () => ({
   appAtomRegistry: {
     refresh: () => {},
-    get: (atom: unknown) => (atom === harness.atoms.uploads ? harness.uploads : undefined),
+    set: (atom: object, value: unknown) => {
+      harness.atomValues.set(atom, value);
+      harness.atomVersion += 1;
+      for (const listener of harness.atomListeners) listener();
+    },
+    get: (atom: unknown) => {
+      if (atom === harness.atoms.uploads) return harness.uploads;
+      if (atom === harness.atoms.allowed) return true;
+      if (typeof atom === "object" && atom !== null) {
+        if (harness.atomValues.has(atom)) return harness.atomValues.get(atom);
+        if ("read" in atom && typeof atom.read === "function") {
+          return (atom.read as (get: (inner: object) => unknown) => unknown)((inner) =>
+            harness.atomValues.get(inner),
+          );
+        }
+      }
+      return undefined;
+    },
   },
 }));
 vi.mock("../../../components/ui/AppText", () => ({
@@ -325,6 +362,7 @@ vi.mock("../components/KinDocRefs", () => ({ KinDocRefs: () => null }));
 vi.mock("../components/KinMessagePage", () => ({
   KinLinkedText: ({ markdown }: Props) => <span>{markdown as string}</span>,
   KinMessagePage: () => null,
+  useKinInlineImages: () => () => null,
   useKinOpenTarget: () => () => {},
 }));
 
@@ -401,6 +439,7 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidge
 function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   harness.asks.clear();
+  harness.atomValues.clear();
   harness.askReads.length = 0;
   harness.askInputs.length = 0;
   harness.posted.length = 0;
@@ -484,7 +523,7 @@ it.each([
   },
 );
 
-it("a card waiting for its answer shows its whole long detail; once answered it folds", () => {
+it("a card waiting for its answer shows its whole long detail; once answered it collapses and folds", () => {
   using screen = setup();
   const detail = Array.from({ length: 30 }, (_, at) => `Invented term ${at + 1}.`).join("\n");
   screen.render(card(oneAsk(null, { detail })));
@@ -504,9 +543,12 @@ it("a card waiting for its answer shows its whole long detail; once answered it 
       }),
     ),
   );
-  expect(screen.container.textContent).toContain("Show more");
+  // Settled cards collapse to a 1-line ReviewStatusLine until expanded; expanded detail stays folded.
   expect(screen.container.textContent).not.toContain("Invented term 30.");
   expect(harness.announced).toEqual(["Record correction."]);
+  act(() => screen.container.querySelector<HTMLElement>('[role="button"]')!.click());
+  expect(screen.container.textContent).toContain("Show more");
+  expect(screen.container.textContent).not.toContain("Invented term 30.");
 });
 
 it("tells a screen reader once when a card settles, never for one already settled", () => {
@@ -817,7 +859,7 @@ it("a typed answer on its way spins only the box's Send, not Something else too"
   ]);
 });
 
-it("an edited mail shows who it goes from, to and its subject beside Send, while it sends", async () => {
+it("an edited mail morphs Confirm to Confirm edits and keeps its fields above the button while it sends", async () => {
   using screen = setup();
   const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   const mail = oneAsk(undefined, {
@@ -840,7 +882,6 @@ it("an edited mail shows who it goes from, to and its subject beside Send, while
     },
   });
   screen.render(card(mail, "rhea", true));
-  act(() => screen.button("Edit").click());
   const field = (name: string) =>
     screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
   act(() => {
@@ -850,20 +891,16 @@ it("an edited mail shows who it goes from, to and its subject beside Send, while
   let release: () => void = () => {};
   harness.hold = new Promise((resolve) => (release = resolve));
   try {
-    await act(async () => screen.button("Send edited mail").click());
-    const line = (said: string) =>
-      [...screen.container.querySelectorAll("span")].find(
-        (one) => one.textContent?.replaceAll("\u200b", "") === said,
-      );
-    const to = line("To billing@orbitdental.example");
-    expect(to).toBeDefined();
-    expect(line("Subject Invoice")).toBeDefined();
-    expect(line("From rhea@ambermill.example")).toBeDefined();
-    // The mail on its way goes to the address typed, and who and what sit right above the
-    // buttons, so they stay beside Send while it sends.
+    await act(async () => screen.button("Confirm edits").click());
+    expect(field("To").value).toBe("billing@orbitdental.example");
+    expect(field("Subject").value).toBe("Invoice");
+    expect(screen.container.textContent?.replaceAll("\u200b", "")).toContain(
+      "From rhea@ambermill.example",
+    );
+    // The mail on its way goes to the address typed, and the inline fields stay above Confirm edits while it sends.
     expect(JSON.stringify(harness.posted)).toContain("billing@orbitdental.example");
-    expect(before(to!, screen.button("Send edited mail"))).toBe(true);
-    expect(before(screen.button("Send edited mail"), screen.button("Discard edits"))).toBe(true);
+    expect(before(field("To"), screen.button("Confirm edits"))).toBe(true);
+    expect(before(screen.button("Confirm edits"), screen.button("Discard edits"))).toBe(true);
   } finally {
     harness.hold = null;
     await act(async () => release());
@@ -1193,8 +1230,12 @@ it("an ended ask keeps what was asked and says who chose it; words keep the pers
   expect(
     screen.text("Meera Shah chose “Record correction”. Recorded ₹1,16,820 with the fee."),
   ).not.toBeNull();
-  expect(screen.text("Dispatch is told Meera Shah answered.")).not.toBeNull();
+  // Collapsed 1-line ReviewStatusLine has no action buttons and expands to show who was told.
   expect(screen.buttons()).toEqual([]);
+  act(() => screen.container.querySelector<HTMLElement>('[role="button"]')!.click());
+  expect(screen.text("Dispatch is told Meera Shah answered.")).not.toBeNull();
+  // Collapse again before swapping props in the same screen instance.
+  act(() => screen.container.querySelector<HTMLElement>('[role="button"]')!.click());
 
   screen.render(
     card(
@@ -1258,10 +1299,14 @@ it("a long answered line shows two lines until pressed, then the whole of it", (
       closedAt: "2026-11-30T09:00:00.000Z",
     } as KinWidget),
   );
-  const line = () => screen.text(`You answered: “${said}”`)!;
-  expect(line().dataset.lines).toBe("2");
-  act(() => (line().parentElement as HTMLElement).click());
-  expect(line().dataset.lines).toBeUndefined();
+  // Collapsed to a 1-line ReviewStatusLine until pressed, then reveals the full unclamped answered line.
+  const collapsed = screen.container.querySelector<HTMLElement>('[data-lines="1"]')!;
+  expect(collapsed.textContent).toContain(`You answered: “${said}”`);
+  act(() => screen.container.querySelector<HTMLElement>('[role="button"]')!.click());
+  const expanded = [...screen.container.querySelectorAll<HTMLElement>("span")].find(
+    (one) => one.textContent === `You answered: “${said}”` && one.dataset.lines === undefined,
+  );
+  expect(expanded).toBeDefined();
 
   screen.render(
     card({
@@ -1498,14 +1543,14 @@ it("an owner reading a teammate's email-approval card sees the email details wit
   expect(screen.buttons().map((b) => b.textContent)).not.toContain("Cancel");
   expect(screen.buttons().map((b) => b.textContent)).not.toContain("Edit");
 
-  // Zoya (whose mail it is) sees Confirm and Cancel buttons without the owner-only notice.
+  // Zoya (whose mail it is) sees Confirm and Decline buttons without the owner-only notice.
   screen.render(card(zoyaMail, "zoya", false));
   expect(screen.buttons().map((b) => b.textContent)).toContain("Confirm");
-  expect(screen.buttons().map((b) => b.textContent)).toContain("Cancel");
+  expect(screen.buttons().map((b) => b.textContent)).toContain("Decline");
   expect(screen.container.textContent).not.toContain("Only Zoya Iyer can confirm this.");
 });
 
-it("a send card's Confirm is its main button, and the buttons stay together above what each does", () => {
+it("a send card's Confirm is its main button beside Decline without a separate legend", () => {
   using screen = setup();
   const mail = oneAsk(undefined, {
     question: "Send this email from Outlook?",
@@ -1538,8 +1583,6 @@ it("a send card's Confirm is its main button, and the buttons stay together abov
   });
   screen.render(card(mail, "rhea", true));
   expect(screen.button("Confirm").dataset.tone).toBe("primary");
-  expect(screen.button("Cancel").dataset.tone).toBe("outline");
-  const lastButton = screen.buttons().at(-1)!;
-  const said = screen.text("Sends what this card shows, as it shows it.")!;
-  expect(before(lastButton, said)).toBe(true);
+  expect(screen.button("Decline").dataset.tone).toBe("outline");
+  expect(before(screen.button("Confirm"), screen.button("Decline"))).toBe(true);
 });
