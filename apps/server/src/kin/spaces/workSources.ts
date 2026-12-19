@@ -658,7 +658,10 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
   if (!source) return;
   const plainTask = list === "work" && viewer._tag === "people" && source.leadsProject !== 1;
   const strictClient = plainTask || (customDef !== null && viewer._tag === "people");
-  const checklist = stepsOf(source);
+  const checklist =
+    customDef?.steps === true
+      ? stepsOf({ registerId: "work", stepsJson: source.stepsJson })
+      : stepsOf(source);
   const parentIds = [source.projectId, source.partyId].filter((id): id is string => id !== null);
   const parents =
     clientsOn && parentIds.length > 0
@@ -728,7 +731,13 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
     ...(children.length ? { children } : {}),
     ...(source.shownNotes.trim() ? { brief: source.shownNotes.trim() } : {}),
     ...(list === "work" && source.urgent ? { urgent: true as const } : {}),
-    ...(checklist.length && (!customDef || customDef.steps === true) ? { checklist } : {}),
+    ...(customDef
+      ? customDef.steps === true
+        ? { checklist }
+        : {}
+      : checklist.length
+        ? { checklist }
+        : {}),
     ...(project ? { project } : {}),
     ...(party ? { party } : {}),
     ...(milestone ? { milestone: milestone.title } : {}),
