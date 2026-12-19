@@ -55,6 +55,21 @@ export const registerOpen = Effect.fn("KinSpaces.registerOpen")(function* (
   return true;
 });
 
+export const actionGateAllowed = Effect.fn("KinSpaces.actionGateAllowed")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  def: ListDef,
+  action: KinRegisterAction,
+) {
+  if (viewer.keyed || (action.gate === "owner_level" && viewer._tag !== "ownerLevel")) return false;
+  return yield* registerOpen(orgId, viewer, {
+    ...defaults,
+    place: action.gate === "clients" || action.gate === "money" ? action.gate : "none",
+    requiresBooks:
+      action.gate === "books" || def.payments === true || def.visibility?.requiresBooks === true,
+  });
+});
+
 /** The same projected row and gate decide the offer on the record and each gateway request. */
 export const actionAvailable = Effect.fn("KinSpaces.actionAvailable")(function* (
   orgId: KinOrgId,
@@ -65,9 +80,7 @@ export const actionAvailable = Effect.fn("KinSpaces.actionAvailable")(function* 
   action: KinRegisterAction,
 ) {
   if (
-    viewer.keyed ||
     !row.can.edit ||
-    (action.gate === "owner_level" && viewer._tag !== "ownerLevel") ||
     !actionApplies(action, row.values) ||
     (action.when && !fields.some((f) => f.name === action.when?.field)) ||
     Object.keys(action.patch).some(
@@ -78,10 +91,5 @@ export const actionAvailable = Effect.fn("KinSpaces.actionAvailable")(function* 
         (row.can.states && !row.can.states.some((s) => s === action.patch.state))))
   )
     return false;
-  return yield* registerOpen(orgId, viewer, {
-    ...defaults,
-    place: action.gate === "clients" || action.gate === "money" ? action.gate : "none",
-    requiresBooks:
-      action.gate === "books" || def.payments === true || def.visibility?.requiresBooks === true,
-  });
+  return yield* actionGateAllowed(orgId, viewer, def, action);
 });

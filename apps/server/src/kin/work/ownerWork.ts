@@ -1806,19 +1806,6 @@ export const update = Effect.fn("KinWork.update")(function* (
   // A teammate's task is read only inside the write, so an earlier read decides nothing.
   const row = viewer.teammate ? undefined : yield* inList(input.orgId, input.key, "work");
   const defined = row !== undefined && !isBuiltIn(row.registerId);
-  if (defined && (yield* RegisterActionKey) !== row.key) {
-    const def = yield* listDef(input.orgId, row.registerId).pipe(workFailure);
-    if (
-      def?.actions?.length &&
-      (yield* governedTransition(input.orgId, KIN_OWNER_LEVEL, def, row.key, input).pipe(
-        workFailure,
-      ))
-    )
-      return yield* new KinChatError({
-        reason: "invalid_state",
-        message: "Use the list action for this change.",
-      });
-  }
   if (
     row !== undefined &&
     !defined &&
@@ -1850,7 +1837,9 @@ export const update = Effect.fn("KinWork.update")(function* (
   // The files are checked and kept in one transaction, so none slips in between the two.
   const withFiles =
     input.fields === undefined || row === undefined
-      ? save
+      ? defined
+        ? sql.withTransaction(save).pipe(workFailure)
+        : save
       : sql
           .withTransaction(
             ownFiles(person, row.fieldsJson, input.fields).pipe(Effect.andThen(save)),
@@ -2124,6 +2113,24 @@ const change = Effect.fn("KinWork.change")(function* (
           return yield* notFound(key);
       }
       const before = yield* records.get(orgId, key);
+      if (
+        !viewer.teammate &&
+        before !== undefined &&
+        !isBuiltIn(before.registerId) &&
+        (yield* RegisterActionKey) !== before.key
+      ) {
+        const def = yield* listDef(orgId, before.registerId).pipe(workFailure);
+        if (
+          def?.actions?.length &&
+          (yield* governedTransition(orgId, KIN_OWNER_LEVEL, def, before.key, patch).pipe(
+            workFailure,
+          ))
+        )
+          return yield* new KinChatError({
+            reason: "invalid_state",
+            message: "Use the list action for this change.",
+          });
+      }
       if (
         link === undefined &&
         before?.registerId === "work" &&

@@ -838,6 +838,35 @@ describe("Declarative Spaces across six audiences", () => {
         const values = (yield* read("owner", "checks", row.key)).opened![0]!.row.values;
         assert.strictEqual(values.reviewed, "yes");
         assert.isNull(values.checked);
+
+        // `when.field` detour: a member without owner_level cannot clear `tier` off `senior` to skip Confirm.
+        yield* make("tiers", {
+          fields: [{ label: "Tier", type: "choice", choices: ["junior", "senior"] }],
+          actions: [
+            {
+              ...action("Approve senior", "owner_level"),
+              id: "approve_senior",
+              when: { field: "tier", equals: "senior" },
+            },
+          ],
+        });
+        const senior = yield* add("tiers", "Principal", { tier: "senior" });
+        const deniedTier = yield* Effect.flip(
+          Spaces.change(caller("kin.spaces.change", "member"), {
+            orgId,
+            space: spaceOf("tiers"),
+            change: {
+              _tag: "edit",
+              list: "list:tiers",
+              ...senior,
+              values: { tier: "junior" },
+            },
+          }),
+        );
+        assert.strictEqual(deniedTier.message, "Use the list action for this change.");
+        // Owner-level passes the gate and can still reclassify `tier` without getting stuck.
+        const reclassified = yield* edit("tiers", senior, { tier: "junior" });
+        assert.strictEqual(reclassified.rev, senior.rev + 1);
       }).pipe(Effect.provide(layer)),
   );
   it("evaluates only finite results in order and propagates unavailable operands", () => {
