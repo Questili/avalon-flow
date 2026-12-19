@@ -279,6 +279,9 @@ export const SHARED_TOOLS = {
   // Like a chart, in the sealed frame; its figures are checked against everyone behind the
   // turn (`KinLevelGate.visual`).
   kin_visual: "allowed",
+  // Its words are checked against everyone behind the turn (`KinLevelGate.ui`); each reader's
+  // Space rows are read with their own rights when they open it, never by the turn.
+  kin_ui: "allowed",
   kin_chat_read: inAskedChat,
   // Helpers read as this turn, so each of their calls passes this turn's gates (`helperTurn`).
   kin_helpers: "allowed",

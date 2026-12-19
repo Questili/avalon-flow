@@ -433,7 +433,6 @@ export const KIN_LEFT_FIELD = "kin:left";
 export const KIN_DEAL_STEP_FIELD = "kin:step";
 
 export const KIN_RECORD_COMMENT_MAX = 4_000;
-export const KIN_RECORD_COMMENT_FILES_MAX = 8;
 /**
  * A note on an entry from anyone who sees it, a person or an agent. It never changes the entry.
  * A removed one keeps its place with no words or files.

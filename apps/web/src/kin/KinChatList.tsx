@@ -706,7 +706,7 @@ export function KinChatListItem(props: {
   const canPin = useAtomValue(kinClient.pin.permissionAtom(props.environmentId));
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
   const canMute = useAtomValue(kinClient.mute.permissionAtom(props.environmentId));
-  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
+  const runMute = useAtomCommand(kinClient.mute, messages(KIN_CHAT_COPY.muting));
   const canMarkUnread = useAtomValue(kinClient.markUnread.permissionAtom(props.environmentId));
   const runMarkUnread = useAtomCommand(kinClient.markUnread, KIN_CHATS_UNREAD.failed);
   const [menuOpen, setMenuOpen] = useState(false);

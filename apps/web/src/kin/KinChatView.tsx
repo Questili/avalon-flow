@@ -975,6 +975,14 @@ function KinChatFeed(props: {
               ? () => composerHandle.current?.reply(kinReplyTarget(message, authorOf(item)))
               : null
           }
+          onUiReply={
+            canReply
+              ? (text) => {
+                  restoreDraft(draftKey, text);
+                  composerRef.current?.focus();
+                }
+              : undefined
+          }
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           previewKey={previewKey}
           connected={connected}
@@ -1931,7 +1939,7 @@ function KinComposer(props: {
                     pending !== null
                       ? kinDocAskPlaceholder(pending)
                       : props.onlyWhenNamed
-                        ? gt`Name an agent with @ to get an answer`
+                        ? m(KIN_CHAT_COPY.nameAgent)
                         : `Message ${recipient}`
                   }
                   onChange={(event) => {

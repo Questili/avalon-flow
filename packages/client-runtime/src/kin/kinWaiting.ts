@@ -19,8 +19,6 @@ export const KIN_WAITING_LANDING_GRACE_MS = 3_000;
 export const KIN_WAITING_NEXT_RUN_MS = 30_000;
 /** Away from the front this long or more, everything waiting on the phone is held on return. */
 export const KIN_WAITING_AWAY_MS = 30_000;
-/** Rows shown before "Show N more". */
-export const KIN_WAITING_ROWS = 3;
 
 /** Why a message stopped waiting. Every reason is the person's tap from here. */
 export type KinHeldReason =

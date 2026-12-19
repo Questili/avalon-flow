@@ -1,5 +1,5 @@
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { kinDocPieceKey, kinDocPieces } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinDocPieceKey, kinMessagePieces } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   kinBriefFold,
   kinLinkedMarkdown,
@@ -13,6 +13,8 @@ import {
   KinPersonId,
   type EnvironmentId,
   type KinEmbed,
+  type KinUiRef,
+  type KinUiSubscribeInput,
   type KinMessageLink,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -135,11 +137,14 @@ interface PageText extends Where {
   /** The whole body and its figures, so a block in any part finds the figure drawn for it. */
   readonly body: string;
   readonly embeds: ReadonlyArray<KinEmbed> | undefined;
+  readonly ui?: readonly KinUiRef[] | undefined;
+  readonly uiTarget?: Pick<KinUiSubscribeInput, "chatId" | "messageId"> | undefined;
+  readonly onUiReply?: ((text: string) => void) | undefined;
 }
 
 /** A stretch of a page: its words with their links, and each figure in its place. */
 function KinPageText(props: PageText & { readonly markdown: string }) {
-  const pieces = kinDocPieces(props.markdown, props);
+  const pieces = kinMessagePieces(props.markdown, props);
   return pieces.map((piece, index) =>
     piece.type === "text" ? (
       <KinLinkedMarkdown key={kinDocPieceKey(piece, index)} {...props} markdown={piece.text} />
@@ -149,6 +154,8 @@ function KinPageText(props: PageText & { readonly markdown: string }) {
           environmentId={props.environmentId}
           orgId={KinOrgId.make(props.orgId)}
           embed={piece.embed}
+          uiTarget={props.uiTarget}
+          onUiReply={props.onUiReply}
         />
       </div>
     ),

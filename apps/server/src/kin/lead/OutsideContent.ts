@@ -178,6 +178,8 @@ export const OUTSIDE_TOOLS = {
   message_replace: "allowed",
   kin_chart: "allowed",
   kin_visual: "allowed",
+  // Declarative, drawn by the app: it loads no web address and runs no markup.
+  kin_ui: "allowed",
   kin_chat_read: "allowed",
   // Only on its person's own typed message in their own chat; hits read after outside text are marked.
   kin_chat_search: "allowed",

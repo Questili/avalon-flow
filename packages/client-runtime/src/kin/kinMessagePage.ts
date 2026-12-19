@@ -19,7 +19,11 @@ import {
   formatComposerContextHref,
   parseComposerContextHref,
 } from "@t3tools/shared/composerContextReferences";
-import { kinDocBlockIndex, kinDocBlocks, kinDocParts } from "@t3tools/shared/kinDocBlocks";
+import {
+  kinMessageEmbedFor,
+  kinMessageBlocks,
+  kinMessageParts,
+} from "@t3tools/shared/kinDocBlocks";
 
 /**
  * How a message is drawn: a bubble, or a page (an agent's long or structured message, or one
@@ -27,10 +31,10 @@ import { kinDocBlockIndex, kinDocBlocks, kinDocParts } from "@t3tools/shared/kin
  */
 export type KinMessageLayout = "bubble" | "page";
 
-type Shaped = Pick<KinMessage, "author" | "body" | "form" | "status" | "embeds">;
+type Shaped = Pick<KinMessage, "author" | "body" | "form" | "status" | "embeds" | "ui">;
 
 export function kinMessageLayout(message: Shaped): KinMessageLayout {
-  return kinMessageShape(message);
+  return kinMessageShape(message.ui?.length ? { ...message, embeds: message.ui } : message);
 }
 
 /** A brief's greeting and date over its page; null for every other page. */
@@ -42,30 +46,31 @@ export function kinPageHead(
 }
 
 /** The text Copy gives: the body with each figure as its title in brackets. */
-export const kinMessageCopyText = (message: Pick<KinMessage, "body" | "embeds">) =>
+export const kinMessageCopyText = (message: Pick<KinMessage, "body" | "embeds" | "ui">) =>
   kinMessageText(message, (title) => `[${title}]`);
 
 /** The body with each figure as its title, as `figure` writes it. */
 export function kinMessageText(
-  message: Pick<KinMessage, "body" | "embeds">,
+  message: Pick<KinMessage, "body" | "embeds" | "ui">,
   figure: (title: string) => string,
 ): string {
-  const blocks = kinDocBlocks(message.body);
-  return kinDocParts(message.body)
+  return kinMessageParts(message.body)
     .map((part) => {
       if (part.type === "text") return part.text.replace(/^\n+|\n+$/g, "");
-      const { kind, content, info } = part.block;
-      const embed = message.embeds?.[kinDocBlockIndex(blocks, kind, content)];
+      const { kind, info } = part.block;
+      const embed = kinMessageEmbedFor(message, part.block);
       const title =
         embed?._tag === "chart"
           ? embed.chart.title
-          : embed?._tag === "visual"
+          : embed?._tag === "visual" || embed?._tag === "ui"
             ? embed.title
             : info !== ""
               ? info
               : kind === "chart"
                 ? "Chart"
-                : "Visual";
+                : kind === "ui"
+                  ? "Figure"
+                  : "Visual";
       return figure(title);
     })
     .join("\n\n");
@@ -220,7 +225,7 @@ const PAGE_LINES = 22;
 const FIRST_SECTION_SLACK = 1.5;
 
 function kinTextSize(markdown: string) {
-  const figures = kinDocBlocks(markdown);
+  const figures = kinMessageBlocks(markdown);
   return {
     chars: kinPlainBody(markdown).length,
     lines:

@@ -190,7 +190,7 @@
   "packages/client-runtime/src/kin/kinChatScreen.ts": 1,
   "packages/client-runtime/src/kin/kinChatWorking.ts": 6,
   "packages/client-runtime/src/kin/kinCheckIns.ts": 15,
-  "packages/client-runtime/src/kin/kinChoicePresentation.ts": 20,
+  "packages/client-runtime/src/kin/kinChoicePresentation.ts": 19,
   "packages/client-runtime/src/kin/kinCompanyProfile.ts": 32,
   "packages/client-runtime/src/kin/kinCompanySettings.ts": 5,
   "packages/client-runtime/src/kin/kinCurrency.ts": 2,

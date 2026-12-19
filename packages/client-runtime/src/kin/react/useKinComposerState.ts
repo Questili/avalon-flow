@@ -63,7 +63,7 @@ export interface KinComposerContext {
   readonly empty: boolean;
 }
 
-export function kinComposerContext(input: {
+function kinComposerContext(input: {
   readonly replyTo: KinReplyTarget | null;
   readonly pendingRef: KinPendingRef | null;
   readonly waiting: Pick<KinWaitingControls, "rows" | "count"> | null;

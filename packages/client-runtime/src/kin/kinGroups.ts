@@ -443,4 +443,8 @@ export const KIN_GROUP_FORM = {
     "The first agent you choose coordinates general questions. Mention an agent with @ to ask them directly. You can change the coordinator in group details.",
   ),
   answers: msg("Group coordinator"),
+  onlyWhenNamed: msg("Only when named"),
+  onlyWhenNamedHint: msg(
+    "A message that names no agent gets no answer. Name one with @ to ask it.",
+  ),
 } as const;

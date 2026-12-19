@@ -2,6 +2,8 @@ import {
   AuthKinChatScope,
   EnvironmentId,
   KinChatError,
+  KinChatId,
+  type KinUiSnapshot,
   type KinDealMoveInput,
   type KinSpaceShapeInput,
   KIN_CHAT_PROMISE_BATCH,
@@ -31,6 +33,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
+import { kinSessionEnds } from "./kinSessionEnd.ts";
 import { runKinCommand } from "./kinRunCommand.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -167,6 +170,75 @@ const directory: KinOrgsListResult = {
 } as unknown as KinOrgsListResult;
 
 describe("makeKinClient", () => {
+  it.effect("drops live figure rows before a replacement session or role can answer", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const changed = yield* Queue.unbounded<{ people: number }>();
+        const snapshots = yield* Queue.unbounded<KinUiSnapshot>();
+        let access = "owner";
+        const { kinClient, registry, reconnect } = yield* setup({
+          "kin.refreshes.subscribe": () =>
+            Stream.make({ people: 0 }).pipe(Stream.concat(Stream.fromQueue(changed))),
+          "kin.access.me": () => Effect.succeed({ personId: "dev", access }),
+          "kin.ui.subscribe": () => Stream.fromQueue(snapshots),
+        } as unknown as Answers);
+        const input = {
+          orgId: org,
+          chatId: KinChatId.make("group"),
+          messageId: KinMessageId.make("msg"),
+          figureId: "f_abcdefghij",
+        };
+        const view = kinClient.uiSubscribe({ environmentId: env, input });
+        yield* AtomRegistry.mount(registry, view);
+        const waitFor = (ready: boolean) =>
+          AtomRegistry.toStream(registry, view).pipe(
+            Stream.filter((value) => (value?._tag === "ready") === ready),
+            Stream.runHead,
+          );
+        const ready: KinUiSnapshot = {
+          _tag: "ready",
+          figureId: input.figureId,
+          title: "Reviews",
+          revision: "owner",
+          fallback: "Reviews",
+          root: "total",
+          nodes: [],
+          state: [],
+          data: [
+            { _tag: "rows", id: "tasks", columns: ["title"], rows: [{ cells: ["Owner only"] }] },
+          ],
+        };
+        yield* Queue.offer(snapshots, ready);
+        yield* waitFor(true);
+        yield* reconnect;
+        yield* waitFor(false);
+        expect(registry.get(view)).toBeUndefined();
+        yield* Queue.offer(snapshots, ready);
+        yield* waitFor(true);
+        access = "member";
+        yield* Queue.offer(changed, { people: 1 });
+        yield* waitFor(false);
+        expect(registry.get(view)).toBeUndefined();
+        yield* Queue.offer(snapshots, { ...ready, revision: "member" });
+        yield* waitFor(true);
+        kinSessionEnds.chatScope(env, input.chatId).revoke();
+        expect(registry.get(view)).toBeNull();
+        const other = kinClient.uiSubscribe({
+          environmentId: env,
+          input: { ...input, chatId: KinChatId.make("other") },
+        });
+        yield* AtomRegistry.mount(registry, other);
+        yield* Queue.offer(snapshots, { ...ready, revision: "other" });
+        yield* AtomRegistry.toStream(registry, other).pipe(
+          Stream.filter((value) => value?._tag === "ready"),
+          Stream.runHead,
+        );
+        yield* Effect.promise(() => kinSessionEnds.end(env, "sign_out"));
+        expect(registry.get(other)).toBeNull();
+      }),
+    ),
+  );
+
   it.effect("batches inline promises per company and keeps each message’s own page", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -786,7 +786,7 @@ it("the connecting agent is told what stays a tap in Kin, and no tool offers to 
     "deleting or archiving",
     "ask_agent",
   ])
-    assert.include(KinTasksKeyMcp.TASKS_KEY_INSTRUCTIONS, place);
+    assert.include(KinTasksKeyMcp.EVERYTHING_KEY_INSTRUCTIONS, place);
   const updateDeal = KinTasksKeyMcp.TasksKeyToolkit.tools.update_deal;
   assert.notInclude(JSON.stringify(Tool.getJsonSchema(updateDeal)), '"lost"');
   assert.include(

@@ -145,7 +145,7 @@ const UPDATE_CLASS_NAME = "px-4 py-1";
 const RELAY_CLASS_NAME = "rounded-[20px] border border-separator bg-subtle";
 /** A card that is one of a reply's figures, drawn as wide as the reply's page. */
 const kinFigureCard = (widget: KinWidget | undefined) =>
-  widget?.type === "chart" || widget?.type === KIN_VISUAL_CARD_TYPE;
+  widget?.type === "ui" || widget?.type === "chart" || widget?.type === KIN_VISUAL_CARD_TYPE;
 
 // The layout a streamed reply settled on, by row key: the posted message takes the draft row's key,
 // so it keeps that layout and never snaps when the stream ends.
@@ -495,6 +495,7 @@ function KinMessageBubbleRow(props: {
   readonly replyQuote?: KinQuoted | null;
   /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
   readonly onReply?: (() => void) | null;
+  readonly onUiReply?: ((text: string) => void) | undefined;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
 }) {
@@ -517,7 +518,9 @@ function KinMessageBubbleRow(props: {
   const layout =
     row.own || !hasBody || update
       ? "bubble"
-      : (streamLayouts.get(row.key) ?? kinMessageLayout(message));
+      : message.ui?.length
+        ? kinMessageLayout(message)
+        : (streamLayouts.get(row.key) ?? kinMessageLayout(message));
   // A wide table scrolls sideways; its bar shows only mid-swipe, so a line says so. The box is the
   // bubble's share of the screen less its padding, or the page's width beside the screen margins.
   const wideTable =
@@ -572,6 +575,7 @@ function KinMessageBubbleRow(props: {
     props.group === undefined ? (
       <KinWidgetView
         widget={props.widget}
+        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         viewerPersonId={props.viewerPersonId}
         onOpenLink={props.onLinkPress}
@@ -599,6 +603,9 @@ function KinMessageBubbleRow(props: {
           body={message.body}
           links={message.links}
           embeds={message.embeds}
+          ui={message.ui}
+          uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
+          onUiReply={props.onUiReply}
           where={{ environmentId: props.environmentId, orgId: message.orgId }}
           textStyle={props.markdownStyle}
           onLinkPress={props.onLinkPress}

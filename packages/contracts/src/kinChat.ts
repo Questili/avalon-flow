@@ -25,6 +25,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "./chatAttachment.ts";
 import { KinEmbed, KIN_MESSAGE_FIGURES_MAX } from "./kinEmbed.ts";
+import { KinUiRef, KIN_MESSAGE_UI_MAX } from "./kinUiBlock.ts";
 import { KinOutsideMediaItem } from "./kinOutsideMedia.ts";
 export { KinText, KinTrimmedText } from "./baseSchemas.ts";
 import { TimeZone } from "./kinTime.ts";
@@ -456,6 +457,8 @@ export const KinMessage = Schema.Struct({
   embeds: Schema.optional(
     Schema.Array(KinEmbed).check(Schema.isMaxLength(KIN_MESSAGE_FIGURES_MAX)),
   ),
+  // An agent's interactive figures (`kin_ui`), by reference only; absent on everything else.
+  ui: Schema.optional(Schema.Array(KinUiRef).check(Schema.isMaxLength(KIN_MESSAGE_UI_MAX))),
   // An agent's check-in or weekly brief, drawn as one; absent on everything else.
   form: Schema.optional(Schema.Literal("brief")),
   // An agent's progress update during a turn whose reply still comes; absent on everything else.

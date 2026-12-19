@@ -103,7 +103,7 @@ import { OWNER_STAYS_ON, PEOPLE_APART, PEOPLE_KEPT_APART } from "./projectMember
  */
 
 /** The read model's SQL failures reach a client as Work being unavailable, logged here. */
-export const read = <A, E, R>(effect: Effect.Effect<A, E | SqlError, R>) =>
+const read = <A, E, R>(effect: Effect.Effect<A, E | SqlError, R>) =>
   effect.pipe(
     Effect.catchIf(isSqlError, (cause) =>
       Effect.logWarning("Kin Work read failed", { message: cause.message }).pipe(
@@ -152,7 +152,7 @@ export const switchedOn = Effect.fn("KinWork.crm.switchedOn")(function* (
   return yield* read(allSeeClients(orgId, viewer.people));
 });
 /** A contact as someone without Clients reads it: its name, role and client, nothing it carries. */
-export const contactNamed = <A extends KinContact>({
+const contactNamed = <A extends KinContact>({
   tags: _tags,
   billing: _billing,
   ...one

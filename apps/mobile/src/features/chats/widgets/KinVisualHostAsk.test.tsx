@@ -341,7 +341,7 @@ async function stack(shown: ReadonlyArray<Shown>) {
       }),
     uri,
     frameHeight: (index: number) =>
-      // The WebView's own view, the wrapper that hides a waiting page, then the box.
+      // The WebView's own view, the flex wrapper, then the measured box.
       host.querySelector(`[data-frame^="${uri(index)}"]`)!.parentElement!.parentElement!
         .parentElement!.style.height,
     show: (next: ReadonlyArray<Shown>) => act(async () => root.render(visuals(next))),
@@ -412,8 +412,9 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   await screen.post(1, { type: "height", height: 240 });
   await screen.post(1, { type: "waits" });
   expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
-  // Waiting, the box holds only its notice: no fixed height, and the notice is inside it.
-  expect(screen.frameHeight(1)).toBe("");
+  // The footer leaves the local frame in place without granting outside content.
+  expect(frames.has(screen.uri(1) + "?tap=viewer-own-tap")).toBe(false);
+  expect(screen.frameHeight(1)).toBe("240px");
   // A waiting page asks for no host: its tap is the one way it loads from outside.
   place.sealed = true;
   await screen.post(1, { type: "blocked", host: "tiles.example.com" });
@@ -429,9 +430,9 @@ it("offers one tap when the server says the page waits, and reloads it once the 
   expect(load.disabled).toBe(false);
   await act(async () => load.click());
   expect(tapped).toEqual(["waits-lower"]);
-  // The spent notice stays, with no box height guessed, until the page loaded again says its own.
+  // The spent notice stays alongside the measured frame until the reload reports its height.
   expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
-  expect(screen.frameHeight(1)).toBe("");
+  expect(screen.frameHeight(1)).toBe("240px");
   // The page loads again at this viewer's own tapped address.
   const tappedAt = `${screen.uri(1)}?tap=viewer-own-tap`;
   expect(frames.has(tappedAt)).toBe(true);

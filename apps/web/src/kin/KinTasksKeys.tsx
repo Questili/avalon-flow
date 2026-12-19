@@ -1,4 +1,4 @@
-import { T, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -379,9 +379,7 @@ function KinTasksKeyDialog(props: {
                         disabled={busy}
                         onCheckedChange={setAnswerCards}
                       />
-                      <span>
-                        <T>Let this agent confirm or dismiss cards for me</T>
-                      </span>
+                      <span>{m(KIN_TASKS_KEYS_COPY.answerCards)}</span>
                     </label>
                   ) : null}
                   <p className="text-xs text-muted-foreground">{KIN_TASKS_KEYS_COPY.reachFixed}</p>

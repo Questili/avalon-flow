@@ -32,7 +32,7 @@ export type KinOutsideMediaIssueResult = typeof KinOutsideMediaIssueResult.Type;
 
 const KinOutsideMediaError = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 
-export const KIN_OUTSIDE_MEDIA_WS_METHODS = {
+const KIN_OUTSIDE_MEDIA_WS_METHODS = {
   issueUrl: "kin.media.issueUrl",
 } as const;
 

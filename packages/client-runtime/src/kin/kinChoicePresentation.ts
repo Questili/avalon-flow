@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Pure view helpers format a mail thread's date outside an Effect runtime.
 import { mSource, msg, part, plural, select, type M } from "gt-i18n";
 import {
   kinClaimText,
@@ -9,6 +9,7 @@ import {
 import { formatAttachmentSize } from "../state/attachments.ts";
 import { kinNow } from "./kinNow.ts";
 import {
+  KIN_AGENT_INSTRUCTIONS_MAX,
   KIN_CHOICE_CARD_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KIN_CHOICE_UNDISMISS_ACTION,
@@ -1603,8 +1604,23 @@ export function kinChoiceInlineDirty(
   );
 }
 
+export function kinChoiceLessonLine(reason: string): string | null {
+  const line = `- ${reason.replace(/\s+/gu, " ")}`;
+  return line.length > KIN_AGENT_INSTRUCTIONS_MAX ? null : line;
+}
+
 /** Shared copy: resolve each with the app's `m`. */
 export const KIN_CHOICE_INLINE_COPY = {
+  dockHeading: {
+    approval: msg("Review before confirming"),
+    question: msg("Question for you"),
+  },
+  feedbackUnavailable: msg("This device can’t send feedback."),
+  feedbackFailed: msg("Couldn’t send feedback."),
+  lessonFailed: msg("Lesson not saved"),
+  lessonSaving: msg("Saving lesson…"),
+  lessonSaved: msg("Lesson saved"),
+  replyInChat: msg("Reply in chat"),
   confirmEdits: msg("Confirm edits"),
   why: msg("Why?"),
   whyHint: msg("Say why, so the agent learns for next time (optional)"),
@@ -1843,17 +1859,6 @@ export function kinChoiceCardActions(options: {
   return { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo };
 }
 
-/** A mail card's Cancel asks first, then waits a few seconds for Undo before it is sent. */
-export const KIN_MAIL_CANCEL_COPY = {
-  ask: "Don't send this mail?",
-  detail: "The mail won't go, and its card closes.",
-  yes: "Don't send",
-  no: "Keep it",
-  held: "This mail won't be sent.",
-  undo: "Undo",
-} as const;
-export const KIN_MAIL_CANCEL_UNDO_MS = 5_000;
-
 /** Whether a tap on this option is a mail card's Cancel, which is asked and held for Undo. */
 export function kinMailCancels(
   view: Pick<KinChoiceCardView, "send" | "options">,
@@ -1873,12 +1878,6 @@ export interface KinHeldPress {
   readonly flush: () => void;
   readonly waiting: () => boolean;
 }
-
-/** The device's own timers, for `createKinHeldPress`. */
-export const kinDeviceTimers = {
-  set: (run: () => void, ms: number) => globalThis.setTimeout(run, ms),
-  clear: (handle: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(handle),
-};
 
 /** A press held back `delayMs` so it can be undone; it is sent at most once. */
 export function createKinHeldPress<H>(input: {

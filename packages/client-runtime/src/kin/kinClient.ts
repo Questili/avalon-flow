@@ -68,6 +68,8 @@ import {
   type KinDealStagesInput,
   type KinImportRunsInput,
   type KinWorkGetInput,
+  type KinUiSubscribeInput,
+  type KinUiSnapshot,
   type KinWorkSubscribeInput,
   type KinWorkListInput,
 } from "@t3tools/contracts";
@@ -87,11 +89,12 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { subscribe } from "../rpc/index.ts";
+import { subscribe, subscribeDynamicWithSession } from "../rpc/index.ts";
 import { followStreamInEnvironment } from "../state/environmentStreams.ts";
 import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
+  environmentConnectionAtom,
 } from "../state/runtime.ts";
 import {
   createKinQueryAtomFamily,
@@ -105,6 +108,7 @@ import { previousKinDay } from "./kinCacheDaily.ts";
 import { KIN_LIST_ACCEPT } from "./kinListAccept.ts";
 import { kinReachPairKey } from "./kinReach.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
+import { kinSessionEnds } from "./kinSessionEnd.ts";
 import { makeKinScreenLive, makeKinLiveViewer } from "./kinScreenLive.ts";
 import { KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream } from "./kinMoneyStream.ts";
 import { KIN_OPEN_LIVE_LABEL, KIN_OPEN_SENSES, kinOpenLiveStream } from "./kinOpenStream.ts";
@@ -803,6 +807,50 @@ export function makeKinClient<R, ER>(
   });
 
   const liveViewer = makeKinLiveViewer(runtime);
+  // Unlike chat history, a figure is never usable offline. A fresh stream belongs to exactly
+  // one viewer and socket; even a buffered item from an earlier socket must be discarded.
+  const uiViews = Atom.family((key: string) => {
+    const { environmentId, input } = JSON.parse(key) as {
+      environmentId: EnvironmentId;
+      input: KinUiSubscribeInput;
+    };
+    const access = Atom.map(
+      liveViewer({ environmentId, orgId: input.orgId }),
+      (scope) => scope.viewer,
+    );
+    const connection = environmentConnectionAtom(runtime, environmentId);
+    const socket = Atom.make((get) => {
+      const link = AsyncResult.getOrElse(get(connection), () => null);
+      return link?.[0].phase === "connected" ? Option.getOrNull(link[1]) : null;
+    }).pipe(Atom.setIdleTTL(0));
+    // A revoked chat must not resubscribe on the same socket while the old screen unmounts.
+    const grant = Atom.make((get) => {
+      const session = get(socket);
+      if (!session) return null;
+      const scope = kinSessionEnds.chatScope(environmentId, input.chatId);
+      get.addFinalizer(scope.onGone(() => get.setSelf(null)));
+      return session;
+    }).pipe(Atom.setIdleTTL(0));
+    const epoch = Atom.make((get) => {
+      const session = get(grant);
+      if (!session || get(access) === null) return null;
+      const stream = subscribeDynamicWithSession("kin.ui.subscribe", () =>
+        Effect.succeed(input),
+      ).pipe(
+        Stream.map(([source, value]): KinUiSnapshot | null => (source === session ? value : null)),
+      );
+      return runtime
+        .atom(followStreamInEnvironment(environmentId, stream, { onRemoved: Stream.make(null) }))
+        .pipe(Atom.setIdleTTL(0), Atom.withLabel("kin:ui:subscribe"));
+    }).pipe(Atom.setIdleTTL(0));
+    return Atom.make((get): KinUiSnapshot | null | undefined => {
+      const current = get(epoch);
+      if (current === null) return null;
+      const result = get(current);
+      if (AsyncResult.isInitial(result)) return undefined;
+      return AsyncResult.getOrElse(result, () => null);
+    }).pipe(Atom.setIdleTTL(0));
+  });
   const spaces = createKinQueryAtomFamily(runtime, {
     label: "kin:spaces:list",
     execute: Effect.fn("KinClient.spacesList")(function* ({
@@ -1464,6 +1512,11 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.chatsClear,
       concurrency: { mode: "singleFlight", key: ({ input }) => `preview:${input.chatId}` },
     }),
+    uiSubscribe: (target: { environmentId: EnvironmentId; input: KinUiSubscribeInput }) =>
+      uiViews(JSON.stringify(target)),
+    uiPropose: createKinRpcCommand(runtime, { label: "kin:ui:propose", tag: "kin.ui.propose" }),
+    uiConfirm: createKinRpcCommand(runtime, { label: "kin:ui:confirm", tag: "kin.ui.confirm" }),
+    uiCancel: createKinRpcCommand(runtime, { label: "kin:ui:cancel", tag: "kin.ui.cancel" }),
     subscribeDesktopNotices: (
       environmentId: EnvironmentId,
       input: KinDesktopNoticesInput,

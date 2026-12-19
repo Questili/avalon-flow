@@ -50,7 +50,7 @@ export const kinSpaceIsBuiltin = Schema.is(KinSpaceBuiltin);
 export const KinSpaceList = Schema.Union([KinSpaceBuiltin, KinSpaceRegister]);
 export type KinSpaceList = typeof KinSpaceList.Type;
 
-export const KIN_SPACE_FIELD_KINDS = [
+const KIN_SPACE_FIELD_KINDS = [
   "text",
   "number",
   "money",
@@ -190,7 +190,7 @@ export const KinSpaceChart = Schema.Struct({
 export type KinSpaceChart = typeof KinSpaceChart.Type;
 
 /** What a person may start from a block, each through `Operations.run` on the host. */
-export const KIN_SPACE_ACTIONS = ["record.add"] as const;
+const KIN_SPACE_ACTIONS = ["record.add"] as const;
 export const KinSpaceActions = Schema.Struct({
   ...outer,
   type: Schema.Literal("actions"),
@@ -670,7 +670,7 @@ export const KinSpaceSum = Schema.Struct({
 export type KinSpaceSum = typeof KinSpaceSum.Type;
 
 /** How a date axis groups its records, chosen from how far apart they are. */
-export const KIN_SPACE_BUCKETS = ["day", "week", "month"] as const;
+const KIN_SPACE_BUCKETS = ["day", "week", "month"] as const;
 export type KinSpaceBucket = (typeof KIN_SPACE_BUCKETS)[number];
 
 export const KinSpaceGroupSummary = Schema.Struct({
@@ -1085,7 +1085,7 @@ export const KinSpaceShapeInput = Schema.Struct({
 });
 export type KinSpaceShapeInput = typeof KinSpaceShapeInput.Type;
 
-export const KIN_SPACE_PROBLEMS = [
+const KIN_SPACE_PROBLEMS = [
   "unknown_part",
   "duplicate_id",
   "unknown_field",

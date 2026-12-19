@@ -10,7 +10,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { KIN_AGENT_INSTRUCTIONS_MAX } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   KinChatId,
@@ -75,6 +74,7 @@ import {
   kinChoiceInlineView,
   kinChoiceInlineDirty,
   KIN_CHOICE_INLINE_COPY,
+  kinChoiceLessonLine,
   kinSendEditControls,
   kinSendEditedLine,
   kinSendEditHeld,
@@ -803,7 +803,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     const body = feedback.trim();
     if (busy || !body) return;
     if (!appAtomRegistry.get(kinClient.send.permissionAtom(environmentId)))
-      return setFeedbackError(gt`This device can’t send feedback.`);
+      return setFeedbackError(messages(KIN_CHOICE_INLINE_COPY.feedbackUnavailable));
     setSendingFeedback(true);
     const result = await reply({
       environmentId,
@@ -819,7 +819,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       AsyncResult.isFailure(result)
         ? kinFailure(
             squashAtomCommandFailure(result),
-            gt`Couldn’t send feedback.`,
+            messages(KIN_CHOICE_INLINE_COPY.feedbackFailed),
             undefined,
             messages,
           ).text
@@ -828,7 +828,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     if (AsyncResult.isSuccess(result)) setFeedback("");
   };
   const saveLesson = async (reason: string) => {
-    const failed = gt`Lesson not saved`;
+    const failed = messages(KIN_CHOICE_INLINE_COPY.lessonFailed);
     const chat = appAtomRegistry.get(
       kinClient.chat({ environmentId, input: { chatId: choice.chatId } }),
     );
@@ -841,9 +841,9 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     )
       return updateReview({ lesson: failed });
     const input = { orgId: choice.orgId, agentId: author.agentId };
-    const note = `- ${reason.replace(/\s+/gu, " ")}`;
-    if (note.length > KIN_AGENT_INSTRUCTIONS_MAX) return updateReview({ lesson: failed });
-    updateReview({ lesson: gt`Saving lesson…` });
+    const note = kinChoiceLessonLine(reason);
+    if (note === null) return updateReview({ lesson: failed });
+    updateReview({ lesson: messages(KIN_CHOICE_INLINE_COPY.lessonSaving) });
     const result = await saveInstructions({
       environmentId,
       input: { ...input, line: note },
@@ -851,7 +851,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     updateReview({
       lesson:
         AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
-          ? gt`Lesson saved`
+          ? messages(KIN_CHOICE_INLINE_COPY.lessonSaved)
           : failed,
     });
   };
@@ -1151,7 +1151,9 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     choice.awaiting.includes(props.viewerPersonId) &&
     blocks?.mayTap !== false;
   const declining = why !== null && decline !== null;
-  const prompt = declining ? messages(KIN_CHOICE_INLINE_COPY.why) : gt`Reply in chat`;
+  const prompt = declining
+    ? messages(KIN_CHOICE_INLINE_COPY.why)
+    : messages(KIN_CHOICE_INLINE_COPY.replyInChat);
   const submit = () => (declining ? choose(decline.id) : void sendFeedback());
   const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
   return (

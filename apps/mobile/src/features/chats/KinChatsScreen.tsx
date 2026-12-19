@@ -1,3 +1,4 @@
+import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { LegendList } from "@legendapp/list/react-native";
@@ -679,7 +680,7 @@ function KinChatsFoldedList(props: {
         }
       : undefined;
   const canMute = useAtomValue(kinClient.mute.permissionAtom(state.environmentId));
-  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
+  const runMute = useAtomCommand(kinClient.mute, m(KIN_CHAT_COPY.muting));
   const muteOf = (row: KinChatListRow) =>
     canMute
       ? {

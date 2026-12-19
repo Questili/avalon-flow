@@ -684,7 +684,7 @@ export function KinComposer({
                   pending !== null
                     ? kinDocAskPlaceholder(pending)
                     : props.onlyWhenNamed
-                      ? gt`Name an agent with @ to get an answer`
+                      ? messages(KIN_CHAT_COPY.nameAgent)
                       : props.recipient === null
                         ? "Message"
                         : `Message ${props.recipient}`

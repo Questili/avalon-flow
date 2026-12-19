@@ -245,7 +245,6 @@ import { FloatingWorkingControl } from "../threads/floating-working-control";
 import {
   makeKinChatSessionHooks,
   type KinChatFeedRead,
-  type KinChatSessionInput,
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
 import { useKinChatDocks } from "@t3tools/client-runtime/kin/react/useKinChatDocks";
@@ -342,10 +341,7 @@ function useMobileChatFeed(feed: Atom.Atom<ChatResult>): KinChatFeedRead {
   return { result, taskDropped: task === undefined ? null : kinTaskChatReadOnly(task) };
 }
 
-function useMobileChatSession(input: Omit<KinChatSessionInput, "useFeed">) {
-  // oxlint-disable-next-line react/hooks -- the session calls it once each render, as its own hook
-  return useKinChatSession({ ...input, useFeed: useMobileChatFeed });
-}
+const mobileChatFeed = { useFeed: useMobileChatFeed };
 
 function KinLiveChat(props: {
   readonly environmentId: EnvironmentId;
@@ -374,7 +370,8 @@ function KinLiveChat(props: {
   const ownerLevel = useKinOwnerLevel(hostEnvironmentId, environmentSessionState);
   const feedWords = useMessages();
   const stopLocale = useLocale();
-  const session = useMobileChatSession({
+  const session = useKinChatSession({
+    ...mobileChatFeed,
     host,
     routeEnvironmentId: props.environmentId,
     orgId: props.orgId,
@@ -417,7 +414,7 @@ function KinLiveChat(props: {
   const away = pairProfile === undefined ? null : kinAwayLine(pairProfile, { mine: false });
   const navigation = useNavigation();
   const canMute = useAtomValue(kinClient.mute.permissionAtom(props.environmentId));
-  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
+  const runMute = useAtomCommand(kinClient.mute, feedWords(KIN_CHAT_COPY.muting));
   const restorable = session.retired?.restorable ?? null;
 
   const retry = () => {
@@ -1787,6 +1784,7 @@ function KinChatFeed(props: {
               ? () => composerRef.current?.reply(kinReplyTarget(message, authorOf(item)))
               : null
           }
+          onUiReply={canReply ? (text) => void composerRef.current?.restore(text) : undefined}
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           onOpenReceipt={() => setReceiptFor(message.messageId)}
           onLinkPress={onLinkPress}
@@ -2154,17 +2152,15 @@ function KinChatFeed(props: {
         keyExtractor={(row) => row.key}
         // A draft recycles into the agent bubble its message will take.
         // A recycled WebView would load another row's page, so frames get a type of their own.
-        getItemType={(row) =>
-          row.type === "message"
-            ? row.own
-              ? "own"
-              : row.message.embeds?.some((embed) => embed._tag === "visual") === true
-                ? "page-visual"
-                : "other"
-            : row.type === "draft"
-              ? "other"
-              : row.type
-        }
+        getItemType={(row) => {
+          if (row.type !== "message") return row.type === "draft" ? "other" : row.type;
+          if (row.own) return "own";
+          const { embeds, ui, widgetId } = row.message;
+          if (embeds?.some((embed) => embed._tag === "visual")) return "page-visual";
+          if (ui?.length || (widgetId !== null && widgets.get(widgetId)?.type === "ui"))
+            return "page-ui";
+          return "other";
+        }}
         renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) => (
           <KinFeedReveal value={reveal}>
             {marked && index === landIndex ? (

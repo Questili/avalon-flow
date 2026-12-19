@@ -795,7 +795,7 @@ export function WorkGroupToggleTimelineRow({
   );
 }
 
-export function WorkGroupHeader(props: {
+function WorkGroupHeader(props: {
   label: string;
   iconName: WorkEntryIconName;
   toolIcon?: ToolActivityIcon | undefined;

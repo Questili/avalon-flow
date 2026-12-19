@@ -51,6 +51,7 @@ import { setAway } from "../awaySet.ts";
 import { updateAgent } from "../agentUpdate.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { KinPushSender } from "../../push/KinPushSender.ts";
+import { compileUi } from "../../ui/compile.ts";
 import { KinLeadToolkit } from "./tools.ts";
 
 const isKinChatError = Schema.is(KinChatError);
@@ -156,7 +157,7 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
 }, Effect.mapError(failure));
 
 /** What a figure call did and what the person sees, so the reply needs nothing in its place. */
-const shownLine = (what: "chart" | "page", inReply: boolean) =>
+const shownLine = (what: "chart" | "page" | "figure", inReply: boolean) =>
   inReply
     ? `Made. The ${what} shows under your reply; to show it elsewhere in the reply, copy its figure line there exactly, on a line of its own.`
     : `Posted. The ${what} is in the chat now, as its own message.`;
@@ -262,6 +263,31 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
             messageId: result.messageId,
             next: shownLine("chart", false),
           };
+    }, Effect.mapError(failure)),
+  ),
+  kin_ui: McpToolAccess.actsAsCaller(
+    Effect.fn("KinLeadToolkit.ui")(function* (input) {
+      const lead = yield* resolveLead(yield* McpInvocationContext);
+      const wakeupId = KinWakeupId.make(lead.wakeupId);
+      const lane = yield* laneFor({ orgId: lead.orgId, agentId: lead.agentId, wakeupId });
+      if (Option.isNone(lane))
+        return yield* new KinChatError({
+          reason: "not_found",
+          message: "Avalon Flow record not found.",
+        });
+      const compiled = yield* compileUi(input.program);
+      // An identical figure in the same wake-up is a retry and returns the same figure line.
+      const key = sha256Hex(stableStringify(compiled.program));
+      const { figure } = yield* (yield* KinLevelGate).ui(
+        { ...lead, wakeupId },
+        {
+          chatId: lane.value.chatId,
+          clientMessageId: `kin-ui:${wakeupId}:${key.slice(0, 32)}`,
+          program: compiled.program,
+          literals: compiled.literals,
+        },
+      );
+      return { figure, next: shownLine("figure", true) };
     }, Effect.mapError(failure)),
   ),
   kin_visual: McpToolAccess.actsAsCaller(

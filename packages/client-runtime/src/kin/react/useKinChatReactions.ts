@@ -21,10 +21,10 @@ import {
 import type { KinHookApp } from "./kinHookApp.ts";
 
 /** Cards the host takes reactions on; it still refuses the rest (approval and deferral cards). */
-export const REACTABLE_WIDGETS: ReadonlySet<string> = new Set(["choice", "task", "routine"]);
+const REACTABLE_WIDGETS: ReadonlySet<string> = new Set(["choice", "task", "routine"]);
 
 /** Whether a message takes a reaction here: posted, and plain or one of the reactable cards. */
-export const kinMessageReactable = (
+const kinMessageReactable = (
   message: Pick<KinMessage, "status" | "widgetId">,
   widget: Pick<KinWidget, "type"> | undefined,
 ) =>

@@ -26,7 +26,7 @@ import {
   kinNextTeamAgentChoices,
   kinRetireOffer,
 } from "@t3tools/client-runtime/kin/kinAgentRetire";
-import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { KIN_CHAT_COPY, kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import {
   KIN_CLEAR_CHAT_ACTION,
@@ -353,7 +353,8 @@ function KinLeadNotifications(props: {
   const host = useKinHostAt(environmentId);
   const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
-  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
+  const m = useMessages();
+  const runMute = useAtomCommand(kinClient.mute, m(KIN_CHAT_COPY.muting));
   const canPin = useAtomValue(kinClient.pin.permissionAtom(environmentId)) && props.pinnable;
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
   const { personId } = kinFeedViewer(

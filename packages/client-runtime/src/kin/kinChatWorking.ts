@@ -167,7 +167,7 @@ function newestUpdate(messages: ReadonlyArray<KinMessage>, wakeupId: KinWakeupId
  * What the pill counts: work other than the chat's own agents' turns, which the line at the end of
  * the messages already shows.
  */
-export const kinWorkingPillItems = (items: ReadonlyArray<KinWorkingItem>) =>
+const kinWorkingPillItems = (items: ReadonlyArray<KinWorkingItem>) =>
   items.filter((item) => item.kind !== "agent");
 
 /** The pill's words; null when nothing but the chat's own turn is working. No provider or model. */
@@ -182,7 +182,7 @@ export function kinWorkingPillLabel(items: ReadonlyArray<KinWorkingItem>): strin
 }
 
 /** Whether this person may stop the item: the host lets them interrupt, and it has a wake-up. */
-export const kinWorkingStoppable = (item: KinWorkingItem, canInterrupt: boolean) =>
+const kinWorkingStoppable = (item: KinWorkingItem, canInterrupt: boolean) =>
   canInterrupt && item.wakeupId !== null;
 
 /** The pill offers Stop only when the one thing it counts can be stopped. */

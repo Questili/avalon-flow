@@ -420,7 +420,7 @@ const STATUS_ORDER: Record<KinThreadStatus, number> = {
 };
 
 /** Higher first: needs you, then stalled above covered, then quiet. */
-export const kinThreadStatusOrder = (a: KinThreadStatus, b: KinThreadStatus) =>
+const kinThreadStatusOrder = (a: KinThreadStatus, b: KinThreadStatus) =>
   STATUS_ORDER[a] - STATUS_ORDER[b];
 
 export function kinThreadStatus(input: {

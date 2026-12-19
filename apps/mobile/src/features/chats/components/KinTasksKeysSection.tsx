@@ -257,7 +257,6 @@ function KinTasksKeyMakeSheet(props: {
   readonly onMade: () => void;
   readonly onClose: () => void;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const issue = useAtomCommand(kinClient.tasksKeyIssue, { reportFailure: false });
   const [made, setMade] = useState<KinTasksKeysIssueResult | null>(null);
@@ -391,7 +390,7 @@ function KinTasksKeyMakeSheet(props: {
               {reach === "everything" ? (
                 <View className="border-t border-border-subtle">
                   <ListToggleRow
-                    label={gt`Let this agent confirm or dismiss cards for me`}
+                    label={m(KIN_TASKS_KEYS_COPY.answerCards)}
                     value={answerCards}
                     disabled={busy}
                     onValueChange={setAnswerCards}

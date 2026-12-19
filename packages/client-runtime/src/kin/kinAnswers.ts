@@ -66,7 +66,7 @@ const errorOf = (cause: unknown): unknown =>
       : cause;
 
 /** The quoted workflow name is user text, even when it includes underscores or camel case. */
-export const kinWonConflictName = (text: string) =>
+const kinWonConflictName = (text: string) =>
   /^A Won rule is already on\. Change “(.+)” instead\.$/u.exec(text)?.[1];
 
 /**

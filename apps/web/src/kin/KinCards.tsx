@@ -36,6 +36,7 @@ import {
   kinChoiceInlineView,
   kinChoiceInlineDirty,
   KIN_CHOICE_INLINE_COPY,
+  kinChoiceLessonLine,
   kinChoicePhase,
   kinChoiceUndoneLine,
   kinChoiceFailureNotice,
@@ -128,7 +129,6 @@ import {
   type KinOrgId,
   type KinPersonId,
   KinRecordKey,
-  KIN_AGENT_INSTRUCTIONS_MAX,
   type KinSendTry,
   type KinWidget,
 } from "@t3tools/contracts";
@@ -191,6 +191,7 @@ import { KinHostTroubleCard } from "./KinHostTroubleCard";
 import { Breakable } from "./KinBreakable";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
+import { KinUiBlock } from "./KinUiBlock";
 import { KinVisual } from "./KinVisual";
 import { kinClient } from "./kinClient";
 import { kinKeepFocus } from "./kinFocus";
@@ -265,6 +266,7 @@ function useWidgetPost(environmentId: EnvironmentId) {
  */
 export const KinCard = memo(function KinCard(props: {
   readonly widget: KinWidget | undefined;
+  readonly onUiReply?: ((text: string) => void) | undefined;
   readonly docked?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
@@ -320,6 +322,20 @@ export const KinCard = memo(function KinCard(props: {
       );
     case "country":
       return <KinCountryCard country={view.country} environmentId={props.environmentId} />;
+    case "ui":
+      return (
+        <KinUiBlock
+          environmentId={props.environmentId}
+          input={{
+            orgId: view.widget.orgId,
+            chatId: view.widget.chatId,
+            messageId: view.widget.messageId,
+            figureId: view.ref.figureId,
+          }}
+          figure={view.ref}
+          onReply={props.onUiReply}
+        />
+      );
     case "chart":
       return (
         <CardFrame>
@@ -973,7 +989,7 @@ function KinChoiceCard(props: {
     const body = feedback.trim();
     if (busy || !body) return;
     if (!appAtomRegistry.get(kinClient.send.permissionAtom(environmentId)))
-      return setFeedbackError(gt`This device can’t send feedback.`);
+      return setFeedbackError(m(KIN_CHOICE_INLINE_COPY.feedbackUnavailable));
     setSendingFeedback(true);
     const result = await reply({
       environmentId,
@@ -987,14 +1003,18 @@ function KinChoiceCard(props: {
     setSendingFeedback(false);
     setFeedbackError(
       AsyncResult.isFailure(result)
-        ? kinFailure(squashAtomCommandFailure(result), gt`Couldn’t send feedback.`, undefined, m)
-            .text
+        ? kinFailure(
+            squashAtomCommandFailure(result),
+            m(KIN_CHOICE_INLINE_COPY.feedbackFailed),
+            undefined,
+            m,
+          ).text
         : null,
     );
     if (AsyncResult.isSuccess(result)) setFeedback("");
   };
   const saveLesson = async (reason: string) => {
-    const failed = gt`Lesson not saved`;
+    const failed = m(KIN_CHOICE_INLINE_COPY.lessonFailed);
     const chat = appAtomRegistry.get(
       kinClient.chat({ environmentId, input: { chatId: choice.chatId } }),
     );
@@ -1007,9 +1027,9 @@ function KinChoiceCard(props: {
     )
       return updateReview({ lesson: failed });
     const input = { orgId: choice.orgId, agentId: author.agentId };
-    const note = `- ${reason.replace(/\s+/gu, " ")}`;
-    if (note.length > KIN_AGENT_INSTRUCTIONS_MAX) return updateReview({ lesson: failed });
-    updateReview({ lesson: gt`Saving lesson…` });
+    const note = kinChoiceLessonLine(reason);
+    if (note === null) return updateReview({ lesson: failed });
+    updateReview({ lesson: m(KIN_CHOICE_INLINE_COPY.lessonSaving) });
     const result = await saveInstructions({
       environmentId,
       input: { ...input, line: note },
@@ -1017,7 +1037,7 @@ function KinChoiceCard(props: {
     updateReview({
       lesson:
         AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
-          ? gt`Lesson saved`
+          ? m(KIN_CHOICE_INLINE_COPY.lessonSaved)
           : failed,
     });
   };
@@ -1254,7 +1274,7 @@ function KinChoiceCard(props: {
     choice.awaiting.includes(props.viewerPersonId) &&
     blocks?.mayTap !== false;
   const declining = why !== null && decline !== null;
-  const prompt = declining ? m(KIN_CHOICE_INLINE_COPY.why) : gt`Reply in chat`;
+  const prompt = declining ? m(KIN_CHOICE_INLINE_COPY.why) : m(KIN_CHOICE_INLINE_COPY.replyInChat);
   const submit = () => (declining ? choose(decline.id) : void sendFeedback());
   return (
     <KinReviewStatusLine

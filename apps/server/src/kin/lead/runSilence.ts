@@ -52,7 +52,7 @@ export const waitWhileActive = Effect.fn("KinRunSilence.waitWhileActive")(functi
   }
 });
 
-export const QUIET_ASKS_MS = [900_000, 3_600_000] as const;
+const QUIET_ASKS_MS = [900_000, 3_600_000] as const;
 
 export const waitAsking = Effect.fn("KinRunSilence.waitAsking")(function* <
   E,

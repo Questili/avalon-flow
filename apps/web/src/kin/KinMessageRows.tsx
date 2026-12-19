@@ -250,6 +250,7 @@ export function KinMessageRow(props: {
   readonly onReply?: (() => void) | null;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
+  readonly onUiReply?: ((text: string) => void) | undefined;
 }) {
   const { row, onReact } = props;
   const m = useMessages();
@@ -296,7 +297,9 @@ export function KinMessageRow(props: {
   const layout =
     row.own || !hasBody || update
       ? "bubble"
-      : (streamLayouts.get(row.key) ?? kinMessageLayout(message));
+      : message.ui?.length
+        ? "page"
+        : (streamLayouts.get(row.key) ?? kinMessageLayout(message));
   const label = `${kinMessageLabel(row, formatTime(message.createdAt))}${afterReading === null ? "" : ` ${afterReading}`}`;
   // A page's card is its foot, across the page's width.
   const onPage = hasBubble && layout !== "bubble";
@@ -304,6 +307,7 @@ export function KinMessageRow(props: {
     props.group === undefined ? (
       <KinCard
         widget={props.widget}
+        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         orgId={props.orgId}
         viewerPersonId={props.viewerPersonId}
@@ -391,6 +395,9 @@ export function KinMessageRow(props: {
                 body={message.body}
                 links={message.links}
                 embeds={message.embeds}
+                ui={message.ui}
+                uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
+                onUiReply={props.onUiReply}
                 label={label}
                 head={kinPageHead(message, props.firstName ?? null)}
                 foot={hasCard ? card : null}
