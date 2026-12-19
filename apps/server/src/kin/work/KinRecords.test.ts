@@ -121,6 +121,7 @@ import * as OwnerWork from "./ownerWork.ts";
 import { makeKinWorkHandlers } from "./rpcHandlers.ts";
 import { discuss } from "./taskDiscuss.ts";
 import * as WorkStream from "./workStream.ts";
+import { parseFields } from "./lists.ts";
 import { defineList, listDef, proposalFor, presetDefinition, presetList } from "./registers.ts";
 import { ensureBankList, findBankList } from "./statements/bankList.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -2682,7 +2683,28 @@ it.effect(
         ...Object.values(KIN_WORK_WS_METHODS),
         ...KinFinanceRpcs.map((rpc) => rpc._tag),
       ];
-      assert.lengthOf(methods, 59);
+      assert.sameMembers(methods, [
+        ...teammate,
+        "kin.work.answerCountryCard",
+        "kin.work.companyProfile",
+        "kin.work.confirm",
+        "kin.work.decline",
+        "kin.work.draftCreditNote",
+        "kin.work.exportLink",
+        "kin.work.files",
+        "kin.work.issue",
+        "kin.work.makeReceipt",
+        "kin.work.nextNumber",
+        "kin.work.receipts",
+        "kin.work.recordPayment",
+        "kin.work.setCompanyProfile",
+        "kin.work.share",
+        "kin.work.unapplyCredit",
+        "kin.work.undoCreditPayment",
+        "kin.work.unvoid",
+        "kin.work.void",
+        "kin.work.voidPayment",
+      ]);
       for (const method of methods)
         assert.strictEqual(kinRpcAccess(method) === "person", teammate.has(method), method);
     }).pipe(Effect.provide(layer)),
@@ -7728,6 +7750,75 @@ it.effect("a member writes no list field they cannot read, by any route", () =>
   }).pipe(Effect.provide(bookingLayer)),
 );
 
+it.effect(
+  "legacy Recruiting list and sheet hide private, contact and unreadable link values from a Money-only member",
+  () =>
+    Effect.gen(function* () {
+      yield* bookingList();
+      const sql = yield* SqlClient.SqlClient;
+      const member3 = [zoya];
+      yield* sql`UPDATE kin_people SET sees_money=1,sees_clients=0 WHERE person_id=${zoya.personId}`;
+      const visibility = {
+        place: "none" as const,
+        requiresBooks: false,
+        neverTeam: false,
+        contactFields: ["candidate"],
+      };
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          name: "Recruiting",
+          autoPrefix: true,
+          team: true,
+          sensitive: false,
+          visibility,
+          fields: [
+            { label: "Comp", type: "text", sensitive: true },
+            { label: "Candidate", type: "text" },
+            { label: "Role", type: "link", link: "projects" },
+            { label: "Stage", type: "text" },
+          ],
+        }),
+        bookingTime,
+      );
+      const project = yield* ownerTask("Private role", { list: "projects", sensitive: true });
+      const fields = {
+        comp: "CANARY-COMP-SECRET",
+        candidate: "canary.candidate@ambermill.example",
+        role: project.recordId,
+        stage: "Interview",
+      };
+      const row = yield* ownerTask("Ada", { list: "recruiting", fields });
+      yield* scopesNamed(orgId);
+      const input = { orgId, list: "recruiting" };
+      assert.deepStrictEqual((yield* OwnerWork.list([owner], input)).records[0]?.fields, fields);
+      const browse = OwnerWork.list(member3, input);
+      const sheet = OwnerWork.get(member3, { orgId, key: row.key });
+      for (const entry of [(yield* browse).records[0], yield* sheet]) {
+        assert.deepStrictEqual(entry?.fields, { stage: "Interview" });
+        for (const secret of [fields.comp, fields.candidate, fields.role, "isn't here any more"])
+          assert.notInclude(JSON.stringify(entry), secret);
+      }
+      const catalog = OwnerMoney.lists(member3, { orgId }).pipe(
+        Effect.map(({ lists }) => lists.find((one) => one.list === input.list)),
+      );
+      assert.deepStrictEqual(
+        (yield* catalog)?.fields.map((f) => f.key),
+        ["stage"],
+      );
+      for (const policy of [
+        { ...visibility, place: "clients" },
+        { ...visibility, neverTeam: true },
+      ]) {
+        yield* sql`UPDATE kin_registers SET definition_json=json_set(definition_json,'$.visibility',json(${JSON.stringify(policy)}))
+        WHERE org_id=${orgId} AND register_id='recruiting'`;
+        assert.isUndefined(yield* catalog);
+        assert.include(yield* Effect.flip(browse), { reason: "not_found" });
+        assert.include(yield* Effect.flip(sheet), { reason: "not_found" });
+      }
+    }).pipe(Effect.provide(bookingLayer)),
+);
+
 it.effect("refuses a shared list's unreadable field on the screen and in a teammate turn", () =>
   Effect.gen(function* () {
     yield* bookingList();
@@ -8124,6 +8215,45 @@ it.effect(
         { state: "dropped" },
       );
     }).pipe(Effect.provide(bookingLayer)),
+);
+
+it.effect("a lead resolves a register link by its readable key on create and update", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* turn("owner");
+    for (const name of ["Accounts", "Repairs"]) {
+      yield* defineList(
+        orgId,
+        yield* proposalFor(orgId, {
+          name,
+          team: true,
+          autoPrefix: true,
+          fields:
+            name === "Repairs"
+              ? [{ label: "Account", type: "link", link: "list", linkList: "accounts" }]
+              : [],
+        }),
+        0,
+      );
+    }
+    const first = yield* ownerTask("North", { list: "accounts" });
+    const second = yield* ownerTask("South", { list: "accounts" });
+    const sourceEventId = "ask-event";
+    const created = yield* LeadWork.create(scopeOf(lead), {
+      sourceEventId,
+      records: [{ title: "Visit", list: "repairs", fields: { account: first.key } }],
+    });
+    const key = created.records[0]!.key;
+    const records = yield* KinRecords.KinRecords;
+    const read = () =>
+      records.get(orgId, key).pipe(Effect.map((row) => row && parseFields(row.fieldsJson).account));
+    assert.strictEqual(yield* read(), first.recordId);
+    const update = (account: string) =>
+      LeadWork.update(scopeOf(lead), { sourceEventId, key, fields: { account } });
+    yield* Effect.flip(update(key));
+    yield* update(second.key);
+    assert.strictEqual(yield* read(), second.recordId);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("Work create accepts a custom list only while it is open to the team", () =>
@@ -8963,6 +9093,10 @@ it.effect(
         "not_allowed",
         `Zoya can't see ${marked.key}. Pick someone who can see it.`,
       ]);
+      // The Money switch grants the read, not permission to write a payments register.
+      assert.include(yield* Effect.flip(addBooking("Invented strap")), { reason: "not_allowed" });
+      yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, given_by, given_at)
+        VALUES (${orgId}, ${arjun.personId}, 'books', ${ownerId}, 0)`;
       // An entry the whole team sees he gives to a teammate as before.
       const strap = yield* addBooking("Invented strap");
       yield* giveTo(strap.key, person(zoya.personId), arjun);

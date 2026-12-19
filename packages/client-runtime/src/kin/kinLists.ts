@@ -1259,7 +1259,7 @@ export function kinFieldText(
       return who === null ? value : kinWorkName(who, context.names);
     }
     case "link":
-      return context.refs.get(value)?.title ?? "Something that isn't here any more";
+      return context.refs.get(value)?.title ?? null;
     default:
       return value;
   }

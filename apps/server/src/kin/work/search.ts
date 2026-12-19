@@ -11,7 +11,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { sectionsOf } from "./docBody.ts";
-import { listOf } from "./lists.ts";
+import { listOf, TEAM_LIST_RESERVED } from "./lists.ts";
+import { definedLists } from "./registers.ts";
 import {
   filesKeptToOwners,
   inheritedSensitive,
@@ -192,7 +193,23 @@ export const search = Effect.fn("KinSearch.search")(function* (
   const keyRegisters = bank === undefined ? registers : [...registers, bank.id];
   const allKeys = input.allKeys ?? (input.kinds === undefined || input.kinds.length === 0);
   const onTeamList = shared.length === 0 ? sql`0 = 1` : sql`r.register_id IN ${sql.in(shared)}`;
+  // Like Work.get, a teammate needs a decodable custom list as well as row access.
+  // Apply this before ranking and limits, for both exact keys and ordinary text.
+  const readable =
+    input.scope._tag === "people" && (shared.length > 0 || bank || (allKeys && keys.length > 0))
+      ? [
+          ...TEAM_LIST_RESERVED,
+          ...(yield* definedLists(orgId)).flatMap(({ id, visibility }) =>
+            !visibility ||
+            visibility.place === "none" ||
+            KinShell.sectionOn(shell, visibility.place)
+              ? [id]
+              : [],
+          ),
+        ]
+      : undefined;
   const visible = [
+    ...(readable ? [sql`r.register_id IN ${sql.in(readable)}`] : []),
     sql`NOT ${mistakenPromise(sql)}`,
     sql`r.org_id = ${stableBinding(sql, orgId)}`,
     // The bank's rows only through the bank opt-in, whatever kind or key was asked for.

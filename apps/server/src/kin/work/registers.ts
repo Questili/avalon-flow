@@ -15,6 +15,7 @@ import {
   type KinRecord,
   type KinRecordDetail,
   KinRecordState,
+  KinRecordKey,
   KinWidgetId,
   isCalendarDay,
   kinBuiltInFieldLabel,
@@ -35,6 +36,7 @@ import {
   type FieldValue,
   isMoney,
   LISTS,
+  PRESET_IDS,
   TEAM_LIST_RESERVED,
   type ListName,
   parseFields,
@@ -70,7 +72,7 @@ import { checkMoves, ListStateMove } from "./listMoves.ts";
 
 export type FieldDef = KinListField;
 export type FieldType = FieldDef["type"];
-export const PRESET_IDS = ["expenses", "invoices", "dates", "receipts", "quotes"] as const;
+export { PRESET_IDS };
 export type PresetId = (typeof PRESET_IDS)[number];
 
 const Label = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60));
@@ -94,6 +96,8 @@ export const StoredDefinition = Schema.Struct({
   sensitive: Schema.Boolean,
   /** It was sensitive when shared: stopping sharing puts the label back (`teamListChange`). */
   sharedSensitive: Schema.optional(Schema.Literal(true)),
+  visibility: KinListDefinition.fields.visibility,
+  rollups: KinListDefinition.fields.rollups,
   team: KinListDefinition.fields.team,
   teamSince: KinListDefinition.fields.teamSince,
   amount: Schema.Boolean,
@@ -494,7 +498,7 @@ export const listDef = Effect.fn("KinRegisters.def")(function* (orgId: KinOrgId,
 });
 
 /** Every list this org has defined, archived ones included, by name. */
-const definedLists = Effect.fn("KinRegisters.defined")(function* (orgId: KinOrgId) {
+export const definedLists = Effect.fn("KinRegisters.defined")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<RegisterRow>`SELECT ${registerColumns(sql)} FROM kin_registers
     WHERE org_id = ${orgId} AND built_in = 0 ORDER BY lower(name), register_id`;
@@ -581,7 +585,7 @@ export const teamListRefusal = (id: string, bank: boolean, sensitive?: boolean) 
 export const teamListChange = <
   D extends Pick<
     StoredDefinition,
-    "team" | "teamSince" | "sensitive" | "sharedSensitive" | "amount" | "fields"
+    "team" | "teamSince" | "sensitive" | "sharedSensitive" | "amount" | "fields" | "visibility"
   >,
 >(
   def: Pick<StoredDefinition, "team" | "teamSince" | "sensitive" | "sharedSensitive">,
@@ -589,6 +593,7 @@ export const teamListChange = <
   team: boolean | undefined,
   now: number,
 ): D => {
+  if (team && next.visibility?.neverTeam) return { ...next, team: false };
   if (team === undefined || team === (def.team === true)) return next;
   if (team)
     return {
@@ -634,6 +639,11 @@ export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(funct
 });
 
 const isChatError = Schema.is(KinChatError);
+
+export const contactField = (def: ListDef, field: FieldDef) =>
+  field.contact === true ||
+  def.visibility?.contactFields.includes(field.key) === true ||
+  /^(email|phone)$/i.test(field.key);
 
 /** The entry's own fields that are confidential: money, files and any marked so, plus `amount`. */
 export const sensitiveKeys = (def: ListDef): ReadonlyArray<string> => [
@@ -690,6 +700,7 @@ export const listEntryFor = <
  * Whether stored values fit a defined list's fields: known, not retired unless cleared, and of
  * the field's type. Ids in them are checked against this org by `verifyRefs`.
  */
+const isDisplayKey = Schema.is(KinRecordKey);
 export const checkFields = (
   def: ListDef,
   fields: Readonly<Record<string, FieldValue | null>>,
@@ -724,7 +735,12 @@ export const checkFields = (
         }
         break;
       case "link":
-        if (spec.link === "list" || typeof value !== "string" || value.length > 120) return wrong;
+        if (
+          (spec.link === "list" && (!spec.linkList || isDisplayKey(value))) ||
+          typeof value !== "string" ||
+          value.length > 120
+        )
+          return wrong;
         break;
       case "money":
         if (!isMoney(value) || !isCurrency(value.currency)) return wrong;
@@ -788,6 +804,11 @@ export const describe = (spec: FieldDef) =>
                   ? "yes or no"
                   : "a line of text";
 
+export const RegisterLinkViewer = Context.Reference<KinViewer | undefined>(
+  "kin/RegisterLinkViewer",
+  { defaultValue: () => undefined },
+);
+
 // Only the owner-level save that just claimed this upload may introduce it as a receipt.
 // Knowing a stored file id is never enough, even inside the same company.
 export const ClaimedExpenseReceipt = Context.Reference<
@@ -823,8 +844,13 @@ export const verifyRefs = Effect.fn("KinRegisters.verifyRefs")(function* (
       if (rows.length === 0) return yield* gone;
     }
     if (spec.type === "link" && typeof value === "string") {
-      const rows = yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId}
-        AND record_id = ${value} AND register_id = ${spec.link ?? "clients"}`;
+      const target = spec.link === "list" ? spec.linkList : (spec.link ?? "clients");
+      if (!target) return yield* gone;
+      const viewer = yield* RegisterLinkViewer;
+      if (spec.link === "list" && !viewer) return yield* gone;
+      const rows = yield* sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId}
+        AND r.record_id = ${value} AND r.register_id = ${target}
+        AND ${viewer ? seenBy(sql, viewer) : sql`1`}`;
       if (rows.length === 0) return yield* gone;
     }
     if (spec.type === "file" && Array.isArray(value)) {
@@ -852,18 +878,19 @@ export const numberingOf = (def: ListDef): KinNumberingRule | undefined =>
     ? PRESETS[def.id].numbering
     : undefined);
 
+export const unissuedInvoice = (def: ListDef | undefined, state: string, fieldsJson: string) =>
+  def?.id === "invoices" &&
+  state === "open" &&
+  numberingOf(def) !== undefined &&
+  (fieldText(parseFields(fieldsJson), "number") ?? "").trim() === "";
+
 /** A draft invoice: open with no number yet, so nothing is owed and nothing can be paid on it. */
 export const isUnissuedDraft = Effect.fn("KinRegisters.isUnissuedDraft")(function* (
   orgId: KinOrgId,
   entry: { readonly registerId: string; readonly state: string; readonly fieldsJson: string },
 ) {
   if (entry.registerId !== "invoices" || entry.state !== "open") return false;
-  const def = yield* listDef(orgId, "invoices");
-  return (
-    def !== undefined &&
-    numberingOf(def) !== undefined &&
-    (fieldText(parseFields(entry.fieldsJson), "number") ?? "").trim() === ""
-  );
+  return unissuedInvoice(yield* listDef(orgId, "invoices"), entry.state, entry.fieldsJson);
 });
 
 const shownLabels = (labels: Readonly<Record<string, string>> | undefined) => {
@@ -884,6 +911,8 @@ export const toDefinition = (
   const noun = (def.id === "work" ? "task" : def.noun).trim().slice(0, 60);
   return {
     list: def.id,
+    ...(def.visibility ? { visibility: def.visibility } : {}),
+    ...(def.rollups ? { rollups: def.rollups } : {}),
     name: def.name,
     ...(noun === "" ? {} : { noun }),
     prefix: def.prefix,
@@ -1087,6 +1116,11 @@ const checkFieldDefs = (fields: ReadonlyArray<FieldDef>): KinChatError | undefin
       return invalid(`${spec.label} is a choice: give its choices.`);
     if (spec.type !== "choice" && spec.choices !== undefined)
       return invalid(`Only a choice field has choices; ${spec.label} is ${spec.type}.`);
+    if (
+      (spec.link === "list") !== (spec.linkList !== undefined) ||
+      (spec.linkList !== undefined && !/^[a-z][a-z0-9_]{1,39}$/.test(spec.linkList))
+    )
+      return invalid("Choose the target list for this link.");
     if ((spec.type === "link") !== (spec.link !== undefined))
       return invalid(`${spec.label}: a link field says whether it links clients or projects.`);
   }
@@ -1166,6 +1200,7 @@ export const checkWatch = (
 /** What a proposal would make, checked now, so a yes never meets a refusal. */
 const checkDraft = (draft: Draft): KinChatError | undefined => {
   const def = draft.definition;
+  if (def.team && def.visibility?.neverTeam) return invalid("This list cannot be shared.");
   if (!def.states.includes(def.defaultState))
     return invalid(`A new ${def.noun} starts ${def.defaultState}, which the list doesn't have.`);
   if (!/^[A-Z][A-Z0-9]{0,5}$/.test(draft.prefix))
@@ -1192,12 +1227,16 @@ export type ListInput = {
   readonly name?: string | undefined;
   readonly noun?: string | undefined;
   readonly prefix?: string | undefined;
+  readonly visibility?: StoredDefinition["visibility"];
+  readonly rollups?: StoredDefinition["rollups"];
   readonly fields?:
     | ReadonlyArray<{
         readonly label: string;
         readonly type: FieldType;
         readonly choices?: ReadonlyArray<string> | undefined;
-        readonly link?: "clients" | "projects" | undefined;
+        readonly link?: FieldDef["link"];
+        readonly linkList?: string | undefined;
+        readonly contact?: boolean | undefined;
         readonly sensitive?: boolean | undefined;
       }>
     | undefined;
@@ -1343,6 +1382,8 @@ const fieldDefs = (fields: NonNullable<ListInput["fields"]>) => {
       type: one.type,
       ...(one.choices === undefined ? {} : { choices: one.choices.map(plain) }),
       ...(one.link === undefined ? {} : { link: one.link }),
+      ...(one.linkList === undefined ? {} : { linkList: one.linkList }),
+      ...(one.contact ? { contact: true } : {}),
       sensitive: one.type === "money" || one.type === "file" || one.sensitive === true,
     });
   }
@@ -1463,6 +1504,8 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     ...fields.filter((one) => !(preset?.fields ?? []).some((field) => field.key === one.key)),
   ];
   const definition: StoredDefinition = {
+    ...(input.visibility ? { visibility: input.visibility } : {}),
+    ...(input.rollups ? { rollups: input.rollups } : {}),
     noun: input.noun ?? preset?.noun ?? name.toLowerCase().replace(/s$/, ""),
     states,
     stateLabels: { ...preset?.stateLabels, ...input.stateNames },

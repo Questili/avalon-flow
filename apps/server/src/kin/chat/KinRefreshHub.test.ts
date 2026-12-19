@@ -790,6 +790,7 @@ describe("KinRefreshHub", () => {
       // deals row's stages and pipeline flag, and KinRecords a built-in row and the next number,
       // which no list read selects. The bank list's mark moves `workLists` as it is set.
       kin_registers: [
+        "spaces/KinSpaces.ts",
         "work/registers.ts",
         "work/statements/bankList.ts",
         "work/ownerMoney.ts",

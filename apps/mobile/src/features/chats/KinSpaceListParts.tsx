@@ -33,7 +33,12 @@ export function useKinSpaceRowOpener(
   kit: Pick<KinSpaceKit, "target" | "open">,
   block: Pick<KinSpaceListBlock, "opens" | "source">,
 ) {
-  const { environmentId, orgId } = kit.target;
+  const opener = useKinSpaceOpener(kit.target);
+  return (key: KinRecordKey) => opener(kit.open, block, key);
+}
+
+export function useKinSpaceOpener(target: KinSpaceKit["target"]) {
+  const { environmentId, orgId } = target;
   const openRecord = useKinWorkLink();
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const places = useKinPlaceReach(environmentId);
@@ -42,10 +47,14 @@ export function useKinSpaceRowOpener(
     money: ownerLevel || places?.money === true,
     deals: useKinSectionOn(environmentId, "deals"),
   };
-  return (key: KinRecordKey): (() => void) | undefined => {
+  return (
+    open: KinSpaceKit["open"],
+    block: Pick<KinSpaceListBlock, "opens" | "source">,
+    key: KinRecordKey,
+  ): (() => void) | undefined => {
     const to = kinSpaceRowOpen(block, key, reach);
     if (to === null) return undefined;
-    if (to._tag === "page") return () => kit.open(to.page, to.key);
+    if (to._tag === "page") return () => open(to.page, to.key);
     const at = { environmentId, orgId };
     switch (to.kind) {
       case "client":

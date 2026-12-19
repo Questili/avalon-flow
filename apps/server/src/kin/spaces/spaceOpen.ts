@@ -7,8 +7,8 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { sectionOnFor } from "../shell/KinShell.ts";
-import { placesOf, teamLists, type KinViewer } from "../work/teamView.ts";
+import { registerOpen, registerPolicy } from "./registerPolicy.ts";
+import { teamLists, type KinViewer } from "../work/teamView.ts";
 import { isSpaceRegister } from "./customRegisterSource.ts";
 import { workFields } from "./workSources.ts";
 
@@ -51,12 +51,9 @@ export const spaceHomeOpenTo = Effect.fn("KinSpaces.homeOpenTo")(function* (
     return (yield* registerFields(orgId, viewer, kind)) !== null;
   if (kind === "projects") return (yield* workFields(orgId, viewer, "projects")) !== null;
   if (kind !== "clients" && kind !== "money") return true;
-  if (!(yield* sectionOnFor(orgId, kind))) return false;
-  if (viewer._tag === "ownerLevel") return true;
-  if (!viewer.people.length) return false;
-  for (const reader of viewer.people) {
-    // As Money's and Clients' own gates: their own switch, nothing else.
-    if (!(yield* placesOf(orgId, reader))[kind]) return false;
-  }
-  return true;
+  return yield* registerOpen(
+    orgId,
+    viewer,
+    registerPolicy(kind === "money" ? "invoices" : "clients"),
+  );
 });

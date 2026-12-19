@@ -5,6 +5,7 @@ import { kinHookApp } from "./kinHookApp";
 export const {
   useKinProspectsHome,
   useKinProspectsShown,
+  useKinSpaceOptions,
   useKinSpaceDirectory,
   useKinSpaces,
   useKinSpace,

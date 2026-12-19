@@ -1,7 +1,4 @@
-import {
-  kinSpaceRecordActionScope,
-  kinSpaceRecordActionTarget,
-} from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import { kinSpaceBoundAction } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import type { KinSpaceRecordSlot } from "@t3tools/contracts";
 import { lazy, Suspense } from "react";
 
@@ -25,10 +22,10 @@ export function KinSpaceRecordActions(props: {
   readonly kit: KinSpaceKit;
   readonly slot: KinSpaceRecordSlot;
 }) {
-  const resolved = kinSpaceRecordActionTarget(props.kit, props.slot);
-  if (resolved === null) return null;
+  const bound = kinSpaceBoundAction(props.kit, props.slot);
+  if (!bound) return null;
+  const { resolved, scope } = bound;
   const { target } = props.kit;
-  const scope = kinSpaceRecordActionScope(props.kit, resolved);
   let panel = null;
   switch (resolved.slot) {
     case "taskActions":

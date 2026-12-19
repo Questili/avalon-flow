@@ -19,6 +19,9 @@ import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 import { kinHostNowMs } from "@t3tools/client-runtime/kin/kinNow";
 
+import { useAtomValue } from "@effect/atom-react";
+import { kinClient } from "../kinClient";
+import { useKinHomeCurrency } from "../useKinMoney";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { useNowMinuteMs } from "../useKinClock";
 import type { useKinSpaceSend } from "../useKinSpace";
@@ -34,6 +37,8 @@ export interface Kit {
   /** The company the space is in, for the pieces the app draws itself (`slot`). */
   readonly target: KinWorkTarget;
   readonly view: KinSpaceView;
+  readonly currency?: string | undefined;
+  readonly mayChange?: boolean;
   readonly m: Messages;
   readonly text: (
     field: KinSpaceField | undefined,
@@ -84,13 +89,17 @@ type ShapeSent = Awaited<ReturnType<Send["shape"]>>;
 export const shapeProblem = (out: ShapeSent) =>
   !out.ok ? out.problem : out.value.ok ? null : (out.value.errors[0]?.message ?? null);
 
-export type FieldKit = Pick<Kit, "view" | "m" | "text" | "edit">;
+export type FieldKit = Pick<
+  Kit,
+  "view" | "m" | "text" | "edit" | "target" | "currency" | "amount" | "send" | "mayChange"
+> &
+  Partial<Pick<Kit, "open">>;
 
 export function useFieldKit(
   view: KinSpaceView,
   send: Send,
   open: KinWorkTarget,
-): Pick<Kit, "view" | "m" | "text" | "edit" | "amount" | "now" | "send" | "target"> {
+): FieldKit & Pick<Kit, "now"> {
   const m = useMessages();
   const locale = useLocale();
   const localNow = useNowMinuteMs();
@@ -104,6 +113,8 @@ export function useFieldKit(
     target: { environmentId: open.environmentId, orgId: open.orgId },
     view,
     m,
+    currency: useKinHomeCurrency(open),
+    mayChange: useAtomValue(kinClient.spaceChange.permissionAtom(open.environmentId)),
     now,
     send,
     text: (field, value) => kinSpaceValueText(view, field, value, { day, locale }),

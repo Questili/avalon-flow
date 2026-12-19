@@ -316,7 +316,7 @@ function Rows({
         problem: kinFailureText(error, kit.m(msg("The request failed.")), {}, kit.m),
       }));
   const act = async (row: KinSpaceRow, action: KinWorkAction) => {
-    if (action.type !== "state" || saving !== null) return;
+    if (!ticks || !row.can.edit || action.type !== "state" || saving !== null) return;
     if (action.state !== "done" && action.state !== "open") return;
     setSaving(row.key);
     setFailed(null);
@@ -383,7 +383,7 @@ function Rows({
           })}
         </View>
       ))}
-      {undo === null ? null : (
+      {!ticks || undo === null ? null : (
         <View className="flex-row items-center justify-between gap-3 px-4 py-2">
           <Text
             textRole="footnote"

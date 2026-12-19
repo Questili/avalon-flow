@@ -1,7 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
-import { spaceEntryAdds } from "@t3tools/client-runtime/kin/kinSpaceEntry";
+import { spaceFileChanges, type SpaceFiles } from "@t3tools/client-runtime/kin/kinSpaceFields";
+
+import { KinDayField } from "./components/KinDayField";
+import {
+  spaceEntryAdds,
+  spaceEntryAction,
+  spaceEntryForm,
+  spaceEntryOpens,
+} from "@t3tools/client-runtime/kin/kinSpaceEntry";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -13,6 +21,8 @@ import { type KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms"
 import { kinSpaceRegisterId, type KinSpaceBlock, type KinSpacePage } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 import {
+  lazy,
+  Suspense,
   createContext,
   useContext,
   useLayoutEffect,
@@ -35,6 +45,7 @@ import { kinSpaceDedupeAdds, type KinSpaceAdd } from "./state/kinSpaceCommands";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { useKinHostAt } from "./state/useKinHost";
 
+const KinSpacePicker = lazy(() => import("./KinSpacePicker"));
 type Item = Extract<KinSpaceBlock, { type: "actions" }>["items"][number];
 
 export function useKinSpaceRegisterAdds(kit: KinSpaceKit, page: KinSpacePage | undefined) {
@@ -42,15 +53,18 @@ export function useKinSpaceRegisterAdds(kit: KinSpaceKit, page: KinSpacePage | u
   const { target, view } = kit;
   const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(target.environmentId));
   const connected = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
+  const controller = useContext(DraftContext);
   const drafting = useKinSpaceDrafting();
   if (!canCreate || drafting) return [];
   return spaceEntryAdds(page, view, kit.openKey).map(({ list, title }) => ({
     list,
     title,
     same: "entry:" + list,
-    disabled: !connected,
+    disabled: !connected || (!!spaceEntryAction(view, list, "") && !controller?.granted),
     onPress: () => {
       if (!connected) return;
+      const item = spaceEntryAction(view, list, title ?? view.body.name);
+      if (item) return controller?.start(item);
       navigation.navigate("KinListEntryNew", {
         environmentId: target.environmentId,
         orgId: target.orgId,
@@ -64,6 +78,7 @@ type Draft = {
   readonly scope: string;
   readonly item: Item;
   readonly requestId: string;
+  readonly picked: SpaceFiles;
   readonly fields: Readonly<Record<string, string>>;
   readonly saving: boolean;
   readonly problem: string | null;
@@ -93,15 +108,27 @@ function useDraftState(target: ProviderProps["target"], state: ProviderProps["st
       (!view.can.add.includes(draft.item.list) || draft.scope !== scope || !form));
   if (draft && revoked) setDraft(null);
   useKinAskBeforeDiscard(
-    draft !== null && Object.values(draft.fields).some((value) => value.trim() !== ""),
+    draft !== null &&
+      (Object.values(draft.fields).some((value) => value.trim() !== "") ||
+        Object.values(draft.picked).some((one) => one.length > 0)),
   );
   const granted = permission === "granted" && view !== null;
   const start = (item: Item) => {
     if (!scope || !granted || draft) return;
-    const next = { scope, item, requestId: uuidv4(), fields: {}, saving: false, problem: null };
+    const next = {
+      scope,
+      item,
+      requestId: uuidv4(),
+      fields: {},
+      picked: {},
+      saving: false,
+      problem: null,
+    };
     setDraft((current) => current ?? next);
   };
-  const update = (patch: Partial<Pick<Draft, "fields" | "saving" | "problem">> | null) => {
+  const update = (
+    patch: Partial<Pick<Draft, "fields" | "picked" | "saving" | "problem">> | null,
+  ) => {
     setDraft((current) => {
       if (!current || current.requestId !== draft?.requestId) return current;
       if (patch === null) return null;
@@ -155,7 +182,7 @@ export function useKinSpaceActionAdds(
   return kinSpaceDedupeAdds(
     items
       .filter((item) =>
-        kinSpaceActionAllowed(item, view.can.add, {
+        kinSpaceActionAllowed(item, view, {
           deal: canAddDeal,
           entry: canAddEntry,
           change: controller.granted,
@@ -167,8 +194,8 @@ export function useKinSpaceActionAdds(
         if (plan._tag === "refused") return { ...add, why: kit.m(plan.why), onPress: () => {} };
         return {
           ...add,
-          ...(plan._tag === "entry"
-            ? { same: "entry:" + plan.list }
+          ...(spaceEntryForm(item) !== null
+            ? { same: "entry:" + spaceEntryForm(item) }
             : plan._tag === "deal"
               ? { same: "newDeal" }
               : {}),
@@ -194,11 +221,16 @@ export function useKinSpaceActionAdds(
 
 export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
   const controller = useContext(DraftContext);
+  const [now] = useState(() => new Date());
   const pending = useRef<string | null>(null);
   if (!controller?.draft || !controller.form) return null;
   const { form, update } = controller;
   const { item, requestId, fields: draft, saving, problem } = controller.draft;
-  const values = spaceAddValues(item, form.ask, draft);
+  const { picked } = controller.draft;
+  const files = Object.fromEntries(
+    form.ask.filter((q) => q.field.attachment).map((q) => [q.name, picked[q.name] ?? []]),
+  );
+  const values = spaceAddValues(item, form.ask, draft, kit.currency, files);
   const save = async () => {
     if (!values || saving || pending.current === requestId) return;
     pending.current = requestId;
@@ -208,9 +240,16 @@ export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
         _tag: "add",
         list: item.list,
         values,
+        ...spaceFileChanges(files),
         clientRequestId: requestId,
       });
-      if (result.ok) return update(null);
+      if (result.ok) {
+        update(null);
+        const opens =
+          kinSpaceRegisterId(item.list) !== null ? spaceEntryOpens(kit.view.body, item.list) : null;
+        if (opens) kit.open(opens, result.value.key);
+        return;
+      }
       update({ problem: result.problem, saving: false });
     } catch (error) {
       update({
@@ -230,8 +269,38 @@ export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
             detail={kit.text(field, value) ?? value}
           />
         ))}
-        {form.ask.map(({ name, label, kind, multiline, max, options }, index) =>
-          options ? (
+        {form.ask.map(({ name, label, kind, multiline, max, options, field }, index) =>
+          field.attachment || kind === "link" ? (
+            <View className="gap-1 px-4 py-2" key={name}>
+              <ListRowLayout label={label} />
+              <Suspense fallback={null}>
+                <KinSpacePicker
+                  kit={kit}
+                  field={field}
+                  held={picked[name] ?? []}
+                  disabled={saving}
+                  onChange={(next) =>
+                    update({
+                      picked: { ...picked, [name]: next },
+                      fields: { [name]: next[0]?.id ?? "" },
+                      problem: null,
+                    })
+                  }
+                />
+              </Suspense>
+            </View>
+          ) : kind === "date" ? (
+            <KinDayField
+              key={name}
+              label={label}
+              day={draft[name] || null}
+              zone={kit.view.zone ?? null}
+              now={now}
+              none={kit.m(KIN_SPACE_COPY.none)}
+              disabled={saving}
+              onPick={(day) => update({ fields: { [name]: day ?? "" }, problem: null })}
+            />
+          ) : options ? (
             <KinListPickRow
               key={name}
               label={label}

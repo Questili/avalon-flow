@@ -1,3 +1,4 @@
+import { kinSpaceCell } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinSpaceRow } from "@t3tools/contracts";
 import { ChevronRightIcon } from "lucide-react";
@@ -38,7 +39,7 @@ export function ListRows(props: Drawn) {
       return typeof value === "string" && text !== null ? [{ id: value, name: text }] : [];
     });
     const words = said
-      .map((name) => kit.text(fieldOf(props, name), row.values[name]))
+      .map((name) => kinSpaceCell(name, fieldOf(props, name), row, kit.text))
       .filter((text) => text !== null && text !== "");
     return { who, words };
   };

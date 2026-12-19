@@ -51,6 +51,8 @@ export const kinSpaceLiveStream = (input: KinSpaceInput) =>
   );
 
 export const KIN_SPACE_COPY = {
+  search: msg("Search"),
+  loading: msg("Loading…"),
   confirmEditor: msg("Confirm change"),
   saveField: msg("Save"),
   fullView: msg("Full view"),

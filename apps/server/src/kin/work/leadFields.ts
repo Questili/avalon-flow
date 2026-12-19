@@ -13,7 +13,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import type { FieldValue } from "./lists.ts";
 import { parseAmount } from "./money.ts";
-import { describe, type ListDef, typedText } from "./registers.ts";
+import { describe, type FieldDef, type ListDef, typedText } from "./registers.ts";
 
 /**
  * A lead's words for a defined list's fields, as the values the list stores: a choice by its
@@ -80,6 +80,10 @@ export const typedFields = Effect.fn("KinWorkTools.typedFields")(function* (
       text: string,
       list: "clients" | "projects",
     ) => Effect.Effect<string, KinChatError | SqlError, SqlClient.SqlClient>;
+    readonly list?: (
+      text: string,
+      field: FieldDef,
+    ) => Effect.Effect<string, KinChatError | SqlError, SqlClient.SqlClient>;
     readonly files: () => Effect.Effect<
       ReadonlyArray<{ readonly id: string; readonly name: string }>,
       KinChatError | SqlError,
@@ -115,8 +119,10 @@ export const typedFields = Effect.fn("KinWorkTools.typedFields")(function* (
         break;
       }
       case "link":
-        if (spec.link === "list") return yield* wrong;
-        out[key] = yield* resolve.ref(text, spec.link ?? "clients");
+        if (spec.link === "list") {
+          if (!spec.linkList || !resolve.list) return yield* wrong;
+          out[key] = yield* resolve.list(text, spec);
+        } else out[key] = yield* resolve.ref(text, spec.link ?? "clients");
         break;
       case "money": {
         const parsed = parseAmount(text, def.currency);

@@ -88,7 +88,18 @@ describe("a list made with New list", () => {
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      const made = yield* OwnerMoney.defineList(as(ownerId), leave);
+      const visibility = {
+        place: "docs" as const,
+        contactFields: ["kind"],
+        requiresBooks: false,
+        neverTeam: true,
+      };
+      const rollups = [{ name: "days", from: "attendance", via: "request" }];
+      const input = { ...leave, visibility, rollups };
+      yield* Effect.flip(OwnerMoney.defineList(as(zoyaId), input));
+      const made = yield* OwnerMoney.defineList(as(ownerId), input);
+      assert.deepStrictEqual(made.visibility, visibility);
+      assert.deepStrictEqual(made.rollups, rollups);
       assert.strictEqual(made.list, "leave_requests");
       assert.strictEqual(made.name, "Leave requests");
       assert.strictEqual(made.prefix, "LEA");

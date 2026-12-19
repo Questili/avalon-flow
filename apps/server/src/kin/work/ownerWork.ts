@@ -75,6 +75,8 @@ import { bankMatches } from "./bankMatches.ts";
 import { dayIn, monthOf, shiftMonth } from "./money.ts";
 import { findBankList } from "./statements/bankList.ts";
 import { checkedFrom, dealFor, dealLink, fromsOf, theirsHolder } from "./promises.ts";
+import { memberList } from "./listProjection.ts";
+import { registerOpen, registerPolicy } from "../spaces/registerPolicy.ts";
 import { allowedNextStates } from "./listMoves.ts";
 import { isBankRegister, isBuiltIn, listDef, listEntryFor, unknownList } from "./registers.ts";
 import { type AssignNotice, movedNotices, tellOnTasks, toldWhenBack } from "./assignNotices.ts";
@@ -599,11 +601,20 @@ const listAs = Effect.fn("KinWork.listAs")(function* (
     (yield* teamLists(input.orgId).pipe(workFailure)).has(input.list);
   const at = cursor.at ?? (yield* Clock.currentTimeMillis);
   const limit = input.limit ?? 50;
-  if (
-    input.list !== undefined &&
-    (yield* listDef(input.orgId, input.list).pipe(workFailure)) === undefined
-  )
-    return yield* unknownList(input.list);
+  if (input.list !== undefined) {
+    const def = yield* listDef(input.orgId, input.list).pipe(workFailure);
+    if (
+      !def ||
+      (viewer.teammate &&
+        companyList &&
+        !(yield* registerOpen(
+          input.orgId,
+          viewerOfPeople([viewer.person.personId]),
+          registerPolicy(def.id, def),
+        ).pipe(workFailure)))
+    )
+      return yield* unknownList(input.list);
+  }
   const zone =
     input.dateFrom === undefined &&
     input.dateTo === undefined &&
@@ -933,46 +944,57 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
     shown.some(
       ({ row, record }) => row.registerId === "work" && (record.party || record.project),
     ) && !(yield* sectionOnFor(orgId, "clients").pipe(workFailure));
-  const restricted = new Set(
-    rows.filter((row) => row.listMoneyVisible === 0).map((row) => row.registerId),
-  );
-  const defs = new Map(
-    yield* Effect.forEach(restricted, (id) =>
-      listDef(orgId, id).pipe(
-        Effect.map((def) => [id, def] as const),
-        workFailure,
-      ),
-    ),
-  );
+  const views = new Map<string, Effect.Success<ReturnType<typeof memberList>>>();
+  if (viewer.teammate) {
+    for (const id of new Set(rows.map((row) => row.registerId))) {
+      if (TEAM_LIST_RESERVED.includes(id)) continue;
+      const def = yield* listDef(orgId, id).pipe(workFailure);
+      views.set(
+        id,
+        def
+          ? yield* memberList(
+              orgId,
+              viewer.person.personId,
+              def,
+              rows.filter((r) => r.registerId === id).map((r) => parseFields(r.fieldsJson)),
+            ).pipe(workFailure)
+          : null,
+      );
+    }
+  }
   const discussions = yield* taskDiscussionSummaries(orgId, viewer.person.personId, rows, {
     includeEmpty: false,
   }).pipe(workFailure);
-  return shown.map(({ row, record: whole }): KinRecord => {
-    // Only the task's own sheet sets a repeat or links, so its rows don't carry the answers.
-    const { repeat: _repeat, links: _links, ...rowCan } = can(whole.recordId);
-    const discussion = discussions.get(whole.recordId);
-    const record = {
-      ...whole,
-      can: rowCan,
-      ...(discussion === undefined ? {} : { discussion }),
-    };
-    if (clientsOff && row.registerId === "work") {
-      const { party: _party, project: _project, ...task } = record;
+  return shown
+    .filter(({ row }) => views.get(row.registerId) !== null)
+    .map(({ row, record: whole }): KinRecord => {
+      // Only the task's own sheet sets a repeat or links, so its rows don't carry the answers.
+      const { repeat: _repeat, links: _links, ...rowCan } = can(whole.recordId);
+      const discussion = discussions.get(whole.recordId);
+      const record = {
+        ...whole,
+        can: rowCan,
+        ...(discussion === undefined ? {} : { discussion }),
+      };
+      if (clientsOff && row.registerId === "work") {
+        const { party: _party, project: _project, ...task } = record;
+        if (viewer.teammate && plainTask(row, onProjects))
+          return teamRecordIn(task, projects, clients);
+        return task;
+      }
       if (viewer.teammate && plainTask(row, onProjects))
-        return teamRecordIn(task, projects, clients);
-      return task;
-    }
-    if (viewer.teammate && plainTask(row, onProjects))
-      return teamRecordIn(record, projects, clients);
-    if (viewer.teammate && row.registerId === "work") return withClient(record, named);
-    const fields = isBuiltIn(row.registerId) ? {} : parseFields(row.fieldsJson);
-    return listEntryFor(
-      Object.keys(fields).length === 0 ? record : { ...record, fields },
-      row.registerId,
-      defs.get(row.registerId),
-      row.listMoneyVisible !== 0,
-    );
-  });
+        return teamRecordIn(record, projects, clients);
+      if (viewer.teammate && row.registerId === "work") return withClient(record, named);
+      const fields = isBuiltIn(row.registerId) ? {} : parseFields(row.fieldsJson);
+      const view = views.get(row.registerId);
+      const entry = listEntryFor(
+        Object.keys(fields).length === 0 ? record : { ...record, fields },
+        row.registerId,
+        view?.def,
+        row.listMoneyVisible !== 0,
+      );
+      return view?.project ? view.project(entry) : entry;
+    });
 });
 
 /** A client's terms and tax details: the owner level's, now and in its changes. */
@@ -1222,17 +1244,18 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
     : undefined;
   if (viewer.teammate && access === undefined && !justHidden)
     return yield* notFound("key" in ref ? ref.key : "with that id");
-  const withheld =
-    viewer.teammate && access?.full !== 1 && !TEAM_LIST_RESERVED.includes(row.registerId);
-  const { credited: _credited, ...uncredited } = read;
-  const safe = withheld
-    ? listEntryFor(
-        uncredited,
-        row.registerId,
-        yield* listDef(read.orgId, row.registerId).pipe(workFailure),
-        false,
+  const custom = viewer.teammate && !TEAM_LIST_RESERVED.includes(row.registerId);
+  const def = custom ? yield* listDef(read.orgId, row.registerId).pipe(workFailure) : undefined;
+  const view = def
+    ? yield* memberList(read.orgId, viewer.person.personId, def, [read.fields ?? {}]).pipe(
+        workFailure,
       )
-    : read;
+    : undefined;
+  if (custom && !view) return yield* notFound(row.key);
+  const { credited: _credited, ...uncredited } = read;
+  const entry =
+    custom && access?.full !== 1 ? listEntryFor(uncredited, row.registerId, def, false) : read;
+  const safe = view?.project ? view.project(entry) : entry;
   const detail = yield* chatLinksFor(read.orgId, viewer.person.personId, {
     ...safe,
     changes:
@@ -1429,7 +1452,8 @@ export const summaryOf = Effect.fn("KinWork.summaryOf")(function* (
 /** The owner's own words, so it is confirmed; given to a lead, it is an instruction to do it. */
 export const create = Effect.fn("KinWork.create")(function* (
   people: ReadonlyArray<PersonIdentity>,
-  input: KinWorkCreateInput,
+  input: KinWorkCreateInput &
+    Pick<KinWorkUpdateInput, "listCategory" | "amount" | "dateAt" | "dateAllDay">,
   connection?: CodingAgentConnection,
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
@@ -1502,6 +1526,14 @@ export const create = Effect.fn("KinWork.create")(function* (
         dueAllDay: input.dueAllDay === true,
         ...(input.notes === undefined ? {} : { notes: input.notes }),
         ...(input.category === undefined ? {} : { category: input.category }),
+        ...(custom && input.listCategory != null ? { category: input.listCategory } : {}),
+        ...(custom && input.amount != null ? { amount: input.amount } : {}),
+        ...(custom && input.dateAt != null
+          ? {
+              dateAt: yield* dueMillis(input.orgId, input.dateAt, input.dateAllDay),
+              dateAllDay: input.dateAllDay === true,
+            }
+          : {}),
         ...(partyId === undefined ? {} : { partyId }),
         ...(projectId === undefined ? {} : { projectId }),
         ...(input.side === undefined ? {} : { side: input.side }),

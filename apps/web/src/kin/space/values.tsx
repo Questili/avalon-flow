@@ -1,3 +1,4 @@
+import { kinSpaceCell } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import type { KinSpaceField, KinSpaceRow } from "@t3tools/contracts";
 
 import { Badge } from "../../components/ui/badge";
@@ -150,7 +151,7 @@ export function FieldValue(props: {
 }) {
   const { kit, field, row } = props;
   const value = row.values[props.name];
-  const text = kit.text(field, value);
+  const text = kinSpaceCell(props.name, field, row, kit.text);
   if (text === null) return null;
   if (field?.kind === "person" && typeof value === "string")
     return <PersonValue id={value} name={text} className={props.className} />;

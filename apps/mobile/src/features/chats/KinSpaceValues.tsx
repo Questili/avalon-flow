@@ -1,4 +1,8 @@
-import { kinSpaceRecordPanel } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import { kinSpaceRollups } from "@t3tools/client-runtime/kin/kinSpaceFields";
+import {
+  kinSpaceRecordPanel,
+  kinSpaceRecordProperties,
+} from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { KinSpaceFieldValues } from "./KinSpaceFieldValues";
@@ -241,39 +245,34 @@ export function KinSpaceRecordBlock({
         {m(KIN_SPACE_COPY.notOpen)}
       </Text>
     );
-  const fields = new Map(list.fields.map((field) => [field.name, field]));
-  const custom = list.fields.filter((field) => field.name.startsWith("xSpace"));
-  const standard = block.fields.filter(
-    (name) => !name.startsWith("xSpace") && !(paired && name === "title"),
-  );
-  const first = paired
+  const properties = kinSpaceRecordProperties(list.fields, block.fields, paired);
+  const heading = paired
     ? undefined
-    : standard.includes("title")
-      ? "title"
-      : standard.find((name) => name === "name");
+    : (properties.find((field) => field.name === "title") ??
+      properties.find((field) => field.name === "name"));
+  const first = heading?.name;
   const editable = kit.mayChange === true && row.can.edit;
-  const writable = editable
-    ? standard.flatMap((name) => {
-        const field = fields.get(name);
-        return field?.writes ? [field] : [];
-      })
-    : [];
-  const controls = [...writable, ...custom];
-  const heading = fields.get(first ?? "");
+  const controls = properties.filter(
+    (field) =>
+      (editable && field.writes) ||
+      field.name.startsWith("xSpace") ||
+      field.kind === "link" ||
+      field.attachment,
+  );
+  const rollups = kinSpaceRollups(row, kit.amount);
   const title = (heading && kit.text(heading, row.values[heading.name])) ?? row.key;
   const showHeading =
     !paired &&
     headingInBar !== title &&
-    (selected !== undefined || !(heading && writable.includes(heading)));
+    (selected !== undefined || !(heading && controls.includes(heading)));
   const recordText = !paired && selected ? kinSpaceRecordText(selected, kit.amount) : "";
-  const details = standard.flatMap((name) => {
-    const field = fields.get(name);
-    if (name === first || !field || writable.includes(field)) return [];
-    const value = kit.text(field, row.values[name]);
+  const details = properties.flatMap((field) => {
+    if (field === heading || controls.includes(field)) return [];
+    const value = kit.text(field, row.values[field.name]);
     return value ? [{ field, value }] : [];
   });
   const summary = showHeading || recordText || details.length || (!paired && row.sensitive);
-  if (!summary && !controls.length && !action && !error) return null;
+  if (!summary && !rollups.length && !controls.length && !action && !error) return null;
   return (
     <ListSection>
       {summary ? (
@@ -306,6 +305,7 @@ export function KinSpaceRecordBlock({
       {controls.length ? (
         <KinSpaceFieldValues
           key={row.key}
+          kit={kit}
           row={editable ? row : { ...row, can: { ...row.can, edit: false } }}
           list={block.list}
           fields={controls}
@@ -315,6 +315,16 @@ export function KinSpaceRecordBlock({
           headingField={headingInBar === title || showHeading ? first : undefined}
         />
       ) : null}
+      {rollups.map((one) => (
+        <View className="gap-1 px-4 py-2" key={one.key}>
+          <Text textRole="footnote" className="text-foreground-muted">
+            {one.label}
+          </Text>
+          <Text selectable>
+            {[m(KIN_SPACE_COPY.count) + ": " + one.count, ...one.totals].join(" · ")}
+          </Text>
+        </View>
+      ))}
       {error}
       {action ? (
         <ListActionRow

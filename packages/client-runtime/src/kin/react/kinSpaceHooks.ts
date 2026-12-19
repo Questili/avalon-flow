@@ -1,3 +1,10 @@
+import { useState, useEffect } from "react";
+import { kinSpaceRegisterId, type KinSpaceField } from "@t3tools/contracts";
+import { kinSchedule } from "./kinWorkHooks.ts";
+import { runKinCommand } from "../kinRunCommand.ts";
+import type { SpaceOption } from "../kinSpaceFields.ts";
+import { kinWorkRefOf } from "../kinWorkClients.ts";
+import { KIN_PICKER_SEARCH_CAP } from "../kinWorkList.ts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
   KinRecordKey,
@@ -20,6 +27,96 @@ import { makeKinLiveHooks, type KinHookApp } from "./kinHookApp.ts";
 export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
   const { kinClient, useAtomCommand } = app;
   const { useKinLiveScope } = makeKinLiveHooks(app);
+
+  /** Only an open picker reads the target. A changed reader or query cannot reuse the old answer. */
+  function useKinSpaceOptions(target: KinScreenTarget, view: KinSpaceView, field: KinSpaceField) {
+    const { environmentId, orgId } = target;
+    const [text, setText] = useState("");
+    const [attempt, retry] = useState(0);
+    const [answer, setAnswer] = useState<{
+      scope: string;
+      options: readonly SpaceOption[] | null;
+      more: boolean;
+    }>();
+    const to = field.to;
+    const files = field.attachment === true;
+    // The full chat file chooser is owner-only. Other viewers can reuse only the attachment
+    // IDs already projected to this reader; Work checks their chat membership again on save.
+    const projected = files && !view.ownerLevel;
+    const words = text.trim().slice(0, 200);
+    const scope = JSON.stringify([
+      environmentId,
+      orgId,
+      view.me,
+      view.space,
+      view.stamp,
+      to,
+      files,
+      words,
+      attempt,
+    ]);
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- debounce host reads and abandon the previous target when access or the query changes
+    useEffect(() => {
+      if (projected) return;
+      let current = true;
+      const read = async () => {
+        const input = { orgId, limit: KIN_PICKER_SEARCH_CAP, ...(words ? { text: words } : {}) };
+        const list = to && kinSpaceRegisterId(to);
+        const result = files
+          ? await runKinCommand(app.registry, kinClient.workFiles, { environmentId, input })
+          : to === "clients"
+            ? await runKinCommand(app.registry, kinClient.workClients, { environmentId, input })
+            : to === "projects"
+              ? await runKinCommand(app.registry, kinClient.workProjects, { environmentId, input })
+              : list
+                ? await runKinCommand(app.registry, kinClient.workList, {
+                    environmentId,
+                    input: { ...input, list },
+                  })
+                : null;
+        if (!current) return;
+        if (result?._tag !== "Success") return setAnswer({ scope, options: null, more: false });
+        const page = result.value;
+        const options =
+          "files" in page
+            ? page.files.map((file) => ({ id: file.attachmentId, name: file.name }))
+            : ("records" in page
+                ? page.records
+                : ("parties" in page ? page.parties : page.projects).map(kinWorkRefOf)
+              ).map((row) => ({ id: row.key, name: row.title + " · " + row.key }));
+        setAnswer({ scope, options, more: page.nextCursor !== null });
+      };
+      const cancel = kinSchedule(() => void read(), words ? 250 : 0);
+      return () => {
+        current = false;
+        cancel();
+      };
+    }, [environmentId, orgId, words, scope, to, files, projected]);
+    if (projected) {
+      const rows = [
+        ...view.lists.flatMap((list) => list.rows),
+        ...(view.opened ?? []).map((one) => one.row),
+      ];
+      const ids = new Set(rows.flatMap((row) => Object.values(row.files ?? {}).flat()));
+      return {
+        text,
+        setText,
+        options: [...ids]
+          .filter((id) => id.toLowerCase().includes(words.toLowerCase()))
+          .map((id) => ({ id, name: id })),
+        more: false,
+        retry: () => retry((n) => n + 1),
+      };
+    }
+    const held = answer?.scope === scope ? answer : undefined;
+    return {
+      text,
+      setText,
+      options: held?.options,
+      more: held?.more,
+      retry: () => retry((n) => n + 1),
+    };
+  }
 
   function useKinSpaceDirectory(target: KinScreenTarget) {
     const result = useAtomValue(
@@ -148,6 +245,7 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
   }
 
   return {
+    useKinSpaceOptions,
     useKinSpaceDirectory,
     useKinSpaces,
     useKinProspectsShown,

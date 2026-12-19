@@ -2473,6 +2473,8 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
   const team = JSON.stringify({ team: true, sensitive: false, teamSince: 0 });
   for (const [list, prefix, definition, archived] of [
     ["yard_moves", "YM", team, null],
+    ["fees", "FEE", team, null],
+    // These partial definitions have sharing flags but cannot be opened by a teammate.
     ["old_routes", "OR", team, 1],
     ["salary_bands", "SB", "{}", null],
     [
@@ -2512,6 +2514,7 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
         ${JSON.stringify(more.fields ?? {})}, ${more.notes ?? ""})`.pipe(
       Effect.andThen(indexRecord(orgId, key)),
     );
+  yield* row("fees", "FEE-1", "Handling surcharge");
   yield* row("yard_moves", "YM-1", "Gate 4 shuttle");
   yield* row("yard_moves", "YM-2", "Night shift pay", { sensitive: 1 });
   yield* row("old_routes", "OR-1", "Harbour loop");
@@ -2556,6 +2559,15 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
     ["expenses", { sensitive: true, amount: true }],
     ["salary_bands", {}],
     ["yard_moves", { team: true, teamSince: 0 }],
+    [
+      "fees",
+      {
+        team: true,
+        teamSince: 0,
+        amount: true,
+        visibility: { place: "money", contactFields: [], requiresBooks: false, neverTeam: false },
+      },
+    ],
   ] as const)
     yield* sql`UPDATE kin_registers SET definition_json = ${listOf(more)}
       WHERE org_id = ${orgId} AND register_id = ${list}`;
@@ -2636,11 +2648,9 @@ it.effect("an identifier finds a record only for the people who open it by going
           "D-21",
           "DL-20",
           "EXP-27",
-          "EXP2-5",
+          "FEE-1",
           "G-3",
-          "LN-1",
           "M-5",
-          "OR-1",
           "SB-2",
           "YM-1",
         ],
@@ -2658,6 +2668,7 @@ it.effect("an identifier finds a record only for the people who open it by going
           "EXP-26",
           "EXP-27",
           "EXP2-5",
+          "FEE-1",
           "G-3",
           "G-4",
           "INV-31",
@@ -2694,6 +2705,7 @@ it.effect("an identifier finds a record only for the people who open it by going
           "EXP-26",
           "EXP-27",
           "EXP2-5",
+          "FEE-1",
           "G-3",
           "G-4",
           "INV-31",
@@ -2722,15 +2734,23 @@ it.effect("an identifier finds a record only for the people who open it by going
           "D-18",
           "D-21",
           "DL-20",
-          "EXP2-5",
-          "LN-1",
           "M-5",
-          "OR-1",
           "P-9",
           "YM-1",
         ],
       }
     `);
+    for (const [text, key] of [
+      ["surcharge", "FEE-1"],
+      ["Truck loan", "LN-1"],
+    ] as const) {
+      const search = (who: typeof owner) =>
+        OwnerDocs.search([who], { orgId, everything: true, text }).pipe(
+          Effect.map(({ hits }) => hits.map((hit) => hit.key)),
+        );
+      expect(yield* search(zoya)).not.toContain(key);
+      expect(yield* search(owner)).toContain(key);
+    }
     const zoyaPage = yield* OwnerDocs.search([zoya], { orgId, everything: true, text: "EXP-25" });
     expect.soft(zoyaPage.hits).toHaveLength(20);
     const rheaPage = yield* OwnerDocs.search([owner], { orgId, everything: true, text: "EXP-25" });

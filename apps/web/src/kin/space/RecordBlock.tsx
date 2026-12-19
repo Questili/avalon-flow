@@ -1,9 +1,20 @@
-import { kinSpaceRecordPanel } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import {
+  kinSpaceClearable,
+  kinSpaceDraft,
+  kinSpaceEdit,
+  kinSpaceRollups,
+  spaceFileEdit,
+} from "@t3tools/client-runtime/kin/kinSpaceFields";
+import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
+import { SpaceLink, SpacePicker } from "./SpacePicker";
+import {
+  kinSpaceRecordPanel,
+  kinSpaceRecordProperties,
+} from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { KIN_WORK_TITLE_TOO_LONG, kinWorkTitleTooLong } from "@t3tools/client-runtime/kin/kinWork";
 import { kinSpaceRecordText } from "@t3tools/client-runtime/kin/kinSpaceDisplay";
 import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
 import {
-  kinSpaceValueKey,
   kinSpaceCanChoose,
   type KinSpaceField,
   type KinSpaceList,
@@ -90,25 +101,17 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
     );
   const panel = kinSpaceRecordPanel(kit, block);
   if (panel && panel !== "entryActions") return null;
-  const requested = [
-    ...new Set([
-      ...block.fields,
-      ...fields.filter((field) => field.name.startsWith("xSpace")).map((field) => field.name),
-    ]),
-  ];
+  const properties = kinSpaceRecordProperties(fields, block.fields, !!panel);
   if (panel) {
-    // A register entry has no native custom-field host.
-    const properties = requested.flatMap((name) =>
-      name === "title" ? [] : fields.filter((field) => field.name === name),
-    );
-    return properties.length ? (
+    return properties.length || row.rollups ? (
       <RecordProperties kit={kit} list={block.list} row={row} fields={properties} />
     ) : null;
   }
   const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
-  const first = requested.includes("title") ? "title" : requested.find((name) => name === "name");
-  const rest = requested.filter((name) => name !== first);
-  const titleField = fields.find((field) => field.name === first);
+  const titleField =
+    properties.find((field) => field.name === "title") ??
+    properties.find((field) => field.name === "name");
+  const first = titleField?.name;
   const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
   return (
     <section className="flex flex-col gap-5" data-kin-block={block.id} data-kin-record={row.key}>
@@ -120,7 +123,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
         ) : null}
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            {titleField?.writes === true && row.can.edit ? (
+            {titleField?.writes === true && row.can.edit && kit.mayChange !== false ? (
               <span
                 className={cn(QUIET_FIELD, "text-xl font-semibold tracking-tight [&_input]:h-10")}
               >
@@ -164,7 +167,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
         kit={kit}
         list={block.list}
         row={row}
-        fields={rest.flatMap((name) => fields.filter((field) => field.name === name))}
+        fields={properties.filter((field) => field !== titleField)}
       />
     </section>
   );
@@ -189,6 +192,12 @@ function ReadValue(props: {
   readonly row: KinSpaceRow;
   readonly field: KinSpaceField;
 }) {
+  if (props.field.kind === "link" && props.row.values[props.field.name])
+    return (
+      <SpaceLink kit={props.kit} field={props.field} value={props.row.values[props.field.name]} />
+    );
+  if (props.field.attachment && props.row.files?.[props.field.name]?.length)
+    return <span className="wrap-anywhere">{props.row.files[props.field.name]?.join(", ")}</span>;
   const shown = (
     <FieldValue kit={props.kit} field={props.field} row={props.row} name={props.field.name} />
   );
@@ -207,8 +216,59 @@ function FieldEditor(props: {
   readonly id: string;
 }) {
   const { kit, row, field } = props;
-  const value = kinSpaceValueKey(row.values[field.name]) ?? "";
-  const save = (next: string) => kit.edit(props.list, row, { [field.name]: next });
+  const [busy, setBusy] = useState(false);
+  const current = row.values[field.name];
+  const value = kinSpaceDraft(field, current, kit.view.zone);
+  const save = async (next: string) => {
+    const values = kinSpaceEdit(
+      field,
+      next,
+      current && typeof current === "object" && "currency" in current
+        ? current.currency
+        : kit.currency,
+    );
+    if (!values) {
+      toastKinDone("", KIN_LISTS.entry.amountPlaceholder);
+      return false;
+    }
+    setBusy(true);
+    return kit.edit(props.list, row, values).finally(() => setBusy(false));
+  };
+  if (field.kind === "link" || field.attachment) {
+    const held = field.attachment
+      ? (row.files?.[field.name] ?? []).map((id) => ({ id, name: id }))
+      : value
+        ? [{ id: value, name: kit.text(field, current) ?? value }]
+        : [];
+    return (
+      <SpacePicker
+        kit={kit}
+        field={field}
+        disabled={busy}
+        held={held}
+        linked={current}
+        onChange={(next) => {
+          if (!field.attachment) return void save(next[0]?.id ?? "");
+          setBusy(true);
+          void kit.send
+            .change({
+              _tag: "edit",
+              list: props.list,
+              key: row.key,
+              rev: row.rev,
+              ...spaceFileEdit(
+                field.name,
+                next.map((one) => one.id),
+              ),
+            })
+            .then((out) => {
+              if (!out.ok) toastKinDone("", out.problem);
+            })
+            .finally(() => setBusy(false));
+        }}
+      />
+    );
+  }
   if (field.kind === "choice" || field.kind === "person") {
     const items =
       field.kind === "choice"
@@ -217,7 +277,11 @@ function FieldEditor(props: {
     const picked = items.find((item) => item.value === value);
     return (
       <div className="-ms-2 w-[calc(100%+0.5rem)] min-w-0">
-        <Select value={value} onValueChange={(next) => void save(String(next ?? ""))}>
+        <Select
+          disabled={busy}
+          value={value}
+          onValueChange={(next) => void save(String(next ?? ""))}
+        >
           <SelectTrigger id={props.id} variant="ghost" size="sm" className="w-auto max-w-full">
             <SelectValue>
               {picked === undefined ? (
@@ -230,7 +294,7 @@ function FieldEditor(props: {
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            {field.name.startsWith("xSpace") ? (
+            {kinSpaceClearable(props.list, field.name) ? (
               <SelectItem value="">{kit.m(KIN_SPACE_COPY.none)}</SelectItem>
             ) : null}
             {items
@@ -262,7 +326,12 @@ function FieldEditor(props: {
         id={props.id}
         label={field.label}
         taskTitle={props.list === "work" && field.name === "title"}
-        placeholder={kit.m(KIN_SPACE_COPY.empty)}
+        disabled={busy}
+        placeholder={
+          field.kind === "money"
+            ? (kit.currency ?? KIN_LISTS.entry.amountPlaceholder)
+            : kit.m(KIN_SPACE_COPY.empty)
+        }
         value={value}
         date={field.kind === "date"}
         multiline={field.multiline === true}
@@ -278,6 +347,7 @@ function TextEditor(props: {
   readonly label: string;
   readonly value: string;
   readonly date?: boolean;
+  readonly disabled?: boolean;
   readonly multiline?: boolean;
   readonly placeholder?: string;
   readonly taskTitle?: boolean;
@@ -288,6 +358,7 @@ function TextEditor(props: {
     id: props.id,
     "aria-label": props.label,
     placeholder: props.placeholder,
+    disabled: props.disabled,
     value: draft ?? props.value,
     onBlur: () => {
       if (draft === null || draft === props.value) {
@@ -298,7 +369,9 @@ function TextEditor(props: {
         toastKinDone("", KIN_WORK_TITLE_TOO_LONG);
         return;
       }
-      void props.onSave(draft).then(() => setDraft(null));
+      void props.onSave(draft).then((ok) => {
+        if (ok) setDraft(null);
+      });
     },
   };
   return props.multiline === true ? (
@@ -334,15 +407,21 @@ export function RecordProperties(props: {
 }) {
   const { kit, list, row, fields } = props;
   return (
-    <dl className="grid grid-cols-[minmax(6rem,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
+    <dl className="grid grid-cols-[min(34%,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
       {fields.map((field) => {
         const name = field.name;
         const id = `${row.key}-${name}`;
         // A status with no move left out of it reads as its value, not as a picker of one.
         const editable =
-          field.writes && row.can.edit && !(name === "state" && row.can.states?.length === 0);
+          kit.mayChange !== false &&
+          field.writes &&
+          row.can.edit &&
+          !(name === "state" && row.can.states?.length === 0);
         return (
-          <div key={name} className="contents">
+          <div
+            key={name}
+            className={cn("contents", field.kind === "link" && "max-sm:col-span-2 max-sm:block")}
+          >
             <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground wrap-anywhere">
               <label htmlFor={editable ? id : undefined}>{field.label}</label>
             </dt>
@@ -356,6 +435,23 @@ export function RecordProperties(props: {
           </div>
         );
       })}
+      {kinSpaceRollups(row, kit.amount).map((one) => (
+        <div className="contents" key={"rollup:" + one.key}>
+          <dt className="py-2 text-xs font-medium text-muted-foreground wrap-anywhere">
+            {one.label}
+          </dt>
+          <dd className="flex min-w-0 flex-wrap gap-x-3 py-2 text-sm tabular-nums">
+            <span>
+              {kit.m(KIN_SPACE_COPY.count)}: {one.count}
+            </span>
+            {one.totals.map((total) => (
+              <span className="font-medium wrap-anywhere" key={total}>
+                {total}
+              </span>
+            ))}
+          </dd>
+        </div>
+      ))}
     </dl>
   );
 }

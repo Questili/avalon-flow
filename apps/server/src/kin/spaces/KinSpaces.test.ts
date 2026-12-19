@@ -32,6 +32,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
+import { issue as issueEntry } from "../gendocs/numbering.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinRefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -1583,6 +1584,21 @@ describe("round four: what an open page is sent", () => {
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
+        const warm = yield* allRows("zoya", "prospects");
+        const moved = warm.rows[0]!.key;
+        const [beforeMove] = yield* sql<{
+          scope: string;
+        }>`SELECT scope_id AS scope FROM kin_records WHERE org_id=${orgId} AND key=${moved}`;
+        yield* sql`UPDATE kin_records SET scope_id='owners' WHERE org_id=${orgId} AND key=${moved}`;
+        const narrowed = yield* rowsFor("zoya", {
+          part: "prospects",
+          sinceSeq: warm.seq,
+          sinceStamp: warm.stamp,
+          window: warm.rows.length,
+        });
+        assert.isUndefined(narrowed.delta);
+        assert.notInclude(JSON.stringify(narrowed), moved);
+        yield* sql`UPDATE kin_records SET scope_id=${beforeMove!.scope} WHERE org_id=${orgId} AND key=${moved}`;
         // Confidential: Zoya held the prospect; now she may not see it, so it is never named.
         const held = yield* allRows("zoya", "prospects");
         const hidden = held.rows.find((row) => row.values.title === "Invented Kestrel Yoga")!.key;
@@ -6317,5 +6333,377 @@ describe("a Space opens a place as the app's own screen does", () => {
         for (const name of ["rhea", "zoya"])
           assert.include(yield* listedIds(name), "prospects", name);
       }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("register policy and typed Space changes", () => {
+  const changeAs = (name: string) => {
+    const actor = KinSpaces.personCaller(who(name), orgId, "kin.spaces.change");
+    if (isChatError(actor)) throw actor;
+    return actor;
+  };
+  it.effect("intersects registered places, contact fields, reverse links and live revisions", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const visibility = {
+        place: "clients" as const,
+        contactFields: [],
+        requiresBooks: false,
+        neverTeam: false,
+      };
+      const target = yield* proposalFor(orgId, {
+        name: "Accounts",
+        autoPrefix: true,
+        team: true,
+        visibility,
+        rollups: [
+          { name: "repairs", from: "repairs", via: "account", sum: "charge" },
+          { name: "net", from: "repairs", via: "account", sum: "amount" },
+        ],
+      });
+      yield* defineList(orgId, target, 0);
+      const source = yield* proposalFor(orgId, {
+        name: "Repairs",
+        autoPrefix: true,
+        team: true,
+        visibility: { ...visibility, place: "none", contactFields: ["address"] },
+        amount: true,
+        sensitive: false,
+        categories: ["service", "repair"],
+        dateLabel: "Booked",
+        fields: [
+          { label: "Account", type: "link", link: "list", linkList: "accounts" },
+          { label: "Charge", type: "money" },
+          { label: "Address", type: "text" },
+          { label: "Email", type: "text" },
+          { label: "Mobile", type: "text", contact: true },
+          { label: "Approved", type: "yesno" },
+          { label: "Inspector", type: "person" },
+          { label: "Visit", type: "date" },
+          { label: "Photo", type: "file" },
+        ],
+      });
+      yield* defineList(orgId, source, 0);
+      const accounts = "team-accounts00000001";
+      const repairs = "team-repairs000000001";
+      for (const [space, list] of [
+        [accounts, "list:accounts"],
+        [repairs, "list:repairs"],
+      ] as const) {
+        const made = yield* KinSpaces.shape(caller("rhea"), {
+          orgId,
+          space: "tasks",
+          team: true,
+          rev: 0,
+          create: { id: space, name: space, list },
+        });
+        assert.isTrue(made.ok, JSON.stringify(made));
+      }
+      const account = yield* Work.create([owner], {
+        orgId,
+        list: "accounts",
+        title: "North",
+        clientRequestId: "north",
+      });
+      const change = (_id: string, currency: string) =>
+        KinSpaces.change(changeAs("rhea"), {
+          orgId,
+          space: repairs,
+          change: {
+            _tag: "add",
+            list: "list:repairs",
+            clientRequestId: _id,
+            values: {
+              title: _id,
+              category: "service",
+              date: "2026-12-10",
+              amount: { minor: 300, currency },
+              charge: { minor: 200, currency },
+              account: { key: account.key, title: "forged" },
+              email: "private-mail",
+              address: "private-address",
+              mobile: "private-mobile",
+              approved: "yes",
+              inspector: "person:mira",
+              visit: "2026-12-12",
+            },
+          },
+        });
+      yield* sql`INSERT INTO kin_chats (org_id,chat_id,kind,last_seq,created_at) VALUES (${orgId},'repair','team_group',1,${at})`;
+      yield* sql`INSERT INTO kin_chat_members (org_id,chat_id,member_id,principal_kind,person_id,role,joined_at)
+        VALUES (${orgId},'repair','repair-rhea','person','rhea','member',${at})`;
+      yield* sql`INSERT INTO kin_messages (org_id,chat_id,message_id,seq,author_kind,author_role,kind,body,mentions_json,status,created_at)
+        VALUES (${orgId},'repair','repair-photo',1,'system','member','text','','[]','posted',${at})`;
+      yield* sql`INSERT INTO kin_message_attachments (org_id,chat_id,message_id,attachment_id)
+        VALUES (${orgId},'repair','repair-photo','repair-image')`;
+      const made = yield* change("repair-one", "EUR");
+      const assigned = yield* KinSpaces.change(changeAs("rhea"), {
+        orgId,
+        space: repairs,
+        change: {
+          _tag: "edit",
+          list: "list:repairs",
+          ...made,
+          values: { owner: "person:mira" },
+        },
+      });
+      const first = yield* KinSpaces.change(changeAs("rhea"), {
+        orgId,
+        space: repairs,
+        change: {
+          _tag: "edit",
+          list: "list:repairs",
+          ...assigned,
+          values: {
+            title: "Inspected",
+            category: "repair",
+            date: "2026-12-11",
+            amount: { minor: 400, currency: "EUR" },
+          },
+        },
+      });
+      yield* change("repair-two", "USD");
+      const read = (name: string, space: string) => KinSpaces.view(who(name), { orgId, space });
+      const before = yield* read("mira", repairs);
+      assert.deepInclude(before.lists[0]?.rows.find((r) => r.key === first.key)?.values, {
+        owner: "person:mira",
+        title: "Inspected",
+        category: "repair",
+        amount: { minor: 400, currency: "EUR" },
+        approved: "yes",
+        inspector: "person:mira",
+        visit: "2026-12-12",
+      });
+      assert.deepStrictEqual(before.lists[0]?.rows[0]?.values.account, {
+        key: account.key,
+        title: "North",
+      });
+      assert.deepStrictEqual((yield* read("mira", accounts)).lists[0]?.rows[0]?.rollups?.repairs, {
+        count: 2,
+        totals: [
+          { minor: 200, currency: "EUR" },
+          { minor: 200, currency: "USD" },
+        ],
+      });
+      yield* Work.update([owner], { orgId, key: account.key, rev: account.rev, title: "South" });
+      const renamed = yield* read("mira", repairs);
+      assert.notStrictEqual(renamed.stamp, before.stamp);
+      assert.deepStrictEqual(renamed.lists[0]?.rows[0]?.values.account, {
+        key: account.key,
+        title: "South",
+      });
+      yield* Effect.flip(
+        KinSpaces.change(changeAs("rhea"), {
+          orgId,
+          space: repairs,
+          change: {
+            _tag: "edit",
+            list: "list:repairs",
+            ...first,
+            values: {},
+            files: { photo: ["unreadable"] },
+          },
+        }),
+      );
+      const attached = yield* KinSpaces.change(changeAs("rhea"), {
+        orgId,
+        space: repairs,
+        change: {
+          _tag: "edit",
+          list: "list:repairs",
+          ...first,
+          values: {},
+          files: { photo: ["repair-image"] },
+        },
+      });
+      assert.deepStrictEqual(
+        (yield* read("rhea", repairs)).lists[0]?.rows.find((r) => r.key === first.key)?.files
+          ?.photo,
+        ["repair-image"],
+      );
+      assert.notInclude(JSON.stringify(yield* read("mira", repairs)), "repair-image");
+      yield* Work.update([owner], { orgId, key: first.key, rev: attached.rev, sensitive: true });
+      assert.deepStrictEqual((yield* read("mira", accounts)).lists[0]?.rows[0]?.rollups?.repairs, {
+        count: 1,
+        totals: [{ minor: 200, currency: "USD" }],
+      });
+      yield* sql`WITH RECURSIVE many(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM many WHERE n<250)
+        INSERT INTO kin_records(org_id,record_id,register_id,key,title,state,owner_kind,owner_id,
+          fields_json,created_by_kind,created_by_id,origin_key,created_at,updated_at)
+        SELECT ${orgId},'repair-'||n,'repairs','REP-'||(500+n),'Repair','open','person','rhea',
+          json_object('account',${account.recordId},'charge',json_object('minor',1,'currency','USD')),
+          'person','rhea','repair-'||n,1000+n,1000+n FROM many`;
+      yield* scopesNamed(orgId);
+      assert.deepStrictEqual((yield* read("mira", accounts)).lists[0]?.rows[0]?.rollups?.repairs, {
+        count: 251,
+        totals: [{ minor: 450, currency: "USD" }],
+      });
+      yield* sql`UPDATE kin_records SET amount_minor = -400, currency='USD' WHERE record_id='repair-1'`;
+      assert.deepStrictEqual(
+        (yield* read("mira", accounts)).lists[0]?.rows[0]?.rollups?.net?.totals,
+        [{ minor: -100, currency: "USD" }],
+      );
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('mira-session', ${orgId}, 'mira', 0)`;
+      const addAsMember = (values: KinSpaceRow["values"]) =>
+        KinSpaces.change(changeAs("mira"), {
+          orgId,
+          space: repairs,
+          change: {
+            _tag: "add",
+            list: "list:repairs",
+            clientRequestId: "member-repair",
+            values: { title: "Visit", category: "service", ...values },
+          },
+        });
+      assert.isFalse(
+        (yield* read("mira", repairs)).lists[0]?.fields.find((field) => field.name === "date")
+          ?.writes,
+      );
+      assert.include(yield* Effect.flip(addAsMember({ date: "2026-12-12" })), {
+        reason: "invalid_state",
+      });
+      const dated = yield* addAsMember({
+        visit: "2026-12-12",
+        amount: { minor: 123, currency: "EUR" },
+      });
+      const saved = yield* Work.get(who("mira"), { orgId, key: dated.key });
+      assert.deepInclude(saved, {
+        listCategory: "service",
+        amount: { minor: 123, currency: "EUR" },
+      });
+      assert.strictEqual(saved.fields?.visit, "2026-12-12");
+      yield* sql`UPDATE kin_people SET sees_clients=0 WHERE org_id=${orgId} AND person_id='mira'`;
+      yield* Effect.flip(read("mira", accounts));
+      const denied = yield* read("mira", repairs);
+      assert.isAbove(denied.lists[0]!.rows.length, 0);
+      assert.notInclude(JSON.stringify(denied), "private-");
+      assert.notInclude(JSON.stringify(denied), "South");
+      assert.notInclude(JSON.stringify(denied), "list:accounts");
+      yield* sql`UPDATE kin_registers SET definition_json=json_set(definition_json,'$.visibility.neverTeam',json('true'))
+      WHERE org_id=${orgId} AND register_id='repairs'`;
+      yield* Effect.flip(read("rhea", repairs));
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "opt-in starters keep old entry routes and use native Money gates for paid expenses",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* defineList(orgId, yield* proposalFor(orgId, { template: "expenses" }), 0);
+        yield* (yield* KinRecords.KinRecords).create(orgId, Work.ownerWriter(owner), {
+          list: "expenses",
+          title: "Travel",
+          originKey: "train",
+          state: "done",
+          team: true,
+          owner: { _tag: "person", personId: owner.personId },
+          amount: { minor: 500, currency: "EUR" },
+        });
+        for (const [from, template] of [
+          ["money", "money"],
+          ["clients", "clients"],
+          ["prospects", "pipeline"],
+        ] as const) {
+          const space = "team-" + template.padEnd(16, "0");
+          const made = yield* KinSpaces.shape(caller("rhea"), {
+            orgId,
+            space: from,
+            team: true,
+            rev: 0,
+            create: { id: space, name: template, template },
+          });
+          assert.isTrue(made.ok, JSON.stringify(made));
+          const view = yield* KinSpaces.view([owner], { orgId, space });
+          assert.isTrue(
+            view.body.pages.some(
+              (page) => page.id === (template === "pipeline" ? "deal" : "entry"),
+            ),
+          );
+          if (template === "money") {
+            assert.strictEqual(
+              view.lists.find((l) => l.list === "list:expenses")?.rows[0]?.values.title,
+              "Travel",
+            );
+            yield* Effect.flip(KinSpaces.view(who("zoya"), { orgId, space }));
+          }
+        }
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect("checks books on both payment paths and refuses a stale invoice edit", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_registers (org_id,register_id,name,key_prefix,built_in,created_at,definition_json)
+      VALUES (${orgId},'invoices','Invoices','INV',0,0,${JSON.stringify(presetDefinition("invoices", "EUR"))})`;
+      const records = yield* KinRecords.KinRecords;
+      const { row } = yield* records.create(orgId, Work.ownerWriter(owner), {
+        list: "invoices",
+        title: "Invoice",
+        originKey: "draft",
+        team: true,
+        state: "open",
+        owner: { _tag: "person", personId: owner.personId },
+        amount: { minor: 1000, currency: "EUR" },
+      });
+      const edit = (minor: number, rev = row.rev) =>
+        KinSpaces.change(changeAs("rhea"), {
+          orgId,
+          space: "money",
+          change: {
+            _tag: "edit",
+            list: "invoices",
+            key: row.key,
+            rev,
+            values: { amount: { minor, currency: "EUR" } },
+          },
+        });
+      yield* edit(1200);
+      assert.include(yield* Effect.flip(edit(1300)), { reason: "conflict" });
+      yield* issueEntry(orgId, Work.ownerWriter(owner), row.key);
+      yield* sql`UPDATE kin_records SET state='open' WHERE record_id=${row.recordId}`;
+      const issued = yield* records.get(orgId, row.key);
+      assert.include(issued!.fieldsJson, '"number"');
+      const view = yield* KinSpaces.view([owner], { orgId, space: "money" });
+      assert.isFalse(
+        view.lists.find((l) => l.list === "invoices")?.rows.find((r) => r.key === row.key)?.can
+          .edit,
+      );
+      yield* Effect.flip(edit(1500, issued!.rev));
+      assert.strictEqual((yield* records.get(orgId, row.key))?.amountMinor, 1200);
+      yield* scopesNamed(orgId);
+      const pay = () =>
+        KinSpaces.change(changeAs("mira"), {
+          orgId,
+          space: "money",
+          change: {
+            _tag: "recordPayment",
+            list: "invoices",
+            key: row.key,
+            amount: { minor: 100, currency: "EUR" },
+            paidOn: "2026-12-12",
+            clientRequestId: "paid",
+          },
+        });
+      assert.include(yield* Effect.flip(pay()), { reason: "not_allowed" });
+      const grant = sql`INSERT INTO kin_handovers (org_id,person_id,thing,given_by,given_at) VALUES (${orgId},'mira','books','rhea',0)`;
+      yield* grant;
+      yield* scopesNamed(orgId);
+      yield* pay();
+      const [payment] = yield* sql<{
+        id: string;
+      }>`SELECT payment_id AS id FROM kin_record_payments WHERE org_id=${orgId} AND record_id=${row.recordId}`;
+      const undo = () =>
+        KinSpaces.change(changeAs("mira"), {
+          orgId,
+          space: "money",
+          change: { _tag: "voidPayment", list: "invoices", key: row.key, paymentId: payment!.id },
+        });
+      yield* sql`DELETE FROM kin_handovers WHERE org_id=${orgId} AND person_id='mira'`;
+      assert.include(yield* Effect.flip(undo()), { reason: "not_allowed" });
+      yield* grant;
+      yield* undo();
+    }).pipe(Effect.provide(layer)),
   );
 });
