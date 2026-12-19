@@ -11,7 +11,7 @@ import { codex } from "./codex.ts";
 type Handler = (payload: unknown) => Effect.Effect<unknown>;
 type Config = Readonly<Record<string, unknown>>;
 
-/** A server other than T3's own is mounted, or the user's own and T3's Tools-settings ones are on. */
+/** A server other than T3's own is mounted, or a user config.toml server is still on. */
 const outside = (config: Config) =>
   Object.entries(config).some(
     ([key, value]) =>
@@ -20,9 +20,7 @@ const outside = (config: Config) =>
       key !== "mcp_servers.t3-code-direct" &&
       typeof value === "object" &&
       value !== null,
-  ) ||
-  config["mcp_servers.chrome.enabled"] !== false ||
-  config["mcp_servers.mail.enabled"] !== false;
+  ) || config["mcp_servers.chrome.enabled"] !== false;
 
 /** Codex's shell keeps a variable whose name matches one of these globs (`include_only`). */
 const kept = (patterns: ReadonlyArray<string>, name: string) =>

@@ -88,10 +88,12 @@ const onlyT3Server = (
   keep: ReadonlySet<string> = COMPANY_SEAT_SERVERS,
 ) => {
   const kept: Record<string, Json> = { ...config };
+  // Only servers from Codex's own config.toml (`userServers`) get `.enabled = false`: emitting
+  // `.enabled = false` for a server absent from config.toml creates a transport-less table that
+  // Codex rejects with `invalid transport`.
   const off = new Set(userServers);
   const nested = kept.mcp_servers;
   if (isServer(nested)) {
-    for (const name of Object.keys(nested)) off.add(name);
     kept.mcp_servers = Object.fromEntries(
       Object.entries(nested).filter(([name]) => keep.has(name)),
     );
@@ -101,7 +103,6 @@ const onlyT3Server = (
     const name = key.slice("mcp_servers.".length);
     if ([...keep].some((own) => name === own || name.startsWith(`${own}.`))) continue;
     delete kept[key];
-    if (isServer(config?.[key])) off.add(name);
   }
   for (const own of keep) off.delete(own);
   return {
@@ -123,7 +124,7 @@ const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
       default_tools_approval_mode: "approve",
     };
   delete config["mcp_servers.t3-code-direct"];
-  return onlyT3Server(config, [...userServers, "t3-code-direct"], new Set([KIN_SERVER]));
+  return onlyT3Server(config, userServers, new Set([KIN_SERVER]));
 };
 
 /** What a lead's seat already lacks, off for its tasks too: none outlasts the lead it serves. */
