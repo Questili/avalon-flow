@@ -100,7 +100,7 @@ const NON_COMMAND_SLOTS_BY_DOMAIN: Readonly<Record<string, ReadonlyArray<string>
   work: ["taskQueue"],
   projects: ["projectList"],
   clients: ["clientDirectory"],
-  deals: ["dealStages", "deal", "closedDeals", "dealFigures", "dealConcerns", "dealFilters"],
+  deals: ["deal", "closedDeals", "dealFigures", "dealConcerns", "dealFilters"],
   money: [
     "moneyActions",
     "moneyLedgers",

@@ -13,6 +13,8 @@ import {
   type KinMoney,
   KinWritableListFieldType,
   KinListId,
+  KinRegisterFeatures,
+  KinListDefinition,
   type KinOrgId,
   KinPersonId,
   KinRecordKey,
@@ -127,6 +129,7 @@ import {
   propose,
   ownColumnOf,
   proposalFor,
+  hasFeatures,
   stateLabel,
   storedProposal,
   isRecipeList,
@@ -346,7 +349,8 @@ const FieldInput = knownArguments(
     label: Label,
     type: Schema.Literals([...KinWritableListFieldType.literals, "number", "yesno"]),
     choices: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
-    link: Schema.optional(Schema.Literals(["clients", "projects"])),
+    link: Schema.optional(Schema.Literals(["clients", "projects", "list"])),
+    linkList: Schema.optional(KinListId),
     sensitive: Schema.optional(Schema.Boolean),
   }),
 );
@@ -369,6 +373,8 @@ const MoveInput = knownArguments(
 );
 
 export const DefineInput = Schema.Struct({
+  ...KinRegisterFeatures,
+  rollups: KinListDefinition.fields.rollups,
   sourceEventId: TurnEvent,
   proposal: Schema.optional(KinToolText(40)).annotate({
     description: "A proposal this tool returned in an earlier turn: creates exactly that.",
@@ -542,6 +548,7 @@ const runDefine = Effect.fnUntraced(function* (lead: Lead, input: typeof DefineI
     }
   }
   if (!ownerOnlyTurn) {
+    if (hasFeatures(input)) return yield* ownerOnly("Only an owner can change register settings.");
     if (input.template !== undefined)
       return yield* ownerOnly(
         "Only an owner can set up Avalon Flow's built-in money or date templates, in their own chat with you.",

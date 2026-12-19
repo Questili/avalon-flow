@@ -222,6 +222,43 @@ const checkActions = Effect.fnUntraced(function* (
 });
 
 describe("Declarative Spaces across six audiences", () => {
+  it.effect("action inputs are declared, required, validated, and sealed for Confirm", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* make("approvals", {
+        fields: [{ label: "Reason", type: "choice", choices: ["Ready", "Reviewed"] }],
+        actions: [
+          {
+            ...action("Approve", "team"),
+            requiresConfirm: false,
+            inputs: [{ field: "reason", required: true }],
+          },
+        ],
+      });
+      const row = yield* add("approvals", "Request");
+      const input = {
+        orgId,
+        space: spaceOf("approvals"),
+        list: "list:approvals" as const,
+        ...row,
+        actionId: "advance",
+      };
+      for (const inputs of [{}, { reason: "Unknown" }, { reason: "Ready", other: "x" }]) {
+        yield* Effect.flip(Spaces.proposeAction(who("owner"), { ...input, inputs }));
+      }
+      const held = yield* propose("owner", { ...input, inputs: { reason: "Ready" } });
+      yield* Effect.flip(
+        Spaces.confirmAction(who("owner"), { ...held, inputs: { reason: "Reviewed" } }),
+      );
+      const result = yield* Spaces.confirmAction(who("owner"), held);
+      assert.strictEqual(result._tag, "done");
+      assert.strictEqual(
+        (yield* read("owner", "approvals", row.key)).opened?.[0]?.row.values.reason,
+        "Ready",
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("Recruiting: every visible scorecard, never private rows or compensation probes", () =>
     Effect.gen(function* () {
       const sql = yield* seed;
@@ -327,6 +364,7 @@ describe("Declarative Spaces across six audiences", () => {
         assert.strictEqual(rollups?.sum_score?.value, elevated(role) ? 1101 : 1002);
         assert.strictEqual(rollups?.min_score?.value, 2);
         assert.strictEqual(rollups?.max_score?.value, elevated(role) ? 99 : 4);
+        assert.strictEqual(opened.children?.[0]?.childId, "interviews:candidate");
         assert.strictEqual(opened.children?.[0]?.total, n);
         assert.lengthOf(opened.children![0]!.rows, 100);
         assert.strictEqual(values.offer, money(role) ? 118518 : undefined);

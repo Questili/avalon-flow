@@ -69,6 +69,9 @@ import { findBankList } from "./statements/bankList.ts";
 import {
   allLists,
   checkWatch,
+  checkFeatures,
+  hasFeatures,
+  registerFeatures,
   defineList as makeList,
   encodeDefinition,
   type FieldDef,
@@ -144,7 +147,13 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
     lists: candidates
       .filter((def) => team === undefined || shared.has(def.id) || open.has(def.id))
       .map((def) => ({
-        ...toDefinition(def, open.get(def.id) ?? 0, input.accept, def.id === bank),
+        ...toDefinition(
+          def,
+          open.get(def.id) ?? 0,
+          input.accept,
+          def.id === bank,
+          team === undefined,
+        ),
         ...(shared.has(def.id) && def.archivedAt === null ? { canArchive: empty.has(def.id) } : {}),
       })),
     billToByName: true,
@@ -197,6 +206,8 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
           : ownerOnly("Only an owner can do that in Work.");
       if (def.builtIn !== null) return yield* invalid(`${def.name} is built in and can't change.`);
       if (!isOwner) {
+        if (hasFeatures(input))
+          return yield* ownerOnly("Only an owner can change register settings.");
         if (def.team !== true) return yield* ownerOnly("Only an owner can do that in Work.");
         if (input.team !== undefined && input.team !== def.team)
           return yield* ownerOnly("Only an owner can change who sees a list.");
@@ -309,6 +320,7 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         def,
         {
           ...definition,
+          ...registerFeatures(input),
           fields,
           stateLabels,
           ...(reminder === undefined || reminder === "due" ? {} : { remindOn: reminder }),
@@ -321,12 +333,13 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         now,
       );
       const teamMoved = next.team !== def.team;
-      const watchRefused = checkWatch(next);
+      const watchRefused = checkWatch(next) ?? checkFeatures(next);
       if (watchRefused !== undefined) return yield* watchRefused;
       const sameLabels = (a: Readonly<Record<string, string>>, b: typeof a) =>
         Object.keys(a).length === Object.keys(b).length &&
         Object.entries(a).every(([key, label]) => b[key] === label);
       const changed =
+        hasFeatures(input) ||
         teamMoved ||
         name !== def.name ||
         payments !== (def.payments === true) ||
@@ -371,6 +384,7 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         )).get(def.id) ?? 0,
         input.accept,
         isOwner && (yield* findBankList(input.orgId))?.id === def.id,
+        isOwner,
       );
     }),
   );
@@ -391,10 +405,10 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
       const { viewer } = yield* placeRefusals(people, input.orgId);
       const isOwner = !viewer.teammate;
       if (!isOwner) {
-        if (input.visibility || input.rollups)
+        if (input.visibility || hasFeatures(input))
           return yield* new KinChatError({
             reason: "not_allowed",
-            message: "Only an owner can set list visibility or rollups.",
+            message: "Only an owner can set list visibility or register settings.",
           });
         if (
           input.amount === true ||
@@ -423,7 +437,7 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
         name: input.name,
         autoPrefix: true,
         visibility: input.visibility,
-        rollups: input.rollups,
+        ...registerFeatures(input),
         fields: input.fields,
         categories: input.categories,
         amount: input.amount,
@@ -439,7 +453,7 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
       );
       const stored = yield* listDef(input.orgId, proposal.id);
       if (stored === undefined) return yield* unknownList(proposal.id);
-      return toDefinition(stored, 0, input.accept, false);
+      return toDefinition(stored, 0, input.accept, false, isOwner);
     }),
   );
 }, workFailure);

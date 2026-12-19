@@ -119,6 +119,29 @@ describe("a list made with New list", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "register settings require an owner and a current list revision, including explicit false",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const input = { ...leave, team: true, discussion: true, steps: true };
+        yield* Effect.flip(OwnerMoney.defineList(as(zoyaId), input));
+        const { list, rev } = yield* OwnerMoney.defineList(as(ownerId), input);
+        const update = { orgId, list, rev, steps: false };
+        yield* Effect.flip(OwnerMoney.updateList(as(zoyaId), update));
+        const changed = yield* OwnerMoney.updateList(as(coraId), update);
+        assert.isFalse(changed.steps);
+        assert.isTrue(changed.discussion);
+        assert.strictEqual(changed.rev, rev + 1);
+        assert.strictEqual(
+          (yield* Effect.flip(OwnerMoney.updateList(as(ownerId), { ...update, steps: true })))
+            .reason,
+          "conflict",
+        );
+        assert.isFalse((yield* listDef(orgId, list))?.steps);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a completed entry still makes Archive owner-only even with zero open entries", () =>
     Effect.gen(function* () {
       yield* seed;

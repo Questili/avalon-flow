@@ -54,6 +54,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
+import { defineList, proposalFor, listDef } from "../work/registers.ts";
 import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
@@ -242,6 +243,52 @@ const grantEditor = Effect.fnUntraced(function* (space: string, rev: number) {
   });
   assert.isTrue(grant.ok);
 });
+
+it.effect("Chief edits the owner's register at its own revision without moving the layout", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* chiefRequest;
+    yield* defineList(
+      orgId,
+      yield* proposalFor(orgId, { name: "Candidates", team: true, autoPrefix: true }),
+      0,
+    );
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    const space = "team-candidates000001";
+    const list = "list:candidates";
+    const made = yield* KinSpaces.shape(caller, {
+      orgId,
+      space: "tasks",
+      team: true,
+      rev: 0,
+      create: { id: space, name: "Candidates", list },
+    });
+    assert.isTrue(made.ok);
+    const read = SpaceTools.read(scope, { space, team: true });
+    const before = yield* read;
+    assert.deepStrictEqual(before.registers, [{ list, rev: 1 }]);
+    const input = decodeShape({
+      space,
+      team: true,
+      rev: before.rev,
+      register: { list, rev: 1, discussion: true, steps: true },
+    });
+    const changed = yield* SpaceTools.shape(scope, input);
+    assert.isTrue(changed.ok);
+    const after = yield* read;
+    assert.strictEqual(after.rev, before.rev);
+    assert.deepStrictEqual(after.registers, [{ list, rev: 2, discussion: true, steps: true }]);
+    yield* Effect.flip(SpaceTools.shape(scope, input));
+    yield* grantEditor(space, after.rev);
+    yield* ownChatOf(zoya);
+    assert.isUndefined((yield* read).registers);
+    yield* Effect.flip(
+      SpaceTools.shape(scope, { ...input, register: { list, rev: 2, discussion: false } }),
+    );
+    assert.isTrue((yield* listDef(orgId, "candidates"))?.discussion);
+  }).pipe(Effect.provide(layer)),
+);
 
 const createDesk = (team = false) =>
   SpaceTools.shape(scope, decodeShape(team ? { ...cashDesk, team } : cashDesk)).pipe(

@@ -1,3 +1,4 @@
+import { kinSpaceChildId } from "@t3tools/contracts";
 import type {
   KinSpaceField,
   KinSpaceOpenedRecord,
@@ -255,6 +256,7 @@ export const registerChildren = Effect.fn("KinSpaces.registerChildren")(function
     );
     const rows = result.rows.filter((row) => linkedKey(row.values[spec.via]) === key);
     tables.push({
+      childId: kinSpaceChildId(spec),
       list,
       via: spec.via,
       label: spec.label,

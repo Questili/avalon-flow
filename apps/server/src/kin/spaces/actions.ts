@@ -70,6 +70,18 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
   const def = yield* resolveCustomRegister(orgId, viewer, list);
   const action = def?.actions?.find((a) => a.id === actionId);
   if (!def || !action) return yield* refused;
+  // Never run just the patch on a host that cannot yet execute the full effect.
+  if (action.spawn || action.issueNumber) return yield* refused;
+  const inputs = input.inputs ?? {};
+  if (
+    Object.keys(inputs).some((name) => !action.inputs?.some((i) => i.field === name)) ||
+    action.inputs?.some(
+      ({ field, required }) =>
+        required &&
+        (!Object.hasOwn(inputs, field) || inputs[field] == null || inputs[field] === ""),
+    )
+  )
+    return yield* refused;
   const fields = yield* registerFields(orgId, viewer, list);
   if (!fields) return yield* refused;
   const [row] = (yield* baseRows(orgId, viewer, list, { offset: 0, limit: 0, openKey: key }, []))
@@ -80,7 +92,7 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
   const patch = yield* entryPatch(
     orgId,
     viewer,
-    { _tag: "edit", list, key, rev, values: action.patch },
+    { _tag: "edit", list, key, rev, values: { ...action.patch, ...inputs } },
     fields,
     def,
   );
@@ -101,7 +113,7 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
   }
   const payload: Payload = {
     personId: person.personId,
-    input: { orgId, list, key, rev, space, actionId },
+    input: { orgId, list, key, rev, space, actionId, ...(input.inputs && { inputs }) },
     action,
     registerRev: def.rev,
   };
@@ -117,7 +129,7 @@ const governed = (
   operation,
   scopeOf,
   targetOf: (p: Payload) => p.input.key,
-  ...(action.requiresConfirm ? { forceHold: () => true } : {}),
+  ...(action.requiresConfirm || action.inputs?.length ? { forceHold: () => true } : {}),
   execute: Effect.fn("KinSpaces.executeAction")(function* (payload: Payload) {
     const fresh = yield* prepare(read, people, payload.input);
     if ((yield* payloadHashOf(payload)) !== (yield* payloadHashOf(fresh.payload)))

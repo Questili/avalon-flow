@@ -10,6 +10,7 @@ import {
   KinMoney,
   KinListDefinition,
   KinRegisterFeatures,
+  NonNegativeInt,
   type KinRegisterAction,
   type KinSpaceValues,
   KinListField,
@@ -120,6 +121,20 @@ export const StoredDefinition = Schema.Struct({
   ),
 });
 export type StoredDefinition = typeof StoredDefinition.Type;
+type Features = Pick<StoredDefinition, keyof typeof KinRegisterFeatures | "rollups">;
+export function registerFeatures(input: Features): Features {
+  return {
+    ...(input.computed && { computed: input.computed }),
+    ...(input.actions && { actions: input.actions }),
+    ...(input.children && { children: input.children }),
+    ...(input.lookups && { lookups: input.lookups }),
+    ...(input.rollups && { rollups: input.rollups }),
+    ...(input.discussion !== undefined && { discussion: input.discussion }),
+    ...(input.steps !== undefined && { steps: input.steps }),
+  };
+}
+export const hasFeatures = (input: Features) => Object.keys(registerFeatures(input)).length > 0;
+
 const DefinitionJson = Schema.fromJsonString(StoredDefinition);
 const decodeStored = Schema.decodeUnknownOption(StoredDefinition);
 /** A label as one line; ones stored before control characters were refused read so too. */
@@ -939,12 +954,16 @@ export const toDefinition = (
   open: number,
   accept?: ReadonlyArray<string>,
   bank = false,
+  owner = false,
 ): KinListDefinition => {
   const numbering = numberingOf(def);
   const noun = (def.id === "work" ? "task" : def.noun).trim().slice(0, 60);
   return {
     list: def.id,
     ...(def.visibility ? { visibility: def.visibility } : {}),
+    ...(owner && def.actions ? { actions: def.actions } : {}),
+    ...(def.discussion !== undefined && { discussion: def.discussion }),
+    ...(def.steps !== undefined && { steps: def.steps }),
     ...(def.computed ? { computed: def.computed } : {}),
     ...(def.children ? { children: def.children } : {}),
     ...(def.lookups ? { lookups: def.lookups } : {}),
@@ -996,7 +1015,7 @@ export type Draft = {
   readonly prefix: string;
   readonly definition: StoredDefinition;
 };
-export type Additions = {
+export type Additions = Features & {
   readonly fields: ReadonlyArray<FieldDef>;
   readonly categories: ReadonlyArray<string>;
   readonly choices: Readonly<Record<string, ReadonlyArray<string>>>;
@@ -1019,6 +1038,9 @@ const Proposal = Schema.Union([
     ...Shown,
   }),
   Schema.TaggedStruct("extend", {
+    ...KinRegisterFeatures,
+    rollups: KinListDefinition.fields.rollups,
+    registerRev: Schema.optional(NonNegativeInt),
     id: Schema.String,
     fields: Schema.Array(KinListField),
     categories: Schema.Array(Schema.String),
@@ -1189,13 +1211,20 @@ const extended = (def: StoredDefinition, additions: Additions) => {
   const next: StoredDefinition = {
     ...kept,
     ...watched,
+    ...registerFeatures(additions),
     fields,
     categories: [...new Set([...def.categories, ...additions.categories])],
     stateLabels: { ...def.stateLabels, ...additions.stateLabels },
     ...(additions.remindOn === undefined ? {} : { remindOn: additions.remindOn }),
     ...(additions.check === undefined ? {} : { check: additions.check }),
   };
-  return checkFieldDefs(next.fields) ?? checkWatch(next) ?? checkMoves(next) ?? next;
+  return (
+    checkFieldDefs(next.fields) ??
+    checkWatch(next) ??
+    checkMoves(next) ??
+    checkFeatures(next) ??
+    next
+  );
 };
 
 /** A list's check in its own words: "On hand is below Reorder point". */
@@ -1268,10 +1297,13 @@ export function checkFeatures(def: StoredDefinition) {
   ]);
   const ids = new Set<string>();
   for (const action of def.actions ?? []) {
-    const names = Object.keys(action.patch);
+    const inputs = (action.inputs ?? []).map((i) => i.field);
+    const names = [...Object.keys(action.patch), ...inputs];
     if (
       ids.has(action.id) ||
-      !names.length ||
+      (!names.length && !action.spawn && !action.issueNumber) ||
+      new Set(names).size !== names.length ||
+      inputs.includes("state") ||
       names.length > 20 ||
       names.some(
         (name) =>
@@ -1287,6 +1319,10 @@ export function checkFeatures(def: StoredDefinition) {
     )
       return invalid("Check the action's name, fields and statuses.");
     ids.add(action.id);
+  }
+  for (const child of def.children ?? []) {
+    if (child.writable?.fields?.includes(child.via))
+      return invalid("A child table cannot change its parent link.");
   }
   const names = new Set<string>();
   for (const spec of def.rollups ?? []) {
@@ -1324,7 +1360,7 @@ const checkDraft = (draft: Draft): KinChatError | undefined => {
 };
 
 /** What a list is asked to be: `list_define`'s input, or an import's list. */
-export type ListInput = {
+export type ListInput = Features & {
   /** The list's id, where the caller names it; otherwise the template's, or one from the name. */
   readonly id?: string | undefined;
   readonly template?: PresetId | undefined;
@@ -1333,11 +1369,6 @@ export type ListInput = {
   readonly noun?: string | undefined;
   readonly prefix?: string | undefined;
   readonly visibility?: StoredDefinition["visibility"];
-  readonly computed?: StoredDefinition["computed"];
-  readonly actions?: StoredDefinition["actions"];
-  readonly children?: StoredDefinition["children"];
-  readonly lookups?: StoredDefinition["lookups"];
-  readonly rollups?: StoredDefinition["rollups"];
   readonly fields?:
     | ReadonlyArray<{
         readonly label: string;
@@ -1557,6 +1588,7 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
       );
     const extension = {
       _tag: "extend",
+      ...(hasFeatures(input) ? { registerRev: def.rev, ...registerFeatures(input) } : {}),
       id: def.id,
       fields: added,
       categories: input.categories ?? [],
@@ -1613,12 +1645,8 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
     ...fields.filter((one) => !(preset?.fields ?? []).some((field) => field.key === one.key)),
   ];
   const definition: StoredDefinition = {
+    ...registerFeatures(input),
     ...(input.visibility ? { visibility: input.visibility } : {}),
-    ...(input.computed ? { computed: input.computed } : {}),
-    ...(input.actions ? { actions: input.actions } : {}),
-    ...(input.children ? { children: input.children } : {}),
-    ...(input.lookups ? { lookups: input.lookups } : {}),
-    ...(input.rollups ? { rollups: input.rollups } : {}),
     noun: input.noun ?? preset?.noun ?? name.toLowerCase().replace(/s$/, ""),
     states,
     stateLabels: { ...preset?.stateLabels, ...input.stateNames },
@@ -1840,6 +1868,8 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
       const refused = teamListRefusal(def.id, yield* isBankRegister(orgId, def.id));
       if (refused !== undefined) return yield* refused;
     }
+    if (hasFeatures(proposal) && proposal.registerRev !== def.rev)
+      return yield* invalid("This list changed. Propose the settings again.");
     const grown = extended(def, proposal);
     if (isChatError(grown)) return yield* grown;
     const next = teamListChange(def, grown, proposal.team, now);
@@ -1891,6 +1921,7 @@ export const proposalNeedsOwner = (
   proposal: Proposal,
   existing?: Pick<ListDef, "builtIn" | "team">,
 ): boolean =>
+  hasFeatures(proposal._tag === "new" ? proposal.definition : proposal) ||
   proposal.section === true ||
   (proposal._tag === "new"
     ? proposal.definition.amount ||

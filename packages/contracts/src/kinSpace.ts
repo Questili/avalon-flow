@@ -17,6 +17,7 @@ import {
   KinRegisterAction,
   KinRegisterFeatures,
   KinListDefinition,
+  KinListFieldKey,
   KinComputedName,
   KinPaymentInput,
   KinPaymentVoidInput,
@@ -305,14 +306,7 @@ export function kinSpaceRecordSlotMatches(slot: KinSpaceRecordSlot, list: KinSpa
 }
 
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
-const DEAL_SLOTS = [
-  "dealStages",
-  "deal",
-  "closedDeals",
-  "dealFilters",
-  "dealFigures",
-  "dealConcerns",
-] as const;
+const DEAL_SLOTS = ["deal", "closedDeals", "dealFilters", "dealFigures", "dealConcerns"] as const;
 export const KIN_SPACE_SLOTS = [
   ...DEAL_SLOTS,
   ...(Object.keys(KIN_SPACE_RECORD_SLOTS) as Array<KinSpaceRecordSlot>),
@@ -721,16 +715,25 @@ export const KinSpaceBlockSummary = Schema.Struct({
 });
 export type KinSpaceBlockSummary = typeof KinSpaceBlockSummary.Type;
 
+const ChildId = KinTrimmedText.check(Schema.isMaxLength(100));
+export const kinSpaceChildId = ({ from, via }: { from: string; via: string }) => from + ":" + via;
+
 export const KinSpaceOpenedRecord = Schema.Struct({
   actions: Schema.optional(
     Schema.Array(
-      Schema.Struct({ id: KinComputedName, label: Label, requiresConfirm: Schema.Boolean }),
+      Schema.Struct({
+        id: KinComputedName,
+        label: Label,
+        requiresConfirm: Schema.Boolean,
+        inputs: KinRegisterAction.fields.inputs,
+      }),
     ),
   ),
   children: Schema.optional(
     Schema.Array(
       Schema.Struct({
         list: KinSpaceRegister,
+        childId: Schema.optional(ChildId),
         via: KinComputedName,
         label: Label,
         fields: Schema.Array(KinSpaceField),
@@ -1036,7 +1039,35 @@ export const KinSpaceChange = Schema.Union([
   Schema.TaggedStruct("restore", { list: KinSpaceList, key: KinRecordKey, rev: NonNegativeInt }),
 ]);
 export type KinSpaceChange = typeof KinSpaceChange.Type;
+const ChildTarget = {
+  orgId: KinOrgId,
+  space: KinSpaceId,
+  parentKey: KinRecordKey,
+  childId: ChildId,
+};
+export const KinSpaceChildRowsInput = Schema.Struct({ ...ChildTarget, ...KinPageInputFields });
+export type KinSpaceChildRowsInput = typeof KinSpaceChildRowsInput.Type;
+export const KinSpaceChildRowsResult = Schema.Struct({
+  rows: Schema.Array(KinSpaceRow),
+  total: NonNegativeInt,
+  nextCursor: KinNextPageCursor,
+  can: Schema.Struct({ add: Schema.Boolean, edit: Schema.Boolean, remove: Schema.Boolean }),
+  editableFields: Schema.Array(KinListFieldKey),
+});
+export type KinSpaceChildRowsResult = typeof KinSpaceChildRowsResult.Type;
+const ChildRequest = { ...ChildTarget, clientRequestId: KinRequestId };
+const ChildRevision = { ...ChildRequest, childKey: KinRecordKey, rev: NonNegativeInt };
+export const KinSpaceChildMutateInput = Schema.Union([
+  Schema.Struct({ ...ChildRequest, op: Schema.Literal("add"), fields: KinSpaceValues }),
+  Schema.Struct({ ...ChildRevision, op: Schema.Literal("edit"), fields: KinSpaceValues }),
+  Schema.Struct({ ...ChildRevision, op: Schema.Literal("remove") }),
+]);
+export type KinSpaceChildMutateInput = typeof KinSpaceChildMutateInput.Type;
+export const KinSpaceChildMutateResult = Schema.Struct({ key: KinRecordKey, rev: NonNegativeInt });
+export type KinSpaceChildMutateResult = typeof KinSpaceChildMutateResult.Type;
+
 export const KinSpaceActionInput = Schema.Struct({
+  inputs: Schema.optional(KinSpaceValues.check(Schema.isMaxProperties(20))),
   orgId: KinOrgId,
   space: KinSpaceId,
   list: KinSpaceRegister,
@@ -1103,16 +1134,17 @@ export const KinSpaceOpInput = Schema.Union([
 ]);
 export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 
+export const KinSpaceRegisterSettings = Schema.Struct({
+  list: KinSpaceRegister,
+  rev: NonNegativeInt,
+  ...KinRegisterFeatures,
+  rollups: KinListDefinition.fields.rollups,
+});
+export type KinSpaceRegisterSettings = typeof KinSpaceRegisterSettings.Type;
+
 export const KinSpaceShapeInput = Schema.Struct({
   /** Owner-only list settings, checked against the list revision separately from the layout. */
-  register: Schema.optional(
-    Schema.Struct({
-      list: KinSpaceRegister,
-      rev: NonNegativeInt,
-      ...KinRegisterFeatures,
-      rollups: KinListDefinition.fields.rollups,
-    }),
-  ),
+  register: Schema.optional(KinSpaceRegisterSettings),
   computed: KinSpaceBody.fields.computed,
   ...KinSpaceInput.fields,
   team: Schema.optional(Schema.Literal(true)),
@@ -1203,6 +1235,16 @@ const ActionDone = Schema.TaggedStruct("done", {
   value: Schema.Struct({ key: KinRecordKey, rev: NonNegativeInt }),
 });
 export const KinSpaceRpcs = [
+  Rpc.make("kin.spaces.childMutate", {
+    payload: KinSpaceChildMutateInput,
+    success: KinSpaceChildMutateResult,
+    error,
+  }),
+  Rpc.make("kin.spaces.childRows", {
+    payload: KinSpaceChildRowsInput,
+    success: KinSpaceChildRowsResult,
+    error,
+  }),
   Rpc.make("kin.spaces.proposeAction", {
     payload: KinSpaceActionInput,
     success: Schema.Union([
@@ -1273,6 +1315,8 @@ export const KinSpaceRpcs = [
 ] as const;
 
 export const KIN_SPACE_RPC_SCOPES = {
+  "kin.spaces.childMutate": AuthKinChatScope,
+  "kin.spaces.childRows": AuthKinChatScope,
   "kin.spaces.list": AuthKinChatScope,
   "kin.spaces.setBar": AuthKinChatScope,
   "kin.spaces.subscribe": AuthKinChatScope,

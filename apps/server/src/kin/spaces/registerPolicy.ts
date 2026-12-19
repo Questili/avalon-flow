@@ -83,6 +83,7 @@ export const actionAvailable = Effect.fn("KinSpaces.actionAvailable")(function* 
     !row.can.edit ||
     !actionApplies(action, row.values) ||
     (action.when && !fields.some((f) => f.name === action.when?.field)) ||
+    action.inputs?.some(({ field }) => !fields.some((f) => f.name === field && f.writes)) ||
     Object.keys(action.patch).some(
       (name) => name === "owner" || !fields.some((f) => f.name === name && f.writes),
     ) ||

@@ -677,7 +677,13 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
     for (const action of customDef.actions) {
       if (yield* actionAvailable(orgId, viewer, customDef, row, fields, action)) {
         const { id, label, requiresConfirm } = action;
-        actions.push({ id, label, requiresConfirm });
+        actions.push({
+          id,
+          label,
+          requiresConfirm:
+            requiresConfirm || !!action.spawn || !!action.issueNumber || !!action.inputs?.length,
+          ...(action.inputs && { inputs: action.inputs }),
+        });
       }
     }
   }
