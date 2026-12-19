@@ -91,7 +91,6 @@ import { relayBurst } from "./relayBurst.ts";
 import * as Memory from "../memory/Memory.ts";
 import { closeQuestion, recordTextQuestion } from "../questions/openQuestions.ts";
 import { askPerson } from "../questions/askPerson.ts";
-import * as Team from "../team/KinTeam.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -3494,7 +3493,7 @@ it.effect("two agents in a group each relay about the same group message, as bef
 it.effect("a teammate's words passed on still show", () =>
   runTeammate(({ ctx, handoff, mate }) =>
     Effect.gen(function* () {
-      const { sql, orgId, owner, chats, services } = ctx;
+      const { sql, orgId } = ctx;
       yield* sql`UPDATE kin_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
       yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'UTC',
       '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
@@ -3515,29 +3514,6 @@ it.effect("a teammate's words passed on still show", () =>
         (message) => message.relay?.personId === mate.meera.personId,
       );
       assert.equal(relayed?.body, `Zoya asked Chief of staff:\n"${text}"`);
-
-      yield* Effect.gen(function* () {
-        const team = yield* Team.KinTeam;
-        const opened = yield* team.open(scopeFor(chief), {
-          topic: "Tidewater Freight",
-          question: text,
-          decider: "Tech lead",
-          text: "Friday is available.",
-        });
-        const room = yield* team.ensureRoom(orgId);
-        const shown = (yield* chats.history(owner, {
-          chatId: room.chatId,
-          beforeSeq: 100,
-          limit: 50,
-        })).messages;
-        assert.isTrue(
-          shown.some(
-            (message) =>
-              message.discussionId === opened.discussion &&
-              message.body.includes("Friday is available."),
-          ),
-        );
-      }).pipe(Effect.provide(Team.layer.pipe(Layer.provide(Layer.succeedContext(services)))));
     }),
   ),
 );

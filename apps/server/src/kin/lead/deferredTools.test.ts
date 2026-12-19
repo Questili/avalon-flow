@@ -8,11 +8,9 @@ import { KinPlaceToolkit } from "../featureMap/placeTool.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { inputPropertyPaths } from "../mcp/inputPropertyPaths.testHelper.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
-import { KinPictureToolkit } from "../pictures/mcp.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
-import { KinSocialToolkit } from "../social/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
@@ -42,10 +40,8 @@ const kinTools = [
   KinFilesReadToolkit,
   KinFilesSaveToolkit,
   KinDocumentToolkit,
-  KinPictureToolkit,
   KinConnectionsToolkit,
   KinPulseToolkit,
-  KinSocialToolkit,
   KinSalesToolkit,
 ].flatMap((toolkit) => Object.values(toolkit.tools) as Array<Tool.Any>);
 
@@ -228,11 +224,11 @@ it("tells leads to post the list_define card for whoever asked and limits record
   assert.strictEqual(summarizeToolDescription(recordsQuery), "Find tasks and list rows");
 });
 
-it("describes draft workflow activation, team scope, kin_place about, and files_save target accurately", () => {
+it("describes Space edits, team scope, kin_place about, and files_save target accurately", () => {
   const spaceShapeDesc = Tool.getDescription(KinWorkToolkit.tools.space_shape) ?? "";
-  assert.notInclude(spaceShapeDesc, "owner activates");
-  assert.include(spaceShapeDesc, "person who asked turns it on");
-  assert.include(spaceShapeDesc.slice(0, 200).toLowerCase(), "pause a workflow");
+  assert.include(spaceShapeDesc, "Create, hide or undo in Chief DM only");
+  assert.include(spaceShapeDesc, "archive with space only, never strip parts");
+  assert.include(spaceShapeDesc, "Personal unless team asked");
   assert.include(spaceShapeDesc, '"source":{"list":"deals","sort":{"field":"due","dir":"asc"}}');
 
   const pipelineSchema = advertisedJsonSchema(KinSalesToolkit.tools.pipeline_read, { kin: true });

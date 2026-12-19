@@ -1,4 +1,3 @@
-import { isSealed } from "../replay/sealed.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- random state for GitHub's manifest flow.
 import * as NodeCrypto from "node:crypto";
 
@@ -182,7 +181,6 @@ export const make = Effect.gen(function* () {
     orgId: KinOrgId,
   ) {
     const by = yield* ownerAt(people, orgId);
-    if (yield* isSealed) return yield* refuse("App setup is off in a sealed replay.");
     const named =
       app.origin === undefined
         ? Option.isSome(yield* readStoredApp.pipe(Effect.provideContext(files)))

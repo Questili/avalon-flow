@@ -133,7 +133,7 @@ export function makeKinChatSessionHooks<R, ER>(app: KinHookApp<R, ER>) {
     // Typing, read marks and a streaming draft's text stay off the feed; their rows read them.
     const quiet = kinChatQuiet(chatAtom);
     const feed = input.useFeed(quiet.feed, chatAtom);
-    const inboxSlice = useAtomValue(kinChatInbox(inboxAtom, chatId, input.orgId));
+    const inboxSlice = useAtomValue(kinChatInbox(inboxAtom, chatId));
     const route = input.routeEnvironmentId;
     const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(route));
     const canStopAll = useAtomValue(kinClient.chatStopAll.permissionAtom(route));
@@ -167,10 +167,8 @@ export function makeKinChatSessionHooks<R, ER>(app: KinHookApp<R, ER>) {
     const leads = leadsResult?._tag === "Success" ? leadsResult.value : null;
     const screen = kinChatScreen({
       chatId,
-      orgId: input.orgId,
       viewer,
       chats,
-      teamRoomId: inboxSlice.teamRoomId,
       canRestore,
       namesKnown: input.namesKnown,
       nowMs: input.nowMs,

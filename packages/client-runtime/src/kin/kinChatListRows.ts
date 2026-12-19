@@ -1,7 +1,6 @@
 import {
   KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
   KIN_COMPANY_CHAT_TEAM_ID,
-  KIN_TEAM_ROOM_TEAM_ID,
   kinIsPeopleChat,
   type KinAgentId,
   type KinChatId,
@@ -49,10 +48,6 @@ export interface KinChatListRow {
   readonly paused: boolean;
   /** The company chat, everyone on the team in it: always first. */
   readonly company: boolean;
-  /** The agents' Team room: muted for good, after the company chat. */
-  readonly teamRoom: boolean;
-  /** Something new in the Team room: a quiet dot, never a count or a badge. */
-  readonly quietNew: boolean;
   /** When the viewer pinned this chat to the top of their list; null when they haven't. */
   readonly pinnedAt: string | null;
 }
@@ -145,10 +140,7 @@ export function kinChatListRows(
   /** From the agents list (`kinPausedAgents`); null where it isn't read. */
   paused: KinPausedAgents | null = null,
 ): ReadonlyArray<KinChatListRow> {
-  // Keep the private room available for authorized historical links, never as a conversation destination.
-  const shown = inbox.rows.filter(
-    (row) => row.chat.teamId !== KIN_TEAM_ROOM_TEAM_ID && !endedPeopleChat(row.chat, directory.me),
-  );
+  const shown = inbox.rows.filter((row) => !endedPeopleChat(row.chat, directory.me));
   const rows = shown.map((row): KinChatListRow => {
     const view = kinChatRowView(row, directory);
     const retired = kinRetiredDirectAgentId(row.chat, directory.retiredAgents) !== null;
@@ -168,8 +160,6 @@ export function kinChatListRows(
       retired,
       paused: !retired && pausedDirect(row.chat, here),
       company: row.chat.teamId === KIN_COMPANY_CHAT_TEAM_ID,
-      teamRoom: row.chat.teamId === KIN_TEAM_ROOM_TEAM_ID,
-      quietNew: row.chat.fresh === true,
       pinnedAt:
         row.chat.members.find(
           (member) =>
@@ -295,7 +285,6 @@ export function kinChatListFold(
     if (taskSettled(row)) return false;
     return (
       row.view.unread > 0 ||
-      row.quietNew ||
       row.needsYou ||
       row.working ||
       recent(row) ||
@@ -452,7 +441,6 @@ export function kinChatListRowLabel(
     row.retired && row.preview !== KIN_RETIRED_LABEL ? "Retired." : null,
     row.working ? "Working." : null,
     row.needsYou ? "Needs you." : null,
-    row.quietNew ? "New messages." : null,
     row.pinnedAt === null ? null : "Pinned.",
   ]
     .filter((part) => part !== null)

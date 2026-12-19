@@ -47,7 +47,6 @@ import {
   approvedToolAllowed,
   approvedWords,
   WRITTEN_ITSELF,
-  POST_FIRST,
   ONE_ENTRY,
 } from "../lead/approvedDraft.ts";
 import { TURN_EVENT_TOOLS, TURN_ONLY_EVENT_TOOLS } from "../lead/eventIds.ts";
@@ -179,16 +178,13 @@ const detailOf = (
   switch (rule) {
     case "tool.approved":
       if (refusal === WRITTEN_ITSELF) return "already_written";
-      if (refusal === POST_FIRST) return "post_first";
       if (refusal === ONE_ENTRY) return "one_entry";
       if (refusal === approvedWords(attempted))
         return attempted === "kin_connection_call"
           ? "approved_mail_words"
           : attempted === "record_create"
             ? "approved_entry_words"
-            : attempted === "social_draft"
-              ? "approved_caption_words"
-              : "approved_words";
+            : "approved_words";
       return "approved_only";
     case "tool.triage":
       return refusal === COMMENT_REFUSAL.unbound

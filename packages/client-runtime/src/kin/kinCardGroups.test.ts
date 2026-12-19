@@ -114,9 +114,7 @@ function shape(steps: ReadonlyArray<Step>, reacted: ReadonlyArray<number> = []) 
       ...(step.body === undefined ? {} : { body: step.body }),
     });
   });
-  const rows = buildKinFeedRows(messages, viewer, new Set(), new Date(AT)).filter(
-    (row) => row.type !== "day",
-  );
+  const rows = buildKinFeedRows(messages, viewer, new Date(AT)).filter((row) => row.type !== "day");
   const reactedIds = new Set(reacted.map((index) => messages[index]!.messageId));
   const grouped = kinGroupCardRows(rows, widgets, reactedIds);
   return {

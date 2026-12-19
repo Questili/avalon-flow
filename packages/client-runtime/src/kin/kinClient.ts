@@ -59,13 +59,8 @@ import {
   type KinConnectionRef,
   type KinConnectionsInput,
   type KinTasksKeysListInput,
-  type KinRecommendationsInput,
-  type KinSocialInput,
-  type KinPicturesInput,
   type KinGitHubInput,
   type KinProjectPageInput,
-  type KinContactListInput,
-  type KinMarketingInput,
   type KinDealsInput,
   type KinDealPageInput,
   type KinChatPromisesInput,
@@ -147,9 +142,6 @@ import {
 import { makeKinBankSenders } from "./kinBankSenders.ts";
 import { makeKinMailRules } from "./kinMailRulesRpc.ts";
 import { makeKinBillSenders } from "./kinBillSenders.ts";
-import { makeKinWatches } from "./kinWatches.ts";
-import { makeKinBlocks } from "./kinBlocksRpc.ts";
-import { makeKinWhy } from "./kinWhyClient.ts";
 import { makeKinOutsideMedia } from "./kinOutsideMedia.ts";
 
 /** A dropped connection can leave a read pending; "Load earlier" fails after this and offers Retry. */
@@ -276,16 +268,6 @@ export function makeKinClient<R, ER>(
     tag: "kin.github.repos",
   });
   const readGitHubRepos = kinGuardedRead(githubReposRead);
-  const socialRead = createKinRpcCommand(runtime, {
-    label: "kin:social:read",
-    tag: "kin.social.list",
-  });
-  const readSocial = kinGuardedRead(socialRead);
-  const picturesRead = createKinRpcCommand(runtime, {
-    label: "kin:pictures:read",
-    tag: "kin.pictures.get",
-  });
-  const readPictures = kinGuardedRead(picturesRead);
 
   const membersRead = createKinRpcCommand(runtime, {
     label: "kin:chat-members:read",
@@ -342,11 +324,6 @@ export function makeKinClient<R, ER>(
     tag: "kin.tasksKeys.list",
   });
   const readTasksKeys = kinGuardedRead(tasksKeysRead);
-  const recommendationsRead = createKinRpcCommand(runtime, {
-    label: "kin:recommendations:read",
-    tag: "kin.recommendations.list",
-  });
-  const readRecommendations = kinGuardedRead(recommendationsRead);
 
   const memoryRead = createKinRpcCommand(runtime, {
     label: "kin:memory:read",
@@ -509,15 +486,6 @@ export function makeKinClient<R, ER>(
     tag: "kin.work.project",
   });
   const readWorkProject = kinGuardedRead(workProjectRead);
-  const readWorkMarketing = kinGuardedRead(
-    createKinRpcCommand(runtime, { label: "kin:work:marketing:read", tag: "kin.work.marketing" }),
-  );
-  const readWorkContactList = kinGuardedRead(
-    createKinRpcCommand(runtime, {
-      label: "kin:work:contact-list:read",
-      tag: "kin.work.contactList",
-    }),
-  );
   const readWorkDeals = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:work:deals:read", tag: "kin.work.deals" }),
   );
@@ -874,9 +842,6 @@ export function makeKinClient<R, ER>(
     ...makeKinBankSenders(runtime, kinGuardedRead),
     ...makeKinMailRules(runtime, kinGuardedRead),
     ...makeKinBillSenders(runtime, kinGuardedRead),
-    ...makeKinWatches(runtime, kinGuardedRead),
-    ...makeKinBlocks(runtime, kinGuardedRead),
-    ...makeKinWhy(runtime, kinGuardedRead),
     ...makeKinOutsideMedia(runtime, kinGuardedRead),
     orgs: createKinQueryAtomFamily(runtime, {
       label: "kin:orgs",
@@ -1098,53 +1063,6 @@ export function makeKinClient<R, ER>(
       tag: "kin.github.disconnect",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:github` },
     }),
-    /** The company's and clients' social accounts; owner-level only. */
-    social: createKinQueryAtomFamily(runtime, {
-      label: "kin:social",
-      execute: Effect.fn("KinClient.social")(function* (input: KinSocialInput) {
-        return yield* readSocial(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinRefreshOn("connections"),
-    }),
-    /** Reads what a pasted key reaches; the key travels once, redacted, and Kin holds it until Confirm. */
-    socialCheck: createKinRpcCommand(runtime, {
-      label: "kin:social:check",
-      tag: "kin.social.check",
-    }),
-    socialConnect: createKinRpcCommand(runtime, {
-      label: "kin:social:connect",
-      tag: "kin.social.connect",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:social` },
-    }),
-    socialRefresh: createKinRpcCommand(runtime, {
-      label: "kin:social:refresh",
-      tag: "kin.social.refresh",
-    }),
-    socialRemove: createKinRpcCommand(runtime, {
-      label: "kin:social:remove",
-      tag: "kin.social.remove",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:social` },
-    }),
-    socialLink: createKinRpcCommand(runtime, {
-      label: "kin:social:link",
-      tag: "kin.social.link",
-    }),
-    /** The picture service's key state, monthly limit and count; owner-level only. */
-    pictures: createKinQueryAtomFamily(runtime, {
-      label: "kin:pictures",
-      execute: Effect.fn("KinClient.pictures")(function* (input: KinPicturesInput) {
-        return yield* readPictures(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinRefreshOn("connections"),
-    }),
-    /** Saves a key (once, redacted, never sent back), the limit, or disconnects. */
-    picturesSet: createKinRpcCommand(runtime, {
-      label: "kin:pictures:set",
-      tag: "kin.pictures.set",
-      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:pictures` },
-    }),
     /** Adds a connection; the key travels once, redacted, and is never sent back. */
     connectionAdd: createKinRpcCommand(runtime, {
       label: "kin:connection:add",
@@ -1330,31 +1248,6 @@ export function makeKinClient<R, ER>(
       }),
       staleTimeMs: 30_000,
       refreshTrigger: kinRefreshOn("people"),
-    }),
-    /**
-     * What Kin suggested to the owner and what came of each: his alone. Read again when a
-     * suggestion moves, or a setting a done row reads live does: an agent, the limit, a connection.
-     */
-    recommendations: createKinQueryAtomFamily(runtime, {
-      label: "kin:recommendations",
-      execute: Effect.fn("KinClient.recommendations")(function* (input: KinRecommendationsInput) {
-        return yield* readRecommendations(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: (target: {
-        readonly environmentId: EnvironmentId;
-        readonly input: KinRecommendationsInput;
-      }) =>
-        Atom.make(
-          (get) =>
-            `${get(kinRefreshOn("recommendations")(target))}|${get(kinRefreshOn("leads")(target))}|${get(kinRefreshOn("budget")(target))}|${get(kinRefreshOn("connections")(target))}`,
-        ),
-    }),
-    /** Its `permissionAtom` is whether Settings shows Recommendations at all. */
-    recommendationAskAgain: createKinRpcCommand(runtime, {
-      label: "kin:recommendation:ask-again",
-      tag: "kin.recommendations.askAgain",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.recId },
     }),
     /** Makes a key for the caller. The answer carries the secret once; nothing here keeps it. */
     tasksKeyIssue: createKinRpcCommand(runtime, {
@@ -2704,28 +2597,6 @@ export function makeKinClient<R, ER>(
     exportLink: createKinRpcCommand(runtime, {
       label: "kin:export",
       tag: "kin.work.exportLink",
-    }),
-    /** The tags and the places "Came from" offers, as far as the reader sees them. */
-    workMarketing: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:marketing",
-      execute: Effect.fn("KinClient.workMarketing")(function* (input: KinMarketingInput) {
-        return yield* readWorkMarketing(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(["clients", "contacts", "projects"]),
-    }),
-    /** A list: the contacts with a tag, a campaign's audience, or at what a Clients filter shows. */
-    workContactList: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:contact-list",
-      execute: Effect.fn("KinClient.workContactList")(function* (input: KinContactListInput) {
-        return yield* readWorkContactList(input);
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinWorkRefreshOn(["clients", "contacts", "projects"]),
-    }),
-    workContactsExport: createKinRpcCommand(runtime, {
-      label: "kin:work:contacts:export",
-      tag: "kin.work.exportContacts",
     }),
     /** Switches the company's sections: the owner and co-owners only. */
     shellSet: createKinRpcCommand(runtime, {

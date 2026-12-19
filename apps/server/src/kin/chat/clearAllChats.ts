@@ -1,9 +1,4 @@
-import {
-  KIN_PEOPLE_CHAT_TEAM_PREFIX,
-  KIN_TEAM_ROOM_TEAM_ID,
-  KinChatId,
-  type KinOrgId,
-} from "@t3tools/contracts";
+import { KIN_PEOPLE_CHAT_TEAM_PREFIX, KinChatId, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -12,7 +7,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
-import * as Audit from "../audit/Audit.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { deferralTriggerId } from "../triggers/deferrals.ts";
@@ -93,8 +87,6 @@ const stateCounts = Effect.fn("KinClearAllChats.stateCounts")(function* (orgId: 
       AS "sends cancelled",
     (SELECT COUNT(*) FROM kin_waiting WHERE org_id = ${orgId} AND resolved_at IS NULL)
       AS "waiting items closed",
-    (SELECT COUNT(*) FROM kin_recommendations WHERE org_id = ${orgId} AND state = 'open'
-      AND ended_at IS NULL) AS "suggestions ended",
     (SELECT COUNT(*) FROM kin_events WHERE org_id = ${orgId} AND state IN ('queued', 'claimed'))
       AS "queued events dropped",
     (SELECT COUNT(*) FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running')
@@ -299,16 +291,15 @@ export const knownChatColumn = (at: string) =>
 /**
  * Groups and task chats go, unless a row that stays will post there (a live mail rule, schedule,
  * routine, a bill still to read): that one stays empty, and the dry run says why. History that
- * names a group that goes stops naming it where its column allows. Owner chats, two people's
- * chats (a `people:` team) and the Team room stay empty.
+ * names a group that goes stops naming it where its column allows. Owner chats and two people's
+ * chats (a `people:` team) stay empty.
  */
 const deleteGroups = Effect.fn("KinClearAllChats.deleteGroups")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const groups = yield* sql<{ chatId: string; title: string | null }>`SELECT chat_id AS "chatId",
       title FROM kin_chats
     WHERE org_id = ${orgId} AND kind IN ('team_group', 'project_group')
-      AND (team_id IS NULL OR (team_id <> ${KIN_TEAM_ROOM_TEAM_ID}
-        AND team_id NOT LIKE ${`${KIN_PEOPLE_CHAT_TEAM_PREFIX}%`}))
+      AND (team_id IS NULL OR team_id NOT LIKE ${`${KIN_PEOPLE_CHAT_TEAM_PREFIX}%`})
     ORDER BY chat_id`;
   if (groups.length === 0) return { deleted: 0, kept: [], left: {} };
   const columns = yield* chatColumns();
@@ -453,12 +444,10 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
 ) {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* KinChatRepository;
-  const audit = yield* Audit.make;
   const nowMs = yield* Clock.currentTimeMillis;
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
   const before = yield* tableCounts();
   const problemsBefore = yield* foreignKeyProblems();
-  const chainBefore = yield* audit.verify({ orgId });
   const statesBefore = yield* stateCounts(orgId);
   const [sending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
     FROM kin_connection_asks WHERE org_id = ${orgId} AND state = 'sending'`;
@@ -515,8 +504,6 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
   yield* sql`UPDATE kin_waiting SET message_id = NULL, widget_id = NULL,
       resolved_at = COALESCE(resolved_at, ${nowIso}), resolution = COALESCE(resolution, 'cancelled')
     WHERE org_id = ${orgId} AND resolved_at IS NULL`;
-  yield* sql`UPDATE kin_recommendations SET ended_at = ${nowMs}
-    WHERE org_id = ${orgId} AND state = 'open' AND ended_at IS NULL`;
   yield* sql`DELETE FROM kin_receipt_proposals WHERE org_id = ${orgId} AND state = 'open'`;
   yield* sql`DELETE FROM kin_profile_changes WHERE org_id = ${orgId}
     AND applied_at IS NULL AND declined_at IS NULL`;
@@ -586,11 +573,6 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
   if (added.length > 0)
     return yield* new ClearAllChatsError({
       message: `The clear would leave ${added.length} rows pointing at rows it removed (${added.slice(0, 3).join(", ")}). Nothing was changed.`,
-    });
-  const chainAfter = yield* audit.verify({ orgId });
-  if (chainBefore.ok && !chainAfter.ok)
-    return yield* new ClearAllChatsError({
-      message: `The clear would break the audit chain at entry ${chainAfter.firstBadSeq}. Nothing was changed.`,
     });
 
   const after = yield* tableCounts();

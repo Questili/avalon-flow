@@ -58,7 +58,6 @@ import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import { fakeRepository } from "../memory/__fixtures__/repository.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinHandoff } from "./Handoff.ts";
-import { KinTeam } from "../team/KinTeam.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { ownerOnlyWakeup } from "./Audience.testkit.ts";
 import {
@@ -104,7 +103,6 @@ const client = McpSchema.McpServerClient.of({
 const registration = McpHttpServer.toolkitRegistration(KinLeadToolkit, handlers).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(Layer.mock(KinHandoff)({})),
-  Layer.provide(Layer.mock(KinTeam)({})),
   Layer.provide(
     Layer.mock(Threads.ThreadManagementService)({
       getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), providerInstanceId }),
@@ -564,8 +562,6 @@ it.live(
           "kin_hand_off",
           "kin_take_private",
           "kin_relay",
-          "team_open",
-          "team_say",
           "kin_ask",
           "kin_chart",
           "kin_visual",

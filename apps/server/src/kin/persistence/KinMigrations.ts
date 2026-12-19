@@ -227,6 +227,7 @@ import WorkflowAudience from "./migrations/K313_WorkflowAudience.ts";
 import CheckInNativeEdit from "./migrations/K314_CheckInNativeEdit.ts";
 import GitHubRepoRouting from "./migrations/K315_GitHubRepoRouting.ts";
 import QualityCounters from "./migrations/K316_QualityCounters.ts";
+import ArchiveTeamRoom from "./migrations/K317_ArchiveTeamRoom.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -555,6 +556,7 @@ const migrations = {
   "314_CheckInNativeEdit": CheckInNativeEdit,
   "315_GitHubRepoRouting": GitHubRepoRouting,
   "316_QualityCounters": QualityCounters,
+  "317_ArchiveTeamRoom": ArchiveTeamRoom,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -1,5 +1,4 @@
 import {
-  KIN_CHOICE_CARD_TTL_MS,
   KIN_PULSE_URGENT,
   type KinOpenRead,
   type KinOpenRow,
@@ -156,11 +155,6 @@ const settledWaiting = Effect.fn("KinOpen.settledWaiting")(function* (
                 AND e.state = 'dropped' AND ${carriesEntry(sql, "ca")})))
             THEN 'send_not_open'
           WHEN qs.widget_id IS NOT NULL
-            THEN 'question_settled'
-          -- Avalon Flow's suggestion ran out at its time limit, before the sweep closes its card.
-          WHEN EXISTS (SELECT 1 FROM kin_recommendations r WHERE r.org_id = w.org_id
-              AND r.widget_id = w.widget_id AND r.state = 'open'
-              AND r.posted_at <= ${at - KIN_CHOICE_CARD_TTL_MS})
             THEN 'question_settled'
         END AS reason
       FROM kin_waiting w

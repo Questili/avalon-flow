@@ -7,7 +7,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinMessageId,
   KinMemberId,
@@ -59,15 +58,14 @@ import * as NativeTasks from "../triggers/scheduledTasks.ts";
 import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
-import { KinSealed } from "../replay/sealed.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
 import * as Native from "../triggers/kinSchedules.ts";
 import { nativeScheduler } from "../triggers/kinSchedules.testkit.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
-import * as KinWhy from "../why/KinWhy.ts";
+import * as KinWhy from "../agentReasons/KinWhy.ts";
 import { applyScheduledTaskTap, describeScheduledTaskTap } from "../widgets/scheduledTaskCard.ts";
 import * as Scheduled from "./KinScheduled.ts";
-import * as FollowUps from "../watches/followUps.ts";
+import { restartFollowUp } from "../triggers/startAgain.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
 import { PRIVATE_SCHEDULE_TITLE, scheduledId } from "./rows.ts";
@@ -199,73 +197,6 @@ const setup = Effect.fn("test.scheduled.setup")(function* () {
   );
   return yield* Scheduled.KinScheduled;
 });
-
-it.effect("lists a sealed native slot but refuses Run now and leaves due fires untouched", () =>
-  Effect.gen(function* () {
-    const service = yield* setup();
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`CREATE TABLE kin_replay_native_schedules AS
-      SELECT task_id,title,enabled,schedule_json,next_run_at,last_run_at,'' AS prompt FROM scheduled_tasks`;
-    yield* sql`UPDATE kin_replay_native_schedules SET schedule_json = '{"type":"fixed_time","timeOfDay":"12:00"}'`;
-    yield* sql`DELETE FROM scheduled_tasks`;
-    const fire: KinTriggerFired = {
-      orgId,
-      fireId: KinTriggerFireId.make("existing-native-fire"),
-      dueAt: timestamp,
-      firedAt: timestamp,
-      lateByMs: 0,
-      payload: {
-        kind: "time",
-        triggerId: KinTriggerId.make(nativeId),
-        subject: { type: "scheduled_task", itemId: KinMemoryItemId.make("sch-native") },
-      },
-    };
-    yield* sql`INSERT INTO kin_trigger_inbox (org_id,fire_id,payload_json,received_at)
-      VALUES (${orgId},${fire.fireId},${JSON.stringify(fire)},${at})`;
-    yield* TestClock.setTime(at + 360_000);
-    const { item } = yield* service.get(owner, key(nativeId));
-    assert.strictEqual(item.id, nativeId);
-    assert.isFalse(item.can.runNow);
-    for (const [actor, id] of [
-      [owner, nativeId],
-      [owner, repeatId],
-      [member, reminderId],
-    ] as const)
-      assert.strictEqual(
-        (yield* Effect.flip(service.runNow(actor, key(id)))).message,
-        "Scheduled is read-only in a sealed replay.",
-      );
-    const inbox = sql`SELECT fire_id, consumed_at FROM kin_trigger_inbox WHERE org_id = ${orgId} ORDER BY fire_id`;
-    const before = yield* inbox;
-    const handler = yield* Handler.KinHandler;
-    yield* (yield* TriggerScheduler.KinTriggerScheduler).runDue();
-    yield* handler.drainNative(orgId);
-    yield* handler.drain(orgId);
-    assert.deepEqual(yield* inbox, before);
-    assert.strictEqual(
-      (yield* Effect.flip(
-        CheckIns.act([owner], {
-          orgId,
-          scheduleId: KinMemoryItemId.make("sch-native"),
-          action: "run_now",
-        }).pipe(
-          Effect.provide(
-            Layer.mock(KinIdentity)({
-              owner,
-              isAgentThread: () => false,
-              isLeadThread: () => false,
-            }),
-          ),
-        ),
-      )).message,
-      "Scheduled is read-only in a sealed replay.",
-    );
-    assert.isEmpty(yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}`);
-    assert.isEmpty(
-      yield* sql`SELECT 1 FROM kin_schedules WHERE org_id = ${orgId} AND run_now_at IS NOT NULL`,
-    );
-  }).pipe(Effect.provide(layer), Effect.provideService(KinSealed, { takenAt: at })),
-);
 
 it.effect("Run now refuses a paused task and keeps one active native run", () =>
   Effect.gen(function* () {
@@ -723,7 +654,7 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
     assert.isEmpty(paused.runs);
     const whyInput = { orgId, chatId: KinChatId.make("chat-a") };
     const diagnostics = yield* KinWhy.KinWhy.pipe(Effect.provide(KinWhy.layer));
-    const pausedWhy = (yield* diagnostics.chat(whyInput)).entries.find(
+    const pausedWhy = (yield* diagnostics.triggers(whyInput)).entries.find(
       ({ code }) => code === "schedule_paused",
     );
     assert.include(pausedWhy, { subject: "deferral", until: null });
@@ -733,7 +664,7 @@ it.effect("a decision deferral waits through pause and the cap, then settles onc
     const held = yield* service.get(owner, key(decisionId));
     assert.strictEqual(held.item.waitsUntil, iso(reset));
     assert.isEmpty(held.runs);
-    const heldWhy = (yield* diagnostics.chat(whyInput)).entries.find(
+    const heldWhy = (yield* diagnostics.triggers(whyInput)).entries.find(
       ({ id }) => id === pausedWhy?.id,
     );
     assert.include(heldWhy, { code: "scheduled_limit", subject: "deferral" });
@@ -1159,7 +1090,7 @@ it.effect.each([
         assert.isNotNull(next);
         const elsewhere = yield* Effect.flip(control("pause", nativeId));
         assert.strictEqual(elsewhere.reason, "not_found");
-        assert.include(elsewhere.message, "space_shape");
+        assert.strictEqual(elsewhere.message, "No schedule or check-in matches that.");
         assert.isNull((yield* service.get(owner, key(nativeId))).item.pause);
         yield* service.pause(owner, key(scheduleId));
         const held = yield* control("pause", schedule.itemId);
@@ -1515,7 +1446,6 @@ it.effect.each([
         ["record_comment", {}],
         ["doc_edit", {}],
         ["files_save", {}],
-        ["social_draft", {}],
         ["project_note", {}],
         ["number_record", {}],
         ["kin_send", { text: "My results", level: "quiet" }],
@@ -1962,55 +1892,6 @@ it.effect.each([
 );
 
 it.effect(
-  "fails a memory scheduled run into the Team room whose setter keeps only a stale row there",
-  () => {
-    const teamChatId = KinChatId.make("team-room-sched");
-    const teamMemoryItem = item("sch-team-room", {
-      kind: "deferral",
-      path: "deferrals/sch-team-room.md",
-      title: "Team room scheduled check",
-      every: { at: "23:55", days: [0, 1, 2, 3, 4, 5, 6] },
-      chat: teamChatId,
-      said_by: coOwner.personId,
-    });
-    return Effect.gen(function* () {
-      yield* seed();
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
-      VALUES (${coOwner.personId}, ${orgId}, 'co-owner', 'Co-Owner', 'co_owner', ${timestamp})`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
-      VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', ${KIN_TEAM_ROOM_TEAM_ID}, 0, ${timestamp})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-      VALUES ('tr-co', ${orgId}, ${teamChatId}, 'person', ${coOwner.personId}, 'member', ${timestamp})`;
-      const triggers = yield* TriggerService.KinTriggerService;
-      yield* triggers.syncOrg(orgId, [teamMemoryItem]);
-      const fire: KinTriggerFired = {
-        orgId,
-        fireId: KinTriggerFireId.make(`schedule:${teamMemoryItem.id}:1`),
-        dueAt: timestamp,
-        firedAt: timestamp,
-        lateByMs: 0,
-        payload: {
-          kind: "time",
-          triggerId: KinTriggerId.make(`schedule:${teamMemoryItem.id}`),
-          subject: { type: "scheduled_task", itemId: KinMemoryItemId.make(teamMemoryItem.id) },
-        },
-      };
-      assert.strictEqual((yield* scheduledGate(sql, fire, at)).kind, "run");
-
-      // A row from before demotion ended Team room rows: still active, now below owner level.
-      yield* sql`UPDATE kin_people SET access = 'member'
-      WHERE org_id = ${orgId} AND person_id = ${coOwner.personId}`;
-      const gated = yield* scheduledGate(sql, fire, at);
-      assert.strictEqual(gated.kind, "failed");
-      if (gated.kind === "failed") {
-        assert.strictEqual(gated.reason, "The person who set it can no longer use its chat.");
-      }
-    }).pipe(Effect.provide(layersFor([teamMemoryItem])));
-  },
-);
-
-it.effect(
   "a reminder deleted from Scheduled shows as stopped by who deleted it, comes back with Start again, and fires once",
   () =>
     Effect.gen(function* () {
@@ -2018,11 +1899,6 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES ('outsider-a', ${orgId}, 'outsider', 'Outsider', ${timestamp}, 'member')`;
-      (yield* FollowUps.KinFollowUpItems).remember(orgId, {
-        head: "invented",
-        items: seedItems.map((head) => ({ head, body: "" })),
-        duplicateIds: new Set(),
-      });
       const readerOf = (personId: string) => ({
         personId: KinPersonId.make(personId),
         viewer: viewerOfPeople([KinPersonId.make(personId)]),
@@ -2035,17 +1911,22 @@ it.effect(
       for (const round of [1, 2]) {
         yield* service.delete(member, key(reminderId));
         assert.isFalse(yield* shown(), `round ${round}: deleted`);
-        const listed = (yield* FollowUps.list(orgId, setter)).followUps.find(
-          ({ itemId }) => itemId === reminder.id,
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(snapshot_json, '$.stoppedBy') AS "stoppedBy"
+            FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${reminder.id}`,
+          [{ stoppedBy: member.personId }],
         );
-        assert.deepInclude(listed?.stopped?.by, { personId: member.personId, you: true });
         // Someone who never could see it can't start it again.
         assert.include(
-          yield* FollowUps.start(orgId, readerOf("outsider-a"), reminder.id).pipe(Effect.flip),
+          yield* restartFollowUp(orgId, readerOf("outsider-a"), reminder.id, reminder).pipe(
+            Effect.flip,
+          ),
           { reason: "not_found" },
         );
         assert.isFalse(yield* shown());
-        yield* FollowUps.start(orgId, setter, reminder.id);
+        assert.isTrue(
+          yield* sql.withTransaction(restartFollowUp(orgId, setter, reminder.id, reminder)),
+        );
         assert.isTrue(yield* shown(), `round ${round}: Start again brings it back to Scheduled`);
       }
       yield* TestClock.setTime(at + 600_000);
@@ -2056,7 +1937,7 @@ it.effect(
           AND body LIKE 'Reminder:%' ORDER BY seq`,
         [{ body: "Reminder: Call the shop." }],
       );
-    }).pipe(Effect.provide(Layer.merge(layer, FollowUps.itemsLayer))),
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

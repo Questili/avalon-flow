@@ -9,10 +9,10 @@ import {
   KinOrgId,
   KinPersonId,
   KinWakeupId,
-  KinWhyCode,
   NonNegativeInt,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import { KinWhyCode } from "../agentReasons/schema.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -43,7 +43,7 @@ import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { passiveAsk } from "./passiveAsk.ts";
 import { iso } from "../dayText.ts";
 
-import { rememberTurn } from "../why/turnWrites.ts";
+import { rememberTurn } from "../agentReasons/turnWrites.ts";
 
 const EventJson = Schema.fromJsonString(KinEvent);
 const encodeEvent = Schema.encodeEffect(EventJson);
@@ -630,7 +630,6 @@ const make = Effect.gen(function* () {
   const placeBySender = (orgId: KinOrgId, agentId: KinAgentId, eventId?: KinEventId) => {
     const which = sql`e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.state = 'queued'
       AND ${sql.literal(personAsked("e"))} AND e.priority IN ('P0', 'P2')
-      AND (e.dedupe_key IS NULL OR e.dedupe_key NOT LIKE 'team:%')
       ${eventId === undefined ? sql`` : sql`AND e.event_id = ${eventId}`}`;
     const chat = sql`json_extract(e.json, '$.chatId')`;
     const sender = sql`json_extract(e.json, '$.provenance.personId')`;
@@ -752,11 +751,6 @@ const make = Effect.gen(function* () {
               // The owner's request, passed on by another lead: it waits its turn as a due
               // reminder does, and never jumps the budget as the owner's own message would.
               if (event._tag === "chat.message" && event.origin !== undefined) priority = "P1";
-              // A Team-room turn is the discussion's own, whoever spoke last: one that must argue
-              // or end it goes ahead of a pitch-in, a chair check or an objection, which are
-              // speak-or-pass checks.
-              else if (event._tag === "chat.message" && /^team:/.test(event.dedupeKey ?? ""))
-                priority = /:(named|decider|closing)$/.test(event.dedupeKey ?? "") ? "P1" : "P2";
               // Anyone else's own words wait as a teammate's; `placeBySender` gives the owner's place.
               break;
           }

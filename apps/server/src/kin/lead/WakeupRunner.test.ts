@@ -111,7 +111,6 @@ import { recordUse } from "../host/cacheParts.ts";
 import { onPersonJoined } from "./ChatSharing.ts";
 import { wakeEvent } from "./ChatWake.ts";
 import { recordJoin } from "../chat/sharing.ts";
-import { socialSeatThread } from "../social/seat.ts";
 import * as TaskWake from "./TaskWake.ts";
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { BILLS_THREAD_PREFIX } from "./billsOnly.ts";
@@ -1007,11 +1006,6 @@ describe("WakeupRunner", () => {
         const alone = yield* turn("alone");
         assert.deepStrictEqual(alone.audience, "owner_only");
         assert.isTrue(alone.threadId.startsWith("kin:"));
-        // A social lead's own turn with its owner still lists Social's tools.
-        const [seat] = yield* sql<{ domain: string }>`SELECT domain FROM kin_leads`;
-        yield* sql`UPDATE kin_leads SET domain = 'social'`;
-        assert.isTrue(yield* socialSeatThread(ThreadId.make(alone.threadId)));
-        yield* sql`UPDATE kin_leads SET domain = ${seat!.domain}`;
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
             VALUES ('teammate-member', 'org', 'owner-chat', 'person', 'teammate', 'member', ${at})`;
         const shared = yield* turn("shared");
@@ -4777,7 +4771,7 @@ describe("WakeupRunner", () => {
         const queue = yield* KinEventQueue.KinEventQueue;
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, team_id)
             VALUES ('private', ${orgId}, 'team_group', 'Dispatch', 0, '2026-11-26', NULL),
-                   ('team', ${orgId}, 'team_group', 'Team', 0, '2026-11-26', 'team-room')`;
+                   ('team', ${orgId}, 'team_group', 'Team', 0, '2026-11-26', NULL)`;
         const latest = carryRows.pipe(Effect.map((rows) => rows.at(-1)!));
         if (scenario === "legacy") {
           yield* (yield* ThreadLaunch.ThreadLaunchService).launch({

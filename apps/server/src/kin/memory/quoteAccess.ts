@@ -38,7 +38,7 @@ export const readableSources = Effect.fn("KinMemory.readableSources")(function* 
     ORDER BY chat_id, member_id`;
   const personId = KinPersonId.make(person);
   for (const { chatId, memberId } of members) {
-    // A row left in a task's chat, Team room, archived chat, or for a removed person quotes nothing.
+    // A row left in a task's chat, archived chat, or for a removed person quotes nothing.
     if (!(yield* personCanReadChat(orgId, personId, chatId as KinChatId))) continue;
     const rows = yield* sql<{ messageId: string; createdAt: string }>`SELECT
         message_id AS "messageId", created_at AS "createdAt" FROM kin_messages

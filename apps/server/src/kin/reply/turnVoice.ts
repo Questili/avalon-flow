@@ -161,7 +161,6 @@ export const UPDATE_REFUSALS = {
 
 // Words under eval: change them only with the send cases.
 export const SEND_REFUSALS = {
-  team: "Nothing was sent: use team_say to speak in the Team room.",
   quiet: "Nothing was sent: this turn posts to no chat. End the turn.",
   "already skipped": "Nothing was sent: this turn already ended with kin_skip.",
   "already sent": "Nothing more was sent: this turn's one message is already sent. End the turn.",

@@ -307,7 +307,6 @@ vi.mock("../components/KinSenderAddress", () => ({
   KinAddressSentence: ({ text }: Props) => <span>{text as string}</span>,
 }));
 // The other cards a widget can be, and what a message row draws besides its words.
-vi.mock("./KinApprovalCard", () => ({ KinApprovalCard: () => null }));
 vi.mock("./KinBillBatchCard", () => ({ KinBillBatchCard: () => null }));
 vi.mock("./KinChart", () => ({ KinChart: () => null }));
 vi.mock("./KinCountryCard", () => ({ KinCountryCard: () => null }));
@@ -318,10 +317,6 @@ vi.mock("./KinHostTroubleCard", () => ({ KinHostTroubleCard: () => null }));
 vi.mock("./KinMailRuleCard", () => ({ KinMailRuleCard: () => null }));
 vi.mock("./KinMemoryChangesCard", () => ({ KinMemoryChangesCard: () => null }));
 vi.mock("./KinMoneyInCheckCard", () => ({ KinMoneyInCheckCard: () => null }));
-vi.mock("./KinSocialCards", () => ({
-  KinSocialPackCard: () => null,
-  KinSocialWeekCard: () => null,
-}));
 vi.mock("./KinStatementCards", () => ({
   KinStatementPasswordCard: () => null,
   KinStatementReviewCard: () => null,
@@ -1497,7 +1492,6 @@ it("a withheld group card notice renders as a system line with its ended status 
       onRetry={null}
       retryDisabled={false}
       onOpen={() => {}}
-      onOpenDiscussion={null}
       onLinkPress={() => {}}
       onOpenAgents={() => {}}
       askContext={{

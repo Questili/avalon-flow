@@ -56,10 +56,8 @@ import { cn } from "../lib/utils";
 import { KinCheckInsPage } from "./KinCheckIns";
 import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
-import { kinDeveloperOnAtom } from "./kinDeveloperState";
 import { KinSettingsNotifications } from "./settings/KinNotificationsPage";
 import { kinSettingsShown } from "./kinNoCode";
-import { KinRecommendationsSettings } from "./KinRecommendations";
 import {
   kinMovedSettingsSearch,
   openKinSettings,
@@ -86,7 +84,6 @@ import {
 } from "./settings/KinSettingsLayout";
 import { KinRulesPage } from "./settings/KinRulesPage";
 import { KinProfilePage } from "./settings/KinProfilePage";
-import { KinWatchLogPage } from "./settings/KinWatchLogPage";
 import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSettingsModalFrame";
 import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
@@ -104,7 +101,6 @@ const MENU_ICON: Readonly<Record<KinSettingsMenuId, LucideIcon>> = {
 const PAGE_ICON: Partial<Record<KinSettingsPage, LucideIcon>> = {
   notifications: BellIcon,
   deals: TrendingUpIcon,
-  watches: EyeIcon,
   host: HardDriveIcon,
 };
 
@@ -129,22 +125,12 @@ function kinSettingsMenu(groups: ReadonlyArray<KinSettingsGroup>): ReadonlyArray
   }));
 }
 
-/**
- * The app's own settings that still matter to whoever runs the server. The rest of T3 Code's
- * settings are about coding threads; they stay a click away under All app settings. Pages only a
- * developer reads show while Developer mode is on.
- */
 const THIS_COMPUTER = [
   { to: "/settings/providers", label: "AI accounts" },
-  { to: "/settings/keybindings", label: "Keyboard shortcuts", developer: true },
   { to: "/settings/access", label: "Sharing & access" },
-  { to: "/settings/connections", label: "Environments", developer: true },
-  // Simulators and emulators for coding agents, not the person's signed-in devices.
-  { to: "/settings/devices", label: "Devices", developer: true },
   { to: "/settings/maintenance", label: "Maintenance" },
   { to: "/settings/about", label: "About" },
   { to: "/usage", label: "Usage" },
-  { to: "/settings/general", label: "All app settings", developer: true },
 ] as const;
 
 function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSettingsGroup> {
@@ -154,9 +140,6 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   const dealsOn = useKinSectionOn(environmentId, "deals");
   const deals = seesClients && dealsOn;
   const company = useAtomValue(kinClient.companyRead.permissionAtom(environmentId));
-  const recommendations = useAtomValue(
-    kinClient.recommendationAskAgain.permissionAtom(environmentId),
-  );
   const agents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const rules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
   // The owner level, or a teammate handed `people`, as the host gates `kin.people.createInvite`.
@@ -166,7 +149,6 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
     company,
     computer: !isChatOnlySession(),
     notifications: true,
-    recommendations,
     deals,
     agents,
     rules,
@@ -339,7 +321,6 @@ function KinSettingsMenu(props: {
   const target = kinHostKeptTarget(useKinHost());
   const attention = useKinComputerAttention(kinClient, target);
   const [computerOpen, setComputerOpen] = useState(false);
-  const developer = useAtomValue(kinDeveloperOnAtom);
   const menu = kinSettingsMenu(props.groups);
   const computer = props.groups.some((group) => group.id === "computer");
   return (
@@ -393,9 +374,7 @@ function KinSettingsMenu(props: {
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                   {computerOpen
-                    ? kinSettingsShown(
-                        THIS_COMPUTER.filter((item) => developer || !("developer" in item)),
-                      ).map((item) => (
+                    ? kinSettingsShown(THIS_COMPUTER).map((item) => (
                         <SidebarMenuItem key={item.to}>
                           <SidebarMenuButton render={<Link to={item.to} />}>
                             <span className="truncate">{item.label}</span>
@@ -465,8 +444,6 @@ function KinSettingsPageBody(props: {
       return <KinAgentsPage {...target} />;
     case "check-ins":
       return <KinCheckInsPage {...target} />;
-    case "watches":
-      return <KinWatchLogPage key={target.orgId} {...target} />;
     case "connections":
       return <KinConnectionsPage />;
     case "sections":
@@ -481,7 +458,5 @@ function KinSettingsPageBody(props: {
       return <KinCompanyPage />;
     case "host":
       return <KinHostPage {...target} />;
-    case "recommendations":
-      return <KinRecommendationsSettings key={target.orgId} {...target} />;
   }
 }

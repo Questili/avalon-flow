@@ -225,10 +225,6 @@
       "desc": 242,
       "schema": 46
     },
-    "kin_picture": {
-      "desc": 3530,
-      "schema": 344
-    },
     "kin_place": {
       "desc": 378,
       "schema": 171
@@ -402,26 +398,6 @@
       "desc": 1021,
       "schema": 1501
     },
-    "social_draft": {
-      "desc": 446,
-      "schema": 218
-    },
-    "social_lookup": {
-      "desc": 193,
-      "schema": 85
-    },
-    "social_pack": {
-      "desc": 333,
-      "schema": 337
-    },
-    "social_read": {
-      "desc": 460,
-      "schema": 111
-    },
-    "social_week": {
-      "desc": 257,
-      "schema": 105
-    },
     "space_catalogue": {
       "desc": 310,
       "schema": 149
@@ -442,14 +418,6 @@
       "desc": 667,
       "schema": 502
     },
-    "team_open": {
-      "desc": 447,
-      "schema": 642
-    },
-    "team_say": {
-      "desc": 528,
-      "schema": 1309
-    },
     "touch_log": {
       "desc": 362,
       "schema": 581
@@ -466,8 +434,7 @@
     "pulse": 3761,
     "scheduled": 4009,
     "reminder": 3635,
-    "groupReply": 3108,
-    "teamRoom": 2874
+    "groupReply": 3108
   },
   "kinToolIndexBytes": 9615,
   "kinTurnStartBytes": {

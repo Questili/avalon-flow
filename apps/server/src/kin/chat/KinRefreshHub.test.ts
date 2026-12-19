@@ -150,7 +150,6 @@ describe("KinRefreshHub", () => {
           workLists: 0,
           stop: 0,
           visualHosts: 0,
-          watches: 0,
           pins: 0,
           shell: 0,
           numbers: 0,
@@ -206,7 +205,6 @@ describe("KinRefreshHub", () => {
           workLists: 0,
           stop: 0,
           visualHosts: 0,
-          watches: 0,
           pins: 0,
           shell: 0,
           numbers: 0,
@@ -820,20 +818,9 @@ describe("KinRefreshHub", () => {
       kin_import_runs: ["work/KinImport.ts", "work/importUndo.ts"],
       // A key's last use, written as the key is admitted, shows at the next read.
       kin_tasks_keys: ["tasksKey/TasksKeys.ts", "people/KinPeople.ts", "auth/linkedDevices.ts"],
-      // A clear stamps open suggestions in the repository; `KinChatService.clear` tells the hub.
-      // The host's clear of every chat ends them with the server stopped.
-      kin_recommendations: [
-        "chat/KinChatRepository.ts",
-        "chat/clearAllChats.ts",
-        "recommend/KinRecommend.ts",
-        "recommend/card.ts",
-      ],
       kin_company_shell: ["shell/KinShell.ts"],
       kin_space_editors: ["spaces/editors.ts"],
       kin_chat_promises: ["work/chatPromises.ts"],
-      // The watch repository alone writes these; the topic moves on visible writes.
-      kin_watches: ["watches/KinWatches.ts"],
-      kin_watch_looks: ["watches/KinWatches.ts"],
     };
     const write = new RegExp(
       `(?:INSERT INTO|UPDATE|DELETE FROM)\\s+(${Object.keys(writers).join("|")})\\b`,
@@ -846,25 +833,6 @@ describe("KinRefreshHub", () => {
         if (!writers[match[1]!]!.includes(file)) found.push(`${file}: ${match[1]}`);
     }
     assert.deepStrictEqual(found, []);
-    const watchWriters = NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
-      (file) =>
-        file.endsWith(".ts") &&
-        !/\.test\.ts$/.test(file) &&
-        /from "(?:\.\.?\/)+(?:watches\/)?KinWatches\.ts"/.test(
-          NodeFS.readFileSync(NodePath.join(root, file), "utf8"),
-        ),
-    );
-    assert.deepStrictEqual(watchWriters.toSorted(), [
-      "lead/Retirement.ts",
-      "persistence/KinRetention.ts",
-      "tasksKey/acts.ts",
-      "watches/KinWatchRounds.ts",
-      "watches/rpcHandlers.ts",
-      "work/deals.ts",
-    ]);
-    const watches = NodeFS.readFileSync(NodePath.join(root, "watches/KinWatches.ts"), "utf8");
-    // Reversing a payment can reopen an automatically closed watch, independently of manual restart.
-    assert.strictEqual(watches.match(/touch\(orgId, "watches"\)/g)?.length, 10);
     const routines = NodeFS.readFileSync(NodePath.join(root, "triggers/routines.ts"), "utf8");
     assert.include(routines, "keepAllDayDays(settings.orgId, before, settings.timeZone)");
     for (const topic of ["pulse", "moneyStatements"])

@@ -1,5 +1,4 @@
 import { recentComputerNotices } from "./computerNotices.ts";
-import { isSealed } from "../replay/sealed.ts";
 import { lapsesAtDeadline } from "../lead/cardTapDeliveries.ts";
 import { capText } from "../text.ts";
 import {
@@ -347,7 +346,7 @@ const make = Effect.gen(function* () {
   const checkout = Option.getOrUndefined(yield* Config.option(Config.String("KIN_CHECKOUT")));
   // Dev only: a checkout whose clean script runs on this server's own temp folder, nothing else.
   const devCheckout =
-    checkout === undefined && !(yield* isSealed)
+    checkout === undefined
       ? Option.getOrUndefined(yield* Config.option(Config.String("KIN_DEV_HOST_CARE")))
       : undefined;
   const host = checkout !== undefined || devCheckout !== undefined;

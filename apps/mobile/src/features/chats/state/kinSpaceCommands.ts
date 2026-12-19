@@ -76,11 +76,6 @@ export type KinSpaceCommandAction =
       readonly environmentId: EnvironmentId;
       readonly orgId: KinOrgId;
       readonly agentId: KinAgentId;
-    }
-  | {
-      readonly _tag: "exportClients";
-      readonly environmentId: EnvironmentId;
-      readonly orgId: KinOrgId;
     };
 
 export interface KinSpaceCommandSpec {
@@ -129,13 +124,6 @@ const OWNER_CLIENT_COMMANDS = {
       _tag: "navigate",
       screen: "KinImport",
       params,
-    }),
-  },
-  exportClients: {
-    icon: "square.and.arrow.up",
-    action: (params: KinSpaceCommandTarget): KinSpaceCommandAction => ({
-      _tag: "exportClients",
-      ...params,
     }),
   },
 } as const;

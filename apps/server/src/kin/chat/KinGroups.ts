@@ -6,7 +6,6 @@ import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_INVOICE_CHAT_TEAM_PREFIX,
   kinInvoiceChatRecordId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatError,
   KinChatId,
@@ -961,12 +960,6 @@ const make = Effect.gen(function* () {
 
     addMember: Effect.fn("KinGroups.addMember")(function* (caller, input) {
       const { chat, member: chooser } = yield* ownedGroup(caller, input.chatId);
-      // Kin keeps the Team room's members itself: the agents, the owner and co-owners.
-      if (chat.teamId === KIN_TEAM_ROOM_TEAM_ID)
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "The Team room is your agents' room. Only owners read it.",
-        });
       const invoiceId = kinInvoiceChatRecordId(chat.teamId);
       if (invoiceId !== null) {
         if (

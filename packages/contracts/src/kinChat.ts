@@ -47,12 +47,6 @@ export const KinWaitingId = kinEntityId("KinWaitingId");
 export type KinWaitingId = typeof KinWaitingId.Type;
 export const KinWakeupId = kinEntityId("KinWakeupId");
 export type KinWakeupId = typeof KinWakeupId.Type;
-/** A Team room discussion, such as `TD-3`. */
-export const KinDiscussionId = Schema.String.check(Schema.isPattern(/^TD-[1-9]\d{0,8}$/)).pipe(
-  Schema.brand("KinDiscussionId"),
-);
-export type KinDiscussionId = typeof KinDiscussionId.Type;
-
 // Markdown keeps its whitespace, so this checks blank without trimming.
 const isBlankBody = (value: string) => value.trim().length === 0;
 const isNonBlankBody = Schema.makeFilter((value: string) => !isBlankBody(value), {
@@ -466,7 +460,7 @@ export const KinMessage = Schema.Struct({
   form: Schema.optional(Schema.Literal("brief")),
   // An agent's progress update during a turn whose reply still comes; absent on everything else.
   progress: Schema.optional(Schema.Literal(true)),
-  // A plain kin_ask card in its own turn's chat, not the Team room or a confirmation.
+  // A plain kin_ask card in its own turn's chat, not a confirmation.
   ordinaryTurnAsk: Schema.optional(Schema.Boolean),
   /** A pointer for the asked person; the group's message contains no private card content. */
   askRef: Schema.optionalKey(
@@ -494,11 +488,6 @@ export const KinMessage = Schema.Struct({
   sentBy: Schema.NullOr(KinPersonId),
   createdAt: IsoDateTime,
   editedAt: Schema.NullOr(IsoDateTime),
-  // The Team room discussion it is part of, or an outcome or row that links to. Absent elsewhere.
-  discussionId: Schema.optional(KinDiscussionId),
-  // With `discussionId`: whether that discussion is still going, as of reading. Absent from
-  // older hosts.
-  discussionOpen: Schema.optional(Schema.Boolean),
   // Absent on a message no agent sent across.
   relay: Schema.optional(KinMessageRelay),
   // Absent on everything but a person's words Kin passed on for them.
@@ -1127,8 +1116,6 @@ export const KinChatSummary = Schema.Struct({
   working: Schema.optional(Schema.Boolean),
   /** Active wakes in this chat; absent when none are known or from older hosts. */
   activeWakeups: Schema.optional(Schema.Array(KinActiveWakeup)),
-  /** The Team room has something the viewer hasn't read: a quiet dot, never a count. */
-  fresh: Schema.optional(Schema.Boolean),
   /**
    * A group's picture: up to three of its members, the others before the viewer, and how many it
    * has in all. Absent from direct chats and from older hosts.
@@ -1456,11 +1443,6 @@ export const kinIsPeopleChat = (chat: {
   readonly teamId: string | null;
 }): boolean =>
   chat.kind === "team_group" && (chat.teamId?.startsWith(KIN_PEOPLE_CHAT_TEAM_PREFIX) ?? false);
-/**
- * `KinChat.teamId` of the Team room: the agents and the owner-level people, where agents hold
- * discussions with each other. It never notifies or counts as unread, and teammates are never in it.
- */
-export const KIN_TEAM_ROOM_TEAM_ID = "team-room";
 /** Turns the company chat on with this agent answering by default, or off with null. Owner only. */
 export const KinGroupSetCompanyInput = Schema.Struct({
   orgId: KinOrgId,

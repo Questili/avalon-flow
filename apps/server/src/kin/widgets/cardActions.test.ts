@@ -1,4 +1,3 @@
-import { archiveCards } from "./cardPlans.ts";
 import { answerCard } from "../tasksKey/chat.ts";
 import { holderOf } from "../tasksKey/TasksKeys.ts";
 import { legacyAskCall } from "../questions/legacyAsk.testkit.ts";
@@ -67,7 +66,6 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import * as KinOpen from "../open/KinOpen.ts";
 import { tellTaken } from "../questions/defaultTaken.ts";
 import * as Questions from "../questions/openQuestions.ts";
-import * as Team from "../team/KinTeam.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
@@ -130,7 +128,7 @@ const scopeOf = (agent: string): McpInvocationScope => ({
 const kinServices = Layer.unwrap(
   Effect.gen(function* () {
     const services = Option.getOrThrow((yield* Kin.KinServer).services);
-    return Layer.mergeAll(Handoff.layer, Team.layer, Layer.mock(LeadMemory)({})).pipe(
+    return Layer.mergeAll(Handoff.layer, Layer.mock(LeadMemory)({})).pipe(
       Layer.provideMerge(Layer.succeedContext(services)),
     );
   }),
@@ -2184,28 +2182,13 @@ it.effect("who sees a list changes on an owner or co-owner's tap and the turn it
       assert.strictEqual(shared.value.status, "defined", JSON.stringify(shared.value));
       assert.isTrue(yield* team("supplies"));
 
-      // A workflow that needs it to be the team's pauses when a tap on Stop sharing closes it.
-      const body = JSON.stringify({
-        name: "Restock check",
-        start: { when: "created", list: "list:supplies" },
-        steps: [{ action: "createTask", with: { title: "Restock" } }],
-      });
-      yield* sql`INSERT INTO kin_space_processes (org_id, process_id, space_id, person_id, agent_id,
-          rev, version, status, source, event, changed_at)
-        VALUES (${orgId}, 'flow-restock', 'tasks', ${owner.personId}, 'chief', 1, 1, 'active',
-          'supplies', 'created', 0)`;
-      yield* sql`INSERT INTO kin_process_versions (org_id, process_id, version, body, created_at)
-        VALUES (${orgId}, 'flow-restock', 1, ${body}, 0)`;
+      // A tap on Stop sharing closes it.
       const close = yield* propose(rheaChat, owner, "supplies", false);
       assert.strictEqual(card(yield* kin.widget(close.widgetId)).options[0]?.label, "Stop sharing");
       const rheaTap = yield* kin.tap(owner, close.widgetId, "option-1", "rhea-close");
       const closed = yield* carry(yield* tapWoken("finance", rheaTap), close.proposal);
       assert.strictEqual(closed.value.status, "defined", JSON.stringify(closed.value));
-      assert.include(String(closed.value.next), "Restock check");
       assert.isFalse(yield* team("supplies"));
-      const [flow] = yield* sql<{ status: string }>`SELECT status FROM kin_space_processes
-        WHERE org_id = ${orgId} AND process_id = 'flow-restock'`;
-      assert.strictEqual(flow?.status, "paused");
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -2265,7 +2248,7 @@ it.effect("a list change card says when it closes a team list", () =>
         assert.strictEqual(applied.value.status, "defined", JSON.stringify(applied.value));
         const def = yield* listDef(orgId, list);
         assert.strictEqual(def?.team === true, staysOpen);
-        // Closed with no workflow to pause, the shell still hears it.
+        // Closed, the shell still hears it.
         if (detail.length > 1) assert.isAbove(yield* shell, shellBefore);
         assert.include(def?.fields.map((field) => field.label) ?? [], label);
       }
@@ -5906,7 +5889,7 @@ it.effect("a Confirm refused for its sent-mail tick redraws that card once, with
 );
 
 it.effect.each(["team", "mine"] as const)(
-  "a chat archive of a %s Space waits for its own fresh tap and restores paused",
+  "a chat archive of a %s Space waits for its own fresh tap and restores",
   (prefix) =>
     Effect.gen(function* () {
       const kin = yield* ambermill;
@@ -5918,28 +5901,11 @@ it.effect.each(["team", "mine"] as const)(
       yield* sql`INSERT INTO kin_orgs VALUES ('elsewhere','Another company',${at})`;
       yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
         SELECT 'elsewhere','team-foreignboard0001','',1,body_json,set_by,via,set_at FROM kin_space_shapes WHERE space_id=${space}`;
-      const add = (name: string, maker: string) =>
-        Effect.gen(function* () {
-          const body = JSON.stringify({
-            name,
-            start: { when: "button" },
-            steps: [{ action: "createTask", with: { title: "Check packing" } }],
-          });
-          yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
-          VALUES (${orgId},${name},${space},${maker},'chief',2,1,'active','button',1)`;
-          yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
-          VALUES (${orgId},${name},1,${body},1)`;
-        });
-      yield* add("Count orders", owner.personId);
-      const check = (rev: number, status: string) =>
+      const rev = (expected: number) =>
         Effect.gen(function* () {
           assert.deepStrictEqual(
             yield* sql`SELECT MAX(rev) AS rev FROM kin_space_shapes WHERE org_id=${orgId} AND space_id=${space}`,
-            [{ rev }],
-          );
-          assert.deepStrictEqual(
-            yield* sql`SELECT DISTINCT status FROM kin_space_processes WHERE org_id=${orgId}`,
-            [{ status }],
+            [{ rev: expected }],
           );
         });
       const ask = (id = space, archive = true) =>
@@ -5951,18 +5917,9 @@ it.effect.each(["team", "mine"] as const)(
       const first = pending.value.widgetId;
       assert.isString(first);
       assert.include(JSON.stringify((yield* kin.widget(first)).state), "Packing board");
-      yield* check(1, "active");
       yield* kin.tap(kin.person("dev"), first, "option-1", "wrong").pipe(Effect.flip);
-      yield* add("Print slips", prefix === "team" ? "meera" : owner.personId);
-      yield* kin.tap(owner, first, "option-1", "stale");
-      yield* check(1, "active");
-      const [refreshed] = yield* archiveCards(orgId, chat, space);
-      assert.notStrictEqual(refreshed?.id, first);
-      assert.include(
-        ((yield* kin.widget(refreshed!.id)).state as CardState).detail ?? "",
-        "Print slips",
-      );
-      yield* kin.turn("chief", chat, "Ask again with all the workflows");
+      yield* rev(1);
+      yield* kin.turn("chief", chat, "Ask again");
       const older = (yield* ask()).value.widgetId;
       assert.strictEqual((yield* ask()).value.widgetId, older);
       yield* kin.turn("chief", chat, "Ask once more");
@@ -5970,48 +5927,25 @@ it.effect.each(["team", "mine"] as const)(
       yield* kin.tap(owner, decline, "option-2", "no");
       yield* kin.tap(owner, older, "option-1", "too-late").pipe(Effect.flip);
       assert.isNotNull((yield* kin.widget(older)).closedAt);
-      yield* check(1, "active");
+      yield* rev(1);
       yield* kin.turn("chief", chat, "Archive it now");
       for (const id of ["unknown", "team-foreignboard0001"]) assert.isFalse((yield* ask(id)).ok);
       const fresh = (yield* ask()).value.widgetId;
-      const state = (yield* kin.widget(fresh)).state as CardState;
-      assert.include(state.detail ?? "", "Count orders");
-      assert.include(state.detail ?? "", "Print slips");
-      yield* sql`UPDATE kin_space_processes SET status='paused',rev=rev+1
-        WHERE org_id=${orgId} AND process_id='Print slips'`;
-      if (prefix === "mine")
-        yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1
-          WHERE org_id=${orgId} AND process_id='Print slips'`;
       yield* kin.tap(owner, fresh, "option-1", "yes");
       assert.include(
         ((yield* kin.widget(fresh)).state as CardState).outcome?.text ?? "",
         "Archived",
       );
-      yield* check(2, "paused");
+      yield* rev(2);
       yield* kin.tap(owner, fresh, "option-1", "twice").pipe(Effect.option);
-      yield* check(2, "paused");
+      yield* rev(2);
       yield* kin.turn("chief", chat, "Bring it back");
       assert.isFalse((yield* ask()).ok);
       const archived = yield* callAs("chief", "space_catalogue", { space: "archived" });
       assert.include(JSON.stringify(archived.value.spaces), space);
       const restored = yield* ask(space, false);
-      assert.include(String(restored.value.receipt), "stay paused");
-      yield* check(3, "paused");
-
-      yield* sql`INSERT INTO kin_process_runs(org_id,process_id,version,run_id,status,created_at,updated_at)
-        VALUES (${orgId},'Print slips',1,'waiting','waiting',0,0)`;
-      yield* kin.turn("chief", chat, "Archive the board again");
-      const held = (yield* ask()).value.widgetId;
-      const detail = ((yield* kin.widget(held)).state as CardState).detail ?? "";
-      assert.include(detail, "Print slips");
-      assert.notInclude(detail, "Count orders");
-      yield* sql`UPDATE kin_space_processes SET status='active',rev=rev+1
-        WHERE org_id=${orgId} AND process_id='Count orders'`;
-      yield* kin.tap(owner, held, "option-1", "changed-again");
-      const [replacement] = yield* archiveCards(orgId, chat, space);
-      assert.notStrictEqual(replacement?.id, held);
-      yield* kin.tap(owner, replacement!.id, "option-1", "updated");
-      yield* check(4, "paused");
+      assert.include(String(restored.value.receipt), "Restored");
+      yield* rev(3);
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -6051,55 +5985,7 @@ it.effect("archive rights follow current membership, including a demotion before
     yield* kin.turn("chief", kin.chatOf("chief"), "Restore the Packing board");
     const restored = yield* act(false);
     assert.isTrue(restored.ok);
-    assert.notInclude(String(restored.value.receipt), "workflows");
-    assert.notInclude(
-      ((yield* kin.widget(confirmed)).state as CardState).outcome?.text ?? "",
-      "workflows",
-    );
   }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
-it.effect(
-  "archive cards and restores give a member no instructions for inaccessible workflows",
-  () =>
-    Effect.gen(function* () {
-      const kin = yield* ambermill;
-      const { orgId, sql } = kin;
-      const space = "mine-archiveboard0003";
-      const dev = kin.person("dev");
-      const { chatId } = yield* kin.chats.createDirect(dev, {
-        orgId,
-        agentId: KinAgentId.make("chief"),
-      });
-      yield* sql`INSERT INTO kin_space_shapes(org_id,space_id,person_id,rev,body_json,set_by,via,set_at)
-      VALUES (${orgId},${space},'dev',1,'{"version":1,"name":"Packing","pages":[{"id":"home","blocks":[{"type":"slot","id":"add-task","slot":"newTask"}]}]}','person:dev','rpc',1)`;
-      const name = 'Send "Thanks"';
-      const body = JSON.stringify({
-        name,
-        start: { when: "button" },
-        steps: [{ action: "createTask", with: { title: "Check packing" } }],
-      });
-      yield* sql`INSERT INTO kin_space_processes(org_id,process_id,space_id,person_id,agent_id,rev,version,status,event,changed_at)
-        VALUES (${orgId},'personal',${space},'dev','chief',2,1,'active','button',1)`;
-      yield* sql`INSERT INTO kin_process_versions(org_id,process_id,version,body,created_at)
-        VALUES (${orgId},'personal',1,${body},1)`;
-      yield* kin.turn("chief", chatId, "Archive my Packing board", dev);
-      const asked = yield* callAs("chief", "space_shape", { space, archive: true });
-      assert.isString(asked.value.widgetId);
-      assert.include(
-        ((yield* kin.widget(asked.value.widgetId)).state as CardState).detail ?? "",
-        name,
-      );
-      yield* kin.tap(dev, asked.value.widgetId, "option-1", "confirmed");
-      assert.notInclude(
-        ((yield* kin.widget(asked.value.widgetId)).state as CardState).outcome?.text ?? "",
-        "turn them on",
-      );
-      yield* kin.turn("chief", chatId, "Restore my Packing board", dev);
-      const restored = yield* callAs("chief", "space_shape", { space, archive: false });
-      assert.isTrue(restored.ok);
-      assert.notInclude(String(restored.value.receipt), "workflows");
-    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect(

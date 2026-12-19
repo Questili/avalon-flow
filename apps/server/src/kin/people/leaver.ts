@@ -55,7 +55,6 @@ const heldText = (held: LeaverHeld) => {
     held.clients > 0 ? plural(held.clients, "client", "clients") : null,
     held.followUps > 0 ? plural(held.followUps, "follow-up", "follow-ups") : null,
     held.promises > 0 ? plural(held.promises, "promise", "promises") : null,
-    held.watches > 0 ? plural(held.watches, "watch", "watches") : null,
   ].filter((part) => part !== null);
   return parts.length < 2
     ? (parts[0] ?? "nothing open")
@@ -63,7 +62,6 @@ const heldText = (held: LeaverHeld) => {
 };
 const recordCount = (held: LeaverHeld) =>
   held.deals + held.prospects + held.clients + held.followUps + held.promises;
-const heldCount = (held: LeaverHeld) => recordCount(held) + held.watches;
 
 /** The card's button and the line under it, for each answer. */
 export const leaverShown = (plan: Pick<LeaverPlan, "personName" | "to">) =>
@@ -90,7 +88,7 @@ export const leaverCards = Effect.fn("KinLeaver.cards")(function* (input: {
 }) {
   const { orgId, gone, removedAt } = input;
   const held = yield* leaverHeld(orgId, gone.personId);
-  if (heldCount(held) === 0) return;
+  if (recordCount(held) === 0) return;
   const sql = yield* SqlClient.SqlClient;
   const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
   if (lead === undefined) return;
@@ -119,7 +117,7 @@ export const leaverCards = Effect.fn("KinLeaver.cards")(function* (input: {
     `Until someone chooses, they stay in ${gone.displayName}'s name and can still be found.`,
     ...(more > 0 && recordCount(held) > 0
       ? [
-          `${plural(more, "more person", "more people")} could take them; to give ${held.watches === 0 ? "one" : "a record"} to them, change who looks after it on its page.`,
+          `${plural(more, "more person", "more people")} could take them; to give one to them, change who looks after it on its page.`,
         ]
       : []),
   ].join(" ");
@@ -268,7 +266,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
   if (plan.to === null) {
     const held = yield* leaverHeld(orgId, KinPersonId.make(plan.personId));
     const text =
-      heldCount(held) === 0
+      recordCount(held) === 0
         ? `Nothing open is left in ${gone}'s name.`
         : `${heldText(held)} stay in ${gone}'s name. If ${gone} comes back with a new link, they are ${gone}'s again.`;
     return yield* settle(
@@ -286,7 +284,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
   const [named] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${to}`;
   const toName = named?.name ?? plan.to.name;
-  if (heldCount(held) === 0) {
+  if (recordCount(held) === 0) {
     const none = {
       title: "Nothing to give",
       text: `${gone} looks after nothing open now, so nothing moved.`,
@@ -294,8 +292,7 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
     return yield* settle(none, none);
   }
   const what = heldText(held);
-  const someRecords = recordCount(held) > 0;
-  const tell = to !== tap.personId && heldCount(given) > 0;
+  const tell = to !== tap.personId && recordCount(given) > 0;
   if (tell) {
     const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
     if (lead !== undefined)
@@ -303,23 +300,12 @@ export const runLeaver = Effect.fn("KinLeaver.run")(function* (
         orgId,
         personId: to,
         agentId: lead.agentId,
-        body: `${byName} gave you what ${gone} looked after: ${heldText(given)}.${
-          given.watches === 0
-            ? " Each one's Activity says so."
-            : recordCount(given) > 0
-              ? " Each record's Activity says so."
-              : ""
-        }`,
+        body: `${byName} gave you what ${gone} looked after: ${heldText(given)}. Each one's Activity says so.`,
         key: `leaver-${plan.personId}-${plan.removedAt}`,
       });
   }
   const title = cutText(`Given to ${toName}`, 120);
-  const after =
-    held.watches === 0
-      ? " To move one on, change who looks after it on its page."
-      : someRecords
-        ? " To move a record on, change who looks after it on its page."
-        : "";
+  const after = " To move one on, change who looks after it on its page.";
   return yield* settle(
     {
       title,

@@ -47,7 +47,6 @@ import * as Memory from "../memory/Memory.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
 import { tick } from "../pulse/KinPulse.ts";
 import * as Questions from "../questions/openQuestions.ts";
-import * as Team from "../team/KinTeam.ts";
 import { presetDefinition } from "../work/registers.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
 import { KinChatService } from "./KinChatService.ts";
@@ -87,7 +86,7 @@ const scopeOf = (agent: string): McpInvocationScope => ({
 const kinServices = Layer.unwrap(
   Effect.gen(function* () {
     const services = Option.getOrThrow((yield* Kin.KinServer).services);
-    return Layer.mergeAll(Handoff.layer, Team.layer, Layer.mock(LeadMemory)({})).pipe(
+    return Layer.mergeAll(Handoff.layer, Layer.mock(LeadMemory)({})).pipe(
       Layer.provideMerge(Layer.succeedContext(services)),
     );
   }),

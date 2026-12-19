@@ -41,7 +41,6 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
 import * as SalesMcp from "../sales/mcp.ts";
-import * as Team from "../team/KinTeam.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Docs from "../work/docs.ts";
 import { defineList, PRESETS, presetDefinition } from "../work/registers.ts";
@@ -58,7 +57,7 @@ import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { setProfile } from "../work/companyProfile.ts";
 import { registerLeadToolkit } from "./registerToolkit.ts";
 import { KIN_READ_TOOLS, onToolReader } from "./readTools.ts";
-import { WHY_READ_MEMBER } from "../why/agentRead.ts";
+import { WHY_READ_MEMBER } from "../agentReasons/agentRead.ts";
 
 // Invented company: Ambermill, its owner Rhea and its Chief of staff.
 const chief = KinAgentId.make("chief");
@@ -95,7 +94,6 @@ const kinServices = Layer.unwrap(
     const services = Option.getOrThrow((yield* Kin.KinServer).services);
     return Layer.mergeAll(
       Handoff.layer,
-      Team.layer,
       // Memory lives in files; client_read's relationship notes come from it.
       Layer.mock(LeadMemory)({ search: () => Effect.succeed([]) }),
     ).pipe(Layer.provideMerge(Layer.succeedContext(services)));

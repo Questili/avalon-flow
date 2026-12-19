@@ -162,11 +162,9 @@ function agentReply(body: string, outsideMedia: ReadonlyArray<KinOutsideMediaIte
 }
 
 async function drawn(message: KinMessage) {
-  const [row] = buildKinFeedRows(
-    [message],
-    { personId: zoya, agentNames: new Map() },
-    new Set(),
-  ).filter((one) => one.type === "message");
+  const [row] = buildKinFeedRows([message], { personId: zoya, agentNames: new Map() }).filter(
+    (one) => one.type === "message",
+  );
   if (row?.type !== "message") throw new Error("no message row");
   return render(
     <div className="mx-auto w-full max-w-3xl p-4">

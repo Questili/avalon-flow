@@ -175,7 +175,6 @@ vi.mock("../settings/appearance/useScaledTextRole", () => stub());
 vi.mock("../threads/ThreadFeed", () => stub());
 vi.mock("../threads/floating-working-control", () => stub());
 vi.mock("../threads/messageImageGallery", () => stub());
-vi.mock("./KinDeveloperHint", () => stub());
 vi.mock("./components/KinAgentFace", () => stub());
 vi.mock("./components/KinApprovalDock", () => stub());
 vi.mock("./components/KinAskSheet", () => stub());

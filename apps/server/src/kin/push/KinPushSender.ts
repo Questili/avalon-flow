@@ -1,6 +1,5 @@
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { relayBurst } from "../lead/relayBurst.ts";
-import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import type {
   EnvironmentId,
   KinChatId,
@@ -19,9 +18,8 @@ import type {
   KinPushWithdrawn,
   KinRecordKey,
   KinWidgetId,
-  KinWhyCode,
-  KinWhyPushOutcome,
 } from "@t3tools/contracts";
+import type { KinWhyCode, KinWhyPushOutcome } from "../agentReasons/schema.ts";
 import {
   AuthSessionId,
   KIN_DEVICE_LINKED_NOTICE,
@@ -473,7 +471,7 @@ const kinPushConcerns = (input: {
 }) => input.direct || input.mentioned || input.repliesToThem;
 
 import { KinPushSender } from "./KinPushSenderService.ts";
-import { makePushDecisions } from "../why/pushDecisions.ts";
+import { makePushDecisions } from "../agentReasons/pushDecisions.ts";
 
 export { KinPushSender };
 
@@ -1838,7 +1836,7 @@ const make = Effect.gen(function* () {
 
   const settle = Effect.fn("KinPushSender.settle")(
     function* (orgId: KinOrgId, settled: KinPushSettled) {
-      if (!(yield* isSealed)) yield* enqueue(orgId, yield* topics.live(orgId, settled));
+      yield* enqueue(orgId, yield* topics.live(orgId, settled));
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin push couldn't read what settled.", { cause }),
@@ -2252,7 +2250,6 @@ const make = Effect.gen(function* () {
 
   const run = Effect.fn("KinPushSender.run")(
     function* (notification: KinPushNotification) {
-      if (yield* isSealed) return nothing;
       const off = status === "unconfigured" && !(yield* desktop.listeningIn(notification.orgId));
       if (off && notification._tag !== "message" && notification._tag !== "widget") return nothing;
       if (notification._tag === "restate")
@@ -2306,9 +2303,7 @@ const make = Effect.gen(function* () {
     settle,
     reconcile,
     drainWithdrawals: FiberSet.awaitEmpty(batches),
-    noteDecision: Effect.fn("KinPushSender.noteDecision")((decision) =>
-      unlessSealed(decisions.record(decision)),
-    ),
+    noteDecision: Effect.fn("KinPushSender.noteDecision")((decision) => decisions.record(decision)),
     drainDecisions: decisions.drain,
     lostDecisions: decisions.lost,
     recover: recover(),
@@ -2320,7 +2315,6 @@ export const layer = Layer.effect(KinPushSender, make);
 /** The recovery pass, at start and every `KIN_PUSH_RECOVER_EVERY`, for as long as Kin runs. */
 export const recoverLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    if (yield* isSealed) return;
     if (!(yield* backgroundLoopsEnabled)) return;
     const sender = yield* KinPushSender;
     yield* sender.recover.pipe(

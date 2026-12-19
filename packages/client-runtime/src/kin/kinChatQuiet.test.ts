@@ -11,7 +11,6 @@ import {
 } from "./kinInboxModel.ts";
 import type { KinSynced } from "./kinStreams.ts";
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatId,
   KinOrgId,
@@ -247,20 +246,22 @@ describe("kinChatInbox", () => {
   it("ignores updates to other chats and other chats' waiting items", () => {
     const registry = AtomRegistry.make();
     const openChatId = KinChatId.make("chat-open");
-    const teamRoom = makeSummary("chat-team", 1, { teamId: KIN_TEAM_ROOM_TEAM_ID });
     let inboxState: KinInboxState = {
-      chats: [makeSummary("chat-open", 1), makeSummary("chat-other", 1), teamRoom],
+      chats: [
+        makeSummary("chat-open", 1),
+        makeSummary("chat-other", 1),
+        makeSummary("chat-team", 1),
+      ],
       waiting: [makeWaiting("w-open", "chat-open", "m-1")],
     };
     const inboxAtom = Atom.make<InboxResult>(syncedInbox(inboxState, "2026-12-08T10:00:00.000Z"));
-    const sliceAtom = kinChatInbox(inboxAtom, openChatId, "org-1");
+    const sliceAtom = kinChatInbox(inboxAtom, openChatId);
 
     let wakes = 0;
     registry.subscribe(sliceAtom, () => (wakes += 1));
     const initial = registry.get(sliceAtom);
     expect(initial.loaded).toBe(true);
     expect(initial.summary?.chatId).toBe(openChatId);
-    expect(initial.teamRoomId).toBe(KinChatId.make("chat-team"));
     expect(initial.waiting).toHaveLength(1);
 
     const applyInbox = (event: Record<string, unknown>, at: string) => {
@@ -268,12 +269,9 @@ describe("kinChatInbox", () => {
       registry.set(inboxAtom, syncedInbox(inboxState, at));
     };
 
-    // Unrelated chat updates, team room messages, and unrelated waiting items never wake the open chat.
+    // Unrelated chat updates and unrelated waiting items never wake the open chat.
     applyInbox({ _tag: "chat", chat: makeSummary("chat-other", 2) }, "2026-12-08T10:00:01.000Z");
-    applyInbox(
-      { _tag: "chat", chat: makeSummary("chat-team", 2, { teamId: KIN_TEAM_ROOM_TEAM_ID }) },
-      "2026-12-08T10:00:02.000Z",
-    );
+    applyInbox({ _tag: "chat", chat: makeSummary("chat-team", 2) }, "2026-12-08T10:00:02.000Z");
     applyInbox(
       { _tag: "waiting", item: makeWaiting("w-other", "chat-other", "m-9") },
       "2026-12-08T10:00:03.000Z",

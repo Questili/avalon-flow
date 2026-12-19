@@ -64,7 +64,6 @@ import {
   useKinWorkChoices,
   useKinWorkDirectory,
 } from "../useKinWork";
-import { WorkHomeView } from "./RecordFields";
 import type { Kit } from "./kit";
 import { SpaceHomeAdds, SpaceWorkSearch, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
 import { SpaceRowSkeletons } from "./surfaces";
@@ -441,7 +440,7 @@ export function WorkHome(props: {
                   </Button>
                 </div>
               )}
-              <WorkHomeView.Provider value={kit.view}>{record}</WorkHomeView.Provider>
+              {record}
             </section>
           )}
         </div>

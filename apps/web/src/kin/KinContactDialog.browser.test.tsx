@@ -5,13 +5,8 @@ import {
   KinRecordId,
   KinRecordKey,
 } from "@t3tools/contracts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-
-vi.mock(import("./KinMarketing"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinMarketing: (() => ({ tags: [] })) as never,
-}));
 
 import { KIN_WORK_OFFLINE_CHANGE } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { KIN_WORK_FORM_COPY } from "@t3tools/client-runtime/kin/kinWorkForms";

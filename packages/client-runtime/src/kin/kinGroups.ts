@@ -1,6 +1,5 @@
 import {
   KIN_GROUP_TITLE_MAX_LENGTH,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinChatError,
   kinIsPeopleChat,
   type KinAgentId,
@@ -54,10 +53,6 @@ export function kinSystemLineText(
   const askStatus = kinAskRefStatus(row.message);
   return askStatus === null ? text : `${text} · ${askStatus}`;
 }
-
-/** Whether its owner may add to this group: the host refuses every add to the Team room. */
-export const kinGroupTakesAdds = (chat: { readonly teamId: string | null }) =>
-  chat.teamId !== KIN_TEAM_ROOM_TEAM_ID;
 
 /**
  * Whether the viewer is offered a group's rename, answerer, add, remove and delete: whoever the

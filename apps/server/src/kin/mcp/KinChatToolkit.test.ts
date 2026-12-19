@@ -591,13 +591,10 @@ it.effect(
       const [refusedCarry] = yield* sql<{ ends: string | null }>`SELECT
           json_extract(carry_json, '$.endsCarry') AS ends FROM kin_wakeups WHERE wakeup_id = ${taskTurn}`;
       assert.isNull(refusedCarry?.ends ?? null);
-      // A group, and the Team room, even with nobody but the owner in it.
+      // A group.
       yield* chatWith("room", [person.personId, "teammate"], "");
       yield* typedIn("room", person.personId, "Find the logo files");
       yield* refused("group");
-      yield* chatWith("the-team-room", [person.personId], "team_id=team-room");
-      yield* typedIn("the-team-room", person.personId, "Find the logo files");
-      yield* refused("team room");
       // Her own chat with someone else let in.
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
         VALUES ('direct-teammate', ${orgId}, ${direct.chatId}, 'person', 'teammate', 'member', ${at})`;

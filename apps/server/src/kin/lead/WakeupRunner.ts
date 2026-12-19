@@ -180,7 +180,6 @@ import {
   troubleDetail,
 } from "../host/troubleCauses.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
 import { noticeRecords, runsFrom, turnRecords } from "./wakeupRuns.ts";
@@ -348,7 +347,6 @@ const make = Effect.gen(function* () {
   });
   const bridge = yield* Effect.serviceOption(KinReplyBridge);
   const stop = yield* KinStop;
-  const team = yield* Effect.serviceOption(KinTeam);
   const handoff = yield* Effect.serviceOption(KinHandoff);
   const deliveries = yield* Effect.serviceOption(LeadDelivery.KinLeadDelivery);
   const cardTapsOf = (orgId: KinOrgId, eventIds: ReadonlyArray<KinEventId>) =>
@@ -460,8 +458,7 @@ const make = Effect.gen(function* () {
           resetAt,
         });
     }
-    // A Team-room turn that said nothing passed; a hand-off's answer goes back to who asked.
-    if (Option.isSome(team)) yield* team.value.wakeupEnded(row);
+    // A hand-off's answer goes back to who asked.
     if (Option.isSome(handoff)) {
       // Requeued events answer on their next attempt. Exhausted ones lost their wake ID.
       if (result !== "failed" || finished.retried === 0)
@@ -1735,12 +1732,7 @@ const make = Effect.gen(function* () {
         yield* markQuiet(since);
         if (Option.isNone(bridge) || Option.isNone(chat)) return;
         const lane = yield* bridge.value.lane(row);
-        if (
-          Option.isSome(lane) &&
-          lane.value.owed &&
-          lane.value.team !== true &&
-          lane.value.quiet !== true
-        )
+        if (Option.isSome(lane) && lane.value.owed && lane.value.quiet !== true)
           yield* postQuietRunCard({ orgId, agentId, wakeupId, lane: lane.value, ask }, threads, {
             threadId,
             runId: currentRunId,

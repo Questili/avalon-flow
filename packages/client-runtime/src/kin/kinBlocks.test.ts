@@ -5,14 +5,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  KIN_BLOCK_RULES,
-  KIN_DEVELOPER_COPY,
-  kinBlockGroupLine,
-  kinBlockRule,
-  kinBlocksTotal,
-} from "./kinBlocks.ts";
-import { KIN_BLOCK_DETAILS } from "./kinBlockRules.ts";
+import { KIN_BLOCK_RULES, kinBlockRule, KIN_BLOCK_DETAILS } from "./kinBlockRules.ts";
 
 describe("kinBlockRule", () => {
   it("names every recorded rule with what it stops", () => {
@@ -52,21 +45,5 @@ describe("kinBlockRule", () => {
       shown: null,
     });
     expect(kinBlockRule("constructor").name).toBe("constructor");
-  });
-});
-
-describe("block words", () => {
-  it("says what was stopped, where and how often", () => {
-    expect(kinBlockGroupLine({ attempted: "shell", place: "shared", count: 3 })).toBe(
-      "a shell command in a shared chat, 3 times",
-    );
-    expect(kinBlockGroupLine({ attempted: "turn", place: "teammate", count: 1 })).toBe(
-      "a turn in a teammate's request, once",
-    );
-    expect(kinBlockGroupLine({ attempted: "kin.work.cash", place: "later_kind", count: 2 })).toBe(
-      "kin.work.cash in later_kind, 2 times",
-    );
-    expect(kinBlocksTotal([{ count: 3 }, { count: 4 }])).toBe(7);
-    expect(KIN_DEVELOPER_COPY.marker(1)).toBe("1 block in the last 24 hours");
   });
 });

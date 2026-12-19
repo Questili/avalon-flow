@@ -304,7 +304,7 @@ New, all under `apps/mobile/src/features/chats/` unless noted:
 - `apps/mobile/src/lib/kinOnlyStackNavigator.ts`: wraps `createWorkspaceStackNavigator` (`withKin`) to register `KIN_SCREENS`, swap `Home` to `AppHomeScreen`, and filter `KIN_ONLY` routes.
 - `KinHomeScreen.tsx`, `KinChatsScreen.tsx`, `KinChatScreen.tsx`, `KinWaitingScreen.tsx`
 - `components/KinAvatar.tsx`, `KinChatRow.tsx`, `KinWaitingBanner.tsx`, `KinMessageBubble.tsx`, `KinFoldLine.tsx`, `KinComposer.tsx`, `KinScreenState.tsx` (the state table as one component)
-- `widgets/KinWidgetView.tsx`, `KinTaskCard.tsx`, `KinDeferralCard.tsx`, `KinApprovalCard.tsx`, `kinCardPresentation.ts` (pure copy and format functions, unit-tested)
+- `widgets/KinWidgetView.tsx`, `KinTaskCard.tsx`, `KinDeferralCard.tsx`, `kinCardPresentation.ts` (pure copy and format functions, unit-tested)
 - `state/kinClient.ts`, `state/kinStreams.ts`, `state/kinCache.ts`, `state/useKinHost.ts`, `state/kinOutbox.ts`, `state/kinInboxModel.ts` (sorting, merge of deltas, unit-tested)
 - `notifications/installKinNotifications.ts`, `notifications/kinPushPayload.ts`, `notifications/kinCategories.ts`
 - `packages/contracts/src/kinPush.ts`, `apps/server/src/kin/push/KinPushSender.ts`, `apps/server/src/kin/push/KinPushDevices.ts` (backend)
@@ -346,7 +346,6 @@ From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/feat
 - `kinInboxModel.test.ts`: waiting chats sort first, backlog changes replace held messages and widgets by id, contiguous-seq and change-cursor tracking, `leftAt` removal, reset and history. The author's `KinMessage` carries its `clientMessageId`, which the outbox (MOB-5) uses to replace the pending bubble.
 - `kinHost.test.ts`: probe classification (including a transport error and a defect) and host choice.
 - `kinStreams.test.ts`: across a session swap, the cached value comes first with `live: false`, the second subscription's `afterSeq` and `afterChangeSeq` come from the current state, no history page is re-read, `unavailable` backs off and resubscribes while other refusals close the chat, and a `left` event ends the chat, drops its cache entry and reaches the inbox.
-- `kinApprovalPresentation.test.ts`: historical approval widgets must match their stored action ID.
 - `kinDeferralPresentation.test.ts`: each phase's buttons and lines, grace-window copy, deferral time format across timezones and without `formatToParts`, countdown boundaries, one posted action per tap, `clientActionId` reuse on retry, and notices tied to a revision.
 - `kinPushPayload.test.ts`: valid payloads route; `/threads/...`, `//evil`, query strings and malformed JSON are dropped; an action response produces one `widgetAction` per notification id.
 - `KinPushSender.test.ts`: recipient and category behavior, foreground suppression and settling legacy approval topics.

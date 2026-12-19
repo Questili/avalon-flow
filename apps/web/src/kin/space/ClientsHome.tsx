@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
-import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import { kinInMoney, type KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinPlaceInPlace } from "@t3tools/client-runtime/kin/kinNavigation";
 import {
@@ -79,7 +78,6 @@ import {
 } from "../useKinWork";
 import type { Kit } from "./kit";
 import { SpaceHomeAdds, SpaceWorkSearch, useSpaceAddsOn, type SpaceAdd } from "./SpaceAdds";
-import { ClientsExport } from "./ClientsExport";
 import { SpaceRowSkeletons } from "./surfaces";
 import { WORK_HOME_PAGE } from "./WorkHome";
 
@@ -277,14 +275,6 @@ export function ClientsHome({
   const search = (
     <SpaceWorkSearch tools={kit.listTools} list="clients" onSearch={() => setDialog("search")} />
   );
-  const exportTool = ownerLevel ? (
-    <ClientsExport
-      target={target}
-      me={directory.names.me}
-      label={KIN_MARKETING.exportThisList}
-      compact={compactToolbar}
-    />
-  ) : null;
   const headerAdds: ReadonlyArray<SpaceAdd> = [
     ...(addClient === null
       ? []
@@ -365,14 +355,12 @@ export function ClientsHome({
                 toolbar ? (
                   <>
                     {search}
-                    {exportTool}
                     <SpaceHomeAdds adds={headerAdds} />
                   </>
                 ) : null
               ) : (
                 <div className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-end gap-1 px-4 pt-3 pb-1">
                   {search}
-                  {exportTool}
                   {addClient !== null && addProject !== null ? (
                     <Menu>
                       <MenuTrigger render={<Button size="sm" disabled={!connected} />}>

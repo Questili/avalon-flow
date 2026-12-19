@@ -155,7 +155,6 @@ function KinNavList(props: KinWorkTarget) {
       />
     ),
     data: { "data-kin-space": space.id },
-    ...needs(space.needsYou),
     ...(space.shared ? { team: true } : {}),
     ...(space.archived ? { quiet: true } : {}),
   });
@@ -183,7 +182,6 @@ function KinNavList(props: KinWorkTarget) {
           },
         ];
     }
-    const space = spaces.find((one) => one.id === destination && !one.archived);
     return [
       {
         id: destination,
@@ -200,10 +198,7 @@ function KinNavList(props: KinWorkTarget) {
           "data-kin-destination": destination,
           "data-kin-space": opens?.space,
         },
-        ...needs(
-          destination === "tasks" ? (tasksNeedYou ?? 0) + (space?.needsYou ?? 0) : space?.needsYou,
-          destination,
-        ),
+        ...needs(destination === "tasks" ? (tasksNeedYou ?? 0) : 0, destination),
       },
     ];
   });

@@ -1,26 +1,13 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { mSource, msg, type M } from "gt-i18n";
-import {
-  KIN_MARKETING,
-  kinContactListOfClients,
-  type KinCampaignResultId,
-} from "./kinMarketing.ts";
 import { KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
 import { KIN_BILL_TO } from "./kinBillTo.ts";
-import {
-  KIN_CAMPAIGN_SOURCE,
-  KIN_TEXT_LOCALE,
-  kinOwnerLevel,
-  kinEmailOk,
-  formatKinWhen,
-} from "@t3tools/contracts";
+import { KIN_TEXT_LOCALE, kinOwnerLevel, kinEmailOk, formatKinWhen } from "@t3tools/contracts";
 import type {
   KinAccessMeResult,
   KinClientTouch,
   KinRecord,
   KinContact,
-  KinContactListInput,
-  KinDealsInput,
   KinMoney,
   KinOrgId,
   KinPartiesInput,
@@ -535,7 +522,6 @@ export interface KinClientsFilter {
   readonly tag?: string | null;
 }
 
-import { KIN_CLIENTS_DEFAULT_FILTER } from "./kinSeesClients.ts";
 export {
   KIN_CLIENTS_DEFAULT_FILTER,
   kinClientsStartFilter,
@@ -684,52 +670,6 @@ export function kinClientsQuery(
     ...(text === "" ? {} : { text }),
     ...(filter.cameFrom == null ? {} : { source: filter.cameFrom }),
     ...(filter.tag == null ? {} : { tag: filter.tag }),
-  };
-}
-
-/** Builds the contact-export request from this viewer's last Clients filter and Prospects dock state. */
-export function kinExportClientsInput(input: {
-  readonly orgId: KinOrgId;
-  readonly chosen: Omit<KinClientsFilter, "text"> | null;
-  readonly prospectsElsewhere: boolean;
-}): KinContactListInput {
-  return kinContactListOfClients(
-    kinClientsQuery(
-      input.orgId,
-      { ...(input.chosen ?? KIN_CLIENTS_DEFAULT_FILTER), text: "" },
-      { prospectsElsewhere: input.prospectsElsewhere },
-    ),
-  );
-}
-
-/** The Clients list a campaign's count opens: who came from it, as that count reads them. */
-/** What a campaign's result row opens: the list that count counts, and its title. */
-export type KinCampaignResultOpen =
-  | { readonly to: "contacts"; readonly title: string; readonly input: KinContactListInput }
-  | { readonly to: "clients"; readonly title: string; readonly filter: KinClientsFilter }
-  | { readonly to: "deals"; readonly title: string; readonly input: KinDealsInput };
-
-export function kinCampaignResultOpens(
-  orgId: KinOrgId,
-  key: string,
-  name: string,
-  id: KinCampaignResultId,
-): KinCampaignResultOpen {
-  if (id === "audience") return { to: "contacts", title: name, input: { orgId, campaign: key } };
-  if (id === "deals" || id === "won")
-    return {
-      to: "deals",
-      title: `${id === "won" ? KIN_MARKETING.won : KIN_MARKETING.deals}: ${name}`,
-      input: { orgId, campaign: key as KinRecordKey, state: id === "won" ? "won" : "open" },
-    };
-  return {
-    to: "clients",
-    title: `${KIN_MARKETING.cameFrom}: ${name}`,
-    filter: {
-      ...KIN_CLIENTS_DEFAULT_FILTER,
-      show: id,
-      cameFrom: `${KIN_CAMPAIGN_SOURCE}${key}`,
-    },
   };
 }
 
@@ -2083,7 +2023,7 @@ export function kinProjectPageView(
     name: project.name,
     adds: kinSectionOn(shell, "clients"),
     party: project.party === null ? null : { key: project.party.key, title: project.party.title },
-    kind: project.campaign === true ? KIN_MARKETING.campaign : null,
+    kind: project.campaign === true ? "Campaign" : null,
     audience: project.audience ?? null,
     state: project.state,
     closed: PROJECT_CLOSED[project.state],

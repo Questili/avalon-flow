@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KIN_TEAM_ROOM_TEAM_ID, KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -80,50 +80,39 @@ it.effect("leaves an item without a quote alone, whatever its body says", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "actorCanSeeChat and readableSources deny a stale Team room row below owner level, archived chats, and removed people",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const at = "2026-11-01T00:00:00.000Z";
-      const ownerId = KinPersonId.make("owner");
-      const aliceId = KinPersonId.make("alice");
-      const removedId = KinPersonId.make("removed-co-owner");
-      const teamChatId = KinChatId.make("team-room-chat");
-      const archivedChatId = KinChatId.make("archived-chat");
+it.effect("actorCanSeeChat and readableSources deny archived chats and removed people", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const at = "2026-11-01T00:00:00.000Z";
+    const ownerId = KinPersonId.make("owner");
+    const removedId = KinPersonId.make("removed-co-owner");
+    const teamChatId = KinChatId.make("group-chat");
+    const archivedChatId = KinChatId.make("archived-chat");
 
-      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Fixture Org', ${at})`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at, removed_at)
+    yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Fixture Org', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at, removed_at)
         VALUES (${ownerId}, ${orgId}, 'owner', 'Owner', 'owner', ${at}, NULL),
-               (${aliceId}, ${orgId}, 'alice', 'Alice', 'member', ${at}, NULL),
                (${removedId}, ${orgId}, 'removed', 'Removed', 'co_owner', ${at}, '2026-11-02T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at, archived_at)
-        VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', ${KIN_TEAM_ROOM_TEAM_ID}, 1, ${at}, NULL),
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at, archived_at)
+        VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', NULL, 1, ${at}, NULL),
                (${archivedChatId}, ${orgId}, 'team_group', 'Archived', NULL, 1, ${at}, '2026-11-02T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
         VALUES ('m-owner-team', ${orgId}, ${teamChatId}, 'person', ${ownerId}, 'owner', ${at}, NULL),
-               ('m-alice-team', ${orgId}, ${teamChatId}, 'person', ${aliceId}, 'member', ${at}, NULL),
                ('m-removed-team', ${orgId}, ${teamChatId}, 'person', ${removedId}, 'member', ${at}, NULL),
                ('m-owner-arch', ${orgId}, ${archivedChatId}, 'person', ${ownerId}, 'owner', ${at}, NULL)`;
-      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+    yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
           author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES ('msg-team', ${orgId}, ${teamChatId}, 1, 'human', ${ownerId}, 'm-owner-team', 'owner', 'text',
                 'Owner only note', '[]', 'posted', ${at}),
                ('msg-arch', ${orgId}, ${archivedChatId}, 1, 'human', ${ownerId}, 'm-owner-arch', 'owner', 'text',
                 'Archived note', '[]', 'posted', ${at})`;
 
-      assert.isTrue(
-        yield* actorCanSeeChat({ _tag: "person", orgId, personId: ownerId }, teamChatId),
-      );
-      assert.isFalse(
-        yield* actorCanSeeChat({ _tag: "person", orgId, personId: aliceId }, teamChatId),
-      );
+    assert.isTrue(yield* actorCanSeeChat({ _tag: "person", orgId, personId: ownerId }, teamChatId));
 
-      const teamSource = `kin:chat:${teamChatId}:message:msg-team`;
-      const archivedSource = `kin:chat:${archivedChatId}:message:msg-arch`;
-      assert.strictEqual((yield* readableSources(orgId, ownerId, [teamSource])).size, 1);
-      assert.strictEqual((yield* readableSources(orgId, aliceId, [teamSource])).size, 0);
-      assert.strictEqual((yield* readableSources(orgId, removedId, [teamSource])).size, 0);
-      assert.strictEqual((yield* readableSources(orgId, ownerId, [archivedSource])).size, 0);
-    }).pipe(Effect.provide(layer)),
+    const teamSource = `kin:chat:${teamChatId}:message:msg-team`;
+    const archivedSource = `kin:chat:${archivedChatId}:message:msg-arch`;
+    assert.strictEqual((yield* readableSources(orgId, ownerId, [teamSource])).size, 1);
+    assert.strictEqual((yield* readableSources(orgId, removedId, [teamSource])).size, 0);
+    assert.strictEqual((yield* readableSources(orgId, ownerId, [archivedSource])).size, 0);
+  }).pipe(Effect.provide(layer)),
 );

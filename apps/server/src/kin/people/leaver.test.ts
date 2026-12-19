@@ -9,8 +9,6 @@ import {
   KinChatId,
   KinEventId,
   KinMessageId,
-  KinMemberId,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinPersonId,
   KIN_SCOPE_COMPANY,
   KIN_SCOPE_OWNERS,
@@ -31,7 +29,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -43,7 +40,6 @@ import { ownerSessionAudience } from "../lead/sessionAudience.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { KinWakeupId } from "@t3tools/contracts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
-import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
@@ -56,7 +52,6 @@ import * as Retirement from "../lead/Retirement.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import type { Services } from "../KinServer.ts";
 import * as Shell from "../shell/KinShell.ts";
-import * as Watches from "../watches/readRpcs.ts";
 import * as Deals from "../work/deals.ts";
 import * as ChatPromises from "../work/chatPromises.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -68,7 +63,6 @@ import { scopesOver } from "../access/KinScopes.ts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import * as OwnerDocs from "../work/ownerDocs.ts";
 import { personSeesRecord } from "../work/recordSight.ts";
-import { viewerOfPeople } from "../work/teamView.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as People from "./KinPeople.ts";
 import { runLeaver } from "./leaver.ts";
@@ -92,7 +86,7 @@ const zoyaId = KinPersonId.make("zoya");
 const arjunId = KinPersonId.make("arjun");
 const meeraId = KinPersonId.make("meera");
 const devId = KinPersonId.make("dev");
-const HELD = "1 open deal, 1 prospect, 1 client, 1 follow-up, 1 promise and 1 watch";
+const HELD = "1 open deal, 1 prospect, 1 client, 1 follow-up and 1 promise";
 
 const seed = Effect.fn("LeaverTest.seed")(function* (services: Context.Context<Services>) {
   const identity = Context.get(services, KinIdentity);
@@ -273,23 +267,6 @@ const holders = (ctx: Ctx) =>
   Effect.forEach(ctx.keys, (key) =>
     ctx.records.get(ctx.orgId, key).pipe(Effect.map((row) => row?.ownerId)),
   );
-const seedWatches = Effect.fn("LeaverTest.seedWatches")(function* (ctx: Ctx) {
-  yield* ctx.sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, about,
-      closes_when, for_person_id, audience, why, set_by_kind, set_by_id, latest_by, next_look_at,
-      interval_ms, state, closed_at, closed_by_kind, closed_by_id, created_at, updated_at)
-    VALUES (${ctx.orgId}, 'open-watch', 'task_out', 'person', 'open-watch', 'a task',
-        'the task is done', ${zoyaId}, 'person', 'asked', 'person', ${zoyaId}, 72000000, 0,
-        60000, 'open', NULL, NULL, NULL, 0, 0),
-      (${ctx.orgId}, 'closed-watch', 'task_out', 'person', 'closed-watch', 'an old task',
-        'the task is done', ${zoyaId}, 'person', 'asked', 'person', ${zoyaId}, 36000000, 0,
-        60000, 'stopped', 0, 'person', ${zoyaId}, 0, 0)`;
-});
-const watch = (ctx: Ctx, watchId: string) =>
-  ctx.sql`SELECT * FROM kin_watches WHERE org_id = ${ctx.orgId} AND watch_id = ${watchId}`.pipe(
-    Effect.map((rows) => rows[0]!),
-  );
-const watchesFor = (ctx: Ctx, personId: KinPersonId) =>
-  Watches.list(ctx.orgId, { personId, viewer: viewerOfPeople([personId]) }, {});
 const bringBack = (ctx: Ctx, displayName: string, personId: KinPersonId) =>
   Effect.gen(function* () {
     const link = yield* ctx.people.createInvite(ownerSession, {
@@ -366,62 +343,6 @@ it.effect(
         assert.isUndefined(yield* ownerSessionAudience(scope, chatId));
       }),
     ),
-);
-
-it.effect("demotion removes the Team room row and re-promotion restores and fences it", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      const { orgId, sql } = ctx;
-      const repo = yield* KinChatRepository;
-      const identity = yield* KinIdentity;
-      const { chatId } = yield* repo.createChat({
-        orgId,
-        chatId: KinChatId.make("ambermill-team"),
-        kind: "team_group",
-        title: "Team",
-        directKey: null,
-        teamId: KIN_TEAM_ROOM_TEAM_ID,
-        lastMessageAt: null,
-        createdAt: at,
-        archivedAt: null,
-      });
-      for (const [personId, role] of [
-        [ctx.owner.personId, "owner"],
-        [meeraId, "member"],
-      ] as const)
-        yield* repo.addMember({
-          orgId,
-          chatId,
-          memberId: KinMemberId.make(`team-${personId}`),
-          principal: { _tag: "person", personId },
-          role,
-          joinedAt: at,
-          leftAt: null,
-          mutedUntil: null,
-        });
-      yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
-      const member = { orgId, personId: meeraId };
-      const [row] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
-      assert.isNotNull(row?.left_at);
-      const page = { chatId, beforeSeq: 1_000, limit: 100 };
-      assert.strictEqual(
-        (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
-        "Failure",
-      );
-      const threadId = ThreadId.make("kin-shared:ambermill-team");
-      yield* identity.registerAgentThread({ orgId, agentId: chief, threadId, chatId });
-      yield* ctx.people.setAccess(ownerSession, { ...member, access: "co_owner" });
-      const [restored] = yield* sql<{ left_at: string | null }>`SELECT left_at FROM kin_chat_members
-        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${meeraId}`;
-      assert.isNull(restored?.left_at);
-      assert.isFalse(identity.isLeadThread(threadId));
-      assert.strictEqual(
-        (yield* ctx.chats.history(ctx.person(meeraId), page).pipe(Effect.result))._tag,
-        "Success",
-      );
-    }),
-  ),
 );
 
 it.effect(
@@ -710,7 +631,7 @@ it.effect(
         });
         assert.deepStrictEqual(
           yield* Deals.leaverHeld(ctx.orgId, zoyaId),
-          { deals: 0, prospects: 0, clients: 0, followUps: 0, promises: 0, watches: 0 },
+          { deals: 0, prospects: 0, clients: 0, followUps: 0, promises: 0 },
           "everything was handed on",
         );
         yield* pulse(ctx);
@@ -728,9 +649,6 @@ it.effect(
         yield* ctx.people.removeAccess(ownerSession, { orgId: ctx.orgId, personId: devId });
         assert.deepStrictEqual(yield* cards(ctx), []);
 
-        yield* seedWatches(ctx);
-        const openBefore = yield* watch(ctx, "open-watch");
-        const closedBefore = yield* watch(ctx, "closed-watch");
         const zoyasChat = yield* ctx.chats.createDirect(ctx.person(zoyaId), {
           orgId: ctx.orgId,
           agentId: chief,
@@ -823,24 +741,11 @@ it.effect(
         yield* ctx.sql`UPDATE kin_records SET confirmed = 0 WHERE org_id = ${ctx.orgId}
           AND record_id = ${proposal.recordId}`;
         const allMoved = HELD.replace("1 follow-up", "2 follow-ups");
-        const refresh = (yield* KinRefreshHub).changes(ctx.orgId).pipe(Stream.runHead);
-        const before = Option.getOrThrow(yield* refresh);
         yield* tap(ctx, meeraId, owners, "Give them to Arjun");
-        assert.strictEqual(Option.getOrThrow(yield* refresh).watches, before.watches + 1);
         assert.include(yield* ctx.records.get(ctx.orgId, proposal.key), {
           ownerId: arjunId,
           confirmed: 0,
         });
-        assert.deepInclude(yield* watch(ctx, "open-watch"), {
-          for_person_id: arjunId,
-          set_by_id: openBefore.set_by_id,
-          latest_by: openBefore.latest_by,
-        });
-        assert.deepStrictEqual(yield* watch(ctx, "closed-watch"), closedBefore);
-        assert.deepStrictEqual(
-          (yield* watchesFor(ctx, arjunId)).watches.map((one) => one.watchId),
-          ["open-watch"],
-        );
         assert.deepStrictEqual(
           yield* ctx.sql`SELECT message_id FROM kin_messages WHERE org_id = ${ctx.orgId}
             AND chat_id = ${zoyasChat.chatId} ORDER BY seq`,
@@ -855,7 +760,7 @@ it.effect(
             card.question,
             `Zoya left the team and looked after ${HELD}. Who takes them?`,
           );
-        const after = "To move a record on, change who looks after it on its page.";
+        const after = "To move one on, change who looks after it on its page.";
         const [settled] = yield* cards(ctx);
         assert.isTrue(settled!.closed);
         assert.deepStrictEqual(settled!.outcome, {
@@ -878,7 +783,7 @@ it.effect(
           WHERE m.org_id = ${ctx.orgId} AND m.message_id LIKE 'kin-holder-%' ORDER BY m.seq`;
         assert.deepStrictEqual(
           told.map((row) => row.body),
-          [`Meera gave you what Zoya looked after: ${HELD}. Each record's Activity says so.`],
+          [`Meera gave you what Zoya looked after: ${HELD}. Each one's Activity says so.`],
         );
         const given = (yield* activity(ctx, ctx.deal))[0]!;
         assert.strictEqual(given.actor, meeraId);
@@ -891,10 +796,6 @@ it.effect(
           ctx.keys.map(() => arjunId),
         );
         assert.deepStrictEqual((yield* activity(ctx, ctx.deal))[0], given);
-        assert.deepStrictEqual(
-          (yield* watchesFor(ctx, zoyaId)).watches.map((one) => one.watchId),
-          ["closed-watch"],
-        );
       }),
     ),
 );
@@ -904,9 +805,6 @@ it.effect(
   () =>
     run((ctx) =>
       Effect.gen(function* () {
-        yield* seedWatches(ctx);
-        const openBefore = yield* watch(ctx, "open-watch");
-        const closedBefore = yield* watch(ctx, "closed-watch");
         yield* ctx.sql`INSERT INTO kin_company_shell (org_id, rev, shell_json, set_by, set_at)
           VALUES (${ctx.orgId}, 1, '[{"id":"docs","on":false}]', ${zoyaId}, 0)`;
         const shellRow = ctx.sql`SELECT * FROM kin_company_shell WHERE org_id = ${ctx.orgId}`;
@@ -945,7 +843,6 @@ it.effect(
         );
 
         yield* tap(ctx, ctx.owner.personId, owners!, "Leave them as they are");
-        assert.deepStrictEqual(yield* watch(ctx, "open-watch"), openBefore);
         const text = `${HELD} stay in Zoya's name. If Zoya comes back with a new link, they are Zoya's again.`;
         const [settled] = yield* cards(ctx);
         assert.deepStrictEqual(
@@ -963,11 +860,6 @@ it.effect(
           yield* holders(ctx),
           ctx.keys.map(() => zoyaId),
         );
-        assert.deepStrictEqual(
-          (yield* watchesFor(ctx, zoyaId)).watches.map((one) => one.watchId),
-          ["open-watch", "closed-watch"],
-        );
-        assert.deepStrictEqual(yield* watch(ctx, "closed-watch"), closedBefore);
         assert.deepStrictEqual(yield* shellRow, shellBefore);
         for (const key of ctx.keys) {
           const [back, gone] = yield* activity(ctx, key);

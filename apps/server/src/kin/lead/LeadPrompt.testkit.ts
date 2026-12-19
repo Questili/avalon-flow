@@ -358,11 +358,7 @@ export const promptChunks = (text: string, legacy = false) => {
   const parts = text.split("\n\n");
   if (!legacy)
     return parts.flatMap((part) =>
-      /^(Agent name:|Your reply goes to chat |This turn is in the Team room, chat |Owner time:)/.test(
-        part,
-      )
-        ? part.split("\n")
-        : [part],
+      /^(Agent name:|Your reply goes to chat |Owner time:)/.test(part) ? part.split("\n") : [part],
     );
   const divider = parts.indexOf(TURN_DIVIDER);
   return parts.flatMap((part, i) =>

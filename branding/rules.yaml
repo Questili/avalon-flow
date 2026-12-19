@@ -1622,9 +1622,6 @@ leaks:
         live `~/.t3` only to refuse writing under it.
       leak: t3-home
       files:
-        - scripts/kin-bench.ts
-        - scripts/kin-release-check.ts
-        - scripts/kin-release-remote.sh
         - scripts/kin-verify/instance.ts
         - verification/kin/ui/run.ts
     - reason: >-

@@ -227,12 +227,6 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
   },
   // Pages the app's Settings never had: each is found by name and opens in Kin's Settings.
   {
-    id: "kin-watch-log",
-    title: KIN_SETTINGS_PAGE_TITLES.watches,
-    to: "/settings/company",
-    searchTerms: ["kin watch log watches watching checked monitor history activity"],
-  },
-  {
     id: "kin-memory",
     title: KIN_SETTINGS_PAGE_TITLES.memory,
     to: "/settings/company",
@@ -249,12 +243,6 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: KIN_SETTINGS_PAGE_TITLES.host,
     to: "/settings/company",
     searchTerms: ["kin host computer server machine backup update version runs"],
-  },
-  {
-    id: "kin-recommendations",
-    title: KIN_SETTINGS_PAGE_TITLES.recommendations,
-    to: "/settings/company",
-    searchTerms: ["kin recommendations suggestions suggested tips ask again"],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
@@ -302,7 +290,7 @@ const KIN_SEARCH_IDS: ReadonlySet<string> = new Set(
 /**
  * What the app's settings search leaves out for Kin: Kin's own settings without a host running
  * Kin, Deal stages while Deals is off, in the Kin web app the coding settings, and over Kin the
- * coding pages the sidebar leaves out until Developer mode (`codingPagesHidden`).
+ * coding pages the sidebar leaves out (`codingPagesHidden`).
  */
 export const kinSettingsSearchHidden =
   (

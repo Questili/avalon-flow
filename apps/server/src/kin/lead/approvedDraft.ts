@@ -24,7 +24,6 @@ export const APPROVED_REFUSAL =
 /** Where each make carries the approved text. */
 const WORDS_IN: Record<string, string> = {
   record_create: "the entry's notes",
-  social_draft: "the caption",
 };
 /** A make that changed the approved words: refused, so the one make stays open. */
 export const approvedWords = (tool: string) =>
@@ -37,11 +36,6 @@ export const WRITTEN_ITSELF =
 /** An approved quote or invoice is one entry. */
 export const ONE_ENTRY =
   "Nothing was made: the approved draft is one entry, so make it with one row.";
-/** A post's week card waits on the post it carries. */
-export const POST_FIRST = "Save the approved post first.";
-/** Its card carries that post alone: other drafts of its group wait for a card of their own. */
-export const POST_ALONE =
-  "Nothing was made: this group has other drafts still to come, and the approved post's card carries it alone.";
 
 /** What it may read: the owner lane's read tools. */
 const APPROVED_READS: ReadonlySet<string> = new Set([
@@ -51,8 +45,6 @@ const APPROVED_READS: ReadonlySet<string> = new Set([
   "kin_chat_read",
   "kin_connection_tools",
   "kin_recipes",
-  "social_read",
-  "social_lookup",
 ]);
 
 /** It may ask the owner, in his chat, for a price or term the draft leaves blank. */
@@ -65,7 +57,7 @@ const APPROVED_MAKES: Record<DraftKind, ReadonlySet<string>> = {
   quote: new Set(["record_create"]),
   invoice: new Set(["record_create"]),
   mail: new Set(["kin_connection_call"]),
-  post: new Set(["social_draft", "social_week"]),
+  post: new Set(),
 };
 
 /** Kin's own mail tools that stage a mail on its Confirm card (builtin mail always asks). */
@@ -92,8 +84,6 @@ const makes = Effect.fn("KinApprovedDraft.makes")(function* (
       rows.every((row: unknown) => field(row, "list") === DRAFT_LIST[kind])
     );
   }
-  if (name === "social_draft")
-    return field(args, "postId") === undefined && field(args, "remove") === undefined;
   if (name === "kin_connection_call") {
     const tool = field(args, "tool");
     const connection = field(args, "connection");
@@ -114,7 +104,6 @@ const keepsWords = (name: string, args: unknown, text: string) => {
       Array.isArray(rows) && rows.every((row: unknown) => keepsDraft(field(row, "notes"), text))
     );
   }
-  if (name === "social_draft") return keepsDraft(field(args, "caption"), text);
   return true;
 };
 const rowsOf = (args: unknown) => {
@@ -143,12 +132,6 @@ const verdict = Effect.fn("KinApprovedDraft.verdict")(function* (
   const { draft, made } = of.approval;
   if (writtenOnApprove(draft.kind))
     return name === "doc_create" || name === "kin_document" ? WRITTEN_ITSELF : APPROVED_REFUSAL;
-  if (name === "social_week" && draft.kind === "post") {
-    if (made === null) return POST_FIRST;
-    return made.kind === "post" && made.postId !== undefined && made.cardId === undefined
-      ? ALLOWED
-      : APPROVED_REFUSAL;
-  }
   if (made !== null || !(yield* makes(turn, draft.kind, name, args))) return APPROVED_REFUSAL;
   if (name === "record_create" && rowsOf(args) !== 1) return ONE_ENTRY;
   return keepsWords(name, args, draft.text) ? ALLOWED : approvedWords(name);

@@ -49,7 +49,6 @@ import * as PushDevices from "../push/KinPushDevices.ts";
 import { layerTrusting } from "../push/KinPushPresence.testkit.ts";
 import * as PushSender from "../push/KinPushSender.ts";
 import * as Presence from "../reply/KinPresence.ts";
-import * as KinTeam from "../team/KinTeam.ts";
 import * as Records from "../work/KinRecords.ts";
 import * as Search from "../work/search.ts";
 import {
@@ -131,7 +130,6 @@ const makeHarness = () => {
     Service.layer,
     People.layer,
     LeadDelivery.serviceLayer.pipe(Layer.provideMerge(Service.layer)),
-    KinTeam.layer.pipe(Layer.provideMerge(Service.layer)),
     pushLayer,
   ).pipe(
     Layer.provideMerge(Records.layer),
@@ -2226,211 +2224,6 @@ it.effect(
 );
 
 it.effect(
-  "S3: demoting a co-owner removes their Team room row so it stays owner-only, and promoting back or promoting a new co-owner restores/adds it fenced",
-  () => {
-    const { layer } = makeHarness();
-    return Effect.gen(function* () {
-      const { sql, chats, people, owner, orgId, tech, meera, sam, startWakeup, activeMemberId } =
-        yield* seed;
-      const team = yield* KinTeam.KinTeam;
-
-      const room = yield* team.ensureRoom(orgId);
-      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
-      assert.isTrue(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, room.chatId));
-
-      // Demote Meera -> her Team room row is marked left in the same transaction; room stays owner-only.
-      yield* people.setAccess(ownerSession, {
-        orgId,
-        personId: meera.personId,
-        access: "member",
-      });
-      const [demotedRow] = yield* sql<{ leftAt: string | null }>`SELECT left_at AS "leftAt"
-        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
-          AND person_id = ${meera.personId}`;
-      assert.isNotNull(demotedRow?.leftAt);
-      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
-      assert.isTrue(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, room.chatId));
-
-      // An agent turn in the Team room while Meera is a member is still owner_only.
-      const awayLine = yield* chats.send(owner, {
-        chatId: room.chatId,
-        body: "Owner-only Team room note while Meera is member",
-        clientMessageId: "team-away-1",
-      });
-      const teamTurn = yield* startWakeup({
-        agentId: tech.agentId,
-        wakeupId: "wake-team-after-demote",
-        chatId: room.chatId,
-        messageId: awayLine.messageId,
-        authorPersonId: owner.personId,
-        authorMemberId: yield* activeMemberId(room.chatId, owner.personId),
-        audience: "owner_only",
-      });
-      assert.strictEqual(yield* turnAudience(teamTurn), "owner_only");
-
-      // Re-promote Meera -> her Team room row is restored, fenced past awayLine, and room stays owner-only.
-      yield* people.setAccess(ownerSession, {
-        orgId,
-        personId: meera.personId,
-        access: "co_owner",
-      });
-      const [restoredRow] = yield* sql<{ leftAt: string | null; joinedSeq: number }>`
-        SELECT left_at AS "leftAt", joined_seq AS "joinedSeq"
-        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
-          AND person_id = ${meera.personId}`;
-      assert.isNull(restoredRow?.leftAt);
-      assert.strictEqual(restoredRow?.joinedSeq, awayLine.seq + 1);
-      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
-
-      const backLine = yield* chats.send(owner, {
-        chatId: room.chatId,
-        body: "Welcome back to Team room",
-        clientMessageId: "team-back-1",
-      });
-      const meeraHist = yield* chats.history(meera, {
-        chatId: room.chatId,
-        beforeSeq: 999,
-        limit: 50,
-      });
-      assert.deepStrictEqual(
-        meeraHist.messages.map((m) => m.body),
-        [backLine.body],
-      );
-
-      // Promote a brand-new co-owner (Sam) -> added to the existing Team room, fenced past earlier lines.
-      yield* people.setAccess(ownerSession, {
-        orgId,
-        personId: sam.personId,
-        access: "co_owner",
-      });
-      const [samRow] = yield* sql<{ leftAt: string | null; joinedSeq: number }>`
-        SELECT left_at AS "leftAt", joined_seq AS "joinedSeq"
-        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
-          AND person_id = ${sam.personId}`;
-      assert.isNull(samRow?.leftAt);
-      assert.strictEqual(samRow?.joinedSeq, backLine.seq + 1);
-
-      // ensureRoom remains idempotent after demote/re-promote cycles (no member identity conflict).
-      yield* team.ensureRoom(orgId);
-      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
-    }).pipe(Effect.provide(layer));
-  },
-);
-
-it.effect(
-  "S3 (ensureRoom): drops active Team-room rows for members from pre-branch demotions without deleting history or touching other chats",
-  () => {
-    const { layer } = makeHarness();
-    return Effect.gen(function* () {
-      const { sql, chats, groups, owner, orgId, tech, meera } = yield* seed;
-      const team = yield* KinTeam.KinTeam;
-
-      const room = yield* team.ensureRoom(orgId);
-      const otherGroup = yield* groups.create([owner], {
-        orgId,
-        title: "Regular group",
-        agentIds: [tech.agentId],
-        personIds: [meera.personId],
-      });
-      const earlier = yield* chats.send(meera, {
-        chatId: room.chatId,
-        body: "Meera's earlier Team room note",
-        clientMessageId: "team-legacy-1",
-      });
-
-      // Simulate a co-owner demoted before this branch: access='member', Team row still left_at IS NULL.
-      yield* sql`UPDATE kin_people SET access = 'member'
-        WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
-      assert.isTrue(yield* chatShared(sql, { orgId, chatId: room.chatId }));
-
-      // ensureRoom ends Meera's active Team-room row so the room returns to owner-only.
-      yield* team.ensureRoom(orgId);
-      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
-      assert.isTrue(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, room.chatId));
-      const [teamRow] = yield* sql<{ leftAt: string | null }>`SELECT left_at AS "leftAt"
-        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
-          AND person_id = ${meera.personId}`;
-      assert.isNotNull(teamRow?.leftAt);
-
-      // History in the Team room is preserved for the owner, and other chats are untouched.
-      const ownerHist = yield* chats.history(owner, {
-        chatId: room.chatId,
-        beforeSeq: 999,
-        limit: 50,
-      });
-      assert.include(
-        ownerHist.messages.map((m) => m.body),
-        earlier.body,
-      );
-      const [otherRow] = yield* sql<{ leftAt: string | null }>`SELECT left_at AS "leftAt"
-        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${otherGroup.chatId}
-          AND person_id = ${meera.personId}`;
-      assert.isNull(otherRow?.leftAt);
-    }).pipe(Effect.provide(layer));
-  },
-);
-
-it.effect(
-  "S3 (ensureRoom): drops active Team-room row when a removed co-owner is demoted while removed and brought back as a member",
-  () => {
-    const { layer } = makeHarness();
-    return Effect.gen(function* () {
-      const { sql, chats, groups, people, owner, orgId, tech, meera } = yield* seed;
-      const team = yield* KinTeam.KinTeam;
-
-      const room = yield* team.ensureRoom(orgId);
-      const otherGroup = yield* groups.create([owner], {
-        orgId,
-        title: "Regular group B",
-        agentIds: [tech.agentId],
-        personIds: [meera.personId],
-      });
-      const earlier = yield* chats.send(owner, {
-        chatId: room.chatId,
-        body: "Owner Team room brief",
-        clientMessageId: "team-back-brief",
-      });
-
-      // Remove Meera, demote her to member while removed, then bring her back via invite.
-      yield* people.removeAccess(ownerSession, { orgId, personId: meera.personId });
-      yield* people.setAccess(ownerSession, {
-        orgId,
-        personId: meera.personId,
-        access: "member",
-      });
-      const invite = yield* people.createInvite(ownerSession, {
-        orgId,
-        displayName: "Meera",
-        personId: meera.personId,
-      });
-      yield* people.accept({ secret: invite.secret });
-
-      // ensureRoom ends her re-activated Team-room row without touching other chats or owner history.
-      yield* team.ensureRoom(orgId);
-      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
-      assert.isTrue(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, room.chatId));
-      const [teamRow] = yield* sql<{ leftAt: string | null }>`SELECT left_at AS "leftAt"
-        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
-          AND person_id = ${meera.personId}`;
-      assert.isNotNull(teamRow?.leftAt);
-      const [otherRow] = yield* sql<{ leftAt: string | null }>`SELECT left_at AS "leftAt"
-        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${otherGroup.chatId}
-          AND person_id = ${meera.personId}`;
-      assert.isNull(otherRow?.leftAt);
-      const ownerHist = yield* chats.history(owner, {
-        chatId: room.chatId,
-        beforeSeq: 999,
-        limit: 50,
-      });
-      assert.include(
-        ownerHist.messages.map((m) => m.body),
-        earlier.body,
-      );
-    }).pipe(Effect.provide(layer));
-  },
-);
-
-it.effect(
   "fromHistoryFloor drops a post-join tap on a pre-join choice card while keeping a post-join card's tap",
   () => {
     const { layer } = makeHarness();
@@ -2863,14 +2656,6 @@ it.effect(
       assert.deepStrictEqual(yield* counted(priya, "holdings"), { hits: [], reads: 0, read: 0 });
 
       // Chats she can't open now are never read for her, though her member row may still be there.
-      const team = yield* KinTeam.KinTeam;
-      const room = yield* team.ensureRoom(orgId);
-      yield* chats.send(meera, {
-        chatId: room.chatId,
-        body: "Quokka Team room note",
-        clientMessageId: "search-team",
-      });
-      // Demoted with her Team-room row still active, as before `ensureRoom` next runs.
       yield* sql`UPDATE kin_people SET access = 'member'
         WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
       const shut = (title: string) =>
@@ -2897,10 +2682,10 @@ it.effect(
         WHERE org_id = ${orgId} AND chat_id = ${yield* shut("Archived")}`;
       assert.deepStrictEqual(yield* counted(meera, "quokka"), { hits: [], reads: 0, read: 0 });
       assert.deepStrictEqual(yield* counted(priya, "quokka"), { hits: [], reads: 0, read: 0 });
-      // The words do match: the owner opens the Team room and the task chat.
+      // The words do match: the owner opens the task chat.
       assert.sameMembers(
         (yield* find(owner, "quokka")).map((hit) => hit.chat),
-        ["Team room", "Task"],
+        ["Task"],
       );
       // A removed person: nothing, not even chats they were in.
       assert.lengthOf(yield* find(sam, "zebra board"), 1);

@@ -56,8 +56,6 @@ const OWN_READS: Readonly<Record<string, number>> = {
   "work/statements/statementReview.ts": 3,
   // Each kept bill or competing expense is matched by its own amount, never added up here.
   "work/statements/debitBill.ts": 3,
-  // One invoice's own amount and payments: whether it is paid in full, so its watch closes.
-  "watches/kinds/invoicePaid.ts": 1,
   // Whether a figure in a message is the sum on some entry or payment its reader can't see.
   "work/teamView.ts": 3,
 };

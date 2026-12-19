@@ -61,7 +61,6 @@ export const KIN_CARD_ACTIONS = {
   "facts.waited": "waited_answer",
   "facts.move_due": "move_due",
   "facts.keep_due": "keep_due",
-  "recommend.suggestion": "recommend",
   "files.filing": "filing",
 } as const;
 
@@ -103,7 +102,6 @@ export const CARD_HANDOVERS = {
   bill_sender: "books",
   bank_alert_record: "books",
   bank_alert_dismiss: "books",
-  recommend: "company",
   leaver: "people",
   connection_note_apply: "connections",
   connection_note_keep: "connections",
@@ -557,65 +555,6 @@ const TakenPlan = Schema.Struct({
   hidden: Schema.optional(Schema.Literal(true)),
 });
 export type TakenPlan = typeof TakenPlan.Type;
-/** The one setting a recommendation's Do it changes, as the setting's own place would. */
-export const RecommendChange = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("bank_ending"),
-    address: Schema.String,
-    bankName: Schema.String,
-    ending: Schema.String,
-    accounts: Schema.Array(Schema.String),
-    mailboxes: Schema.Array(Schema.String),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("bank_sender"),
-    address: Schema.String,
-    bankName: Schema.String,
-    accounts: Schema.Array(Schema.String),
-    siblingAddress: Schema.optional(Schema.String),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("lead_access"),
-    personId: Schema.String,
-    personName: Schema.String,
-    agentId: Schema.String,
-    agentName: Schema.String,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("daily_limit"),
-    /** The agents' limits the card was drawn at, both of them, and the next choice up it offers. */
-    fromLeadUnits: Schema.Number,
-    fromWorkerUnits: Schema.Number,
-    fromName: Schema.String,
-    toLeadUnits: Schema.Number,
-    toWorkerUnits: Schema.Number,
-    toName: Schema.String,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("connection_resume"),
-    connectionId: Schema.String,
-    connectionName: Schema.String,
-    /** When the pause the card was drawn for began: a later pause is another one. */
-    pausedAt: Schema.Number,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("agent_resume"),
-    agentId: Schema.String,
-    agentName: Schema.String,
-    pausedAt: Schema.Number,
-  }),
-]);
-/** Kin's own suggestion to the owner (`recommend/KinRecommend.ts`): Do it, or Not now. */
-const RecommendPlan = Schema.Struct({
-  kind: Schema.Literal("recommend"),
-  answer: Schema.Literals(["do", "not_now"]),
-  recId: Schema.String,
-  rule: Schema.String,
-  subject: Schema.String,
-  change: RecommendChange,
-});
-export type RecommendPlan = typeof RecommendPlan.Type;
-export type RecommendChange = typeof RecommendChange.Type;
 const MailRulePlan = Schema.Struct({
   kind: Schema.Literal("mail_rule"),
   personId: KinPersonId,
@@ -960,9 +899,6 @@ export const CardPlan = Schema.Union([
     name: Schema.String,
     rev: Schema.Number,
     archived: Schema.Boolean,
-    workflows: Schema.Array(
-      Schema.Struct({ id: Schema.String, rev: Schema.Number, name: Schema.String }),
-    ),
   }),
   RecordPlan,
   StartPlan,
@@ -974,7 +910,6 @@ export const CardPlan = Schema.Union([
   DefaultPlan,
   RoutePlan,
   TakenPlan,
-  RecommendPlan,
   MailRulePlan,
   BillSenderPlan,
   DuplicateBillPlan,

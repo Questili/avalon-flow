@@ -43,7 +43,7 @@ const someoneThere = (sql: SqlClient.SqlClient) => sql`EXISTS (SELECT 1
     FROM kin_chat_members p WHERE p.org_id = m.org_id AND p.chat_id = m.chat_id
       AND p.principal_kind = 'person' AND p.left_at IS NULL)`;
 
-/** Nothing on `m` but words: no file, figure, picture, page, time, discussion or carried words. */
+/** Nothing on `m` but words: no file, figure, picture, page, time or carried words. */
 const wordsOnly = (sql: SqlClient.SqlClient) => sql`m.relay_json IS NULL AND m.origin_json IS NULL
   AND m.attachments_json IS NULL AND m.refs_json IS NULL AND m.embeds_json IS NULL
   AND m.form IS NULL AND m.when_json IS NULL AND m.discussion_id IS NULL`;

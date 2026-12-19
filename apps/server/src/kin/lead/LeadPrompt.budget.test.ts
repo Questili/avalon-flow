@@ -1,7 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinMessageId,
   type KinAuthor,
   KinEvent,
@@ -154,16 +153,6 @@ const TURN_KINDS = {
   },
   reminder: { mode: "notice", event: due({ type: "reminder", itemId: "rem" }) },
   groupReply: { mode: "reply", event: withTeammate() },
-  teamRoom: {
-    mode: "reply",
-    event: Effect.gen(function* () {
-      yield* leadWithOwner;
-      const event = yield* said("asked", owner);
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_chats SET team_id = ${KIN_TEAM_ROOM_TEAM_ID} WHERE chat_id = ${chatId}`;
-      return event;
-    }),
-  },
 } as const satisfies Record<
   string,
   {

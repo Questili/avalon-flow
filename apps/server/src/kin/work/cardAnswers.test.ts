@@ -67,7 +67,6 @@ import {
   storedStamp,
 } from "../lead/OutsideContent.ts";
 import { outsideIndexRef } from "../memory/buildIndex.ts";
-import { discussionDecision } from "../memory/decisions.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as KinMemoryChanges from "../memory/MemoryChanges.ts";
@@ -829,7 +828,7 @@ it.effect(
 );
 
 it.effect(
-  "does not over-stamp cards or legacy question wakes posted before an outside read in the same turn, and hides stamped Team-room decisions in both indexes",
+  "does not over-stamp cards or legacy question wakes posted before an outside read in the same turn",
   () =>
     withCardDecisionEnv(
       ({
@@ -842,10 +841,6 @@ it.effect(
         awaitDecision,
         resetDecisionWait,
         memory,
-        writer,
-        prompt,
-        ownerIndex,
-        teamIndex,
       }) =>
         Effect.gen(function* () {
           const mailStamp = outsideSource("conn-mail", [
@@ -954,7 +949,7 @@ it.effect(
                 { optionId: "option-2", label: "Drop it" },
               ])}, NULL, 0, '', 'rhythm', ${started}, ${started + 60_000}, ${started + 120_000}, 'open')`;
           const closerClean1 = yield* startTurn("closer-clean-1", ownerPerson, directChatId);
-          const closeMsg1 = yield* chat.send(ownerPerson, {
+          yield* chat.send(ownerPerson, {
             chatId: directChatId,
             body: "Keep it.",
             clientMessageId: "owner-close-before-1",
@@ -1019,7 +1014,7 @@ it.effect(
                 { optionId: "option-2", label: "Drop it" },
               ])}, NULL, 0, '', 'mail', ${started}, ${started + 60_000}, ${started + 120_000}, 'open')`;
           const closerClean2 = yield* startTurn("closer-clean-2", ownerPerson, directChatId);
-          const closeMsg2 = yield* chat.send(ownerPerson, {
+          yield* chat.send(ownerPerson, {
             chatId: directChatId,
             body: "Keep INVENTED-UNDO-717.",
             clientMessageId: "owner-close-after-1",
@@ -1056,43 +1051,6 @@ it.effect(
             ORDER BY rowid DESC LIMIT 1`;
           assert.isDefined(undoAfterEv);
           assert.strictEqual(yield* storedStamp(orgId, undoAfterEv!.eventId), mailStamp);
-
-          // 4. Stamped Team-room discussion decision is hidden in both owner and team indexes;
-          // clean discussion decision shows its topic in both indexes.
-          const stampedTeamDec = discussionDecision({
-            orgId,
-            discussionId: "td-stamped-1",
-            topic: "INVENTED-TEAM-IDX-919 vendor terms",
-            question: "Accept INVENTED-TEAM-IDX-919 vendor terms?",
-            outcome: "Accept INVENTED-TEAM-IDX-919 terms.",
-            decider: agentId,
-            chatId: directChatId,
-            messageId: closeMsg2.messageId,
-            outsideSource: mailStamp,
-          });
-          const cleanTeamDec = discussionDecision({
-            orgId,
-            discussionId: "td-clean-1",
-            topic: "Brochure paper weight",
-            question: "Use 170gsm matte stock?",
-            outcome: "Use 170gsm matte stock.",
-            decider: agentId,
-            chatId: directChatId,
-            messageId: closeMsg1.messageId,
-          });
-          yield* writer.recordDecision(orgId, stampedTeamDec);
-          yield* writer.recordDecision(orgId, cleanTeamDec);
-          for (const id of [stampedTeamDec.itemId, cleanTeamDec.itemId]) {
-            yield* writer.relabel(orgId, { itemId: id, sensitive: false, person: rhea });
-            const shared = yield* memory.readItem(orgId, id);
-            yield* authorise(orgId, id, fingerprint(shared), "owner_confirmed");
-          }
-          const ownerIdx = yield* ownerIndex(prompt, memory, "idx-team-dec-owner");
-          assert.notInclude(ownerIdx, "INVENTED-TEAM-IDX-919");
-          assert.include(ownerIdx, "Brochure paper weight");
-          const teamIdx = yield* teamIndex(prompt, memory, "idx-team-dec-team");
-          assert.notInclude(teamIdx, "INVENTED-TEAM-IDX-919");
-          assert.include(teamIdx, "Brochure paper weight");
         }),
     ),
 );

@@ -67,7 +67,6 @@ import {
 import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
 import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
-import { socialPostsFor } from "./exportSocial.ts";
 import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
 import {
   connectionsFor,
@@ -111,12 +110,8 @@ export const EXPORT_READS = [
   "kin_record_links",
   "kin_widgets",
   "kin_space_shapes",
-  "kin_space_processes",
-  "kin_process_versions",
   "kin_schedules",
   "kin_scheduled_memory",
-  "kin_social_groups",
-  "kin_social_posts",
   "kin_number_series",
   "kin_record_changes",
   "kin_trigger_settings",
@@ -125,7 +120,6 @@ export const EXPORT_READS = [
   "kin_space_bars",
   "kin_space_editors",
   "kin_budget_limits",
-  "kin_picture_settings",
   "kin_agent_defaults",
   "kin_agent_instructions",
   "kin_team_agents",
@@ -1179,7 +1173,7 @@ const make = Effect.fn("KinExport.make")(function* (
       : [
           `Redacted: ${heldBack} of these looked like they held a password or key, so they are marked redacted instead.`,
         ]),
-    "spaces.txt and spaces.jsonl  Layouts, undo history, editors and workflows (with on/off state) for Spaces you can open.",
+    "spaces.txt and spaces.jsonl  Layouts, undo history and editors for Spaces you can open.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
     "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
     "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
@@ -1199,7 +1193,7 @@ const make = Effect.fn("KinExport.make")(function* (
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing and bank alert senders (with four-digit account endings).",
     "promises.txt and promises.jsonl  Your own chat promises from chats you can read. Company obligation entries are in avalon-flow.jsonl.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
-    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from company profile (security; four-digit bank alert endings appear in mail-rules.*); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins, personal agent instructions and personal workflow summaries (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
+    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from company profile (security; four-digit bank alert endings appear in mail-rules.*); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins and personal agent instructions (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
     "",
     `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
     `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
@@ -1332,7 +1326,6 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("statements", statementsFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
-      Stream.concat(section("social-posts", socialPostsFor(orgId))),
       Stream.concat(
         section("project-members", projectMembersFor(orgId)).pipe(
           Stream.concat(section("assignments", assignmentsFor(orgId))),

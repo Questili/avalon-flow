@@ -8,7 +8,6 @@ import {
   kinWorkSamePrincipal,
   type KinWorkRef,
 } from "@t3tools/client-runtime/kin/kinWork";
-import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import {
   KIN_CLIENTS,
   kinClientPrivateNote,
@@ -90,7 +89,6 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinCountryFirstField } from "./KinCountryFirst";
 import { useKinFormDiscard } from "./KinFormDiscard";
-import { KinCameFromField, KinTagEditor, useKinMarketing } from "./KinMarketing";
 import { useKinCompanyCountry, useKinHomeCurrency } from "./useKinMoney.ts";
 import { KinProjectPeoplePicker } from "./KinProjectPeople";
 import { KinWorkPrivateMark, KinWorkProblem } from "./KinWorkParts";
@@ -487,7 +485,6 @@ export function KinClientDialog(
   );
   // Said on the field itself: on the owner's long form the problem line sits below the fold.
   const nameMissing = state.problem?.text === COPY.party.contactNameMissing;
-  const marketing = useKinMarketing(props);
   const gstinNote = kinClientGstinNote(draft);
   const place = draft.abroad ? ABROAD : draft.placeOfSupply || NO_PLACE;
   const save = async () => {
@@ -639,12 +636,12 @@ export function KinClientDialog(
       {!more ? null : (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id={ids.source} label={COPY.party.source} moved={moved.source}>
-            <KinCameFromField
+            <Input
               id={ids.source}
               value={draft.source}
-              choices={marketing.cameFrom}
               placeholder={COPY.party.sourcePlaceholder}
-              onChange={(source) => form.edit({ source })}
+              autoComplete="off"
+              onChange={(event) => form.edit({ source: event.target.value })}
             />
           </Field>
           <Field id={ids.tags} label={COPY.party.tags} moved={moved.tags}>
@@ -889,10 +886,8 @@ export function KinContactDialog(
     role: useId(),
     email: useId(),
     phone: useId(),
-    tags: useId(),
     notes: useId(),
   };
-  const marketing = useKinMarketing(props);
   const save = async () => {
     if ((await form.save()).saved) props.onSaved();
   };
@@ -985,19 +980,6 @@ export function KinContactDialog(
           onChange={(billing) => form.edit({ billing })}
         />
       ) : null}
-      <Field
-        id={ids.tags}
-        label={KIN_MARKETING.tags}
-        moved={moved.tags === undefined ? undefined : moved.tags.join(", ")}
-      >
-        <KinTagEditor
-          id={ids.tags}
-          tags={draft.tags ?? []}
-          company={marketing.tags}
-          disabled={state.saving}
-          onChange={(tags) => form.edit({ tags })}
-        />
-      </Field>
       <Field id={ids.notes} label={COPY.contact.notes} moved={moved.notes}>
         <Textarea
           id={ids.notes}
@@ -1040,7 +1022,6 @@ export function KinProjectDialog(
   // A project's notes carry its terms, which the host keeps for Money; its shared note stays.
   const reach = useKinPlaceReach(environmentId);
   const notesShown = ownerLevel || reach?.money === true;
-  const named = useKinSectionNamed(environmentId);
   const [members, setMembers] = useState<ReadonlyArray<KinWorkPrincipal>>([]);
   // The form keeps the `send` it was made with, so it reads who is picked at save time.
   const picked = useRef<ReadonlyArray<KinWorkPrincipal>>([]);
@@ -1102,9 +1083,7 @@ export function KinProjectDialog(
     startsOn: useId(),
     renewsOn: useId(),
     noticeDays: useId(),
-    audience: useId(),
   };
-  const marketing = useKinMarketing(props);
   const save = async () => {
     const outcome = await form.save();
     if (!outcome.saved) return;
@@ -1298,38 +1277,6 @@ export function KinProjectDialog(
             {draft.private ? KIN_PROJECT_PEOPLE.privateDetail : KIN_PROJECT_PEOPLE.detail}
           </p>
         </div>
-      ) : null}
-      {detailsOnly ? null : (
-        <PrivateSwitch
-          label={KIN_MARKETING.campaign}
-          note={named(KIN_MARKETING.campaignHint)}
-          checked={draft.campaign}
-          disabled={state.saving}
-          onChange={(campaign) => form.edit({ campaign })}
-        />
-      )}
-      {draft.campaign ? (
-        <Field
-          id={ids.audience}
-          label={KIN_MARKETING.audience}
-          hint={KIN_MARKETING.audienceHint}
-          moved={moved.audience}
-        >
-          <Input
-            id={ids.audience}
-            list={`${ids.audience}-tags`}
-            value={draft.audience}
-            maxLength={60}
-            placeholder={KIN_MARKETING.audiencePlaceholder}
-            autoComplete="off"
-            onChange={(event) => form.edit({ audience: event.target.value })}
-          />
-          <datalist id={`${ids.audience}-tags`}>
-            {marketing.tags.map((tag) => (
-              <option key={tag} value={tag} />
-            ))}
-          </datalist>
-        </Field>
       ) : null}
       <Field id={ids.repos} label={COPY.project.repos} moved={moved.repos}>
         <Textarea

@@ -43,7 +43,6 @@ import { makeSmallModel } from "../reader/smallModel.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
-import { whyHealthState } from "../why/healthState.ts";
 import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { mailRuleHeaderFacts } from "./ruleMatch.ts";
@@ -313,7 +312,6 @@ const readHeld = Effect.fn("KinMailDigest.read")(function* (
           ),
         ),
       );
-  const failed = held.some((row) => readOn && threads.get(row.threadId) === undefined);
 
   const gone: Array<string> = [];
   const reads: Array<Read> = [];
@@ -365,7 +363,7 @@ const readHeld = Effect.fn("KinMailDigest.read")(function* (
           }),
     });
   }
-  return { reads, gone, failed };
+  return { reads, gone };
 });
 
 /** The helper's entry for each of `inputs` by index, `MAILS_A_CALL` a call; `missed`: failed. */
@@ -437,7 +435,6 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
   // A mail whose thread wasn't read wakes as before digests.
   const read = yield* readHeld(deps, orgId, connectionId, mailbox, held);
   const { reads } = read;
-  let failed = read.failed;
   const settled: Array<string> = [...read.gone];
 
   const agentOf = yield* matchAgents(
@@ -468,7 +465,6 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
       group.map((one) => one.input),
     );
     // A mail the helper failed on wakes as before digests.
-    if (missed.size > 0) failed = true;
     const mails: Array<PlaybookMail> = [];
     const numbered: Array<DigestEntry> = [];
     for (const [index, one] of group.entries()) {
@@ -488,10 +484,6 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
       for (const { mails, entries } of digests) {
         yield* wakeMatches(orgId, now, [digestMatch(mails, entries)]);
         settled.push(...mails.map((mail) => mail.arrivalId));
-      }
-      if (failed) {
-        const counts = whyHealthState(sql).handlerErrors;
-        counts.set(orgId, (counts.get(orgId) ?? 0) + 1);
       }
       // A failed sign-in notice gets neither a direct wake nor another digest attempt.
       const ordinary: Array<PlaybookMail> = [];

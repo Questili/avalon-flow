@@ -18,8 +18,6 @@ import { KinBankSenderAddScreen } from "./KinBankSenders";
 import { KinBillSenderAddScreen } from "./KinBillSenders";
 import { KinCompanyScreen } from "./KinCompanyScreen";
 import { KinHostScreen } from "./KinHostScreen";
-import { KinWatchLogScreen } from "./KinWatchLogScreen";
-import { KinDeveloperScreen } from "./KinDeveloperScreen";
 import { KinDealEditScreen } from "./KinDealEditScreen";
 import { KinDealNewScreen } from "./KinDealNewScreen";
 import { KinDealScreen } from "./KinDealScreen";
@@ -43,7 +41,6 @@ import {
   KinOwnConnectionKeyScreen,
 } from "./connections/KinOwnConnections";
 import { KinGitHubConnectScreen } from "./connections/KinGitHubConnect";
-import { KinSocialConnectScreen, KinSocialLinkScreen } from "./connections/KinSocialConnect";
 import { KinFileMoveScreen, KinFileNameScreen } from "./KinFileSheets";
 import { KinFilesScreen } from "./KinFilesScreen";
 import { KinFileScreen } from "./KinFileScreen";
@@ -64,7 +61,6 @@ import { KinMemoryScreen } from "./KinMemoryScreen";
 import { KinRulesScreen } from "./KinRulesScreen";
 import { KinRatesScreen } from "./KinMoneyEstimate";
 import { KinSubscriptionsScreen } from "./KinSubscriptions";
-import { KinMarketingListScreen } from "./KinMarketingListScreen";
 import { KinProjectLeadScreen } from "./KinProjectLeadScreen";
 import { KinProjectPeopleScreen } from "./KinProjectPeopleScreen";
 import { KinProjectScreen } from "./KinProjectScreen";
@@ -266,16 +262,6 @@ export const KIN_SCREENS = {
     screen: KinRatesScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
-  KinWatchLog: createNativeStackScreen({
-    screen: KinWatchLogScreen,
-    linking: "kin/:environmentId/:orgId/watches",
-    options: pageRoute({ title: "What Avalon Flow checked" }),
-  }),
-  KinDeveloper: createNativeStackScreen({
-    screen: KinDeveloperScreen,
-    linking: "kin/:environmentId/:orgId/developer",
-    options: pageRoute({ title: "Developer" }),
-  }),
   KinCompany: createNativeStackScreen({
     screen: KinCompanyScreen,
     linking: "kin/:environmentId/:orgId/company",
@@ -330,14 +316,6 @@ export const KIN_SCREENS = {
   }),
   KinGitHubConnect: createNativeStackScreen({
     screen: KinGitHubConnectScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinSocialConnect: createNativeStackScreen({
-    screen: KinSocialConnectScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
-  }),
-  KinSocialLink: createNativeStackScreen({
-    screen: KinSocialLinkScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinConnectionEdit: createNativeStackScreen({
@@ -497,10 +475,6 @@ export const KIN_SCREENS = {
     screen: KinTeamScreen,
     linking: "kin/:environmentId/:orgId/team",
     options: pageRoute({ title: "Team" }),
-  }),
-  KinMarketingList: createNativeStackScreen({
-    screen: KinMarketingListScreen,
-    options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinProjectLead: createNativeStackScreen({
     screen: KinProjectLeadScreen,

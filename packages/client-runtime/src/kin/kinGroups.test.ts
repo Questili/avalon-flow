@@ -1,6 +1,5 @@
 import {
   KIN_PEOPLE_CHAT_TEAM_PREFIX,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatError,
   KinMemberId,
@@ -16,7 +15,6 @@ import {
   kinGroupDeletes,
   kinGroupManaged,
   kinGroupProblem,
-  kinGroupTakesAdds,
   kinGroupMemberViews,
   kinGroupNameCheck,
   kinMentionCandidates,
@@ -241,14 +239,6 @@ describe("kinMentionTargets", () => {
   it("offers a shared name only once when handles aren't known", () => {
     const targets = kinMentionTargets(members, { viewerPersonId: "me" });
     expect(targets.map((target) => target.insert)).toEqual(["Sam", "Finance"]);
-  });
-});
-
-describe("kinGroupTakesAdds", () => {
-  it("offers Add in a group, never in the Team room, whose members Kin keeps", () => {
-    expect(kinGroupTakesAdds({ teamId: null })).toBe(true);
-    expect(kinGroupTakesAdds({ teamId: "launch" })).toBe(true);
-    expect(kinGroupTakesAdds({ teamId: KIN_TEAM_ROOM_TEAM_ID })).toBe(false);
   });
 });
 

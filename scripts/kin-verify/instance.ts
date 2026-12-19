@@ -261,19 +261,10 @@ export function tailLog(instance: Instance, lines = 15): string {
 }
 
 /** Starts the dev runner on the instance's home: Kin on, fake mail, no copy of live data. */
-export interface ReplayProcess {
-  readonly profile: string;
-  readonly env: NodeJS.ProcessEnv;
-  readonly serverPort?: number;
-}
-
-export async function startServer(
-  instance: Instance,
-  replay?: ReplayProcess,
-): Promise<InstanceState> {
+export async function startServer(instance: Instance): Promise<InstanceState> {
   NodeFS.mkdirSync(instance.meta, { recursive: true });
   NodeFS.mkdirSync(instance.userdata, { recursive: true });
-  if (replay === undefined) writeScriptProvider(instance);
+  writeScriptProvider(instance);
   // GitHub's login is a stand-in under the instance, never this machine's own gh or git config.
   const fakeGitHub = NodePath.join(instance.meta, "github");
   for (const dir of ["state", "home", "config"])
@@ -288,7 +279,7 @@ export async function startServer(
     NodePath.join(fakeGitHub, "fakeGitHub.ts"),
   );
   const log = NodeFS.openSync(logPath(instance), "a");
-  const env: NodeJS.ProcessEnv = replay?.env ?? {
+  const env: NodeJS.ProcessEnv = {
     ...withoutRealModels(process.env, NodePath.join(instance.meta, "no-models")),
     KIN_ENABLED: "true",
     T3CODE_DEV_SEED: "0",
@@ -313,34 +304,12 @@ export async function startServer(
   delete env.T3CODE_HOME;
   const startedAt = Date.now();
   const args = ["scripts/dev-runner.ts", "dev", "--home-dir", instance.home, "--no-seed"];
-  if (replay !== undefined) {
-    if (replay.serverPort === undefined) {
-      NodeFS.closeSync(log);
-      throw new VerifyError("Replay needs its own server port.");
-    }
-    args.push("--host", "127.0.0.1", "--port", String(replay.serverPort));
-  }
-  const child = NodeChildProcess.spawn(
-    replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",
-    replay === undefined
-      ? args
-      : [
-          "-p",
-          replay.profile,
-          "/bin/sh",
-          "-c",
-          'export KIN_REPLAY_LAUNCHED=1; exec "$@"',
-          "kin-replay",
-          process.execPath,
-          ...args,
-        ],
-    {
-      cwd: env.KIN_SIM_INSTANCE === instance.name ? (env.KIN_SIM_APP_ROOT ?? ROOT) : ROOT,
-      env,
-      detached: true,
-      stdio: ["ignore", log, log],
-    },
-  );
+  const child = NodeChildProcess.spawn(process.execPath, args, {
+    cwd: env.KIN_SIM_INSTANCE === instance.name ? (env.KIN_SIM_APP_ROOT ?? ROOT) : ROOT,
+    env,
+    detached: true,
+    stdio: ["ignore", log, log],
+  });
   NodeFS.closeSync(log);
   child.unref();
   if (child.pid === undefined) throw new VerifyError("Could not launch the development server.");
@@ -398,7 +367,6 @@ export async function startServer(
 export function mintPairing(
   instance: Instance,
   label: string,
-  replay?: ReplayProcess,
   scopes: ReadonlyArray<string> = [],
 ): { token: string; url: string } {
   const args = [
@@ -412,18 +380,11 @@ export function mintPairing(
     "10m",
     ...scopes.flatMap((scope) => ["--scope", scope]),
   ];
-  const out = NodeChildProcess.spawnSync(
-    replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",
-    replay === undefined ? args : ["-p", replay.profile, process.execPath, ...args],
-    {
-      cwd: NodePath.join(ROOT, "apps", "server"),
-      encoding: "utf8",
-      env:
-        replay === undefined
-          ? { ...process.env, KIN_ENABLED: "true" }
-          : { ...replay.env, KIN_ENABLED: "false" },
-    },
-  );
+  const out = NodeChildProcess.spawnSync(process.execPath, args, {
+    env: { ...process.env, KIN_ENABLED: "true" },
+    cwd: NodePath.join(ROOT, "apps", "server"),
+    encoding: "utf8",
+  });
   const token = /^Token: (\S+)/m.exec(out.stdout)?.[1];
   const url = /^Pairing URL: (\S+)/m.exec(out.stdout)?.[1];
   if (token === undefined || url === undefined)

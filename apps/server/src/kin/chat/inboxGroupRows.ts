@@ -59,7 +59,6 @@ export function compactInboxSnapshot(
       chat.task !== undefined ||
       chat.working === true ||
       chat.activeWakeups !== undefined ||
-      chat.fresh !== undefined ||
       (!extended && chat.lastPreview !== undefined) ||
       chat.lastMessageAt === null ||
       last === null ||

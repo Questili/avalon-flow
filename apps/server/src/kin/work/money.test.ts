@@ -4625,9 +4625,6 @@ describe("the owner's taps", () => {
           status, tapped_by AS "tappedBy", via, args_json AS args FROM kin_operations
         WHERE org_id = ${orgId} AND operation = 'money.confirm'
           AND target = ${proposal!.widgetId}`;
-      const audited = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_audit
-        WHERE org_id = ${orgId} AND event = 'execution_finished'`;
-      const auditedBefore = (yield* audited)[0]!.n;
       const refusal = {
         reason: "not_allowed",
         message: "Only an owner, or a teammate who keeps the books, confirms money received.",
@@ -4667,7 +4664,6 @@ describe("the owner's taps", () => {
           snapshot: JSON.parse(proposal!.snapshot),
         }),
       });
-      assert.deepStrictEqual(yield* audited, [{ n: auditedBefore + 1 }]);
       assert.deepStrictEqual(tapped.outcome, {
         title: "Corrected",
         text: `Corrected: ₹80,000.00 on Tue, 27 Oct 2026, on ${number}.`,
@@ -4707,7 +4703,6 @@ describe("the owner's taps", () => {
       yield* agentPaymentTap(orgId, ownerId, tds.proposal, false);
       // Nor did the replayed Confirm above.
       assert.lengthOf(yield* governed, 1);
-      assert.deepStrictEqual(yield* audited, [{ n: auditedBefore + 1 }]);
     }).pipe(Effect.provide(layer)),
   );
 

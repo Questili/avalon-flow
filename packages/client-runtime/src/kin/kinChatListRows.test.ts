@@ -46,8 +46,6 @@ function row(
     readonly teamId?: string;
     readonly unread?: number;
     readonly working?: boolean;
-    /** The Team room's quiet "new" dot. */
-    readonly fresh?: boolean;
     /** The viewer's own member row: a pin or a mute. */
     readonly mine?: object;
     /** Overrides the default lastMessageAt timestamp. */
@@ -91,7 +89,6 @@ function row(
             },
       unread: extra.unread ?? 0,
       ...(extra.working === undefined ? {} : { working: extra.working }),
-      ...(extra.fresh === undefined ? {} : { fresh: extra.fresh }),
       ...(extra.task === undefined ? {} : { task: extra.task }),
     },
     waitingCount: extra.fold === "needsYou" ? 1 : 0,
@@ -491,16 +488,6 @@ describe("kinChatListFold", () => {
       rows: [chief, row("books", said, { agentId: "books", unread: 1, mine: muted })],
       settleAfterHours: 0,
       up: ["chief", "books"],
-      settled: [],
-    },
-    {
-      name: "the retired Team room stays out of Chats even with new words",
-      rows: [
-        chief,
-        row("team", said, { kind: "team_group", teamId: "team-room", fresh: true, mine: muted }),
-      ],
-      settleAfterHours: 0,
-      up: ["chief"],
       settled: [],
     },
     {

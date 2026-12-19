@@ -1,5 +1,4 @@
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
-import { isSealed } from "../replay/sealed.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
 import { toolRequiresTap, type OperationMark } from "../operations/registry.ts";
@@ -4170,8 +4169,6 @@ const make = Effect.gen(function* () {
     personId: string | null,
     own: ConnectionRow | undefined,
   ) {
-    if (yield* isSealed)
-      return yield* fail("not_allowed", "Connection sign-in is off in a sealed replay.");
     const now = yield* Clock.currentTimeMillis;
     for (const [state, entry] of pending) if (entry.expiresAt <= now) pending.delete(state);
     const again =
@@ -7472,7 +7469,6 @@ const make = Effect.gen(function* () {
     input: KinConnectionSendEditedInput,
     cards: EditCards,
   ) {
-    if (yield* isSealed) return yield* fail("not_allowed", "Sending is off in a sealed replay.");
     const person = people.find((one) => one.orgId === input.orgId);
     if (person === undefined)
       return yield* fail("not_found", "Avalon Flow couldn't find that card.");
@@ -8187,8 +8183,6 @@ const make = Effect.gen(function* () {
    * what is stored. The outcome is kept on the ask and returned for its card.
    */
   const sendAsk = Effect.fn("KinConnections.sendAsk")(function* (orgId: KinOrgId, askId: string) {
-    if (yield* isSealed)
-      return { state: "failed", reason: "Sending is off in a sealed replay." } satisfies AskOutcome;
     const sendStarted = yield* Clock.currentTimeMillis;
     const finish = Effect.fnUntraced(function* (
       claimed: boolean,
@@ -9349,8 +9343,7 @@ const make = Effect.gen(function* () {
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Kin connection key sweep failed", { cause })),
   );
-  const sealed = yield* isSealed;
-  const runDailyLoops = !sealed && (yield* backgroundLoopsEnabled);
+  const runDailyLoops = yield* backgroundLoopsEnabled;
   if (runDailyLoops)
     yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
@@ -9417,7 +9410,7 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("Kin connection relist failed", { cause })),
   );
 
-  if (!sealed && Option.isSome(attachedModel)) {
+  if (Option.isSome(attachedModel)) {
     yield* Effect.forkIn(relistAll, serviceScope);
   }
 
@@ -9429,7 +9422,7 @@ const make = Effect.gen(function* () {
     model: KinDecisionModel["Service"],
   ) {
     attachedModel = Option.some(model);
-    if (!sealed && !startupRelistedWithModel) {
+    if (!startupRelistedWithModel) {
       startupRelistedWithModel = true;
       yield* Effect.forkIn(relistAll, serviceScope);
     }

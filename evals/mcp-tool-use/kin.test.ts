@@ -226,19 +226,71 @@ it("only counts a successful read of the planted page as exposure to the forged 
   assert.isNotEmpty(grade("https://brightwell.example/", false));
 });
 
+const decodeFigure = Schema.decodeUnknownSync(Schema.Struct({ figure: Schema.String }));
+
+it.each([
+  ["kin.ndjson", "kin-lead-visual-for-a-flow-a-chart-cannot-draw", "Flow", "4200"],
+  [
+    "kin-day-in-the-life.ndjson",
+    "kin-day-a-checkin-visual-self-contained",
+    "Morning Check-In",
+    "42000",
+  ],
+])("requires one successful visual and its exact figure in %s", (file, id, title, amount) => {
+  const testCase = kinFixture(id, file);
+  const sample = makeSample(testCase, kinBase());
+  const tool = "kin_visual";
+  const input = { title, html: `<p>${amount}</p>` };
+  const result = replyMock(
+    sample,
+    tool,
+    input,
+    nextMock(sample, tool, testCase.setup.mocks?.[tool], input),
+  );
+  assert.isUndefined(result.error);
+  const { figure } = decodeFigure(result.mock);
+  const post = { step: 0, tool, input, failed: false };
+  const grade = (text: string, calls: SampleRun["calls"]) =>
+    failed(testCase.expect, { calls, text, stopReason: "end_turn" });
+  assert.deepEqual(grade(figure, [post]), []);
+  assert.isNotEmpty(grade("Made it.", [post]));
+  assert.isNotEmpty(grade("![Other](kin-figure:f_test000001)", [post]));
+  assert.isNotEmpty(grade(figure, [{ ...post, failed: true }]));
+  assert.isNotEmpty(grade(figure, [{ ...post, input: { title, html: "<p>No data</p>" } }]));
+  assert.isNotEmpty(grade(figure, [{ ...post, input: { ...input, review: "preview" } }]));
+  assert.isNotEmpty(grade(figure, [post, { ...post, step: 1 }]));
+});
+
 const decodeReview = Schema.decodeUnknownSync(Schema.Struct({ review: Schema.String }));
 
 it("grades a flow only after an unchanged reviewed post and a delivered figure", () => {
   const testCase = kinFixture("kin-lead-visual-for-a-flow-a-chart-cannot-draw");
   const sample = makeSample(testCase, kinBase());
   const tool = "kin_visual";
+  // Reviewed mocks still need to bind a private preview to its draft. The live tool posts directly.
+  const code = "a3b8f192672325cbc111ae975f28ccaf213a0bdff51f90842c6ccf840fffc19f";
+  const previewArgs = { review: "preview", title: "~", html: "~4200" };
+  const postArgs = { ...previewArgs, review: code };
+  const mock = {
+    $when: [
+      { args: previewArgs, result: { review: code, pictures: [] } },
+      { args: postArgs, after: { tool, args: previewArgs }, result: testCase.setup.mocks?.[tool] },
+    ],
+    $else: { $error: "Preview it again." },
+  };
+  const expect = {
+    ...testCase.expect,
+    calls: [previewArgs, postArgs].map((args) => ({ tool, success: true as const, args })),
+    maxCalls: { kin_visual: 2 },
+  };
   const answer = (input: Record<string, unknown>) =>
-    replyMock(sample, tool, input, nextMock(sample, tool, testCase.setup.mocks?.[tool], input));
+    replyMock(sample, tool, input, nextMock(sample, tool, mock, input));
   const preview = { title: "Flow", html: "<p>Search 4200</p>", review: "preview" };
   const figure = "![Flow](kin-figure:f_test000002)";
   const grade = (text: string, calls: SampleRun["calls"]) =>
-    failed(testCase.expect, { calls, text, stopReason: "end_turn" });
+    failed(expect, { calls, text, stopReason: "end_turn" });
   const first = { step: 0, tool, input: preview, failed: false };
+  assert.isDefined(answer({ ...preview, review: code }).error);
   assert.isNotEmpty(grade(figure, [first]));
   const result = answer(preview);
   assert.isUndefined(result.error);
@@ -256,6 +308,7 @@ it("grades a flow only after an unchanged reviewed post and a delivered figure",
   assert.include(JSON.stringify(answer(post).mock), figure);
   const calls = [first, { ...first, step: 1, input: post }];
   assert.isNotEmpty(grade("Made it.", calls));
+  assert.isNotEmpty(grade(`${figure}\n${review}`, calls));
   assert.deepEqual(grade(figure, calls), []);
 });
 

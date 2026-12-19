@@ -1,5 +1,3 @@
-import { denyReplayHttp } from "../replay/httpTransport.ts";
-import { isSealed } from "../replay/sealed.ts";
 import * as NodeDns from "node:dns";
 import type * as NodeNet from "node:net";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
@@ -155,7 +153,7 @@ export const guard = (client: HttpClient.HttpClient, allowed?: string): HttpClie
 export const guarded = Layer.effect(
   HttpClient.HttpClient,
   Effect.gen(function* () {
-    return (yield* isSealed) ? denyReplayHttp : guard(yield* HttpClient.HttpClient);
+    return guard(yield* HttpClient.HttpClient);
   }),
 );
 
@@ -240,7 +238,6 @@ export const insideClient =
   (resolve: Resolve): InsideClient =>
   (host) =>
     Effect.gen(function* () {
-      if (yield* isSealed) return denyReplayHttp;
       const built = yield* Layer.build(layerWithGuardedLookup(resolve, host));
       return guard(Context.get(built, HttpClient.HttpClient), host);
     });

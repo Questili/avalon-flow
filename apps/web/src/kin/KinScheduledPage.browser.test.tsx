@@ -424,9 +424,9 @@ describe("Scheduled, an item", () => {
     const ran = { at: "2026-12-06T09:00:00.000Z", outcome: "nothing_new" as const };
     state.detail = { item: { ...item, lastRun: ran }, words: "w", runs: [ran] };
     // Another topic moving reads nothing again.
-    hostSays({ scheduled: 6, watches: 1, boot: "run-a" });
+    hostSays({ scheduled: 6, pins: 1, boot: "run-a" });
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
-    hostSays({ scheduled: 7, watches: 1, boot: "run-a" });
+    hostSays({ scheduled: 7, pins: 1, boot: "run-a" });
     await expect.element(sheet.getByText("Nothing new to report")).toBeVisible();
     await expect.element(sheet.getByText("No runs yet.")).not.toBeInTheDocument();
     await expect.element(sheet.getByText("It runs in a moment")).not.toBeInTheDocument();

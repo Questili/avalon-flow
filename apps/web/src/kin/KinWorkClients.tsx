@@ -38,7 +38,6 @@ import {
   kinClientsShowChoices,
   kinClientsChosenAtom,
   kinClientsChosenKey,
-  kinClientsQuery,
   type KinClientsFilter,
   kinClientPageView,
   kinClientRow,
@@ -70,12 +69,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
-import {
-  KIN_MARKETING,
-  kinCameFromLabel,
-  kinContactListOfClients,
-  kinContactListOfTag,
-} from "@t3tools/client-runtime/kin/kinMarketing";
 import {
   KIN_WORK_CRM_LISTS,
   kinWorkListsMark,
@@ -121,11 +114,9 @@ import { KinAvatar } from "./KinAvatar";
 import { KinClientContact } from "./KinClientTouches";
 import { KinAsideNote } from "./KinAttention";
 import { KinRecordFields, useRecordPanelFields } from "./space/RecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import { KinFileList } from "./KinFileList";
 import { KinClientDialog, KinContactDialog, KinProjectDialog } from "./KinWorkForms";
 import { KinNewInvoiceDialog } from "./KinMoneyForms";
-import { KinContactListDialog, KinExportListButton, useKinMarketing } from "./KinMarketing";
 import { KinPlaceOwedRow, KinWorkPlaceLists } from "./KinWorkPlaceLists";
 import {
   KinFilter,
@@ -165,7 +156,6 @@ import {
 import { useKinProspectsHome, useKinProspectsShown } from "./useKinSpace";
 
 const ANYONE = "anyone";
-const ANYWHERE = "";
 const ME = "me";
 
 type ClientsListProps = KinWorkTarget & {
@@ -216,7 +206,6 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
   const { names } = props.directory;
   const now = new Date(useNowMinuteMs());
   const scope = useKinViewerScope(props.environmentId);
-  const ownerLevel = useKinOwnerLevel(props.environmentId);
   const seesClients = useKinSeesClients(props.environmentId);
   const viewerStart = useKinClientsStart(props.environmentId);
   // A list opened on its own start, such as a campaign's prospects, neither reads nor keeps it.
@@ -239,7 +228,6 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
     list.setFilter(next);
   };
   const reset = (text: string) => setFilter({ ...KIN_CLIENTS_DEFAULT_FILTER, text });
-  const marketing = useKinMarketing(props);
   const { filter } = state;
   useSpaceWorkQuery(props.spaceTools, list, filter.text);
   const gt = useGT();
@@ -263,10 +251,6 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
       : mine
         ? KIN_CLIENTS.lookedAfterMe
         : `${KIN_CLIENTS.lookedAfterBy} ${kinClientsLookedAfterLabel(filter.lookedAfter, names)}`,
-    filter.cameFrom == null
-      ? null
-      : `${KIN_MARKETING.cameFrom}: ${kinCameFromLabel(filter.cameFrom, marketing.cameFrom)}`,
-    filter.tag == null ? null : `${KIN_MARKETING.tag}: ${filter.tag}`,
   ]
     .filter((part) => part !== null)
     .join(" · ");
@@ -365,35 +349,6 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
                           onChange: pickLookedAfter,
                           long: true,
                         },
-                        {
-                          label: KIN_MARKETING.cameFrom,
-                          value: filter.cameFrom ?? ANYWHERE,
-                          options: [
-                            { value: ANYWHERE, label: KIN_MARKETING.cameFromAnywhere },
-                            ...marketing.cameFrom.map((one) => ({
-                              value: one.source,
-                              label: one.label,
-                              detail: one.campaign ? KIN_MARKETING.campaign : null,
-                            })),
-                          ],
-                          onChange: (value: string) =>
-                            setFilter({
-                              ...filter,
-                              cameFrom: value === ANYWHERE ? null : value,
-                            }),
-                          long: true,
-                        },
-                        {
-                          label: KIN_MARKETING.tag,
-                          value: filter.tag ?? ANYWHERE,
-                          options: [
-                            { value: ANYWHERE, label: KIN_MARKETING.anyTag },
-                            ...marketing.tags.map((tag) => ({ value: tag, label: tag })),
-                          ],
-                          onChange: (value: string) =>
-                            setFilter({ ...filter, tag: value === ANYWHERE ? null : value }),
-                          long: true,
-                        },
                       ]
                     : []),
                 ]}
@@ -463,20 +418,6 @@ function ClientsList(props: ClientsListProps & { readonly prospectsElsewhere: bo
               )}
               onMore={() => void list.loadMore()}
             />
-          )}
-          {/* The owner level exports from the bar's Add menu, beside Import. */}
-          {state.records.length === 0 || ownerLevel ? null : (
-            <div className="mx-auto w-full max-w-5xl px-4 pt-3">
-              <KinExportListButton
-                environmentId={props.environmentId}
-                orgId={props.orgId}
-                input={kinContactListOfClients(
-                  kinClientsQuery(props.orgId, filter, {
-                    prospectsElsewhere: props.prospectsElsewhere,
-                  }),
-                )}
-              />
-            </div>
           )}
         </>
       }
@@ -954,8 +895,7 @@ function ClientPage(
   const prospects = useKinProspectsShown(props);
   const now = new Date(useNowMinuteMs());
   const [dialog, setDialog] = useState<ClientDialog>(null);
-  const [tagList, setTagList] = useState<string | null>(null);
-  const [allContacts, setAllContacts] = useState<"here" | "list" | null>(null);
+  const [allContacts, setAllContacts] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const reach = useKinPlaceReach(environmentId);
   const seesMoney = ownerLevel || reach?.money === true;
@@ -1204,7 +1144,6 @@ function ClientPage(
             record={view.key}
             names={names}
           />
-          <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
         </div>
         <KinRecordFields target={props} record={view.key} list="clients" />
         {main === null && balance === undefined ? null : (
@@ -1575,7 +1514,7 @@ function ClientPage(
               </p>
             ) : (
               <ul className="flex flex-col gap-3">
-                {(view.contactsMore === null || allContacts === "here"
+                {(view.contactsMore === null || allContacts
                   ? view.contacts
                   : view.contacts.slice(0, view.contactsMore.shown)
                 ).map((contact) => (
@@ -1587,19 +1526,14 @@ function ClientPage(
                           ? () => setDialog({ type: "contact", key: contact.key })
                           : null
                       }
-                      onTag={setTagList}
                     />
                   </li>
                 ))}
               </ul>
             )}
-            {view.contactsMore === null || allContacts === "here" ? null : (
+            {view.contactsMore === null || allContacts ? null : (
               <div>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setAllContacts(view.contactsMore?.list ? "list" : "here")}
-                >
+                <Button size="xs" variant="ghost" onClick={() => setAllContacts(true)}>
                   {view.contactsMore.label}
                 </Button>
               </div>
@@ -1644,27 +1578,6 @@ function ClientPage(
             props.onOpenClient(key);
           }}
           onClose={() => setDialog(null)}
-        />
-      ) : allContacts === "list" ? (
-        <KinContactListDialog
-          environmentId={environmentId}
-          orgId={orgId}
-          input={{ orgId, party: view.key }}
-          title={view.name}
-          onOpenClient={() => setAllContacts(null)}
-          onClose={() => setAllContacts(null)}
-        />
-      ) : tagList !== null ? (
-        <KinContactListDialog
-          environmentId={environmentId}
-          orgId={orgId}
-          input={kinContactListOfTag(orgId, tagList)}
-          title={tagList}
-          onOpenClient={(key) => {
-            setTagList(null);
-            props.onOpenClient(key);
-          }}
-          onClose={() => setTagList(null)}
         />
       ) : dialog?.type === "contact" ? (
         <KinContactDialog
@@ -1717,7 +1630,6 @@ const DETAIL_LINK =
 function ContactRow(props: {
   readonly contact: KinContactView;
   readonly onEdit: (() => void) | null;
-  readonly onTag: (tag: string) => void;
 }) {
   const { contact } = props;
   const m = useMessages();
@@ -1769,17 +1681,11 @@ function ContactRow(props: {
           </div>
         )}
         {contact.tags.length === 0 ? null : (
-          <div className="flex flex-wrap gap-1.5" aria-label={KIN_MARKETING.tags}>
+          <div className="flex flex-wrap gap-1.5" aria-label={KIN_WORK_FORM_COPY.party.tags}>
             {contact.tags.map((tag) => (
-              <Button
-                key={tag}
-                type="button"
-                size="micro"
-                variant="outline"
-                onClick={() => props.onTag(tag)}
-              >
+              <Badge key={tag} size="sm" variant="outline">
                 {tag}
-              </Button>
+              </Badge>
             ))}
           </div>
         )}

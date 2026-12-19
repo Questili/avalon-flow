@@ -39,8 +39,6 @@ const row = (task: KinChatSummary["task"]): KinChatListRow =>
     fresh: true,
     retired: false,
     company: false,
-    teamRoom: false,
-    quietNew: false,
     pinnedAt: null,
   }) as never;
 

@@ -21,7 +21,7 @@ describe("kin_place", () => {
     "connect gmail",
     "connect outlook",
     "connect mail",
-  ])("points to personal then company mail, not a social account (%s)", (about) => {
+  ])("points to personal then company mail (%s)", (about) => {
     const { matches } = findPlaces(about, "owner");
     expect(matches.map(({ id, say, phone }) => [id, say, phone])).toEqual([
       ["own-mailbox", "Settings › Connections › Your own mail", settingsGear],
@@ -471,6 +471,8 @@ describe("kin_place", () => {
     "book a flight",
     "connect Slack",
     "connect QuickBooks",
+    "where are our social accounts?",
+    "a picture service and its monthly limit",
     "cancel my subscription",
     "change the language",
     "how do I call support",
@@ -521,12 +523,6 @@ describe("kin_place", () => {
       "mail-rules",
       "Settings › Connections › What agents do with company mail › Mail rules",
     ],
-    [
-      "where are our social accounts?",
-      "social-accounts",
-      "Settings › Connections › Social accounts",
-    ],
-    ["where is developer mode?", "developer-panel", "Settings › Developer"],
     ["how do I stop all agents?", "stop-switch", "Settings › Agents › All agents"],
     [
       "where is my github username?",
@@ -547,7 +543,6 @@ describe("kin_place", () => {
       "check-ins",
       "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
     ],
-    ["workflow pause please", "space-workflows", "Spaces › Workflows"],
     ["remove my coding agent keys", "coding-agent-keys", "Profile › Coding agent keys"],
     ["daily limit set", "daily-limit", "Settings › Company details › Daily limit"],
     [
