@@ -559,6 +559,11 @@ it.live("a fixture dream lands its changes on the default branch and records dre
       expect(outcome._tag).toBe("succeeded");
       if (outcome._tag !== "succeeded") return;
       expect(outcome.branch).toBe("dream/2026-11-08");
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT ok, detail_json FROM kin_quality_events
+        WHERE org_id = ${orgId} AND kind = 'dream_settled'`,
+      ).toEqual([{ ok: 1, detail_json: JSON.stringify({ landed: 1, dropped: 0 }) }]);
       const dreamScope = Memory.scopeForBranch("dream/2026-11-08");
       expect(
         yield* memory.store!.read(
@@ -1499,6 +1504,11 @@ it.live("an empty night with a discarded item creates no scope and retries its m
       expect(result._tag).toBe("succeeded");
       if (result._tag !== "succeeded") return;
       expect(result.leftOut).toHaveLength(1);
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT ok, detail_json FROM kin_quality_events
+        WHERE org_id = ${orgId} AND kind = 'dream_settled'`,
+      ).toEqual([{ ok: 1, detail_json: JSON.stringify({ landed: 0, dropped: 1 }) }]);
       expect(
         yield* memory.store!.list(orgId, new Set([Memory.scopeForBranch(result.branch)])),
       ).toEqual([]);

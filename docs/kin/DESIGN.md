@@ -7,7 +7,7 @@ Base: `Questili/avalon-flow`, a fork of [T3 Code](https://github.com/pingdotgg/t
 
 **The end goal is in [VISION.md](VISION.md): run an entire company from the phone. Read it first.**
 
-Avalon Flow is a team of AI leads on top of T3 Code. People and agents share messaging-style chats on mobile and desktop. Leads answer PRs and questions, chase objectives, deferrals and promises, and send the actual work to Claude Code and Codex threads. Every T3 path below exists on upstream `main` as of 7 Nov 2026 unless it is marked **new**.
+Avalon Flow is a team of AI leads on top of T3 Code, and its leads run on four first-class harnesses: Claude Code, Codex, Antigravity and OpenCode ([providers.md](providers.md)). People and agents share messaging-style chats on mobile and desktop. Leads answer PRs and questions, chase objectives, deferrals and promises, and send the actual work to Claude Code and Codex threads. Every T3 path below exists on upstream `main` as of 7 Nov 2026 unless it is marked **new**.
 
 The [specs](specs/) turn this design into tasks, and [PLAN.md](PLAN.md) orders them. Where a spec lists a design correction, the spec wins until this doc is updated.
 
@@ -51,7 +51,7 @@ Non-goals:
 
 ## 4. Memory
 
-**Files in git are the source of truth. A search index is built from them and can be thrown away and rebuilt.** One private repo per organization; the owner's is [`GLDRoger/kin-memory`](https://github.com/GLDRoger/kin-memory), whose README defines the layout and item format.
+**SQLite is the source of truth, and the search index is built from it and can be thrown away and rebuilt.** Each organization's memory is rows in the Avalon Flow server's SQLite database, with the markdown text in the host's content-addressed blob store. The owner's online copy is [`GLDRoger/kin-memory`](https://github.com/GLDRoger/kin-memory). Writes go through the scoped writer, not pull requests ([triggers.md](specs/triggers.md), TRIG-15).
 
 **Why files, not a memory product.** Mem0, Zep/Graphiti and Letta each lead on some measures and none leads on all of them. Most published benchmark numbers come from the vendors themselves and contradict each other. Letta's own tests found that plain file storage holds up well against specialised retrieval. Avalon Flow also needs things those products make hard: an owner who can read and roll back what agents believe, per-organization walls, provenance for the injection rules (section 9), and memory that works the same for Claude and Codex. Claude's memory tool, Claude Code's auto memory and Managed Agents memory stores all use files too.
 
@@ -60,18 +60,18 @@ Non-goals:
 1. **Items:** one small Markdown file per deferral, decision, person or claim (older memory also holds objectives and commitments, which now live in Work, section 13). YAML front matter records `status`, `due`, `recorded_at`, `valid_from`, `invalid_at`, `superseded_by`, `review_by`, `source`, `said_by`, `trust` and `links`. When a fact stops being true it gets `invalid_at` and is never deleted, which gives us Graphiti-style "true from when to when" without a graph database.
 2. **`INDEX.md`:** a generated summary of at most 200 lines, loaded at every wake-up, the same pattern as Claude Code's `MEMORY.md`. The lead opens individual items when it needs them.
 3. **Journal:** `journal/YYYY/MM-DD.md`, what the lead saw and did. Nightly dreaming (below) folds it into the items.
-4. **Search:** the agents' own file tools, plus a cache of front matter in the Avalon Flow server for structured questions ("deferrals due this week", "decisions due for review"). The schedulers in section 6 read from the cache. It can be rebuilt from git at any time.
+4. **Search:** the memory tools (`memory_search`, `memory_read`), plus a cache of front matter in the Avalon Flow server for structured questions ("deferrals due this week", "decisions due for review"). The schedulers in section 6 read from the cache. It can be rebuilt from the store at any time.
 
 **Writing:**
 
 - Only the lead writes. Workers suggest items in their reports, and the lead decides what to keep.
 - Every item records who said it and how far it can be trusted. A member's statement is stored as `trust: member` or as a claim, never as a rule. Only the owner changes `rules.md`.
-- What a person said keeps their exact words as `quote`, checked only to be in the message it cites: it does not show that the words bear the item out, and text the owner pasted from someone else reads as his. A quote is shown only to someone who can still open that message, and deleting the message drops it from the current version of every item that carries it. Avalon Flow does not remove older versions from the memory repository's history. Memory lands through GitHub pull requests, and rewriting the branch cannot remove pull request history that the repository owner does not control.
+- What a person said keeps their exact words as `quote`, checked only to be in the message it cites: it does not show that the words bear the item out, and text the owner pasted from someone else reads as his. A quote is shown only to someone who can still open that message, and deleting the message drops it from the current version of every item that carries it. Avalon Flow keeps older versions in the store.
 - What someone owes someone is not memory. Coding tasks, client obligations and deadlines are entries in Work (section 13), which Avalon Flow holds as the source of truth; a GitHub issue or PR is linked to its entry, not the other way round. Every status claim links to evidence: a PR, issue, commit, CI run, or the message or document it came from.
 
-**No separate index service.** Search is the agents' own file tools (`rg`, glob, read) over the memory repo. Claude Code and Codex already do this well, and each organization holds hundreds to a few thousand small files, which `rg` searches in milliseconds. Structured questions ("deferrals due this week") come from a small in-process cache of front matter in the Avalon Flow server, rebuilt from the files when they change. Separating organizations needs only separate repos.
+**No separate index service.** Search runs in the Avalon Flow server over the store (`memory_search` and `memory_read` for agents). Each organization holds hundreds to a few thousand small items, which a plain text search handles in milliseconds. Structured questions ("deferrals due this week") come from a small in-process cache of front matter in the Avalon Flow server, rebuilt from the store when it changes. Organizations stay apart by org id.
 
-We considered GBrain (MIT, the same Markdown-first design, with vector search and a link graph) and turned it down. Each organization would need its own instance, its always-on setup wants a server with 8 GB+ of RAM, its embeddings send text to a provider, and it's v0.x with frequent breaking changes. **If the weekly memory eval shows misses that keyword search can't fix** (the same thing asked in different words), add SQLite with vector search inside the Avalon Flow server: one file per organization, no extra process.
+We considered GBrain (MIT, the same Markdown-first design, with vector search and a link graph) and turned it down. Each organization would need its own instance, its always-on setup wants a server with 8 GB+ of RAM, its embeddings send text to a provider, and it's v0.x with frequent breaking changes. **If the weekly memory eval shows misses that keyword search can't fix** (the same thing asked in different words), add vector search over the SQLite store inside the Avalon Flow server: no extra process.
 
 **Staying fresh.** Plain files go stale. These rules stop that:
 
@@ -79,7 +79,7 @@ We considered GBrain (MIT, the same Markdown-first design, with vector search an
 2. **Items are checked against reality.** Anything linked to GitHub is rechecked automatically: a merged PR marks its Work entry done (section 13) and closes its deferral. Code does this, not the model.
 3. **Contradictions are caught when written.** A new item that conflicts with an existing one either supersedes it (same source, newer) or becomes a question for the owner.
 4. **Misleading items are flagged.** Worker reports include a "misleading memory" line. A flagged item drops in ranking until someone fixes it.
-5. **Unused items fade.** Items no lead has read in 8 weeks leave `INDEX.md`, but stay in git and in search.
+5. **Unused items fade.** Items no lead has read in 8 weeks leave `INDEX.md`, but stay in the store and in search.
 6. **`INDEX.md` carries an "As of" time.** A lead that finds it older than 36 hours rebuilds it before acting.
 7. **The owner gets a weekly check:** "5 things I'm not sure are still true", each with Keep, Update and Drop buttons.
 
@@ -89,7 +89,7 @@ We considered GBrain (MIT, the same Markdown-first design, with vector search an
 2. **Extract new items, merge duplicates, mark superseded items** with `invalid_at`, and list contradictions.
 3. **Recheck evidence and `review_by` dates,** then rebuild `INDEX.md` from the items.
 4. **Prepare the morning brief.**
-5. **Deliver it as a pull request on the memory repo,** one dream per night:
+5. **Deliver it through the scoped writer, one dream per night** (not a pull request; TRIG-15):
    - Housekeeping (journal folding, index rebuild, evidence-backed status changes) merges automatically.
    - Changes to decisions, people or objectives, contradictions, and anything from `trust: member` or lower go to **Waiting on you** as one card, approved like a PR.
    - `rules.md` is never changed by a dream.

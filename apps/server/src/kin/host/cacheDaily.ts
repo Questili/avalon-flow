@@ -17,6 +17,8 @@ import type { SqlError } from "effect/sql/SqlError";
 import { ServerConfig } from "../../config.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as UsageService from "../../usage/UsageService.ts";
+import { dailyWindow } from "./dailyWindow.ts";
+import * as QualityDaily from "./qualityDaily.ts";
 import { HOUR_MS } from "../durations.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
@@ -119,12 +121,7 @@ const readDay = Effect.fn("KinCacheDaily.readDay")(function* (
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const zone = yield* ownerZone(orgId);
-  const localDate = requested ?? dayIn(now, zone);
-  const from = startOfDay(localDate, zone);
-  // The next day's start, not this one plus 24 hours: a day whose midnight is skipped is shorter.
-  const next = DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(localDate), { days: 1 }));
-  const until = startOfDay(next, zone);
+  const { localDate, from, until } = yield* dailyWindow(orgId, requested, now);
   // A wake-up that ended before starting a run sent nothing. A turn that ran and then failed is
   // not a turn, but what it sent was charged, so its tokens and spend count.
   const inDay = sql`w.org_id = ${orgId} AND w.started_at >= ${from} AND w.started_at < ${until}
@@ -415,6 +412,7 @@ export const job = Layer.effectDiscard(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const cache = yield* KinCacheDaily;
+    const quality = yield* QualityDaily.KinQualityDaily;
     const marks = yield* KeyValueStore.KeyValueStore;
     const scheduler = yield* Scheduler.Scheduler;
     const seen = new Map<KinOrgId, string>();
@@ -433,12 +431,22 @@ export const job = Layer.effectDiscard(
         return;
       }
       const figure = yield* cache.day({ orgId, localDate: yesterday });
+      const qualityFigure = yield* quality
+        .day({ orgId, localDate: yesterday })
+        .pipe(Effect.catch(() => Effect.logWarning("Kin daily quality figure failed", { orgId })));
       // The scheduler serializes this source. Remember the day before emitting so restarts don't replay it.
       yield* marks
         .set(orgId, yesterday)
         .pipe(
           Effect.andThen(
             Effect.logInfo("kin.cache.daily", figure).pipe(Effect.annotateLogs({ orgId })),
+          ),
+          Effect.andThen(
+            qualityFigure === undefined
+              ? Effect.void
+              : Effect.logInfo("kin.quality.daily", qualityFigure).pipe(
+                  Effect.annotateLogs({ orgId }),
+                ),
           ),
           Effect.uninterruptible,
         );
@@ -460,7 +468,7 @@ export const job = Layer.effectDiscard(
       }),
     );
   }),
-);
+).pipe(Layer.provide(QualityDaily.layer));
 
 export const jobLayer = job.pipe(
   Layer.provide(layer),

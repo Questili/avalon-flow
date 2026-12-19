@@ -1,6 +1,7 @@
-// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- A chat's day cut and its landing tint, read in React render and effects outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- A chat's day cut, read in React render outside an Effect runtime.
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinChatId, KinChatMember, KinWaitingItem } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Exit from "effect/Exit";
 import { useEffect, useRef, useState } from "react";
 
@@ -272,8 +273,9 @@ export function makeKinChatFeedStateHooks<R, ER>(
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer: the mark on the message a row opened lasts a moment, then goes
     useEffect(() => {
       if (!marked || landOn === null) return;
-      const timer = setTimeout(() => setMarkDone(landOn), KIN_LAND_MARK_MS);
-      return () => clearTimeout(timer);
+      return scheduleKinBounded({ delayMs: KIN_LAND_MARK_MS, maxRuns: 1 }, () =>
+        setMarkDone(landOn),
+      );
     }, [marked, landOn]);
 
     return {

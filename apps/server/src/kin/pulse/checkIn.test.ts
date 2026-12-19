@@ -561,6 +561,12 @@ describe("pulse check-ins", () => {
       const offset = looseOffsetMs(afternoon, "2026-11-16");
       assert.strictEqual(first._tag, "queued");
       assert.strictEqual(again._tag, "duplicate");
+      const sql = yield* SqlClient.SqlClient;
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_quality_events
+        WHERE org_id = ${orgId} AND kind = 'checkin_duplicate'`,
+        1,
+      );
       assert.strictEqual(first._tag === "queued" ? first.notBefore : 0, SLOT + offset);
       // W-1 was told Monday; Tuesday's check-in runs for a task late since.
       yield* record({ key: "W-2", list: "work", title: "Invented flyer", dueAt: MONDAY + HOUR });

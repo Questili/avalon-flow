@@ -277,6 +277,11 @@ it.effect.each([
     // Until the owner reads the check-in it posted, the next one waits, and what it would tell.
     if (body !== undefined) {
       assert.deepStrictEqual(yield* queue(tomorrow), { _tag: "unread" });
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_quality_events
+        WHERE org_id = ${orgId} AND kind = 'unread_checkin_backoff'`,
+        1,
+      );
       yield* sql`INSERT INTO kin_read_state (chat_id, member_id, org_id, last_read_seq, updated_at)
         SELECT m.chat_id, m.member_id, m.org_id,
           (SELECT MAX(seq) FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}), ''

@@ -3242,7 +3242,10 @@ it.effect("a non-holder on a private project task can only read, comment or leav
     assert.strictEqual((yield* OwnerDocs.get([mate], docInput)).key, doc.key);
   }).pipe(
     Effect.provide(
-      Layer.provideMerge(ChatHub.layer, Layer.provideMerge(ChatRepository.layer, layer)),
+      ChatService.layer.pipe(
+        Layer.provideMerge(ChatHub.layer.pipe(Layer.provideMerge(ChatRepository.layer))),
+        Layer.provideMerge(layer),
+      ),
     ),
   ),
 );

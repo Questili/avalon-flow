@@ -349,18 +349,22 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         assert.isFalse(yield* allowed("meera", "kin.work.issue"));
         yield* sql`DELETE FROM kin_handovers WHERE person_id = 'meera'`;
         yield* sql`UPDATE kin_people SET sees_money = 0 WHERE person_id = 'meera'`;
-        const daily = "kin.host.cacheDaily";
-        assert.include(table.owner, daily);
-        assert.notInclude(table.member, daily);
-        assert.strictEqual(yield* allowed("stranger", daily), false);
-        assert.strictEqual(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, daily), AuthDiagnosticsReadScope);
-        for (const scope of [AuthKinTasksScope, AuthKinChatScope]) {
+        for (const daily of ["kin.host.cacheDaily", "kin.host.qualityDaily"] as const) {
+          assert.include(table.owner, daily);
+          assert.notInclude(table.member, daily);
+          assert.strictEqual(yield* allowed("stranger", daily), false);
           assert.strictEqual(
-            (yield* authorizeRpc([scope], daily, {}).pipe(Effect.exit))._tag,
-            "Failure",
+            Reflect.get(CLIENT_GUARDED_RPC_SCOPES, daily),
+            AuthDiagnosticsReadScope,
           );
+          for (const scope of [AuthKinTasksScope, AuthKinChatScope]) {
+            assert.strictEqual(
+              (yield* authorizeRpc([scope], daily, {}).pipe(Effect.exit))._tag,
+              "Failure",
+            );
+          }
+          yield* authorizeRpc([AuthDiagnosticsReadScope], daily, {});
         }
-        yield* authorizeRpc([AuthDiagnosticsReadScope], daily, {});
         const companyRows = [
           "kin.recommendations.list",
           "kin.recommendations.askAgain",
@@ -379,6 +383,7 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
           "kin.memory.saveRules",
           "kin.work.exportLink",
           "kin.host.cacheDaily",
+          "kin.host.qualityDaily",
           "kin.refreshes.announce",
           "kin.work.statementApply",
           "kin.work.statementUndo",
@@ -800,7 +805,10 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
     const wire = yield* socketGroupWithFiles;
     const restricted = RpcGroup.make(
       ...[...wire.requests.values()].filter(
-        (rpc) => rpc._tag === "kin.host.cacheDaily" || rpc._tag === "kin.refreshes.announce",
+        (rpc) =>
+          rpc._tag === "kin.host.cacheDaily" ||
+          rpc._tag === "kin.host.qualityDaily" ||
+          rpc._tag === "kin.refreshes.announce",
       ),
     );
     const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
@@ -815,6 +823,7 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
         Layer.mergeAll(
           restricted.toLayer({
             "kin.host.cacheDaily": () => reached,
+            "kin.host.qualityDaily": () => reached,
             "kin.refreshes.announce": () => reached,
           }),
           rpcAuthorizationLayer(session("ravi").scopes),
@@ -824,7 +833,11 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
     );
 
     const failures: Record<string, unknown> = {};
-    const methods = ["kin.host.cacheDaily", "kin.refreshes.announce"] as const;
+    const methods = [
+      "kin.host.cacheDaily",
+      "kin.host.qualityDaily",
+      "kin.refreshes.announce",
+    ] as const;
     for (const [index, tag] of methods.entries()) {
       yield* server.write(0, {
         _tag: "Request",
@@ -839,6 +852,7 @@ it.effect("the served socket refuses host-only RPCs for a chat-only teammate", (
     }
     assert.deepStrictEqual(failures, {
       "kin.host.cacheDaily": rpcAuthorizationError(AuthDiagnosticsReadScope),
+      "kin.host.qualityDaily": rpcAuthorizationError(AuthDiagnosticsReadScope),
       "kin.refreshes.announce": rpcAuthorizationError(AuthOrchestrationOperateScope),
     });
   }),
