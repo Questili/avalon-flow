@@ -397,7 +397,12 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
     const { KinGroups } = yield* Effect.promise(() => import("../chat/KinGroups.ts"));
     const groups = yield* Effect.serviceOption(KinGroups);
     if (Option.isNone(groups)) return yield* unavailable;
-    return yield* groups.value.discussRecord(people, input).pipe(workFailure);
+    const recordChat = yield* groups.value.discussRecord(people, input).pipe(workFailure);
+    return {
+      _tag: "chat" as const,
+      chat: recordChat.chat,
+      created: recordChat.created,
+    } satisfies KinWorkDiscussResult;
   }
   const me = viewer.person.personId;
   const records = yield* KinRecords;

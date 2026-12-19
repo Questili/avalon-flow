@@ -169,6 +169,14 @@ vi.mock("../state/kinClient", () => {
   return {
     kinClient: {
       widgetAction: command,
+      spaceChildRows: command,
+      spaceChildMutate: command,
+      spaceProposeAction: command,
+      spaceConfirmAction: command,
+      spaceCancelAction: command,
+      workDiscuss: command,
+      workUpdate: command,
+      workTickStep: command,
       connectionSetSendFrom: command,
       connectionSendEdited: command,
       connectionSaveEdited: command,
@@ -1897,6 +1905,21 @@ it("opens child entries and reviews the held register action in the same native 
       },
       spaceCancelAction: { run: cancel },
       spaceConfirmAction: { run: confirm },
+      spaceChildRows: {
+        permissionAtom: () => permitted,
+        run: () =>
+          Effect.succeed({
+            rows: [],
+            total: 0,
+            nextCursor: null,
+            can: { add: false, edit: false, remove: false },
+            editableFields: [],
+          }),
+      },
+      spaceChildMutate: {
+        permissionAtom: () => permitted,
+        run: () => Effect.succeed({ key: "I-1", rev: 1 }),
+      },
     },
   });
   const open = vi.fn();
@@ -1919,10 +1942,30 @@ it("opens child entries and reviews the held register action in the same native 
       <RegistryContext.Provider value={registry}>
         <KinRecordExtras
           kit={{
+            target: { environmentId, orgId: input.orgId },
+            now: 0,
+            param: row.key,
+            settling: false,
             openKey: row.key,
             m: mSource,
             link,
             text: (_, value) => String(value),
+            amount: (minor) => String(minor),
+            reshape: () => {},
+            send: {
+              change: async () => ({ ok: true as const, value: { key: row.key, rev: row.rev } }),
+              shape: async () => ({
+                ok: true as const,
+                value: { ok: true as const, rev: 1, receipt: "" },
+              }),
+              rows: async () => ({
+                ok: true as const,
+                value: { rows: [], total: 0, nextCursor: null, seq: 0, asOf: "" },
+              }),
+            },
+            open: () => {},
+            owner: null,
+            narrowTo: () => {},
             view: {
               space: "orders",
               me: "reader",
@@ -1935,6 +1978,7 @@ it("opens child entries and reviews the held register action in the same native 
               lists: [],
             },
           }}
+          record={null}
           commands={{
             scope: "orders",
             environmentId,

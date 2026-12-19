@@ -261,6 +261,8 @@ export function kinSpaceRecordExtras(
           rev: opened.row.rev,
           title: page?.title ?? kinSpaceRowTitle(opened.row),
           checklist: opened.checklist,
+          discussion: opened.discussion,
+          stepsEnabled: opened.steps,
           canEdit: opened.row.can.edit && kit.mayChange !== false,
         }
       : null;
@@ -331,8 +333,9 @@ export function kinSpaceRecordCollab(
   record: KinSpaceRecordCollabTarget,
   def: Pick<KinListDefinition, "discussion" | "steps"> | undefined,
 ) {
+  const stepsEnabled = record.stepsEnabled ?? def?.steps;
   const steps =
-    def?.steps === false
+    stepsEnabled === false
       ? null
       : kinWorkSteps({
           checklist: record.checklist,
@@ -340,7 +343,7 @@ export function kinSpaceRecordCollab(
           state: "open",
         });
   return {
-    discuss: def?.discussion === true,
+    discuss: (record.discussion ?? def?.discussion) === true,
     // A custom record's statuses are its own: never tell it to be marked done.
     steps: steps && { ...steps, allDone: null },
   };

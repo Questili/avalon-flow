@@ -1,16 +1,18 @@
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinTaskPinView, kinTaskPinWords } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KinOrgId,
   type EnvironmentId,
+  type KinChatRecordRef,
   type KinChatTaskRef,
   type KinRecordKey,
 } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, FileTextIcon } from "lucide-react";
 
 import { Button } from "../components/ui/button";
 import { kinRecordPlace } from "./kinPlaces";
@@ -38,6 +40,35 @@ export function KinChatTaskPin(
   const { taskAtom, held, ...line } = props;
   const task = useAtomValue(taskAtom) ?? held;
   return task === undefined ? null : <KinChatTaskLine key={task.key} {...line} task={task} />;
+}
+
+/** Under a custom record's discussion header: a link back to the record it belongs to. */
+export function KinChatRecordPin(props: Here & { readonly recordRef: KinChatRecordRef }) {
+  const { recordRef } = props;
+  const messages = useMessages();
+  const open = useKinChatOpen(props);
+  const place = kinRecordPlace({ kind: "task", key: recordRef.key as KinRecordKey });
+  return (
+    <div
+      role="region"
+      aria-label={messages(KIN_SPACE_COPY.openRecord)}
+      className="flex min-w-0 items-center gap-1 border-b border-border px-4 py-1.5"
+    >
+      <Link
+        to={place.to}
+        params={{ environmentId: props.environmentId, orgId: props.orgId }}
+        search={place.search}
+        aria-label={`${messages(KIN_SPACE_COPY.openRecord)}: ${recordRef.title}`}
+        onClick={(event) => open({ kind: "task", key: recordRef.key }, recordRef.title, event)}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+      >
+        <FileTextIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="truncate text-xs font-medium text-foreground">{recordRef.title}</span>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{recordRef.key}</span>
+        <ChevronRightIcon aria-hidden className="ms-auto size-4 shrink-0 text-muted-foreground" />
+      </Link>
+    </div>
+  );
 }
 
 /** The header's mark for a task's chat: the task's state, current. */

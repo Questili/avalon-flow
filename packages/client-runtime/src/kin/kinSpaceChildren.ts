@@ -30,9 +30,9 @@ export interface KinSpaceChildState {
 export const kinSpaceChildStart = (table: KinSpaceChildTable): KinSpaceChildState => ({
   rows: table.rows,
   total: table.total,
-  nextCursor: undefined,
-  can: null,
-  editable: [],
+  nextCursor: table.nextCursor,
+  can: table.can ?? null,
+  editable: table.editableFields ?? [],
 });
 
 /** A page the host sent: the first replaces what is shown, a later one is added under it. */
