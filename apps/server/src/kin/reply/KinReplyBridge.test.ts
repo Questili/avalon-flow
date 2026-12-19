@@ -98,6 +98,7 @@ import { laneFor } from "./replyLane.ts";
 import { WEEK_FIGURES_TITLE } from "../pulse/weekly.ts";
 import { markPrivate } from "../connections/privateTurn.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
+import { personHoldNow } from "../triggers/quietHold.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
@@ -5942,6 +5943,67 @@ it.effect.each([true, false])(
         checkInOn ? 1 : 0,
       );
       assert.lengthOf(yield* posted, checkInOn ? 0 : 1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { mode: null, level: "quiet", checkInOn: false, reaches: false },
+  { mode: null, level: "check_in", checkInOn: true, reaches: false },
+  { mode: "github_only", level: "quiet", checkInOn: true, reaches: false },
+  { mode: "github_only", level: "now", checkInOn: false, reaches: true },
+  { mode: "github_only", level: "now", checkInOn: true, reaches: true, quietHours: true },
+  { mode: "check_in", level: "quiet", checkInOn: false, reaches: true },
+] as const)(
+  "a github_only repo's routine turn reaches the owner only at level now ($mode, $level, check-in: $checkInOn)",
+  ({ mode, level, checkInOn, reaches, ...options }) =>
+    Effect.gen(function* () {
+      const { bridge, owner, orgId, wakeupId, direct, sql, text, posted } = yield* setupSend({
+        event: () =>
+          Effect.succeed((base: WakeupEventBase): KinEvent => ({
+            ...base,
+            _tag: "github",
+            provenance: { _tag: "system" },
+            deliveryId: "poll:call:acme/site#3",
+            eventName: "issue_comment",
+            repo: "Acme/Site",
+            summary: "/kin on acme/site#3",
+            trigger: {
+              key: "call:acme/site#3",
+              kind: "call",
+              item: "issue",
+              number: 3,
+              url: "https://github.com/acme/site/issues/3",
+              title: "Broken footer",
+              author: "rhea-gh",
+              association: "OWNER",
+              inside: true,
+              text: "/kin fix the footer",
+            },
+          })),
+      });
+      if ("quietHours" in options) {
+        yield* sql`UPDATE kin_people SET quiet_hours_json='{"from":"22:00","to":"08:00"}'
+          WHERE org_id=${orgId} AND person_id=${owner.personId}`;
+        assert.strictEqual(yield* personHoldNow(orgId, owner.personId), "quiet");
+      }
+      if (mode !== null)
+        yield* sql`INSERT INTO kin_github_repo_prefs (org_id, repo, watched, mentions, notify_mode, updated_at)
+          VALUES (${orgId}, 'acme/site', 1, 0, ${mode}, 0)`;
+      if (checkInOn) yield* seedSendCheckIn(orgId, owner.personId, direct.chatId);
+      const sent = yield* bridge
+        .send({ orgId, wakeupId, text, level })
+        .pipe(Effect.flip, Effect.option);
+      assert.strictEqual(
+        Option.match(sent, { onNone: () => undefined, onSome: (error) => error.reason }),
+        reaches ? undefined : "github only",
+      );
+      assert.lengthOf(yield* posted, reaches ? 1 : 0);
+      assert.lengthOf(
+        yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false }),
+        0,
+      );
+      // Refused, the turn can still end cleanly.
+      if (!reaches) assert.isString(yield* bridge.skip({ orgId, wakeupId }));
     }).pipe(Effect.provide(layer)),
 );
 

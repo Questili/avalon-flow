@@ -867,6 +867,43 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
           }
         }
 
+        // Ensure new holding or alsoOn agents join, and move automatic routing when holder changes
+        // while preserving any explicit "Only when named" or manual answerer override.
+        yield* ensureTaskAgents(repo, hub, chat, after, nowIso, false);
+        const holderChanged =
+          before !== undefined &&
+          (before.ownerKind !== after.ownerKind || before.ownerId !== after.ownerId);
+        if (holderChanged && chat.defaultAnswerer) {
+          const followingPreviousHolder =
+            chat.leadAgentId === null ||
+            (before.ownerKind === "agent" && chat.leadAgentId === before.ownerId);
+          if (followingPreviousHolder) {
+            if (after.ownerKind === "agent") {
+              const nextAgentId = KinAgentId.make(after.ownerId);
+              const joined = (yield* repo.listMembers(chat)).some(
+                (m) =>
+                  m.leftAt === null &&
+                  m.principal._tag === "agent" &&
+                  m.principal.agentId === nextAgentId,
+              );
+              if (joined) {
+                yield* repo.updateChat({
+                  orgId,
+                  chatId: chat.chatId,
+                  leadAgentId: nextAgentId,
+                  defaultAnswerer: true,
+                });
+              }
+            } else if (before.ownerKind === "agent" && chat.leadAgentId === before.ownerId) {
+              yield* repo.updateChat({
+                orgId,
+                chatId: chat.chatId,
+                leadAgentId: null,
+              });
+            }
+          }
+        }
+
         // Re-check every current active member (people and member-owned agents) on every edit:
         // losing sight of the task removes them from the task chat immediately.
         const activeMembers = (yield* repo.listMembers(chat)).filter((m) => m.leftAt === null);

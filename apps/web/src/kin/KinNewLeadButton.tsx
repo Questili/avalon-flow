@@ -13,7 +13,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { SidebarMenuButton } from "../components/ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
-import { openKinPeoplePicker } from "./kinPeoplePickerState";
+import { kinPeoplePickAtom, openKinPeoplePicker } from "./kinPeoplePickerState";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom, type KinLeadFormTarget } from "./kinLeadForm";
 import { openKinSettings } from "./kinSettingsAddress";
@@ -30,8 +30,11 @@ export function kinNewLeadTarget(host: KinHost): KinLeadFormTarget | null {
 /** Stands in for the create permission while no Kin host is known. */
 export const noKinLeadPermissionAtom = Atom.make(false).pipe(Atom.withLabel("kin:no-lead-create"));
 
-export const openKinLeadForm = (target: KinLeadFormTarget) =>
+export const openKinLeadForm = (target: KinLeadFormTarget) => {
+  appAtomRegistry.set(kinPeoplePickAtom, null);
+  appAtomRegistry.set(kinGroupFormAtom, null);
   appAtomRegistry.set(kinLeadFormAtom, target);
+};
 
 /** As the sidebar's icon buttons, with its tooltip off while the menu it opens is up. */
 function NewChatTrigger({
@@ -102,9 +105,11 @@ function PermittedNewLeadButton(props: { readonly target: KinLeadFormTarget }) {
         </MenuItem>
         {canAddGroup ? (
           <MenuItem
-            onClick={() =>
-              appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId: null })
-            }
+            onClick={() => {
+              appAtomRegistry.set(kinPeoplePickAtom, null);
+              appAtomRegistry.set(kinLeadFormAtom, null);
+              appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId: null });
+            }}
           >
             <UsersIcon />
             New group

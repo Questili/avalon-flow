@@ -57,8 +57,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "gendocs/toolchain.ts": "MAX_FONT_BYTES MAX_DOWNLOAD_BYTES MAX_UNPACKED_BYTES MAX_MEMBERS",
   "gendocs/workspace.ts": "MAX_RECIPE_BYTES MAX_RECIPE_MD_BYTES MAX_RECIPES MAX_RECIPE_FILES",
   // REPOS_*, EVENTS_*, CHECKS_*, and COMMENTS_*: REST page caps and page sizes to stay under KinGitHubLogin's 512 KB output cap.
+  // COMPANY_THREAD_HOURLY: unconditional anti-loop ceiling (20 wakes/hour) on company GitHub threads.
   "github/GitHubWatch.ts":
-    "THREADS_PER_LOOK DIFF_CAP REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_MAX EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE CHECKS_MAX CHECKS_PER_PAGE CHECKS_FALLBACK_PER_PAGE COMMENTS_MAX COMMENTS_PER_PAGE COMMENTS_FALLBACK_PER_PAGE",
+    "COMPANY_THREAD_HOURLY THREADS_PER_LOOK DIFF_CAP REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_MAX EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE CHECKS_MAX CHECKS_PER_PAGE CHECKS_FALLBACK_PER_PAGE COMMENTS_MAX COMMENTS_PER_PAGE COMMENTS_FALLBACK_PER_PAGE",
   "github/KinGitHubApp.ts": "COMMAND_CAP READ_LIMIT",
   "github/appSetup.ts": "NAME_MAX",
   "github/askedFor.ts": "TITLE_MAX",
@@ -85,6 +86,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/providerPlanWindows.ts": "MAX_AGE",
   // The daily-turn notice's id prefix and text; the cap itself is DEFAULT_TEAMMATE_DAILY_TURNS.
   "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",
+  // Runaway-turn safety breaker stopping consecutive refused tool calls, not a discretionary work cap.
+  "lead/refusalLoop.ts": "KIN_MAX_CONSECUTIVE_REFUSALS",
   "lead/routeCard.ts": "LABEL_MAX",
   "lead/routines.ts": "ROUTINE_MAX_LINES LINE_MAX TEXT_MAX",
   "lead/runSilence.ts": "MAX_RUN_MS MAX_RUN_STEERS",

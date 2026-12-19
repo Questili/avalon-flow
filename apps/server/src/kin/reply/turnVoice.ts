@@ -174,4 +174,6 @@ export const SEND_REFUSALS = {
     "Nothing was sent: this turn already posted those words in this chat. End the turn, or send only what is new.",
   "page owed":
     "Nothing was sent: a scheduled post needs its page. Call kin_visual, then send one or two lines of takeaway with kin_send.",
+  "github only":
+    "Nothing was sent: this repo's updates stay on GitHub. End with kin_skip; use level now only to ask the owner something or name a real blocker.",
 } as const;

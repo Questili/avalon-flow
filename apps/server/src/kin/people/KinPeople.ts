@@ -2167,16 +2167,17 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     input: KinPeopleSetPlacesInput,
   ) {
-    const caller = yield* callerIn(session, input.orgId);
-    if (!(yield* level(input.orgId, caller.personId))) return yield* askOwnerForPlaces;
-    if (yield* level(input.orgId, input.personId))
-      return yield* new KinChatError({
-        reason: "invalid_state",
-        message: "Owners see every place.",
-      });
     return yield* sql
       .withTransaction(
         Effect.gen(function* () {
+          // Read here, so a demotion or removal that lands first counts.
+          const caller = yield* callerIn(session, input.orgId);
+          if (!(yield* level(input.orgId, caller.personId))) return yield* askOwnerForPlaces;
+          if (yield* level(input.orgId, input.personId))
+            return yield* new KinChatError({
+              reason: "invalid_state",
+              message: "Owners see every place.",
+            });
           const flag = (on: boolean | undefined) => (on === undefined ? null : on ? 1 : 0);
           // Removed, they are the places a new link brings back.
           const kept = yield* sql`UPDATE kin_people SET removed_access_json = json_set(

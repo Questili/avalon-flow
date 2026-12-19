@@ -308,7 +308,7 @@ describe("a task's Discuss card", () => {
     await using screen = await render(card({ discussion: solo }), {
       router: "/kin/env-1/org-1/tasks",
     });
-    await userEvent.click(page.getByRole("combobox", { name: "A teammate" }));
+    await userEvent.click(page.getByRole("combobox", { name: "Teammate" }));
     await expect.element(page.getByPlaceholder("Search people", { exact: true })).toBeVisible();
     await userEvent.click(page.getByRole("option", { name: /Priya/ }));
     await vi.waitFor(() => expect(at(screen)).toBe("/kin/env-1/org-1/chat-priya"));
@@ -323,7 +323,7 @@ describe("a task's Discuss card", () => {
     await using screen = await render(card({ discussion: solo }), {
       router: "/kin/env-1/org-1/tasks",
     });
-    await userEvent.click(page.getByRole("combobox", { name: "A teammate" }));
+    await userEvent.click(page.getByRole("combobox", { name: "Teammate" }));
     await userEvent.click(page.getByRole("option", { name: /Priya/ }));
     await expect
       .element(page.getByRole("alert"))
