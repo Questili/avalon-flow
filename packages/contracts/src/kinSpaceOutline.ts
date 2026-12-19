@@ -76,24 +76,6 @@ const amountText = (one: { readonly amount: number; readonly currency: string | 
 const sumText = (sums: ReadonlyArray<{ amount: number; currency: string | null }>) =>
   `${sums.map(amountText).join(" + ")}${sums.length > 1 ? ` (${sums.length} currencies, no single total)` : ""}`;
 
-/** The rows behind a block for this reader: those its source keeps, in its order. */
-export function kinSpaceRowsOf(
-  view: KinSpaceView,
-  block: KinSpaceBlock,
-  now: number,
-  param?: string,
-): ReadonlyArray<KinSpaceRow> {
-  if (!("source" in block)) return [];
-  const list = view.lists.find((one) => one.list === block.source.list);
-  if (list === undefined) return [];
-  return kinSpaceSourceRows(block.source, list.fields, list.rows, {
-    me: view.me,
-    now,
-    param,
-    zone: view.zone,
-  });
-}
-
 export function kinSpaceOutline(view: KinSpaceView, now: number, shared = false): KinSpaceOutline {
   const names = new Map(view.people.map((one) => [one.id, one.name]));
   const context = { me: view.me, now, zone: view.zone };

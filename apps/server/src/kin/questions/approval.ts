@@ -424,33 +424,3 @@ export const madeUnderApproval = Effect.fn("KinApproval.madeUnder")(function* (
   if ((made.kind === "mail" && kind === "mail") || (made.kind === "post" && kind === "post"))
     yield* recordMade(turn.orgId, approval.questionId, made);
 });
-
-/** The post an approval in this wake saved and no card carries yet: what its week card may hold. */
-export const boundPost = (turn: Turn) =>
-  approvedFor(turn).pipe(
-    Effect.map((approval) =>
-      approval?.draft.kind !== "post"
-        ? undefined
-        : approval.made?.kind === "post" &&
-            approval.made.postId !== undefined &&
-            approval.made.cardId === undefined
-          ? { questionId: approval.questionId, postId: approval.made.postId }
-          : { questionId: approval.questionId, postId: undefined },
-    ),
-  );
-
-/** The week card that carries an approval's bound post, recorded beside it once. */
-export const recordPostCard = Effect.fn("KinApproval.recordPostCard")(function* (
-  orgId: KinOrgId,
-  questionId: string,
-  postId: string,
-  cardId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const was = yield* encodeMade({ kind: "post", postId });
-  const rows = yield* sql`UPDATE kin_questions
-    SET draft_made_json = ${yield* encodeMade({ kind: "post", postId, cardId })}
-    WHERE org_id = ${orgId} AND question_id = ${questionId} AND draft_made_json = ${was}
-    RETURNING question_id`;
-  return rows.length > 0;
-});

@@ -595,7 +595,7 @@ export function kinVisualPageDocument(
 }
 
 /** What a page or a picture may hold: sealed, Kin's libraries, the theme and the brand. */
-export const KIN_VISUAL_PAGE_BASE = [
+const KIN_VISUAL_PAGE_BASE = [
   "It runs sealed, with no network: put the data in the page. No fetch, CDN script, or remote image, font or stylesheet (the owner is told which host it wanted); CSS goes in a <style> element, and <link>, <iframe>, <object> and <embed> are taken out. The only outside scripts are these tags, exactly as written:",
   `${kinVisualLibraryTag(KIN_VISUAL_LIBRARIES[0])} (any chart), then kin.echarts("#c", option) on an element with a fixed pixel height: it applies the theme and resizes, so leave text, axis and background colours unset.`,
   `${kinVisualLibraryTag(KIN_VISUAL_LIBRARIES[1])} (diagrams from text), then <pre class="mermaid">flowchart LR; Visit-->Paid</pre><script>kin.mermaid()</script>.`,

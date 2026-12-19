@@ -2853,6 +2853,7 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinSpaceInput & { readonly part: string; readonly param?: string },
   viewer: KinViewer,
+  onlyKey?: string,
 ) {
   const { orgId } = input;
   const person = yield* personIn(people, orgId);
@@ -2868,7 +2869,7 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
     {},
     {},
     walkOf(now$).lists,
-    undefined,
+    onlyKey === undefined ? undefined : { offset: 0, limit: 0, openKey: onlyKey },
     now$.custom,
   );
   const list = lists[0];

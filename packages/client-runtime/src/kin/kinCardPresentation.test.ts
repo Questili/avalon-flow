@@ -218,6 +218,21 @@ describe("kinCardView", () => {
         known(),
       ),
     ).toEqual({ kind: "unknown", text: "Signup funnel" });
+    const ui = {
+      _tag: "ui",
+      v: 1,
+      figureId: "f_abcdefghij",
+      title: "Capacity",
+      fallback: "Estimate weekly reviews.",
+    };
+    expect(kinCardView(widget({ type: "ui", state: ui }), HOST, known())).toMatchObject({
+      kind: "ui",
+      ref: ui,
+    });
+    expect(kinCardView(widget({ type: "ui", state: { ...ui, v: 2 } }), HOST, known())).toEqual({
+      kind: "unknown",
+      text: ui.fallback,
+    });
     // Beside the message's own text the card adds nothing; with no text it draws, words or not,
     // so a message is never an empty bubble.
     expect(kinCardDraws(poll, HOST, false)).toBe(true);

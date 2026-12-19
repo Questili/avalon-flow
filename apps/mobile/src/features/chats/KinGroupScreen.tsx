@@ -11,7 +11,7 @@ import {
   KinOrgId,
   type KinChatMembersResult,
 } from "@t3tools/contracts";
-import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { KIN_CHAT_COPY, kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
   kinGroupClears,
   kinGroupCountLabel,
@@ -208,7 +208,7 @@ function KinGroupDetails(props: {
   const choosesAnswerer = canChange && answerers.length > 0;
   const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
-  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
+  const runMute = useAtomCommand(kinClient.mute, resolve(KIN_CHAT_COPY.muting));
   // The company chat is always on top, so it offers no pin.
   const canPin =
     useAtomValue(kinClient.pin.permissionAtom(environmentId)) &&
@@ -455,7 +455,7 @@ function KinGroupDetails(props: {
         <ListSection
           {...(onlyWhenNamed
             ? {
-                footer: gt`A message that names no agent gets no answer. Name one with @ to ask it.`,
+                footer: resolve(KIN_GROUP_FORM.onlyWhenNamedHint),
               }
             : silent === null
               ? {}
@@ -475,7 +475,7 @@ function KinGroupDetails(props: {
               })),
               {
                 id: "__only_when_named__",
-                title: gt`Only when named`,
+                title: resolve(KIN_GROUP_FORM.onlyWhenNamed),
                 state: onlyWhenNamed ? ("on" as const) : ("off" as const),
               },
             ]}
@@ -503,7 +503,7 @@ function KinGroupDetails(props: {
                 label={resolve(KIN_GROUP_FORM.answers)}
                 detail={
                   onlyWhenNamed
-                    ? gt`Only when named`
+                    ? resolve(KIN_GROUP_FORM.onlyWhenNamed)
                     : (answerers.find((lead) => lead.answers)?.name ?? "…")
                 }
                 disabled={busy !== null}

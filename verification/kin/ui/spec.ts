@@ -168,6 +168,13 @@ const screen = extract((state) => {
     counts,
     duplicateBubbles,
     unsafeIframes,
+    uiFrame:
+      inKin &&
+      (doc.querySelector("[data-kin-ui] iframe, iframe[data-kin-ui]") !== null ||
+        // The seeded visual and calculator are in the same message, even while data loads.
+        [...doc.querySelectorAll('article iframe[title="Studio delivery snapshot"]')].some(
+          (frame) => !frame.closest("article")?.querySelector('[data-kin-ui="f_uifuzzcalc"]'),
+        )),
     path: url.pathname,
     search: Object.fromEntries(url.searchParams),
     text,
@@ -278,6 +285,7 @@ export const noApprovalDockCrash = always(() =>
     return healthy() && next(() => healthy() && next(healthy));
   }),
 );
+export const uiNativeNoFrame = always(() => !screen.current?.uiFrame);
 export const inlineVisualSandboxed = always(
   () => (screen.current?.unsafeIframes.length ?? 0) === 0,
 );

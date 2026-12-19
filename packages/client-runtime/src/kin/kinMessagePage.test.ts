@@ -117,6 +117,22 @@ const FIGURED = [
 ].join("\n");
 
 describe("a page's figures", () => {
+  it("uses a page for a short interactive figure and copies only its title", () => {
+    const message = said("```kin_ui Capacity\nf_abcdefghij\n```", {
+      ui: [
+        {
+          _tag: "ui",
+          v: 1,
+          figureId: "f_abcdefghij",
+          title: "Studio capacity",
+          fallback: "Estimate weekly reviews.",
+        },
+      ],
+    });
+    expect(kinMessageLayout(message)).toBe("page");
+    expect(kinMessageCopyText(message)).toBe("[Studio capacity]");
+  });
+
   it("copy text names figures by title", () => {
     expect(kinMessageCopyText(said(FIGURED, { embeds: FIGURES }))).toBe(
       [

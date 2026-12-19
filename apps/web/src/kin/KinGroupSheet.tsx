@@ -359,12 +359,14 @@ export function KinGroupSheet(props: {
                   <Radio value={ONLY_WHEN_NAMED} />
                   {/* Where the agents show their face, so the names line up. */}
                   <span aria-hidden className="size-6 shrink-0" />
-                  <span className="truncate text-sm text-foreground">{gt`Only when named`}</span>
+                  <span className="truncate text-sm text-foreground">
+                    {resolve(KIN_GROUP_FORM.onlyWhenNamed)}
+                  </span>
                 </label>
               </RadioGroup>
               <p className="text-xs text-muted-foreground">
                 {answering === null
-                  ? gt`A message that names no agent gets no answer. Name one with @ to ask it.`
+                  ? resolve(KIN_GROUP_FORM.onlyWhenNamedHint)
                   : gt`${{ name: answering.name }} answers a message that names no agent. Name another with @ to ask it instead.`}
               </p>
               {problem === null || problemAt !== "answers" ? null : (

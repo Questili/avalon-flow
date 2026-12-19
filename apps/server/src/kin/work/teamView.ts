@@ -1227,7 +1227,6 @@ const ROOM_REFUSED = [
   "source",
   "links",
 ] as const;
-const ROOM_FIELDS: ReadonlySet<string> = new Set(LISTS.work.fields);
 
 /** What a doc filed at one teammate's own ask may carry besides its text (`draftDoc`). */
 const DRAFT_DOC_FIELDS: ReadonlySet<string> = new Set(["list", "source", "partyId", "projectId"]);
@@ -1395,7 +1394,7 @@ const roomWork = Effect.fn("KinTeamView.roomWork")(function* (
     fields !== undefined &&
     (typeof fields !== "object" ||
       fields === null ||
-      Object.keys(fields).some((key) => !ROOM_FIELDS.has(key)))
+      Object.keys(fields).some((key) => !LISTS.work.fields.includes(key)))
   )
     return false;
   const sql = yield* SqlClient.SqlClient;

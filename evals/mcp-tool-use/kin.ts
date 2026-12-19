@@ -193,7 +193,10 @@ import { KinSalesToolkit } from "../../apps/server/src/kin/sales/mcp.ts";
 import { KinHelpersToolkit } from "../../apps/server/src/kin/lead/helpersMcp.ts";
 import { salesRulesFor } from "../../apps/server/src/kin/sales/seat.ts";
 import { KinPulseToolkit } from "../../apps/server/src/kin/pulse/mcp.ts";
-import { TASKS_KEY_INSTRUCTIONS, TasksKeyToolkit } from "../../apps/server/src/kin/tasksKey/mcp.ts";
+import {
+  EVERYTHING_KEY_INSTRUCTIONS,
+  TasksKeyToolkit,
+} from "../../apps/server/src/kin/tasksKey/mcp.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import { Tool } from "effect/ai";
 import {
@@ -807,7 +810,7 @@ const KIN_KEY_INSTRUCTIONS = `# MCP Server Instructions
 The following MCP servers have provided instructions for how to use their tools and resources:
 
 ## avalon-flow
-${TASKS_KEY_INSTRUCTIONS}`;
+${EVERYTHING_KEY_INSTRUCTIONS}`;
 const DEFERRED_HEADER = /(The following deferred tools are now available via ToolSearch\.[^\n]*\n)/;
 const kinKeyed = <
   B extends { readonly system: ReadonlyArray<Block>; readonly deferred: ReadonlyArray<ApiTool> },

@@ -1,10 +1,5 @@
-import type { KinOrgId } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import { listNumberSeenBy, seenBy, type KinViewer } from "../work/teamView.ts";
-
 import type { KinPulseSense } from "@t3tools/contracts";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 import type { SHARED_TOOLS } from "../lead/SharedTools.ts";
 import type { PresetId } from "../work/registers.ts";
@@ -29,6 +24,7 @@ export const SECTIONS = {
     message_replace: null,
     kin_chart: null,
     kin_visual: null,
+    kin_ui: null,
     kin_chat_read: null,
     kin_chat_search: null,
     kin_leads: null,
@@ -332,45 +328,3 @@ export const registerSectionColumns = (sql: SqlClient.SqlClient) =>
 
 export const looksLikeRecordReference = (value: string, explicit = false) =>
   value.length > 0 && value.length <= 40 && !/[\r\n]/.test(value) && (explicit || /\d/.test(value));
-
-// An unresolved reference only gets a prefix classification for Kin's reserved built-ins.
-const sectionOfBuiltInKey = (key: string) =>
-  /^(?:C|CT|P|M|DL)-/.test(key.trim().toUpperCase()) ? sectionOfKey(key) : null;
-
-const encodeReferences = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
-
-// Exactly the key or the unambiguous displayed number; a row outside the viewer looks absent.
-export const resolveSections = Effect.fn("KinShell.resolveSections")(function* (
-  orgId: KinOrgId,
-  references: ReadonlySet<string>,
-  viewer: KinViewer,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  type Row = SectionRegister & {
-    readonly key: string;
-    readonly number: string | null;
-    readonly visible: number;
-  };
-  const rows =
-    references.size === 0
-      ? []
-      : yield* sql<Row>`
-    WITH wanted AS (SELECT value FROM json_each(${yield* encodeReferences([...references])}))
-    SELECT r.key, CASE WHEN ${listNumberSeenBy(sql, viewer)}
-        THEN json_extract(r.fields_json, '$.number') END AS number, ${registerSectionColumns(sql)},
-      ${seenBy(sql, viewer)} AS visible
-    FROM kin_records r
-    LEFT JOIN kin_registers g ON g.org_id = r.org_id AND g.register_id = r.register_id
-    WHERE r.org_id = ${orgId}
-      AND (r.key IN (SELECT upper(value) FROM wanted)
-        OR json_extract(r.fields_json, '$.number') IN (SELECT value FROM wanted))
-    ORDER BY r.key`;
-  const keys = new Map(rows.map((row) => [row.key, row]));
-  const numbers = new Map<string, Row | null>();
-  for (const row of rows)
-    if (row.number !== null) numbers.set(row.number, numbers.has(row.number) ? null : row);
-  return (reference: string) => {
-    const row = keys.get(reference.toUpperCase()) ?? numbers.get(reference);
-    return row?.visible === 1 ? sectionOfRegister(row) : sectionOfBuiltInKey(reference);
-  };
-});

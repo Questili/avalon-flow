@@ -104,6 +104,8 @@ import * as FilesSandbox from "./storage/FilesSandbox.ts";
 import * as SandboxMaterializer from "./storage/SandboxMaterializer.ts";
 import * as KinWhy from "./agentReasons/KinWhy.ts";
 import * as Operations from "./operations/Operations.ts";
+import * as ActionGateway from "./operations/ActionGateway.ts";
+import * as OAuthVault from "./connections/OAuthVault.ts";
 import { fenceLayer } from "./fence/scope.ts";
 import * as ScopedMemoryStore from "./storage/ScopedMemoryStore.ts";
 
@@ -293,6 +295,18 @@ const enabled = Layer.effect(
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
+      // A person's sealed proposals (`kin.ui.propose`), run only on their own Confirm.
+      Layer.merge(
+        ActionGateway.layer.pipe(
+          Layer.provide(Operations.layer),
+          Layer.provide(
+            OAuthVault.layer.pipe(
+              Layer.provide(ConnectionSecrets.layer),
+              Layer.provide(ServerSecretStore.layer),
+            ),
+          ),
+        ),
+      ),
       Layer.merge(KinFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(KinScheduled.layer),
       Layer.merge(KinNumbers.layer),

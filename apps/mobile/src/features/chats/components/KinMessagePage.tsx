@@ -6,7 +6,7 @@ import {
   kinImageText,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinFromOutside } from "../kinFromOutside";
-import { kinDocPieceKey, kinDocPieces } from "@t3tools/client-runtime/kin/kinDocs";
+import { kinDocPieceKey, kinMessagePieces } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinLinkHostsShown } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import {
   kinBriefFold,
@@ -19,6 +19,8 @@ import {
   KinOrgId,
   type EnvironmentId,
   type KinEmbed,
+  type KinUiRef,
+  type KinUiSubscribeInput,
   type KinMessageLink,
   type KinMessageLinkTarget,
 } from "@t3tools/contracts";
@@ -134,6 +136,9 @@ type PageText = Omit<Parameters<typeof KinLinkedText>[0], "markdown"> & {
   /** The whole body and its figures, so a block in any part finds the figure drawn for it. */
   readonly body: string;
   readonly embeds: ReadonlyArray<KinEmbed> | undefined;
+  readonly ui?: readonly KinUiRef[] | undefined;
+  readonly uiTarget?: Pick<KinUiSubscribeInput, "chatId" | "messageId"> | undefined;
+  readonly onUiReply?: ((text: string) => void) | undefined;
   /** Where a figure's file is; null draws figures as their titles, as a draft does. */
   readonly where: { readonly environmentId: EnvironmentId; readonly orgId: string } | null;
 };
@@ -141,7 +146,7 @@ type PageText = Omit<Parameters<typeof KinLinkedText>[0], "markdown"> & {
 /** A stretch of a page: its words with their links, and each figure in its place. */
 function KinPageText(props: PageText & { readonly markdown: string }) {
   const { where } = props;
-  return kinDocPieces(props.markdown, props).map((piece, index) => (
+  return kinMessagePieces(props.markdown, props).map((piece, index) => (
     <Fragment key={kinDocPieceKey(piece, index)}>
       {piece.type === "text" ? (
         <KinLinkedText {...props} markdown={piece.text} />
@@ -150,6 +155,8 @@ function KinPageText(props: PageText & { readonly markdown: string }) {
           environmentId={where.environmentId}
           orgId={KinOrgId.make(where.orgId)}
           embed={piece.embed}
+          uiTarget={props.uiTarget}
+          onUiReply={props.onUiReply}
         />
       )}
     </Fragment>

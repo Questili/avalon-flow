@@ -35,7 +35,7 @@ const encodeRelay = Schema.encodeEffect(Schema.fromJsonString(KinMessageRelay));
  * `personId`'s quiet hours, working hours, and away status on their own clock.
  * Quiet hours, outside working hours, and away silence alerts only; messages always post immediately.
  */
-export const personQuietSettings = Effect.fn("KinQuiet.config")(function* (
+const personQuietSettings = Effect.fn("KinQuiet.config")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {

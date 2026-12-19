@@ -164,6 +164,7 @@ const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "kin_skip",
   "kin_chart",
   "kin_visual",
+  "kin_ui",
   "kin_connection_tools",
   "kin_connection_call",
   // A reminder in their own chat, which runs private to them too (`inheritPrivacy`).

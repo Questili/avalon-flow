@@ -37,7 +37,7 @@ import type { KinSynced } from "../kinStreams.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
 
 /** The start of the reader's day at `nowMs`, for day dividers and the first view's cut. */
-export function kinDayStart(nowMs: number): Date {
+function kinDayStart(nowMs: number): Date {
   const day = new Date(nowMs);
   day.setHours(0, 0, 0, 0);
   return day;

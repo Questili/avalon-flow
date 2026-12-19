@@ -10,9 +10,13 @@ import {
   KinTaskCardState,
   KinOwnerCheckCard,
   KinVisualCardState,
+  KinUiRef,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+/** An unplaced `kin_ui` figure's own card: its reference only, never changed after it posts. */
+export const KIN_UI_CARD_TYPE = "ui";
 
 const schemas = new Map<string, Schema.Codec<unknown>>([
   ["task", KinTaskCardState],
@@ -24,6 +28,7 @@ const schemas = new Map<string, Schema.Codec<unknown>>([
   ["doc", KinDocCardState],
   ["chart", KinChartCardState],
   ["visual", KinVisualCardState],
+  [KIN_UI_CARD_TYPE, KinUiRef],
 ]);
 
 export const validateState = Effect.fn("KinWidgetRegistry.validateState")(function* (

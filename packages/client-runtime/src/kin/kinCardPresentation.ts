@@ -15,6 +15,7 @@ import {
   KinScheduledTaskCard,
   KinTaskCardState,
   kinTaskCardActive,
+  KinUiRef,
   KinVisualCardState,
   type EnvironmentId,
   type KinMessage,
@@ -104,6 +105,7 @@ export type KinCardView =
   | { readonly kind: "choice"; readonly choice: KinChoiceCardView }
   | { readonly kind: "country"; readonly country: KinCountryCardView }
   | { readonly kind: "chart"; readonly chart: KinChartView }
+  | { readonly kind: "ui"; readonly ref: KinUiRef; readonly widget: KinWidget }
   | { readonly kind: "visual"; readonly orgId: KinOrgId; readonly visual: KinVisualCardState }
   | { readonly kind: "digest"; readonly digest: KinDigestCardView }
   | { readonly kind: "memory_changes"; readonly changes: KinMemoryChangesCardView }
@@ -134,6 +136,7 @@ const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: KinTas
 
 const decodeTaskState = Schema.decodeUnknownOption(KinTaskCardState);
 const decodeRoutine = Schema.decodeUnknownOption(KinRoutineCard);
+const decodeUi = Schema.decodeUnknownOption(KinUiRef);
 const decodeVisual = Schema.decodeUnknownOption(KinVisualCardState);
 const decodeSecretRequest = Schema.decodeUnknownOption(KinSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(KinReminderCard);
@@ -541,7 +544,8 @@ function unknown(widget: KinWidget, resolve: M): KinCardView {
   const state: unknown = widget.state;
   if (typeof state !== "object" || state === null)
     return { kind: "unknown", text: resolve(KIN_UPDATE_CARD_TEXT) };
-  for (const field of PLAIN_FIELDS) {
+  const fields = widget.type === "ui" ? ["fallback", ...PLAIN_FIELDS] : PLAIN_FIELDS;
+  for (const field of fields) {
     const value: unknown = Reflect.get(state, field);
     const text = typeof value === "string" ? clamp(value, 280) : "";
     if (text !== "") return { kind: "unknown", text };
@@ -658,6 +662,10 @@ function kinLiveCardView(
     case "chart": {
       const chart = kinChartCardView(widget);
       return chart === null ? unknown(widget, resolve) : { kind: "chart", chart };
+    }
+    case "ui": {
+      const ref = decodeUi(widget.state);
+      return Option.isSome(ref) ? { kind: "ui", ref: ref.value, widget } : unknown(widget, resolve);
     }
     case "visual": {
       const visual = decodeVisual(widget.state);

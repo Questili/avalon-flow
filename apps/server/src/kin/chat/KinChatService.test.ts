@@ -35,6 +35,7 @@ import {
   KinAgentId,
   KinChatId,
   KinMemberId,
+  KinUiProgram,
   type KinChatListEvent,
   type KinChatStreamEvent,
   KinActionId,
@@ -104,6 +105,15 @@ const decodeKinMemberId = Schema.decodeSync(KinMemberId);
 const decodeThreadId = Schema.decodeSync(ThreadId);
 const decodeTask = Schema.decodeUnknownEffect(KinTaskCardState);
 const decodeSend = Schema.decodeUnknownEffect(KinMessagesSendInput);
+const uiPlan = Schema.decodeSync(KinUiProgram)({
+  v: 1,
+  title: "Plan",
+  fallback: "A one-step plan.",
+  root: "main",
+  state: [],
+  data: [{ id: "plan", source: "static", columns: ["step"], rows: [["Invented cell"]] }],
+  nodes: [{ id: "main", kind: "table", data: "plan", columns: [{ field: "step", label: "Step" }] }],
+});
 const database = authorityLayer;
 const repositories = Layer.provideMerge(Repository.layer, database);
 const dependencies = Layer.provideMerge(Layer.merge(Hub.layer, RefreshHub.layer), repositories);
@@ -2132,6 +2142,34 @@ describe("KinChatService", () => {
           yield* service.visual(inTurn, { ...input, clientMessageId: "visual-plain" }),
           plain,
         );
+        // A figure and a page in one reply: the page keeps its place among the doc blocks, and
+        // the figure travels only as its reference, never its program or rows.
+        const ui = yield* service.stageUi(inTurn, {
+          chatId: chat.chatId,
+          clientMessageId: "ui-1",
+          program: uiPlan,
+        });
+        const page = yield* service.visual(inTurn, { ...input, clientMessageId: "visual-mixed" });
+        if (!("figure" in page)) return assert.fail("Expected a staged visual");
+        const mixed = yield* service.send(inTurn, {
+          chatId: chat.chatId,
+          body: `Both.\n\n${ui.figure}\n\n${page.figure}\n\n\`\`\`kin_ui Typed\nf_typedtyped\n\`\`\``,
+          clientMessageId: "mixed-reply",
+          placeReplyFigures: true,
+          intent: "answer",
+        });
+        assert.lengthOf(mixed.embeds ?? [], 1);
+        assert.deepInclude(mixed.embeds?.[0], { _tag: "visual" });
+        assert.deepStrictEqual(
+          mixed.ui?.map((one) => [one._tag, one.title]),
+          [["ui", "Plan"]],
+        );
+        assert.notInclude(JSON.stringify(mixed), "Invented cell");
+        // The figure's stored program now belongs to this message, where its readers look it up.
+        const [kept] = yield* sql<{ messageId: string | null }>`SELECT message_id AS "messageId"
+          FROM kin_turn_figures WHERE org_id = ${person.orgId} AND figure_id = ${mixed.ui?.[0]?.figureId ?? ""}`;
+        assert.strictEqual(kept?.messageId, mixed.messageId);
+        assert.notInclude(mixed.body, "```kin_ui Typed");
       }).pipe(Effect.provide(attachmentLayer)),
   );
 

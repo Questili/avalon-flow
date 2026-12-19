@@ -1,4 +1,4 @@
-import { scanKinDocFences } from "./kinDocFences.ts";
+import { scanKinMessageFences } from "./kinDocFences.ts";
 import { KIN_FIGURE_SCHEME } from "./kinEmbed.ts";
 
 /**
@@ -89,7 +89,7 @@ export function kinPageSections(body: string): ReadonlyArray<KinPageSection> {
  * more items in lists, or is long and in several paragraphs; anything else is a bubble.
  */
 export function kinPageShape(body: string): KinPageShape {
-  if (scanKinDocFences(body).found.length > 0) return "page";
+  if (scanKinMessageFences(body).found.length > 0) return "page";
   let fenced = false;
   let items = 0;
   let paragraphs = 0;
@@ -119,7 +119,8 @@ export function kinReplyBubbles(body: string): ReadonlyArray<string> {
   const text = body.trim();
   if (text === "") return [];
   if (/^(?:\t| {4})[ \t]*\S/m.test(body)) return [body.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd()];
-  if (scanKinDocFences(text).found.length > 0 || text.includes(KIN_FIGURE_SCHEME)) return [text];
+  if (scanKinMessageFences(text).found.length > 0 || text.includes(KIN_FIGURE_SCHEME))
+    return [text];
   for (const line of text.split("\n")) {
     if (
       FENCE.test(line) ||
@@ -307,7 +308,7 @@ const firstLine = (markdown: string) =>
  */
 export function kinPageGist(body: string): string {
   const plain = kinPlainBody(body);
-  if (plain.trim() === "") return scanKinDocFences(body).found[0]?.block.info ?? "";
+  if (plain.trim() === "") return scanKinMessageFences(body).found[0]?.block.info ?? "";
   body = plain;
   const sections = kinPageSections(body);
   const needs = sections.find(
@@ -351,7 +352,7 @@ export const KIN_CODE_SPAN = /(?<!`)(`+) ([\s\S]*?) \1(?!`)/g;
 export const kinShownText = (text: string) => text.replace(KIN_CODE_SPAN, "$2");
 
 export function kinPlainBody(body: string): string {
-  const { lines, found } = scanKinDocFences(body);
+  const { lines, found } = scanKinMessageFences(body);
   if (found.length === 0) return body;
   let at = 0;
   const text = found.flatMap(({ from, to }) => {

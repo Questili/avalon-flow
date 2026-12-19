@@ -37,10 +37,7 @@ const used = Effect.fn("KinTags.used")(function* (orgId: KinOrgId, viewer: KinVi
 });
 
 /** Each tag in use by this viewer's sight once, folded to the spelling first used. */
-export const companyTags = Effect.fn("KinTags.company")(function* (
-  orgId: KinOrgId,
-  viewer: KinViewer,
-) {
+const companyTags = Effect.fn("KinTags.company")(function* (orgId: KinOrgId, viewer: KinViewer) {
   const spelled = new Map<string, string>();
   for (const tag of yield* used(orgId, viewer)) {
     const fold = tagFold(tag);

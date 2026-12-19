@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinAskWidgetView, kinHasAskBlocks } from "@t3tools/client-runtime/kin/kinAskBlocks";
+import { KIN_CHOICE_INLINE_COPY } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import type { KinChatDocks } from "@t3tools/client-runtime/kin/react/useKinChatDocks";
 import { kinOwnerLevel, type EnvironmentId, type KinPersonId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -26,13 +27,14 @@ export function KinApprovalDock({
   direct,
 }: KinApprovalDockProps) {
   const gt = useGT();
+  const m = useMessages();
   const [collapsed, setCollapsed] = useState(true);
   const access = useAtomValue(kinAccessAtom(connectionAtomRuntime, environmentId));
   const { item, positionLabel } = docks;
   if (item === null || viewerPersonId === null || !item.widget.awaiting.includes(viewerPersonId))
     return null;
   const { widget } = item;
-  const heading = item.kind === "approval" ? gt`Review before confirming` : gt`Question for you`;
+  const heading = m(KIN_CHOICE_INLINE_COPY.dockHeading[item.kind]);
   return (
     <View className="max-h-[40%] shrink rounded-[20px] bg-card-alt">
       <View className="flex-row items-center px-2">

@@ -50,6 +50,7 @@ import type { KinFiles } from "./files/KinFiles.ts";
 import type { KinNumbers } from "./numbers/KinNumbers.ts";
 import type { KinWhy } from "./agentReasons/KinWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
+import type { ActionGateway } from "./operations/ActionGateway.ts";
 import type { AgentFence } from "./fence/AgentFence.ts";
 import type { BlobStore } from "./storage/BlobStore.ts";
 import type { ScopedMemoryStore } from "./storage/ScopedMemoryStore.ts";
@@ -59,6 +60,7 @@ export type Services =
   | BlobStore
   | ScopedMemoryStore
   | Operations
+  | ActionGateway
   | KinWhy
   | KinAsks
   | KinNumbers

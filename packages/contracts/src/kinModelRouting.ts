@@ -6,7 +6,7 @@ import { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION } from "./kinSessionSettings.ts"
  * The kinds of work an agent's turn can be. Routine lanes run often and write nothing a person
  * reads first, so they go to the host's lighter model; the rest stay on the agent's own model.
  */
-export const KIN_WORK_LANES = ["routine", "background", "triage", "lead", "complex"] as const;
+const KIN_WORK_LANES = ["routine", "background", "triage", "lead", "complex"] as const;
 export type KinWorkLane = (typeof KIN_WORK_LANES)[number];
 export type KinModelTier = "routine" | "flagship";
 
@@ -17,7 +17,7 @@ export const kinLaneTier = (lane: KinWorkLane): KinModelTier =>
  * The host's routine model from its setting: absent is the built-in default, `null` is each
  * agent's own model.
  */
-export const kinRoutineModel = (setting: ModelSelection | null | undefined) =>
+const kinRoutineModel = (setting: ModelSelection | null | undefined) =>
   setting === undefined ? DEFAULT_KIN_BACKGROUND_MODEL_SELECTION : setting;
 
 export interface KinModelRouteInput {
