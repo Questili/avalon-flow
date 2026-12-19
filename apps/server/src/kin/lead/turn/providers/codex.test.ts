@@ -215,6 +215,7 @@ it.effect(
           });
           assert.notProperty(config, "mcp_servers.t3-code-rare");
           assert.notProperty(config, "mcp_servers.t3-code-direct");
+          assert.notProperty(config, "mcp_servers.t3-code-direct.enabled");
           // No skills: Claude's Kin sessions load no setting sources.
           assert.strictEqual(config["skills.include_instructions"], false);
           const servers = Object.entries(config).filter(
