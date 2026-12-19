@@ -22,6 +22,7 @@ import { KinShell } from "../shell/KinShell.ts";
 import { defineList, updateList } from "../work/ownerMoney.ts";
 import * as Work from "../work/ownerWork.ts";
 import { discuss, pruneRecordDiscussAccess } from "../work/taskDiscuss.ts";
+import * as KinSpaces from "./KinSpaces.ts";
 
 const at = "2026-12-01T12:00:00.000Z";
 const company = Effect.gen(function* () {
@@ -184,6 +185,7 @@ it.effect.each([
   "handover",
   "place",
   "discussion",
+  "shape",
   "entry",
 ] as const)(
   `%s: the policy transaction removes the reader and their agent before another message`,
@@ -293,6 +295,30 @@ it.effect.each([
             rev,
             ...(change === "private" ? { team: false } : { discussion: false }),
           });
+        } else if (change === "shape") {
+          const shapeCaller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+          if (!("_tag" in shapeCaller)) {
+            const space = "team-inspections000001";
+            const listRef = `list:${list}` as const;
+            const created = yield* KinSpaces.shape(shapeCaller, {
+              orgId,
+              space: "tasks",
+              team: true,
+              rev: 0,
+              create: { id: space, name: "Inspections", list: listRef },
+            });
+            assert.isTrue(created.ok);
+            const shaped = yield* KinSpaces.shape(shapeCaller, {
+              orgId,
+              space,
+              team: true,
+              rev: created.rev,
+              register: { list: listRef, rev, discussion: false },
+            });
+            assert.isTrue(shaped.ok);
+          } else {
+            return assert.fail("Expected owner shape caller");
+          }
         } else if (change === "entry") {
           yield* Work.update([owner], { orgId, key: made.key, rev: made.rev, sensitive: true });
         } else if (change === "section") {
@@ -325,7 +351,7 @@ it.effect.each([
         const active = (yield* repo.listMembers(result.chat)).filter((m) => m.leftAt === null);
         assert.deepStrictEqual(
           active.map((m) => m.principal),
-          change === "discussion" || change === "section"
+          change === "discussion" || change === "shape" || change === "section"
             ? []
             : [{ _tag: "person", personId: owner.personId }],
         );

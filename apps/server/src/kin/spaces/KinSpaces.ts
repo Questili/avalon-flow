@@ -1622,9 +1622,19 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         };
         const problem = checkFeatures(next);
         if (problem) return yield* problem;
-        const [updated] =
-          yield* sql`UPDATE kin_registers SET definition_json=${yield* encodeDefinition(next)}, rev=rev+1
-          WHERE org_id=${orgId} AND register_id=${def.id} AND rev=${rev} RETURNING rev`;
+        const encoded = yield* encodeDefinition(next);
+        const updated = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const [row] = yield* sql`UPDATE kin_registers SET definition_json=${encoded}, rev=rev+1
+              WHERE org_id=${orgId} AND register_id=${def.id} AND rev=${rev} RETURNING rev`;
+            if (!row) return false;
+            const { pruneRecordDiscussAccess } = yield* Effect.promise(
+              () => import("../work/taskDiscuss.ts"),
+            );
+            yield* pruneRecordDiscussAccess(orgId, { registerId: def.id });
+            return true;
+          }),
+        );
         if (!updated) return yield* invalid("This list changed. Open it again.");
         yield* refresh.touch(orgId, "workLists");
         return { ok: true as const, rev: now.rev, receipt: "List settings updated" };
