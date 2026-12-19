@@ -1648,6 +1648,16 @@ export function makeKinClient<R, ER>(
         return yield* readKinAskInPlace(readAsk({ askId: input.askId }));
       }),
     }),
+    taskCardCancel: createKinRpcCommand(runtime, {
+      label: "kin:task-card-cancel",
+      tag: KIN_CHAT_WS_METHODS.taskCardCancel,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.widgetId },
+    }),
+    taskCardSteer: createKinRpcCommand(runtime, {
+      label: "kin:task-card-steer",
+      tag: KIN_CHAT_WS_METHODS.taskCardSteer,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.widgetId },
+    }),
     widgetAction: createKinRpcCommand(runtime, {
       label: "kin:widget-action",
       tag: KIN_CHAT_WS_METHODS.widgetsAct,

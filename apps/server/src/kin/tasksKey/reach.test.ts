@@ -515,6 +515,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.asks.get": ["read_chat", "list_needs_you"],
   "kin.asks.dismissAll": "stays in the app: 1 (tapping a card)",
   "kin.widgets.act": ["answer_card"],
+  "kin.taskCard.cancel": "stays in the app: 5 (running agent turns)",
+  "kin.taskCard.steer": "stays in the app: 5 (running agent turns)",
   "kin.messages.react":
     "stays in the app: 1 (tapping a card) (a reaction is an answer to an agent's ask)",
   "kin.groups.create": "stays in the app: 3 (people, roles, switches, invitations, removing)",

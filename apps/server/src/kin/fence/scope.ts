@@ -16,7 +16,7 @@ import { agentFenceSwitchedOn } from "./switch.ts";
 /** The server's one AgentFence, shared by Kin's services and the agent scope below. */
 export const fenceLayer = agentFenceLayer();
 
-/** The sign-in list a session's driver runs under inside the fence; the runner knows no others. */
+/** OpenCode and ACP have no dedicated credential proxy. Never borrow a model vendor's sign-in. */
 export const agentFenceProvider = (driver: string): AgentFenceProviderId =>
   driver === "claudeAgent" ? "claude" : driver === "codex" ? "codex" : "none";
 

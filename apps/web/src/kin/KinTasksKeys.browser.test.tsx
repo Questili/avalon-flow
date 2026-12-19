@@ -119,7 +119,14 @@ describe("coding agent keys on your own profile", () => {
     await expect
       .element(guide.getByText("Each line has YOUR_KEY where your key goes.", { exact: false }))
       .toBeVisible();
-    for (const agent of ["Claude Code", "Codex", "Cursor", "Another MCP client"]) {
+    for (const agent of [
+      "Claude Code",
+      "Antigravity (agy)",
+      "Codex",
+      "OpenCode",
+      "Cursor",
+      "Another MCP client",
+    ]) {
       await expect.element(guide.getByLabelText(agent, { exact: true })).toBeVisible();
     }
     await expect

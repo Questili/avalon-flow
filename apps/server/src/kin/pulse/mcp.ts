@@ -41,7 +41,7 @@ import {
   turnPeople,
 } from "../lead/Audience.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { accessOf, accessSql } from "../people/KinAccess.ts";
+import { accessOf, accessSql, isOwnerLevelSql } from "../people/KinAccess.ts";
 import { type Lead, leadTool } from "../work/leadWork.ts";
 import { declineLine, liftDecline, recordDecline } from "./declines.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
@@ -172,16 +172,15 @@ const WAITS_KIND: Record<string, string> = {
 };
 
 /**
- * In a co-owner's own turn at the owner's level, what waits on the owner alone (the rows of
- * `listOwnersOpenWaiting` with `waitsFor`): so the agent says whom it waits for, and that only
- * they answer it. An owner-level ask there is hers too, told as hers (`openAskLines`).
- * Undefined for anyone else's turn.
+ * In an owner's or co-owner's own turn, what waits on another owner-level person alone (the rows
+ * of `listOwnersOpenWaiting` with `waitsFor`): so the agent says whom it waits for, and that only
+ * they answer it. An owner-level ask is theirs too (`openAskLines`). Undefined for anyone else.
  */
 const waitsForOwner = Effect.fnUntraced(function* (lead: Lead) {
   if ((yield* effectiveAudience(lead)) !== "owner_only") return undefined;
   const asker = yield* turnAsker(lead);
-  if (asker === null || (yield* accessOf(lead.orgId, KinPersonId.make(asker))) !== "co_owner")
-    return undefined;
+  const access = asker === null ? undefined : yield* accessOf(lead.orgId, KinPersonId.make(asker));
+  if (asker === null || (access !== "owner" && access !== "co_owner")) return undefined;
   const kin = yield* KinServer;
   if (Option.isNone(kin.services)) return undefined;
   const repo = Context.get(kin.services.value, KinChatRepository);
@@ -195,9 +194,12 @@ const waitsForOwner = Effect.fnUntraced(function* (lead: Lead) {
   );
   const sql = yield* SqlClient.SqlClient;
   const [named] = yield* sql<{ name: string }>`SELECT p.display_name AS name FROM kin_people p
-    WHERE p.org_id = ${lead.orgId} AND p.removed_at IS NULL
-      AND ${sql.literal(accessSql("p"))} = 'owner' ORDER BY p.person_id LIMIT 1`;
-  const person = theirs[0]?.waitsFor?.name ?? named?.name ?? "the owner";
+    WHERE p.org_id = ${lead.orgId} AND p.removed_at IS NULL AND p.person_id <> ${asker}
+      AND ${sql.literal(isOwnerLevelSql("p"))}
+    ORDER BY ${sql.literal(accessSql("p"))} = 'owner' DESC, p.person_id LIMIT 1`;
+  // The owner hears only what waits on a co-owner; a co-owner also hears that nothing does.
+  if (theirs.length === 0 && (access === "owner" || named === undefined)) return undefined;
+  const person = theirs[0]?.waitsFor?.name ?? named?.name ?? "the other owners";
   const [me] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${lead.orgId} AND person_id = ${asker}`;
   const asking = me?.name ?? "the co-owner";

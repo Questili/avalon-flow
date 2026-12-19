@@ -42,6 +42,7 @@ import {
 } from "@t3tools/contracts";
 import type { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -1156,9 +1157,29 @@ function unwrapData<A>(operation: string, result: { readonly data?: A }): NonNul
   return result.data as NonNullable<A>;
 }
 
+type Connect = OpenCodeRuntime.OpenCodeRuntime["Service"]["connectToOpenCodeServer"];
+interface OpenCodeSessionShape {
+  readonly connect: (base: Connect) => Connect;
+  readonly system: string | undefined;
+  readonly includeUserServers: boolean;
+  readonly permission: PermissionRuleset;
+  readonly answer: (
+    request: PermissionRequest,
+  ) => Effect.Effect<{ requestID: string; reply: "once" | "reject"; message?: string }>;
+}
+export const OpenCodeSessionShaper = Context.Reference<
+  (
+    thread: ThreadId,
+    environment: NodeJS.ProcessEnv,
+  ) => Effect.Effect<OpenCodeSessionShape | undefined, Error>
+>("@t3tools/provider-opencode/OpenCodeSessionShaper", {
+  defaultValue: () => () => Effect.undefined,
+});
+
 export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
   options: OpenCodeAdapterOptions,
 ) {
+  const shapeSession = yield* OpenCodeSessionShaper;
   const runtime = yield* OpenCodeRuntime.OpenCodeRuntime;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
@@ -1195,7 +1216,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         const scope = yield* Effect.scope;
         const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
-        const connection = yield* runtime.connectToOpenCodeServer({
+        const shape = yield* shapeSession(input.threadId, options.environment);
+        const connect = runtime.connectToOpenCodeServer;
+        const connection = yield* (shape?.connect(connect) ?? connect)({
           binaryPath: options.settings.binaryPath,
           directory: cwd,
           serverUrl: options.settings.serverUrl,
@@ -1249,7 +1272,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         // that switched them off, so it gets none, like T3's own. One that fails
         // to register must not stop the session.
         yield* Effect.forEach(
-          connection.external ? [] : (mcpSession?.tools?.servers ?? []),
+          connection.external || shape?.includeUserServers === false
+            ? []
+            : (mcpSession?.tools?.servers ?? []),
           (server) =>
             OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
               client.mcp.add({
@@ -1786,7 +1811,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               () => client.session.get({ sessionID: childSessionId }),
             );
             const nativeChildSession = unwrapData("session.get", childSessionResponse);
-            const parentRules = yield* parentPermissionRules(state, turn.runtimePolicy);
+            const parentRules =
+              shape?.permission ?? (yield* parentPermissionRules(state, turn.runtimePolicy));
             const knownChild = threads.get(childSessionId);
             const resumedChild = knownChild?.parentSubagent == null ? undefined : knownChild;
             const resumingUnknownChild =
@@ -3307,6 +3333,15 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               return;
             }
             case "permission.asked":
+              if (shape) {
+                const answer = yield* shape.answer(event.properties);
+                yield* sdkCall(
+                  "permission.reply",
+                  { requestID: answer.requestID, reply: answer.reply },
+                  (signal) => client.permission.reply(answer, { signal }),
+                );
+                return;
+              }
               yield* routeRuntimeRequest(event.properties.id, event.properties.sessionID, {
                 type: "permission",
                 value: event.properties,
@@ -3632,7 +3667,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           state: OpenCodeThreadState,
           policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
         ) {
-          const parentRules = yield* parentPermissionRules(state, policy);
+          const parentRules = shape?.permission ?? (yield* parentPermissionRules(state, policy));
           const pending = [state];
           for (let target = pending.pop(); target !== undefined; target = pending.pop()) {
             const previous = target.permission;
@@ -3771,6 +3806,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ]
               .filter(Boolean)
               .join("\n\n"),
+            ...(shape?.system === undefined ? {} : { system: shape.system }),
           };
         };
 
@@ -4509,7 +4545,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               }
               const disabledSkills =
                 (yield* mcpSessions.read(threadInput.threadId))?.tools?.disabledSkills ?? [];
-              const permission = openCodePermissionRules(threadInput.runtimePolicy, disabledSkills);
+              const permission =
+                shape?.permission ??
+                openCodePermissionRules(threadInput.runtimePolicy, disabledSkills);
               // OpenCode generates a title only when session.create leaves it unset.
               const response = yield* sdkCall("session.create", { permission }, () =>
                 client.session.create({ permission }),
@@ -5254,7 +5292,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 yield* sdkCall("session.update", { sessionID: fork.id }, () =>
                   client.session.update({
                     sessionID: fork.id,
-                    permission: openCodePermissionRules(input.runtimePolicy, disabledSkills),
+                    permission:
+                      shape?.permission ??
+                      openCodePermissionRules(input.runtimePolicy, disabledSkills),
                   }),
                 );
                 retainedThread = {

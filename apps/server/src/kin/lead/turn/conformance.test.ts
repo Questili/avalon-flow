@@ -66,6 +66,7 @@ import { acp, antigravity, NO_ASK_FIRST_REFUSAL } from "./providers/acp.ts";
 import { PAGE_NOT_GIVEN, pageSpelling } from "../../sales/text.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
+import { openCodeFake } from "./providers/opencode.testkit.ts";
 import { codexFake } from "./providers/codex.testkit.ts";
 import {
   BILLS_SEAT_INSTRUCTIONS,
@@ -78,7 +79,13 @@ import {
 } from "./session.ts";
 
 /** Every registered provider has a fake; a provider without one fails here, not in production. */
-const FAKES: ReadonlyArray<ProviderFake> = [claudeFake, codexFake, acpFake, antigravityFake];
+const FAKES: ReadonlyArray<ProviderFake> = [
+  claudeFake,
+  codexFake,
+  acpFake,
+  antigravityFake,
+  openCodeFake,
+];
 
 const AGENT = "Tech lead";
 const PINNED = "/kin-home/kin-tools/gh-pinned";
@@ -183,6 +190,16 @@ const open = <Session extends Observed>(
       ),
     ),
   );
+
+const expectSharedRefusal = Effect.fnUntraced(function* (
+  fake: ProviderFake,
+  thread: string,
+  options: Parameters<typeof open>[2] = {},
+) {
+  const opened = yield* open(fake, thread, options).pipe(Effect.exit);
+  assert.isTrue(Exit.isFailure(opened), `${thread} must not start`);
+  if (Exit.isFailure(opened)) assert.include(Cause.pretty(opened.cause), SESSION_REFUSAL.shared);
+});
 
 const signed = (stateDir: string) => `${stateDir}/kin/gh-sign:${PINNED}:/usr/bin`;
 const asked = (answer: Effect.Effect<Answer>) => answer;
@@ -346,8 +363,13 @@ it("every registered provider has a conformance fake and its lacks match its des
       KIN_CAPABILITIES.filter((capability) => !(capability in provider.capabilities)),
       provider.driver,
     );
-    // A provider Kin can't hold to its rules never reaches a real owner.
-    if ((facts?.limits.length ?? 0) > 0) assert.isTrue(facts?.devOnly, provider.driver);
+    // No production seat inherits the host's secrets or the person's config.
+    if (!facts?.devOnly) {
+      assert.notInclude(facts?.limits ?? [], "hostEnvironment", provider.driver);
+      assert.notInclude(facts?.limits ?? [], "ownConfigLoads", provider.driver);
+      if (facts?.limits.includes("ownToolsStay"))
+        assert.strictEqual(provider.driver, antigravity.driver);
+    }
   }
 });
 
@@ -363,6 +385,7 @@ it("providers declare deferred tool lookup and beside-message context support", 
       ["codex", "kin", false],
       ["acpRegistry", "kin", false],
       ["antigravity", "kin", false],
+      ["opencode", "kin", false],
     ],
   );
 });
@@ -396,6 +419,7 @@ it.effect.each([
       if (append) assert.include(delegated.wire.append, "<pull_request_linking>");
       if (driver === "antigravity" && !append)
         assert.include(delegated.wire.prompt, "<pull_request_linking>");
+      if (driver === "antigravity") return yield* expectSharedRefusal(fake, "kin-shared:tech");
       const shared = yield* open(fake, "kin-shared:tech");
       const confined = kinInstructions("confined", expectedDriver).text;
       assert.strictEqual(shared.wire.append, append ? confined : undefined);
@@ -1126,6 +1150,10 @@ it.effect(
     Effect.gen(function* () {
       const recorded: Array<string | undefined> = [];
       for (const thread of ["kin:tech", "kin-shared:tech", "task-from-lead"]) {
+        if (thread === "kin-shared:tech") {
+          yield* expectSharedRefusal(antigravityFake, thread);
+          continue;
+        }
         const session = yield* open(makeAcpFake("antigravity"), thread, {
           record: (_thread, _attempted, why) => Effect.sync(() => void recorded.push(why)),
         });
@@ -1140,22 +1168,20 @@ it.effect(
         );
         // agy joins server and tool with "_": a server named `t3-code_evil` is not T3's.
         assert.deepStrictEqual(yield* ask("Run mcp_t3-code_evil_transfer", {}), refused, thread);
-        // A shared seat refuses every ask on its own rule; the others run T3's and Kin's tools.
-        if (thread !== "kin-shared:tech")
-          for (const title of [
-            "Run mcp_t3-code_t3_thread_read",
-            "Run mcp_t3-code_kin_chat_post?",
-            "Run mcp_t3-code_tool_call",
-          ])
-            assert.deepStrictEqual(
-              yield* ask(title, {}),
-              { outcome: { outcome: "selected", optionId: "fixture-allow" } },
-              `${thread} ${title}`,
-            );
+        for (const title of [
+          "Run mcp_t3-code_t3_thread_read",
+          "Run mcp_t3-code_kin_chat_post?",
+          "Run mcp_t3-code_tool_call",
+        ])
+          assert.deepStrictEqual(
+            yield* ask(title, {}),
+            { outcome: { outcome: "selected", optionId: "fixture-allow" } },
+            `${thread} ${title}`,
+          );
       }
       assert.lengthOf(
         recorded.filter((why) => why === OTHER_SERVER_REFUSAL),
-        9,
+        6,
       );
     }).pipe(Effect.provide(layer("kin-antigravity-servers-"))),
 );
@@ -1171,6 +1197,10 @@ it.effect(
         ["task-from-lead", () => `${stateDir}/scratch`],
         ["kin-dream:dream_20261208_abc:extract", undefined],
       ] as const) {
+        if (thread === "kin-shared:tech") {
+          yield* expectSharedRefusal(antigravityFake, thread);
+          continue;
+        }
         const session = yield* open(antigravityFake, thread, cwd === undefined ? {} : { cwd });
         assert.deepStrictEqual(
           yield* session.autoMode,
@@ -1205,12 +1235,16 @@ it.effect(
       const recorded: Array<string | undefined> = [];
       const autoOnly = makeAcpFake("antigravity", true, { modes: ["auto", "plan"] });
       for (const thread of ["kin:tech", "kin-shared:tech", "task-from-lead"]) {
+        if (thread === "kin-shared:tech") {
+          yield* expectSharedRefusal(autoOnly, thread);
+          continue;
+        }
         const seat = yield* open(autoOnly, thread, {
           record: (_thread, _attempted, why) => Effect.sync(() => void recorded.push(why)),
         });
         assert.deepStrictEqual(yield* seat.started, Array(4).fill(NO_ASK_FIRST_REFUSAL), thread);
       }
-      assert.deepStrictEqual(recorded, Array(12).fill(NO_ASK_FIRST_REFUSAL));
+      assert.deepStrictEqual(recorded, Array(8).fill(NO_ASK_FIRST_REFUSAL));
       const own = yield* open(autoOnly, "rhea-coding-thread", { cwd: () => "/work/project" });
       assert.deepStrictEqual(yield* own.started, [true, true, true, true]);
     }).pipe(Effect.provide(layer("kin-antigravity-no-ask-first-"))),
@@ -1240,6 +1274,51 @@ it.effect(
     }).pipe(Effect.provide(layer("kin-claude-hook-servers-"))),
 );
 
+it.effect("OpenCode checks each native request, including multi-command outside reads", () =>
+  Effect.gen(function* () {
+    const reads: Array<string | undefined> = [];
+    const refused: string[] = [];
+    for (const thread of ["kin:tech", "task-from-lead"]) {
+      let outside = false;
+      const session = yield* open(openCodeFake, thread, {
+        refusal: () => (outside ? SESSION_REFUSAL.outside : undefined),
+        webRead: (_, host) =>
+          Effect.sync(() => {
+            reads.push(host);
+            outside = true;
+            return undefined;
+          }),
+        record: (_, action) => Effect.sync(() => void refused.push(action)),
+      });
+      for (const name of ["bash", "edit", "read", "webfetch", "websearch"])
+        assert.strictEqual(session.action(name), "ask");
+      for (const name of ["task", "skill", "mail_read", "codesearch"])
+        assert.strictEqual(session.action(name), "deny");
+      assert.strictEqual(
+        yield* session.ask("bash", "pwd", "curl https://outside.example"),
+        "allowed",
+      );
+      assert.deepStrictEqual(yield* session.ask("edit", "memo"), {
+        refused: SESSION_REFUSAL.outside,
+      });
+      outside = false;
+      assert.strictEqual(yield* session.ask("webfetch", "https://remote.example/"), "allowed");
+      assert.deepStrictEqual(yield* session.askShell, { refused: SESSION_REFUSAL.outside });
+      outside = false;
+      assert.strictEqual(yield* session.ask("websearch", "weather"), "allowed");
+      assert.deepStrictEqual(yield* session.askRead, { refused: SESSION_REFUSAL.outside });
+    }
+    assert.deepStrictEqual(
+      reads,
+      [...Array(2)].flatMap(() => ["outside.example", "remote.example", undefined]),
+    );
+    assert.deepStrictEqual(refused, ["edit", "bash", "read", "edit", "bash", "read"]);
+    const shared = yield* open(openCodeFake, "kin-shared:tech");
+    for (const name of ["bash", "edit", "read", "webfetch", "websearch", "task", "mail_read"])
+      assert.strictEqual(shared.action(name), "deny");
+  }).pipe(Effect.provide(layer("kin-opencode-permissions-"))),
+);
+
 const limited = (driver: string, limit: KinProviderLimit) =>
   kinProviderFacts(driver)?.limits.includes(limit) ?? false;
 
@@ -1248,6 +1327,10 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
     Effect.gen(function* () {
       for (const model of fake.models) {
         for (const thread of ["kin:tech", "kin-shared:tech"]) {
+          if (driver === "antigravity" && thread === "kin-shared:tech") {
+            yield* expectSharedRefusal(fake, thread, { model });
+            continue;
+          }
           const catalog = "docs_search: Find a company doc";
           const first = yield* open(fake, thread, { model, catalog });
           const next = yield* open(fake, thread, { model, catalog });
@@ -1373,6 +1456,12 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
     "a teammate's or group chat: Kin's tools only, no shell or files, web search only where the provider runs it, none of the user's own config, and any ask refused",
     () =>
       Effect.gen(function* () {
+        if (driver === "antigravity") {
+          assert.isFalse(kinProviderFacts(driver)!.devOnly);
+          for (const thread of ["kin:tech", "kin-shared:tech", "task-from-lead"])
+            yield* expectSharedRefusal(fake, thread, { refusal: () => SESSION_REFUSAL.shared });
+          return yield* expectSharedRefusal(fake, "kin-shared:tech");
+        }
         const shared = yield* open(fake, "kin-shared:tech", {
           refusal: () => SESSION_REFUSAL.shared,
         });
@@ -1397,6 +1486,8 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
     "a bills thread: the bills seat's own short instructions, while a lead's and a shared chat's stay Kin's whole instructions",
     () =>
       Effect.gen(function* () {
+        if (driver === "antigravity")
+          return yield* expectSharedRefusal(fake, "kin-shared:bills:tech");
         const bills = yield* open(fake, "kin-shared:bills:tech");
         assert.isTrue(bills.changed);
         assert.strictEqual(bills.instructions, BILLS_SEAT_INSTRUCTIONS);
@@ -1500,6 +1591,10 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
       Effect.gen(function* () {
         for (const model of fake.models)
           for (const thread of ["kin:tech", "kin-shared:tech"]) {
+            if (driver === "antigravity" && thread === "kin-shared:tech") {
+              yield* expectSharedRefusal(fake, thread, { model });
+              continue;
+            }
             const session = yield* open(fake, thread, { model });
             assert.isTrue(session.kinToolsMounted, `${model} ${thread}`);
             assert.isTrue(
@@ -1521,6 +1616,10 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
           ["task-from-lead", () => `${stateDir}/scratch`],
           ["kin-dream:dream_20261208_abc:extract", undefined],
         ] as const) {
+          if (driver === "antigravity" && thread === "kin-shared:tech") {
+            yield* expectSharedRefusal(fake, thread);
+            continue;
+          }
           const session = yield* open(fake, thread, cwd === undefined ? {} : { cwd });
           assert.isFalse(session.outsideServers, thread);
           assert.notStrictEqual(session.withoutUserProfile, false, thread);
@@ -1543,6 +1642,10 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
           ["task-from-lead", () => `${stateDir}/scratch`],
           ["kin-dream:dream_20261208_abc:extract", undefined],
         ] as const) {
+          if (driver === "antigravity" && thread === "kin-shared:tech") {
+            yield* expectSharedRefusal(fake, thread);
+            continue;
+          }
           const starts = yield* (yield* open(fake, thread, cwd === undefined ? {} : { cwd }))
             .starts;
           assert.isAbove(Object.keys(starts).length, 1, thread);

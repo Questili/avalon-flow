@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Struct from "effect/Struct";
 import * as Stream from "effect/Stream";
 import { reconnect } from "../followDomainEvents.ts";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -48,7 +49,7 @@ const start = Effect.gen(function* () {
             const next =
               shell === null
                 ? {
-                    ...state,
+                    ...Struct.omit(state, ["failure", "progress"]),
                     status: "cancelled" as const,
                     lastError: "Thread no longer available",
                     updatedAt,

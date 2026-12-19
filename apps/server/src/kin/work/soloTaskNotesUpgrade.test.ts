@@ -659,6 +659,7 @@ it.effect(
           // must send BOTH instead of silently deduplicating the second.
           const firstSend = yield* TasksKeyChat.sendMessage(zoyaKey, {
             task: task.key,
+            requestId: "upload-diff",
             files: [
               {
                 name: "diff.txt",
@@ -669,6 +670,7 @@ it.effect(
           });
           const secondSend = yield* TasksKeyChat.sendMessage(zoyaKey, {
             task: task.key,
+            requestId: "upload-diff",
             files: [
               {
                 name: "diff.txt",
@@ -679,9 +681,10 @@ it.effect(
           });
           assert.notStrictEqual(firstSend.message, secondSend.message);
 
-          // Exact retry of the same content bytes stays idempotent.
+          // Exact retry of the same requestId and content bytes stays idempotent.
           const retrySecond = yield* TasksKeyChat.sendMessage(zoyaKey, {
             task: task.key,
+            requestId: "upload-diff",
             files: [
               {
                 name: "diff.txt",

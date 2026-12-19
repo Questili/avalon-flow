@@ -1,4 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
+import { kinProviderOf } from "./turn/providers.ts";
 import { isOrgPaused } from "./orgState.ts";
 import {
   KinWakeupId,
@@ -93,7 +94,7 @@ export const warmSession = (gap: number | null) =>
 export function decideCarry(facts: CarryFacts) {
   const reason = !facts.enabled
     ? "off"
-    : facts.provider !== "claudeAgent"
+    : !kinProviderOf(facts.provider)?.sessionCarry
       ? "provider"
       : !facts.ownerThread && !facts.confined
         ? "thread"

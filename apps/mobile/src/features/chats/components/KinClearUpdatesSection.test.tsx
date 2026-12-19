@@ -1,7 +1,4 @@
-import {
-  KIN_CLEAR_UPDATES,
-  KIN_OTHER_PROVIDER_AGENTS,
-} from "@t3tools/client-runtime/kin/kinLeadPresentation";
+import { KIN_CLEAR_UPDATES } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { DEFAULT_SERVER_SETTINGS, EnvironmentId } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -82,35 +79,16 @@ describe("KinClearUpdatesSection", () => {
 });
 
 describe("KinOtherProvidersSection", () => {
-  it("follows kinNonClaudeAgents and writes it on flip", () => {
-    mocks.canWrite = true;
-    mocks.updateSettings.mockReset();
-
-    mocks.config = config(undefined, { kinNonClaudeAgents: false });
-    const off = renderOtherProviders();
-    expect(off).toMatchObject({
-      icon: "robot",
-      label: KIN_OTHER_PROVIDER_AGENTS.row,
-      subtitle: KIN_OTHER_PROVIDER_AGENTS.rowDetail("Providers"),
-      value: false,
-    });
-    const flipOn = off?.onValueChange as (next: boolean) => void;
-    flipOn(true);
-    expect(mocks.updateSettings).toHaveBeenCalledWith({
-      environmentId,
-      input: { patch: { kinNonClaudeAgents: true } },
-    });
-
-    mocks.config = config(undefined, { kinNonClaudeAgents: true });
-    const on = renderOtherProviders();
-    expect(on?.value).toBe(true);
-    const flipOff = on?.onValueChange as (next: boolean) => void;
-    flipOff(false);
-    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
-      environmentId,
-      input: { patch: { kinNonClaudeAgents: false } },
-    });
-  });
+  it.each([true, false])(
+    "hides the obsolete switch for either saved value (%s)",
+    (kinNonClaudeAgents) => {
+      mocks.canWrite = true;
+      mocks.config = config(undefined, { kinNonClaudeAgents });
+      mocks.updateSettings.mockReset();
+      expect(renderOtherProviders()).toBeNull();
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+    },
+  );
 
   it("hides the switch when the session cannot write settings (such as a member)", () => {
     mocks.canWrite = false;
@@ -118,7 +96,7 @@ describe("KinOtherProvidersSection", () => {
     expect(renderOtherProviders()).toBeNull();
   });
 
-  it("locks the switch when managed policy locks kinNonClaudeAgents and gates Providers on kinOnly", () => {
+  it("does not show a managed legacy switch under Agents or Providers", () => {
     mocks.canWrite = true;
     mocks.config = config(
       {
@@ -127,18 +105,12 @@ describe("KinOtherProvidersSection", () => {
       },
       { kinNonClaudeAgents: true },
     );
-    expect(renderOtherProviders()).toMatchObject({
-      label: KIN_OTHER_PROVIDER_AGENTS.row,
-      subtitle: `${KIN_OTHER_PROVIDER_AGENTS.rowDetail("Providers")}\nManaged by Tidewater Freight.`,
-      disabled: true,
-      value: true,
-    });
-
+    expect(renderOtherProviders()).toBeNull();
     mocks.row = null;
     renderToStaticMarkup(<KinProvidersOtherAgents targets={[{ environmentId }]} kinOnly={false} />);
     expect(mocks.row).toBeNull();
 
     renderToStaticMarkup(<KinProvidersOtherAgents targets={[{ environmentId }]} kinOnly />);
-    expect(mocks.row).toMatchObject({ label: KIN_OTHER_PROVIDER_AGENTS.row });
+    expect(mocks.row).toBeNull();
   });
 });

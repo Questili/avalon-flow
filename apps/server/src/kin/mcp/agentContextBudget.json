@@ -207,7 +207,7 @@
     },
     "kin_github_watch": {
       "desc": 344,
-      "schema": 169
+      "schema": 302
     },
     "kin_hand_off": {
       "desc": 1622,
@@ -251,7 +251,7 @@
     },
     "kin_relay": {
       "desc": 883,
-      "schema": 741
+      "schema": 768
     },
     "kin_schedule": {
       "desc": 859,
@@ -474,6 +474,7 @@
     "claudeAgent": 38459,
     "codex": 38321,
     "acpRegistry": 39919,
-    "antigravity": 38710
+    "antigravity": 38710,
+    "opencode": 38864
   }
 }

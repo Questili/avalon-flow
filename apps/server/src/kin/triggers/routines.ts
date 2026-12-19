@@ -9,7 +9,7 @@ import { isSqlError } from "effect/sql/SqlError";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinTriggerScheduler from "./KinTriggerScheduler.ts";
 import { reholdEveryoneAfter } from "./quietHold.ts";
-import { KIN_DEFAULT_QUIET_HOURS } from "./quietHours.ts";
+import { KIN_NO_QUIET_HOURS } from "./quietHours.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { keepAllDayDays } from "../work/allDayZone.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -81,7 +81,7 @@ const make = Effect.gen(function* () {
             fullRebuildWeekday: 0,
             ownerCheckWeekday: 1,
             ownerCheck: "09:00",
-            quietHours: KIN_DEFAULT_QUIET_HOURS,
+            quietHours: KIN_NO_QUIET_HOURS,
           }
         : {
             orgId,

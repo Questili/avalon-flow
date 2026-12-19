@@ -43,6 +43,7 @@ import {
   kinMessageLinks,
   kinNoteParts,
   kinPlainText,
+  kinViaCodingAgentBadge,
   kinWithdrawnLine,
   type KinFeedRow,
   type KinNoticeOpen,
@@ -344,6 +345,7 @@ function KinMessageBubbleRow(props: {
     deleted || message.afterReading === undefined
       ? null
       : m(kinChangedAfterReading(message.afterReading));
+  const viaCodingAgent = kinViaCodingAgentBadge(row);
   const hasBody = !deleted && message.body.trim().length > 0;
   const update = hasBody && !row.own && message.progress === true;
   const window = useWindowDimensions();
@@ -412,6 +414,7 @@ function KinMessageBubbleRow(props: {
       />
     ) : (
       <KinCardGroup
+        readOnly={props.readOnly === true}
         question={props.group.question}
         tasks={props.group.tasks}
         environmentId={props.environmentId}
@@ -609,6 +612,18 @@ function KinMessageBubbleRow(props: {
           }
         />
       ) : null}
+      {viaCodingAgent === null ? null : (
+        <View
+          accessible
+          accessibilityLabel={viaCodingAgent}
+          className="max-w-full flex-row items-center gap-1 rounded-full border border-border-subtle bg-subtle px-2.5 py-0.5"
+        >
+          <SymbolView name="terminal" size={11} tintColorClassName="accent-icon-muted" />
+          <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+            {viaCodingAgent}
+          </Text>
+        </View>
+      )}
       {attachments.length > 0 ? (
         <KinAttachments
           attachments={attachments}

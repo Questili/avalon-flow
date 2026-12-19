@@ -594,6 +594,7 @@ function KinLiveChat(props: {
         }
         members={groupMembers ?? summary?.members ?? []}
         mentionable={group ? screen.mentionable : undefined}
+        onlyWhenNamed={groupRead?.chat.defaultAnswerer === false && screen.mentionable.length > 0}
         retired={
           screen.retired === null
             ? null
@@ -945,6 +946,7 @@ function KinChatPage(props: {
   readonly pair?: { readonly privacy: string; readonly open: () => void } | null;
   /** A group's leads, which the composer offers on `@`. */
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
+  readonly onlyWhenNamed?: boolean;
   /** The host lets this person stop an agent's turn (`kin.lead.interrupt`). */
   readonly canInterrupt?: boolean;
   /** The viewer's chats with an agent at work, from the inbox: a hand-off may have moved. */
@@ -1049,6 +1051,7 @@ function KinChatPage(props: {
             groupNotice={props.groupNotice ?? null}
             pausedLine={props.pausedLine ?? null}
             mentionable={props.mentionable}
+            onlyWhenNamed={props.onlyWhenNamed === true}
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
             taskState={props.task?.state ?? null}
@@ -1271,6 +1274,7 @@ function KinChatFeed(props: {
   readonly groupNotice: string | null;
   readonly pausedLine: ReactNode;
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
+  readonly onlyWhenNamed?: boolean;
   readonly canInterrupt: boolean;
   readonly workingChats: ReadonlyArray<string>;
   /** A task chat's task state; its pin reads the rest itself, so its changes skip the list. */
@@ -2225,6 +2229,7 @@ function KinChatFeed(props: {
         editorRef={editorRef}
         ref={composerRef}
         mentionable={props.mentionable}
+        onlyWhenNamed={props.onlyWhenNamed === true}
         waiting={waiting.offered ? waiting : null}
         stop={
           // Offline a Stop can't reach the host, and the working state may be stale.

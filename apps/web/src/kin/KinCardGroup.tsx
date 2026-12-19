@@ -20,7 +20,7 @@ import { Button } from "../components/ui/button";
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
 import { environmentCatalog } from "../connection/catalog";
 import { cn } from "../lib/utils";
-import { CardFrame, TONE_CLASSES } from "./KinCards";
+import { CardFrame, KinTaskDetails, TONE_CLASSES } from "./KinCards";
 import { useKinModelName } from "./useKinModelName";
 import { useNowMinuteMs } from "./useKinClock";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
@@ -31,6 +31,7 @@ import { KIN_WEB_ONLY } from "./kinWebOnly";
  */
 export function KinCardGroup(props: {
   readonly question: KinWidget | undefined;
+  readonly readOnly?: boolean;
   readonly tasks: ReadonlyArray<KinWidget | undefined>;
   readonly environmentId: EnvironmentId;
   readonly viewerPersonId: KinPersonId | null;
@@ -41,6 +42,7 @@ export function KinCardGroup(props: {
         <KinTaskRow
           key={widget?.widgetId ?? index}
           widget={widget}
+          readOnly={props.readOnly === true}
           environmentId={props.environmentId}
         />
       ))}
@@ -96,6 +98,7 @@ const KinGroupQuestion = memo(function KinGroupQuestion(props: {
 // Memoized on its widget, so a task changing state redraws only its own row.
 const KinTaskRow = memo(function KinTaskRow(props: {
   readonly widget: KinWidget | undefined;
+  readonly readOnly: boolean;
   readonly environmentId: EnvironmentId;
 }) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
@@ -128,6 +131,7 @@ const KinTaskRow = memo(function KinTaskRow(props: {
           {task.statusLabel}
         </span>
       </div>
+      <KinTaskDetails task={task} environmentId={props.environmentId} readOnly={props.readOnly} />
       {task.lines.map((line) =>
         line.role === "detail" ? (
           <p key={line.role} className="line-clamp-2 text-xs text-muted-foreground">

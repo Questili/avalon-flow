@@ -24,7 +24,7 @@ export function KinOtherProvidersSection(props: { readonly environmentId: Enviro
     reportFailure: true,
   });
   const state = kinOtherProviderAgentsSwitch(config, canWrite);
-  if (state === null) return null;
+  if (!KIN_OTHER_PROVIDER_AGENTS.available || state === null) return null;
   const detail = KIN_OTHER_PROVIDER_AGENTS.rowDetail(KIN_OTHER_PROVIDER_AGENTS.signInPhone);
   return (
     <SettingsSection title={KIN_OTHER_PROVIDER_AGENTS.section}>

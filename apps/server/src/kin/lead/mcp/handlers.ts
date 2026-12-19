@@ -593,30 +593,16 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
             message:
               "Avalon Flow doesn't watch that repo: it isn't the owner's or their organisations', or GitHub isn't connected.",
           });
-        if (
-          (input.agentId !== undefined && input.agentId !== null) ||
-          (input.notifyChatId !== undefined && input.notifyChatId !== null)
-        ) {
+        if (input.agentId !== undefined && input.agentId !== null) {
           const sql = yield* SqlClient.SqlClient;
-          if (input.agentId !== undefined && input.agentId !== null) {
-            const [targetLead] = yield* sql`SELECT 1 FROM kin_leads l
+          const [targetLead] = yield* sql`SELECT 1 FROM kin_leads l
               JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
               WHERE l.org_id = ${lead.orgId} AND l.agent_id = ${input.agentId} LIMIT 1`;
-            if (targetLead === undefined)
-              return yield* new KinChatError({
-                reason: "not_found",
-                message: "That agent doesn't exist or is retired.",
-              });
-          }
-          if (input.notifyChatId !== undefined && input.notifyChatId !== null) {
-            const [targetChat] = yield* sql`SELECT 1 FROM kin_chats
-              WHERE org_id = ${lead.orgId} AND chat_id = ${input.notifyChatId} AND archived_at IS NULL LIMIT 1`;
-            if (targetChat === undefined)
-              return yield* new KinChatError({
-                reason: "not_found",
-                message: "That chat doesn't exist or is archived.",
-              });
-          }
+          if (targetLead === undefined)
+            return yield* new KinChatError({
+              reason: "not_found",
+              message: "That agent doesn't exist or is retired.",
+            });
         }
         const changed =
           input.watch === undefined &&

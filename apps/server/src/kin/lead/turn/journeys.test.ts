@@ -247,7 +247,8 @@ journey("4. Ask Meera which day to use, then update dispatch", (ctx) =>
     const wakeupId = yield* startAgentWakeup({ ...lead, queued: true });
     const events = yield* sql<{ chatId: KinChatId }>`
       SELECT json_extract(json, '$.chatId') AS "chatId" FROM kin_events
-      WHERE wakeup_id = ${wakeupId} AND dedupe_key = ${`ask:${askId}:answered`}`;
+      WHERE wakeup_id = ${wakeupId}
+        AND dedupe_key IN (${`ask:${askId}:answered`}, ${`ask:${askId}:answered:receipt`})`;
     assert.lengthOf(events, 1);
     const heard = yield* askTurnText({
       ...lead,

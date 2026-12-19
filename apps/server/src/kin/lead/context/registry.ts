@@ -1,3 +1,4 @@
+import { taskContext } from "./taskContext.ts";
 import { makeContextRegistry, type AssembledEntry } from "../../runtime/ContextRegistry.ts";
 import { chatAndQuestionsProviders } from "./chatAndQuestions.ts";
 import { companyAndWorkProviders } from "./companyAndWork.ts";
@@ -26,6 +27,7 @@ export const LEAD_CONTEXT_PROVIDERS: ReadonlyArray<LeadContextProvider> = [
   ...seatAndHeaderProviders,
   ...memoryAndRulesProviders,
   ...chatAndQuestionsProviders,
+  taskContext,
   ...companyAndWorkProviders,
   ...pulseAndMoneyProviders,
 ].map((provider) => ({ ...provider, required: true }));

@@ -62,7 +62,7 @@ export const hiddenModelPatch = <Fields extends Schema.Struct.Fields>(fields: Fi
   });
 
 export const kinServerSettingsFields = {
-  /** Experimental: agents may also run on Codex models, confined to their tools in every chat. */
+  /** @deprecated Decoded for older hosts and clients; supported agent providers need no switch. */
   kinNonClaudeAgents: off,
   kinTriggerSendOnly: on,
   /** A turn's progress updates leave the chat once its reply is posted; nothing is deleted. */

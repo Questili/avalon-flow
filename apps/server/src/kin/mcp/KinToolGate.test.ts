@@ -321,6 +321,7 @@ it.effect.each([
     const providers = [
       inventedProvider("claudeAgent", "claudeAgent", ["invented-quill", "invented-moth"]),
       inventedProvider("codex", "codex", ["invented-lark"]),
+      inventedProvider("cursor", "cursor", ["invented-finch"]),
     ];
     const handlers = McpToolAccess.toLayer(Delegation, {
       delegate_task: McpToolAccess.reads(({ target }) =>
@@ -352,9 +353,15 @@ it.effect.each([
       const refused = [
         { model: "invented-sparrow" },
         { model: "invented-moth" },
+        { providerInstanceId: "codex", model: "invented-sparrow" },
+        { providerInstanceId: "cursor", model: "invented-finch" },
+      ];
+      const admitted = [
+        undefined,
+        { model: "quill" },
+        { providerInstanceId: "claudeAgent" },
         { providerInstanceId: "codex", model: "invented-lark" },
       ];
-      const admitted = [undefined, { model: "quill" }, { providerInstanceId: "claudeAgent" }];
       for (const target of refused) {
         const answer = yield* call("delegate_task", { task: "Invented: review", target });
         if (kin)
@@ -371,8 +378,10 @@ it.effect.each([
       assert.include(
         yield* call("orchestrator_capabilities", {}),
         kin
-          ? JSON.stringify({ models: ["invented-quill"] })
-          : JSON.stringify({ models: ["invented-quill", "invented-moth", "invented-lark"] }),
+          ? JSON.stringify({ models: ["invented-quill", "invented-lark"] })
+          : JSON.stringify({
+              models: ["invented-quill", "invented-moth", "invented-lark", "invented-finch"],
+            }),
       );
     }).pipe(
       Effect.provide(

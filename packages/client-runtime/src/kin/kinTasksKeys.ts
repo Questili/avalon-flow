@@ -53,7 +53,7 @@ const ADDRESS_UNKNOWN = "The connection dropped before the address could be show
 export const KIN_TASKS_KEYS_COPY = {
   title: "Coding agent keys",
   intro:
-    "Let your own coding agent, such as Claude Code, Codex or Cursor, read and update the tasks you hold.",
+    "Let your own coding agent, such as Claude Code, Antigravity, Codex, OpenCode or Cursor, read and update the tasks you hold.",
   theirsIntro: (name: string) =>
     `Keys ${name} made for their coding agent. Only ${name} can make one; you can remove them.`,
   none: "No keys yet.",
@@ -96,7 +96,7 @@ export const KIN_TASKS_KEYS_COPY = {
   addressMissing: "Address unknown",
   foldedTitle: "Use Avalon Flow from your coding agent",
   foldedDetail:
-    "Only for people who write code with Claude Code, Codex or Cursor. Everyone else can skip this.",
+    "Only for people who write code with Claude Code, Antigravity, Codex, OpenCode or Cursor. Everyone else can skip this.",
   show: "Show",
   standIn: `Each line has ${KIN_TASKS_KEY_STAND_IN} where your key goes. Avalon Flow shows a key only once, when it is made.`,
   check:
@@ -179,8 +179,9 @@ export interface KinTasksKeySetup {
 
 /**
  * Ready-to-paste setup for each common coding agent, the key in the agent's own config. Shapes:
- * `claude mcp add --help` (2.1); Codex's `config.toml` (`http_headers`), since `codex mcp add` can
- * only name an environment variable; and Cursor's `mcp.json` (`McpServerConfig` in @cursor/sdk).
+ * `claude mcp add --help` (2.1); Antigravity's `~/.gemini/config/mcp_config.json`; Codex's
+ * `config.toml` (`http_headers`), since `codex mcp add` can only name an environment variable;
+ * OpenCode's `~/.config/opencode/opencode.json` (`type: "remote"`); and Cursor's `mcp.json`.
  */
 function kinTasksKeySetups(address: string, secret: string): readonly KinTasksKeySetup[] {
   return [
@@ -190,9 +191,39 @@ function kinTasksKeySetups(address: string, secret: string): readonly KinTasksKe
       text: `claude mcp add --transport http --scope user ${SERVER_NAME} ${address} --header "Authorization: Bearer ${secret}"`,
     },
     {
+      agent: "Antigravity (agy)",
+      where: "Add to ~/.gemini/config/mcp_config.json, beside any servers already there:",
+      text: JSON.stringify(
+        {
+          mcpServers: {
+            [SERVER_NAME]: { url: address, headers: { Authorization: `Bearer ${secret}` } },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    {
       agent: "Codex",
       where: "Add these lines to the end of ~/.codex/config.toml, then start a new Codex session:",
       text: `[mcp_servers.${SERVER_NAME}]\nurl = "${address}"\nhttp_headers = { "Authorization" = "Bearer ${secret}" }`,
+    },
+    {
+      agent: "OpenCode",
+      where: "Add to ~/.config/opencode/opencode.json, beside any servers already there:",
+      text: JSON.stringify(
+        {
+          mcp: {
+            [SERVER_NAME]: {
+              type: "remote",
+              url: address,
+              headers: { Authorization: `Bearer ${secret}` },
+            },
+          },
+        },
+        null,
+        2,
+      ),
     },
     {
       agent: "Cursor",

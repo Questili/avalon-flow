@@ -619,7 +619,9 @@ const make = Effect.gen(function* () {
         orgId,
         agentId: card.agentId,
         askerChatId: row.chatId,
-        to: card.ownerPersonId,
+        // Any owner or co-owner may settle it; after outside text it stays the owner's own card,
+        // since text read outside reaches no one new.
+        to: card.outside === undefined ? { level: "owner" as const } : card.ownerPersonId,
         about: [],
         clientId: `kin-team-bring:${row.discussionId}`,
         source: "host",
@@ -790,15 +792,23 @@ const make = Effect.gen(function* () {
   });
 
   /** Whether the owner side's own words set off this wake-up: then he asked for this. */
+  /**
+   * Whether an owner-level person's own words set this turn off, and when they wrote in their own
+   * direct chat with the agent, that chat: where what they asked hears it started and how it ended.
+   */
   const askedByOwner = Effect.fn("KinTeam.askedByOwner")(function* (ctx: Lead) {
-    const rows = yield* sql<{ personId: KinPersonId }>`SELECT m.author_person_id AS "personId"
+    const rows = yield* sql<{ personId: KinPersonId; chatId: KinChatId; direct: number }>`SELECT
+        m.author_person_id AS "personId", m.chat_id AS "chatId", c.kind = 'direct' AS direct
       FROM kin_events e JOIN kin_messages m ON m.org_id = e.org_id
         AND m.message_id = json_extract(e.json, '$.messageId') AND ${sql.literal(typedSql("m"))}
+      JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
       WHERE e.org_id = ${ctx.orgId} AND e.agent_id = ${ctx.agentId} AND e.wakeup_id = ${ctx.wakeupId}
-        AND e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL`;
+        AND e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL
+      ORDER BY e.received_at, e.event_id`;
     for (const row of rows)
-      if (yield* ownerLevel(ctx.orgId, row.personId).pipe(access)) return true;
-    return false;
+      if (yield* ownerLevel(ctx.orgId, row.personId).pipe(access))
+        return { chatId: row.direct === 1 ? row.chatId : undefined };
+    return undefined;
   });
 
   /** Spent by Team-room turns today, against the daily lead limit when the owner set one. */
@@ -831,6 +841,8 @@ const make = Effect.gen(function* () {
     readonly opener: Agent;
     readonly decider: Agent;
     readonly byOwner: boolean;
+    /** The chat it was asked from, which hears how it ended; else the opener's owner chat. */
+    readonly askChatId?: KinChatId | undefined;
     readonly d: Turns.Discussion;
   }) {
     const { orgId } = input;
@@ -860,7 +872,8 @@ const make = Effect.gen(function* () {
         pending_json, turn_json, created_at, last_at, open_key)
       VALUES (${orgId}, ${discussionId}, ${input.roomId}, ${oneLine(input.topic)},
         ${oneLine(input.question)}, ${input.decider.agentId}, ${input.opener.agentId},
-        ${input.byOwner ? "owner" : "agent"}, ${input.opener.ownerChatId}, ${input.opener.agentId},
+        ${input.byOwner ? "owner" : "agent"}, ${input.askChatId ?? input.opener.ownerChatId},
+        ${input.opener.agentId},
         'open', ${encodeJson(input.d.pending)},
         ${encodeJson({ ...input.d.turn, eventId: null, said: false })}, ${now}, ${now}, ${input.key})`;
     const row = yield* read(orgId, discussionId);
@@ -893,7 +906,9 @@ const make = Effect.gen(function* () {
         const chair = (yield* chairOf(ctx.orgId, all)) ?? self;
         const decider = yield* pick(all, input.decider);
         const to = yield* Effect.forEach(input.to ?? [], (name) => pick(all, name));
-        const byOwner = yield* askedByOwner(ctx);
+        const asker = yield* askedByOwner(ctx);
+        const byOwner = asker !== undefined;
+        const askChatId = asker?.chatId ?? self.ownerChatId;
         const d = Turns.opened({
           openedBy: ctx.agentId,
           decider: decider.agentId,
@@ -909,6 +924,7 @@ const make = Effect.gen(function* () {
           opener: self,
           decider,
           byOwner,
+          askChatId,
           d,
         });
         if (again)
@@ -963,11 +979,11 @@ const make = Effect.gen(function* () {
             discussionId,
             silent: true,
           });
-        // Where he asked, one quiet line that it started, linking to it.
+        // Where they asked, one quiet line that it started, linking to it.
         if (byOwner)
           yield* chat.notice({
             orgId: ctx.orgId,
-            chatId: self.ownerChatId,
+            chatId: askChatId,
             audience: "owner",
             messageId: KinMessageId.make(
               `kin-team-started:${shortHash(`${ctx.orgId}:${discussionId}`, 32)}`,
@@ -1052,6 +1068,11 @@ const make = Effect.gen(function* () {
           chair: chair.agentId,
         });
         const question = oneLine(stored.body);
+        // How it ended goes to the asker's own chat with the first-named agent, owner or co-owner.
+        const askChat = yield* chat.createDirect(
+          { _tag: "person", orgId, personId: stored.author.personId },
+          { orgId, agentId: first.agentId },
+        );
         const { row } = yield* create({
           orgId,
           roomId: message.chatId,
@@ -1061,6 +1082,7 @@ const make = Effect.gen(function* () {
           opener: first,
           decider,
           byOwner: true,
+          askChatId: askChat.chatId,
           d,
         });
         // The discussion's first message: its first turn answers it.

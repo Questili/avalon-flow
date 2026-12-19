@@ -120,7 +120,10 @@ import { instructionPlacement } from "../lead/turn/providers/provider.ts";
 import { kinExposure, withCatalog } from "../lead/toolCatalog.ts";
 import { KIN_TOOLKITS, leadToolNames, leadToolSummaries } from "../lead/leadToolIndex.ts";
 import t3ContextBudget from "../../provider/agentContextBudget.json" with { type: "json" };
-import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  t3AcpPromptWithInstructions,
+  t3OrchestrationSystemPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as FileSystem from "effect/FileSystem";
 import { KinChatToolkit, handlers } from "./KinChatToolkit.ts";
@@ -2288,6 +2291,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           // The Codex adapter mounts all the normal tools. We compare the advertised toolset at
           // the MCP boundary; Code Mode's provider-generated encoding is not measured here.
           codex: t3ContextBudget.codexAdditionalContextBytes + schemaBytes(t3Tools),
+          opencode:
+            Buffer.byteLength(t3OrchestrationSystemPrompt(true, false, false) ?? "") +
+            Buffer.byteLength(buildRuntimeInstructions({ harness: "OpenCode", model: "fixture" })) +
+            schemaBytes(t3Tools),
           acpRegistry: acpInstructions("acpRegistry", false) + schemaBytes(t3Tools),
           antigravity: acpInstructions("antigravity", true) + schemaBytes(t3ProxyTools),
         };

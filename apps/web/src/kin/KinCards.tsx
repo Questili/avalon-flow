@@ -1,3 +1,5 @@
+import { useKinTaskControls } from "@t3tools/client-runtime/kin/react/kinTaskControls";
+import { KIN_PLACE_PATH } from "./kinPlacePaths";
 import { kinSentences } from "@t3tools/client-runtime/kin/kinScreenState";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -128,7 +130,9 @@ import {
 } from "@t3tools/client-runtime/kin/kinMailRules";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  KIN_TASK_STEER_MAX,
   type EnvironmentId,
+  type KinWidgetId,
   type KinChatId,
   type KinChatMembersResult,
   type KinOrgId,
@@ -295,7 +299,13 @@ export const KinCard = memo(function KinCard(props: {
   );
   switch (view.kind) {
     case "task":
-      return <KinTaskCard task={KIN_WEB_ONLY ? kinTaskCardWithoutThread(view.task) : view.task} />;
+      return (
+        <KinTaskCard
+          environmentId={props.environmentId}
+          readOnly={props.readOnly === true}
+          task={KIN_WEB_ONLY ? kinTaskCardWithoutThread(view.task) : view.task}
+        />
+      );
     case "deferral":
       return <KinDeferralCard deferral={view.deferral} environmentId={props.environmentId} />;
     case "choice":
@@ -403,12 +413,124 @@ export const TONE_CLASSES: Record<KinTaskTone, string> = {
   muted: "text-muted-foreground",
 };
 
-function KinTaskCard(props: { readonly task: KinTaskCardView }) {
+function KinTaskControls({
+  environmentId,
+  widgetId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly widgetId: KinWidgetId;
+}) {
+  const c = useKinTaskControls(kinClient, appAtomRegistry, environmentId, widgetId, useMessages());
+  if (!c.canCancel && !c.canSteer) return null;
+  return (
+    <>
+      {c.mode === "steer" ? (
+        <Input
+          size="sm"
+          aria-label={c.hint}
+          placeholder={c.hint}
+          value={c.draft}
+          maxLength={KIN_TASK_STEER_MAX}
+          disabled={c.busy}
+          onChange={(event) => c.setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void c.submit();
+            }
+            if (event.key === "Escape" && !c.busy) c.choose(null);
+          }}
+        />
+      ) : c.mode === "cancel" ? (
+        <p className="text-xs text-foreground">{c.question}</p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {c.mode === null ? (
+          <>
+            {c.canSteer ? (
+              <Button size="xs" variant="outline" onClick={() => c.choose("steer")}>
+                {c.steer}
+              </Button>
+            ) : null}
+            {c.canCancel ? (
+              <Button size="xs" variant="ghost" onClick={() => c.choose("cancel")}>
+                {c.cancel}
+              </Button>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <Button size="xs" variant="outline" disabled={c.busy} onClick={() => c.choose(null)}>
+              {c.back}
+            </Button>
+            <Button
+              size="xs"
+              variant={c.mode === "cancel" ? "destructive" : "default"}
+              disabled={c.busy || !c.enabled}
+              aria-busy={c.busy}
+              onClick={() => void c.submit()}
+            >
+              {c.mode === "cancel" ? c.confirm : c.send}
+            </Button>
+          </>
+        )}
+      </div>
+      {c.notice ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {c.notice}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+type TaskCardProps = {
+  readonly environmentId: EnvironmentId;
+  readonly task: KinTaskCardView;
+  readonly readOnly: boolean;
+};
+
+export function KinTaskDetails({ task, environmentId, readOnly }: TaskCardProps) {
+  return (
+    <>
+      {task.workKey === null ? null : (
+        <div className="flex">
+          <Button
+            size="xs"
+            variant="outline"
+            render={
+              <Link
+                to={KIN_PLACE_PATH.tasks}
+                params={{ environmentId, orgId: task.orgId }}
+                search={{ task: task.workKey }}
+              />
+            }
+          >
+            {task.workKey}
+          </Button>
+        </div>
+      )}
+      {task.progress === null ? null : (
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.progress}</p>
+      )}
+      {readOnly || task.controlId === null ? null : (
+        <KinTaskControls
+          key={task.controlId}
+          environmentId={environmentId}
+          widgetId={task.controlId}
+        />
+      )}
+    </>
+  );
+}
+
+function KinTaskCard(props: TaskCardProps) {
   const { task } = props;
   return (
     <CardFrame eyebrow="Task" label={task.accessibilityLabel}>
       <p className="font-medium text-foreground">{task.title}</p>
       <p className={cn("text-xs font-medium", TONE_CLASSES[task.tone])}>{task.statusLabel}</p>
+      <KinTaskDetails {...props} />
       {task.lines.map((line) => (
         <p
           key={line.role}

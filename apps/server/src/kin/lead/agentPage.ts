@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { liveConnections } from "../connections/ConnectionRows.ts";
-import { KIN_DEFAULT_QUIET_HOURS } from "../triggers/quietHours.ts";
+import { KIN_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import { playbookForSeat } from "../work/playbookSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { type LeadCreator, profileIn, retirable } from "./KinLeadProvision.ts";
@@ -113,7 +113,7 @@ export const ownerLevelAgentPage = Effect.fn("KinAgentPage.read")(function* (inp
     ownCharacter,
     teamAgent: team === agentId,
     usedThisMonth: { turns: count(used?.turns), tokens: count(used?.tokens) },
-    quietHours: Option.getOrElse(decodeQuiet(quiet?.hours), () => KIN_DEFAULT_QUIET_HOURS),
+    quietHours: Option.getOrElse(decodeQuiet(quiet?.hours), () => KIN_NO_QUIET_HOURS),
     connections: connections.map((row) => ({
       label: row.label,
       account: row.accountLabel,
