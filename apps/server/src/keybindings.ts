@@ -28,6 +28,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import { stripRetiredKinKeybindings } from "./kin/retiredKeybindings.ts";
 import * as Ref from "effect/Ref";
 import * as Context from "effect/Context";
 import * as Scope from "effect/Scope";
@@ -103,8 +104,6 @@ function defaultKeybinding(command: KeybindingRule["command"], key: string): Key
   if (!rule) throw new Error(`Missing default keybinding ${command} (${key})`);
   return rule;
 }
-
-const RETIRED_KEYBINDING_COMMANDS = new Set(["kin.developer"]);
 
 const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly id: string;
@@ -518,16 +517,7 @@ const make = Effect.gen(function* () {
       if (rawBeforeSync !== null) {
         const decodedBeforeSync = decodeRawKeybindingsEntriesExit(rawBeforeSync);
         if (decodedBeforeSync._tag === "Success") {
-          const cleaned = decodedBeforeSync.value.filter(
-            (entry) =>
-              !(
-                typeof entry === "object" &&
-                entry !== null &&
-                "command" in entry &&
-                typeof entry.command === "string" &&
-                RETIRED_KEYBINDING_COMMANDS.has(entry.command)
-              ),
-          );
+          const cleaned = stripRetiredKinKeybindings(decodedBeforeSync.value);
           if (cleaned.length !== decodedBeforeSync.value.length) {
             yield* writeConfigAtomically(cleaned);
           }
