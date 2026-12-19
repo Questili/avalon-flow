@@ -239,7 +239,7 @@ describe("KinNav in a narrow window", () => {
         await expect.element(dock.getByRole("link", { name: "Money" })).not.toBeInTheDocument();
       const files = dock.getByRole("link", { name: "Files" });
       await expect.element(files).toHaveAttribute("aria-current", "page");
-      const tasks = dock.getByRole("link", { name: "Tasks" });
+      const tasks = dock.getByRole("link", { name: "Tasks, 3 need you" });
       await userEvent.click(tasks);
       await vi.waitFor(() =>
         expect(screen.router!.state.location.pathname).toBe(placesPath("space/tasks")),

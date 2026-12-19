@@ -1,8 +1,8 @@
-import { useGT, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { KIN_AGENT_PAGE } from "@t3tools/client-runtime/kin/kinAgentPage";
 import { KIN_RETRY, KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
-import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   EnvironmentId,
   KinOrgId,
@@ -46,7 +46,6 @@ import { useKinPendingGuard } from "@t3tools/client-runtime/kin/react/kinPending
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -76,6 +75,7 @@ import { useKinHostAt } from "./state/useKinHost";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
 
 export type KinLeadParams = {
+  /** Still sent from a chat's header; the page is the same from anywhere. */
   readonly fromChat?: boolean;
   readonly environmentId: string;
   readonly orgId: string;
@@ -117,24 +117,19 @@ export function KinLeadScreen({ route }: StaticScreenProps<KinLeadParams>) {
       </View>
     );
   }
-  return (
-    <KinLeadBody
-      environmentId={environmentId}
-      orgId={orgId}
-      agentId={route.params.agentId}
-      fromChat={route.params.fromChat === true}
-    />
-  );
+  return <KinLeadBody environmentId={environmentId} orgId={orgId} agentId={route.params.agentId} />;
 }
 
+/**
+ * One page in three tiers, opened the same from a chat or from Agents: who it is with Pause, mute
+ * and pin; what it is for and the viewer's instructions; the rest under Advanced.
+ */
 function KinLeadBody(props: {
-  readonly fromChat: boolean;
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly agentId: string;
 }) {
   const m = useMessages();
-  const gt = useGT();
   const navigation = useNavigation();
   const { environmentId, orgId, agentId } = props;
   // The owner's list keeps their retired agents, so one still has details and a way back.
@@ -159,24 +154,59 @@ function KinLeadBody(props: {
       : kinRetireOffer(lead, kinAgentGroups(held.leads).active.length);
   // Retiring the team agent first asks who teammates talk to instead.
   const nextChoices = held === null ? null : kinNextTeamAgentChoices(held, agentId);
-  const notifications =
-    lead === null ? null : (
-      <KinLeadNotifications
-        environmentId={environmentId}
-        orgId={lead.orgId}
-        chatId={lead.ownerChatId}
-        pinnable={held?.teamAgentId !== agentId}
-      />
-    );
   const contact =
     lead === null ? (held?.contacts?.find((entry) => entry.agentId === agentId) ?? null) : null;
+  const retireRow =
+    lead === null ||
+    !canRetire ||
+    isRetired ||
+    retireOffer === null ? null : retireOffer.offered ? (
+      <ListSection>
+        {nextChoices === null ? (
+          <ListActionRow
+            label={KIN_RETIRE_ACTION}
+            icon="archivebox"
+            tone="danger"
+            loading={retire.busy === lead.agentId}
+            onPress={() => retire.retire(lead)}
+          />
+        ) : (
+          <Menu
+            title={KIN_RETIRE_NEXT_TEAM_AGENT}
+            accessibilityRole="button"
+            accessibilityLabel={KIN_RETIRE_ACTION}
+            actions={nextChoices.map((next) => ({
+              id: next.agentId,
+              title: next.name,
+            }))}
+            onPressAction={({ nativeEvent }) => {
+              const next = nextChoices.find((one) => one.agentId === nativeEvent.event);
+              if (next !== undefined && retire.busy === null) retire.retire(lead, undefined, next);
+            }}
+          >
+            <View pointerEvents="none" className="bg-grouped-card">
+              <ListRowLayout
+                label={KIN_RETIRE_ACTION}
+                icon="archivebox"
+                tone="danger"
+                disabled={retire.busy === lead.agentId || nextChoices.length === 0}
+              />
+            </View>
+          </Menu>
+        )}
+      </ListSection>
+    ) : (
+      <Text textRole="footnote" className="px-4 text-foreground-muted">
+        {retireOffer.why}
+      </Text>
+    );
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title="Agent details"
         onClose={() => navigation.goBack()}
         actions={
-          props.fromChat || lead === null || !canEdit
+          lead === null || !canEdit
             ? undefined
             : [
                 {
@@ -199,132 +229,71 @@ function KinLeadBody(props: {
         >
           {lead !== null ? (
             <>
-              <KinLeadProfileView
+              <KinLeadHeader lead={lead} working={working.has(lead.agentId)} />
+              {isRetired && canRestore ? (
+                <ListSection footer={kinRestoreCopy(lead.name).detail}>
+                  <ListActionRow
+                    label="Restore agent"
+                    icon="arrow.uturn.backward"
+                    loading={retire.busy === lead.agentId}
+                    onPress={() => retire.restore(lead)}
+                  />
+                </ListSection>
+              ) : null}
+              <KinAgentSections
+                environmentId={environmentId}
+                orgId={orgId}
                 lead={lead}
-                working={working.has(lead.agentId)}
-                names={names}
-                compact={props.fromChat}
-                access={
-                  props.fromChat ? null : isRetired ? (
-                    canRestore ? (
-                      <ListSection footer={kinRestoreCopy(lead.name).detail}>
-                        <ListActionRow
-                          label="Restore agent"
-                          icon="arrow.uturn.backward"
-                          loading={retire.busy === lead.agentId}
-                          onPress={() => retire.restore(lead)}
-                        />
-                      </ListSection>
-                    ) : null
-                  ) : (
-                    <KinAgentReachSection environmentId={environmentId} lead={lead} />
-                  )
+                top={
+                  <KinLeadNotifications
+                    environmentId={environmentId}
+                    orgId={lead.orgId}
+                    chatId={lead.ownerChatId}
+                    pinnable={held?.teamAgentId !== agentId}
+                  />
+                }
+                middle={
+                  <>
+                    <KinLeadCharterView lead={lead} names={names} />
+                    <KinAgentInstructions
+                      environmentId={environmentId}
+                      orgId={orgId}
+                      agentId={lead.agentId}
+                      name={lead.name}
+                      retired={isRetired}
+                    />
+                  </>
+                }
+                advanced={
+                  <>
+                    {isRetired ? null : (
+                      <KinAgentReachSection environmentId={environmentId} lead={lead} />
+                    )}
+                    <KinLeadClearChat
+                      environmentId={environmentId}
+                      orgId={lead.orgId}
+                      chatId={lead.ownerChatId}
+                      remembers={lead.name}
+                    />
+                    {retireRow}
+                  </>
                 }
               />
-              {props.fromChat ? (
-                <>
-                  <ListSection>
-                    <ListActionRow
-                      label={gt`All agent details`}
-                      description={gt`Who can message it, its check-ins, connections and more.`}
-                      icon="info.circle"
-                      onPress={() =>
-                        navigation.dispatch(
-                          StackActions.push("KinLead", { environmentId, orgId, agentId }),
-                        )
-                      }
-                    />
-                  </ListSection>
-                  {notifications}
-                </>
-              ) : (
-                <>
-                  <KinAgentSections
-                    environmentId={environmentId}
-                    orgId={orgId}
-                    lead={lead}
-                    mute={notifications}
-                  />
-                  <KinAgentInstructions
-                    environmentId={environmentId}
-                    orgId={orgId}
-                    agentId={lead.agentId}
-                    name={lead.name}
-                    retired={isRetired}
-                  />
-                </>
-              )}
-              <KinLeadClearChat
-                environmentId={environmentId}
-                orgId={lead.orgId}
-                chatId={lead.ownerChatId}
-                remembers={lead.name}
-              />
-              {!props.fromChat ? (
-                <>
-                  {!canRetire || isRetired || retireOffer === null ? null : retireOffer.offered ? (
-                    <ListSection>
-                      {nextChoices === null ? (
-                        <ListActionRow
-                          label={KIN_RETIRE_ACTION}
-                          icon="archivebox"
-                          tone="danger"
-                          loading={retire.busy === lead.agentId}
-                          onPress={() => retire.retire(lead)}
-                        />
-                      ) : (
-                        <Menu
-                          title={KIN_RETIRE_NEXT_TEAM_AGENT}
-                          accessibilityRole="button"
-                          accessibilityLabel={KIN_RETIRE_ACTION}
-                          actions={nextChoices.map((next) => ({
-                            id: next.agentId,
-                            title: next.name,
-                          }))}
-                          onPressAction={({ nativeEvent }) => {
-                            const next = nextChoices.find(
-                              (one) => one.agentId === nativeEvent.event,
-                            );
-                            if (next !== undefined && retire.busy === null)
-                              retire.retire(lead, undefined, next);
-                          }}
-                        >
-                          <View pointerEvents="none" className="bg-grouped-card">
-                            <ListRowLayout
-                              label={KIN_RETIRE_ACTION}
-                              icon="archivebox"
-                              tone="danger"
-                              disabled={retire.busy === lead.agentId || nextChoices.length === 0}
-                            />
-                          </View>
-                        </Menu>
-                      )}
-                    </ListSection>
-                  ) : (
-                    <Text textRole="footnote" className="px-4 text-foreground-muted">
-                      {retireOffer.why}
-                    </Text>
-                  )}
-                  <Text textRole="footnote" className="px-4 text-foreground-muted">
-                    {KIN_AGENT_PAGE.setOnComputer}
-                  </Text>
-                </>
-              ) : null}
             </>
           ) : contact !== null ? (
             <>
               <KinLeadContactView contact={contact} />
-              <KinAgentInstructions
-                environmentId={environmentId}
-                orgId={contact.orgId}
-                agentId={contact.agentId}
-                name={contact.name}
-              />
               <KinLeadNotifications
                 environmentId={environmentId}
                 orgId={contact.orgId}
                 chatId={contact.chatId}
                 pinnable={held?.teamAgentId !== agentId}
+              />
+              <KinAgentInstructions
+                environmentId={environmentId}
+                orgId={contact.orgId}
+                agentId={contact.agentId}
+                name={contact.name}
               />
               <KinLeadClearChat
                 environmentId={environmentId}
@@ -398,7 +367,7 @@ function KinLeadNotifications(props: {
   if (!canMute || chat === undefined || personId === null) return null;
   const muted = mutedNow(chat, personId);
   return (
-    <ListSection title="Notifications">
+    <ListSection>
       <KinWorkToggleRow
         label="Mute notifications"
         value={muted}
@@ -409,7 +378,6 @@ function KinLeadNotifications(props: {
       {canPin ? (
         <KinWorkToggleRow
           label={KIN_CHATS_PIN.setting}
-          description={KIN_CHATS_PIN.settingDetail}
           value={kinChatPinned(chat, new Set([personId]))}
           onValueChange={(next) =>
             void runPin({ environmentId, input: { chatId: chat.chatId, pinned: next } })
@@ -511,99 +479,96 @@ function KinLeadContactView({ contact }: { readonly contact: KinLeadContact }) {
   );
 }
 
-/** Also drawn from fixtures in the component catalog. */
-export function KinLeadProfileView({
-  lead,
-  working = false,
-  names = null,
-  access,
-  compact = false,
-}: {
-  readonly compact?: boolean;
-  readonly lead: KinLeadProfile;
-  /** On a live run now, from the chat list (`kinWorkingAgents`). */
-  readonly working?: boolean;
-  /** Who a waiting task waits on is named from these, as Tasks names them. */
-  readonly names?: KinWorkNames | null;
-  /** The owner's "Who can message" section, placed under what it has in hand. */
-  readonly access?: ReactNode;
-}) {
-  const charter = lead.charter.trim();
+/** Who the agent is and what it is doing now, at the top of its page. */
+function KinLeadHeader(props: { readonly lead: KinLeadProfile; readonly working: boolean }) {
+  const { lead } = props;
   const retired = lead.retired;
-  const inHand = kinAgentInHand(lead.tracking);
   const detail = kinSentenceParts([
     kinAgentArea(lead),
     retired !== undefined
       ? kinRetiredWhenNow(retired.at)
       : lead.paused !== undefined
         ? "Paused"
-        : working
+        : props.working
           ? "Working now"
           : null,
   ]);
   return (
-    <>
-      <View className="items-center gap-3 pt-2">
-        <KinAvatar avatar={kinAgentAvatar(lead.agentId)} size="large" />
-        <View className="items-center gap-1">
-          <Text textRole="title" className="text-center font-t3-bold text-foreground">
-            {lead.name}
+    <View className="items-center gap-3 pt-2">
+      <KinAvatar avatar={kinAgentAvatar(lead.agentId)} size="large" />
+      <View className="items-center gap-1">
+        <Text textRole="title" className="text-center font-t3-bold text-foreground">
+          {lead.name}
+        </Text>
+        {detail === null ? null : (
+          <Text textRole="footnote" className="text-center text-foreground-muted">
+            {detail}
           </Text>
-          {detail === null ? null : (
-            <Text textRole="footnote" className="text-center text-foreground-muted">
-              {detail}
-            </Text>
-          )}
-        </View>
+        )}
       </View>
-      {compact ? (
-        charter ? (
-          <Text textRole="body" className="px-3 text-center text-foreground-muted" selectable>
-            {charter}
+    </View>
+  );
+}
+
+/** What it is for, and what it has in hand only when it holds something. */
+function KinLeadCharterView(props: {
+  readonly lead: KinLeadProfile;
+  readonly names: KinWorkNames | null;
+}) {
+  const { lead } = props;
+  const charter = lead.charter.trim();
+  const inHand = kinAgentInHand(lead.tracking);
+  return (
+    <>
+      <ListSection title="Responsible for">
+        <View className="px-4 py-3">
+          <Text
+            textRole="body"
+            selectable
+            className={charter === "" ? "text-foreground-muted" : "text-foreground"}
+          >
+            {charter === "" ? KIN_AGENT_PAGE.charterNone : charter}
           </Text>
-        ) : null
-      ) : (
-        <ListSection title="Responsible for">
-          <View className="px-4 py-3">
-            <Text
-              textRole="body"
-              selectable
-              className={charter === "" ? "text-foreground-muted" : "text-foreground"}
+        </View>
+      </ListSection>
+      {inHand.length === 0 ? null : (
+        <ListSection title={lead.retired === undefined ? KIN_AGENT_PAGE.activity : "On hold"}>
+          {inHand.map((item, index) => (
+            // Titles can repeat and items carry no id; the host's order is stable.
+            <View
+              key={item.key ?? index}
+              className={index === 0 ? undefined : "border-t border-border-subtle"}
             >
-              {charter === "" ? KIN_AGENT_PAGE.charterNone : charter}
-            </Text>
-          </View>
-        </ListSection>
-      )}
-      {compact && inHand.length === 0 ? null : (
-        <ListSection title={retired === undefined ? KIN_AGENT_PAGE.activity : "On hold"}>
-          {inHand.length === 0 ? (
-            <View className="px-4 py-3">
-              <Text textRole="body" className="text-foreground-muted">
-                {retired === undefined
-                  ? KIN_AGENT_PAGE.activityNone
-                  : KIN_AGENT_PAGE.nothingWaiting}
-              </Text>
+              <ListRowLayout
+                label={item.title}
+                description={
+                  kinLeadTrackingDetail(item, undefined, undefined, props.names) ?? undefined
+                }
+              />
             </View>
-          ) : (
-            inHand.map((item, index) => (
-              // Titles can repeat and items carry no id; the host's order is stable.
-              <View
-                key={item.key ?? index}
-                className={index === 0 ? undefined : "border-t border-border-subtle"}
-              >
-                <ListRowLayout
-                  label={item.title}
-                  description={
-                    kinLeadTrackingDetail(item, undefined, undefined, names) ?? undefined
-                  }
-                />
-              </View>
-            ))
-          )}
+          ))}
         </ListSection>
       )}
-      {access}
+    </>
+  );
+}
+
+/** Also drawn from fixtures in the component catalog. */
+export function KinLeadProfileView({
+  lead,
+  working = false,
+  names = null,
+}: {
+  readonly lead: KinLeadProfile;
+  /** On a live run now, from the chat list (`kinWorkingAgents`). */
+  readonly working?: boolean;
+  /** Who a waiting task waits on is named from these, as Tasks names them. */
+  readonly names?: KinWorkNames | null;
+}) {
+  return (
+    <>
+      <KinLeadHeader lead={lead} working={working} />
+      <KinLeadCharterView lead={lead} names={names} />
     </>
   );
 }

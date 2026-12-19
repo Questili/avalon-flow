@@ -452,9 +452,12 @@ function KinMemorySection(props: {
             {`  ${row.count}`}
           </Text>
         </Text>
-        <Text textRole="footnote" className="text-foreground-muted">
-          {row.hint}
-        </Text>
+        {/* What a section is for only matters while there is something to decide in it. */}
+        {row.state !== "suggested" ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {row.hint}
+          </Text>
+        )}
       </View>
       {confirmAll === null ? null : (
         <Button

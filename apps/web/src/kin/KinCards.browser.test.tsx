@@ -16,13 +16,12 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import {
-  KIN_MAIL_CANCEL_UNDO_MS,
   kinSendEditHeldKey,
   kinSendEditHold,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 
-import { fakeTimers, render } from "../../test/render";
+import { render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinAskWordsBox } from "./KinAskBlocks";
 import { KinCard } from "./KinCards";
@@ -344,8 +343,12 @@ const NOWHERE = "Its answer wasn't given to Mira: their chat with Chief is archi
 it("a held call that ran says where its answer went, and warns when it went nowhere", async () => {
   setup();
   await using screen = await render(view(ran("archived")));
+  // Settled held call collapses to 1-line ReviewStatusLine showing the warning immediately.
+  const toggle = page.getByRole("button", { name: new RegExp(NOWHERE) });
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(toggle);
   await expect.element(screen.getByText("Sent")).toBeVisible();
-  const nowhere = screen.getByText(NOWHERE);
+  const nowhere = screen.getByText(NOWHERE).last();
   await expect.element(nowhere).toBeVisible();
   expect(nowhere.element().className).toContain("text-warning-foreground");
   await screen.rerender(view(ran("elsewhere")));
@@ -453,7 +456,7 @@ it("a held call always names its tool, and nothing it is given hides that or the
   expect(inView(screen.getByText("$50,000").element())).toBe(true);
   expect(inView(tool.element())).toBe(true);
   expect(inView(page.getByRole("button", { name: "Confirm" }).element())).toBe(true);
-  expect(inView(page.getByRole("button", { name: "Cancel" }).element())).toBe(true);
+  expect(inView(page.getByRole("button", { name: "Decline" }).element())).toBe(true);
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
 });
 
@@ -532,21 +535,20 @@ describe("a mail card's Edit", () => {
       null,
     );
     await using screen = await render(view());
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
 
     const to = page.getByLabelText("To");
     await expect.element(to).toHaveValue("anita@orbitdental.example");
     await expect
       .element(page.getByLabelText("Mail message", { exact: true }))
       .toHaveValue("Hi Anita,\nThe invoice is attached.\nRhea");
-    // The account it goes from and the file are shown, not editable.
+    // The account it goes from and the file are shown, not editable; Confirm starts clean.
     await expect.element(fromLine()).toHaveTextContent(RHEA);
     await expect.element(screen.getByText("INV-26-27-004.pdf")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
 
     await userEvent.clear(to);
     await userEvent.type(to, "anita at orbit");
-    await userEvent.click(page.getByRole("button", { name: "Send edited mail" }));
+    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("anita at orbit in To isn't a plain address such as ana@example.com.");
@@ -558,14 +560,14 @@ describe("a mail card's Edit", () => {
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nThe invoice is attached.\nRhea\nPS: GST is on page 2.",
     );
-    await userEvent.click(page.getByRole("button", { name: "Send edited mail" }));
+    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
     // An earlier try reached those people: the refusal brings the tick, for that try, here.
     await expect
       .element(screen.getByRole("status").filter({ hasText: /may already have gone/ }))
       .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Send edited mail" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Confirm edits" })).toBeDisabled();
     await userEvent.click(page.getByRole("checkbox", { name: "I've checked the sent mail" }));
-    await userEvent.click(page.getByRole("button", { name: "Send edited mail" }));
+    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
 
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     expect(state.sent).toHaveLength(3);
@@ -590,19 +592,17 @@ describe("a mail card's Edit", () => {
   it("saves or discards edits without sending, and isn't offered to one who can't send", async () => {
     setup();
     await using screen = await render(view());
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
     await userEvent.type(page.getByLabelText("Subject"), " for November");
     await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
     await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
-    await expect.element(screen.getByText("Invoice", { exact: true })).toBeVisible();
+    await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
     expect(state.sent).toHaveLength(0);
     expect(state.saved).toHaveLength(0);
 
     // Save keeps the words on the card for its Confirm; nothing is sent.
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
     await userEvent.type(page.getByLabelText("Subject"), " for November");
     await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
-    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
     expect(state.saved).toEqual([
       {
         orgId: "org-1",
@@ -617,12 +617,11 @@ describe("a mail card's Edit", () => {
       },
     ]);
     expect(state.sent).toHaveLength(0);
-    // Edit again before the saved card's update arrives: the saved words open, and Discard edits
+    // Edit again before the saved card's update arrives: the saved words stay in place, and Discard
     // resets the card the save made, however late that update is.
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
-    await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
+    await userEvent.type(page.getByLabelText("Subject"), "!");
     await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
-    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
     expect(state.saved[1]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -636,10 +635,9 @@ describe("a mail card's Edit", () => {
       view(mail({ revision: 5, send: { subject: "Invoice for November", edited } })),
     );
     await expect.element(screen.getByText("Edited by you")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice for November");
+    await userEvent.type(page.getByLabelText("Subject"), "!");
     await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
-    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
     expect(state.saved[2]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -650,7 +648,6 @@ describe("a mail card's Edit", () => {
     // Hiding the tab saves the words and the editor stays. The save's answer lands before the
     // card's update does, and Discard edits still puts the draft back on the saved card.
     await screen.rerender(view(mail({ revision: 6 })));
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
     await userEvent.type(page.getByLabelText("Subject"), ", again");
     {
       using _hidden = hideTab();
@@ -658,8 +655,8 @@ describe("a mail card's Edit", () => {
     }
     expect(state.saved[3]).toMatchObject({ revision: 6, edit: { subject: "Invoice, again" } });
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice, again");
+    await userEvent.type(page.getByLabelText("Subject"), "!");
     await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
-    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
     expect(state.saved[4]).toEqual({
       orgId: "org-1",
       widgetId: "choice:m1",
@@ -667,20 +664,20 @@ describe("a mail card's Edit", () => {
       edit: null,
     });
 
-    // The grant goes, as a session's scopes change, and the open card follows.
+    // The grant goes, as a session's scopes change, and the open card falls back to read-only fields.
     appAtomRegistry.set(state.canEdit!, false);
     await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
   });
 
-  it("holds Confirm and Send edited for the tick while an earlier try may have gone, then carries it", async () => {
+  it("holds Confirm and Confirm edits for the tick while an earlier try may have gone, then carries it", async () => {
     setup();
     await using screen = await render(
       view(mail({ send: { mayHaveGone: { tryId: "ask-a", at: "2026-11-19T08:30:00.000Z" } } })),
     );
     await expect.element(screen.getByText(/may already have gone/)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Confirm" })).toBeDisabled();
-    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Decline" })).toBeEnabled();
     const tick = page.getByRole("checkbox", { name: "I've checked the sent mail" });
     await userEvent.click(tick);
     await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
@@ -691,21 +688,23 @@ describe("a mail card's Edit", () => {
     );
     await expect.element(tick).not.toBeChecked();
     await expect.element(page.getByRole("button", { name: "Confirm" })).toBeDisabled();
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
-    await expect.element(page.getByRole("button", { name: "Send edited mail" })).toBeDisabled();
-    await userEvent.click(tick);
-    await expect.element(tick).toBeChecked();
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nResending the invoice.\nRhea",
     );
-    await userEvent.click(page.getByRole("button", { name: "Send edited mail" }));
+    await expect.element(page.getByRole("button", { name: "Confirm edits" })).toBeDisabled();
+    await userEvent.click(tick);
+    await expect.element(tick).toBeChecked();
+    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     expect(state.sent[0]).toMatchObject({
       widgetId: "choice:m1",
       checkedSent: { tryId: "ask-b", at: later },
     });
-    // The plain Confirm carries the same tick.
+    // A fresh card on the next revision carries the same tick on a plain Confirm.
+    await screen.rerender(
+      view(mail({ revision: 4, send: { mayHaveGone: { tryId: "ask-b", at: later } } })),
+    );
     await userEvent.click(page.getByRole("button", { name: "Confirm" }));
     await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     expect(state.acted[0]).toMatchObject({
@@ -722,7 +721,6 @@ describe("a mail card's Edit", () => {
         mail({ send: { action: "reply", from: BILLING, fromName: "Ambermill Billing", quoted } }),
       ),
     );
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
     await expect.element(fromLine().first()).toHaveTextContent(`Ambermill Billing <${BILLING}>`);
     await expect.element(screen.getByText("Account", { exact: true })).toBeVisible();
     await expect
@@ -748,7 +746,6 @@ describe("a mail card's Edit", () => {
       null,
     );
     await using screen = await render(view());
-    await userEvent.click(page.getByRole("button", { name: "Edit" }));
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nThe invoice is attached.\nRhea\nPS: GST is on page 2.",
@@ -756,7 +753,7 @@ describe("a mail card's Edit", () => {
 
     // From changed on another device. The host knows first: its refusal lands before the card's
     // update does, so there is no newer card to send yet.
-    const send = page.getByRole("button", { name: "Send edited mail" });
+    const send = page.getByRole("button", { name: "Confirm edits" });
     await userEvent.click(send);
     await expect
       .element(page.getByRole("alert"))
@@ -766,10 +763,9 @@ describe("a mail card's Edit", () => {
     expect(state.sent[0]).toMatchObject({ revision: 2, body: words });
     await expect.element(send).toBeDisabled();
 
-    // The card arrives: who it goes from now is beside Send, and Send carries that card.
+    // The card arrives: who it goes from now is shown, and Confirm edits carries that card.
     await screen.rerender(view(mail({ revision: 3, send: { from: BILLING, account: BILLING } })));
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
-    expect(fromLine().elements()).toHaveLength(2);
     await expect.element(send).toBeEnabled();
     await userEvent.click(send);
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
@@ -785,7 +781,6 @@ describe("a mail card's Edit", () => {
     });
     {
       await using _left = await render(view());
-      await userEvent.click(page.getByRole("button", { name: "Edit" }));
       await userEvent.type(page.getByLabelText("Subject"), " for November");
     }
     expect(state.saved).toEqual([
@@ -807,7 +802,6 @@ describe("a mail card's Edit", () => {
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     expect(state.saved).toHaveLength(1);
     await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
-    await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
     expect(state.saved[1]).toMatchObject({
       revision: 3,
       edit: { subject: "Invoice for November" },
@@ -902,44 +896,25 @@ describe("an agent's open question", () => {
     await expect.element(page.getByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
   });
 
-  it("holds a mail's Cancel for Undo directly, and sends it once when the wait ends or the card leaves", async () => {
+  it("opens an inline Why prompt before sending a mail's Decline, lets the user back out, and submits once confirmed", async () => {
     setup();
-    const dontSend = async () => {
-      await userEvent.click(page.getByRole("button", { name: "Cancel" }));
-      await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-      await expect.element(page.getByRole("status")).toHaveTextContent("This mail won't be sent.");
-      await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
-      await expect.element(page.getByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
-    };
-    {
-      await using _screen = await render(view());
-      using _timers = fakeTimers();
-      await dontSend();
-      expect(state.acted).toHaveLength(0);
-      await vi.advanceTimersByTimeAsync(KIN_MAIL_CANCEL_UNDO_MS);
-      expect(state.acted).toMatchObject([{ widgetId: "choice:m1", value: "option-2" }]);
-    }
-    expect(state.acted).toHaveLength(1);
+    await using _screen = await render(view());
+    await userEvent.click(page.getByRole("button", { name: "Decline" }));
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Why?")).toBeVisible();
+    expect(state.acted).toHaveLength(0);
 
-    {
-      await using _screen = await render(view());
-      using _timers = fakeTimers();
-      await dontSend();
-      await userEvent.click(page.getByRole("button", { name: "Undo" }));
-      await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
-      await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
-      await vi.advanceTimersByTimeAsync(KIN_MAIL_CANCEL_UNDO_MS);
-    }
-    expect(state.acted).toHaveLength(1);
+    // Backing out keeps the card open without sending Decline.
+    await userEvent.click(page.getByRole("button", { name: "Back" }));
+    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Decline" })).toBeVisible();
+    expect(state.acted).toHaveLength(0);
 
-    // Leaving the chat inside the wait sends the Cancel then.
-    {
-      await using _screen = await render(view());
-      using _timers = fakeTimers();
-      await dontSend();
-    }
-    await vi.waitFor(() => expect(state.acted).toHaveLength(2));
-    expect(state.acted[1]).toMatchObject({ widgetId: "choice:m1", value: "option-2" });
+    // Confirming Decline sends the negative option once.
+    await userEvent.click(page.getByRole("button", { name: "Decline" }));
+    await userEvent.click(page.getByRole("button", { name: "Decline" }));
+    await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    expect(state.acted[0]).toMatchObject({ widgetId: "choice:m1", value: "option-2" });
   });
 });
 
@@ -978,12 +953,8 @@ describe("a leaver's card", () => {
     setup();
     await using screen = await render(view(leaver()));
     await expect
-      .element(
-        page.getByText("Arjun looks after every one from now on, and is told once", {
-          exact: true,
-        }),
-      )
-      .toBeVisible();
+      .element(page.getByRole("button", { name: "Give them to Arjun" }))
+      .toHaveAttribute("title", "Arjun looks after every one from now on, and is told once");
     await expect
       .element(page.getByRole("button", { name: "Leave them as they are" }))
       .toBeVisible();
@@ -1011,7 +982,9 @@ describe("a leaver's card", () => {
         }),
       ),
     );
-    await expect.element(page.getByText("Given to Arjun", { exact: true })).toBeVisible();
+    const toggle = page.getByRole("button", { name: /Given to Arjun/ });
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
     await expect.element(page.getByText(given)).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Give them to Arjun" }))
@@ -1031,7 +1004,7 @@ describe("a leaver's card", () => {
         }),
       ),
     );
-    await expect.element(page.getByText(closed)).toBeVisible();
+    await expect.element(page.getByText(closed).first()).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Leave them as they are" }))
       .not.toBeInTheDocument();
@@ -1293,6 +1266,10 @@ describe("an ask card", () => {
         }),
       ),
     );
+    await expect.element(screen.getByText(/Invented term 30\./)).not.toBeInTheDocument();
+    const toggle = page.getByRole("button", { name: /Record correction/ });
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
     await expect.element(page.getByRole("button", { name: "Show more" })).toBeVisible();
     await expect.element(screen.getByText(/Invented term 30\./)).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Show more" }).click();
@@ -1456,20 +1433,17 @@ describe("an ended ask card", () => {
         }),
       ),
     );
-    const question = page.getByRole("button", { name: "Correct the Juniper Cold Chain payment?" });
-    await expect.element(question).toHaveAttribute("aria-expanded", "false");
-    await expect
-      .element(
-        screen.getByText("Meera Shah chose “Record correction”. Recorded ₹1,16,820 with the fee."),
-      )
-      .toBeVisible();
-    await expect.element(screen.getByText("Dispatch is told Meera Shah answered.")).toBeVisible();
+    const statusLine = page.getByRole("button", {
+      name: /Meera Shah chose “Record correction”.*Correct the Juniper Cold Chain payment\?/,
+    });
+    await expect.element(statusLine).toHaveAttribute("aria-expanded", "false");
     await expect
       .element(page.getByRole("button", { name: "Leave it as recorded" }))
       .not.toBeInTheDocument();
     await expect.element(screen.getByText("₹1,18,000.00")).not.toBeInTheDocument();
-    await userEvent.click(question);
-    await expect.element(question).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(statusLine);
+    await expect.element(statusLine).toHaveAttribute("aria-expanded", "true");
+    await expect.element(screen.getByText("Dispatch is told Meera Shah answered.")).toBeVisible();
   });
 
   it("an answer in words keeps the person's own words", async () => {
@@ -1484,10 +1458,11 @@ describe("an ended ask card", () => {
       ),
     );
     await expect
-      .element(screen.getByRole("button", { name: "Correct the Juniper Cold Chain payment?" }))
-      .toBeVisible();
-    await expect
-      .element(screen.getByText("You replied: “Leave it, the fee is theirs to cover.”"))
+      .element(
+        screen.getByRole("button", {
+          name: /You replied: “Leave it, the fee is theirs to cover\.”.*Correct the Juniper Cold Chain payment\?/,
+        }),
+      )
       .toBeVisible();
     await expect.element(screen.getByText("Replied in words")).not.toBeInTheDocument();
   });
@@ -1510,22 +1485,18 @@ describe("an ended ask card", () => {
     const said =
       "Amount received: 1,18,000 · Payment terms: 30 days from the invoice date, paid by bank transfer";
     await using screen = await render(view(tapped(said)));
-    const line = page.getByRole("button", { name: `You answered: “${said}”` });
+    const line = page.getByRole("button", { name: new RegExp(`You answered: “${said}”`) });
     await expect.element(line).toHaveAttribute("aria-expanded", "false");
-    await expect.element(line).toHaveClass(/line-clamp-2/);
     await userEvent.click(line);
     await expect.element(line).toHaveAttribute("aria-expanded", "true");
-    await expect.element(line).not.toHaveClass(/line-clamp-2/);
+    await expect.element(screen.getByText(`You answered: “${said}”`).last()).toBeVisible();
 
     await screen.rerender(view(tapped("₹1,16,820")));
-    await expect.element(screen.getByText("You answered: “₹1,16,820”")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: /You answered/ }))
-      .not.toBeInTheDocument();
+    await expect.element(screen.getByText(/You answered: “₹1,16,820”/).first()).toBeVisible();
 
     // A card answered by its button alone has no line from the server: who chose what.
     await screen.rerender(view(tapped(undefined)));
-    await expect.element(screen.getByText("You chose “Record correction”.")).toBeVisible();
+    await expect.element(screen.getByText(/You chose “Record correction”\./).first()).toBeVisible();
   });
 });
 

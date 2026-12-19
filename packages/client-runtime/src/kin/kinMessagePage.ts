@@ -294,3 +294,50 @@ export function kinMessageGistMarkdown(
   const head = kinPageHead(message, null);
   return head === null ? gist : `${head.greeting} · ${gist}`;
 }
+
+/** Lines a brief card shows before it folds behind Read more. */
+export const KIN_BRIEF_PREVIEW_LINES = 4;
+
+export interface KinBriefFold {
+  /** The lines shown folded, still markdown; the whole text when it doesn't fold. */
+  readonly preview: string;
+  /** Lines under the fold; 0 when the brief shows whole. */
+  readonly hidden: number;
+}
+
+/**
+ * A brief card's calm first view: its first `KIN_BRIEF_PREVIEW_LINES` lines with words, the
+ * greeting the head already says left out. Blank lines don't count, so spacing never folds a card.
+ */
+export function kinBriefFold(markdown: string, brief = true): KinBriefFold {
+  const lines = markdown.split("\n");
+  if (brief && kinIsGreeting(lines[0] ?? "")) lines[0] = lines[0]!.replace(/^[^.!?]*[.!?]?\s*/, "");
+  const worded = lines.flatMap((text, index) => (text.trim() === "" ? [] : [index]));
+  if (worded.length <= KIN_BRIEF_PREVIEW_LINES)
+    return { preview: lines.join("\n").trim(), hidden: 0 };
+  const cut = worded[KIN_BRIEF_PREVIEW_LINES - 1]! + 1;
+  return {
+    preview: lines.slice(0, cut).join("\n").trim(),
+    hidden: worded.length - KIN_BRIEF_PREVIEW_LINES,
+  };
+}
+
+/**
+ * The layout a streaming draft keeps: decided once, then held until the draft settles, so its
+ * width and type never snap mid-stream. Until there is text to read it stays undecided (null);
+ * an agent's draft that opens with a heading or a brief's greeting is a page from the start.
+ */
+export function kinStreamLayout(
+  held: KinMessageLayout | null,
+  text: string,
+  form: string | null = null,
+): KinMessageLayout | null {
+  if (held !== null) return held;
+  const opening = text.trimStart();
+  if (opening === "") return null;
+  if (form === "brief" || /^#{1,6}\s/u.test(opening) || kinIsGreeting(opening.split("\n", 1)[0]!))
+    return "page";
+  // One finished line decides; a first line still arriving waits.
+  if (!opening.includes("\n")) return null;
+  return kinMessageShape({ author: { _tag: "agent" }, status: "posted", body: text, form });
+}

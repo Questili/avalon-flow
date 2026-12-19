@@ -22,10 +22,14 @@ import {
   emptyKinChat,
   emptyKinInbox,
   KIN_CACHED_MESSAGE_LIMIT,
+  KIN_WAITS_FOR_STALLED_MS,
+  KIN_WORK_STALLED_MS,
   kinBadgeCount,
   kinChatSettled,
   kinChatWaitingMessage,
   kinInboxSettledSince,
+  kinThreadGroups,
+  kinThreadStatus,
   kinWaitingCount,
   selectKinInboxView,
   trimKinChatForCache,
@@ -874,5 +878,49 @@ describe("extended compact inbox group expansion", () => {
     expect(group1?.lastLine?.agentId).toBe("agent-finance");
     expect(group1?.lastLine?.text).toContain("Two invoices paid");
     expect(kinBadgeCount(state)).toBe(3);
+  });
+});
+
+describe("kinThreadStatus", () => {
+  const rhea = { personId: "rhea" as never, name: "Rhea" };
+  const asked = Date.parse(at(0));
+  const view = selectKinInboxView({
+    chats: [chat("mine"), chat("hers"), chat("agent", { working: true }), chat("quiet")],
+    waiting: [waiting("w1", "mine"), waiting("w2", "hers", { waitsFor: rhea })],
+  });
+  const status = (chatId: string, now: number) => {
+    const row = view.rows.find((one) => one.chat.chatId === chatId)!;
+    return kinThreadStatus({
+      chat: row.chat,
+      waitingCount: row.waitingCount,
+      working: row.chat.working === true,
+      waitsFor: view.waitsFor,
+      now,
+    });
+  };
+
+  it("says covered while someone else has it, stalled once it has sat too long", () => {
+    expect(status("mine", asked)).toBe("needsYou");
+    expect(status("hers", asked + 60_000)).toBe("covered");
+    expect(status("hers", asked + KIN_WAITS_FOR_STALLED_MS)).toBe("stalled");
+    expect(status("agent", asked + 60_000)).toBe("covered");
+    expect(status("agent", asked + KIN_WORK_STALLED_MS)).toBe("stalled");
+    expect(status("quiet", asked + KIN_WAITS_FOR_STALLED_MS)).toBe("quiet");
+  });
+
+  it("groups Needs you, then Waiting on others with stalled above covered", () => {
+    const now = asked + KIN_WAITS_FOR_STALLED_MS;
+    const statuses = new Map([
+      ["agent", status("agent", asked + 60_000)],
+      ["hers", status("hers", now)],
+      ["mine", status("mine", now)],
+      ["quiet", status("quiet", now)],
+    ]);
+    const groups = kinThreadGroups([...statuses.keys()], (id) => statuses.get(id)!);
+    expect(groups).toEqual({
+      needsYou: ["mine"],
+      waitingOnOthers: ["hers", "agent"],
+      rest: ["quiet"],
+    });
   });
 });

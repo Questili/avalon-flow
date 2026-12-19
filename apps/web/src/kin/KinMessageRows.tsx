@@ -21,6 +21,8 @@ import {
   kinDraftMarkdown,
   kinMessageLayout,
   kinPageHead,
+  kinStreamLayout,
+  type KinMessageLayout,
 } from "@t3tools/client-runtime/kin/kinMessagePage";
 import {
   KIN_UNSENT_OUTSIDE_MEDIA,
@@ -68,14 +70,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useMessages } from "gt-react";
-import {
-  FileTextIcon,
-  MessagesSquareIcon,
-  ReplyIcon,
-  SmilePlusIcon,
-  TerminalIcon,
-} from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
@@ -121,6 +117,21 @@ const OTHER_BUBBLE =
   "min-w-0 max-w-[85%] rounded-2xl bg-accent px-3.5 py-2 text-sm text-foreground dark:bg-card";
 // An agent's progress update: in the column its next bubble's words take, muted, with no fill.
 const UPDATE_LINE = "min-w-0 max-w-[85%] px-3.5 py-1 text-sm text-muted-foreground";
+// One agent's words relayed into another's chat: always on the left, on a quiet bordered surface,
+// never in the viewer's own bubble fill.
+const RELAY_SURFACE =
+  "flex min-w-0 max-w-[85%] flex-col rounded-2xl border border-border bg-muted/40 text-sm text-foreground";
+
+// A streamed reply's layout by the row key its message takes, so posting never re-lays it out.
+const streamLayouts = new Map<string, KinMessageLayout>();
+const STREAM_LAYOUTS_KEPT = 200;
+function kinHoldStreamLayout(key: string, layout: KinMessageLayout) {
+  streamLayouts.delete(key);
+  streamLayouts.set(key, layout);
+  const oldest = streamLayouts.keys().next();
+  if (streamLayouts.size > STREAM_LAYOUTS_KEPT && oldest.done !== true)
+    streamLayouts.delete(oldest.value);
+}
 
 /** Who and when, over the first bubble of a group. The bubble's own label reads both aloud. */
 function HeadLine(props: {
@@ -245,6 +256,12 @@ export function KinMessageRow(props: {
   readonly mentionNames?: ReadonlyArray<KinMentionName>;
   /** Under the viewer's own latest message in a group: who has read it. */
   readonly seenBy?: ReactNode;
+  /** The message this one answers, quoted over it. */
+  readonly replyQuote?: KinQuoted | null;
+  /** Puts this message in the composer's reply line; null where the viewer can't reply here. */
+  readonly onReply?: (() => void) | null;
+  /** A long brief was folded back: the feed brings its top into view. */
+  readonly onJumpToStart?: () => void;
 }) {
   const { row, onReact } = props;
   const m = useMessages();
@@ -287,7 +304,11 @@ export function KinMessageRow(props: {
     (!hasCard && (deleted || attachments.length === 0));
   const mine = new Set(props.reactions.flatMap((chip) => (chip.mine ? [chip.emoji] : [])));
   const canReact = onReact !== null && !deleted;
-  const layout = row.own || !hasBody || update ? "bubble" : kinMessageLayout(message);
+  const onReply = deleted || suggested ? null : (props.onReply ?? null);
+  const layout =
+    row.own || !hasBody || update
+      ? "bubble"
+      : (streamLayouts.get(row.key) ?? kinMessageLayout(message));
   const label = `${kinMessageLabel(row, formatTime(message.createdAt))}${afterReading === null ? "" : ` ${afterReading}`}`;
   // A page's card is its foot, across the page's width.
   const onPage = hasBubble && layout !== "bubble";
@@ -364,6 +385,7 @@ export function KinMessageRow(props: {
             <span className="truncate">{viaCodingAgent}</span>
           </span>
         )}
+        {props.replyQuote == null ? null : <KinReplyQuote quote={props.replyQuote} own={row.own} />}
         {attachments.length === 0 ? null : (
           <div
             role={hasBubble ? undefined : "article"}
@@ -394,6 +416,7 @@ export function KinMessageRow(props: {
                 label={label}
                 head={kinPageHead(message, props.firstName ?? null)}
                 foot={hasCard ? card : null}
+                onCollapse={props.onJumpToStart}
               />
               {changed === null ? null : (
                 <p className="pt-0.5 text-xs text-muted-foreground">{changed}</p>
@@ -441,6 +464,9 @@ export function KinMessageRow(props: {
           ) : null}
           {canReact && (hasBubble || !hasCard) ? (
             <KinReactMenu mine={mine} onReact={onReact} />
+          ) : null}
+          {onReply !== null && (hasBubble || !hasCard) ? (
+            <KinReplyAction onReply={onReply} />
           ) : null}
           {developerHint}
         </div>
@@ -561,6 +587,68 @@ export function KinReplyFooter(props: {
   );
 }
 
+/** The message a reply answers, as its row quotes it; `author` null for one not loaded here. */
+export interface KinQuoted {
+  readonly author: string | null;
+  readonly line: string;
+  /** Brings the quoted message into view; null where it isn't in the feed. */
+  readonly onOpen: (() => void) | null;
+}
+
+/** The quoted line over a reply: who it answers and their first words. */
+export function KinReplyQuote(props: { readonly quote: KinQuoted; readonly own: boolean }) {
+  const gt = useGT();
+  const { quote } = props;
+  const words =
+    quote.author === null ? (
+      <span className="min-w-0 truncate">{quote.line}</span>
+    ) : (
+      <>
+        <span className="shrink-0 font-medium text-foreground">{quote.author}</span>
+        <span className="min-w-0 truncate">{quote.line}</span>
+      </>
+    );
+  const look =
+    "flex min-w-0 max-w-[85%] items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground";
+  const label =
+    quote.author === null
+      ? quote.line
+      : gt`Replying to ${{ author: quote.author }}: ${{ line: quote.line }}`;
+  if (quote.onOpen === null)
+    return (
+      <p aria-label={label} className={cn(look, props.own && "self-end")}>
+        <ReplyIcon aria-hidden className="size-3 shrink-0" />
+        {words}
+      </p>
+    );
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={cn(
+        look,
+        "text-left outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset",
+        props.own && "self-end",
+      )}
+      onClick={quote.onOpen}
+    >
+      <ReplyIcon aria-hidden className="size-3 shrink-0" />
+      {words}
+    </button>
+  );
+}
+
+function KinReplyAction(props: { readonly onReply: () => void }) {
+  const gt = useGT();
+  return (
+    <span className="opacity-0 group-hover/kin-message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+      <Button size="icon-xs" variant="ghost-muted" aria-label={gt`Reply`} onClick={props.onReply}>
+        <ReplyIcon />
+      </Button>
+    </span>
+  );
+}
+
 function KinReactMenu(props: {
   readonly mine: ReadonlySet<KinReactionEmoji>;
   readonly onReact: (emoji: KinReactionEmoji) => void;
@@ -604,6 +692,14 @@ export function KinDraftRow(props: {
   const rawText = liveText ?? row.draft.text;
   const text = kinDraftMarkdown(rawText);
   const label = kinSentences([`${row.authorLabel}, agent`, kinPlainText(text), "Still writing"]);
+  // Decided once and held, so the reply never jumps from bubble to page as it streams.
+  const [held, setHeld] = useState<KinMessageLayout | null>(null);
+  const layout = kinStreamLayout(held ?? (text !== rawText ? "page" : null), rawText);
+  if (layout !== held) setHeld(layout);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the held layout to the message row that takes this row's key when the reply posts
+  useEffect(() => {
+    if (layout !== null) kinHoldStreamLayout(row.key, layout);
+  }, [row.key, layout]);
   return (
     <KinOutsideMediaPlaceContext
       value={{ place: KIN_UNSENT_OUTSIDE_MEDIA, environmentId: props.environmentId }}
@@ -612,7 +708,7 @@ export function KinDraftRow(props: {
         {row.showAuthor && !props.direct ? (
           <HeadLine label={row.authorLabel} avatar={kinAgentAvatar(row.draft.agentId)} />
         ) : null}
-        {kinPageShape(text) === "page" || text !== rawText ? (
+        {layout === "page" ? (
           <KinMessagePage
             environmentId={props.environmentId}
             orgId={props.orgId}
@@ -786,9 +882,9 @@ export function KinSystemRow(props: {
 }
 
 /**
- * One agent's words in another's chat. What it asked sits on the viewer's side and the answer on
- * the other, each folded to its first line as T3 folds a message from another thread; a
- * Team-room outcome keeps its way to the discussion in view, folded or not.
+ * One agent's words in another's chat, on the left on a quiet bordered surface whichever way they
+ * went: an arrow says sent, a reply arrow says answered. Each folds to its first line as T3 folds
+ * a message from another thread; a Team-room outcome keeps its way to the discussion in view.
  */
 export function KinRelayRow(props: {
   readonly row: RelayRow;
@@ -809,7 +905,7 @@ export function KinRelayRow(props: {
           environmentId={props.environmentId}
           attachments={attachments}
           previewKey={props.previewKey}
-          own={row.personLabel === undefined && row.relay === "sent_by"}
+          own={false}
         />
       </div>
     );
@@ -822,13 +918,13 @@ export function KinRelayRow(props: {
         <div
           role="article"
           aria-label={`Sent by ${row.personLabel}, via ${row.agentLabel}, ${time}: ${kinPlainText(words)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
-          className="min-w-0 max-w-[85%] rounded-2xl bg-accent text-sm text-foreground dark:bg-card"
+          className={RELAY_SURFACE}
         >
           <p
             aria-hidden
             className="flex flex-wrap items-center gap-x-1.5 px-3.5 pt-2 text-xs text-muted-foreground"
           >
-            <MessagesSquareIcon className="size-3.5 shrink-0" />
+            <ArrowRightIcon className="size-3.5 shrink-0" />
             <span className="font-medium text-foreground">Sent by {row.personLabel}</span>
             <span>
               via {row.agentLabel} · <span className="tabular-nums">{time}</span>
@@ -892,18 +988,14 @@ export function KinRelayRow(props: {
   // Folded as T3 folds a message from another thread: the whole of it is in the chat it came from.
   if (row.summary !== null)
     return (
-      <div className={cn(ROW, "pt-3", sent ? "items-end" : "items-start")}>
+      <div className={cn(ROW, "pt-3", "items-start")}>
         <div
           role="article"
           aria-label={`${label}, ${time}: ${kinPlainText(body)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
-          className={cn(
-            "flex min-w-0 max-w-[85%] flex-col rounded-2xl text-sm",
-            sent ? "bg-message text-message-foreground" : "border border-border",
-            expanded && "w-full",
-          )}
+          className={cn(RELAY_SURFACE, expanded && "w-full")}
         >
           <FoldedMessageHeader
-            icon={sent ? MessagesSquareIcon : ReplyIcon}
+            icon={sent ? ArrowRightIcon : ReplyIcon}
             label={label}
             summary={row.summary}
             expanded={expanded}
@@ -928,10 +1020,14 @@ export function KinRelayRow(props: {
       <div
         role="article"
         aria-label={`${label}, ${time}: ${kinPlainText(body)}`}
-        className="flex min-w-0 max-w-[85%] flex-col gap-1 rounded-2xl border border-border px-3.5 py-2 text-sm"
+        className={cn(RELAY_SURFACE, "gap-1 px-3.5 py-2")}
       >
         <p aria-hidden className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <ReplyIcon className="size-3.5 shrink-0" />
+          {sent ? (
+            <ArrowRightIcon className="size-3.5 shrink-0" />
+          ) : (
+            <ReplyIcon className="size-3.5 shrink-0" />
+          )}
           {label}
           <span className="tabular-nums">· {time}</span>
         </p>
@@ -997,6 +1093,8 @@ export function KinPendingRow(props: {
   /** Puts the body back in the composer and drops the refused send. */
   readonly onEdit: () => void;
   readonly onDiscard: () => void;
+  /** The message this send answers, quoted over it. */
+  readonly replyQuote?: KinQuoted | null;
 }) {
   const { entry } = props;
   const m = useMessages();
@@ -1018,6 +1116,7 @@ export function KinPendingRow(props: {
   const label = kinSentences([`You: ${kinPlainText(kinMessageSummary(entry))}`, status]);
   return (
     <div className={cn(ROW, rowSpacing(props.continues), "items-end")}>
+      {props.replyQuote == null ? null : <KinReplyQuote quote={props.replyQuote} own />}
       {attachments.length === 0 ? null : (
         <div
           role={hasBody ? undefined : "article"}

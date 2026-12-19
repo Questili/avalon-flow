@@ -7,6 +7,7 @@ import {
   KinChatError,
   KinChatId,
   KinMemberId,
+  KinMessageId,
   KinMessageRef,
   type KinMessage,
   type KinOrgsListResult,
@@ -40,6 +41,8 @@ const KinOutboxRecord = Schema.Struct({
   mentions: Schema.optional(Schema.Array(KinMemberId)),
   /** Doc sections the message points at, with the titles its chip shows until the host answers. */
   refs: Schema.optional(Schema.Array(KinMessageRef)),
+  /** The message this one answers, quoted over it; absent from older builds. */
+  replyTo: Schema.optional(KinMessageId),
   createdAt: Schema.String,
   /** Null while it waits to go out; why the host refused it for good otherwise. */
   error: Schema.NullOr(Schema.String),
@@ -726,6 +729,8 @@ export function createKinOutbox(options: KinOutboxOptions) {
     readonly attachments?: ReadonlyArray<KinAttachment>;
     readonly mentions?: ReadonlyArray<KinMemberId>;
     readonly refs?: ReadonlyArray<KinMessageRef>;
+    /** The message this one answers. */
+    readonly replyTo?: KinMessageId | null;
     /** Starts its `clientMessageId`, such as `KIN_SET_UP_MESSAGE_PREFIX` for the host to know it. */
     readonly idPrefix?: string;
   }): Promise<
@@ -751,6 +756,7 @@ export function createKinOutbox(options: KinOutboxOptions) {
         ? {}
         : { mentions: input.mentions }),
       ...(input.refs === undefined || input.refs.length === 0 ? {} : { refs: input.refs }),
+      ...(input.replyTo == null ? {} : { replyTo: input.replyTo }),
       createdAt: now().toISOString(),
       error: null,
       attempted: false,

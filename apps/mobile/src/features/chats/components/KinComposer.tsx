@@ -16,7 +16,7 @@ import {
   type KinSentWords,
 } from "../state/kinUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
-import { Platform, Pressable, Text as SystemText, View } from "react-native";
+import { Platform, Text as SystemText, View } from "react-native";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
 import * as Dialog from "../../../components/ui/Dialog";
@@ -50,7 +50,11 @@ import { ComposerActionButton } from "../../../components/ComposerToolbar";
 import { IconButton } from "../../../components/ui/IconButton";
 import { Menu } from "../../../components/ui/Menu";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { kinComposerAction, type KinStopState } from "@t3tools/client-runtime/kin/kinLive";
+import { type KinStopState } from "@t3tools/client-runtime/kin/kinLive";
+import {
+  makeKinComposerHooks,
+  type KinReplyTarget,
+} from "@t3tools/client-runtime/kin/react/useKinComposerState";
 import { kinStopDialogCopy, kinStopDialogView } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { useGT, useMessages } from "gt-react-native";
 import { KinStopSheet } from "./KinStopSheet";
@@ -71,14 +75,9 @@ import {
   setComposerDraftText,
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
-import {
-  kinApplyMention,
-  kinMentionQuery,
-  type KinMentionCandidate,
-} from "@t3tools/client-runtime/kin/kinGroups";
+import type { KinMentionTarget } from "@t3tools/client-runtime/kin/kinGroups";
 import {
   kinDocAskPlaceholder,
-  kinDocRefLabel,
   kinDocSuggestStarter,
   kinPendingRefAtom,
   kinPendingRefKey,
@@ -91,8 +90,9 @@ import {
   type KinSendChoice,
 } from "@t3tools/client-runtime/kin/kinWaiting";
 import type { KinWaitingControls } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
+import { kinHookApp } from "../state/kinHookApp";
+import { KinComposerContextStrip } from "./KinComposerContextStrip";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
-import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Chip } from "../../../components/ui/Chip";
 import { kinDraftKey } from "../state/kinDraftKey";
 import { useKinDraftFilesBesideText } from "../state/useKinDraftFilesBesideText";
@@ -111,7 +111,11 @@ const EDITOR_MAX_LINES = 4;
 const EDITOR_INSET = 6;
 
 const lengthFormat = new Intl.NumberFormat();
-const NO_MENTIONS: ReadonlyArray<KinMentionCandidate> = [];
+const NO_MENTIONS: ReadonlyArray<KinMentionTarget> = [];
+const { useKinComposerState } = makeKinComposerHooks(kinHookApp, kinOutbox);
+// This composer sends through its own path (uploads, the Android field's leftovers); the shared
+// state gives it the reply, the context bar, Stop's targets, `@` names and the queue.
+const NOT_SENT_HERE = async () => false;
 
 /** The space under the Send row while the keyboard is up, and the least it gets without one. */
 export const KIN_COMPOSER_GUTTER = 12;
@@ -150,6 +154,8 @@ export interface KinComposerHandle {
   readonly restore: (body: string) => Promise<void>;
   /** Moves an unsent message back into the draft; false once it is already going out. */
   readonly edit: (clientMessageId: string) => Promise<boolean>;
+  /** Answers this message with the next send; the bar over the box shows it, with a way out. */
+  readonly reply: (target: KinReplyTarget) => void;
 }
 
 /**
@@ -181,8 +187,8 @@ export function KinComposer({
   /** Owned by the feed, which writes into the composer through `ref`. */
   readonly editorRef: RefObject<ComposerEditorHandle | null>;
   readonly ref?: Ref<KinComposerHandle>;
-  /** The group's leads, offered on `@`; a message that names one is answered by it. */
-  readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
+  /** The group's people and agents, offered on `@`; an agent named answers. */
+  readonly mentionable?: ReadonlyArray<KinMentionTarget>;
   readonly onlyWhenNamed?: boolean;
   /** What an empty composer's Stop can end; null where this person can stop nothing here. */
   readonly stop: {
@@ -201,8 +207,10 @@ export function KinComposer({
     readonly refusedByRule: boolean;
     readonly forgetRefused: () => void;
   } | null;
-  /** While a direct chat's agent works: a message can wait for its reply instead. */
-  readonly waiting: Pick<KinWaitingControls, "add"> | null;
+  /** A direct chat's queue: offered while its agent works, its rows shown while any wait. */
+  readonly waiting: KinWaitingControls | null;
+  /** Moves a waiting message to `to` (0 goes next); null where the order can't change here. */
+  readonly onMoveWaiting: ((id: string, to: number) => void) | null;
 }) {
   const draftKey = kinDraftKey(props.environmentId, props.orgId, props.chatId);
   const draft = useComposerDraft(draftKey);
@@ -225,6 +233,28 @@ export function KinComposer({
   // What the last send took from the box, until the field shows it gone: Android's field drops a
   // value set while it holds newer keys, so its next change may still start with the sent words.
   const sentPrefix = useRef<KinSentWords | null>(null);
+  const shared = useKinComposerState({
+    environmentId: props.environmentId,
+    draft: {
+      text: draft.text,
+      read: () => getComposerDraftSnapshot(draftKey).text,
+      write: (text) => {
+        sentPrefix.current = null;
+        setComposerDraftText(draftKey, text);
+      },
+    },
+    pendingRefKey: kinPendingRefKey(props.environmentId, props.chatId),
+    mentionable: props.mentionable ?? NO_MENTIONS,
+    files: { count: draft.attachments.length, blockReason: null, refusal: null },
+    waiting: props.waiting,
+    stop: props.stop,
+    sentAt: props.sentAt,
+    onSend: NOT_SENT_HERE,
+  });
+  const select = (next: ComposerEditorSelection) => {
+    setSelection(next);
+    shared.mention.setCaret(next.end);
+  };
   // Text and caret land in one render, so the native editor never keeps a caret at 0.
   const write = (text: string, caret: number) => {
     // Words the app puts in the box are no field's leftover.
@@ -238,6 +268,10 @@ export function KinComposer({
     write(kinRestoredDraft(body, getComposerDraftSnapshot(draftKey).text), body.length);
   };
   useImperativeHandle(ref, () => ({
+    reply: (target) => {
+      shared.setReplyTo(target);
+      editorRef.current?.focus();
+    },
     fill: (text) => write(text, text.length),
     restore,
     edit: async (clientMessageId) => {
@@ -334,23 +368,11 @@ export function KinComposer({
     serverConfig,
     states: uploadStates,
   });
-  const mentionable = props.mentionable ?? NO_MENTIONS;
-  const mention =
-    selection.start === selection.end
-      ? kinMentionQuery(draft.text, selection.end, mentionable)
-      : null;
+  const mention = selection.start === selection.end ? shared.mention.query : null;
   const length = draft.text.trim().length;
+  // Stop sits beside Send while anything here can be stopped, whatever is typed.
+  const stopTargets = shared.stop;
   const now = useKinSendHoldNow(props.sentAt);
-  // As in a coding thread: with nothing typed or attached, the Send spot is Stop while an agent works.
-  const action =
-    props.stop === null
-      ? ({ kind: "send" } as const)
-      : kinComposerAction({
-          ...props.stop,
-          hasContent: length > 0 || hasAttachments,
-          sentAt: props.sentAt,
-          now,
-        });
   const stopCopy = kinStopDialogCopy(messages);
   // A group's Stop sheet: the runs it opened on, and whether it has stopped any yet.
   const [asking, setAsking] = useState<{
@@ -457,7 +479,7 @@ export function KinComposer({
     const body = snapshot.text.trim();
     if (body.length === 0 && snapshot.attachments.length === 0) return;
     if (body.length > KIN_MESSAGE_MAX_LENGTH) return;
-    if (choice === "wait" && props.waiting !== null) {
+    if (choice === "wait" && props.waiting !== null && props.waiting.offered) {
       const onlyText = kinWaitingRefusal(
         snapshot.attachments.length,
         appAtomRegistry.get(pendingAtom) !== null,
@@ -480,6 +502,7 @@ export function KinComposer({
       }
     }
     const held = appAtomRegistry.get(pendingAtom);
+    const reply = shared.replyTo;
     // Words alone go at once: the box empties in the tap that sent them, so a second tap finds it
     // empty, nothing typed next is locked out, and each send queues behind the one before.
     const wordsOnly = snapshot.attachments.length === 0;
@@ -505,6 +528,7 @@ export function KinComposer({
             body,
             attachments,
             ...(held === null ? {} : { refs: [held.ref] }),
+            ...(reply === null ? {} : { replyTo: reply.messageId }),
           }),
         kinOutbox.discard,
         wordsOnly,
@@ -525,6 +549,7 @@ export function KinComposer({
     if (outcome === "refused") return;
     kinHaptics.selection();
     if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
+    if (shared.replyTo === reply) shared.clearReplyTo();
     props.onSend();
     await deliverKinOutbox();
   };
@@ -546,39 +571,27 @@ export function KinComposer({
           accessibilityLabel={KIN_COMPOSER_COPY.agentsYouCanAsk}
           className="flex-row flex-wrap gap-2 px-1 pb-1"
         >
-          {mention.matches.map((lead) => (
+          {mention.matches.map((target) => (
             <Chip
-              key={lead.memberId}
-              label={`@${lead.name}`}
-              accessibilityLabel={`Ask ${lead.name}`}
+              key={target.key}
+              label={
+                target.handle === null ? `@${target.name}` : `@${target.name} @${target.handle}`
+              }
+              accessibilityLabel={`Ask ${target.handle === null ? target.name : `${target.name} @${target.handle}`}`}
               onPress={() => {
-                const next = kinApplyMention(draft.text, mention.start, selection.end, lead.name);
-                setComposerDraftText(draftKey, next.text);
-                setSelection({ start: next.cursor, end: next.cursor });
+                const cursor = shared.mention.pick(target);
+                if (cursor !== null) setSelection({ start: cursor, end: cursor });
               }}
             />
           ))}
         </View>
       )}
-      {pending === null ? null : (
-        <View className="flex-row items-center gap-1 px-1 pb-1">
-          <Chip size="small" icon="doc.text" label={kinDocRefLabel(pending.ref)} />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${kinDocRefLabel(pending.ref)}`}
-            hitSlop={12}
-            onPress={() => appAtomRegistry.set(pendingAtom, null)}
-            className="h-8 w-8 items-center justify-center active:opacity-60"
-          >
-            <SymbolView
-              name="xmark"
-              size={12}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-          </Pressable>
-        </View>
-      )}
+      <KinComposerContextStrip
+        context={shared.context}
+        onClearReply={shared.clearReplyTo}
+        onClearRef={shared.clearPendingRef}
+        queue={{ ...shared.queue, move: props.onMoveWaiting }}
+      />
       <ComposerSurface
         animateLayout={false}
         style={{
@@ -678,7 +691,7 @@ export function KinComposer({
                 }
                 readOnly={voice.freezesEditor || sending}
                 selection={selection}
-                onSelectionChange={setSelection}
+                onSelectionChange={select}
                 onSubmit={() => void send()}
                 onPasteImages={
                   canAttach ? (uris) => void attach.onNativePasteImages(uris) : undefined
@@ -714,27 +727,28 @@ export function KinComposer({
             onStop={voice.stop}
             onCancel={voice.cancel}
           />
-          {showsDictation ? null : action.kind === "stop" && props.stop !== null ? (
+          {showsDictation || stopTargets === null || props.stop === null ? null : (
             <KinComposerStop
               size={controlSize}
-              action={action}
+              action={stopTargets}
               stop={props.stop}
               onAsk={
-                props.stop.ask && action.several
+                props.stop.ask && stopTargets.several
                   ? () =>
                       setAsking({
-                        wakeupIds: action.targets.map((target) => target.wakeupId),
+                        wakeupIds: stopTargets.targets.map((target) => target.wakeupId),
                         sent: false,
                       })
                   : null
               }
             />
-          ) : (
+          )}
+          {showsDictation ? null : (
             <SendActionButton
               size={controlSize}
               accessibilityLabel={hint ?? "Send"}
               presentation={
-                props.waiting !== null && (length > 0 || hasAttachments)
+                props.waiting?.offered === true && (length > 0 || hasAttachments)
                   ? KIN_SEND_CHOICE
                   : KIN_SEND
               }
@@ -790,7 +804,7 @@ const NO_PRESS = () => {};
  */
 function KinComposerStop(props: {
   readonly size: "regular" | "large";
-  readonly action: Extract<ReturnType<typeof kinComposerAction>, { readonly kind: "stop" }>;
+  readonly action: NonNullable<ReturnType<typeof useKinComposerState>["stop"]>;
   readonly stop: NonNullable<Parameters<typeof KinComposer>[0]["stop"]>;
   /** Opens the group's Stop sheet instead; null where Stop stops at once. */
   readonly onAsk: (() => void) | null;

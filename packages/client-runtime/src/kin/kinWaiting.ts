@@ -435,6 +435,66 @@ export function kinWaitingCount(rows: ReadonlyArray<KinWaitingRow>): string | nu
     : KIN_WAITING_COPY.countHeld(rows.length);
 }
 
+// The queue as the composer shows it inline: first in, first out, each row with what it offers.
+
+/** One queued message in the composer's context, in the order it goes. */
+export interface KinWaitingQueueRow extends KinWaitingRow {
+  /** 1 for the next to go. */
+  readonly position: number;
+  readonly canMoveUp: boolean;
+  readonly canMoveDown: boolean;
+  /** Send now, Edit and Remove: only this window's own. */
+  readonly canAct: boolean;
+}
+
+/** The rows in send order, with what each may do; another window's rows stay put and untouched. */
+export function kinWaitingQueue(
+  rows: ReadonlyArray<KinWaitingRow>,
+): ReadonlyArray<KinWaitingQueueRow> {
+  return rows.map((row, index) => {
+    const movable = !row.elsewhere;
+    const above = rows[index - 1];
+    const below = rows[index + 1];
+    return {
+      ...row,
+      position: index + 1,
+      canMoveUp: movable && above !== undefined && !above.elsewhere,
+      canMoveDown: movable && below !== undefined && !below.elsewhere,
+      canAct: !row.elsewhere,
+    };
+  });
+}
+
+/**
+ * Moves one message to `to` (0 is next to go). Another window's messages never move, and nothing
+ * moves past them; an unknown id or a move to the same place returns `state` itself.
+ */
+export function kinWaitingMove(state: KinWaitingState, id: string, to: number): KinWaitingState {
+  const from = state.items.findIndex((item) => item.id === id);
+  if (from < 0 || state.items[from]!.elsewhere === true) return state;
+  const target = Math.max(0, Math.min(state.items.length - 1, to));
+  if (target === from) return state;
+  const step = target > from ? 1 : -1;
+  for (let at = from + step; at !== target + step; at += step)
+    if (state.items[at]!.elsewhere === true) return state;
+  const items = [...state.items];
+  const [moved] = items.splice(from, 1);
+  items.splice(target, 0, moved!);
+  return { ...state, items };
+}
+
+/** Changes a queued message's words in place, keeping its turn; blank words remove nothing. */
+export function kinWaitingEdit(state: KinWaitingState, id: string, body: string): KinWaitingState {
+  const trimmed = body.trim();
+  const index = state.items.findIndex((item) => item.id === id);
+  const item = state.items[index];
+  if (item === undefined || item.elsewhere === true || trimmed === "" || item.body === trimmed)
+    return state;
+  const items = [...state.items];
+  items[index] = { ...item, body: trimmed };
+  return { ...state, items };
+}
+
 /** Why a message can't wait, or null: only text waits, as uploads and doc links are the host's. */
 export const kinWaitingRefusal = (files: number, docLink: boolean) =>
   files > 0 || docLink ? KIN_WAITING_COPY.onlyText : null;
@@ -474,5 +534,9 @@ export const KIN_WAITING_COPY = {
   onlyText: "Only text can wait. Send it now, or remove the attachment.",
   notKept: "Not set to wait: this device couldn't save it. It's still here to send now.",
   more: (count: number) => `Show ${count} more`,
+  /** The inline queue's row name: "2 of 3". */
+  position: (position: number, count: number) => `${position} of ${count}`,
+  moveUp: "Send earlier",
+  moveDown: "Send later",
   fewer: "Show fewer",
 } as const;

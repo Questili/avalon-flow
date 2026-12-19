@@ -40,6 +40,7 @@ import { AsyncResult } from "effect/reactivity";
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { kinPersonWords } from "./kinAnswers.ts";
 import { kinConnectionChange } from "./kinConnections.ts";
+import { KIN_DOING } from "./kinGerund.ts";
 import {
   type KinCardNotice,
   type KinCardStatus,
@@ -1007,48 +1008,6 @@ export function kinChoiceDismissedLine(
   };
 }
 
-// Imperative first words an agent's option starts with, and how the outcome says them.
-const DOING: Readonly<Record<string, string>> = {
-  accept: "Accepting",
-  add: "Adding",
-  approve: "Approving",
-  book: "Booking",
-  cancel: "Cancelling",
-  change: "Changing",
-  continue: "Continuing",
-  decline: "Declining",
-  delete: "Deleting",
-  do: "Doing",
-  draft: "Drafting",
-  file: "Filing",
-  finish: "Finishing",
-  go: "Going",
-  hold: "Holding",
-  keep: "Keeping",
-  make: "Making",
-  merge: "Merging",
-  move: "Moving",
-  pause: "Pausing",
-  pay: "Paying",
-  post: "Posting",
-  proceed: "Proceeding",
-  publish: "Publishing",
-  push: "Pushing",
-  reject: "Rejecting",
-  remind: "Reminding",
-  retry: "Retrying",
-  run: "Running",
-  schedule: "Scheduling",
-  send: "Sending",
-  ship: "Shipping",
-  skip: "Skipping",
-  start: "Starting",
-  stop: "Stopping",
-  try: "Trying",
-  use: "Using",
-  wait: "Waiting",
-};
-
 /**
  * What the chosen option means, said as a sentence: "Go ahead" is "Going ahead.", "Let me change
  * it" is "You'll change it.", and anything else is the option's own words with a full stop.
@@ -1058,7 +1017,8 @@ export function kinChoiceOutcomeSentence(label: string, chosenByViewer: boolean)
   const letMe = /^let me (.+)$/iu.exec(words);
   if (letMe !== null) return `${chosenByViewer ? "You'll" : "They'll"} ${letMe[1]}.`;
   const [first = "", ...rest] = words.split(" ");
-  const head = DOING[first.toLowerCase()] ?? `${first.charAt(0).toUpperCase()}${first.slice(1)}`;
+  const head =
+    KIN_DOING[first.toLowerCase()] ?? `${first.charAt(0).toUpperCase()}${first.slice(1)}`;
   const said = [head, ...rest].join(" ");
   return said.endsWith("?") ? said : `${said}.`;
 }
@@ -1580,6 +1540,113 @@ type KinChoiceSend<I, A> = (value: {
   readonly environmentId: EnvironmentId;
   readonly input: I;
 }) => Promise<AtomCommandResult<A, unknown>>;
+
+// The inline card: three parts a person reads top to bottom, and a settled card's one line.
+
+type KinChoiceOption = KinChoiceCardView["options"][number];
+
+export interface KinChoiceInlineView {
+  readonly widgetId: KinChoiceCardView["widgetId"];
+  readonly revision: number;
+  /** Who asks, and the question in one line. */
+  readonly ask: {
+    readonly by: string | null;
+    readonly question: string;
+    /** A send card's "Email from …"; null on a plain question. */
+    readonly heading: string | null;
+  };
+  /** What it is about: a send's labelled lines and words, or the question's detail. */
+  readonly content: {
+    readonly lines: ReadonlyArray<{ readonly label: string; readonly value: string }>;
+    readonly text: string | null;
+    /** A mail's words a person may change in place before Confirm; null on any other card. */
+    readonly editable: KinSendEditDraft | null;
+  };
+  /** The yes and the no of a yes/no card, and every other choice. */
+  readonly actions: {
+    readonly confirm: KinChoiceOption | null;
+    readonly decline: KinChoiceOption | null;
+    readonly others: ReadonlyArray<KinChoiceOption>;
+  };
+}
+
+export function kinChoiceInlineView(view: KinChoiceCardView): KinChoiceInlineView {
+  const confirm = view.options.find((option) => option.kind === "yes") ?? null;
+  const decline = view.options.find((option) => option.kind === "no") ?? null;
+  return {
+    widgetId: view.widgetId,
+    revision: view.revision,
+    ask: { by: view.askedBy, question: view.question, heading: view.send?.heading ?? null },
+    content:
+      view.send === null
+        ? { lines: [], text: view.detail, editable: null }
+        : { lines: view.send.lines, text: view.send.body, editable: view.send.edit },
+    actions: {
+      confirm,
+      decline,
+      others: view.options.filter((option) => option !== confirm && option !== decline),
+    },
+  };
+}
+
+/** The person changed the mail's words in place: Confirm then sends their words. */
+export function kinChoiceInlineDirty(
+  original: KinSendEditDraft | null,
+  edited: KinSendEditDraft | null,
+): boolean {
+  if (original === null || edited === null) return false;
+  return (
+    original.to !== edited.to ||
+    original.cc !== edited.cc ||
+    original.subject !== edited.subject ||
+    original.body !== edited.body
+  );
+}
+
+/** Shared copy: resolve each with the app's `m`. */
+export const KIN_CHOICE_INLINE_COPY = {
+  confirmEdits: msg("Confirm edits"),
+  why: msg("Why?"),
+  whyHint: msg("Say why, so the agent learns for next time (optional)"),
+} as const;
+
+export type KinReviewStatusTone = "done" | "declined" | "failed" | "dismissed" | "lapsed";
+
+/** A settled card folded to one line: what happened, and how it reads. */
+export interface KinReviewStatusLine {
+  readonly tone: KinReviewStatusTone;
+  readonly text: string;
+}
+
+/**
+ * The one line a settled, declined, dismissed or lapsed card folds to, built from the card's own
+ * lines; null while it is open.
+ */
+export function kinReviewStatusLine(
+  view: KinChoiceCardView,
+  viewerPersonId: KinPersonId | null,
+  now: Date = kinNow(),
+): KinReviewStatusLine | null {
+  const phase = kinChoicePhase(view, now.getTime());
+  if (phase === "open") return null;
+  if (phase === "dismissed") {
+    const dismissed = kinChoiceDismissedLine(view, viewerPersonId);
+    return { tone: "dismissed", text: dismissed?.text ?? KIN_CHOICE_DISMISS_COPY.dismissed };
+  }
+  if (phase === "expired")
+    return { tone: "lapsed", text: kinChoiceClosedLine(view, viewerPersonId, now) };
+  const outcome = view.send?.outcome ?? null;
+  if (outcome?.tone === "error") return { tone: "failed", text: outcome.text };
+  const chosen = view.options.find((option) => option.id === view.answer?.optionId);
+  const text =
+    kinChoiceDecidedLine(view, viewerPersonId) ??
+    outcome?.text ??
+    kinChoiceOutcomeSentence(view.answer?.label ?? "", view.answer?.personId === viewerPersonId);
+  return {
+    tone: chosen?.kind === "no" || view.outcome?.refused === true ? "declined" : "done",
+    text,
+  };
+}
 
 export type KinChoiceCardStatus =
   | (KinCardStatus & {

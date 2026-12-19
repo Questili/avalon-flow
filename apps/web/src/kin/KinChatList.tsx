@@ -5,6 +5,7 @@ import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaiting
 import {
   kinChatListAgents,
   kinChatListFold,
+  kinChatListGroups,
   kinChatListRowLabel,
   kinChatListRows,
   kinChatsKeptUp,
@@ -23,8 +24,13 @@ import {
   kinChatListRowPinnable,
 } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
+  KIN_THREAD_GROUP_COPY,
+  KIN_WAITS_FOR_STALLED_MS,
   KIN_WAITING_TITLE,
+  kinChatWaitingMessage,
   selectKinInboxView,
+  type KinInboxView,
+  type KinThreadStatus,
   type KinWaitsForGroup,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
@@ -47,6 +53,7 @@ import type {
   KinChatId,
   KinChatSummary,
   KinLeadsListResult,
+  KinMessageId,
   KinOrgId,
   KinPersonId,
   KinWaitingItem,
@@ -55,7 +62,17 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
+import {
+  BellIcon,
+  BellOffIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  BotIcon,
+  EllipsisIcon,
+  MailOpenIcon,
+  PinIcon,
+  PinOffIcon,
+} from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type MouseEvent as ReactMouseEvent, useEffect, useId, useState } from "react";
 import { flushSync } from "react-dom";
@@ -64,6 +81,7 @@ import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { useSidebar } from "../components/ui/sidebar";
 import { Skeleton } from "../components/ui/skeleton";
 import { toastManager } from "../components/ui/toast";
@@ -238,6 +256,7 @@ export function KinChatList() {
       ) : (
         <KinFoldedChats
           rows={liveRows}
+          inbox={view}
           me={directory.me}
           environmentId={state.environmentId}
           orgId={keptTarget?.orgId ?? null}
@@ -288,6 +307,7 @@ const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(AsyncResult.i
  */
 function KinFoldedChats(props: {
   readonly rows: ReadonlyArray<KinChatListRow>;
+  readonly inbox: Pick<KinInboxView, "rows" | "waiting" | "waitsFor">;
   readonly me: ReadonlySet<string>;
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId | null;
@@ -318,38 +338,104 @@ function KinFoldedChats(props: {
   const [kept, setKept] = useState({ inView: false, settleAfterHours, ids: NOBODY_KEPT });
   const entering = inView && !kept.inView;
   const refold = entering || kept.settleAfterHours !== settleAfterHours;
+  const nowMs = props.now.getTime();
   const fold = kinChatListFold(props.rows, {
     mainAgentId: leads?.teamAgentId ?? null,
     keptUp: refold ? NOBODY_KEPT : kept.ids,
-    now: props.now.getTime(),
+    now: nowMs,
     settleAfterHours,
   });
   const keptNext = kinChatsKeptUp(refold ? NOBODY_KEPT : kept.ids, fold.up);
   if (inView !== kept.inView || settleAfterHours !== kept.settleAfterHours || keptNext !== kept.ids)
     setKept({ inView, settleAfterHours, ids: keptNext });
+  const groups = kinChatListGroups(props.rows, props.inbox, nowMs);
+  const priorityIds = new Set([
+    ...groups.needsYou.map((row) => row.chat.chatId),
+    ...groups.waitingOnOthers.map((row) => row.chat.chatId),
+  ]);
+  const restUp = fold.up.filter((row) => !priorityIds.has(row.chat.chatId));
+  const restSettled = fold.settled.filter((row) => !priorityIds.has(row.chat.chatId));
+  const hasPriority = groups.needsYou.length > 0 || groups.waitingOnOthers.length > 0;
+  const stalledCount = groups.waitingOnOthers.filter(
+    (row) => groups.statuses.get(row) === "stalled",
+  ).length;
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
   const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
-    toggled ?? (open || fold.settled.some((row) => row.chat.chatId === props.openChatId));
-  const item = (row: KinChatListRow) => (
-    <KinChatListItem
-      key={row.chat.chatId}
-      row={row}
-      me={props.me}
-      environmentId={props.environmentId}
-      active={row.chat.chatId === props.openChatId}
-      pinned={!fold.fixed.has(row.chat.chatId) && row.pinnedAt !== null}
-      pinnable={kinChatListRowPinnable(row, fold.fixed, props.me)}
-      onOpen={props.onOpen}
-    />
-  );
+    toggled ?? (open || restSettled.some((row) => row.chat.chatId === props.openChatId));
+  const item = (row: KinChatListRow) => {
+    const status = groups.statuses.get(row);
+    const waitingMessageId =
+      status === "needsYou" ? kinChatWaitingMessage(props.inbox.waiting, row.chat) : null;
+    return (
+      <KinChatListItem
+        key={row.chat.chatId}
+        row={row}
+        me={props.me}
+        environmentId={props.environmentId}
+        active={row.chat.chatId === props.openChatId}
+        pinned={!fold.fixed.has(row.chat.chatId) && row.pinnedAt !== null}
+        pinnable={kinChatListRowPinnable(row, fold.fixed, props.me)}
+        status={status}
+        waitingMessageId={waitingMessageId}
+        onOpen={props.onOpen}
+      />
+    );
+  };
   return (
     <>
-      <ul className="flex flex-col gap-0.5">{fold.up.map(item)}</ul>
-      {fold.settled.length === 0 ? null : (
+      {groups.needsYou.length === 0 ? null : (
+        <div className="flex flex-col gap-0.5">
+          <div className="flex items-center gap-2 px-2 pt-1 pb-0.5">
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-warning-foreground">
+              {KIN_THREAD_GROUP_COPY.needsYou}
+            </span>
+            <span className="text-xs font-medium text-warning-foreground tabular-nums">
+              {groups.needsYou.length}
+            </span>
+          </div>
+          <ul className="flex flex-col gap-0.5">{groups.needsYou.map(item)}</ul>
+        </div>
+      )}
+      {groups.waitingOnOthers.length === 0 ? null : (
+        <div className={cn("flex flex-col gap-0.5", groups.needsYou.length > 0 && "mt-1.5")}>
+          <div className="flex items-center gap-2 px-2 pt-1 pb-0.5">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs font-medium",
+                stalledCount > 0 ? "text-warning-foreground" : "text-sidebar-muted-foreground",
+              )}
+            >
+              {KIN_THREAD_GROUP_COPY.waitingOnOthers}
+            </span>
+            <span
+              className={cn(
+                "text-xs tabular-nums",
+                stalledCount > 0
+                  ? "font-medium text-warning-foreground"
+                  : "text-sidebar-muted-foreground",
+              )}
+            >
+              {groups.waitingOnOthers.length}
+            </span>
+          </div>
+          <ul className="flex flex-col gap-0.5">{groups.waitingOnOthers.map(item)}</ul>
+        </div>
+      )}
+      {restUp.length === 0 ? null : hasPriority ? (
+        <div className="mt-1.5 flex flex-col gap-0.5">
+          <p className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
+            {m(msg({ context: "sidebar section for quiet chats" })`Chats`)}
+          </p>
+          <ul className="flex flex-col gap-0.5">{restUp.map(item)}</ul>
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-0.5">{restUp.map(item)}</ul>
+      )}
+      {restSettled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
           <Button
             variant="ghost"
@@ -367,7 +453,7 @@ function KinFoldedChats(props: {
               {KIN_CHATS_SETTLED}
             </span>
             <span className="text-xs font-normal text-sidebar-muted-foreground tabular-nums">
-              {fold.settled.length}
+              {restSettled.length}
             </span>
           </Button>
           <p
@@ -376,7 +462,7 @@ function KinFoldedChats(props: {
           >
             {m(kinChatsSettledLine(settleAfterHours))}
           </p>
-          {showSettled ? <ul className="flex flex-col gap-0.5">{fold.settled.map(item)}</ul> : null}
+          {showSettled ? <ul className="flex flex-col gap-0.5">{restSettled.map(item)}</ul> : null}
         </div>
       )}
     </>
@@ -584,6 +670,10 @@ export function KinChatListItem(props: {
   readonly pinned?: boolean;
   /** Offers Pin or Unpin on a right click, beside Mark unread. */
   readonly pinnable?: boolean;
+  /** Thread waiting status from `kinChatListGroups`; unset outside the grouped inbox. */
+  readonly status?: KinThreadStatus | undefined;
+  /** Oldest waiting card in this chat, so a 1-tap open lands directly on it. */
+  readonly waitingMessageId?: KinMessageId | null;
   readonly onOpen: () => void;
 }) {
   const { row } = props;
@@ -616,12 +706,33 @@ export function KinChatListItem(props: {
   );
   const canPin = useAtomValue(kinClient.pin.permissionAtom(props.environmentId));
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
+  const canMute = useAtomValue(kinClient.mute.permissionAtom(props.environmentId));
+  const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
   const canMarkUnread = useAtomValue(kinClient.markUnread.permissionAtom(props.environmentId));
   const runMarkUnread = useAtomCommand(kinClient.markUnread, KIN_CHATS_UNREAD.failed);
+  const [menuOpen, setMenuOpen] = useState(false);
   const pinned = props.pinned === true;
   // The open chat reads itself straight back, so only another chat can be marked unread.
   const marksUnread = canMarkUnread && !props.active && kinChatListRowMarksUnread(row);
   const pins = canPin && props.pinnable === true;
+  // The Team room is muted for good: it offers no unmute.
+  const mutes = canMute && !row.teamRoom;
+  const hasActions = pins || mutes || marksUnread;
+  const togglePin = () =>
+    void runPin({
+      environmentId: props.environmentId,
+      input: { chatId: chat.chatId, pinned: !pinned },
+    });
+  const toggleMute = () =>
+    void runMute({
+      environmentId: props.environmentId,
+      input: { chatId: chat.chatId, muted: !view.muted },
+    });
+  const markUnread = () =>
+    void runMarkUnread({
+      environmentId: props.environmentId,
+      input: { chatId: chat.chatId },
+    });
   const api = readLocalApi();
   const showMenu = async (at: ReactMouseEvent) => {
     const clicked = await api?.contextMenu.show(
@@ -633,6 +744,13 @@ export function KinChatListItem(props: {
                 ? { id: "unpin" as const, label: messages(msg("Unpin")), icon: "pin-off" }
                 : { id: "pin" as const, label: messages(msg("Pin")), icon: "pin" },
             ]),
+        ...(!mutes
+          ? []
+          : [
+              view.muted
+                ? { id: "unmute" as const, label: messages(msg("Unmute")), icon: "bell" }
+                : { id: "mute" as const, label: messages(msg("Mute")), icon: "bell-off" },
+            ]),
         ...(!marksUnread
           ? []
           : [{ id: "unread" as const, label: messages(KIN_CHATS_UNREAD.mark), icon: "mail-open" }]),
@@ -642,31 +760,45 @@ export function KinChatListItem(props: {
     );
     if (clicked === undefined || clicked === null) return;
     if (clicked === "unread") {
-      await runMarkUnread({ environmentId: props.environmentId, input: { chatId: chat.chatId } });
+      markUnread();
       return;
     }
-    await runPin({
-      environmentId: props.environmentId,
-      input: { chatId: chat.chatId, pinned: clicked === "pin" },
-    });
+    if (clicked === "mute" || clicked === "unmute") {
+      toggleMute();
+      return;
+    }
+    togglePin();
   };
-  const openPinMenu =
-    (!pins && !marksUnread) || api === undefined
-      ? undefined
-      : (event: ReactMouseEvent) => {
-          event.preventDefault();
-          void showMenu(event);
-        };
+  const openPinMenu = !hasActions
+    ? undefined
+    : (event: ReactMouseEvent) => {
+        event.preventDefault();
+        if (api !== undefined) void showMenu(event);
+        else setMenuOpen(true);
+      };
+  const statusLabel =
+    row.needsYou || props.status === undefined
+      ? null
+      : props.status === "stalled"
+        ? `${KIN_THREAD_GROUP_COPY.stalled}.`
+        : props.status === "covered"
+          ? `${KIN_THREAD_GROUP_COPY.covered}.`
+          : null;
+  const fullLabel = [
+    (chat.task === undefined ? "" : `${taskWord}: `) +
+      (waiting === null ? label : `${label}, ${waiting}`),
+    statusLabel,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
   return (
-    <li>
+    <li className="group/chat-row relative">
       <Link
         to="/kin/$environmentId/$orgId/$chatId"
         params={{ environmentId: props.environmentId, orgId: chat.orgId, chatId: chat.chatId }}
+        {...(props.waitingMessageId ? { search: { message: props.waitingMessageId } } : {})}
         onContextMenu={openPinMenu}
-        aria-label={
-          (chat.task === undefined ? "" : `${taskWord}: `) +
-          (waiting === null ? label : `${label}, ${waiting}`)
-        }
+        aria-label={fullLabel}
         aria-current={props.active ? "page" : undefined}
         data-active={props.active}
         // Previous and Next chat walk these rows in the order shown (`stepKinChat`).
@@ -724,7 +856,14 @@ export function KinChatListItem(props: {
                 {messages(KIN_PAUSED_CHAT.label)}
               </span>
             ) : row.working ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-info-foreground">Working…</span>
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-xs",
+                  props.status === "stalled" ? "text-warning-foreground" : "text-info-foreground",
+                )}
+              >
+                Working…
+              </span>
             ) : (
               <span
                 className={cn(
@@ -743,6 +882,18 @@ export function KinChatListItem(props: {
               <Badge size="sm" variant="warning">
                 Needs you
               </Badge>
+            ) : props.status === "stalled" ? (
+              <Badge size="sm" variant="warning">
+                {KIN_THREAD_GROUP_COPY.stalled}
+              </Badge>
+            ) : props.status === "covered" ? (
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs text-sidebar-muted-foreground">
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-sidebar-muted-foreground/60"
+                />
+                {KIN_THREAD_GROUP_COPY.covered}
+              </span>
             ) : null}
             {unread ? <Badge size="sm">{view.unread}</Badge> : null}
             {row.quietNew ? (
@@ -757,6 +908,53 @@ export function KinChatListItem(props: {
           ) : null}
         </span>
       </Link>
+      {hasActions ? (
+        <span
+          className={cn(
+            "absolute top-1.5 right-1.5 rounded-md bg-sidebar/90 opacity-0 transition-opacity group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100",
+            menuOpen && "opacity-100",
+          )}
+        >
+          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={messages(msg("Chat actions"))}
+                />
+              }
+            >
+              <EllipsisIcon className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {pins ? (
+                <MenuItem onClick={togglePin}>
+                  {pinned ? <PinOffIcon className="size-3.5" /> : <PinIcon className="size-3.5" />}
+                  {pinned ? messages(msg("Unpin")) : messages(msg("Pin"))}
+                </MenuItem>
+              ) : null}
+              {mutes ? (
+                <MenuItem onClick={toggleMute}>
+                  {view.muted ? (
+                    <BellIcon className="size-3.5" />
+                  ) : (
+                    <BellOffIcon className="size-3.5" />
+                  )}
+                  {view.muted ? messages(msg("Unmute")) : messages(msg("Mute"))}
+                </MenuItem>
+              ) : null}
+              {marksUnread ? (
+                <MenuItem onClick={markUnread}>
+                  <MailOpenIcon className="size-3.5" />
+                  {messages(KIN_CHATS_UNREAD.mark)}
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        </span>
+      ) : null}
     </li>
   );
 }
@@ -922,8 +1120,13 @@ export function KinWaiting(props: {
           })}
         </ul>
       ) : null}
-      {open ? (
-        <KinWaitsForFolds groups={props.waitsFor} chats={props.chats} directory={props.directory} />
+      {open && props.waitsFor.length > 0 ? (
+        <KinWaitingOthersFolds
+          groups={props.waitsFor}
+          chats={props.chats}
+          directory={props.directory}
+          nowMs={nowMs}
+        />
       ) : null}
       {inPlace?.askId === undefined ? null : (
         <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setInPlace(null)}>
@@ -944,6 +1147,44 @@ export function KinWaiting(props: {
           />
         </KinLazy>
       )}
+    </div>
+  );
+}
+
+/** Teammate items inside the Waiting fold, with stalled groups elevated above covered ones. */
+function KinWaitingOthersFolds(props: {
+  readonly groups: ReadonlyArray<KinWaitsForGroup>;
+  readonly chats: ReadonlyArray<KinChatSummary>;
+  readonly directory: KinDirectory;
+  readonly nowMs: number;
+}) {
+  const isGroupStalled = (group: KinWaitsForGroup) =>
+    group.items.some((item) => {
+      const createdAt = Date.parse(item.createdAt);
+      return !Number.isNaN(createdAt) && props.nowMs - createdAt >= KIN_WAITS_FOR_STALLED_MS;
+    });
+  const ordered = [...props.groups].sort(
+    (a, b) => Number(isGroupStalled(b)) - Number(isGroupStalled(a)),
+  );
+  const anyStalled = ordered.some(isGroupStalled);
+  return (
+    <div className="mt-1 flex flex-col">
+      <div className="flex items-center gap-2 px-2 py-0.5">
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground">
+          {KIN_THREAD_GROUP_COPY.waitingOnOthers}
+        </span>
+        {anyStalled ? (
+          <Badge size="sm" variant="warning">
+            {KIN_THREAD_GROUP_COPY.stalled}
+          </Badge>
+        ) : (
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-sidebar-muted-foreground">
+            <span aria-hidden className="size-1.5 rounded-full bg-sidebar-muted-foreground/60" />
+            {KIN_THREAD_GROUP_COPY.covered}
+          </span>
+        )}
+      </div>
+      <KinWaitsForFolds groups={ordered} chats={props.chats} directory={props.directory} />
     </div>
   );
 }
