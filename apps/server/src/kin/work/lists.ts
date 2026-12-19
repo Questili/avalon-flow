@@ -187,6 +187,8 @@ export const sensitiveFields = (list: ListName): ReadonlyArray<string> =>
         : [];
 
 export type FieldValue = KinFieldValue;
+export const isBuiltIn = (id: string): id is ListName => Object.hasOwn(LISTS, id);
+
 export type FieldValues = Readonly<Record<string, FieldValue>>;
 const FieldsJson = Schema.fromJsonString(Schema.Record(Schema.String, KinFieldValue));
 const decodeFields = Schema.decodeUnknownOption(FieldsJson);

@@ -39,6 +39,7 @@ import { ownerLevelSql } from "../people/KinAccess.ts";
 import {
   fieldText,
   type FieldValue,
+  isBuiltIn,
   isMoney,
   LISTS,
   PRESET_IDS,
@@ -385,7 +386,7 @@ const builtInDef = (name: ListName, currency: string): ListDef => {
     rev: 1,
   };
 };
-export const isBuiltIn = (id: string): id is ListName => Object.hasOwn(LISTS, id);
+export { isBuiltIn };
 const isPreset = (id: string): id is PresetId => (PRESET_IDS as ReadonlyArray<string>).includes(id);
 /** An Invoices draft: not issued yet, so nobody owes it. */
 export const isInvoiceDraft = (list: string, state: KinRecordState) =>
