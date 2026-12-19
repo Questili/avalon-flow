@@ -80,13 +80,21 @@ export const present = Effect.fnUntraced(function* (
   }
   // Every inline chat HTML file is sealed, even when the URL asks for an MCP render.
   if (claim.download || !/\.html?$/i.test(path)) return { noStore: true };
-  const sources = {
-    ...(yield* AttachmentAccess.kinVisualSources(claim.attachmentId)),
-    reader,
-    attachmentId: claim.attachmentId,
-  };
+  const sources = yield* AttachmentAccess.kinVisualSources(claim.attachmentId);
   const policyResponse: AttachmentPolicyResponse = (url, request) =>
-    kinVisualResponse(path, sources, url, request);
+    sources === undefined
+      ? Effect.succeed(
+          HttpServerResponse.empty({
+            status: 404,
+            headers: { "Cache-Control": "private, no-store" },
+          }),
+        )
+      : kinVisualResponse(
+          path,
+          { ...sources, reader, attachmentId: claim.attachmentId },
+          url,
+          request,
+        );
   return { noStore: true, policyResponse };
 });
 
@@ -159,9 +167,6 @@ const readKinVisualPage = Effect.fn("AssetAccess.readKinVisualPage")(function* (
   });
 });
 
-/** What a frame asking for a page that waits gets instead of it. */
-const WAITING_PAGE = "<!doctype html><title>Waiting</title>";
-
 const KIN_VISUAL_PERMISSIONS_POLICY =
   "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), bluetooth=(), payment=()";
 
@@ -177,8 +182,8 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
   const page =
     url.searchParams.has(KIN_VISUAL_PAGE_QUERY) &&
     (request.headers["sec-fetch-dest"] ?? "iframe") === "iframe";
-  // A waiting page loads from outside only for a viewer whose own tap this URL carries; another
-  // session's tap, or none, serves it closed: not even the owner's allowed hosts.
+  // A waiting page renders local content immediately under hosts=[] CSP; it opens outside hosts
+  // only for a viewer whose own signed tap this URL carries.
   const closed =
     sources.waits &&
     !(yield* visualTapHolds(
@@ -187,12 +192,7 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
       sources,
     ));
   const served = closed ? { ...sources, hosts: [] } : sources;
-  // Closed, the page itself is never sent: not a byte of it runs before this viewer's tap.
-  const body = !page
-    ? kinVisualOuterDocument(closed)
-    : closed
-      ? WAITING_PAGE
-      : yield* readKinVisualPage(filePath, served);
+  const body = !page ? kinVisualOuterDocument(closed) : yield* readKinVisualPage(filePath, served);
   if (body === null)
     return HttpServerResponse.text("This page is too large to show.", { status: 413 });
   const bytes = new TextEncoder().encode(body);

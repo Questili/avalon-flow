@@ -276,6 +276,20 @@ const make = Effect.gen(function* () {
       yield* notices.notify({ orgId, branch, reason: "Dream failed three nights in a row" });
   });
 
+  const cleanupBranch = Effect.fn("DreamRunner.cleanupBranch")(function* (
+    orgId: KinOrgId,
+    branch: string,
+  ) {
+    if (Option.isSome(writer))
+      yield* writer.value
+        .deleteDreamBranch(orgId, branch)
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError("Kin dream branch cleanup failed", { orgId, branch, cause }),
+          ),
+        );
+  });
+
   const settle = Effect.fn("DreamRunner.settle")(function* (
     orgId: KinOrgId,
     dreamId: string,
@@ -285,11 +299,12 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     // A landed dream was settled in the transaction that landed it.
     if (outcome._tag === "succeeded") {
+      const consume = EMPTY_DREAM_CONSUMES_MATERIAL && outcome.leftOut.length === 0;
       yield* sql`UPDATE kin_dream_runs SET status = 'succeeded', head = ${outcome.head},
         dream_json = ${yield* encodeDream(outcome.dream)}, ended_at = ${now},
         failure = ${leftOutLine(outcome.leftOut)},
-        material_until = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until` : sql`material_from`},
-        material_until_seqs = ${EMPTY_DREAM_CONSUMES_MATERIAL ? sql`material_until_seqs` : sql`material_from_seqs`}
+        material_until = ${consume ? sql`material_until` : sql`material_from`},
+        material_until_seqs = ${consume ? sql`material_until_seqs` : sql`material_from_seqs`}
         WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running' RETURNING dream_id`;
       return;
     }
@@ -299,14 +314,7 @@ const make = Effect.gen(function* () {
         : outcome.writeFailure === undefined
           ? capText(outcome.failures.join("\n"), 4000)
           : saveMemoryWriteFailure(outcome.writeFailure);
-    if (Option.isSome(writer))
-      yield* writer.value
-        .deleteDreamBranch(orgId, branch)
-        .pipe(
-          Effect.catchCause((cause) =>
-            Effect.logError("Kin dream branch cleanup failed", { orgId, branch, cause }),
-          ),
-        );
+    yield* cleanupBranch(orgId, branch);
     const [run] = yield* sql<{
       ownerDate: string;
     }>`UPDATE kin_dream_runs SET status = ${outcome._tag === "failed" ? "failed" : "cancelled"},
@@ -671,10 +679,14 @@ const make = Effect.gen(function* () {
           material.entries.flatMap((entry) => (entry.sensitive === true ? [entry.ref] : [])),
         ),
       });
+      // Scan the original output too: even a discarded item must fail the night for secrets.
+      const outputs = [...changes];
+      for (const [path, text] of checkout.tree)
+        if (shown.get(path) !== text && changes.get(path) !== text) outputs.push([path, text]);
       const findings = yield* scanner.scan({
         orgId,
         files: [
-          ...[...changes].map(([file, text]) => ({
+          ...outputs.map(([file, text]) => ({
             path: file,
             content: new TextEncoder().encode(text),
           })),
@@ -689,7 +701,7 @@ const make = Effect.gen(function* () {
         ],
       });
       let credential = false;
-      for (const text of [...changes.values(), checkout.dreamJson ?? ""])
+      for (const text of [...outputs.map(([, text]) => text), checkout.dreamJson ?? ""])
         if (yield* tokens.containsIssuedToken(text)) credential = true;
       const failures = [
         ...checked.failures,
@@ -703,12 +715,13 @@ const make = Effect.gen(function* () {
           dreamId,
           leftOut: checked.leftOut,
         });
-      const { commit } = yield* writer.value.commitDream(orgId, {
-        branch,
-        base: base.head,
-        files: changes,
-        message: `kin(dream): ${ownerDate}\n\nKin-Dream: ${dreamId}\nMaterial-Until: ${iso(claimed.until)}\n`,
-      });
+      if (changes.size > 0)
+        yield* writer.value.commitDream(orgId, {
+          branch,
+          base: base.head,
+          files: changes,
+          message: `kin(dream): ${ownerDate}\n\nKin-Dream: ${dreamId}\nMaterial-Until: ${iso(claimed.until)}\n`,
+        });
       // A pause during the checks or the push fails the dream, and settling deletes its branch.
       if (yield* paused) return failed([pausedFailure]);
       // Who may know each item is kept before it lands. What it would let the team know is only
@@ -725,7 +738,7 @@ const make = Effect.gen(function* () {
           _tag: "succeeded",
           dreamId,
           branch,
-          head: commit,
+          head: base.head,
           dream: checked.dream,
           leftOut: checked.leftOut,
         } satisfies DreamOutcome;
@@ -752,7 +765,10 @@ const make = Effect.gen(function* () {
             Effect.mapError(toPersistenceSqlError("DreamRunner.landed")),
           ),
         })
-        .pipe(Effect.uninterruptible);
+        .pipe(
+          Effect.tap(() => cleanupBranch(orgId, branch)),
+          Effect.uninterruptible,
+        );
       return {
         _tag: "succeeded",
         dreamId,

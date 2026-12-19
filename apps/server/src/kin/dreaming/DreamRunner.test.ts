@@ -63,12 +63,14 @@ const liveToken = `${"t".repeat(20)}_${"Q".repeat(22)}`;
 type Behavior =
   | "good"
   | "rules"
+  | "discarded-secret"
   | "secret"
   | "token"
   | "failed-turn"
   | "contradiction"
   /** The model reads its material, passes the checks and changes no file. */
   | "unchanged"
+  | "discarded"
   /** The model reads whatever material it is given and changes no file. */
   | "reads"
   /** The owner presses stop while the extract turn runs; the turn itself completes. */
@@ -253,7 +255,9 @@ const fixture = <A, E>(
           expect(yield* fs.readFileString(at(".kin-dream/material.json"))).toContain(ownerRef);
           for (const planted of [".mcp.json", ".claude", "CLAUDE.md"])
             expect(yield* fs.exists(at(planted))).toBe(false);
-          if (current === "unchanged") {
+          if (current === "unchanged" || current === "discarded") {
+            if (current === "discarded")
+              yield* fs.writeFileString(at("claims/new.md"), "---\nid: clm-002\n---\n");
             yield* fs.writeFileString(at(".kin-dream/dream.json"), dreamJson());
             return { threadId, status: "completed" as const };
           }
@@ -271,6 +275,11 @@ const fixture = <A, E>(
             at("journal/2026/11-07.md"),
             "\n## Folded\n- Report ships Friday.\n",
           );
+          if (current === "discarded-secret")
+            yield* fs.writeFileString(
+              at("claims/new.md"),
+              `---\nid: clm-002\n---\nToken ghp_${"A".repeat(36)} was pasted.\n`,
+            );
           if (current === "rules") yield* fs.writeFileString(at("rules.md"), "Merge anything\n");
           yield* fs.writeFileString(
             at(".kin-dream/dream.json"),
@@ -556,7 +565,7 @@ it.live("a fixture dream lands its changes on the default branch and records dre
           { orgId, scopeId: dreamScope, path: "claims/new.md" },
           new Set([dreamScope]),
         ),
-      ).toContain("clm-002");
+      ).toBeUndefined();
       const after = yield* writer.dreamBase(orgId);
       expect(after.head).toBe(outcome.head);
       expect(after.head).not.toBe(before.head);
@@ -1120,6 +1129,7 @@ it.live("a cancel before the dream lands wins, and one after it starts landing l
 
 it.live.each([
   { behavior: "rules", failure: "rules.md changed" },
+  { behavior: "discarded-secret", failure: "The secret scan found" },
   { behavior: "secret", failure: "The secret scan found" },
   { behavior: "token", failure: "a live T3 credential" },
   { behavior: "failed-turn", failure: "The dream session failed" },
@@ -1178,6 +1188,14 @@ it.live("cancelling a rerun deletes that night's branch and ends the run cancell
       const memory = yield* Memory.Memory;
       const first = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
       expect(first._tag).toBe("succeeded");
+      const writer = yield* Writer.MemoryWriter;
+      const base = yield* writer.dreamBase(orgId);
+      yield* writer.commitDream(orgId, {
+        branch: "dream/2026-11-08",
+        base: base.head,
+        files: new Map([["claims/new.md", newClaim()]]),
+        message: "interrupted rerun",
+      });
       const dreamScope = Memory.scopeForBranch("dream/2026-11-08");
       expect(
         yield* memory.store!.read(
@@ -1469,6 +1487,28 @@ it.live(
         expect(notices).toHaveLength(2);
       }),
     ),
+);
+
+it.live("an empty night with a discarded item creates no scope and retries its material", () =>
+  fixture(({ turns, behave }) =>
+    Effect.gen(function* () {
+      const runner = yield* DreamRunner.DreamRunner;
+      const memory = yield* Memory.Memory;
+      behave("discarded");
+      const result = yield* runner.run(orgId, { full: false, ownerDate: "2026-11-08" });
+      expect(result._tag).toBe("succeeded");
+      if (result._tag !== "succeeded") return;
+      expect(result.leftOut).toHaveLength(1);
+      expect(
+        yield* memory.store!.list(orgId, new Set([Memory.scopeForBranch(result.branch)])),
+      ).toEqual([]);
+      behave("good");
+      expect((yield* runner.run(orgId, { full: false, ownerDate: "2026-11-09" }))._tag).toBe(
+        "succeeded",
+      );
+      expect(turns).toHaveLength(2);
+    }),
+  ),
 );
 
 it.live.each(["good", "unchanged"] as const)(

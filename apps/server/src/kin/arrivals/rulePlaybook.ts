@@ -15,6 +15,7 @@ export const playbookRoute = (match: PlaybookMail | undefined) =>
     ? null
     : JSON.stringify({
         domain: match.domain,
+        replyAgentId: match.replyAgentId,
         clientId: match.clientId,
         matched: match.line.matched,
         to: match.line.to,
@@ -35,12 +36,14 @@ export const takeHeldRulePlaybook = Effect.fn("KinMailRules.takeHeldPlaybook")(f
     threadId: string;
     receivedAt: number;
     domain: PlaybookMail["domain"];
+    replyAgentId: string | null;
     clientId: string | null;
     matched: string;
     receivedBy: string | null;
   }>`SELECT arrival_id AS "arrivalId", class AS "mailClass", from_address AS "from",
     thread_id AS "threadId", received_at AS "receivedAt",
     json_extract(rule_playbook_route, '$.domain') AS domain,
+    json_extract(rule_playbook_route, '$.replyAgentId') AS "replyAgentId",
     json_extract(rule_playbook_route, '$.clientId') AS "clientId",
     json_extract(rule_playbook_route, '$.matched') AS matched,
     json_extract(rule_playbook_route, '$.to') AS "receivedBy"
@@ -54,6 +57,7 @@ export const takeHeldRulePlaybook = Effect.fn("KinMailRules.takeHeldPlaybook")(f
     (row): PlaybookMail =>
       live.get(row.arrivalId) ?? {
         domain: row.domain,
+        ...(row.replyAgentId === null ? {} : { replyAgentId: row.replyAgentId }),
         arrivalId: row.arrivalId,
         mailClass: row.mailClass,
         ...(row.clientId === null ? {} : { clientId: row.clientId }),

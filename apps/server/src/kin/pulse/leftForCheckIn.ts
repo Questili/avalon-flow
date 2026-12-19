@@ -1,7 +1,6 @@
 import {
   formatKinWhen,
   KIN_TEXT_LOCALE,
-  type KinAgentId,
   type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
@@ -11,6 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { relayPrefix } from "../reply/promises.ts";
 import { ownerZone } from "../work/recordRows.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
 import { DAY_MS } from "./thresholds.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
@@ -38,20 +38,26 @@ export const reservedByCheckIn = (sql: SqlClient.SqlClient) =>
     WHERE t.org_id = kin_held_posts.org_id AND t.fact_key = ${LEFT} || kin_held_posts.hold_id
       AND e.state IN ('queued', 'claimed', 'done'))`;
 
-/** The next run of one of `agentId`'s check-ins that is on, on the owner's clock. */
+/**
+ * The next run of a check-in that is on and reaches `personId` (an agent owner's company
+ * check-ins, or a teammate's own), whichever agent runs it, on that person's clock.
+ */
 export const nextCheckIn = Effect.fn("KinLeftForCheckIn.next")(function* (
   orgId: KinOrgId,
-  agentId: KinAgentId,
+  personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ title: string; at: string }>`SELECT s.title, s.next_run_at AS at
+  const [row] = yield* sql<{ title: string; at: string; zone: string | null }>`SELECT s.title,
+      s.next_run_at AS at, p.time_zone AS zone
     FROM (${scheduleState(sql)}) s
-    WHERE s.org_id = ${orgId} AND s.agent_id = ${agentId} AND s.check_in = 1
-      AND s.next_run_at IS NOT NULL AND NOT ${teammateScheduleSql(sql)}
+    LEFT JOIN kin_people p ON p.org_id = s.org_id AND p.person_id = ${personId}
+    WHERE s.org_id = ${orgId} AND s.check_in = 1 AND s.next_run_at IS NOT NULL
+      AND CASE WHEN ${teammateScheduleSql(sql)} THEN s.said_by ELSE s.owner_person_id END
+        = ${personId}
     ORDER BY s.next_run_at, s.schedule_id LIMIT 1`;
   const at = row === undefined ? Number.NaN : Date.parse(row.at);
   if (row === undefined || !Number.isFinite(at)) return undefined;
-  const zone = yield* ownerZone(orgId);
+  const zone = validZone(row.zone) ?? (yield* ownerZone(orgId));
   const now = yield* Clock.currentTimeMillis;
   return {
     title: row.title,
@@ -61,16 +67,21 @@ export const nextCheckIn = Effect.fn("KinLeftForCheckIn.next")(function* (
   };
 });
 
-/** The lines left with `agentId` for `personId` that no check-in has taken yet. */
+/**
+ * The lines any agent left for `personId` that no check-in has taken yet. A check-in in a chat
+ * someone else is in takes only the lines left in that chat: another agent's direct chat with the
+ * person stays private to them.
+ */
 export const leftOpen = Effect.fn("KinLeftForCheckIn.open")(function* (
   orgId: KinOrgId,
-  agentId: KinAgentId,
   personId: KinPersonId,
+  into: { readonly chatId: string; readonly shared: boolean },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM kin_held_posts
-    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND person_id = ${personId}
+    WHERE org_id = ${orgId} AND person_id = ${personId}
       AND delivered_at IS NULL AND (kind GLOB ${LEFT_KIND} OR kind GLOB 'kin-send:*')
+      AND (${into.shared ? 0 : 1} = 1 OR chat_id = ${into.chatId})
       AND NOT ${reservedByCheckIn(sql)}
     ORDER BY held_at, rowid`;
   return rows.map((row) => row.holdId);
@@ -99,18 +110,33 @@ export const leftGiven = Effect.fn("KinLeftForCheckIn.given")(function* (
 ) {
   if (eventIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ from: string | null; said: string; heldAt: number }>`SELECT
-      json_extract(h.relay_json, '$.personName') AS "from", h.body AS said, h.held_at AS "heldAt"
+  const rows = yield* sql<{
+    from: string | null;
+    said: string;
+    heldAt: number;
+    agent: string | null;
+    zone: string | null;
+  }>`SELECT json_extract(h.relay_json, '$.personName') AS "from", h.body AS said,
+      h.held_at AS "heldAt", l.name AS agent, p.time_zone AS zone
     FROM kin_pulse_told t JOIN kin_held_posts h
       ON h.org_id = t.org_id AND t.fact_key = ${LEFT} || h.hold_id
+    JOIN kin_events e ON e.org_id = t.org_id AND e.event_id = t.event_id
+    LEFT JOIN kin_leads l ON l.org_id = h.org_id AND l.agent_id = h.agent_id
+      AND h.agent_id IS NOT e.agent_id
+    LEFT JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
     WHERE t.org_id = ${orgId} AND t.event_id IN ${sql.in(eventIds)}
     GROUP BY h.hold_id ORDER BY h.held_at, h.hold_id`;
   if (rows.length === 0) return [];
-  const zone = yield* ownerZone(orgId);
+  const company = yield* ownerZone(orgId);
   return rows.map((row) => ({
     from: row.from ?? "you",
     said: row.said,
-    since: formatKinWhen(row.heldAt, "dayTime", { zone, locale: KIN_TEXT_LOCALE }),
+    since: formatKinWhen(row.heldAt, "dayTime", {
+      zone: validZone(row.zone) ?? company,
+      locale: KIN_TEXT_LOCALE,
+    }),
+    // Another agent left it: the check-in names who, so it tells it as theirs.
+    ...(row.agent === null ? {} : { via: row.agent }),
   }));
 });
 

@@ -1196,10 +1196,10 @@ describe("KinGitHubWatch", () => {
     },
   );
 
-  it.effect.each([false, true])(
-    "after five replies in an hour it stops with one plain comment and tells the owner, host limits on = %s",
-    (limited) => {
-      const { github, layer } = setup({ limited });
+  it.effect(
+    "after five replies in an hour it stops with one plain comment and tells the owner",
+    () => {
+      const { github, layer } = setup({ limited: true });
       return Effect.gen(function* () {
         const issue = github.openItem({
           repo: REPO,
@@ -1242,6 +1242,38 @@ describe("KinGitHubWatch", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("company threads stop after twenty wakes per hour even with host limits off", () => {
+    const { github, layer } = setup({ limited: false });
+    return Effect.gen(function* () {
+      const issue = github.openItem({
+        repo: REPO,
+        pull: false,
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "Busy",
+      });
+      yield* start(github, { triage: false });
+      for (let round = 0; round < 21; round++) {
+        github.comment({
+          repo: REPO,
+          number: issue,
+          author: "teammate-a",
+          association: "MEMBER",
+          body: `/kin round ${round}`,
+        });
+        yield* look(github);
+      }
+      assert.lengthOf(
+        (yield* events).filter(({ kind }) => kind === "call"),
+        20,
+      );
+      assert.lengthOf(
+        github.world.comments.filter((comment) => isAgentText(comment.body)),
+        1,
+      );
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect(
     "a restart loses nothing and handles nothing twice; downtime catches up in one look",
@@ -1722,7 +1754,7 @@ describe("a reviewed PR whose head moves", () => {
     },
   );
 
-  // The thread's hourly loop guard holds whatever the host's limits say.
+  // On the company's own repo among its own people, the hourly loop guard is a host limit.
   it.effect.each([true, false])("hourly re-review cap, host limits on = %s", (limited) => {
     const { github, layer } = setup({ limited });
     return Effect.gen(function* () {
@@ -1740,10 +1772,11 @@ describe("a reviewed PR whose head moves", () => {
       assert.lengthOf(yield* reReviews, 1);
       const capped = github.push({ repo: REPO, number });
       yield* look(github, 5);
-      assert.lengthOf(yield* reReviews, 1);
+      assert.lengthOf(yield* reReviews, limited ? 1 : 2);
       const [row] = yield* sql<{ outcome: string }>`SELECT outcome FROM kin_github_handled
         WHERE trigger_key = ${headKey(REPO, number, capped)}`;
-      assert.strictEqual(row?.outcome, "capped");
+      if (limited) assert.strictEqual(row?.outcome, "capped");
+      else assert.notStrictEqual(row?.outcome, "capped");
     }).pipe(Effect.provide(layer));
   });
 
@@ -2073,9 +2106,9 @@ describe("automatic issue triage", () => {
     },
   );
 
-  // A loop guard on a public issue: it holds whatever the host's limits say, and the owner hears it.
+  // On the company's own repo among its own people the guard is a host limit; the owner hears it.
   it.effect.each([false, true])(
-    "triage replies stop after three, host limits on = %s",
+    "triage replies stop after three only with host limits, host limits on = %s",
     (limited) => {
       const { github, layer } = setup({ app: true, repo, limited });
       return Effect.gen(function* () {
@@ -2103,10 +2136,10 @@ describe("automatic issue triage", () => {
           github.world.calls.length = 0;
           yield* look(github);
           const replies = (yield* events).filter(({ kind }) => kind === "triage_reply");
-          assert.lengthOf(replies, Math.min(round, 3));
+          assert.lengthOf(replies, limited ? Math.min(round, 3) : round);
           // The fourth is spent: only the look's own read of the thread, no related issues or
           // whole conversation for a reply that wakes no one.
-          if (round === 4)
+          if (limited && round === 4)
             assert.deepStrictEqual(
               github.world.calls.filter(
                 (call) =>
@@ -2132,22 +2165,54 @@ describe("automatic issue triage", () => {
             yield* post(github, number, T0 + (2 * round + 1) * MINUTE);
           }
         }
-        assert.lengthOf(github.world.reactions, 4);
+        assert.lengthOf(github.world.reactions, limited ? 4 : 5);
         const sql = yield* SqlClient.SqlClient;
         const told = yield* sql<{ body: string }>`SELECT body FROM kin_messages
         WHERE org_id = ${orgId} AND message_id = ${`kin-github-replies:${repo}#${number}`}`;
-        assert.deepStrictEqual(told, [
-          {
-            body: GitHubWatch.guardLine.replies(
-              "Tech lead",
-              `${repo}#${number}`,
-              `https://github.com/${repo}/issues/${number}`,
-            ),
-          },
-        ]);
+        assert.deepStrictEqual(
+          told,
+          limited
+            ? [
+                {
+                  body: GitHubWatch.guardLine.replies(
+                    "Tech lead",
+                    `${repo}#${number}`,
+                    `https://github.com/${repo}/issues/${number}`,
+                  ),
+                },
+              ]
+            : [],
+        );
       }).pipe(Effect.provide(layer));
     },
   );
+
+  // With an outsider in the exchange, the loop guard holds whatever the host's limits say.
+  it.effect("an outsider's triage replies stop after three with host limits off", () => {
+    const { github, layer } = setup({ app: true, repo, limited: false });
+    return Effect.gen(function* () {
+      yield* start(github);
+      const number = addIssue(github);
+      yield* look(github);
+      yield* post(github, number, T0 + MINUTE);
+      for (const round of [1, 2, 3, 4]) {
+        github.tick(MINUTE);
+        yield* TestClock.adjust(MINUTE);
+        github.comment({
+          repo,
+          number,
+          author: "stranger-two",
+          association: "NONE",
+          body: `Shipment ${round}`,
+        });
+        yield* look(github);
+        const replies = (yield* events).filter(({ kind }) => kind === "triage_reply");
+        assert.lengthOf(replies, Math.min(round, 3));
+        assert.isTrue(replies.every(({ inside }) => !inside));
+        if (round <= 3) yield* post(github, number, T0 + (2 * round + 1) * MINUTE);
+      }
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("turning triage off stops both new issues and replies", () => {
     const { github, layer } = setup({ repo });

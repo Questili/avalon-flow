@@ -781,9 +781,11 @@ it.effect(
         timeZone: "Asia/Kolkata",
       });
       yield* service.edit(owner, { ...edit, every: ownerTime });
-      assert.deepEqual(yield* readOwnerTime, { ...ownerTime, host: hostTime(ownerTime) });
+      // Kept with the zone it is said in: its person's own.
+      const zone = "Asia/Kolkata";
+      assert.deepEqual(yield* readOwnerTime, { ...ownerTime, zone, host: hostTime(ownerTime) });
       yield* service.edit(owner, edit);
-      assert.deepEqual(yield* readOwnerTime, { ...edit.every, host: hostTime(edit.every) });
+      assert.deepEqual(yield* readOwnerTime, { ...edit.every, zone, host: hostTime(edit.every) });
       const detail = yield* service.get(owner, key(nativeId));
       assert.strictEqual(detail.words, edit.words);
       assert.strictEqual(detail.item.title, edit.title);

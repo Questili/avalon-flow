@@ -323,6 +323,45 @@ const checkInSaid = (
       CROSS JOIN json_each(n.names_json) name
       ORDER BY text`;
 
+/** Which of `facts` a turn's posts name: by key, a title of four letters or more, or client. */
+const namedIn = (
+  facts: ReadonlyArray<KinPulseFact>,
+  texts: ReadonlyArray<{ readonly text: string; readonly automated: number }>,
+) => {
+  const spoken = texts
+    .filter((post) => !post.automated)
+    .map(({ text }) => text.toLowerCase())
+    .join("\n");
+  const named = new Set<string>();
+  for (const fact of facts) {
+    const key = RegExp.escape(fact.subject.key.toLowerCase());
+    const mentioned = new RegExp(`(?<![\\p{L}\\p{N}_])${key}(?![\\p{L}\\p{N}_])`, "u");
+    const title = fact.subject.title.trim().toLowerCase();
+    const client = fact.scope.clientTitle?.trim().toLowerCase();
+    const bankLine = bankBriefLine(fact);
+    const waitingLine =
+      fact.sense === BANK_SENDER_WAITING
+        ? new RegExp(
+            `Avalon Flow is holding [0-9]+ mails? from ${RegExp.escape(fact.subject.key)} until you say whether it is `,
+          )
+        : undefined;
+    const automatedBankLine =
+      bankLine !== undefined &&
+      texts.some(
+        ({ automated, text }) => automated && (waitingLine?.test(text) ?? text.includes(bankLine)),
+      );
+    if (
+      automatedBankLine ||
+      (fact.sense !== BANK_SENDER_WAITING &&
+        (mentioned.test(spoken) ||
+          (title.length >= 4 && spoken.includes(title)) ||
+          (client && spoken.includes(client))))
+    )
+      named.add(fact.key);
+  }
+  return named;
+};
+
 export const settleCheckInTold = Effect.fn("KinPulse.settleCheckInTold")(function* <E>(input: {
   readonly orgId: KinOrgId;
   readonly wakeupId: KinWakeupId;
@@ -335,6 +374,28 @@ export const settleCheckInTold = Effect.fn("KinPulse.settleCheckInTold")(functio
   if (!input.completed) return;
   const { orgId, wakeupId, chatId } = input;
   const sql = yield* SqlClient.SqlClient;
+  // An agent woken for a fact also marks it told to its owner (`KinPulse`): what its posts never
+  // named goes back to the owner's check-ins, while the agent's own row keeps it from waking again.
+  const mirrored = yield* sql<{ key: string }>`SELECT DISTINCT t.fact_key AS key
+    FROM kin_events e JOIN kin_pulse_told t ON t.org_id = e.org_id AND t.event_id = e.event_id
+    WHERE e.org_id = ${orgId} AND e.wakeup_id = ${wakeupId} AND e.tag = 'pulse'
+      AND json_extract(e.json, '$.checkIn') IS NULL AND t.person_id NOT GLOB 'agent:*'
+      AND EXISTS (SELECT 1 FROM kin_pulse_told a WHERE a.org_id = t.org_id
+        AND a.event_id = t.event_id AND a.fact_key = t.fact_key AND a.person_id GLOB 'agent:*')
+    ORDER BY t.fact_key`;
+  if (mirrored.length > 0) {
+    const named = namedIn(
+      yield* input.readFacts(new Set(mirrored.map((row) => row.key))),
+      yield* checkInSaid(sql, { orgId, wakeupId, chatId }),
+    );
+    const unnamed = mirrored.map((row) => row.key).filter((key) => !named.has(key));
+    if (unnamed.length > 0)
+      yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId}
+        AND person_id NOT GLOB 'agent:*' AND fact_key IN ${sql.in(unnamed)}
+        AND event_id IN (SELECT e.event_id FROM kin_events e WHERE e.org_id = ${orgId}
+          AND e.wakeup_id = ${wakeupId} AND e.tag = 'pulse'
+          AND json_extract(e.json, '$.checkIn') IS NULL)`;
+  }
   const offered = yield* sql<{ key: string; handled: number }>`SELECT DISTINCT t.fact_key AS key,
       EXISTS (SELECT 1 FROM json_each(e.json, '$._handledPulse')
         WHERE key = t.fact_key AND value = ${wakeupId}) AS handled
@@ -352,37 +413,10 @@ export const settleCheckInTold = Effect.fn("KinPulse.settleCheckInTold")(functio
   const named = new Set<string>([
     ...left,
     ...(texts.length === 0 ? [] : [...keys].filter(isDeclineKey)),
+    ...(texts.length > 0 && factKeys.size > 0
+      ? namedIn(yield* input.readFacts(factKeys), texts)
+      : []),
   ]);
-  if (texts.length > 0 && factKeys.size > 0) {
-    const spoken = said.map(({ text }) => text.toLowerCase()).join("\n");
-    for (const fact of yield* input.readFacts(factKeys)) {
-      const key = RegExp.escape(fact.subject.key.toLowerCase());
-      const mentioned = new RegExp(`(?<![\\p{L}\\p{N}_])${key}(?![\\p{L}\\p{N}_])`, "u");
-      const title = fact.subject.title.trim().toLowerCase();
-      const client = fact.scope.clientTitle?.trim().toLowerCase();
-      const bankLine = bankBriefLine(fact);
-      const waitingLine =
-        fact.sense === BANK_SENDER_WAITING
-          ? new RegExp(
-              `Avalon Flow is holding [0-9]+ mails? from ${RegExp.escape(fact.subject.key)} until you say whether it is `,
-            )
-          : undefined;
-      const automatedBankLine =
-        bankLine !== undefined &&
-        texts.some(
-          ({ automated, text }) =>
-            automated && (waitingLine?.test(text) ?? text.includes(bankLine)),
-        );
-      if (
-        automatedBankLine ||
-        (fact.sense !== BANK_SENDER_WAITING &&
-          (mentioned.test(spoken) ||
-            (title.length >= 4 && spoken.includes(title)) ||
-            (client && spoken.includes(client))))
-      )
-        named.add(fact.key);
-    }
-  }
   const handled =
     said.length > 0
       ? offered.filter((row) => row.handled === 1 && !named.has(row.key)).map((row) => row.key)

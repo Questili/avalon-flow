@@ -71,7 +71,7 @@ export const outsideText = (event: KinEvent) =>
         .join("");
 /** Under `PROMPT_HEADINGS.left`: lines someone left with an agent for this check-in (`kin_relay`). */
 export const LEFT_RULE =
-  "Someone left these for the owner in another chat, to hear at this check-in rather than at once. Tell the owner each one once, among the rest: who it is from and what it says.";
+  "Someone left these for the owner in another chat, to hear at this check-in rather than at once. Tell the owner each one once, among the rest: who it is from and what it says; one with `via` came through that other agent, so say it is theirs.";
 const CHECK_IN_NOW_RULE =
   "`now` is what Avalon Flow holds as true at this moment, and a line someone wrote earlier carries its age in `written`: where the two disagree, go by `now`, leaving the old claim out or saying it has changed. Give each thing that needs the owner its own line, never two in one sentence or paragraph.";
 /** The morning check-in, which took over the morning brief's sections. */
@@ -135,7 +135,10 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
   const quiet =
     (checkIn ? all.facts.length : all.total) === 0 && gone.length === 0 && setAside.length === 0;
   if (quiet && checkInOwner === undefined) return undefined;
-  const shown = all.facts
+  // A turn woken for some facts reads those, not every open one (`pulse_read` has the rest).
+  const shown = (
+    !checkIn && woke.size > 0 ? all.facts.filter((fact) => woke.has(fact.key)) : all.facts
+  )
     .toSorted((a, b) => Number(woke.has(b.key)) - Number(woke.has(a.key)))
     .slice(0, checkIn ? CHECK_IN_CAP : SECTION_CAP);
   const zone = yield* ownerZone(input.orgId);
@@ -343,7 +346,8 @@ export const checkInIndex = Effect.fn("KinLeadPrompt.checkIns")(function* (
     WHERE org_id = ${orgId} AND agent_id = ${agentId} ORDER BY agent_id`;
   if (lead === undefined) return [];
 
-  const zone = yield* ownerZone(orgId);
+  // The agent's owner reads these, on their own clock (`anchorZone`).
+  const zone = yield* KinSchedules.anchorZone(orgId, { agentId });
   const host = KinSchedules.hostTimeZone();
   const now = yield* Clock.currentTimeMillis;
   const named = (id: string, title: string) =>

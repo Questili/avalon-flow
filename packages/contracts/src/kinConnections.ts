@@ -813,6 +813,10 @@ export type KinGitHubStatus = typeof KinGitHubStatus.Type;
 export const KinGitHubInput = Schema.Struct({ orgId: KinOrgId });
 export type KinGitHubInput = typeof KinGitHubInput.Type;
 
+/** Where routine automated GitHub reviews and triage report in Avalon Flow. */
+export const KinGitHubNotifyMode = Schema.Literals(["github_only", "check_in", "chat"]);
+export type KinGitHubNotifyMode = typeof KinGitHubNotifyMode.Type;
+
 /** A repo Kin may watch: the owner's or his organisations', where his login can push. */
 export const KinGitHubRepo = Schema.Struct({
   repo: TrimmedNonEmptyString,
@@ -822,6 +826,12 @@ export const KinGitHubRepo = Schema.Struct({
   /** An @-mention of the owner's own login here calls an agent too. */
   mentions: Schema.Boolean,
   triage: Schema.optional(Schema.Boolean),
+  /** Optional dedicated agent id handling automated GitHub triggers for this repo. */
+  agentId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Delivery mode for routine automated GitHub updates; defaults to github_only. */
+  notifyMode: Schema.optional(KinGitHubNotifyMode),
+  /** Target group/channel chat id when notifyMode is "chat". */
+  notifyChatId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** Who agents work as here: Kin's GitHub App where it reaches the repo, else the owner. */
   agentsAs: Schema.optional(Schema.Literals(["app", "owner"])),
   /** Watched repos once Kin has read them; an older server sends none. */
@@ -907,6 +917,9 @@ export const KinGitHubRepoSetInput = Schema.Struct({
   watched: Schema.optional(Schema.Boolean),
   mentions: Schema.optional(Schema.Boolean),
   triage: Schema.optional(Schema.Boolean),
+  agentId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  notifyMode: Schema.optional(KinGitHubNotifyMode),
+  notifyChatId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
 export type KinGitHubRepoSetInput = typeof KinGitHubRepoSetInput.Type;
 

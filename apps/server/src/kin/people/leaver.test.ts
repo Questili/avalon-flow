@@ -1152,6 +1152,40 @@ it.effect("a departing co-owner's mail rules pause and the owner hears once", ()
   ),
 );
 
+it.effect("retiring a repo's agent leaves the watch and its notification destination intact", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { sql, orgId, ownerChat } = ctx;
+      yield* sql`INSERT INTO kin_github_repo_prefs
+          (org_id, repo, agent_id, watched, mentions, notify_mode, notify_chat_id, updated_at)
+        VALUES (${orgId}, 'team/app', ${chief}, 1, 1, 'chat', ${ownerChat}, 0),
+          (${orgId}, 'team/other', 'another', 1, 0, 'github_only', NULL, 0)`;
+      yield* sql`UPDATE kin_agents SET retired_at = ${at} WHERE org_id = ${orgId} AND agent_id = ${chief}`;
+      yield* Retirement.retire({ orgId, agentId: chief, retiredAt: at, now: 1 }, ctx.chats);
+      assert.deepStrictEqual(
+        yield* sql`SELECT agent_id, watched, mentions, notify_mode, notify_chat_id
+          FROM kin_github_repo_prefs WHERE org_id = ${orgId} ORDER BY repo`,
+        [
+          {
+            agent_id: null,
+            watched: 1,
+            mentions: 1,
+            notify_mode: "chat",
+            notify_chat_id: ownerChat,
+          },
+          {
+            agent_id: "another",
+            watched: 1,
+            mentions: 0,
+            notify_mode: "github_only",
+            notify_chat_id: null,
+          },
+        ],
+      );
+    }),
+  ),
+);
+
 it.effect(
   "historical picture and block records keep their actors after removal and retirement",
   () =>
@@ -1416,6 +1450,7 @@ const HOLDS_SOMEONE: Record<string, string> = {
   // Block history grants no authority; its actor IDs age out with the seven-day row.
   kin_gate_hits: "agent_id person_id",
   kin_github_handled: "agent_id",
+  kin_github_repo_prefs: "agent_id",
   kin_handoffs: "from_agent_id to_agent_id",
   // Removing a person or making them an owner drops what they held (`KinHandovers.forget`).
   kin_handovers: "given_by person_id",

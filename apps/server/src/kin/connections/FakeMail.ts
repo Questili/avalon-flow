@@ -1327,9 +1327,8 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           ],
         });
       }
-      const attachmentsOf = /^\/v1\.0\/me\/messages\/([^/]+)\/attachments(?:\/([^/]+))?$/.exec(
-        path,
-      );
+      const attachmentsOf =
+        /^\/v1\.0\/me\/messages\/([^/]+)\/attachments(?:\/([^/]+)(\/\$value)?)?$/.exec(path);
       if (attachmentsOf !== null && request.method === "GET") {
         const message = mine.find((one) => one.id === decodeURIComponent(attachmentsOf[1]!));
         const missing = () => json({ error: { code: "ErrorItemNotFound" } }, 404);
@@ -1347,6 +1346,14 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
             })),
           });
         if (message === undefined) return missing();
+        if (attachmentsOf[3]) {
+          const file = message.files?.find(
+            (_, index) => decodeURIComponent(attachmentsOf[2]!) === `${message.id}-a${index}`,
+          );
+          return file && !file.link && !file.forwarded
+            ? new Response(Buffer.from(file.data, "base64"))
+            : missing();
+        }
         const select = url.searchParams.get("$select")?.split(",");
         const expand = url.searchParams.get("$expand") === "microsoft.graph.itemattachment/item";
         const graphFile = (file: FakeMailFile, id: string) => ({

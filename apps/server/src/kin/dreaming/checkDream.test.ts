@@ -167,7 +167,8 @@ it.effect.each([
   {
     name: "rejects a change dream.json does not list",
     dream: { ...goodDream, changes: goodDream.changes.slice(1) },
-    failures: ["claims/new.md is not listed in dream.json"],
+    failures: [],
+    leftOut: ["claims/new.md"],
   },
   {
     name: "rejects a source that is not in the material",
@@ -185,9 +186,8 @@ it.effect.each([
       ...goodTree,
       ["claims/new.md", newClaim({ source: agentRef, quote: undefined })],
     ]),
-    failures: [
-      "claims/new.md claims owner from fixture-owner; the source was agent from fixture-lead",
-    ],
+    failures: [],
+    leftOut: ["claims/new.md"],
   },
   {
     name: "rejects escalating a guest's trust when said_by matches",
@@ -203,9 +203,8 @@ it.effect.each([
         }),
       ],
     ]),
-    failures: [
-      "claims/new.md claims member from fixture-guest; the source was external from fixture-guest",
-    ],
+    failures: [],
+    leftOut: ["claims/new.md"],
   },
   {
     name: "accepts a relationship note that claims less than the line it cites, and nothing else that does",
@@ -273,10 +272,8 @@ it.effect.each([
         { path: "people/note.md", sources: [ownerRef] },
       ],
     },
-    failures: [
-      "relationships/raised.md claims owner from fixture-lead; the source was agent from fixture-lead",
-      "relationships/named.md claims agent from fixture-guest; the source was owner from fixture-owner",
-    ],
+    failures: [],
+    leftOut: ["relationships/raised.md", "relationships/named.md"],
   },
   {
     name: "rejects a quote changed on a stated item, and trust or a quote taken from an item",
@@ -333,13 +330,8 @@ it.effect.each([
         { path: "claims/carried.md", sources: ["memory:claims/existing.md"] },
       ],
     },
-    failures: [
-      "claims/existing.md holds what a person stated, so a dream may not change its quote",
-      "claims/folded.md claims member from memory:claims/existing.md; what is made from a memory item is at most agent",
-      "claims/folded.md quote: an item made from a memory item is the agent's own and carries no quote",
-      "claims/carried.md claims member from memory:claims/existing.md; what is made from a memory item is at most agent",
-      "claims/carried.md quote: an item made from a memory item is the agent's own and carries no quote",
-    ],
+    failures: [],
+    leftOut: ["claims/existing.md", "claims/folded.md", "claims/carried.md"],
   },
   {
     name: "rejects re-attributing what a person stated",
@@ -351,9 +343,8 @@ it.effect.each([
       ...goodDream,
       changes: [...goodDream.changes, { path: "claims/existing.md", sources: [ownerRef] }],
     },
-    failures: [
-      "claims/existing.md holds what a person stated, so a dream may not change its trust",
-    ],
+    failures: [],
+    leftOut: ["claims/existing.md"],
   },
   {
     name: "rejects a change to what a teammate's chat left, and passing it off as the owner's",
@@ -366,16 +357,14 @@ it.effect.each([
       ...goodDream,
       changes: [...goodDream.changes, { path: "claims/said.md", sources: [ownerRef] }],
     },
-    failures: [
-      "claims/said.md came from a chat other people read and is not a dream's to change",
-      "claims/said.md holds what a person stated, so a dream may not change its title",
-      "claims/new.md changes who let the team know it",
-    ],
+    failures: [],
+    leftOut: ["claims/said.md", "claims/new.md"],
   },
   {
     name: "rejects an item that fails the schema",
     tree: new Map([...goodTree, ["claims/new.md", "---\nid: clm-002\n---\n"]]),
-    failures: ["claims/new.md does not parse: Invalid front matter schema"],
+    failures: [],
+    leftOut: ["claims/new.md"],
   },
   {
     name: "rejects a missing dream.json and a symlink",
@@ -407,7 +396,15 @@ it.effect.each([
       requireResolutions: true,
     });
     assert.deepStrictEqual(result.failures, [...row.failures]);
-    if (row.failures.length === 0)
+    if ("leftOut" in row) {
+      assert.lengthOf(result.leftOut, row.leftOut.length);
+      for (const path of row.leftOut) {
+        assert.isTrue(result.leftOut.some((line) => line.startsWith("Left out " + path + ":")));
+        assert.isFalse(result.changes.has(path));
+        assert.strictEqual(result.committed.get(path), base.get(path));
+      }
+      assert.isTrue(result.changes.has("journal/2026/11-07.md"));
+    } else if (row.failures.length === 0)
       assert.deepStrictEqual([...result.changes.keys()].toSorted(), [
         "claims/new.md",
         "journal/2026/11-07.md",
@@ -548,13 +545,12 @@ it.effect.each([
     leftOut: ["claims/rate.md"],
   },
   {
-    name: "refuses the night for a relationship note made from an edit",
+    name: "leaves out a relationship note made from an edit",
     path: "relationships/tidewater.md",
     item: fromEdit({ id: "rel-tide", kind: "relationship", said_by: "kin-dream", trust: "agent" }),
-    failures: [
-      `relationships/tidewater.md claims agent from kin-dream; the source was owner from rhea`,
-      typedOnly("relationships/tidewater.md"),
-    ],
+    failures: [],
+    leftOut: ["relationships/tidewater.md"],
+    reason: "invalid item or attribution",
   },
   {
     name: "refuses the night when the refused item was in memory before",
@@ -590,7 +586,9 @@ it.effect.each([
     name: "refuses another person's name on typed words",
     path: "claims/rate.md",
     item: fromEdit({ said_by: "meera", quote: "from 1 January" }),
-    failures: ["claims/rate.md claims owner from meera; the source was owner from rhea"],
+    failures: [],
+    leftOut: ["claims/rate.md"],
+    reason: "invalid item or attribution",
   },
 ] as const)("checkDream from an edit: $name", (row) =>
   Effect.gen(function* () {
@@ -683,67 +681,72 @@ it.effect("an item quoting what a person typed in an edit is dated by the edit",
   }),
 );
 
-const statedFails = (field: string, path = "claims/stated.md") =>
-  `${path} holds what a person stated, so a dream may not change its ${field}`;
-const fromItem = (path: string, trust: string, source = statedRef) =>
-  `${path} claims ${trust} from ${source}; what is made from a memory item is at most agent`;
-const noQuoteFromItem = (path: string) =>
-  `${path} quote: an item made from a memory item is the agent's own and carries no quote`;
 it.effect.each([
   {
     name: "refuses rewording what a person stated",
     files: [["claims/stated.md", stated().replace("Invented fixture body.", "Invented other.")]],
-    failures: [statedFails("body")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses retitling it",
     files: [["claims/stated.md", stated({ title: "Invented other title" })]],
-    failures: [statedFails("title")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses rewriting its summary",
     files: [["claims/stated.md", stated({ what: "Invented other summary" })]],
-    failures: [statedFails("what")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses moving its due date",
     files: [["claims/stated.md", stated({ due: "2026-12-01T00:00:00.000Z" })]],
-    failures: [statedFails("due")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses invalidating it",
     files: [["claims/stated.md", stated({ invalid_at: "2026-11-08T00:00:00.000Z" })]],
-    failures: [statedFails("invalid_at")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses closing it",
     files: [["claims/stated.md", stated({ status: "done" })]],
-    failures: [statedFails("status")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses changing its id",
     files: [["claims/stated.md", stated({ id: "clm-renamed" })]],
-    failures: [statedFails("id")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses changing when it became true",
     files: [["claims/stated.md", stated({ valid_from: "2026-10-01T00:00:00.000Z" })]],
-    failures: [statedFails("valid_from")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses changing what a reminder the owner set does when due",
     files: [["deferrals/stated.md", statedDeferral({ on_due: "start" })]],
-    failures: [statedFails("on_due", "deferrals/stated.md")],
+    failures: [],
+    leftOut: ["deferrals/stated.md"],
   },
   {
     name: "refuses changing its links",
     files: [["claims/stated.md", stated({ links: ["issue #12", "dec-099"] })]],
-    failures: [statedFails("links")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses changing when it is next checked",
     files: [["claims/stated.md", stated({ review_by: "2026-12-01" })]],
-    failures: [statedFails("review_by")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses deleting it",
@@ -772,7 +775,8 @@ it.effect.each([
         }),
       ],
     ],
-    failures: [statedFails("status"), statedFails("superseded_by")],
+    failures: [],
+    leftOut: ["claims/stated.md"],
   },
   {
     name: "refuses replacing it with an item made from it that inherits its trust and quote",
@@ -780,19 +784,16 @@ it.effect.each([
       ["claims/stated.md", stated({ superseded_by: "clm-merged", status: "superseded" })],
       ["claims/merged.md", newClaim({ id: "clm-merged", source: statedRef })],
     ],
-    failures: [
-      statedFails("status"),
-      statedFails("superseded_by"),
-      fromItem("claims/merged.md", "owner"),
-      noQuoteFromItem("claims/merged.md"),
-    ],
+    failures: [],
+    leftOut: ["claims/stated.md", "claims/merged.md"],
   },
   {
     name: "refuses a new item citing it with the owner's trust",
     files: [
       ["claims/summary.md", newClaim({ id: "clm-summary", source: statedRef, quote: undefined })],
     ],
-    failures: [fromItem("claims/summary.md", "owner")],
+    failures: [],
+    leftOut: ["claims/summary.md"],
   },
   {
     name: "lets a new item cite it as the agent's own, with no quote",
@@ -844,7 +845,8 @@ it.effect.each([
     files: [
       ["claims/reminded.md", newClaim({ id: "clm-r", source: reminderRef, quote: undefined })],
     ],
-    failures: [fromItem("claims/reminded.md", "owner", reminderRef)],
+    failures: [],
+    leftOut: ["claims/reminded.md"],
   },
   {
     name: "lets an item made from a reminder be the agent's",
@@ -876,10 +878,69 @@ it.effect.each([
       requireResolutions: true,
     });
     assert.deepStrictEqual(result.failures, [...row.failures]);
+    if ("leftOut" in row) {
+      assert.lengthOf(result.leftOut, row.leftOut.length);
+      for (const path of row.leftOut) {
+        assert.isTrue(result.leftOut.some((line) => line.startsWith("Left out " + path + ":")));
+        assert.strictEqual(result.committed.get(path), base.get(path));
+        assert.isFalse(result.changes.has(path));
+      }
+    }
     if ("written" in row)
       for (const [path, text] of Object.entries(row.written))
         assert.strictEqual(result.changes.get(path), text);
   }),
+);
+
+it.effect(
+  "keeps a valid label but not a rewrite, and lands an agent inference with a default review date",
+  () =>
+    Effect.gen(function* () {
+      const path = "claims/stated.md";
+      const result = yield* checkDream({
+        orgId,
+        base,
+        stored: base,
+        special: [],
+        material: items,
+        requireResolutions: true,
+        tree: new Map([
+          ...goodTree,
+          [path, stated({ sensitive: true, title: "Rewritten" })],
+          [
+            "claims/new.md",
+            newClaim({
+              source: statedRef,
+              said_by: "kin-dream",
+              trust: "agent",
+              quote: undefined,
+              review_by: undefined,
+            }),
+          ],
+          ["claims/existing.md", existing + "  \n"],
+        ]),
+        dreamJson: json({
+          ...goodDream,
+          changes: [
+            { path, sources: [ownerRef] },
+            { path: "claims/existing.md", sources: [ownerRef] },
+            { path: "claims/new.md", sources: [statedRef] },
+            goodDream.changes[1],
+          ],
+        }),
+      });
+      assert.deepStrictEqual(result.failures, []);
+      assert.lengthOf(result.leftOut, 1);
+      assert.strictEqual(result.committed.get(path), stated({ sensitive: true }));
+      assert.strictEqual(result.committed.get("claims/existing.md"), existing);
+      const item = yield* parseFrontMatter(
+        orgId,
+        "claims/new.md",
+        result.changes.get("claims/new.md")!,
+      );
+      assert.strictEqual(item.frontMatter.said_by, "kin-dream");
+      assert.isString(item.frontMatter.review_by);
+    }),
 );
 
 it.effect("compares a stated item with what the dream was shown, and keeps what is stored", () =>

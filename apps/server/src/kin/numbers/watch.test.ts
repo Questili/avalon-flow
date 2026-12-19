@@ -375,7 +375,7 @@ it.effect(
           chatId: "lead-chat",
           saidBy: ownerId,
           existing: false,
-          ownerTime: { at: "08:00", days: [0, 1, 2, 3, 4, 5, 6] },
+          ownerTime: { at: "08:00", days: [0, 1, 2, 3, 4, 5, 6], zone: "UTC" },
         },
       );
       const scheduleId = saves[0]!.scheduleId;

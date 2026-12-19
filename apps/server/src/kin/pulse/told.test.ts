@@ -273,9 +273,17 @@ it.effect.each([
         (org_id, alert_id, connection_id, thread_id, sent_at, seen_at, outcome, sender_address, account)
         VALUES (${orgId}, 'second-alert', 'invented-mail', 'second-thread', ${MONDAY + HOUR},
           ${MONDAY + HOUR}, 'held', ${address}, '4821')`;
-    assert.include(yield* queue(MONDAY + DAY - (row.sending === true ? HOUR : 0)), {
-      _tag: "queued",
-    });
+    const tomorrow = MONDAY + DAY - (row.sending === true ? HOUR : 0);
+    // Until the owner reads the check-in it posted, the next one waits, and what it would tell.
+    if (body !== undefined) {
+      assert.deepStrictEqual(yield* queue(tomorrow), { _tag: "unread" });
+      yield* sql`INSERT INTO kin_read_state (chat_id, member_id, org_id, last_read_seq, updated_at)
+        SELECT m.chat_id, m.member_id, m.org_id,
+          (SELECT MAX(seq) FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}), ''
+        FROM kin_chat_members m WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
+          AND m.principal_kind = 'person'`;
+    }
+    assert.include(yield* queue(tomorrow), { _tag: "queued" });
     const next = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
       WHERE org_id = ${orgId} AND tag = 'pulse' AND event_id <> ${eventId} ORDER BY queued_at`;
     const offered = yield* toldBy(
@@ -334,6 +342,44 @@ it.effect(
       }
       assert.lengthOf(yield* untold({ ...input, facts: [overdue(8)] }), 1);
     }).pipe(Effect.provide(fixture())),
+);
+
+// Another agent's check-in skips what the woken agent raised; what it never named comes back.
+it.effect("an agent's own wake hands back to its owner's check-ins what it never named", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    yield* TestClock.setTime(MONDAY);
+    const sql = yield* SqlClient.SqlClient;
+    const named = fact({});
+    const unnamed = fact({
+      key: "invoice_overdue:INV-10",
+      subject: { kind: "record", key: "INV-10", title: "Invented retainer" },
+    });
+    const eventId = "invented-holders";
+    yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json,
+        received_at, queued_at, state)
+      VALUES (${orgId}, ${eventId}, 'lead-a', 'pulse', 'P2', '{}', ${MONDAY}, ${MONDAY}, 'queued')`;
+    const told = { orgId, eventId, facts: [named, unnamed], at: MONDAY, zone: "UTC" };
+    yield* markTold({ ...told, personId: "agent:lead-a" });
+    yield* markTold({ ...told, personId: "owner-a" });
+    yield* leadWakeup({ orgId, eventId, chatId: "chat-a", body: "INV-9 is still unpaid." });
+    yield* settleCheckInTold({
+      orgId,
+      wakeupId: KinWakeupId.make(`wakeup-${eventId}`),
+      chatId: KinChatId.make("chat-a"),
+      completed: true,
+      readFacts: () => Effect.succeed([named, unnamed]),
+    });
+    assert.deepStrictEqual(
+      yield* sql`SELECT person_id AS "personId", fact_key AS key FROM kin_pulse_told
+        WHERE org_id = ${orgId} AND event_id = ${eventId} ORDER BY person_id, fact_key`,
+      [
+        { personId: "agent:lead-a", key: unnamed.key },
+        { personId: "agent:lead-a", key: named.key },
+        { personId: "owner-a", key: named.key },
+      ],
+    );
+  }).pipe(Effect.provide(fixture())),
 );
 
 it.effect("a late task a notice only counted is new when first named, not still open", () =>

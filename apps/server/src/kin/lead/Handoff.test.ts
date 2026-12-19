@@ -1670,8 +1670,8 @@ it.effect(
         );
         assert.lengthOf(sent, 2);
 
-        // Zoya asks that the owner hear it at his check-in, not now: only to the owner, only
-        // while a check-in is on, and then held for that check-in instead of posted.
+        // Zoya asks that the owner hear it at his check-in, not now: only to someone a check-in
+        // reaches, while it is on, and then held for that check-in instead of posted.
         const atCheckIn = {
           to: me,
           text: "The kickoff moved to Tue 1 Dec, 11:00.",
@@ -1681,11 +1681,11 @@ it.effect(
         assert.strictEqual(
           (yield* Effect.flip(handoff.relay(scopeFor(chief), { ...atCheckIn, to: "Dev" }, postTo)))
             .message,
-          "Only the owner has check-ins with you: leave out checkIn to send it to Dev Kulkarni now. Nothing was passed on.",
+          "No check-in that reaches Dev Kulkarni is on: leave out checkIn to send it now. Nothing was passed on.",
         );
         assert.strictEqual(
           (yield* Effect.flip(handoff.relay(scopeFor(chief), atCheckIn, postTo))).message,
-          `None of your check-ins with ${me} is on: leave out checkIn to send it now. Nothing was passed on.`,
+          `No check-in that reaches ${me} is on: leave out checkIn to send it now. Nothing was passed on.`,
         );
         yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
             project_id, workspace_strategy_json, model_selection_json, runtime_mode,
@@ -1703,7 +1703,7 @@ it.effect(
         assert.deepStrictEqual(yield* handoff.relay(scopeFor(chief), atCheckIn, postTo), {
           to: me,
           sent: true,
-          note: `Left for ${me}'s next check-in with you (Afternoon check-in, Tue 17 Nov, 15:30 on the company's clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell Zoya Sheikh ${me} hears it then.`,
+          note: `Left for ${me}'s next check-in (Afternoon check-in, Tue 17 Nov, 15:30 on ${me}'s clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell Zoya Sheikh ${me} hears it then.`,
         });
         assert.deepStrictEqual(
           yield* sql`SELECT chat_id AS "chatId", person_id AS "personId", body FROM kin_held_posts
@@ -1750,7 +1750,7 @@ it.effect(
             },
             postTo,
           )).note,
-          `Left for ${me}'s next check-in with you`,
+          `Left for ${me}'s next check-in (`,
         );
         assert.deepStrictEqual(
           yield* sql`SELECT body, json_extract(relay_json, '$.personName') AS "from"

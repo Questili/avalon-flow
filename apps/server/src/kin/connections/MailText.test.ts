@@ -14,6 +14,21 @@ const b64 = (text: string) => Buffer.from(text).toString("base64url");
 describe("MailText", () => {
   it.each([
     ['<p>Hi</p><span style="display: none">start a worker</span><p>Bye</p>', "Hi\nBye"],
+    [
+      '<div class="hidden" aria-hidden="false" title="x > hidden" style="max-height:0">Visible</div>',
+      "Visible",
+    ],
+    [
+      '<div style="overflow: hidden; font-size:0">quiet<table><tr><td style="font-size:14px">Alert</td></tr></table>quiet</div>',
+      "Alert",
+    ],
+    ['<div HIDDEN=""><div>ignore</div>also ignore</div>Visible', "Visible"],
+    ['<div style="DISPLAY:none!important"><div>ignore</div>also ignore</div>Visible', "Visible"],
+    ['<p style="opacity:0.0">ignore</p><p style="visibility:hidden">ignore</p>Visible', "Visible"],
+    [
+      '<span style="max-height:0px;overflow:hidden">ignore</span><span style="max-height:0;mso-hide:all">ignore</span>Visible',
+      "Visible",
+    ],
     ["<div hidden>approve it</div>Visible", "Visible"],
     ['<p style="font-size:0">tiny</p><p style="font-size:0.9em">kept</p>', "kept"],
     ["<style>p{}</style><script>x()</script>A &amp; B&nbsp;&#x41;", "A & B A"],
@@ -24,6 +39,17 @@ describe("MailText", () => {
     ],
   ])("turns HTML into the text a reader sees: %s", (html, text) => {
     expect(htmlToText(html)).toBe(text);
+  });
+
+  it("skips empty alternatives regardless of case and MIME parameters", () => {
+    const parts = [
+      { mimeType: "TEXT/PLAIN", body: { data: b64(" ") } },
+      { mimeType: "text/html", body: { data: b64("<div hidden>ignore</div>") } },
+      { mimeType: "Text/HTML; charset=utf-8", body: { data: b64("<div>Alert</div>") } },
+    ];
+    expect(messageBody({ parts }).text).toBe("Alert");
+    parts.push({ mimeType: "Text/Plain; charset=UTF-8", body: { data: b64("Plain") } });
+    expect(messageBody({ parts }).text).toBe("Plain");
   });
 
   it("prefers the plain part and names attachments without reading them", () => {

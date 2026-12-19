@@ -59,9 +59,26 @@ const leadsOf = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} ORDER BY a.created_at, l.agent_id`;
 
+/**
+ * A time and days said in `said`: as the host runs them, and as kept in its person's own zone
+ * (`anchorZone`), which `followOwnerZone` holds them to.
+ */
+const keptTime = Effect.fn("KinCheckIns.keptTime")(function* (
+  orgId: KinOrgId,
+  row: { readonly agentId: string; readonly scheduleId?: string | undefined },
+  said: { readonly at: string; readonly days: ReadonlyArray<number>; readonly zone: string },
+  now: number,
+) {
+  const host = KinSchedules.hostTimeZone();
+  const every = onHostClock(said.at, said.days, said.zone, host, now);
+  const zone = yield* KinSchedules.anchorZone(orgId, row);
+  return { every, ownerTime: { ...onHostClock(every.at, every.days, host, zone, now), zone } };
+});
+
 const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: string) {
   const sql = yield* SqlClient.SqlClient;
-  const zone = yield* ownerZone(orgId);
+  // Shown on the reader's clock; each one runs and counts its day on its person's.
+  const zone = yield* KinSchedules.anchorZone(orgId, { personId: viewer });
   const now = yield* Clock.currentTimeMillis;
   const host = KinSchedules.hostTimeZone();
   const leads = yield* leadsOf(sql, orgId);
@@ -82,13 +99,14 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: s
     const control = controls.get(scheduledId("native", row.scheduleId));
     const held = control !== undefined && heldAfterOutside(control);
     const own = onHostClock(every.at, every.days, host, zone, now);
+    const anchor = yield* KinSchedules.anchorZone(orgId, row);
     const covered = yield* coveredToday({
       orgId,
       scheduleId: row.scheduleId,
-      days: own.days,
+      days: onHostClock(every.at, every.days, host, anchor, now).days,
       on: live && !held,
       nextRunAt,
-      zone,
+      zone: anchor,
       now,
     });
     // Set in a turn private to one person: anyone else reads only that it exists.
@@ -146,8 +164,7 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* KinSchedules.KinSchedules;
   const now = yield* Clock.currentTimeMillis;
-  const zone = yield* ownerZone(input.orgId);
-  const every = onHostClock(input.at, input.days, zone, KinSchedules.hostTimeZone(), now);
+  const zone = yield* KinSchedules.anchorZone(input.orgId, { personId: person.personId });
   const existing =
     input.scheduleId === undefined
       ? undefined
@@ -160,12 +177,18 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
   }
   const lead = (yield* leadsOf(sql, input.orgId)).find((row) => row.agentId === input.agentId);
   if (lead === undefined) return yield* invalid("That agent isn't working here any more.");
+  const scheduleId =
+    existing?.scheduleId ?? KinMemoryItemId.make(`checkin-${now.toString(36)}-${person.personId}`);
+  const { every, ownerTime } = yield* keptTime(
+    input.orgId,
+    { agentId: lead.agentId, scheduleId },
+    { at: input.at, days: input.days.toSorted((a, b) => a - b), zone },
+    now,
+  );
   yield* schedules.save({
     orgId: input.orgId,
     agentId: KinAgentId.make(lead.agentId),
-    scheduleId:
-      existing?.scheduleId ??
-      KinMemoryItemId.make(`checkin-${now.toString(36)}-${person.personId}`),
+    scheduleId,
     existing: existing !== undefined,
     chatId: existing?.chatId ?? KinChatId.make(lead.chatId),
     // Not the seed's: it keeps the owner's time it was set at (`followOwnerZone`).
@@ -174,7 +197,7 @@ export const save = Effect.fn("KinCheckIns.save")(function* (
     title: input.title,
     prompt: input.what,
     every,
-    ownerTime: { at: input.at, days: input.days.toSorted((a, b) => a - b) },
+    ownerTime,
     // Seeded ones run somewhere around their time; a new one too, so they don't all land at once.
     around: existing === undefined || existing.looseAt !== null,
     checkIn: true,
@@ -279,7 +302,7 @@ const pageOf = Effect.fn("KinBriefs.page")(function* (orgId: KinOrgId, personId:
  */
 const briefsOf = Effect.fn("KinBriefs.read")(function* (orgId: KinOrgId, personId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const zone = yield* ownerZone(orgId);
+  const zone = yield* KinSchedules.anchorZone(orgId, { personId });
   const now = yield* Clock.currentTimeMillis;
   const host = KinSchedules.hostTimeZone();
   const briefs = [];
@@ -298,6 +321,7 @@ const briefsOf = Effect.fn("KinBriefs.read")(function* (orgId: KinOrgId, personI
     const every = task === undefined ? undefined : KinSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
     const own = onHostClock(every.at, every.days, host, zone, now);
+    const anchor = yield* KinSchedules.anchorZone(orgId, row);
     briefs.push({
       kind,
       at: own.at,
@@ -307,10 +331,10 @@ const briefsOf = Effect.fn("KinBriefs.read")(function* (orgId: KinOrgId, personI
       coveredToday: yield* coveredToday({
         orgId,
         scheduleId: row.scheduleId,
-        days: own.days,
+        days: onHostClock(every.at, every.days, host, anchor, now).days,
         on: live,
         nextRunAt,
-        zone,
+        zone: anchor,
         now,
       }),
       row,
@@ -354,7 +378,8 @@ export const saveBrief = Effect.fn("KinBriefs.save")(function* (
   input: KinBriefSaveInput,
 ) {
   const { person } = yield* viewerOf(people, input.orgId);
-  const own = (yield* briefsOf(input.orgId, person.personId)).briefs;
+  const mine = yield* briefsOf(input.orgId, person.personId);
+  const own = mine.briefs;
   const page =
     own.length === 0 && input.kind === "morning"
       ? yield* pageOf(input.orgId, person.personId)
@@ -382,7 +407,12 @@ export const saveBrief = Effect.fn("KinBriefs.save")(function* (
   const { row, task } = brief;
   if (at !== brief.at || days.join() !== brief.days.join()) {
     const schedules = yield* KinSchedules.KinSchedules;
-    const zone = yield* ownerZone(input.orgId);
+    const { every, ownerTime } = yield* keptTime(
+      input.orgId,
+      row,
+      { at, days, zone: mine.zone },
+      now,
+    );
     yield* schedules.save({
       orgId: input.orgId,
       agentId: row.agentId,
@@ -394,8 +424,8 @@ export const saveBrief = Effect.fn("KinBriefs.save")(function* (
       saidBy: person.personId,
       title: task.title,
       prompt: task.prompt,
-      every: onHostClock(at, days, zone, KinSchedules.hostTimeZone(), now),
-      ownerTime: { at, days },
+      every,
+      ownerTime,
       // As it fires now: one made exact on T3's screen stays exact.
       around: brief.around,
       checkIn: true,

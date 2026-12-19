@@ -2758,6 +2758,7 @@ const makeVendor = (fake: Fake, options: { readonly s256?: boolean } = {}) => {
               ? graphFile
               : { ...graphFile, contentBytes: Buffer.from("body secret!").toString("base64") },
           );
+        if (path === "/messages/om1/attachments/o-file/$value") return new Response("body secret!");
         if (path === "/events" || path === "/calendarView" || path === "/calendarView/delta")
           return json({ value: [] });
         return json({ error: { code: "ErrorItemNotFound" } }, 404);

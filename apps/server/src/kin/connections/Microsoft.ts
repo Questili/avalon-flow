@@ -36,6 +36,7 @@ import {
   agendaTime,
   agendaZone,
   answeredWith,
+  attachmentBinaryLimit,
   attachmentBytes,
   attachmentJsonLimit,
   checkMailFile,
@@ -248,7 +249,7 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachmen
     const fileUrl = `${messageUrl}/attachments/${encodeURIComponent(outer)}`;
     const head = yield* api(context, fileUrl, {
       params: { $select: LISTED },
-      limit: { bytes: 64 * 1024, message: "Avalon Flow couldn't read that mail attachment." },
+      limit: attachmentJsonLimit(),
     });
     const listed = graphFile(head);
     if (listed.link === true)
@@ -277,10 +278,12 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachmen
       text: bodyText(one),
     });
     // A forwarded mail comes whole with its own files (attachment-get, example 4); a file alone.
-    const content = yield* api(context, fileUrl, {
-      ...(forwarded ? { params: { $expand: "microsoft.graph.itemattachment/item" } } : {}),
-      limit: attachmentJsonLimit(),
-    });
+    const content = forwarded
+      ? yield* api(context, fileUrl, {
+          params: { $expand: "microsoft.graph.itemattachment/item" },
+          limit: attachmentJsonLimit(),
+        })
+      : head;
     const item = field(content, "item");
     if (forwarded && field(item, "@odata.type") !== "#microsoft.graph.message")
       return yield* failure(
@@ -316,10 +319,31 @@ const attachmentOf: MailVendor["attachment"] = Effect.fn("KinMicrosoft.attachmen
     const file = { ...listedFile, type: mailFileType(listedFile.name) };
     const problem = checkMailFile(file) ?? admit?.(file);
     if (problem !== undefined) return yield* problem;
+    const encoded = text(field(one, "contentBytes"));
+    // The outer item's raw value is the whole message, not its nested file.
+    if (inner !== undefined && encoded === undefined)
+      return yield* failure(
+        "protocol",
+        "Outlook didn't include the file inside the forwarded mail. Ask for the file as a separate attachment.",
+      );
+    const bytes =
+      encoded !== undefined
+        ? yield* attachmentBytes(encoded, file, "base64")
+        : yield* vendorRequest(
+            MICROSOFT,
+            context.http,
+            HttpClientRequest.get(fileUrl + "/$value").pipe(
+              HttpClientRequest.bearerToken(context.token),
+            ),
+            context.token,
+            attachmentBinaryLimit,
+          );
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0)
+      return yield* failure("protocol", "That attachment is empty or could not be read.");
     return {
       name: safeMailFileName(file.name),
       mimeType: file.type,
-      bytes: yield* attachmentBytes(text(field(one, "contentBytes")), file, "base64"),
+      bytes,
       from: sender,
       date,
       threadId,

@@ -172,6 +172,54 @@ const withWriterEnv = <A, E>(
   ).pipe(Effect.provide(NodeServices.layer));
 
 it.effect(
+  "supersedes across wakeups at equal time without crossing trust or privacy boundaries",
+  () =>
+    withWriterEnv(({ memory, writer }) =>
+      Effect.gen(function* () {
+        const old = KinMemoryItemId.make("clm-old");
+        yield* writer.stage(orgA, "original", {
+          path: "claims/old.md",
+          content: claimMd({ id: old, title: "Original" }),
+        });
+        yield* writer.stage(orgA, "original", {
+          path: "claims/owner.md",
+          content: claimMd({
+            id: "clm-owner",
+            title: "Owner",
+            quote: "Secret quote from deleted chat message",
+          }),
+          sourceEventId: "ev-1",
+        });
+        yield* writer.commitWakeup(orgA, "original", "completed");
+        const revision = {
+          path: "claims/new.md",
+          content: claimMd({ id: "clm-new", title: "Revision" }),
+          supersedes: old,
+        };
+        expect(
+          (yield* writer
+            .stage(orgA, "later", { ...revision, supersedes: "clm-owner" })
+            .pipe(Effect.flip))._tag,
+        ).toBe("MemoryWriteRejected");
+        expect(
+          (yield* writer
+            .stage(orgA, "later", {
+              ...revision,
+              content: revision.content.replace("links: []", "links: []\nprivate_to: owner-writer"),
+            })
+            .pipe(Effect.flip))._tag,
+        ).toBe("MemoryWriteRejected");
+        yield* writer.stage(orgA, "later", revision);
+        yield* writer.commitWakeup(orgA, "later", "completed");
+        expect((yield* memory.readItem(orgA, old)).head.superseded_by).toBe("clm-new");
+        expect((yield* memory.readItem(orgA, KinMemoryItemId.make("clm-new"))).head.source).toBe(
+          "wakeup:later",
+        );
+      }),
+    ),
+);
+
+it.effect(
   "stages, commits, relabels, retires, restores, undoes, and saves rules via ScopedMemoryStore",
   () =>
     withWriterEnv(({ memory, writer }) =>

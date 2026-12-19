@@ -58,7 +58,13 @@ import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
 import { docFileActions } from "../work/docs.ts";
-import { fileOpen, KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import {
+  docOpenBelowOwner,
+  fileOpen,
+  KIN_OWNER_LEVEL,
+  seenBy,
+  viewerOfPeople,
+} from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
@@ -1790,14 +1796,18 @@ export function build(
     const [upload] = yield* sql`SELECT 1 FROM kin_file_changes WHERE org_id = ${orgId}
       AND file_id = ${row.fileId} AND op = 'make' AND actor_kind = 'person' AND after_sha = ${sha}`;
     const reach = reachOf(chain);
+    let sensitive = reach.owners || reach.money === true;
+    for (const gate of reach.gates) {
+      if (sensitive) break;
+      const at = gate.indexOf("@");
+      if (at >= 0) sensitive = !(yield* docOpenBelowOwner(orgId, gate.slice(0, at)));
+    }
     return {
       id: row.fileId,
       name: row.name,
       revision: sha,
       ...body,
-      ...(reach.owners || reach.money === true || reach.gates.some((gate) => gate.includes("@"))
-        ? { sensitive: true as const }
-        : {}),
+      ...(sensitive ? { sensitive: true as const } : {}),
       ...(row.untrusted === 1 || upload !== undefined ? { untrusted: true as const } : {}),
     };
   });

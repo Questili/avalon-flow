@@ -768,6 +768,14 @@ describe("Agents read and write docs by Files' rule", () => {
       const d4 = (yield* itemOf("D-4")).fileId;
       const read = yield* files.readForAgent(orgId, agentOn("lead"), { id: d4 }, 0);
       assert.include(JSON.stringify(read), "project doc");
+      assert.isUndefined(read.sensitive);
+      const privateDoc = yield* files.readForAgent(
+        orgId,
+        agentOn("owner"),
+        { id: (yield* itemOf("D-13")).fileId },
+        0,
+      );
+      assert.isTrue(privateDoc.sensitive);
 
       assert.strictEqual(
         (yield* failure(

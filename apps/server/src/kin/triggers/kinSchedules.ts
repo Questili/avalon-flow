@@ -37,6 +37,9 @@ import { ensureLeadProject, leadProjectId } from "../lead/leadProject.ts";
 import { type NativeTask, readNativeTask, scheduleState } from "./scheduleLive.ts";
 import { isStrayKinTask, KIN_COMMAND_PREFIX, KIN_TASK_PREFIX } from "./taskIds.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
+import { teammateScheduleSql } from "../scheduled/personal.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
+import { ownerZone } from "../work/recordRows.ts";
 
 export { type NativeTask, readNativeTask, runnable } from "./scheduleLive.ts";
 
@@ -89,8 +92,13 @@ export const promptSha256 = (prompt: string) =>
   );
 
 const Every = Schema.Struct({ at: Schema.String, days: Schema.Array(Schema.Number) });
-/** A check-in set in Settings: the owner's own time, and the host time Kin last wrote for it. */
-const OwnerTime = Schema.fromJsonString(Schema.Struct({ ...Every.fields, host: Every }));
+/**
+ * A check-in set in Settings: its person's own time, the zone it was said in (absent on rows
+ * saved before it was kept: `anchorZone`'s then), and the host time Kin last wrote for it.
+ */
+const OwnerTime = Schema.fromJsonString(
+  Schema.Struct({ ...Every.fields, zone: Schema.optional(Schema.String), host: Every }),
+);
 export const decodeOwnerTime = Schema.decodeUnknownOption(OwnerTime);
 const encodeOwnerTime = Schema.encodeEffect(OwnerTime);
 
@@ -128,6 +136,29 @@ const COLUMNS = `task_id AS "taskId", org_id AS "orgId", schedule_id AS "schedul
 
 const directSource = (orgId: KinOrgId, itemId: string) =>
   `kin-settings:scheduled:${orgId}:${itemId}`;
+
+/**
+ * The zone a schedule's times are said and kept in: its person's own. A teammate's own schedule
+ * reaches them (`personId` before it is saved); any other, its agent's owner. Unset or invalid,
+ * the company's.
+ */
+export const anchorZone = Effect.fn("KinSchedules.anchorZone")(function* (
+  orgId: KinOrgId,
+  row: {
+    readonly agentId?: string | undefined;
+    readonly scheduleId?: string | undefined;
+    readonly personId?: string | undefined;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql<{ zone: string | null }>`SELECT p.time_zone AS zone
+    FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = COALESCE(${row.personId ?? null},
+      (SELECT s.said_by FROM kin_schedules s WHERE s.org_id = ${orgId}
+        AND s.schedule_id = ${row.scheduleId ?? null} AND ${teammateScheduleSql(sql)}),
+      (SELECT a.owner_person_id FROM kin_agents a WHERE a.org_id = ${orgId}
+        AND a.agent_id = ${row.agentId ?? null}))`;
+  return validZone(found?.zone) ?? (yield* ownerZone(orgId));
+});
 
 export const directScheduledWords = Effect.fn("KinSchedules.directWords")(function* (
   sql: SqlClient.SqlClient,
@@ -273,8 +304,11 @@ export interface SaveInput {
    * confirm stay as they are, so this save approves no wording.
    */
   readonly keepWording?: true | undefined;
-  /** The owner's own time it was set at, kept so a clock change moves `every` and not that. */
-  readonly ownerTime?: MemoryItemEvery | undefined;
+  /**
+   * Its person's own time it was set at, and the zone that was in, kept so a clock change moves
+   * `every` and not that.
+   */
+  readonly ownerTime?: (MemoryItemEvery & { readonly zone?: string | undefined }) | undefined;
   /** The person who confirmed it just asked for it to run: a pause, from any screen, ends. */
   readonly resume?: true | undefined;
   /** Set in a turn private to this person: anyone else sees only that it exists (`private_to`). */
@@ -404,7 +438,7 @@ const make = Effect.gen(function* () {
         ${input.sourceEvent}, ${input.saidBy}, ${input.audience ?? "owner_only"}, ${hash}, ${inbox}, ${input.now},
         ${input.now}, ${input.around === true ? input.every.at : null},
         ${input.checkIn === true ? 1 : 0},
-        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })}, ${hostTimeZone()},
+        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ at: input.ownerTime.at, days: input.ownerTime.days, ...(input.ownerTime.zone === undefined ? {} : { zone: input.ownerTime.zone }), host: input.every })}, ${hostTimeZone()},
         ${input.privateTo ?? null})
       ON CONFLICT (task_id) DO UPDATE SET agent_id = excluded.agent_id, chat_id = excluded.chat_id,
         pending_enabled = CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL

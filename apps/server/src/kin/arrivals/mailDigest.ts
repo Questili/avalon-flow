@@ -181,6 +181,7 @@ type Held = {
   readonly senderCheck: SenderCheckVerdict | null;
   readonly senderCheckReason: SenderCheckReason | null;
   readonly domain: PlaybookMail["domain"];
+  readonly replyAgentId: string | null;
   readonly clientId: string | null;
   readonly matched: string | null;
   readonly receivedBy: string | null;
@@ -189,10 +190,11 @@ type Held = {
 const release = Effect.fn("KinMailDigest.release")(function* (
   orgId: KinOrgId,
   arrivalIds: ReadonlyArray<string>,
+  now: number,
 ) {
   if (arrivalIds.length === 0) return;
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`UPDATE kin_arrivals SET state = 'new', refs_json = NULL
+  yield* sql`UPDATE kin_arrivals SET state = 'settled', settled_at = ${now}, refs_json = NULL
     WHERE org_id = ${orgId} AND arrival_id IN ${sql.in(arrivalIds)} AND state = 'looking'`;
 });
 
@@ -262,7 +264,7 @@ const guardedMail = (message: MailMessage, thread: ReadonlyArray<MailMessage>) =
   const firstSubject = thread[0]?.subject;
   const guarded = guardMailText(
     message.subject ?? "",
-    message.body?.text ?? message.preview ?? "",
+    message.body?.text || message.preview || "",
     firstSubject === undefined || firstSubject === null
       ? undefined
       : { alternateSubject: firstSubject },
@@ -340,6 +342,7 @@ const readHeld = Effect.fn("KinMailDigest.read")(function* (
     reads.push({
       mail: {
         domain: row.domain === "finance" ? "finance" : "chief",
+        ...(row.replyAgentId === null ? {} : { replyAgentId: row.replyAgentId }),
         arrivalId: row.arrivalId,
         mailClass: row.mailClass,
         ...(row.clientId === null ? {} : { clientId: row.clientId }),
@@ -408,11 +411,16 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // Only capped fallback rows have a saved route and a retry time in the new state.
+  yield* sql`UPDATE kin_arrivals SET state = 'looking', retry_at = NULL
+    WHERE org_id = ${orgId} AND connection_id = ${connectionId}
+      AND state = 'new' AND refs_json IS NOT NULL AND retry_at <= ${now}`;
   const held = yield* sql<Held>`SELECT arrival_id AS "arrivalId", message_id AS "messageId",
       thread_id AS "threadId", from_address AS "from",
       COALESCE(received_at, noticed_at) AS "receivedAt", class AS "mailClass",
       sender_check AS "senderCheck", sender_check_reason AS "senderCheckReason",
       json_extract(refs_json, '$.domain') AS domain,
+      json_extract(refs_json, '$.replyAgentId') AS "replyAgentId",
       json_extract(refs_json, '$.clientId') AS "clientId",
       json_extract(refs_json, '$.matched') AS matched,
       json_extract(refs_json, '$.to') AS "receivedBy"
@@ -495,7 +503,12 @@ const digestMailbox = Effect.fn("KinMailDigest.mailbox")(function* (
       const woken = yield* wakeablePlaybookMail(ordinary);
       yield* wakeMatches(orgId, now, woken);
       settled.push(...woken.map((mail) => mail.arrivalId));
-      yield* release(orgId, settled);
+      const sent = new Set(woken);
+      const overflow = ordinary.filter((mail) => !sent.has(mail)).map((mail) => mail.arrivalId);
+      if (overflow.length > 0)
+        yield* sql`UPDATE kin_arrivals SET state = 'new', retry_at = ${now + HOUR_MS}
+          WHERE org_id = ${orgId} AND state = 'looking' AND arrival_id IN ${sql.in(overflow)}`;
+      yield* release(orgId, settled, now);
     }),
   );
 });
@@ -511,6 +524,7 @@ const digestMatch = (
   return {
     line: first!,
     domain: mails[0]!.domain,
+    ...(mails[0]!.replyAgentId === undefined ? {} : { replyAgentId: mails[0]!.replyAgentId }),
     digest: {
       key: `mail-digest:${shortHash(mails.map((mail) => mail.arrivalId).join("\0"), 32)}`,
       text: digestText(mails, entries),
@@ -535,18 +549,20 @@ export const digestHeldMail = Effect.fn("KinMailDigest.due")(function* (deps: De
       a.org_id AS "orgId", a.connection_id AS "connectionId",
       (c.removed_at IS NOT NULL OR c.person_id IS NOT NULL) AS gone
     FROM kin_connections c JOIN kin_arrivals a ON a.org_id = c.org_id
-      AND a.connection_id = c.connection_id AND a.state = 'looking'
+      AND a.connection_id = c.connection_id AND (a.state = 'looking' OR
+        (a.state = 'new' AND a.refs_json IS NOT NULL AND a.retry_at IS NOT NULL))
     WHERE c.removed_at IS NOT NULL OR c.person_id IS NOT NULL
       OR (c.paused_at IS NULL AND c.state = 'active')
     GROUP BY a.org_id, a.connection_id
-    HAVING gone OR MIN(MIN(COALESCE(a.received_at, a.noticed_at), a.noticed_at)) <= ${now - HOUR_MS}
+    HAVING gone OR MIN(COALESCE(a.retry_at, MIN(COALESCE(a.received_at, a.noticed_at), a.noticed_at) + ${HOUR_MS})) <= ${now}
     ORDER BY a.org_id, a.connection_id`;
   for (const { orgId, connectionId, gone } of mailboxes) {
     const org = KinOrgId.make(orgId);
     yield* (
       gone
-        ? sql`UPDATE kin_arrivals SET state = 'new', refs_json = NULL
-            WHERE org_id = ${org} AND connection_id = ${connectionId} AND state = 'looking'`
+        ? sql`UPDATE kin_arrivals SET state = 'settled', settled_at = ${now}, refs_json = NULL, retry_at = NULL
+            WHERE org_id = ${org} AND connection_id = ${connectionId} AND (state = 'looking'
+              OR (state = 'new' AND refs_json IS NOT NULL AND retry_at IS NOT NULL))`
         : digestMailbox(deps, org, connectionId, now)
     ).pipe(
       Effect.catchCause((cause) =>
@@ -652,6 +668,7 @@ const digestOwnMailbox = Effect.fn("KinMailDigest.own")(function* (
       senderCheck: facts.senderCheck,
       senderCheckReason: facts.senderCheckReason,
       domain: "chief",
+      replyAgentId: null,
       clientId: null,
       matched: null,
       receivedBy: receivedAmong(

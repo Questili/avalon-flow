@@ -54,8 +54,9 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { kinClient } from "./kinClient";
 import { KinWorkPrivateMark } from "./KinWorkParts";
 
-// Kept across remounts, so a card scrolled back into view does not jump.
+// Kept across remounts, so a card scrolled back into view does not jump or re-prompt.
 const measuredHeights = new Map<string, number>();
+const sessionVisualTaps = new Map<string, string>();
 // One file per tap: a page cannot turn the reader's click into a burst of downloads.
 const SAVE_GAP_MS = 1000;
 
@@ -121,6 +122,7 @@ function KinVisualFrame(props: {
         onHeight?.(message.height);
         return;
       }
+      if (message.type === "policy") return;
       if (message.type === "waits") {
         onWaits?.();
         return;
@@ -192,7 +194,6 @@ function KinVisualFullScreen(props: {
   readonly src: string;
   readonly title: string;
   readonly onClose: () => void;
-  /** The notice a page that waits shows in place of the page, until this viewer has loaded it. */
   readonly waiting?: ReactNode;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -221,16 +222,15 @@ function KinVisualFullScreen(props: {
               <XIcon />
             </Button>
           </div>
-          {props.waiting === undefined ? (
-            <div className="min-h-0 flex-1 p-3">
-              <KinVisualFrame
-                src={props.src}
-                title={props.title}
-                className="block size-full border-0"
-              />
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1 px-4 py-3">{props.waiting}</div>
+          <div className="min-h-0 flex-1 p-3">
+            <KinVisualFrame
+              src={props.src}
+              title={props.title}
+              className="block size-full border-0"
+            />
+          </div>
+          {props.waiting === undefined ? null : (
+            <div className="border-t border-border px-4 py-2.5">{props.waiting}</div>
           )}
         </div>
       </DialogPopup>
@@ -413,8 +413,8 @@ export function KinVisual(props: {
   };
   // The frame keeps the first URL it loads, so a later mint does not reload the page.
   const [loaded, setLoaded] = useState<string | null>(null);
-  // This viewer's own tap on a page that waits; it opens the page for this session only.
-  const [tap, setTap] = useState<string | null>(null);
+  // This viewer's own tap on a page that waits; kept for this session so switching chats never re-prompts.
+  const [tap, setTap] = useState<string | null>(() => sessionVisualTaps.get(attachmentId) ?? null);
   const shown = loaded === null ? null : kinVisualTapUrl(loaded, tap);
   const [attempt, setAttempt] = useState(0);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -428,13 +428,10 @@ export function KinVisual(props: {
   // One request line at a time; once the reader says not now, this visual asks no more.
   const [blocked, setBlocked] = useState<string | null>(null);
   const [declined, setDeclined] = useState(false);
-  // Served waiting for a tap: built after an outside read, it loads nothing from outside yet.
+  // Served waiting for a tap: local content is already shown under hosts=[] CSP; this footer
+  // appears only if the page actually attempted a blocked external load.
   const [waits, setWaits] = useState(false);
-  // Tapped: the page loads again out of sight and shows once it has said how tall it is, so the
-  // box goes from the notice to the page's height in one step, never through a default height.
   const [opening, setOpening] = useState(false);
-  const hidden = waits || opening;
-  // The same notice under the card and in full screen: a waiting page is shown nowhere else.
   const notice = (
     <KinVisualOutsideWaits
       environmentId={props.environmentId}
@@ -442,6 +439,7 @@ export function KinVisual(props: {
       attachmentId={attachmentId}
       opening={opening}
       onLoaded={(next) => {
+        if (next !== null) sessionVisualTaps.set(attachmentId, next);
         setTap(next);
         setWaits(false);
         setOpening(true);
@@ -528,30 +526,20 @@ export function KinVisual(props: {
           </Tooltip>
         )}
       </div>
-      {/* Waiting, the box holds only its notice and none of the page is sent. After the tap the
-          page loads out of sight, and the box takes the height it reports in one step. */}
-      <div
-        ref={observeBox}
-        className={hidden ? "relative" : undefined}
-        style={hidden ? undefined : { height }}
-      >
+      <div ref={observeBox} style={{ height }}>
         {loaded !== null ? (
           <KinVisualFrame
             key={attempt}
             src={shown!}
             title={title}
-            className={
-              hidden
-                ? "pointer-events-none invisible absolute inset-x-0 top-0 block h-40 w-full border-0"
-                : "block size-full border-0"
-            }
+            className="block size-full border-0"
             onHeight={(next) => {
               measuredHeights.set(attachmentId, next);
               if (!frozen) setContentHeight(next);
               setOpening(false);
             }}
             onWaits={() => {
-              // Served waiting again (a reload after the tap): the notice is live again.
+              // Served waiting (an external load was blocked under hosts=[] CSP): offer the tap.
               setWaits(true);
               setOpening(false);
             }}
@@ -578,8 +566,8 @@ export function KinVisual(props: {
             Loading…
           </p>
         )}
-        {hidden && loaded !== null ? notice : null}
       </div>
+      {(waits || opening) && loaded !== null ? <div className="mt-2">{notice}</div> : null}
       {asking && blocked !== null ? (
         <KinVisualBlockedHost
           key={blocked}
@@ -604,7 +592,7 @@ export function KinVisual(props: {
           src={shown!}
           title={title}
           onClose={() => setExpanded(false)}
-          {...(hidden ? { waiting: notice } : {})}
+          {...(waits ? { waiting: notice } : {})}
         />
       ) : null}
     </>
