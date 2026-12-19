@@ -14,9 +14,9 @@ import type { KinIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { ActionGateway, payloadHashOf } from "../operations/ActionGateway.ts";
 import type { OperationCaller } from "../operations/Operations.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import * as Work from "../work/ownerWork.ts";
+import { conflict, executeEffects, needsConfirm, refused, spawnTarget } from "./actionEffects.ts";
 import { byKey } from "../work/recordRows.ts";
-import { checkFields, RegisterActionKey, RegisterLinkViewer } from "../work/registers.ts";
+import { checkFields, RegisterActionKey, verifyRefs } from "../work/registers.ts";
 import { teamGuard, type KinViewer } from "../work/teamView.ts";
 import { resolveCustomRegister } from "./customRegisterSource.ts";
 import { entryPatch } from "./entryPatch.ts";
@@ -24,14 +24,6 @@ import { registerFields } from "./spaceOpen.ts";
 import { actionAvailable } from "./registerPolicy.ts";
 import { baseRows } from "./workSources.ts";
 
-const refused = new KinChatError({
-  reason: "not_allowed",
-  message: "This action isn't available.",
-});
-const stale = new KinChatError({
-  reason: "invalid_state",
-  message: "This entry or action changed. Open it again.",
-});
 const decodeUpdate = Schema.decodeEffect(KinWorkUpdateInput);
 const operation = "kin_space.action";
 type ReadSpace = (
@@ -47,6 +39,7 @@ type Payload = {
   input: KinSpaceActionInput;
   action: KinRegisterAction;
   registerRev: number;
+  targetRev?: number;
 };
 const scopeOf = ({ personId, input }: Payload) =>
   JSON.stringify([personId, input.space, input.list, input.key, input.actionId]);
@@ -70,15 +63,22 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
   const def = yield* resolveCustomRegister(orgId, viewer, list);
   const action = def?.actions?.find((a) => a.id === actionId);
   if (!def || !action) return yield* refused;
-  // Never run just the patch on a host that cannot yet execute the full effect.
-  if (action.spawn || action.issueNumber) return yield* refused;
+  const target = action.spawn ? yield* spawnTarget(orgId, viewer, def, action.spawn) : undefined;
+  if (action.spawn && !target) return yield* refused;
   const inputs = input.inputs ?? {};
   if (
-    Object.keys(inputs).some((name) => !action.inputs?.some((i) => i.field === name)) ||
+    Object.keys(inputs).some(
+      (name) =>
+        !action.inputs?.some((i) => i.field === name) ||
+        (typeof inputs[name] === "number" &&
+          !def.fields.some((f) => f.key === name && f.type === "number")),
+    ) ||
     action.inputs?.some(
       ({ field, required }) =>
         required &&
-        (!Object.hasOwn(inputs, field) || inputs[field] == null || inputs[field] === ""),
+        (!Object.hasOwn(inputs, field) ||
+          inputs[field] == null ||
+          (typeof inputs[field] === "string" && !inputs[field].trim())),
     )
   )
     return yield* refused;
@@ -86,18 +86,17 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
   if (!fields) return yield* refused;
   const [row] = (yield* baseRows(orgId, viewer, list, { offset: 0, limit: 0, openKey: key }, []))
     .rows;
+  if (row && row.rev !== rev) return yield* conflict;
   if (!row || !(yield* actionAvailable(orgId, viewer, def, row, fields, action)))
     return yield* refused;
-  if (row.rev !== rev) return yield* stale;
-  const patch = yield* entryPatch(
-    orgId,
-    viewer,
-    { _tag: "edit", list, key, rev, values: { ...action.patch, ...inputs } },
-    fields,
-    def,
-  );
+  const values = { ...action.patch, ...inputs };
+  const patch =
+    !Object.keys(values).length && (action.spawn || action.issueNumber)
+      ? {}
+      : yield* entryPatch(orgId, viewer, { _tag: "edit", list, key, rev, values }, fields, def);
   const problem = patch.fields && checkFields(def, patch.fields);
   if (problem) return yield* refused;
+  if (patch.fields) yield* verifyRefs(orgId, def, patch.fields);
   const asked = yield* decodeUpdate({
     ...patch,
     orgId,
@@ -106,7 +105,7 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
   }).pipe(Effect.mapError(() => refused));
   if (viewer._tag === "people") {
     const record = yield* byKey(orgId, key);
-    if (!record || record.registerId !== def.id || record.rev !== rev) return yield* stale;
+    if (!record || record.registerId !== def.id || record.rev !== rev) return yield* conflict;
     yield* teamGuard(orgId, person.personId, { row: record, changes: true, input: patch }).pipe(
       Effect.provideService(RegisterActionKey, key),
     );
@@ -116,8 +115,9 @@ const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
     input: { orgId, list, key, rev, space, actionId, ...(input.inputs && { inputs }) },
     action,
     registerRev: def.rev,
+    ...(target && { targetRev: target.rev }),
   };
-  return { person, payload, asked, viewer };
+  return { person, payload, asked, viewer, def, row, target };
 });
 
 const governed = (
@@ -129,16 +129,21 @@ const governed = (
   operation,
   scopeOf,
   targetOf: (p: Payload) => p.input.key,
-  ...(action.requiresConfirm || action.inputs?.length ? { forceHold: () => true } : {}),
+  ...(needsConfirm(action) ? { forceHold: () => true } : {}),
   execute: Effect.fn("KinSpaces.executeAction")(function* (payload: Payload) {
     const fresh = yield* prepare(read, people, payload.input);
-    if ((yield* payloadHashOf(payload)) !== (yield* payloadHashOf(fresh.payload)))
-      return yield* stale;
-    const row = yield* Work.update(people, fresh.asked).pipe(
-      Effect.provideService(RegisterLinkViewer, fresh.viewer),
-      Effect.provideService(RegisterActionKey, payload.input.key),
+    const hash = yield* payloadHashOf(payload);
+    if (hash !== (yield* payloadHashOf(fresh.payload))) return yield* conflict;
+    return yield* executeEffects(
+      people,
+      fresh.viewer,
+      fresh.def,
+      fresh.row,
+      fresh.asked,
+      fresh.payload.action,
+      fresh.target,
+      hash,
     );
-    return { key: row.key, rev: row.rev };
   }),
 });
 
@@ -171,7 +176,7 @@ export const confirm = Effect.fn("KinSpaces.confirmAction")(function* (
 ) {
   const { person, payload } = yield* prepare(read, people, input);
   yield* own(person, input.opId);
-  return yield* (yield* ActionGateway).confirm(
+  const result = yield* (yield* ActionGateway).confirm(
     callerOf(person, true),
     governed(read, people, payload.action),
     {
@@ -180,6 +185,9 @@ export const confirm = Effect.fn("KinSpaces.confirmAction")(function* (
       payload,
     },
   );
+  if (result._tag === "pending" || (result._tag === "settled" && result.status === "ok"))
+    return yield* conflict;
+  return result;
 });
 export const cancel = Effect.fn("KinSpaces.cancelAction")(function* (
   person: PersonIdentity,

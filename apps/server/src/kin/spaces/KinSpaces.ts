@@ -1,4 +1,6 @@
 import * as Actions from "./actions.ts";
+import { childPage, childPlan } from "./registerRelations.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { chiefLayoutProblems } from "./layoutQuality.ts";
 import * as NodeUtil from "node:util";
 import { canonicalWrite, writeAudit } from "./canonicalWrite.ts";
@@ -26,6 +28,7 @@ import {
   type KinSpaceActionConfirm,
   KinSpaceCustomField,
   kinSpaceAggregate,
+  kinSpaceChildId,
   kinSpaceBlockKit,
   kinSpaceBlocks,
   kinSpaceVisibleBlocks,
@@ -102,10 +105,12 @@ import { KinRecords } from "../work/KinRecords.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { parseFields } from "../work/lists.ts";
 import * as Clients from "../work/ownerClients.ts";
-import { ownerZone } from "../work/recordRows.ts";
+import { countedEntry, ownerZone } from "../work/recordRows.ts";
 import { checkFeatures, registerFeatures, encodeDefinition, listDef } from "../work/registers.ts";
 import {
   crmSeenBy,
+  hasLiveTeamSession,
+  seenBy,
   placesOf,
   teamLists,
   viewerOfPeople,
@@ -127,7 +132,14 @@ import {
 } from "./composition.ts";
 import { applyOps, describeOps } from "./patch.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
-import { openWorkRecord, workFields, workRows, workLists, type WorkPage } from "./workSources.ts";
+import {
+  baseRows,
+  openWorkRecord,
+  workFields,
+  workRows,
+  workLists,
+  type WorkPage,
+} from "./workSources.ts";
 import { registerFields, spaceHomeKind, spaceHomeOpenTo } from "./spaceOpen.ts";
 import { KIN_SPACE_PRESETS, registerStarter, SPACE_TEMPLATES } from "./presets.ts";
 
@@ -3412,21 +3424,131 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
     }),
   );
 
-// Fail closed until the host can authorize both sides of the relation.
-export const childRows = Effect.fn("KinSpaces.childRows")(function* (
+const childTarget = Effect.fn("KinSpaces.childTarget")(function* (
   people: readonly PersonIdentity[],
-  input: KinSpaceChildRowsInput,
+  { orgId, space, parentKey, childId }: KinSpaceChildRowsInput,
 ) {
-  yield* personIn(people, input.orgId);
-  return yield* notHere;
-}, settled);
-export const childMutate = Effect.fn("KinSpaces.childMutate")(function* (
-  people: readonly PersonIdentity[],
-  input: KinSpaceChildMutateInput,
-) {
-  yield* personIn(people, input.orgId);
-  return yield* notHere;
-}, settled);
+  const person = yield* personIn(people, orgId);
+  const viewer = yield* viewerFor(people, orgId);
+  if (
+    (yield* CodingAgentCall) !== undefined ||
+    (viewer._tag === "people" && !(yield* hasLiveTeamSession(orgId, person.personId)))
+  )
+    return yield* notHere;
+  const held = yield* current(orgId, space, person.personId);
+  if (held.archived || !(yield* spaceOpenTo(person, viewer, held))) return yield* notHere;
+  const sql = yield* SqlClient.SqlClient;
+  const [parent] = yield* sql<{
+    id: string;
+    list: string;
+  }>`SELECT r.record_id AS id,r.register_id AS list
+    FROM kin_records r WHERE r.org_id=${orgId} AND r.key=${parentKey}
+      AND ${countedEntry(sql)} AND ${seenBy(sql, viewer)}`;
+  if (!parent || !kinSpaceListsRead(held.body).includes(`list:${parent.list}`))
+    return yield* notHere;
+  const def = yield* resolveCustomRegister(orgId, viewer, `list:${parent.list}`);
+  const spec = def?.children?.find((one) => kinSpaceChildId(one) === childId);
+  if (!def || !spec) return yield* notHere;
+  const table = yield* childPlan(orgId, viewer, def, spec);
+  if (!table) return yield* notHere;
+  return { viewer, table, parent, spec };
+});
+
+export const childRows = Effect.fn("KinSpaces.childRows")(
+  function* (people: readonly PersonIdentity[], input: KinSpaceChildRowsInput) {
+    if (input.limit !== undefined && !Number.isInteger(input.limit))
+      return yield* invalid("Choose a page size.");
+    const offset = yield* offsetOf(input.cursor);
+    const { viewer, table } = yield* childTarget(people, input);
+    return yield* childPage(
+      input.orgId,
+      viewer,
+      table,
+      input.parentKey,
+      baseRows,
+      offset,
+      input.limit,
+    );
+  },
+  (effect) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+  settled,
+);
+
+const childConflict = new KinChatError({
+  reason: "conflict",
+  message: "This line changed. Open it again.",
+});
+export const childMutate = Effect.fn("KinSpaces.childMutate")(
+  function* (people: readonly PersonIdentity[], input: KinSpaceChildMutateInput) {
+    const { orgId, space, parentKey, clientRequestId, op } = input;
+    const caller = personCaller(people, orgId, "kin.spaces.change");
+    if (isChatError(caller)) return yield* caller;
+    const { viewer, table, parent, spec } = yield* childTarget(people, input);
+    const { list, via, editableFields } = table;
+    if (!table.can[op]) return yield* notHere;
+    if (
+      input.op !== "remove" &&
+      (Object.keys(input.fields).some((name) => name === via || !editableFields.includes(name)) ||
+        input.fields.state === "dropped")
+    )
+      return yield* notHere;
+    const sql = yield* SqlClient.SqlClient;
+    // The operation row doubles as the receipt. Resolve both permissions and the live link
+    // even on replay; the original answer and the write commit in the same transaction.
+    const opId = "child_" + (yield* payloadHashOf([caller.person.personId, clientRequestId]));
+    const hash = yield* payloadHashOf(input);
+    const [prior] = yield* sql<{ hash: string; key: string; rev: number }>`SELECT
+    json_extract(args_json,'$.hash') AS hash, json_extract(args_json,'$.key') AS key,
+    json_extract(args_json,'$.rev') AS rev FROM kin_operations
+    WHERE org_id=${orgId} AND op_id=${opId} AND status='ok'`;
+    if (prior && prior.hash !== hash) return yield* childConflict;
+    const key = input.op === "add" ? prior?.key : input.childKey;
+    if (key) {
+      const [bound] = yield* sql<{ rev: number }>`SELECT r.rev FROM kin_records r
+      WHERE r.org_id=${orgId} AND r.register_id=${spec.from} AND r.key=${key}
+        AND json_extract(r.fields_json,${"$." + via})=${parent.id}
+        AND ${countedEntry(sql, prior ? ["dropped"] : undefined)} AND ${seenBy(sql, viewer)}`;
+      if (!bound) return yield* notHere;
+      if (!prior && input.op !== "add" && input.rev !== bound.rev) return yield* childConflict;
+    }
+    if (prior) return { key: prior.key, rev: prior.rev };
+    const change: KinSpaceChangeInput["change"] =
+      input.op === "add"
+        ? {
+            _tag: "add",
+            list,
+            clientRequestId: opId,
+            values: { ...input.fields, [via]: parentKey },
+          }
+        : {
+            _tag: "edit",
+            list,
+            rev: input.rev,
+            key: input.childKey,
+            values: input.op === "remove" ? { state: "dropped" } : input.fields,
+          };
+    const args = { hash, space, parentKey, childId: input.childId, op };
+    const ops = yield* Operations.resolve();
+    const result = yield* ops.run(
+      op === "add" ? "record.add" : "record.edit",
+      { ...caller.operations, opId },
+      {
+        operation: "kin_space.child." + op,
+        target: parentKey,
+        args,
+        execute: Effect.fn("KinSpaces.executeChild")(function* () {
+          const save = yield* canonicalWrite(caller, { orgId, space, change }, viewer, []);
+          const { key, rev } = yield* save;
+          Object.assign(args, { key, rev });
+          return { key, rev };
+        }),
+      },
+    );
+    return result.value;
+  },
+  (effect) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+  settled,
+);
 
 const actionSpace = Effect.fn("KinSpaces.actionSpace")(function* (
   people: readonly PersonIdentity[],

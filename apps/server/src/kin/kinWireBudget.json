@@ -206,5 +206,8 @@
   "rows.owner.create.bytes": 776,
   "rows.owner.create.items": 2,
   "rows.owner.open.bytes": 3026,
-  "rows.owner.resume.bytes": 33
+  "rows.owner.resume.bytes": 33,
+  "spaces.childRows.bytes": 14613,
+  "spaces.opened.bytes": 15121,
+  "spaces.view.bytes": 16870
 }

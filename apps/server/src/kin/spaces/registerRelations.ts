@@ -1,7 +1,7 @@
-import { kinSpaceChildId } from "@t3tools/contracts";
+import { KIN_RECORDS_PAGE_CAP, kinSpaceChildId } from "@t3tools/contracts";
 import type {
   KinSpaceField,
-  KinSpaceOpenedRecord,
+  KinRegisterChildSpec,
   KinSpaceValue,
   KinOrgId,
   KinPersonId,
@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { personReads } from "../chat/sharing.ts";
 import { fieldList, type FieldValues } from "../work/lists.ts";
+import { canWriteRegister } from "./registerPolicy.ts";
 import { computation } from "./computed.ts";
 import type { baseRows } from "./workSources.ts";
 import type { ListDef } from "../work/registers.ts";
@@ -93,7 +94,7 @@ const reversePlan = Effect.fn("KinSpaces.reversePlan")(function* (
     )
   )
     return;
-  return projectedFields(plan);
+  return { def: source, fields: projectedFields(plan) };
 });
 
 type Rollups = NonNullable<KinSpaceRow["rollups"]>;
@@ -156,7 +157,7 @@ export const registerRelations = Effect.fn("KinSpaces.registerRelations")(functi
   const plans = new Map<string, KinSpaceField[]>();
   for (const spec of def.rollups ?? []) {
     const edge = spec.from + ":" + spec.via;
-    const fields = plans.get(edge) ?? (yield* reversePlan(orgId, viewer, def, spec));
+    const fields = plans.get(edge) ?? (yield* reversePlan(orgId, viewer, def, spec))?.fields;
     if (!fields) continue;
     const field = fields.find((f) => f.name === (spec.field ?? spec.sum));
     if (
@@ -226,6 +227,87 @@ export const registerRelations = Effect.fn("KinSpaces.registerRelations")(functi
   }));
 });
 
+export const childPlan = Effect.fn("KinSpaces.childPlan")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  def: ListDef,
+  spec: KinRegisterChildSpec,
+) {
+  const plan = yield* reversePlan(orgId, viewer, def, spec);
+  if (!plan) return;
+  const offered = plan.fields;
+  const { writable, via, label } = spec;
+  const writes = !!writable && (yield* canWriteRegister(orgId, viewer, plan.def));
+  const editableFields =
+    writes && (writable?.add || writable?.edit)
+      ? [...new Set(writable.fields ?? spec.columns)].filter(
+          (name) =>
+            name !== via &&
+            (viewer._tag === "ownerLevel" ||
+              !["date", "category", "due", "owner"].includes(name)) &&
+            offered.some((f) => f.name === name && f.writes && !f.attachment),
+        )
+      : [];
+  const fields = spec.columns
+    .flatMap((name) => offered.find((f) => f.name === name && !f.attachment) ?? [])
+    .map((f) => ({ ...f, writes: editableFields.includes(f.name) }));
+  if (!fields.length) return;
+  return {
+    childId: kinSpaceChildId(spec),
+    list: `list:${spec.from}` as const,
+    via,
+    label,
+    fields,
+    editableFields,
+    can: {
+      add: writable?.add === true && editableFields.includes("title"),
+      edit: writable?.edit === true && editableFields.length > 0,
+      remove: writes && writable?.remove === true && plan.def.states.includes("dropped"),
+    },
+  };
+});
+
+export const childPage = Effect.fn("KinSpaces.childPage")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  table: NonNullable<Effect.Success<ReturnType<typeof childPlan>>>,
+  key: string,
+  load: typeof baseRows,
+  offset = 0,
+  limit = KIN_RECORDS_PAGE_CAP,
+) {
+  const { list, via, can, fields, editableFields } = table;
+  const result = yield* load(
+    orgId,
+    viewer,
+    list,
+    { offset, limit: Math.max(1, Math.min(limit, KIN_RECORDS_PAGE_CAP)), needPrivate: false },
+    [],
+    undefined,
+    { keys: [key], via },
+  );
+  const rows = result.rows.filter((row) => linkedKey(row.values[via]) === key);
+  const total = result.page?.total ?? rows.length;
+  const next = offset + rows.length;
+  return {
+    can,
+    editableFields,
+    total,
+    nextCursor: rows.length && next < total ? `o:${next}` : null,
+    rows: rows.map((row) => ({
+      ...row,
+      can: {
+        edit: can.edit && row.can.edit,
+        remove: can.remove && row.can.remove,
+        ...(can.edit && row.can.states
+          ? { states: row.can.states.filter((state) => state !== "dropped") }
+          : {}),
+      },
+      values: Object.fromEntries(fields.map((f) => [f.name, row.values[f.name] ?? null])),
+    })),
+  };
+});
+
 export const registerChildren = Effect.fn("KinSpaces.registerChildren")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -233,41 +315,10 @@ export const registerChildren = Effect.fn("KinSpaces.registerChildren")(function
   key: string,
   load: typeof baseRows,
 ) {
-  const tables: Array<NonNullable<KinSpaceOpenedRecord["children"]>[number]> = [];
+  const tables = [];
   for (const spec of def.children ?? []) {
-    const offered = yield* reversePlan(orgId, viewer, def, spec);
-    if (!offered) continue;
-    const fields = spec.columns
-      .flatMap((name) => offered.find((f) => f.name === name && !f.attachment) ?? [])
-      .map((f) => ({ ...f, writes: false }));
-    if (!fields.length) continue;
-    const list = `list:${spec.from}` as const;
-    const result = yield* load(
-      orgId,
-      viewer,
-      list,
-      { offset: 0, limit: 100, needPrivate: false },
-      [],
-      undefined,
-      {
-        keys: [key],
-        via: spec.via,
-      },
-    );
-    const rows = result.rows.filter((row) => linkedKey(row.values[spec.via]) === key);
-    tables.push({
-      childId: kinSpaceChildId(spec),
-      list,
-      via: spec.via,
-      label: spec.label,
-      fields,
-      total: result.page?.total ?? rows.length,
-      rows: rows.map((row) => ({
-        ...row,
-        can: { edit: false, remove: false },
-        values: Object.fromEntries(fields.map((f) => [f.name, row.values[f.name] ?? null])),
-      })),
-    });
+    const table = yield* childPlan(orgId, viewer, def, spec);
+    if (table) tables.push({ ...table, ...(yield* childPage(orgId, viewer, table, key, load)) });
   }
   return tables;
 });
