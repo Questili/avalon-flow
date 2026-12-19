@@ -21,7 +21,6 @@ import {
   firstError,
   gates,
   isBaselineEligible,
-  lookbookFindings,
   modelFindings,
   notCheckedOf,
   readUiFuzzOutcome,
@@ -142,7 +141,7 @@ describe("kin release check", () => {
     assert.deepStrictEqual(selectedStages("lifecycle,static", "quick"), ["static", "lifecycle"]);
     assert.throws(
       () => selectedStages("not-a-known-stage", "full"),
-      /no stage named "not-a-known-stage"; the stages are static, models, .*lookbook/,
+      /no stage named "not-a-known-stage"; the stages are static, models, .*ui-fuzz/,
     );
     assert.throws(() => selectedStages("static,", "quick"), /no stage named ""/);
     assert.throws(() => selectedStages("migrate", "quick"), /runs none of these.*need --full/);
@@ -166,16 +165,14 @@ describe("kin release check", () => {
       stagesOf("full").map((name) =>
         name === "restore"
           ? stage(name, "skipped", "skipped: restore.sh needs Linux")
-          : name === "lookbook"
-            ? stage(name, "skipped", "no accepted look book at ~/.kin-lookbook/accepted")
-            : stage(name, "pass"),
+          : stage(name, "pass"),
       ),
     );
     assert.isTrue(macFull.partial);
     assert.isTrue(isBaselineEligible(macFull));
     assert.deepStrictEqual(
       macFull.notChecked.map((one) => one.stage),
-      ["restore", "lookbook"],
+      ["restore"],
     );
     assert.notInclude(
       markdown(macFull, { ...compare([], [], completedStagesOf(macFull.stages)), against: "x" }, 0),
@@ -185,7 +182,7 @@ describe("kin release check", () => {
     assert.isUndefined(macEntry.partial);
     assert.deepStrictEqual(
       macEntry.notChecked?.map((one) => one.stage),
-      ["restore", "lookbook"],
+      ["restore"],
     );
     assert.strictEqual(baselineOf([macEntry], "b".repeat(40)), macFull.commit);
 
@@ -209,7 +206,7 @@ describe("kin release check", () => {
     assert.include(said, "(full, partial)");
     assert.include(said, "Checked to the end: nothing.");
     assert.include(said, "Not checked: restore (skipped: restore.sh needs Linux).");
-    assert.include(said, "Not checked: lookbook (not in --only).");
+    assert.include(said, "Not checked: ui-fuzz (not in --only).");
     assert.include(said, "nothing was checked");
     assert.notInclude(said, "Deploy this commit");
 
@@ -381,31 +378,6 @@ describe("kin release check", () => {
     const entry = { commit, date: "2026-11-16", findings: [] };
     assert.throws(() => resolveAgainst("HEAD", "b", [{ ...entry, partial: true }]), /partial/);
     assert.deepStrictEqual(resolveAgainst("HEAD", "b", [entry]).findings, []);
-  });
-
-  it("makes each look book screen that changed, is new, is missing or wasn't captured a finding", () => {
-    const captured = [
-      "captured 41 screens of 31f384d14f in 540 s at /tmp/lookbook/new",
-      "could not capture money (narrow): Timeout waiting for the Money place",
-    ].join("\n");
-    const compared = [
-      "same 38 · changed 1 · new 1 · missing 1 · /tmp/lookbook/compare/index.html",
-      "changed\ttasks-wide.png",
-      "new\tclients-narrow.png",
-      "missing\tdocs-wide.png",
-    ].join("\n");
-    assert.deepStrictEqual(
-      lookbookFindings(captured, compared).map((one) => [one.check, one.step]),
-      [
-        ["capture", "money (narrow)"],
-        ["changed", "tasks-wide.png"],
-        ["new", "clients-narrow.png"],
-        ["missing", "docs-wide.png"],
-      ],
-    );
-    assert.isTrue(finished(lookbookFindings("", compared, 1)));
-    assert.isFalse(finished(lookbookFindings("", "comparison crashed", 1)));
-    assert.deepStrictEqual(lookbookFindings("captured 41 screens", "same 41 · changed 0"), []);
   });
 
   it("records a program that can't start as a failed command instead of crashing the check", async () => {

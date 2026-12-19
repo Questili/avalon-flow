@@ -2138,13 +2138,13 @@ describe("KinImport", () => {
       );
       assert.deepStrictEqual([applied.entries.create, applied.problems.length], [count, 0]);
       assert.isAtMost(reads, 2);
-      // Money's ledger copies each chunk in four more: one read, the zone, entries, settlements.
-      assert.isAtMost(statements, 19 * Math.ceil((count + 1) / 100) + 15);
+      assert.isAtMost(statements, 15 * Math.ceil((count + 1) / 100) + 15);
       const sql = yield* SqlClient.SqlClient;
       assert.deepStrictEqual(
-        yield* sql`SELECT COUNT(*) AS entries, SUM(paid_minor = total_minor) AS paid,
-          (SELECT COUNT(*) FROM kin_money_payments) AS payments FROM kin_money_entries`,
-        [{ entries: count, paid: count, payments: count }],
+        yield* sql`SELECT COUNT(*) AS entries,
+          SUM(state = 'done' AND closed_at IS NOT NULL AND amount_minor = 1250 AND currency = 'INR') AS paid
+          FROM kin_records WHERE org_id = ${orgId} AND register_id = 'expenses'`,
+        [{ entries: count, paid: count }],
       );
     }).pipe(Effect.provide(layer)),
   );

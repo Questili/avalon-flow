@@ -22,7 +22,6 @@
     "branding/**",
     "infra/kin-sign-in/**",
     ".agents/skills/verify-kin*/**",
-    ".agents/skills/kin-sim/**",
     ".github/workflows/kin.yml",
     ".github/workflows/kin-pr-reminders.yml",
     ".github/workflows/kin-security.yml",
@@ -83,8 +82,7 @@
       "**/testUtils/**",
       "**/testing/**",
       "**/translations/**",
-      "**/verification/**",
-      "scripts/kin-sim/**"
+      "**/verification/**"
     ],
     "vendorExempt": [
       "apps/server/src/kin/connections/Google.ts",
