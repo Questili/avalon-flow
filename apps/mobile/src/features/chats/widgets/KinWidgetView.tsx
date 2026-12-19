@@ -87,7 +87,14 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
   );
   switch (view.kind) {
     case "task":
-      return <KinTaskCard task={view.task} onOpenLink={props.onOpenLink} />;
+      return (
+        <KinTaskCard
+          environmentId={props.environmentId}
+          readOnly={props.readOnly === true}
+          task={view.task}
+          onOpenLink={props.onOpenLink}
+        />
+      );
     case "deferral":
       return <KinDeferralCard deferral={view.deferral} environmentId={props.environmentId} />;
     case "choice":

@@ -16,13 +16,15 @@ import { KinAgentSessionPolicy, workOfId } from "../../sessionPolicy.ts";
 import { acp } from "./acp.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
+import { opencode, openCodeSeat } from "./opencode.ts";
 
 /**
- * Drivers whose Kin provider hook wraps their launch in `launchInFence` (`claude.ts`, `acp.ts`).
+ * Drivers whose Kin provider hook wraps their launch in `launchInFence`.
  * Any other driver has no fence hook and is refused at `openSession` when `KIN_AGENT_FENCE=on`.
  */
 const FENCE_HOOKED_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
+  opencode.driver,
   "acpRegistry",
   "antigravity",
   "kiro",
@@ -38,6 +40,7 @@ export const kinAdapters = <EC, RC, EX, RX>(
     claude.install(claude.backgroundRun(claudeQueryRunner)),
     codex.install(codexAppServerClientFactory),
     acp.install(Layer.empty),
+    opencode.install(Layer.empty),
   );
 
 /**
@@ -62,15 +65,40 @@ export const fencedAdapterRegistry = <E, R>(
         ...registry,
         get: Effect.fn("KinFencedAdapterRegistry.get")(function* (instanceId) {
           const adapter = yield* registry.get(instanceId);
-          if (FENCE_HOOKED_DRIVERS.has(adapter.driver)) return adapter;
+          const checkProtocol = adapter.driver === opencode.driver;
+          if (!checkProtocol && FENCE_HOOKED_DRIVERS.has(adapter.driver)) return adapter;
           return {
             ...adapter,
             openSession: Effect.fn("KinFencedAdapterRegistry.openSession")(function* (input) {
-              if (!agentFenceSwitchedOn(yield* HostProcess.Environment))
+              if (!checkProtocol && !agentFenceSwitchedOn(yield* HostProcess.Environment))
                 return yield* adapter.openSession(input);
               const work = Option.isSome(policy)
                 ? yield* policy.value.work(input.threadId)
                 : workOfId(input.threadId);
+              if (checkProtocol && work !== "none") {
+                const seat = { shaped: false };
+                if ((yield* adapter.getCapabilities()).tools.supportsMcpTools) {
+                  const session = yield* adapter
+                    .openSession(input)
+                    .pipe(Effect.provideService(openCodeSeat, seat));
+                  if (seat.shaped) return session;
+                }
+                const cause = new Error(
+                  "Company work requires the isolated OpenCode 1.x adapter, not a shared OpenCode server.",
+                );
+                yield* (
+                  Option.getOrUndefined(policy)?.recordRefusal?.(
+                    input.threadId,
+                    "openSession",
+                    cause.message,
+                  ) ?? Effect.void
+                );
+                return yield* new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: adapter.driver,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                });
+              }
               const blocked =
                 adapter.driver === "codex"
                   ? work === "task" ||

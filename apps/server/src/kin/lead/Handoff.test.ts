@@ -470,6 +470,101 @@ it.effect(
     ),
 );
 
+it.effect(
+  "a co-owner's request passes to her own chat with the other agent, and its answer comes back to hers",
+  () =>
+    run(({ ctx, handoff }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chiefChat } = ctx;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
+        const meera = { _tag: "person" as const, orgId, personId: "meera" as KinPersonId };
+        const mine = yield* ctx.chats.createDirect(meera, { orgId, agentId: chief });
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+          WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+        const sent = yield* ctx.chats.send(meera, {
+          chatId: mine.chatId,
+          body: "Why is the deploy stuck?",
+          clientMessageId: "meera-event",
+        });
+        yield* ctx.claim("meera-event", chief, {
+          chatId: mine.chatId,
+          messageId: sent.messageId,
+          provenance: sent.author,
+        });
+        assert.include(
+          yield* handoff.handOff(scopeFor(chief), {
+            to: "Tech lead",
+            request: "Check the deploy.",
+            sourceEventId: "meera-event",
+            wantsAnswer: true,
+          }),
+          { passed: true },
+        );
+        const [passed] = yield* passedOn(sql, orgId, tech);
+        const [theirs] = yield* sql<{ chatId: KinChatId }>`SELECT chat_id AS "chatId"
+          FROM kin_chats WHERE org_id = ${orgId} AND direct_key = ${`meera:${tech}`}`;
+        assert.strictEqual(passed?.event.chatId, theirs?.chatId);
+        assert.deepStrictEqual(passed?.event.origin, { agentId: chief, chatId: mine.chatId });
+
+        yield* sql`UPDATE kin_events SET wakeup_id = 'tech-wake', state = 'claimed'
+          WHERE org_id = ${orgId} AND agent_id = ${tech} AND dedupe_key LIKE 'handoff:%'`;
+        yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1
+          WHERE org_id = ${orgId} AND chat_id = ${theirs!.chatId}`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
+            author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
+          SELECT 'deploy-answer', c.org_id, c.chat_id, c.last_seq, 'agent', ${tech},
+            ${owner.personId}, 'tech-thread', m.member_id, 'member', 'text',
+            'The runner is out of disk.', '[]', 'posted', ${at}, 'tech-wake'
+          FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+          WHERE c.org_id = ${orgId} AND c.chat_id = ${theirs!.chatId} AND m.agent_id = ${tech}`;
+        yield* handoff.reportBack({ orgId, agentId: tech, wakeupId: "tech-wake" });
+        assert.deepStrictEqual(yield* systemRows(sql, orgId, mine.chatId), [
+          { body: "The runner is out of disk." },
+        ]);
+        assert.deepStrictEqual(yield* systemRows(sql, orgId, chiefChat), []);
+        const woke = yield* sql<{
+          chatId: string;
+        }>`SELECT json_extract(json, '$.chatId') AS "chatId"
+          FROM kin_events WHERE org_id = ${orgId} AND agent_id = ${chief}
+            AND dedupe_key LIKE 'handoff-back:%'`;
+        assert.deepStrictEqual(woke, [{ chatId: mine.chatId }]);
+      }),
+    ),
+);
+
+it.effect(
+  "an exhausted hand-off tells the asking chat once even after the queue clears its wake ID",
+  () =>
+    run(({ ctx, handoff }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, chiefChat } = ctx;
+        yield* handoff.handOff(scopeFor(chief), {
+          to: "Tech lead",
+          request: "Check the receipts.",
+          sourceEventId: "ask-event",
+          wantsAnswer: true,
+        });
+        const wakeupId = KinWakeupId.make("tech-wake");
+        yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = ${wakeupId}, attempts = 3
+          WHERE org_id = ${orgId} AND agent_id = ${tech} AND dedupe_key LIKE 'handoff:%'`;
+        const { failedEventIds } = yield* Context.get(ctx.services, KinEventQueue).finish({
+          orgId,
+          wakeupId,
+          status: "failed",
+        });
+        assert.lengthOf(failedEventIds, 1);
+        const done = { orgId, agentId: tech, wakeupId, failedEventIds };
+        yield* handoff.reportBack(done);
+        yield* handoff.reportBack(done);
+        assert.deepStrictEqual(yield* systemRows(sql, orgId, chiefChat), [
+          { body: "The agent couldn’t finish this request. Please try again." },
+        ]);
+      }),
+    ),
+);
+
 it.effect("an answer nobody asked for is not copied into the first agent's chat", () =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {

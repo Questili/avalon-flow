@@ -16,6 +16,7 @@ import {
   KinRoutineCard,
   KinScheduledTaskCard,
   KinTaskCardState,
+  kinTaskCardActive,
   KinVisualCardState,
   type EnvironmentId,
   type KinMessage,
@@ -85,6 +86,11 @@ export interface KinTaskLine {
 }
 
 export interface KinTaskCardView {
+  readonly orgId: KinOrgId;
+  readonly workKey: string | null;
+  readonly workRecordId: string | null;
+  readonly progress: string | null;
+  readonly controlId: KinWidget["widgetId"] | null;
   readonly title: string;
   readonly status: TaskStatus;
   readonly statusLabel: string;
@@ -180,6 +186,7 @@ export function kinTaskCardWithoutThread(task: KinTaskCardView): KinTaskCardView
 }
 
 function kinTaskCardView(
+  widget: KinWidget,
   state: KinTaskCardState,
   /** The environment hosting this chat. A local card must name it; only remote cards go elsewhere. */
   hostEnvironmentId: EnvironmentId,
@@ -207,9 +214,13 @@ function kinTaskCardView(
       ? []
       : [{ url: url.toString(), label: kinLinkLabel(`PR ${pr.number}`, url) }];
   });
+  const active = widget.closedAt === null && kinTaskCardActive(state.status);
+  const progress = active ? (state.progress ?? null) : null;
   const parts = [
     `Task: ${title}`,
+    state.workKey ?? null,
     label,
+    progress,
     detail,
     detailNote,
     model,
@@ -217,6 +228,12 @@ function kinTaskCardView(
     open === null ? null : OPENS_THREAD,
   ];
   return {
+    orgId: widget.orgId,
+    workKey: state.workKey ?? null,
+    workRecordId: state.workRecordId ?? null,
+    progress,
+    controlId:
+      active && open !== null && state.remoteEnvironmentId === null ? widget.widgetId : null,
     title,
     status: state.status,
     statusLabel: label,
@@ -620,7 +637,13 @@ function kinLiveCardView(
       return Option.isSome(state)
         ? {
             kind: "task",
-            task: kinTaskCardView(state.value, hostEnvironmentId, isKnownEnvironment, modelName),
+            task: kinTaskCardView(
+              widget,
+              state.value,
+              hostEnvironmentId,
+              isKnownEnvironment,
+              modelName,
+            ),
           }
         : unknown(widget, resolve);
     }

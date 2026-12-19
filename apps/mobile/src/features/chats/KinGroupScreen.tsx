@@ -215,8 +215,8 @@ function KinGroupDetails(props: {
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Where the answerer is chosen, its row needn't say the same words again.
-  const choosesAnswerer =
-    canChange && (answerers.length > 1 || (silent !== null && answerers.length > 0));
+  const choosesAnswerer = canChange && answerers.length > 0;
+  const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const runMute = useAtomCommand(kinClient.mute, "Muting this chat");
   // The company chat is always on top, so it offers no pin.
@@ -443,9 +443,11 @@ function KinGroupDetails(props: {
         <ListSection
           title={resolve(KIN_GROUP_FORM.answers)}
           footer={
-            silent === null
-              ? KIN_GROUP_FORM.nameAnother
-              : `${silent.name} is retired, so nobody answers until you choose another agent.`
+            onlyWhenNamed
+              ? gt`A message that names no agent gets no answer. Name one with @ to ask it.`
+              : silent === null
+                ? KIN_GROUP_FORM.nameAnother
+                : `${silent.name} is retired, so nobody answers until you choose another agent.`
           }
         >
           {answerers.map((lead, index) => (
@@ -453,11 +455,11 @@ function KinGroupDetails(props: {
               key={lead.memberId}
               label={lead.name}
               leading={<KinAvatar avatar={lead.avatar} size="small" />}
-              selected={lead.answers}
+              selected={!onlyWhenNamed && lead.answers}
               separated={index > 0}
               disabled={busy !== null}
               onPress={() => {
-                if (lead.answers || lead.principal._tag !== "agent") return;
+                if ((!onlyWhenNamed && lead.answers) || lead.principal._tag !== "agent") return;
                 const { agentId } = lead.principal;
                 void change("lead", "change who answers", () =>
                   setLead({ environmentId, input: { chatId, agentId } }),
@@ -465,6 +467,18 @@ function KinGroupDetails(props: {
               }}
             />
           ))}
+          <ListChoiceRow
+            label={gt`Only when named`}
+            selected={onlyWhenNamed}
+            separated
+            disabled={busy !== null}
+            onPress={() => {
+              if (onlyWhenNamed) return;
+              void change("lead", "change who answers", () =>
+                setLead({ environmentId, input: { chatId, agentId: null } }),
+              );
+            }}
+          />
         </ListSection>
       ) : null}
       {group.chat.teamId === KIN_TEAM_ROOM_TEAM_ID ? (

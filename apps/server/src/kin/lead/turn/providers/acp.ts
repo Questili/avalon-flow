@@ -26,7 +26,7 @@ import {
 } from "../session.ts";
 import { type KinUnfencedLaunch, launchInFence } from "../../../fence/scope.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
-import type { KinProvider } from "./provider.ts";
+import { type KinProvider, seatVariable } from "./provider.ts";
 
 type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
 
@@ -523,6 +523,16 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                       ),
                     );
             if (plan === undefined) return yield* make(input);
+            // Ask-first cannot mediate native tools this driver runs without asking.
+            if (
+              isAntigravity &&
+              (plan.seat === "confined" || (yield* plan.refusal) === SESSION_REFUSAL.shared)
+            ) {
+              yield* plan.recordRefusal?.("session/new", SESSION_REFUSAL.shared) ?? Effect.void;
+              return yield* AcpErrors.AcpRequestError.invalidRequest(SESSION_REFUSAL.shared, {
+                method: "session/new",
+              });
+            }
             const unfenced = Effect.fn("KinAcp.unfenced")(function* (cause: KinUnfencedLaunch) {
               yield* plan.recordRefusal?.("session/new", cause.message) ?? Effect.void;
               return yield* AcpErrors.AcpRequestError.invalidRequest(cause.message, {
@@ -544,6 +554,14 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                 ? { sessionSystemPromptAppend: plan.instructions.text }
                 : {}),
               processEnvironment: {
+                // The driver merges thread variables over the host's environment before spawn.
+                ...(isAntigravity
+                  ? Object.fromEntries(
+                      Object.keys(environment)
+                        .filter((key) => !seatVariable(key))
+                        .map((key) => [key, undefined]),
+                    )
+                  : {}),
                 ...input.processEnvironment,
                 ...(plan.shell === undefined
                   ? {}
@@ -581,6 +599,7 @@ export const acp = {
   driver: "acpRegistry",
   // ACP cannot refresh most harnesses’ tool lists mid-turn; the server proxy leaves it fixed.
   lookup: "kin",
+  sessionCarry: false,
   turnContextBeside: false,
   instructionPlacement: "system",
   capabilities: {},
@@ -591,5 +610,6 @@ export const acp = {
 export const antigravity = {
   ...acp,
   driver: "antigravity",
+  sessionCarry: "live",
   install: (base) => base,
 } satisfies KinProvider<never>;

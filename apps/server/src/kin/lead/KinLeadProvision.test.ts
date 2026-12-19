@@ -175,12 +175,11 @@ describe("KinLeadProvision", () => {
         assert.notInclude(unpaired.message, "--");
         assert.include(unpaired.message, "sign in");
         assert.strictEqual(yield* refusal(Provision.create(input())), "unknown_project");
-        // A provider Kin plans no session for, or Codex with the switch off, is refused.
-        for (const instanceId of ["codex", "mine", "missing"]) {
+        for (const instanceId of ["cursor", "missing"]) {
           const model = { instanceId: ProviderInstanceId.make(instanceId), model: "gpt-5.5" };
           assert.strictEqual(
             yield* refusal(Provision.create({ ...input(owner, []), model })),
-            "not_claude",
+            "unsupported_model",
           );
         }
         assert.deepStrictEqual(yield* counts, before);
@@ -1383,8 +1382,6 @@ describe("KinLeadProvision", () => {
   it.effect("tells the owner when the nightly memory update changes models", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const settings = yield* ServerSettings.ServerSettingsService;
-      yield* settings.updateSettings({ kinNonClaudeAgents: true });
       const finance = (yield* Provision.create({ ...input(owner, []), name: "Finance" })).lead;
       const chief = (yield* Provision.create({
         ...input(owner, []),
@@ -1424,7 +1421,7 @@ describe("KinLeadProvision", () => {
       yield* change({ ...codex, model: "invented-codex-two" });
       yield* change(sonnet);
       assert.deepStrictEqual(notices.slice(1), [
-        "Avalon Flow's nightly memory update stops while Chief of staff runs on invented-codex: it needs a Claude model. Switch Chief of staff back to a Claude model and it starts again that night.",
+        "Avalon Flow's nightly memory update stops while Chief of staff runs on invented-codex. Choose a model that supports nightly updates to resume them.",
         "Avalon Flow's nightly memory update starts again tonight on claude-sonnet-4-6, the model Chief of staff uses.",
       ]);
     }).pipe(Effect.provide(paired)),
@@ -1498,8 +1495,8 @@ describe("KinLeadProvision", () => {
         const [row] = yield* sql<{ model: string }>`SELECT models_json AS model FROM kin_leads
           WHERE org_id = ${tech.orgId} AND agent_id = ${tech.agentId}`;
         assert.strictEqual(JSON.parse(row!.model).model, "claude-sonnet-4-6");
-        const codex = { instanceId: ProviderInstanceId.make("mine"), model: "gpt" };
-        assert.strictEqual(yield* refusal(edit({ model: codex })), "not_claude");
+        const unsupported = { instanceId: ProviderInstanceId.make("missing"), model: "gpt" };
+        assert.strictEqual(yield* refusal(edit({ model: unsupported })), "unsupported_model");
 
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
           VALUES ('teammate', ${tech.orgId}, 'teammate', 'Teammate', '2026-11-09T00:00:00.000Z')`;

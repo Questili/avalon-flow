@@ -1,5 +1,7 @@
 import {
   KinOrgId,
+  KIN_TASK_PROGRESS_MAX,
+  kinTaskCardActive,
   KinTaskCardState,
   type KinTaskFailure,
   type KinWidget,
@@ -15,13 +17,14 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { cutLine } from "../text.ts";
 import { modelNotOffered } from "../lead/leadModels.ts";
 
 export const taskCardEquivalent = Schema.toEquivalence(KinTaskCardState);
 export const decodeTaskCard = Schema.decodeUnknownSync(KinTaskCardState);
 export const decodeTaskCardEffect = Schema.decodeUnknownEffect(KinTaskCardState);
 
-const statusFor = (shell: OrchestrationV2ThreadShell): KinTaskCardState["status"] => {
+export const statusFor = (shell: OrchestrationV2ThreadShell): KinTaskCardState["status"] => {
   if (shell.archivedAt !== null || shell.deletedAt !== null) return "cancelled";
   if (shell.pendingRuntimeRequest !== null && shell.pendingRuntimeRequest.blocking !== false)
     return "needs_decision";
@@ -78,8 +81,14 @@ export const taskCardState = (
   updatedAt: string,
 ): KinTaskCardState => {
   const status = statusFor(shell);
+  const latest = shell.latestVisibleMessage;
+  const progress =
+    kinTaskCardActive(status) && latest?.role === "assistant"
+      ? cutLine(latest.text.replaceAll("\0", ""), KIN_TASK_PROGRESS_MAX)
+      : "";
   return {
-    ...Struct.omit(state, ["failure"]),
+    ...Struct.omit(state, ["failure", "progress"]),
+    ...(progress ? { progress } : {}),
     status,
     pullRequests: pullRequestsFor(shell),
     lastError:

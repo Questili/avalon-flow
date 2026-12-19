@@ -125,6 +125,26 @@ const task = (w: KinWidget, isKnown = known("env-home", "env-vps", "env-other"))
 };
 
 describe("kinCardView", () => {
+  it("offers control only for a live local task, and keeps its Work link after completion", () => {
+    const info = { workKey: "W-12", workRecordId: "work-12", progress: "Checking totals" };
+    for (const status of ["working", "waiting", "needs_decision"]) {
+      const view = task(widget({ state: taskState({ ...info, status }) }));
+      expect(view).toMatchObject({ ...info, controlId: "w1" });
+      expect(view.accessibilityLabel).toContain("Checking totals");
+    }
+    for (const status of ["blocked", "cancelled", "done", "failed"]) {
+      expect(task(widget({ state: taskState({ ...info, status }) }))).toMatchObject({
+        workKey: "W-12",
+        controlId: null,
+        progress: null,
+      });
+    }
+    expect(task(widget({ closedAt: "2026-11-08T09:01:00.000Z" })).controlId).toBeNull();
+    expect(
+      task(widget({ state: taskState({ remoteEnvironmentId: "env-vps" }) })).controlId,
+    ).toBeNull();
+    expect(task(widget({ state: taskState({ environmentId: "env-other" }) })).controlId).toBeNull();
+  });
   it("falls back on a missing widget, an unknown type, a non-native class or bad state", () => {
     expect(kinCardView(undefined, HOST, known()).kind).toBe("missing");
     expect(kinCardView(widget({ type: "poll" }), HOST, known()).kind).toBe("unknown");

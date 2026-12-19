@@ -43,11 +43,8 @@ const background = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
   model: "background-fixture",
 };
-// A provider agents may not use until the host's switch for other providers is on.
-const refusedBackground = {
-  instanceId: ProviderInstanceId.make("codex"),
-  model: "background-fixture",
-};
+const codexBackground = { ...background, instanceId: ProviderInstanceId.make("codex") };
+const refusedBackground = { ...background, instanceId: ProviderInstanceId.make("cursor") };
 
 const rules: ReadonlyArray<[string, OutsideSource, Partial<Verdict>, Outcome]> = [
   ["urgent", "mail", { attention: "now" }, "wake"],
@@ -249,6 +246,7 @@ it.effect.each([true, false])("first-reader daily limit enabled = %s", (limited)
 
 const selections = [
   ["selected background model", background, background],
+  ["selected Codex background model", codexBackground, codexBackground],
   ["built-in background model", undefined, DEFAULT_KIN_BACKGROUND_MODEL_SELECTION],
   ["host text model when each agent uses its own", null, textSelection],
   ["host text model when agents may not use the chosen provider", refusedBackground, textSelection],

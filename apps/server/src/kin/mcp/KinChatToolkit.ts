@@ -183,8 +183,10 @@ const widget = Tool.make("kin_widget_upsert", {
     widgetId: KinWidgetId,
     revision: KinWidget.fields.revision,
     type: Schema.Literal("task"),
-    // Why a task failed is the server's to say.
-    state: KinTaskCardState.mapFields(Struct.omit(["failure"])),
+    // The server derives these from the parent turn and the delegated thread.
+    state: KinTaskCardState.mapFields(
+      Struct.omit(["failure", "progress", "workKey", "workRecordId"]),
+    ),
     awaiting: Schema.optional(Schema.Array(KinPersonId).check(Schema.isMaxLength(100))),
     closed: Schema.optional(Schema.Boolean),
   }),

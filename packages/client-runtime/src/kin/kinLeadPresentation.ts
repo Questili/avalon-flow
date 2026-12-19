@@ -208,6 +208,7 @@ const switched = KIN_PROVIDER_FACTS.filter((facts) => facts.behindSwitch && !fac
 
 /** The host's switch for the providers behind it, shown beside the model new agents start on. */
 export const KIN_OTHER_PROVIDER_AGENTS = {
+  available: switched.length > 0,
   /** Settings → Agents' row, last on the page. */
   section: "Experiments",
   row: `Let agents use ${switched.map((facts) => facts.label).join(" and ")}`,

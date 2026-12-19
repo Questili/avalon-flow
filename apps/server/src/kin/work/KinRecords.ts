@@ -1565,9 +1565,10 @@ const make = Effect.gen(function* () {
       WHERE l.org_id = ${orgId} AND l.agent_id = ${to.agentId} AND a.retired_at IS NULL
       ORDER BY m.member_id LIMIT 1`;
     if (lead === undefined) return false;
+    // A co-owner taking it off wakes the agent as the owner would, in her own chat with it.
     const teammate = ownsAgent(lead, assignedBy)
       ? undefined
-      : reason !== "withdrawn"
+      : reason !== "withdrawn" || (yield* ownerLevel(orgId, assignedBy).pipe(provideSql))
         ? yield* teammateWake(orgId, writer, to.agentId, assignedBy, now, reason === "joined")
         : undefined;
     if (!ownsAgent(lead, assignedBy) && teammate === undefined) return false;

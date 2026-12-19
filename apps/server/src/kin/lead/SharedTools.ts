@@ -20,6 +20,7 @@ import {
   chatAsker,
   effectiveAudience,
   SHARED_REFUSAL,
+  taskWokeTurn,
   turnChat,
   turnHolds,
 } from "./Audience.ts";
@@ -65,10 +66,32 @@ export type SharedToolPolicy =
 const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
 
-/** Writes into the chat the turn answers; `destination` checks the same inside the write. */
+const resolveTaskArgChatId = Effect.fnUntraced(function* (orgId: KinOrgId, key: unknown) {
+  if (typeof key !== "string") return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [chat] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId"
+    FROM kin_records r JOIN kin_chats c ON c.org_id = r.org_id AND c.task_record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND r.key = ${key} AND r.register_id = 'work' AND c.archived_at IS NULL LIMIT 1`;
+  return chat?.chatId;
+});
+
+const chatArgument = Effect.fnUntraced(function* (turn: Turn, args: unknown) {
+  const task = field(args, "task");
+  const explicit = field(args, "chatId");
+  if (explicit === undefined) return yield* resolveTaskArgChatId(turn.orgId, task);
+  return task === undefined && typeof explicit === "string" ? explicit : undefined;
+});
+
+/** A task post opens the discussion in the gate transaction, which rechecks the wake there. */
 const inTurnChat: Condition = Effect.fnUntraced(function* (turn, args) {
-  const chatId = field(args, "chatId");
-  return typeof chatId === "string" && (yield* turnChat(turn))?.chatId === chatId;
+  const chatId = yield* chatArgument(turn, args);
+  if (chatId !== undefined && (yield* turnChat(turn))?.chatId === chatId) return true;
+  const task = field(args, "task");
+  return (
+    field(args, "chatId") === undefined &&
+    typeof task === "string" &&
+    (yield* taskWokeTurn(turn, { key: task }))
+  );
 });
 
 /** A message in the chat the turn answers; `ownMessages.ts` checks the rest inside the change. */
@@ -88,8 +111,8 @@ const askedReview: Condition = Effect.fnUntraced(function* (turn) {
 });
 
 const inAskedChat: Condition = Effect.fnUntraced(function* (turn, args) {
-  const chatId = field(args, "chatId");
-  return typeof chatId === "string" && (yield* askedIn(turn, chatId));
+  const chatId = yield* chatArgument(turn, args);
+  return chatId !== undefined && (yield* askedIn(turn, chatId));
 });
 
 /**
@@ -248,7 +271,7 @@ const ownerLevelTools = {
 export const SHARED_TOOLS = {
   ...ownerLevelTools,
   kin_chat_post: inTurnChat,
-  kin_widget_upsert: inTurnChat,
+  kin_widget_upsert: (turn, args) => inTurnChat(turn, { chatId: field(args, "chatId") }),
   kin_ask: "allowed",
   kin_send: "allowed",
   kin_skip: "allowed",

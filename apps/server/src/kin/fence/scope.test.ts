@@ -33,6 +33,8 @@ import { ProviderAdapterRegistryV2 } from "../../orchestration-v2/ProviderAdapte
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinServer, type Services as KinServices } from "../KinServer.ts";
 import { fixtureWork } from "../lead/turn/conformance.testkit.ts";
+import { OpenCodeSessionShaper } from "../../../../../packages/provider-opencode/src/server/adapter.ts";
+import { opencode } from "../lead/turn/providers/opencode.ts";
 import { acp } from "../lead/turn/providers/acp.ts";
 import { claude } from "../lead/turn/providers/claude.ts";
 import { fencedAdapterRegistry } from "../lead/turn/providers/infrastructure.ts";
@@ -247,6 +249,34 @@ describe("Kin provider hooks fence a delegated launch", () => {
       assert.match(String(exit), /agent fence is on/);
       assert.lengthOf(closed, 1);
     }),
+  );
+
+  it.effect("OpenCode starts a private server inside the fence or refuses it", () =>
+    Effect.gen(function* () {
+      const { scope, fence, fenced } = recording();
+      const wrapped = fencedScope(scope, fence, true);
+      const shape = yield* (yield* OpenCodeSessionShaper)(thread, fenceOn);
+      if (!shape) return assert.fail("No OpenCode seat");
+      const connection = {
+        url: "http://fixture.invalid",
+        version: "1.15.13",
+        external: false,
+        exitCode: null,
+      };
+      const connect = shape.connect(() => wrapped.wrap(launch).pipe(Effect.as(connection)));
+      const input = { binaryPath: "opencode", directory: "/work" };
+      assert.deepStrictEqual(yield* connect(input), connection);
+      assert.deepStrictEqual(
+        yield* connect({ ...input, serverUrl: "http://shared.invalid" }).pipe(
+          Effect.flip,
+          Effect.map((e) => e.operation),
+        ),
+        "connect",
+      );
+      assert.deepStrictEqual(fenced, [{ thread, run: thread, provider: "none" }]);
+      const bypass = shape.connect(() => Effect.succeed(connection));
+      assert.match((yield* bypass(input).pipe(Effect.flip)).detail, /agent fence is on/);
+    }).pipe(Effect.provide(hooks(opencode.install(Layer.empty))), host),
   );
 
   const acpOpen = (wraps: boolean) =>
@@ -511,6 +541,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
                 get: () =>
                   Effect.succeed({
                     driver: ProviderDriverKind.make(driver),
+                    getCapabilities: () => Effect.succeed({ tools: { supportsMcpTools: false } }),
                     openSession: (input: { readonly threadId: ThreadId }) =>
                       Effect.sync(() => {
                         opened.push(`${driver}:${input.threadId}`);
@@ -536,7 +567,7 @@ describe("Kin provider hooks fence a delegated launch", () => {
           );
 
         // Unhooked providers are refused before openSession on all Kin work, including shared and ended threads.
-        for (const driver of ["cursor", "opencode"]) {
+        for (const driver of ["cursor", "pi"]) {
           for (const target of [
             thread,
             ThreadId.make("kin:owner-lead"),
@@ -563,6 +594,11 @@ describe("Kin provider hooks fence a delegated launch", () => {
         }
         assert.deepStrictEqual(opened, []);
         assert.lengthOf(refusals, 10);
+        // The alternate shared-server protocol has no per-seat hook, even with the fence off.
+        for (const environment of [fenceOn, {}]) {
+          assert.isTrue(Exit.isFailure(yield* tryOpen("opencode", thread, environment)));
+        }
+        assert.deepStrictEqual(opened, []);
 
         // Hooked providers, Codex shared threads, non-Kin threads, and fence-off runs pass through.
         assert.isTrue(Exit.isSuccess(yield* tryOpen("claudeAgent", thread, fenceOn)));

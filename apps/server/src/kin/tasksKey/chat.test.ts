@@ -8,13 +8,18 @@ import {
   type KinPersonId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import { isKeySent, KEY_SENT_STORED, takenPrivateClientId } from "../chat/keySent.ts";
@@ -31,7 +36,8 @@ import * as Presence from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { personInTurn, personSpokeInTurn } from "../work/dismissedHold.ts";
 import { askedBy, type Lead } from "../work/leadWork.ts";
-import { askAgent, chatHistory } from "./chat.ts";
+import { KinRecords } from "../work/KinRecords.ts";
+import { agentReply, askAgent, chatHistory, sendMessage } from "./chat.ts";
 import { admitted, layer, team } from "./tasksKey.testkit.ts";
 import * as TasksKeys from "./TasksKeys.ts";
 
@@ -336,5 +342,193 @@ it.effect(
       }
       const rheaRead = yield* chatHistory(yield* admitted(rheaKey.secret), { chat: groupId });
       assert.include(JSON.stringify(rheaRead.messages[0]?.card), "27,500");
+    }).pipe(Effect.scoped, Effect.provide(withChat)),
+);
+
+it.effect(
+  "solo-task send_message/read_chat, repeat messages without requestId, attachment retry safety, and waitSeconds long-poll",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, rhea } = yield* team;
+      const sql = yield* SqlClient.SqlClient;
+      const chats = yield* ChatService.KinChatService;
+      const repo = yield* KinChatRepository;
+      const records = yield* KinRecords;
+      const me = { _tag: "person" as const, orgId, personId: rhea.personId };
+      const rheaTasksKey = yield* admitted(
+        (yield* TasksKeys.issue(rhea.app, { orgId, label: "Work box", reach: "tasks" })).secret,
+      );
+      const rheaWideKey = yield* admitted(
+        (yield* TasksKeys.issue(rhea.app, { orgId, label: "Work box", reach: "everything" }))
+          .secret,
+      );
+
+      // 1. Solo 1-person task: send_message(task) lazily opens its task chat and read_chat(task) reads it.
+      const { row: solo } = yield* records.create(
+        orgId,
+        {
+          actor: { _tag: "person", personId: rhea.personId },
+          via: "owner",
+          askedBy: rhea.personId,
+        },
+        {
+          originKey: "solo-task-update",
+          title: "Invented solo task",
+          owner: { _tag: "person", personId: rhea.personId },
+        },
+      );
+      const firstPost = yield* sendMessage(rheaTasksKey, { task: solo.key, text: "status?" });
+      // Repeat without requestId sends a distinct message (never permanently swallowed for 30 days).
+      const secondPost = yield* sendMessage(rheaTasksKey, { task: solo.key, text: "status?" });
+      assert.notStrictEqual(firstPost.message, secondPost.message);
+      const readSolo = yield* chatHistory(rheaTasksKey, { task: solo.key });
+      assert.deepStrictEqual(
+        readSolo.messages.map((m) => m.text),
+        ["status?", "status?"],
+      );
+      const storedSolo = Option.getOrThrow(
+        yield* repo.getMessage({ orgId, messageId: firstPost.message }),
+      );
+      assert.strictEqual(storedSolo.body, "status?");
+      assert.deepStrictEqual(storedSolo.viaCodingAgent, { label: "Work box" });
+
+      // 2. Attachment retry with explicit requestId short-circuits without re-uploading or deleting committed files.
+      let uploads = 0;
+      const removed: Array<ReadonlyArray<string>> = [];
+      const fakeStore = KinAttachmentStore.of({
+        storeUpload: (file: {
+          readonly bytes: Uint8Array;
+          readonly name: string;
+          readonly mimeType: string;
+        }) =>
+          Effect.sync(() => {
+            uploads += 1;
+            return {
+              type: "file" as const,
+              id: `att-${uploads}`,
+              name: file.name,
+              mimeType: file.mimeType,
+              sizeBytes: file.bytes.byteLength,
+            };
+          }),
+        remove: (ids: ReadonlyArray<string>) =>
+          Effect.sync(() => {
+            removed.push(ids);
+          }),
+      } as never);
+      const fileInput = {
+        task: solo.key,
+        text: "With file",
+        requestId: "retry-file-1",
+        files: [
+          {
+            name: "note.txt",
+            mimeType: "text/plain",
+            dataBase64: Buffer.from("hello").toString("base64"),
+          },
+        ],
+      };
+      const uploadedOnce = yield* sendMessage(rheaTasksKey, fileInput).pipe(
+        Effect.provideService(KinAttachmentStore, fakeStore),
+      );
+      const uploadedRetry = yield* sendMessage(rheaTasksKey, fileInput).pipe(
+        Effect.provideService(KinAttachmentStore, fakeStore),
+      );
+      assert.deepStrictEqual(uploadedRetry, uploadedOnce);
+      assert.strictEqual(uploads, 1);
+      assert.deepStrictEqual(removed, []);
+
+      // 3. ask_agent repeat without requestId creates distinct turns, while requestId deduplicates;
+      //    get_agent_reply(waitSeconds) returns immediately when a reply arrives via KinChatHub.
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${finance}, ${orgId}, 'Finance', 'lead', ${rhea.personId}, ${at})`;
+      const directChat = yield* chats.createDirect(me, { orgId, agentId: finance });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
+          worker_projects_json, owner_chat_id)
+        VALUES (${finance}, ${orgId}, 'Finance', 0, '{}', '[]', ${directChat.chatId})`;
+      const ask1 = yield* askAgent(rheaWideKey, { agent: "Finance", text: "status?" });
+      const ask2 = yield* askAgent(rheaWideKey, { agent: "Finance", text: "status?" });
+      assert.notStrictEqual(ask1.turnId, ask2.turnId);
+      const askDupA = yield* askAgent(rheaWideKey, {
+        agent: "Finance",
+        text: "status?",
+        requestId: "same-ask",
+      });
+      const askDupB = yield* askAgent(rheaWideKey, {
+        agent: "Finance",
+        text: "status?",
+        requestId: "same-ask",
+      });
+      assert.deepStrictEqual(askDupB, askDupA);
+
+      // Timeout path: waitSeconds elapses while still_working.
+      const hub = yield* KinChatHub;
+      const subscribedTimeout = yield* Deferred.make<void>();
+      const observedTimeoutHub = KinChatHub.of({
+        ...hub,
+        subscribeForViewer: (identity, only) =>
+          hub
+            .subscribeForViewer(identity, only)
+            .pipe(Effect.tap(() => Deferred.succeed(subscribedTimeout, undefined))),
+      });
+      const timeoutFiber = yield* Effect.forkChild(
+        agentReply(rheaWideKey, { turnId: ask1.turnId, waitSeconds: 2 }).pipe(
+          Effect.provideService(KinChatHub, observedTimeoutHub),
+        ),
+      );
+      yield* Deferred.await(subscribedTimeout);
+      yield* TestClock.adjust(Duration.seconds(3));
+      const timedOut = yield* Fiber.join(timeoutFiber);
+      assert.strictEqual(timedOut.state, "still_working");
+
+      // Immediate wakeup path: reply commits & publishes to KinChatHub during waitSeconds.
+      const ask1Msg = Option.getOrThrow(yield* repo.getMessage({ orgId, messageId: ask1.turnId }));
+      const wakeEv = ChatWake.wakeEvent(ask1Msg, finance, undefined);
+      const [agentMember] = (yield* repo.listMembers({ orgId, chatId: directChat.chatId })).filter(
+        (m) => m.principal._tag === "agent",
+      );
+      const subscribedWake = yield* Deferred.make<void>();
+      const observedWakeHub = KinChatHub.of({
+        ...hub,
+        subscribeForViewer: (identity, only) =>
+          hub
+            .subscribeForViewer(identity, only)
+            .pipe(Effect.tap(() => Deferred.succeed(subscribedWake, undefined))),
+      });
+      const waitFiber = yield* Effect.forkChild(
+        agentReply(rheaWideKey, { turnId: ask1.turnId, waitSeconds: 30 }).pipe(
+          Effect.provideService(KinChatHub, observedWakeHub),
+        ),
+      );
+      yield* Deferred.await(subscribedWake);
+      const replyNotice = yield* chats.notice({
+        orgId,
+        chatId: directChat.chatId,
+        messageId: KinMessageId.make("reply-wait-1"),
+        body: "All clear.",
+        audience: "chat",
+      });
+      yield* sql`UPDATE kin_messages SET author_kind = 'agent', author_member_id = ${agentMember!.memberId},
+          author_agent_id = ${finance}, author_owner_person_id = ${rhea.personId}, author_thread_id = 'fin-t'
+        WHERE org_id = ${orgId} AND message_id = ${replyNotice.message.messageId}`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
+        VALUES ('wake-wait-1', ${orgId}, ${finance}, 'fixture', 0, 'completed', '[]')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id, replied_at)
+        VALUES (${wakeEv.eventId}, ${orgId}, ${finance}, 'chat.message', 'P1',
+          ${JSON.stringify({ _keyReply: [replyNotice.message.messageId] })}, 0, 0, 'done', 'wake-wait-1', 1)`;
+      yield* hub.publish({
+        type: "message.posted",
+        orgId,
+        message: Option.getOrThrow(
+          yield* repo.getMessage({ orgId, messageId: replyNotice.message.messageId }),
+        ),
+      });
+      const woke = yield* Fiber.join(waitFiber);
+      assert.strictEqual(woke.state, "replied");
+      assert.deepStrictEqual(
+        woke.messages.map((m) => m.text),
+        ["All clear."],
+      );
     }).pipe(Effect.scoped, Effect.provide(withChat)),
 );

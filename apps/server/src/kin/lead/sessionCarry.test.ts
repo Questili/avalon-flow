@@ -35,7 +35,7 @@ const clean: CarryFacts = {
 describe("decides carry only when every condition holds", () => {
   it.each([
     ["off", { enabled: false, provider: "codex" }],
-    ["provider", { provider: "codex", ownerThread: false }],
+    ["provider", { provider: "acpRegistry", ownerThread: false }],
     ["thread", { ownerThread: false, sameChat: false }],
     ["chat", { sameChat: false, previousCompleted: false }],
     // Set for an approved draft's session, or an earlier outside read under the host's old rule.
@@ -58,6 +58,17 @@ describe("decides carry only when every condition holds", () => {
     "%s wins over later failures",
     (reason, patch) => {
       expect(decideCarry({ ...clean, ...patch })).toEqual({ carry: false, reason });
+    },
+  );
+
+  it.each(["claudeAgent", "codex", "antigravity", "opencode"])(
+    "carries only the same audience on %s",
+    (provider) => {
+      expect(decideCarry({ ...clean, provider })).toEqual({ carry: true });
+      expect(decideCarry({ ...clean, provider, audienceChanged: true })).toEqual({
+        carry: false,
+        reason: "members",
+      });
     },
   );
 

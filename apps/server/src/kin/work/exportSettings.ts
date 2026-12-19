@@ -29,7 +29,7 @@ import { liveLimits } from "../lead/Reach.ts";
 import { shellFor } from "../shell/listSections.ts";
 import { accountsOf, ownerLevelGroups } from "../social/rows.ts";
 import * as Spaces from "../spaces/KinSpaces.ts";
-import { KIN_DEFAULT_QUIET_HOURS } from "../triggers/quietHours.ts";
+import { KIN_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
 import * as BillSenders from "./billMail/billSenders.ts";
 import * as ChatPromises from "./chatPromises.ts";
 import { iso, readOwnerZone } from "./recordRows.ts";
@@ -68,7 +68,7 @@ export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
       const [trigger] = yield* sql<{ quiet: string }>`SELECT quiet_hours_json AS quiet
         FROM kin_trigger_settings WHERE org_id = ${orgId}`;
       const quietHours = Option.getOrElse(decodeQuiet(trigger?.quiet), () => ({
-        ...KIN_DEFAULT_QUIET_HOURS,
+        ...KIN_NO_QUIET_HOURS,
       }));
       out.push({
         row: { kind: "clock", timeZone: zone, fromHost: source !== "stored", quietHours },

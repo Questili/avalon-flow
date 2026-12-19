@@ -2,12 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
 import { isInQuietHours, nextQuietEndMs } from "../runtime/NotificationPolicy.ts";
-import {
-  hoursEndAfter,
-  hoursStartAfter,
-  KIN_DEFAULT_QUIET_HOURS,
-  workingAt,
-} from "./quietHours.ts";
+import { hoursEndAfter, hoursStartAfter, KIN_NO_QUIET_HOURS, workingAt } from "./quietHours.ts";
 
 const IST = "Asia/Kolkata";
 const BERLIN = "Europe/Berlin";
@@ -16,6 +11,7 @@ const iso = (ms: number | undefined) =>
   ms === undefined ? undefined : DateTime.formatIso(DateTime.makeUnsafe(ms));
 const NIGHT = { days: [1, 2, 3, 4, 5], start: "22:00", end: "06:00" };
 const DAY = { days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00" };
+const SET_QUIET = { from: "22:00", to: "07:00" };
 
 it("hours past midnight run from each of their days into the next morning, on their clock", () => {
   for (const [hours, zone, moment, working] of [
@@ -59,21 +55,26 @@ it("hours past midnight run from each of their days into the next morning, on th
   }
 });
 
-it("the nudge fallback opens when default quiet hours end on the person's clock", () => {
+it("set quiet hours end on the person's clock", () => {
   for (const moment of ["2026-11-16T21:59:50Z", "2026-11-17T01:29:50Z"])
     assert.strictEqual(
-      iso(nextQuietEndMs(at(moment), IST, KIN_DEFAULT_QUIET_HOURS)),
+      iso(nextQuietEndMs(at(moment), IST, SET_QUIET)),
       "2026-11-17T01:30:00.000Z",
       moment,
     );
 });
 
 it("isInQuietHours checks quiet hours on the person's own clock, including spans across midnight", () => {
-  assert.isTrue(isInQuietHours(at("2026-11-16T22:00:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
-  assert.isTrue(isInQuietHours(at("2026-11-17T06:59:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
-  assert.isFalse(isInQuietHours(at("2026-11-17T07:00:00Z"), "UTC", KIN_DEFAULT_QUIET_HOURS));
+  assert.isTrue(isInQuietHours(at("2026-11-16T22:00:00Z"), "UTC", SET_QUIET));
+  assert.isTrue(isInQuietHours(at("2026-11-17T06:59:00Z"), "UTC", SET_QUIET));
+  assert.isFalse(isInQuietHours(at("2026-11-17T07:00:00Z"), "UTC", SET_QUIET));
   assert.isTrue(isInQuietHours(at("2026-11-17T00:00:00Z"), IST, { from: "05:00", to: "13:00" }));
   assert.isFalse(isInQuietHours(at("2026-11-17T08:30:00Z"), IST, { from: "05:00", to: "13:00" }));
+});
+
+it("no quiet hours are set until a person or the company sets them", () => {
+  for (const moment of ["2026-11-16T22:00:00Z", "2026-11-17T03:00:00Z", "2026-11-17T12:00:00Z"])
+    assert.isFalse(isInQuietHours(at(moment), "UTC", KIN_NO_QUIET_HOURS), moment);
 });
 
 it("nextQuietEndMs resolves DST fall-back second pass and spring-forward gap without drift", () => {

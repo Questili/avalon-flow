@@ -668,6 +668,7 @@
     "packages/provider-core/src/server/failure.ts",
     "packages/provider-core/src/server/textGeneration.ts",
     "packages/provider-core/src/server/textGenerationOperations.ts",
+    "packages/provider-opencode/src/server/adapter.ts",
     "packages/provider-opencode/src/server/textGeneration.ts",
     "packages/provider-pi/src/server/textGeneration.ts",
     "packages/shared/package.json",

@@ -413,6 +413,8 @@ const KIN_RPC_ACCESS = {
   "kin.asks.get": "person",
   [KinAsksDismissAllRpc._tag]: "person",
   "kin.widgets.act": "person",
+  "kin.taskCard.cancel": "owner_level",
+  "kin.taskCard.steer": "owner_level",
   "kin.messages.react": "person",
   "kin.media.issueUrl": "person",
   // Anyone makes a group and runs it as its manager; the service checks who runs each one.
@@ -978,6 +980,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.asks.get": "kin-chat",
   [KinAsksDismissAllRpc._tag]: "kin-chat",
   "kin.widgets.act": "kin-chat",
+  "kin.taskCard.cancel": "kin-chat",
+  "kin.taskCard.steer": "kin-chat",
   "kin.messages.react": "kin-chat",
   "kin.approvals.list": "kin-approvals",
   "kin.approvals.get": "kin-approvals",
