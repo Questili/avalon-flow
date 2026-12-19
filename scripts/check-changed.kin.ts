@@ -212,10 +212,6 @@ export const kinTreeTests = Effect.fn("checkChanged.kinTreeTests")(function* (
           .pipe(Effect.orElseSucceed(() => ""))).includes("toMatchSnapshot(")
       )
         tests.push(file);
-  if (files.some((file) => file.startsWith("scripts/kin-sim/")))
-    tests.push(
-      ...(yield* listed("scripts/kin-sim/")).filter((file) => /\.test\.tsx?$/.test(file)).sort(),
-    );
   const changedUi = files.filter((file) => PHONE_UI.test(file));
   if (changedUi.length === 0) return tests;
   const sources = (yield* listed(PHONE_SRC)).filter(

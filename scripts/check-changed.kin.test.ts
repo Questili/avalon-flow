@@ -186,16 +186,6 @@ it.effect("runs every adapter's seat snapshots when what builds a seat changes",
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("runs every rig test when the simulator rig changes", () =>
-  Effect.gen(function* () {
-    const root = NodePath.resolve(import.meta.dirname, "..");
-    const tests = yield* kinTreeTests(root, ["scripts/kin-sim/kit/needs.ts"]);
-    assert.include(tests, "scripts/kin-sim/review/phone-motion.test.ts");
-    assert.include(tests, "scripts/kin-sim/kit/web/measure.test.ts");
-    assert.isTrue(tests.every((file) => /^scripts\/kin-sim\/.*\.test\.tsx?$/.test(file)));
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
-
 it("checks a Kin model only when its folder or its runner changed", () => {
   assert.deepStrictEqual(modelsFor(["verification/kin/checkin/CheckIn.tla"]), ["checkin"]);
   assert.deepStrictEqual(modelsFor(["verification/kin/money/view.ts"]), ["money"]);

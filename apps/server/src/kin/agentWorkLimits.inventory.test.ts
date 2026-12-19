@@ -105,10 +105,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "memory/MemoryWriter.ts": "UNDO_RECORDS_CAP",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
   "memory/decisions.ts": "TITLE_MAX",
-  // Read sizes for one ledger call, how far a number series steps over hand-given numbers, and
-  // the longest digit suffix a series reads as an exact number.
-  "money/MoneyLedger.ts":
-    "MONEY_LIST_LIMIT MONEY_PAYMENTS_LIMIT MONEY_SUMMARY_LIMIT NUMBER_ATTEMPTS MAX_SUFFIX_DIGITS",
   "numbers/words.ts": "SHARED_LIMIT",
   "open/KinOpen.ts": "ROW_CAP FACT_CAP",
   "people/leaver.ts": "LABEL_MAX",

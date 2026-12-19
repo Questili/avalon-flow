@@ -476,12 +476,6 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
         yield* sql`UPDATE ${sql.literal(table)} SET scope_id = ${scope}
           WHERE org_id = ${orgId} AND ${rows === "unnamed" ? sql`scope_id IS NULL` : sql`scope_id IS NOT NULL`}
             AND ${sql.literal(ENTITY_KEYS[table])} IN ${sql.in(chunk)}`;
-        // Money's ledger copy of an entry moves with it. One named for the first time has none
-        // copied yet, or one held to the owners, the narrowest, until its next write.
-        if (table === "kin_records" && rows === "narrowed")
-          yield* sql`UPDATE kin_money_entries SET scope_id = ${scope}
-            WHERE org_id = ${orgId} AND source_record_id IN ${sql.in(chunk)}
-              AND scope_id <> ${scope}`;
       }
   });
 
@@ -985,10 +979,6 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       if (transfer.table === "kin_records") {
         yield* sql`UPDATE kin_chats SET scope_id = ${transfer.nextScopeId}
           WHERE org_id = ${orgId} AND task_record_id = ${transfer.entityId} AND kind <> 'direct'`;
-        // Money's ledger copy of the entry is read by whoever reads the entry.
-        yield* sql`UPDATE kin_money_entries SET scope_id = ${transfer.nextScopeId}
-          WHERE org_id = ${orgId} AND source_record_id = ${transfer.entityId}
-            AND scope_id <> ${transfer.nextScopeId}`;
       }
       return { previousScopeId: current, scopeId: transfer.nextScopeId, widened };
     },
