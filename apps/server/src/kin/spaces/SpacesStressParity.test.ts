@@ -387,6 +387,7 @@ describe("Declarative Spaces across six audiences", () => {
           assert.propertyVal(opened, "discussion", true);
           assert.propertyVal(opened, "steps", true);
           assert.deepPropertyVal(opened, "can", { discuss: true, steps: true });
+          assert.deepStrictEqual(opened.checklist, []);
           assert.deepInclude(opened.children![0]!, { ...page, childId: target.childId });
           if (money(role)) {
             assert.deepStrictEqual(opened.row.rollups?.total?.totals, [
@@ -514,10 +515,47 @@ describe("Declarative Spaces across six audiences", () => {
         WHERE t.org_id=${orgId} AND t.register_id='work' AND l.kind='record'`,
           [{ title: `Receive PO/001: Copper (${order.key})`, key: order.key }],
         );
-        assert.include((yield* read("owner", orders.list, order.key)).opened![0]!.row.values, {
+        const issued = (yield* read("owner", orders.list, order.key)).opened![0]!;
+        assert.include(issued.row.values, {
           approval: "Ready",
           number: "PO/001",
           state: "done",
+        });
+        yield* Work.update([owner], {
+          orgId,
+          key: order.key,
+          rev: issued.row.rev,
+          steps: [
+            { title: "Verify invoice", done: false },
+            { title: "Archive receipt", done: true },
+          ],
+        });
+        yield* Work.tickStep([owner], {
+          orgId,
+          key: order.key,
+          index: 0,
+          title: "Verify invoice",
+          done: true,
+        });
+        assert.deepStrictEqual(
+          (yield* read("owner", orders.list, order.key)).opened![0]!.checklist,
+          [
+            { title: "Verify invoice", done: true },
+            { title: "Archive receipt", done: true },
+          ],
+        );
+        const disabled = yield* Money.updateList([owner], {
+          orgId,
+          list: orders.list,
+          rev: orders.rev + 1,
+          steps: false,
+        });
+        assert.isUndefined((yield* read("owner", orders.list, order.key)).opened![0]!.checklist);
+        yield* Money.updateList([owner], {
+          orgId,
+          list: orders.list,
+          rev: disabled.rev,
+          steps: true,
         });
         const privateHeld = yield* Spaces.proposeAction([owner], {
           orgId,
