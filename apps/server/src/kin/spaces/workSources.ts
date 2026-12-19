@@ -500,54 +500,28 @@ const governs = (action: KinRegisterAction, values: KinSpaceRow["values"]) =>
   values[action.when.field] == null ||
   values[action.when.field] === action.when.equals;
 
-const editedKeysOf = (input: Record<string, unknown>) => {
-  const keys = new Set<string>();
-  for (const key of ["title", "state", "due", "owner"] as const)
-    if (input[key] !== undefined) keys.add(key);
-  if (input.listCategory !== undefined || input.category !== undefined) keys.add("category");
-  if (typeof input.fields === "object" && input.fields !== null)
-    for (const key of Object.keys(input.fields)) keys.add(key);
-  return keys;
-};
-
-const whenDepsOf = (field: string, computed: ListDef["computed"]) => {
-  const deps = new Set([field]);
-  const byName = new Map((computed ?? []).map((spec) => [spec.name, spec]));
-  const stack = [field];
-  while (stack.length) {
-    const spec = byName.get(stack.pop()!);
-    if (!spec) continue;
-    for (const arg of spec.args)
-      if (typeof arg === "object" && !deps.has(arg.field)) {
-        deps.add(arg.field);
-        stack.push(arg.field);
-      }
-  }
-  return deps;
-};
-
-const leavesWhen = (
-  action: KinRegisterAction,
-  input: Record<string, unknown>,
-  computed: ListDef["computed"],
-) => {
-  if (!action.when) return false;
-  const { field, equals } = action.when;
-  if (computed?.some((spec) => spec.name === field)) return true;
-  if (
-    typeof input.fields === "object" &&
-    input.fields !== null &&
-    Object.hasOwn(input.fields, field)
-  )
-    return Reflect.get(input.fields, field) !== equals;
-  const key = field === "category" && input.listCategory !== undefined ? "listCategory" : field;
-  return Object.hasOwn(input, key) && input[key] !== equals;
-};
-
 const patchAlreadyReached = (action: KinRegisterAction, values: KinSpaceRow["values"]) =>
   Object.entries(action.patch).every(([key, value]) => values[key] === value);
 
-/** Check the same projected values as the action gateway, blocking state and `when`-field detours. */
+const nextValues = (
+  pre: KinSpaceRow["values"],
+  input: Record<string, unknown>,
+): KinSpaceRow["values"] => {
+  const next: Record<string, KinSpaceRow["values"][string]> = { ...pre };
+  for (const key of ["title", "state", "due"] as const)
+    if (input[key] !== undefined) next[key] = input[key] as KinSpaceRow["values"][string];
+  if (input.listCategory !== undefined)
+    next.category = input.listCategory as KinSpaceRow["values"][string];
+  else if (input.category !== undefined)
+    next.category = input.category as KinSpaceRow["values"][string];
+  if (typeof input.fields === "object" && input.fields !== null)
+    for (const [key, value] of Object.entries(input.fields))
+      if (value !== undefined && Object.hasOwn(pre, key))
+        next[key] = value as KinSpaceRow["values"][string];
+  return next;
+};
+
+/** Check pre/post projected values against every register action so state and `when`-field detours cannot bypass Confirm. */
 export const governedTransition = Effect.fn("KinSpaces.governedTransition")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -558,14 +532,8 @@ export const governedTransition = Effect.fn("KinSpaces.governedTransition")(func
   const actions = def.actions ?? [];
   if (!actions.length) return false;
   const matches = actions.filter((action) => matchesActionPatch(action, input));
-  const editedKeys = editedKeysOf(input);
-  const whenEdits = actions.filter(
-    (action) =>
-      action.when !== undefined &&
-      [...whenDepsOf(action.when.field, def.computed)].some((dep) => editedKeys.has(dep)) &&
-      leavesWhen(action, input, def.computed),
-  );
-  if (!matches.length && !whenEdits.length) return false;
+  const withWhen = actions.filter((action) => action.when !== undefined);
+  if (!matches.length && !withWhen.length) return false;
   const [row] = (yield* baseRows(
     orgId,
     viewer,
@@ -580,13 +548,34 @@ export const governedTransition = Effect.fn("KinSpaces.governedTransition")(func
       WHERE r.org_id = ${orgId} AND r.register_id = ${def.id} AND r.key = ${key} AND ${seenBy(sql, viewer)} LIMIT 1`;
     if (seen === undefined) return false;
     if (matches.length) return true;
-    for (const action of whenEdits)
+    for (const action of withWhen)
       if (!(yield* actionGateAllowed(orgId, viewer, def, action))) return true;
     return false;
   }
-  if (matches.some((action) => governs(action, row.values))) return true;
-  for (const action of whenEdits) {
-    if (!governs(action, row.values) || patchAlreadyReached(action, row.values)) continue;
+  const pre = row.values;
+  let post = nextValues(pre, input);
+  if (def.computed?.length) {
+    const plan = yield* customPlan(orgId, viewer, def);
+    const program = computation(plan.fields, def.computed);
+    if (program.names.length) {
+      const now = yield* Clock.currentTimeMillis;
+      const zone = yield* ownerZone(orgId);
+      post = program.apply(post, now, zone);
+    }
+  }
+  if (matches.some((action) => governs(action, pre) || governs(action, post))) return true;
+  // Block entering `when` on a row that already holds `action.patch` (closes junior -> done -> senior for every caller).
+  if (
+    withWhen.some(
+      (action) =>
+        !governs(action, pre) && governs(action, post) && patchAlreadyReached(action, pre),
+    )
+  )
+    return true;
+  // Block leaving `when` for callers who fail the action's gate while the row hasn't reached `action.patch`.
+  for (const action of withWhen) {
+    if (!governs(action, pre) || governs(action, post) || patchAlreadyReached(action, pre))
+      continue;
     if (!(yield* actionGateAllowed(orgId, viewer, def, action))) return true;
   }
   return false;

@@ -864,9 +864,24 @@ describe("Declarative Spaces across six audiences", () => {
           }),
         );
         assert.strictEqual(deniedTier.message, "Use the list action for this change.");
-        // Owner-level passes the gate and can still reclassify `tier` without getting stuck.
+        // Owner-level passes the gate and can still reclassify `tier`, but cannot detour junior -> done -> senior without Confirm.
         const reclassified = yield* edit("tiers", senior, { tier: "junior" });
         assert.strictEqual(reclassified.rev, senior.rev + 1);
+        const closedJunior = yield* edit("tiers", reclassified, { state: "done" });
+        const deniedReenter = yield* Effect.flip(
+          Work.update(who("owner"), { orgId, ...closedJunior, fields: { tier: "senior" } }),
+        );
+        assert.strictEqual(deniedReenter.message, "Use the list action for this change.");
+        const deniedSpaceReenter = yield* Effect.flip(
+          edit("tiers", closedJunior, { tier: "senior" }),
+        );
+        assert.strictEqual(deniedSpaceReenter.message, "Use the list action for this change.");
+        // A single combined edit from junior/open straight to senior/done is also refused.
+        const junior = yield* add("tiers", "Associate", { tier: "junior" });
+        const deniedCombined = yield* Effect.flip(
+          edit("tiers", junior, { tier: "senior", state: "done" }),
+        );
+        assert.strictEqual(deniedCombined.message, "Use the list action for this change.");
       }).pipe(Effect.provide(layer)),
   );
   it("evaluates only finite results in order and propagates unavailable operands", () => {
