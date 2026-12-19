@@ -34,7 +34,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
-import { taskWorkflowOrigin } from "../spaces/programs/origin.ts";
 import { holds } from "../people/handoverRows.ts";
 import { TapHandover } from "./tapHandover.ts";
 import { ownerLevel, ownerLevelSql, requireOwnerLevel } from "../people/KinAccess.ts";
@@ -1171,27 +1170,8 @@ const getAs = Effect.fn("KinWork.getAs")(function* (
   const mark = screen
     ? yield* Looks.lookedAt(input.orgId, viewer.person.personId, row.recordId).pipe(workFailure)
     : undefined;
-  const workflowOrigin = task
-    ? yield* taskWorkflowOrigin(
-        input.orgId,
-        row.originKey,
-        screen && !viewer.teammate ? [viewer.person.personId] : null,
-      ).pipe(workFailure)
-    : undefined;
-  const workflow =
-    workflowOrigin === undefined
-      ? undefined
-      : workflowOrigin.openable
-        ? {
-            name: workflowOrigin.name,
-            space: workflowOrigin.space,
-            spaceName: workflowOrigin.spaceName,
-            status: workflowOrigin.status,
-          }
-        : {};
   return {
     ...shown,
-    ...(workflow === undefined ? {} : { workflow }),
     ...(mark === undefined ? {} : { lookedAt: mark === null ? null : iso(mark) }),
     ...(milestone === undefined ||
     !sees(milestone.recordId) ||

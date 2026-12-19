@@ -16,7 +16,6 @@ import {
   reopenRetiredQuestions,
   retiredQuestionText,
 } from "../questions/openQuestions.ts";
-import * as KinWatches from "../watches/KinWatches.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 /**
@@ -146,7 +145,6 @@ export const retire = Effect.fn("KinRetirement.retire")(function* (
     },
     chat,
   );
-  yield* KinWatches.closeRetired(orgId, agentId, now);
   yield* pauseMailRulesFor(orgId, { kind: "agent", id: agentId }, now);
   yield* sql`UPDATE kin_github_repo_prefs SET agent_id = NULL, updated_at = ${now}
     WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
@@ -173,7 +171,6 @@ export const restore = Effect.fn("KinRetirement.restore")(function* (input: {
   const { orgId, agentId, now } = input;
   const retiredAt = Date.parse(input.retiredAt);
   yield* reopenRetiredQuestions({ orgId, agentId, retiredAt, now });
-  yield* KinWatches.reopenRetired(orgId, agentId, retiredAt, now);
   const held = sql`SELECT target_id FROM kin_retirement_holds
     WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
   yield* sql`UPDATE kin_triggers AS t SET enabled = 1, updated_at = ${now},

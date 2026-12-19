@@ -23,7 +23,6 @@ import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { kinClient, refreshKinHost } from "../kinClient";
-import { closeKinDeveloperPanel } from "../kinDeveloperState";
 import { openKinSettings } from "../kinSettingsAddress";
 import { kinRouteHostAtom } from "../useKinHost";
 import { useNowMinuteMs } from "../useKinClock";
@@ -285,23 +284,5 @@ function DoneLine(props: { readonly done: NonNullable<Done> }) {
     >
       {props.done.line}
     </p>
-  );
-}
-
-/** The developer panel's Allowances header: opens this page, closing the panel over it. */
-export function KinHostStatusLink() {
-  const m = useMessages();
-  const router = useRouter();
-  return (
-    <Button
-      size="xs"
-      variant="link"
-      onClick={() => {
-        closeKinDeveloperPanel();
-        openKinSettings(router.history, "host");
-      }}
-    >
-      {m(COPY.hostLink)}
-    </Button>
   );
 }

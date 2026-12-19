@@ -7,10 +7,8 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import { KinConnectionsToolkit } from "../connections/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
-import { KinPictureToolkit } from "../pictures/mcp.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
-import { KinSocialToolkit } from "../social/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -582,8 +580,6 @@ it.effect(
         kin_github_read: "outside read",
         web_page: "outside read",
         kin_connection_call: "outside read",
-        social_read: "outside read",
-        social_lookup: "outside read",
         bill_cut: "confined bills turn, never the owner carry seat",
         bill_read: "confined bills turn, never the owner carry seat",
         bills_list: "outside read",
@@ -598,8 +594,6 @@ it.effect(
         handover: {
           uncovered: "who holds what is read fresh on each call; giving or taking back is a card",
         },
-        team_open: "write-only",
-        team_say: "write-only",
         kin_ask: "write-only",
         money_propose: "ends carry: sensitive read",
         kin_chart: "write-only",
@@ -648,7 +642,6 @@ it.effect(
         kin_issue: "write-only",
         kin_receipt: "write-only",
         kin_recipe_undo: "write-only",
-        kin_picture: "write-only",
         pulse_handle: "write-only",
         pulse_nudge: "write-only",
         kin_chat_post: "write-only",
@@ -660,9 +653,6 @@ it.effect(
         kin_github_diff: "outside read",
         company_profile: "ends carry: standing",
         company_sections: "ends carry: standing",
-        social_draft: "outside read",
-        social_week: "outside read",
-        social_pack: "outside read",
         space_read: {
           uncovered:
             "a layout can change on its person's screen with no record change; each read returns its rev and latest changes",
@@ -679,10 +669,8 @@ it.effect(
         KinStatementToolkit,
         KinBillToolkit,
         KinDocumentToolkit,
-        KinPictureToolkit,
         KinPulseToolkit,
         KinSalesToolkit,
-        KinSocialToolkit,
         KinChatToolkit,
         KinConnectionsToolkit,
       ].flatMap((toolkit) => Object.keys(toolkit.tools));

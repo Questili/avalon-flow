@@ -78,8 +78,6 @@ import { KinMyMailbox, KinPeopleMailboxes } from "./KinMyMailbox";
 import { KinOwnConnections, KinTeammatesConnections } from "./KinOwnConnections";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { useKinFormDiscard } from "./KinFormDiscard";
-import { KinSocialConnect } from "./KinSocialConnect";
-import { KinPicturesConnect } from "./KinPicturesConnect";
 import { KinVisualHosts } from "./KinVisualHosts";
 import { kinClient } from "./kinClient";
 import { kinSettingsAtIn, kinSettingsFindIn } from "./kinSettingsAddress";
@@ -490,8 +488,6 @@ function ConnectionsBody(
         orgId={orgId}
         onOpen={() => setOpen({ kind: "github" })}
       />
-      <KinSocialConnect environmentId={environmentId} orgId={orgId} />
-      <KinPicturesConnect environmentId={environmentId} orgId={orgId} />
       {view === null ? null : (
         <KinSettingsSection
           title={m(MAIL.otherServices)}

@@ -189,9 +189,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinSinceLooked";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
-import { KinWorkProcesses } from "./KinSpaceProcesses";
 import { KinRecordFields } from "./KinRecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
 import { KinTaskWithRow } from "./components/KinTaskWithRow";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
@@ -1039,33 +1037,6 @@ function KinWorkItemBody(props: ItemTarget) {
             }
           />
         )}
-        {view.workflow === null ? null : view.workflow.space === null ? (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {view.workflow.label}
-          </Text>
-        ) : (
-          (() => {
-            const { label, space } = view.workflow;
-            return (
-              <Pressable
-                accessibilityRole="link"
-                hitSlop={8}
-                onPress={() =>
-                  navigation.navigate("KinSpace", {
-                    environmentId,
-                    orgId,
-                    space,
-                  })
-                }
-                className="min-h-11 justify-center py-1 active:opacity-60"
-              >
-                <Text textRole="footnote" className="text-foreground-muted underline">
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })()
-        )}
         {view.milestoneSummary === null ? null : (
           <Text textRole="body" className="text-foreground">
             {view.milestoneSummary}
@@ -1082,7 +1053,6 @@ function KinWorkItemBody(props: ItemTarget) {
           </Text>
         ))}
       </View>
-      <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={itemKey} />
       <KinSinceLookedLine view={sinceLooked} onPress={jumpToHistory} className="px-1" />
       {edit === null || !retitling ? null : (
         <View className="gap-3">
@@ -1176,12 +1146,7 @@ function KinWorkItemBody(props: ItemTarget) {
           onDismiss={changes.dismiss}
         />
       )}
-      {props.inline ? null : (
-        <>
-          <KinWorkProcesses target={props} row={shown} />
-          <KinRecordFields target={props} record={itemKey} list="work" />
-        </>
-      )}
+      {props.inline ? null : <KinRecordFields target={props} record={itemKey} list="work" />}
       {view.tasks === null ? null : (
         <ListSection title={m(KIN_WORK_MILESTONE.tasks)}>
           {view.tasks.length === 0 ? (

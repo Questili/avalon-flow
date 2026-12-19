@@ -33,10 +33,6 @@ vi.mock(import("./useKinShell"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinShell: () => null,
 }));
-vi.mock(import("./KinWatchLine"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  KinWatchLine: () => null,
-}));
 vi.mock(import("./KinWorkShareRow"), async (importOriginal) => ({
   ...(await importOriginal()),
   KinWorkShareRow: () => null,

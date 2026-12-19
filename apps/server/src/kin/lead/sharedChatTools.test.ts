@@ -51,7 +51,6 @@ import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 import * as Handoff from "./Handoff.ts";
 import * as Reach from "./Reach.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import * as Team from "../team/KinTeam.ts";
 import * as Lead from "./LeadMemory.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
@@ -119,7 +118,6 @@ const kinServices = Layer.unwrap(
     const services = Option.getOrThrow((yield* Kin.KinServer).services);
     return Layer.mergeAll(
       Handoff.layer,
-      Team.layer,
       Lead.layer.pipe(
         Layer.provide(Lead.authority),
         Layer.provide(MemoryCache.layer),

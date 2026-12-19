@@ -6,8 +6,6 @@ import {
   KIN_MAIL_RULE_CARD_TYPE,
   KIN_MEMORY_CHANGES_CARD,
   KIN_MONEY_IN_CHECK_CARD,
-  KIN_SOCIAL_PACK_CARD,
-  KIN_SOCIAL_WEEK_CARD,
   KIN_STATEMENT_PASSWORD_CARD,
   KIN_SECRET_REQUEST_CARD,
   KinSecretRequestCardState,
@@ -32,7 +30,6 @@ import { mSource, msg, type M } from "gt-i18n";
 
 import { kinHeldLine } from "./kinAgentRetire.ts";
 import { kinBillBatchCardView, type KinBillBatchCardView } from "./kinBills.ts";
-import { kinApprovalWidgetView, type KinApprovalWidgetView } from "./kinApprovalPresentation.ts";
 import { kinChartCardView, type KinChartView } from "./kinChart.ts";
 import { kinDocCardView, type KinDocCardView } from "./kinDocs.ts";
 import { kinHostTroubleCardView } from "./kinHostCare.ts";
@@ -42,12 +39,6 @@ import { kinMoneyInCheckView, type KinMoneyInCheckView } from "./kinMoneyInCheck
 import { kinSentences } from "./kinScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { kinZoneLabel } from "./kinTimeZone.ts";
-import {
-  kinSocialPackView,
-  kinSocialWeekView,
-  type KinSocialPackView,
-  type KinSocialWeekView,
-} from "./kinSocial.ts";
 import { kinChoiceCardView, type KinChoiceCardView } from "./kinChoicePresentation.ts";
 import { kinCountryCardView, type KinCountryCardView } from "./kinCompanyProfile.ts";
 import {
@@ -116,7 +107,6 @@ export type KinCardView =
   | { readonly kind: "visual"; readonly orgId: KinOrgId; readonly visual: KinVisualCardState }
   | { readonly kind: "digest"; readonly digest: KinDigestCardView }
   | { readonly kind: "memory_changes"; readonly changes: KinMemoryChangesCardView }
-  | { readonly kind: "approval"; readonly approval: KinApprovalWidgetView }
   | { readonly kind: "doc"; readonly doc: KinDocCardView }
   | { readonly kind: "statement_review"; readonly review: KinStatementReviewView }
   | { readonly kind: "statement_password"; readonly password: KinStatementPasswordView }
@@ -124,8 +114,6 @@ export type KinCardView =
   | { readonly kind: "secret_request"; readonly item: KinSecretRequestCardState }
   | { readonly kind: "bill_batch"; readonly bills: KinBillBatchCardView }
   | { readonly kind: "money_in_check"; readonly check: KinMoneyInCheckView }
-  | { readonly kind: "social_week"; readonly week: KinSocialWeekView }
-  | { readonly kind: "social_pack"; readonly pack: KinSocialPackView }
   /** Drawn with the reader's clock (`kinHostTroubleCardView`), so it carries the widget. */
   | { readonly kind: "host_trouble"; readonly widget: KinWidget }
   /** Drawn with the reader's clock and level (`kinMailRuleCardView`), so it carries the widget. */
@@ -683,10 +671,6 @@ function kinLiveCardView(
         ? { kind: "digest", digest: kinRoutineView(card.value) }
         : unknown(widget, resolve);
     }
-    case "approval": {
-      const approval = kinApprovalWidgetView(widget);
-      return approval === null ? unknown(widget, resolve) : { kind: "approval", approval };
-    }
     case KIN_DOC_CARD: {
       const doc = kinDocCardView(widget);
       return doc === null ? unknown(widget, resolve) : { kind: "doc", doc };
@@ -719,14 +703,6 @@ function kinLiveCardView(
       const changes = kinMemoryChangesView(widget);
       return changes === null ? unknown(widget, resolve) : { kind: "memory_changes", changes };
     }
-    case KIN_SOCIAL_WEEK_CARD: {
-      const week = kinSocialWeekView(widget, resolve);
-      return week === null ? unknown(widget, resolve) : { kind: "social_week", week };
-    }
-    case KIN_SOCIAL_PACK_CARD: {
-      const pack = kinSocialPackView(widget);
-      return pack === null ? unknown(widget, resolve) : { kind: "social_pack", pack };
-    }
     case KIN_HOST_TROUBLE_CARD:
       return kinHostTroubleCardView(widget, String) === null
         ? unknown(widget, resolve)
@@ -752,7 +728,5 @@ export const KIN_CARD_COPY = {
   visualFailed: "Couldn't load this visual.",
   visualGone: "This visual is no longer available.",
   visualAllowAll: "Allow for every visual",
-  seeHow: "See how they got there",
-  openDiscussion: "Open the discussion",
   pictureFailed: "The picture couldn't load. Open the chat to see the file.",
 } as const;

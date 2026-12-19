@@ -30,7 +30,6 @@ import {
   KinSettingsStatus,
 } from "./KinSettingsLayout";
 import { KinPhoneAppsSection } from "./KinPhoneAppsSection";
-import { KinDeveloperSetting } from "../KinDeveloper";
 import { KinHostStatusPart, type KinHostPageTap } from "./KinHostStatusPart";
 import type { KinSettingsTarget } from "./kinSettingsTarget";
 
@@ -110,7 +109,6 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
             <KinSettingsLoading rows={3} />
           )}
         </KinSettingsSection>
-        <KinDeveloperSetting environmentId={props.environmentId} />
       </KinSettingsPage>
     );
 
@@ -234,7 +232,6 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
           ]}
         />
       </KinSettingsSection>
-      <KinDeveloperSetting environmentId={props.environmentId} />
     </KinSettingsPage>
   );
 }

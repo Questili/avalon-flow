@@ -88,7 +88,6 @@ import { KinDocReader } from "./KinDocReader";
 import { KinDocReadersRow } from "./KinDocReadersRow";
 import { openDestination } from "./KinNotifications";
 import { KinLinkedGroups } from "./KinWorkItemSheet";
-import { KinWatchLine } from "./KinWatchLine";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { KinWorkNotice, KinLoadFailed } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
@@ -347,14 +346,6 @@ export function KinDocPage(
         </div>
       )}
       {doc === null || comparing !== undefined ? null : <KinDocFiling doc={doc} />}
-      {doc === null || comparing !== undefined ? null : (
-        <KinWatchLine
-          environmentId={environmentId}
-          orgId={orgId}
-          recordKey={doc.key}
-          className="mx-auto w-full max-w-3xl px-6 pt-3"
-        />
-      )}
       {doc === null ||
       comparing !== undefined ||
       doc.archived ||

@@ -2,8 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_CONNECTIONS_LIST as LIST } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_GITHUB_COPY, kinGitHubRow } from "@t3tools/client-runtime/kin/kinGitHub";
-import { KIN_PICTURES_COPY, kinPicturesRows } from "@t3tools/client-runtime/kin/kinPictures";
-import { KIN_SOCIAL_COPY, kinSocialRows } from "@t3tools/client-runtime/kin/kinSocial";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
@@ -16,8 +14,6 @@ import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "../components/KinScrollView";
 import { kinClient } from "../state/kinClient";
 import { KinGitHubSection } from "./KinGitHubConnect";
-import { KinPicturesSection } from "./KinPicturesConnect";
-import { KinSocialSection } from "./KinSocialConnect";
 import {
   decodeConnectionsTarget,
   KinConnectionsMissing,
@@ -25,18 +21,16 @@ import {
   type KinConnectionsTarget,
 } from "./kinConnectionTarget";
 
-type KinConnectionService = "github" | "social" | "pictures";
+type KinConnectionService = "github";
 export type KinConnectionServiceParams = KinConnectionsParams & {
   readonly service: KinConnectionService;
 };
 
 const TITLE = {
   github: KIN_GITHUB_COPY.title,
-  social: KIN_SOCIAL_COPY.title,
-  pictures: KIN_PICTURES_COPY.title,
 } as const;
 
-/** GitHub, Social accounts or Pictures on a page of its own, opened from Connections. */
+/** GitHub on a page of its own, opened from Connections. */
 export function KinConnectionServiceScreen({
   route,
 }: StaticScreenProps<KinConnectionServiceParams>) {
@@ -57,20 +51,14 @@ export function KinConnectionServiceScreen({
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          {service === "github" ? (
-            <KinGitHubSection params={params} target={target} />
-          ) : service === "social" ? (
-            <KinSocialSection params={params} target={target} />
-          ) : (
-            <KinPicturesSection target={target} />
-          )}
+          <KinGitHubSection params={params} target={target} />
         </KinScrollView>
       </ScreenContent>
     </View>
   );
 }
 
-/** One row each for GitHub, Social accounts and Pictures; their setup lives on their own pages. */
+/** One row for GitHub; its setup lives on its own page. */
 export function KinOtherConnections(props: {
   readonly params: KinConnectionsParams;
   readonly target: KinConnectionsTarget;
@@ -81,11 +69,7 @@ export function KinOtherConnections(props: {
   const input = { environmentId: props.target.environmentId, input: { orgId: props.target.orgId } };
   // Each page reuses the read its row already made.
   const github = Option.getOrNull(AsyncResult.value(useAtomValue(kinClient.github(input))));
-  const social = Option.getOrNull(AsyncResult.value(useAtomValue(kinClient.social(input))));
-  const pictures = Option.getOrNull(AsyncResult.value(useAtomValue(kinClient.pictures(input))));
   const githubRow = github === null ? null : kinGitHubRow(github);
-  const socialRows = social === null ? null : kinSocialRows(social);
-  const picturesRows = pictures === null ? null : kinPicturesRows(pictures);
   const rows = [
     {
       service: "github",
@@ -102,29 +86,6 @@ export function KinOtherConnections(props: {
                     : githubRow.label,
                 attention: githubRow.tone === "error" || githubRow.tone === "attention",
               },
-    },
-    {
-      service: "social",
-      icon: "person.2",
-      line:
-        socialRows === null
-          ? null
-          : socialRows.length === 0
-            ? notConnected
-            : {
-                label: socialRows.map((row) => row.title).join(", "),
-                attention: socialRows.some((row) => row.tone === "error"),
-              },
-    },
-    {
-      service: "pictures",
-      icon: "photo",
-      line:
-        picturesRows === null
-          ? null
-          : picturesRows.connected
-            ? { label: picturesRows.usage, attention: false }
-            : notConnected,
     },
   ] as const;
   return (

@@ -7,7 +7,6 @@ import {
 import {
   KIN_CODING_SETTINGS,
   KIN_CODING_SETTING_ROWS,
-  kinKeyListed,
   kinKeyShown,
   kinCodingLanding,
   kinSettingHidden,
@@ -97,18 +96,13 @@ describe("the Kin web app's settings", () => {
     ).toEqual([{ to: "/settings/keybindings" }]);
   });
 
-  it("over Avalon Flow in the full app, offers no coding page until Developer mode is on", () => {
+  it("over Avalon Flow in the full app, offers no coding page", () => {
     const overKin = paths(kinSettingsNavGroups(groups, { overKin: true, kinOnly: false }));
     for (const hidden of ["/settings/devices", "/settings/browser", "/settings/worktrees"])
       expect(overKin).not.toContain(hidden);
     expect(overKin).toEqual(
       expect.arrayContaining(["/settings/providers", "/settings/access", "/settings/about"]),
     );
-    const developer = paths(
-      kinSettingsNavGroups(groups, { overKin: true, kinOnly: false, developer: true }),
-    );
-    expect(developer).toContain("/settings/devices");
-    expect(developer).not.toContain("/settings/scheduled-tasks");
   });
 
   it("leaves T3 Code's own build as it was", () => {
@@ -209,7 +203,6 @@ describe("the Kin web app's settings", () => {
           "keybinding-workspace.focusPrevious",
           "keybinding-navigation.back",
           "keybinding-navigation.forward",
-          "keybinding-kin.developer",
           "keybinding-sidebar.toggle",
           "keybinding-kin.switchList",
           "keybinding-themeEditor.toggle",
@@ -229,15 +222,7 @@ describe("the Kin web app's settings", () => {
     expect(kinKeyShown("commandPalette.toggle", true)).toBe(true);
   });
 
-  it("lists the developer panel's shortcut only to someone who can open the panel", () => {
-    for (const kinOnly of [true, false]) {
-      expect(kinKeyListed("kin.developer", true, kinOnly)).toBe(true);
-      expect(kinKeyListed("kin.developer", false, kinOnly)).toBe(false);
-      expect(kinKeyListed("commandPalette.toggle", false, kinOnly)).toBe(true);
-    }
-  });
-
-  it("over Avalon Flow, search finds no coding page until Developer mode is on", () => {
+  it("over Avalon Flow, search finds no coding page", () => {
     const over = (codingPagesHidden: boolean) =>
       SETTINGS_SEARCH_ITEMS.filter(
         kinSettingsSearchHidden({ host: true, dealsOn: true, codingPagesHidden }, false),

@@ -1,4 +1,4 @@
-import * as Kin from "./kin/replay/serverLayers.ts";
+import * as Kin from "./kin/serverLayers.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -791,13 +791,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
-  Kin.workers(layerThreadSettlementWorker, layerIdleCompactionWorker),
+  layerThreadSettlementWorker,
+  layerIdleCompactionWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
     Layer.provide(layerServerRestart),
   ),
-  Kin.workers(layerThreadPullRequestWorker),
+  layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
@@ -881,13 +882,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
-  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, Kin.usageSources(UsageLimitSources.layer))),
+  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
   Layer.provideMerge(ProviderRegistry.layer),
   Layer.provideMerge(
     ProviderInstanceRegistryHydration.layer.pipe(
       Layer.provide(SqlitePersistence.layerConfig),
       Layer.provide(layerNativeTelemetry),
-      Kin.providerInstances,
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
@@ -903,7 +903,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ),
       CodexInstallation.CodexInstallation.layer,
       VendorCliInstallation.layer,
-    ).pipe(Kin.offlineInstallers),
+    ),
   ),
 );
 
@@ -962,9 +962,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
   // Layers memoize by reference, so this is the same policy the settings layer reads.
-  Layer.provideMerge(
-    AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer), Kin.analytics),
-  ),
+  Layer.provideMerge(AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer))),
   Layer.provideMerge(layerExternalLauncher),
   Layer.provideMerge(RemoteOpenTargets.layer),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
@@ -1041,7 +1039,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
   // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
-  Kin.workers(ProviderAutoUpdate.layer),
+  ProviderAutoUpdate.layer,
 ).pipe(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
@@ -1213,7 +1211,7 @@ const layerMakeServer = Layer.unwrap(
       Effect.gen(function* () {
         const cloudLink = yield* CloudLink.CloudLink;
         // CloudLink unlinks on startup when the policy turns Connect off; nothing to restore.
-        if (!(yield* Kin.connectAllowed)) {
+        if (!ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy)) {
           yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
           return;
         }
@@ -1428,7 +1426,7 @@ const layerMakeServer = Layer.unwrap(
       }),
     );
 
-    const layerRuntimeServices = Kin.startupLayer({
+    const layerRuntimeServices = ServerRuntimeStartup.layerWithOptions({
       activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
       abort: (error) => Deferred.die(activation, error).pipe(Effect.asVoid),
       awaitTailscaleServePublished: Deferred.await(tailscaleServePublished),

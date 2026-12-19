@@ -1,5 +1,4 @@
 import { kinSpaceHome } from "../kinSpaceHome.ts";
-import { kinSpaceArchiveWorkflows } from "@t3tools/contracts";
 import type {
   KinListDefinition,
   KinShell,
@@ -39,18 +38,14 @@ const SPACE_MANAGE = {
   rename: msg("Rename space"),
   archive: msg("Archive space"),
   archiveHint: msg(
-    "The space will leave everyone’s navigation and its active workflows will pause. Records and layouts stay intact. Owners can restore it from Spaces, but workflows stay paused.",
+    "The space will leave everyone’s navigation. Records and layouts stay intact. Owners can restore it from Spaces.",
   ),
   restore: msg("Restore space"),
   archived: KIN_NAV_ARCHIVED_LABEL,
   confirm: msg("Confirm archive"),
-  willPause: msg("These workflows will pause:"),
-  willStopWaiting: msg("Waiting runs on these paused workflows will stop:"),
-  nothing: msg("Nothing runs from this Space."),
   privateHint: msg(
     "Your records and layout stay intact. You can restore this Space from Archived.",
   ),
-  restoreHint: msg("Workflows stay paused until you resume them individually."),
 };
 export const spaceManagementLabel = (view: KinSpaceView) =>
   view.privateArchived !== undefined
@@ -78,35 +73,9 @@ export const kinSpaceSourceLists = (
       : [],
   );
 
-/** Plain-words workflow impact shown before archiving a private or team Space. */
-export function kinSpaceArchiveImpact(view: KinSpaceView, m: M): string {
-  const workflows = kinSpaceArchiveWorkflows(view.processes);
-  const active = workflows.filter((flow) => !flow.pending);
-  const waiting = workflows.filter((flow) => flow.pending);
-  const parts = [
-    ...(active.length > 0
-      ? [[m(SPACE_MANAGE.willPause), ...active.map((flow) => flow.name)].join("\n")]
-      : []),
-    ...(waiting.length > 0
-      ? [[m(SPACE_MANAGE.willStopWaiting), ...waiting.map((flow) => flow.name)].join("\n")]
-      : []),
-  ];
-  return parts.length > 0 ? parts.join("\n\n") : m(SPACE_MANAGE.nothing);
-}
-
 export type ArchiveReceipt = Pick<Extract<KinSpaceShapeResult, { ok: true }>, "rev" | "receipt">;
 
-export function kinSpaceArchiveReceipt(
-  result: Extract<KinSpaceShapeResult, { ok: true }>,
-  team: boolean,
-  m: M,
-): string {
-  if (result.pausedWorkflows === undefined) return result.receipt;
-  const names = result.pausedWorkflows.join(", ");
-  if (names)
-    return team
-      ? m(msg`Team space archived. Paused: ${{ names }}`)
-      : m(msg`Space archived. Paused: ${{ names }}`);
+export function kinSpaceArchiveReceipt(team: boolean, m: M): string {
   return team
     ? m(msg({ context: "Space archive receipt" })`Team space archived.`)
     : m(msg({ context: "Space archive receipt" })`Space archived.`);
@@ -160,7 +129,7 @@ export function useTeamLayout(
     close(
       change.create?.id,
       change.archive
-        ? { rev: out.value.rev, receipt: kinSpaceArchiveReceipt(out.value, !personal, m) }
+        ? { rev: out.value.rev, receipt: kinSpaceArchiveReceipt(!personal, m) }
         : undefined,
     );
   };
@@ -276,21 +245,18 @@ export function useTeamLayout(
     dialog: action
       ? {
           title: m(SPACE_MANAGE[action]),
-          impact: action === "archive" ? kinSpaceArchiveImpact(view, m) : null,
           hint:
-            action === "restore"
-              ? m(SPACE_MANAGE.restoreHint)
-              : action === "rename"
-                ? null
-                : m(
-                    action === "archive"
-                      ? personal
-                        ? SPACE_MANAGE.privateHint
-                        : SPACE_MANAGE.archiveHint
-                      : source === null
-                        ? SPACE_MANAGE.createHint
-                        : SPACE_MANAGE.createListHint,
-                  ),
+            action === "restore" || action === "rename"
+              ? null
+              : m(
+                  action === "archive"
+                    ? personal
+                      ? SPACE_MANAGE.privateHint
+                      : SPACE_MANAGE.archiveHint
+                    : source === null
+                      ? SPACE_MANAGE.createHint
+                      : SPACE_MANAGE.createListHint,
+                ),
           sources:
             action === "create" && sources.length > 0
               ? {

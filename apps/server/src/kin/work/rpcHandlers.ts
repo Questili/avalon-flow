@@ -36,7 +36,6 @@ import * as Pulse from "../pulse/people.ts";
 import * as Open from "../open/people.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
-import { withWatch } from "../watches/readRpcs.ts";
 import * as CountryAsk from "./countryAsk.ts";
 import * as Goals from "./goals.ts";
 import * as Clients from "./ownerClients.ts";
@@ -45,7 +44,6 @@ import * as Docs from "./ownerDocs.ts";
 import * as DraftCards from "./draftCards.ts";
 import * as ImportFile from "./importFile.ts";
 import * as Export from "./exportBundle.ts";
-import * as Marketing from "./ownerMarketing.ts";
 import * as Money from "./ownerMoney.ts";
 import * as MoneyAnswers from "./ownerMoneyAnswers.ts";
 import * as MoneyStream from "./moneyStream.ts";
@@ -133,9 +131,7 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => Work.list(people, input));
       }),
       "kin.work.get": Effect.fn("KinWork.rpc.get")(function* (input) {
-        return yield* call((people) =>
-          Work.get(people, input).pipe(Effect.flatMap((detail) => withWatch(people, detail))),
-        );
+        return yield* call((people) => Work.get(people, input));
       }),
       "kin.work.looked": Effect.fn("KinWork.rpc.looked")(function* (input) {
         return yield* call((people) => Work.looked(people, input));
@@ -317,15 +313,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       }),
       "kin.work.projectPeople": Effect.fn("KinWork.rpc.projectPeople")(function* (input) {
         return yield* call((people) => Clients.projectPeople(people, input));
-      }),
-      "kin.work.marketing": Effect.fn("KinWork.rpc.marketing")(function* (input) {
-        return yield* call((people) => Marketing.marketing(people, input));
-      }),
-      "kin.work.contactList": Effect.fn("KinWork.rpc.contactList")(function* (input) {
-        return yield* call((people) => Marketing.contactList(people, input));
-      }),
-      "kin.work.exportContacts": Effect.fn("KinWork.rpc.exportContacts")(function* (input) {
-        return yield* call((people) => Marketing.exportContacts(people, input));
       }),
       "kin.docs.get": Effect.fn("KinDocs.rpc.get")(function* (input) {
         return yield* call((people) => Docs.get(people, input));

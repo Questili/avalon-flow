@@ -48,7 +48,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { oneLine } from "../text.ts";
-import * as KinWatches from "../watches/KinWatches.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { type AssignNotice, movedNotices } from "./assignNotices.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -1994,7 +1993,6 @@ export type LeaverHeld = {
   readonly clients: number;
   readonly followUps: number;
   readonly promises: number;
-  readonly watches: number;
 };
 
 /**
@@ -2035,10 +2033,7 @@ export const leaverHeld = Effect.fn("KinDeals.leaverHeld")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
-  return {
-    ...heldOf(yield* leaverRows(orgId, personId).pipe(workFailure)),
-    watches: yield* KinWatches.countForPerson(orgId, personId).pipe(workFailure),
-  } satisfies LeaverHeld;
+  return heldOf(yield* leaverRows(orgId, personId).pipe(workFailure)) satisfies LeaverHeld;
 });
 
 /** Whether `personId` may take a leaver's clients and deals: on the team, owner level or Clients on. */
@@ -2061,7 +2056,7 @@ const leaverReceiver = Effect.fn("KinDeals.leaverReceiver")(function* (
 });
 
 /**
- * Gives every open deal, prospect, client, follow-up, promise and watch `from` looked after to `to`, in
+ * Gives every open deal, prospect, client, follow-up and promise `from` looked after to `to`, in
  * the caller's transaction: records log who gave them and that `from` left, and one refusal moves
  * none. The owner level only, for someone removed from the team.
  */
@@ -2105,12 +2100,8 @@ export const handOverLeaver = Effect.fn("KinDeals.handOverLeaver")(function* (in
     );
     yield* seesItAfter(orgId, after, to);
   }
-  const watches = yield* KinWatches.handOver(orgId, input.from, input.to).pipe(workFailure);
   return {
-    moved: { ...heldOf(rows), watches },
-    given: {
-      ...heldOf(rows.filter((row) => row.registerId !== "work" || !isSuggestion(row))),
-      watches,
-    },
+    moved: heldOf(rows),
+    given: heldOf(rows.filter((row) => row.registerId !== "work" || !isSuggestion(row))),
   };
 });

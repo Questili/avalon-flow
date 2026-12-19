@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures build day starts relative to a fixed clock.
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   kinPeopleChatTeamId,
   type EnvironmentId,
   type KinChatId,
@@ -85,11 +84,10 @@ const chat = (fields: Partial<KinChatSummary> = {}): KinChatSummary => ({
   unread: 0,
   ...fields,
 });
-const teamRoom = chat({
-  chatId: "team-room" as KinChatId,
+const groupChat = chat({
+  chatId: "launch-group" as KinChatId,
   kind: "team_group",
-  teamId: KIN_TEAM_ROOM_TEAM_ID,
-  title: "Team",
+  title: "Launch",
 });
 const leadsOf = (retired: boolean): KinLeadsListResult =>
   ({
@@ -107,9 +105,8 @@ const leadsOf = (retired: boolean): KinLeadsListResult =>
 const screen = (fields: Partial<Parameters<typeof kinChatScreen>[0]> = {}) =>
   kinChatScreen({
     chatId: KIN_FIXTURE_CHAT_ID,
-    orgId: ORG,
     viewer,
-    chats: [chat(), teamRoom],
+    chats: [chat(), groupChat],
     leads: null,
     group: null,
     canRestore: true,
@@ -120,7 +117,7 @@ const screen = (fields: Partial<Parameters<typeof kinChatScreen>[0]> = {}) =>
 
 describe("kinChatReads", () => {
   it("reads a direct chat's leads, the full list where the viewer may restore, and a group's members", () => {
-    const chats = [chat(), teamRoom];
+    const chats = [chat(), groupChat];
     expect(kinChatReads({ chatId: KIN_FIXTURE_CHAT_ID, chats, canRestore: true })).toEqual({
       orgId: ORG,
       leads: "agents",
@@ -129,7 +126,7 @@ describe("kinChatReads", () => {
     expect(kinChatReads({ chatId: KIN_FIXTURE_CHAT_ID, chats, canRestore: false }).leads).toBe(
       "leads",
     );
-    expect(kinChatReads({ chatId: teamRoom.chatId, chats, canRestore: true })).toEqual({
+    expect(kinChatReads({ chatId: groupChat.chatId, chats, canRestore: true })).toEqual({
       orgId: ORG,
       leads: null,
       group: true,
@@ -144,10 +141,9 @@ describe("kinChatReads", () => {
 });
 
 describe("kinChatScreen", () => {
-  it("finds the chat, the org's Team room and the viewer's own lead", () => {
+  it("finds the chat and the viewer's own lead", () => {
     const view = screen({ leads: leadsOf(false) });
     expect(view.summary?.chatId).toBe(KIN_FIXTURE_CHAT_ID);
-    expect(view.teamRoomId).toBe(teamRoom.chatId);
     expect(view.ownedAgentId).toBe(KIN_FIXTURE_AGENT);
     expect(view.lead?.name).toBe("Chief of staff");
     expect(view.charter).toBe("Keeps Rhea's week in order.");
@@ -214,9 +210,7 @@ const feedInput = (
   exhausted: true,
   outbox: [],
   viewer,
-  expandedRuns: new Set(),
   dayStart: new Date(Date.parse("2026-11-08T00:00:00.000Z")),
-  teamRoomId: null,
   direct: true,
   formatTime: (iso) => iso.slice(11, 16),
   follow: initialKinFeedFollow(4),
@@ -481,13 +475,6 @@ describe("kinChatFeedView", () => {
     );
     expect(feed({ landOn: "fixture-3" }).landIndex).toBeGreaterThan(-1);
     expect(feed({ landOn: "fixture-99" }).landIndex).toBe(-1);
-    // A Team-room discussion opens on its first row.
-    const discussed = messages.map((m) =>
-      m.seq >= 3 ? { ...m, discussionId: "TD-1" as KinMessage["discussionId"] } : m,
-    );
-    expect(feed({ live: { ...emptyKinChat, messages: discussed }, landOn: "TD-1" }).landIndex).toBe(
-      keys(feed()).findIndex((key) => key.includes("fixture-3")),
-    );
     // Older than what has loaded: the chat reads back to it instead of opening at the end.
     const later = { ...emptyKinChat, messages: messages.map((m) => ({ ...m, seq: m.seq + 50 })) };
     expect(feed({ live: later, exhausted: false, landOn: "fixture-99" }).landPage).toEqual({

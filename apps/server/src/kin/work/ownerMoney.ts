@@ -34,7 +34,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { pauseForList } from "../spaces/programs/store.ts";
 import { liveScopes } from "../access/liveScopes.ts";
 
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
@@ -346,13 +345,9 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
             definition_json = ${yield* encodeDefinition(next)},
             rev = rev + 1
           WHERE org_id = ${input.orgId} AND register_id = ${def.id}`;
-        // Closed or put away, the workflows that need it to be the team's pause.
         const closed = yield* followTeamChange(input.orgId, def, next);
-        if (archivedAt !== def.archivedAt || closed) {
-          if (archivedAt !== null || closed)
-            yield* pauseForList(input.orgId, def.id, now, archivedAt === null);
+        if (archivedAt !== def.archivedAt || closed)
           yield* (yield* KinRefreshObserver).touch(input.orgId, "shell");
-        }
         // Opened to the team or closed again: its entries are where the list now puts them.
         yield* liveScopes(sql).followListFacts(input.orgId, [def.id]);
         yield* (yield* KinRefreshObserver).touch(input.orgId, "workLists");

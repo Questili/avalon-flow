@@ -65,7 +65,6 @@ import {
 } from "../components/ui/select";
 import { randomUUID } from "../lib/utils";
 import { KinAsideNote } from "./KinAttention";
-import { KinWatchLine } from "./KinWatchLine";
 import { kinClient } from "./kinClient";
 import { KinConfirm } from "./KinConfirm";
 import { KinDealNextLine } from "./KinDealRow";
@@ -238,7 +237,6 @@ function DealBody(props: DealPageProps & { readonly page: KinDealPageValue }) {
           record={deal.key}
           names={names}
         />
-        <KinWatchLine environmentId={props.environmentId} orgId={orgId} recordKey={deal.key} />
       </div>
 
       {deal.state === "open" ? props.fields : null}

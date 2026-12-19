@@ -43,7 +43,6 @@
     "apps/server/src/assets/AttachmentUpload.testkit.ts",
     "apps/web/src/routes/_chat.kin.*",
     "apps/web/src/routes/kin.invite.tsx",
-    "apps/web/src/routes/_chat.settings.approvals.tsx",
     "apps/web/src/routes/_chat.settings.check-ins.tsx",
     "apps/web/src/routes/_chat.settings.company.tsx",
     "apps/web/src/routes/_chat.settings.kin-connections.tsx",

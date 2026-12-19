@@ -167,7 +167,6 @@ import {
   formatKinMessageTime,
   KinDayRow,
   KinDraftRow,
-  KinFoldRow,
   KinRelayRow,
   KinMessageRow,
   KinReplyFooter,
@@ -179,8 +178,6 @@ import {
 import { KinComposerContextStrip } from "./KinComposerContextStrip";
 import { KinApprovalDock } from "./KinApprovalDock";
 import { KinWorkTrail } from "./KinWorkTrail";
-import { useKinDeveloperHints } from "./KinDeveloper";
-import { kinDeveloperChatHints, kinDeveloperHint } from "@t3tools/client-runtime/kin/kinDeveloper";
 import { useKinPresenceNow, useNowMinuteMs } from "./useKinClock";
 import { KinStandInLine } from "./KinStandInLine";
 import { kinLazy, KinLazy } from "./KinLazy";
@@ -683,7 +680,6 @@ function KinChatFeed(props: {
     canLoadEarlier,
     loadEarlier,
     showHeld,
-    toggleRun,
     followsEnd,
     unseen,
     followRef,
@@ -700,7 +696,6 @@ function KinChatFeed(props: {
     connected,
     viewer: props.viewer,
     members,
-    teamRoomId: screen.teamRoomId,
     direct: session.direct,
     landOn: props.landOn,
     ownsLead: screen.ownedAgentId !== null,
@@ -950,10 +945,6 @@ function KinChatFeed(props: {
     return true;
   };
 
-  const developerHints = useKinDeveloperHints(environmentId);
-  const hints = developerHints
-    ? kinDeveloperChatHints(live.messages, { presence, connected })
-    : null;
   const canReply = feed.composer === "open";
   const renderMessage = (
     item: Extract<KinFeedRow, { readonly type: "message" }>,
@@ -987,9 +978,6 @@ function KinChatFeed(props: {
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           previewKey={previewKey}
           connected={connected}
-          developer={
-            hints === null ? null : { chatId: props.chatId, hint: kinDeveloperHint(message, hints) }
-          }
           mentionNames={session.mentionNames}
           seenBy={
             ownLatest?.messageId === message.messageId && connected ? (
@@ -1068,16 +1056,6 @@ function KinChatFeed(props: {
               open={
                 item.open === null ? null : { target: item.open, environmentId, orgId: props.orgId }
               }
-              discussion={
-                item.discussionId === null || screen.teamRoomId === null
-                  ? null
-                  : {
-                      discussionId: item.discussionId,
-                      teamRoomId: screen.teamRoomId,
-                      environmentId,
-                      orgId: props.orgId,
-                    }
-              }
             />
             {inPlace.kind === "card" ? (
               <div className="mx-auto w-full max-w-4xl px-4 pb-1">
@@ -1097,15 +1075,12 @@ function KinChatFeed(props: {
           </>
         );
       }
-      case "fold":
-        return <KinFoldRow row={item} onToggle={() => toggleRun(item.runId)} />;
       case "relay":
         return (
           <KinRelayRow
             row={item}
             environmentId={environmentId}
             orgId={props.orgId}
-            teamRoomId={screen.teamRoomId}
             previewKey={previewKey}
           />
         );
@@ -1274,7 +1249,6 @@ function KinChatFeed(props: {
             streamed.reactions,
             reactions.canReact,
             display,
-            hints,
             canReply,
           ]}
           estimatedItemSize={72}

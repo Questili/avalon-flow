@@ -616,7 +616,7 @@ export const teamListChange = <
  * Once `teamListChange` is stored. Sharing touches no entry: those made before stay as hidden as
  * they were. Closing a list that is sensitive again labels every entry and takes it off the team
  * (`team_shared`), so its scope is the owners' (`followListFacts`, the caller's). True when it
- * closed: the caller pauses the workflows that need it to be the team's (`pauseForList`).
+ * closed.
  */
 export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(function* (
   orgId: KinOrgId,

@@ -36,7 +36,6 @@ import {
   KinChatId,
   KinMemberId,
   type KinChatListEvent,
-  KIN_TEAM_ROOM_TEAM_ID,
   type KinChatStreamEvent,
   KinActionId,
   KinMessageId,
@@ -83,6 +82,8 @@ import * as RefreshHub from "./KinRefreshHub.ts";
 import * as Repository from "./KinChatRepository.ts";
 import * as Identity from "./KinIdentity.ts";
 import * as Service from "./KinChatService.ts";
+import archiveTeamRoom from "../persistence/migrations/K317_ArchiveTeamRoom.ts";
+import { visibleChatsForPerson } from "./memberAccess.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
@@ -588,8 +589,7 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
         VALUES (CAST(${first} AS INTEGER)) UNION ALL SELECT n + 1 FROM ids WHERE n + 1 < ${size}
       ) INSERT INTO kin_chats (org_id, chat_id, kind, title, team_id, last_seq, last_message_at, created_at)
         SELECT ${orgId}, 'list-' || n, 'team_group', 'Venue ' || n,
-          CASE WHEN n = 1 THEN ${KIN_TEAM_ROOM_TEAM_ID}
-            WHEN n = 5 THEN 'people:list-mate:owner' END, 26,
+          CASE WHEN n = 5 THEN 'people:list-mate:owner' END, 26,
           '2026-11-08T09:00:26.000Z', ${timestamp} FROM ids`;
       yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, principal_kind, person_id,
         role, joined_at, left_at, joined_seq)
@@ -635,7 +635,6 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
           event._tag === "snapshot"
             ? event.chats.find((chat) => chat.chatId === chatId)
             : undefined;
-        assert.deepInclude(row(result, "list-1"), { unread: 0, fresh: true });
         assert.strictEqual(row(result, "list-2")?.lastMessage?.messageId, "list-2:25");
         assert.strictEqual(row(result, "list-3")?.lastMessageAt, "2026-11-08T09:00:25.000Z");
         assert.strictEqual(row(result, "list-4")?.lastMessage?.messageId, "list-4:25");
@@ -643,7 +642,6 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
         assert.strictEqual(row(result, "list-6")?.lastAuthorName, mate);
         assert.strictEqual(row(result, "list-5")?.lastMessage?.refs?.[0]?.title, "Venue costs");
         const teammate = yield* open({ ...person, personId: mate });
-        assert.isUndefined(row(teammate, "list-1"));
         assert.strictEqual(
           row(teammate, "list-5")?.lastMessage?.refs?.[0]?.title,
           "a private document",
@@ -4850,6 +4848,35 @@ describe("KinChatService", () => {
         assert.strictEqual(yield* profile(), "9999999999");
         assert.strictEqual(yield* company, 1);
       }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
+  );
+
+  it.effect(
+    "a lingering Team Room membership stops granting history on demotion, even before archival",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const co = { ...person, personId: KinPersonId.make("former-co") };
+        yield* sql`UPDATE kin_chats SET team_id='team-room' WHERE chat_id=${chat.chatId}`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${co.personId}, ${person.orgId}, 'former', 'Former', ${timestamp}, 'co_owner')`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('former-member', ${person.orgId}, ${chat.chatId}, 'person', ${co.personId}, 'member', ${timestamp})`;
+        const history = service.history(co, { chatId: chat.chatId, beforeSeq: 100, limit: 10 });
+        assert.include(JSON.stringify(yield* history), "Owner question");
+        yield* sql`UPDATE kin_people SET access='member' WHERE person_id=${co.personId}`;
+        assert.isFalse((yield* visibleChatsForPerson(co, [chat.chatId])).has(chat.chatId));
+        yield* Effect.flip(history);
+        yield* archiveTeamRoom;
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_chats WHERE chat_id=${chat.chatId} AND archived_at IS NOT NULL`,
+          1,
+        );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_chat_members WHERE member_id='former-member' AND left_at IS NOT NULL`,
+          1,
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

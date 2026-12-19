@@ -62,7 +62,6 @@ import { authorityLayerWithDatabase, startAgentWakeup } from "../chat/WakeupAuth
 import * as Kin from "../layer.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
-import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as Handoff from "../lead/Handoff.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
@@ -75,7 +74,6 @@ import type { KinDecision } from "../memory/MemoryWriter.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
-import * as Team from "../team/KinTeam.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { KinRecords } from "../work/KinRecords.ts";
@@ -150,7 +148,7 @@ const authorityLayer = authorityLayerWithDatabase(database);
 const kinServices = Layer.unwrap(
   Effect.gen(function* () {
     const services = Option.getOrThrow((yield* Kin.KinServer).services);
-    return Layer.mergeAll(Handoff.layer, Team.layer, Layer.mock(LeadMemory)({})).pipe(
+    return Layer.mergeAll(Handoff.layer, Layer.mock(LeadMemory)({})).pipe(
       Layer.provideMerge(Layer.succeedContext(services)),
     );
   }),
@@ -2365,20 +2363,11 @@ it.effect("a tap on a question asked for someone goes back to the chat that aske
         personId: "dev",
       });
       // Its turn is Dev's chat's, as if he had written there: what it says goes to him, never to
-      // Rhea's chat, and it is shared, so nothing of the owner's (here the Team room) opens.
+      // Rhea's chat, and it is shared.
       assert.deepInclude(yield* team.wakeQueued, {
         lane: { chatId: devChat, mode: "notice" },
         audience: "shared",
       });
-      const ownerOnly = yield* Effect.flip(
-        callAs("chief", "team_open", {
-          topic: "Shoot budget",
-          question: "What did Rhea budget for the shoot?",
-          decider: "Finance",
-          text: "Dev asks what the shoot may cost.",
-        }),
-      );
-      assert.strictEqual(ownerOnly.message, REFUSAL_WORDS.ownerOnly);
     }).pipe(Effect.provide(layer)),
   ),
 );
@@ -3293,12 +3282,6 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
       yield* scopesNamed(orgId);
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-zoya', ${orgId}, 'zoya', 0)`;
-      // Our own Instagram works; Harbourline's group has none, so its posts can't go out yet.
-      yield* sql`INSERT INTO kin_social_groups (org_id, group_id, party_id, service, profile_id,
-          profile_name, accounts_json, problem, checked_at, created_at)
-        VALUES (${orgId}, 'g-own-ig', NULL, 'fixture', 'p-own-ig', 'Our own',
-          ${JSON.stringify([{ accountId: "a-ig", platform: "instagram", name: "Ambermill", handle: null, problem: null }])},
-          NULL, 0, 0)`;
       const zoyaChat = yield* chiefChat("zoya");
       const turn = yield* wakeOn(
         "chief",
@@ -3322,7 +3305,7 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         yield* file("Carousel", "Five rooms, five views."),
         yield* file("Thank you", "Thank you for coming."),
       ];
-      // Each a doc under her client, told to the agent as its own card that can't post yet.
+      // Each a doc under her client, shown in its own card for her to send up.
       const filed = yield* sql<{ key: string; party: string | null }>`SELECT key,
           party_id AS party FROM kin_records WHERE org_id = ${orgId} AND register_id = 'docs'
           AND json_extract(fields_json, '$.draftFor') = 'zoya'
@@ -3333,7 +3316,7 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
       );
       assert.strictEqual(
         posts[0]!.note,
-        `This draft is its own card in the chat, with Copy text and Send to Rhea Rao: don't repeat it or name ${posts[0]!.key}; say in one line what it is; Rhea Rao hasn't seen it, and it reaches Rhea Rao only when the person in this chat presses Send to Rhea Rao: that tap is the whole way up, so don't also put it to Rhea Rao with kin_ask, and don't mention the card's length. No Instagram account is connected, so Avalon Flow can't post it; Rhea Rao can connect one in Settings on a computer. Say both: it can't be posted yet, and Rhea Rao can connect one.`,
+        `This draft is its own card in the chat, with Copy text and Send to Rhea Rao: don't repeat it or name ${posts[0]!.key}; say in one line what it is; Rhea Rao hasn't seen it, and it reaches Rhea Rao only when the person in this chat presses Send to Rhea Rao: that tap is the whole way up, so don't also put it to Rhea Rao with kin_ask, and don't mention the card's length.`,
       );
       // A blank draft files nothing.
       const docCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records
@@ -3356,10 +3339,6 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         on: "instagram",
         client: { recordId: "rec_harbourline", key: "C-7", title: "Harbourline Hotels" },
         sendTo: { personId: team.owner.personId, name: "Rhea Rao" },
-        noAccount: {
-          service: "Instagram",
-          by: { personId: team.owner.personId, name: "Rhea Rao" },
-        },
       });
       // Her turn revises a draft's text: its card takes the new text in the same write.
       yield* LeadDocs.edit(scopeOf("chief"), {
@@ -3597,12 +3576,12 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
       }).pipe(Effect.provideService(KinIdentity, identity));
       assert.strictEqual(
         mine.note,
-        `This draft is its own card in the chat, with Copy text: don't repeat it or name ${mine.key}; say in one line what it is; nothing on the card sends it to anyone, so don't say anyone will send or approve it. No LinkedIn account is connected, so Avalon Flow can't post it; Rhea Rao can connect one in Settings on a computer. Say both: it can't be posted yet, and Rhea Rao can connect one.`,
+        `This draft is its own card in the chat, with Copy text: don't repeat it or name ${mine.key}; say in one line what it is; nothing on the card sends it to anyone, so don't say anyone will send or approve it.`,
       );
       const [ownCard] = yield* sql<{ state: string }>`SELECT state_json AS state FROM kin_widgets
         WHERE org_id = ${orgId} AND chat_id = ${chatOf("chief")} AND type = 'doc'`;
       assert.notProperty(JSON.parse(ownCard!.state).draft, "sendTo");
-      // Our own Instagram works, so our own Instagram post says nothing of accounts.
+      // Drafting for a platform does not offer to connect an account.
       const later = yield* LeadDocs.create(scopeOf("chief"), {
         sourceEventId: ownEvent!.eventId,
         title: "Our own launch post",

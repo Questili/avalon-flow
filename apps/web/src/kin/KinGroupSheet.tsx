@@ -13,7 +13,6 @@ import {
   kinGroupMemberViews,
   kinGroupNameCheck,
   kinGroupProblem,
-  kinGroupTakesAdds,
   type KinGroupMemberView,
   KIN_GROUP_FORM,
 } from "@t3tools/client-runtime/kin/kinGroups";
@@ -299,7 +298,7 @@ export function KinGroupSheet(props: {
                 {gt`Agents here answer only when a message names them with @.`}
               </p>
             ) : null}
-            {canChange && kinGroupTakesAdds(group.chat) ? (
+            {canChange ? (
               <Button
                 size="sm"
                 variant="outline"

@@ -48,7 +48,7 @@ node scripts/kin-verify.ts connector-journeys --fresh --down
 node scripts/kin-verify.ts verify connector-journeys --fresh --down
 ```
 
-Driven from one declarative table (`scripts/kin-verify/connector-journeys.table.ts`) and a known-gaps file (`scripts/kin-verify/connector-journeys.known-gaps.json`). Cells failing on `main` are asserted as the desired behavior and recorded with their fixing branch in `connector-journeys.known-gaps.json`: a run is green only when every listed gap still fails and every other cell passes, so a PR fixing a gap must remove its line. Writes `GRID.md` and `grid.json` into the scenario's evidence folder. Also wired as the `connector-journeys` stage of `scripts/kin-release-check.ts`.
+Driven from one declarative table (`scripts/kin-verify/connector-journeys.table.ts`) and a known-gaps file (`scripts/kin-verify/connector-journeys.known-gaps.json`). Cells failing on `main` are asserted as the desired behavior and recorded with their fixing branch in `connector-journeys.known-gaps.json`: a run is green only when every listed gap still fails and every other cell passes, so a PR fixing a gap must remove its line. Writes `GRID.md` and `grid.json` into the scenario's evidence folder.
 
 ## Start, check, stop
 
@@ -143,10 +143,6 @@ kv device add web2 --web                               # another browser of the 
   scripted agent (`scripts/kin-verify/script-agent.ts`), which calls the tool on `/kin/mcp` with the
   turn's own credentials, so the gate, levels and posting rules all apply. `"$event"` in the JSON
   becomes the turn's triggering event id; `"$chat"` the chat the turn replies to; `sourceEventId` is added when the tool takes one.
-- A Team-room discussion plays from `<verify dir>/team-play.json`, `{"steps": [{"agent": "Finance",
-  "calls": [...]}, {"agent": "Growth", "pass": true}]}`, in the order Kin must wake them. A woken
-  agent that isn't the next step passes and logs a mismatch in `team-play.log.jsonl`, so a wrong
-  turn order fails the script. `"$key"` in a later call is the record key an earlier one made.
 - A check-in's reply (Run now) is `<instance>/verify/checkin-reply.md` when that file exists; the
   scripted agent posts it once and deletes it, to show a brief.
 - `clock set|advance|show` move the instance's now forward only (`DevClock.ts`: Kin's clock and
@@ -187,7 +183,6 @@ bash .agents/skills/verify-kin/scripts/relay-owner-to-member.sh   # one, on the 
 | `owner-money-forms`        | a goal, the coming-up dates, an advance set against INV-1 once; members are refused                                                                                                                                                                                                                                                                                                                                                                                         |
 | `private-client-unnamed`   | C-3 marked private: in Zoya's turn touch_log, record_get, records_query answer as for no client                                                                                                                                                                                                                                                                                                                                                                             |
 | `told-once-quiet-hours`    | a late task is told once, an unchanged one starts no turn, a change is told; at 23:00 a check-in waits for quiet hours to end, survives a restart, runs once                                                                                                                                                                                                                                                                                                                |
-| `team-room-discussion`     | the brochure discussion: Growth pitches in, Finance widens once and decides, Social objects once; one "Finance replied" line with a link in Social's chat, "Sent by Social" in Finance's; Meera has the room with no count, Dev can't read it; "undo it" drops the task; a disagreement comes as one card                                                                                                                                                                   |
 | `character-and-undo`       | Finance's character change asked by chat waits on Rhea's card until her tap, carries into the next turn and restores from history the same way; Zoya can't read it; "undo it" puts back a linked move                                                                                                                                                                                                                                                                       |
 | `github-delegated-task`    | GitHub connected: an engineering agent's owner turn clones a repo and a delegated task opens a PR in its own worktree; one reply; Chief of staff has no coding tools; Zoya's turn is refused and offered to the owner                                                                                                                                                                                                                                                       |
 | `github-protect-branch`    | Connections reads each watched repo's default branch as open, open once a review approves (the owner's review-only rules), or out of the plan's reach; a member is refused; Protect all protects two and names the third; Remove takes off Kin's ruleset only                                                                                                                                                                                                               |
@@ -231,8 +226,6 @@ bash .agents/skills/verify-kin/scripts/relay-owner-to-member.sh   # one, on the 
 
 `provider-conformance.sh <provider instance id> <model> [effort]` is the live half of the providers' conformance suite and is not in `run-all.sh`: it spends real model turns. It runs fourteen fixed turns (a plain reply, a Kin tool, a deferred tool, a choice card, a picture, scanned, text and compressed PDFs, a spreadsheet, the owner's signed shell and the web, then a teammate's same picture and PDF and no shell) and prints a table. Start the instance with `KIN_VERIFY_REAL_MODELS=1` and the provider's credentials in its environment (without it, `up` puts failing provider CLIs first on the server's `PATH` and drops provider keys); see [Providers for Kin agents](../../../docs/kin/providers.md).
 
-`node scripts/kin-release-check.ts` runs all ten with the models, property tests and UI fuzz before a release ([Releasing Kin](../../../docs/operations/kin-release.md)).
-
 A script that sees a known product bug prints a `known` line on stderr instead of passing
 silently. Write a new script from `lib.sh`: `kv`, `fail`, `pass`, `known`, `expect_in`, `expect_not_in`,
 `expect_row`, `expect_no_row`, `rows`, `keep` (saves an output into the evidence folder),
@@ -247,27 +240,6 @@ break the behaviour in the product, watch it fail, and revert.
   chat. A screen that fails to load hides everything; check it loaded.
 - A claim about mail needs `mail sent` before and after; count, thread and `inReplyTo`.
 - A claim that something happens once needs the second attempt and its refusal.
-
-## Benchmark
-
-`node scripts/kin-bench.ts --out <dir>` measures speed and prompt size on the `bench` seed: Ambermill
-at a busy year's size (a 2,000-message group with chart and choice cards, 500 tasks, 200 clients,
-300 docs, 12 months of invoices and expenses). It seeds its own instance (`bench`) from cold, then:
-
-- captures the real prompt of each turn kind on the dev server, with the scripted agent keeping
-  every prompt it is sent (`<verify dir>/capture-prompts`); tokens are UTF-8 bytes / 4;
-- restarts the server as an installed host runs it (`t3 serve`, the production web build it
-  serves itself) and times start-up and the hot reads;
-- walks the web client in the owner's headless Chrome (cold load, long chat, switching, the four
-  dock places, a task sheet, typing, scrolling, idle CPU) with WebSocket frames from CDP;
-- opens all five people's browsers and counts what each receives after one change.
-
-It writes `baseline-<commit>.json`, `.md` and `report.html`, then stops everything with `down`.
-A run takes about 15 minutes; `--runs <n>` sets samples per action (default 5), `--reuse` skips
-re-seeding, and `--only prompts` captures just the prompts and tool lists (about 4 minutes). A tool
-listed as deferred (`_meta` anthropic/alwaysLoad false) counts apart from the upfront ones. `--compare <old.json> [--threshold 15]` adds old, new and change per metric and flags
-what got worse. `--render <run.json> --findings <findings.json>` redraws the page with a written
-"what stands out" list (`[{title, number, cause, where, worth}]`). It never calls a model.
 
 ## Phone
 

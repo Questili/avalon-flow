@@ -41,19 +41,16 @@ import { KinServer } from "../../KinServer.ts";
 import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
 import { KinHandoff } from "../Handoff.ts";
 import { KinEventQueue } from "../KinEventQueue.ts";
-import { KinTeam } from "../../team/KinTeam.ts";
 import { KinLevelGate } from "../LevelGate.ts";
 import { LeadMemory, resolveLead } from "../LeadMemory.ts";
 import { readPeople } from "../peopleRead.ts";
 import { readKinComputer } from "../../host/agentRead.ts";
-import { readWhy } from "../../why/agentRead.ts";
+import { readWhy } from "../../agentReasons/agentRead.ts";
 import { updatePeople } from "../peopleUpdate.ts";
 import { setAway } from "../awaySet.ts";
 import { updateAgent } from "../agentUpdate.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { KinPushSender } from "../../push/KinPushSender.ts";
-import { pictureInputs } from "../../pictures/picture.ts";
-import { reviewVisual } from "../../pictures/visualReview.ts";
 import { KinLeadToolkit } from "./tools.ts";
 
 const isKinChatError = Schema.is(KinChatError);
@@ -114,8 +111,7 @@ export const controlSchedule = Effect.fn("KinLeadToolkit.controlSchedule")(funct
           isKinChatError(error) && error.reason === "not_found"
             ? new KinChatError({
                 reason: "not_found",
-                message:
-                  "No schedule or check-in matches that. If it's a workflow in a Space (space_read without space lists them by Space), pause, resume or run it with space_shape: space and workflow {action, target}.",
+                message: "No schedule or check-in matches that.",
               })
             : error,
         ),
@@ -230,16 +226,6 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
       );
     }),
   ),
-  team_open: McpToolAccess.actsAsCaller(
-    Effect.fn("KinLeadToolkit.teamOpen")(function* (input) {
-      return yield* (yield* KinTeam).open(yield* McpInvocationContext, input);
-    }),
-  ),
-  team_say: McpToolAccess.actsAsCaller(
-    Effect.fn("KinLeadToolkit.teamSay")(function* (input) {
-      return yield* (yield* KinTeam).say(yield* McpInvocationContext, input);
-    }),
-  ),
   kin_ask: McpToolAccess.actsAsCaller(
     Effect.fn("KinLeadToolkit.ask")(function* (input) {
       const lead = yield* resolveLead(yield* McpInvocationContext);
@@ -288,9 +274,6 @@ export const handlers = McpToolAccess.toLayer(KinLeadToolkit, {
           reason: "not_found",
           message: "Avalon Flow record not found.",
         });
-      const inputs = yield* pictureInputs(lead, lane.value.chatId, input.html);
-      const preview = yield* reviewVisual(wakeupId, input, inputs);
-      if (preview !== null) return preview;
       const page = {
         title: input.title,
         html: input.html,

@@ -68,7 +68,6 @@ import * as DesktopNotices from "../push/KinDesktopNotices.ts";
 import * as Devices from "../push/KinPushDevices.ts";
 import { layerTrusting } from "../push/KinPushPresence.testkit.ts";
 import * as KinPushSender from "../push/KinPushSender.ts";
-import * as KinWhy from "../why/KinWhy.ts";
 import * as TasksKeyChat from "../tasksKey/chat.ts";
 import * as TasksKeyTasks from "../tasksKey/tasks.ts";
 import * as OwnerClients from "./ownerClients.ts";
@@ -1132,7 +1131,6 @@ it.effect(
               getEnvironmentId: Effect.succeed(EnvironmentId.make("env_kin")),
             }),
           ),
-          Layer.provide(KinWhy.layer),
         );
         yield* Effect.gen(function* () {
           const sender = yield* KinPushSender.KinPushSender;

@@ -250,7 +250,6 @@ export const KIN_SPACE_COMMANDS = {
   newReceipt: "New receipt",
   addBills: "Add bills",
   exchangeRates: "Exchange rates",
-  exportClients: "Export clients",
   moneyDates: "All dates",
   moneySubscriptions: "Subscriptions",
   moneyBills: "Scanned bills",
@@ -710,34 +709,8 @@ export const KinSpaceOpenedRecord = Schema.Struct({
 });
 export type KinSpaceOpenedRecord = typeof KinSpaceOpenedRecord.Type;
 
-const SpaceProcess = Schema.Struct({
-  listArchived: Schema.optional(Schema.Literal(true)),
-  id: KinSpaceId,
-  name: Schema.String,
-  rev: NonNegativeInt,
-  status: Schema.Literals(["draft", "active", "paused"]),
-  summary: Schema.String,
-  manual: Schema.Boolean,
-  recordList: Schema.optional(KinSpaceList),
-  otherMaker: Schema.optional(Schema.String),
-  canRemoveOther: Schema.optional(Schema.Literal(true)),
-  latest: Schema.optional(Schema.String),
-  figures: Schema.optional(
-    Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
-  ),
-  review: Schema.optional(Schema.Struct({ run: Schema.String, question: Schema.String })),
-  /** The next unresolved run and step a retry repeats, independent of the latest outcome. */
-  retry: Schema.optional(Schema.String),
-  /** Failed steps can be stopped while paused, but are not waiting runs. */
-  canStopFailed: Schema.optional(Schema.Literal(true)),
-  /** Paused with runs still waiting, which the owner may stop. */
-  pending: Schema.optional(Schema.Literal(true)),
-  /** The tasks it makes, as its summary says, are Only me. */
-  onlyMe: Schema.optional(Schema.Literal(true)),
-});
 export const KinSpaceView = Schema.Struct({
   privateArchived: Schema.optional(Schema.Boolean),
-  processes: Schema.optional(Schema.Array(SpaceProcess)),
   space: KinSpaceId,
   team: Schema.optional(
     Schema.Struct({
@@ -963,7 +936,6 @@ export const KinSpaceListResult = Schema.Struct({
     Schema.Struct({
       id: KinSpaceId,
       icon: Schema.optional(KinSpaceIcon),
-      needsYou: Schema.optional(NonNegativeInt),
       name: Schema.String,
       rev: NonNegativeInt,
       /** Whether it is their own copy, rather than the starter one. */
@@ -1048,61 +1020,13 @@ export const KinSpaceOpInput = Schema.Union([
 ]);
 export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 
-const ArchiveWorkflows = Schema.Array(
-  Schema.Struct({
-    id: KinSpaceId,
-    rev: NonNegativeInt,
-    name: Schema.String,
-    pending: Schema.optional(Schema.Literal(true)),
-  }),
-);
-
-export type KinSpaceArchiveWorkflows = typeof ArchiveWorkflows.Type;
-
-/** Active workflows and those already paused with work still waiting. */
-export function kinSpaceArchiveWorkflows(
-  processes: KinSpaceView["processes"],
-): KinSpaceArchiveWorkflows {
-  return (processes ?? [])
-    .filter((flow) => flow.status === "active" || (flow.status === "paused" && flow.pending))
-    .map(({ id, rev, name, status }) => ({
-      id,
-      rev,
-      name,
-      ...(status === "paused" ? { pending: true as const } : {}),
-    }));
-}
-
 export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
-  processAction: Schema.optional(
-    Schema.Struct({
-      id: KinSpaceId,
-      rev: NonNegativeInt,
-      action: Schema.Literals([
-        "activate",
-        "pause",
-        "run",
-        "approve",
-        "decline",
-        "retry",
-        "stop",
-        "remove",
-      ]),
-      run: Schema.optional(Schema.String),
-      record: Schema.optional(Schema.Struct({ key: KinRecordKey, rev: NonNegativeInt })),
-      /** Turning on what the card showed as making Only me tasks (`onlyMe`). */
-      onlyMe: Schema.optional(Schema.Literal(true)),
-      requestId: KinRequestId,
-    }),
-  ),
   team: Schema.optional(Schema.Literal(true)),
   create: Schema.optional(
     Schema.Struct({ id: KinSpaceId, name: CustomLabel, list: Schema.optional(KinSpaceRegister) }),
   ),
   archive: Schema.optional(Schema.Boolean),
-  /** Active workflow ids shown on the archive confirmation. */
-  archiveActive: Schema.optional(Schema.Array(KinSpaceId)),
   field: Schema.optional(FieldEdit),
   editor: Schema.optional(
     Schema.Struct({ personId: KinPersonId, grant: Schema.Boolean, rev: NonNegativeInt }),
@@ -1152,15 +1076,12 @@ export const KinSpaceShapeResult = Schema.Union([
     rev: NonNegativeInt,
     /** Set when the change was made over an older revision and still fit the latest. */
     rebasedFrom: Schema.optional(NonNegativeInt),
-    /** Names visible to the person who archived the Space. Older hosts send only the receipt. */
-    pausedWorkflows: Schema.optional(Schema.Array(Schema.String)),
     receipt: Schema.String,
   }),
   Schema.Struct({
     ok: Schema.Literal(false),
     rev: NonNegativeInt,
     errors: Schema.Array(KinSpaceProblem),
-    archiveWorkflows: Schema.optional(ArchiveWorkflows),
   }),
 ]);
 export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;
@@ -1170,7 +1091,6 @@ export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;
  * they may read with their fields, what they may run from a block, and the slots.
  */
 export const KinSpaceCatalogue = Schema.Struct({
-  workflows: Schema.optional(Schema.String),
   spaces: KinSpaceListResult.fields.spaces,
   blocks: Schema.Array(Schema.Struct({ type: Schema.String, takes: Schema.String })),
   sources: Schema.Array(Schema.Struct({ list: KinSpaceList, fields: Schema.Array(KinSpaceField) })),
@@ -1426,7 +1346,6 @@ const OWNER_SLOTS: ReadonlySet<string> = new Set([
   "newReceipt",
   "addBills",
   "exchangeRates",
-  "exportClients",
   "moneyDates",
   "moneySubscriptions",
   "moneyBills",

@@ -34,7 +34,6 @@ it("a chat-only grant reaches Kin's methods and nothing else", () => {
         method.startsWith("kin.") &&
         method !== "kin.refreshes.announce" &&
         method !== "kin.host.cacheDaily" &&
-        method !== "kin.host.qualityDaily" &&
         method !== "kin.people.letDeviceBackIn",
     ),
   );

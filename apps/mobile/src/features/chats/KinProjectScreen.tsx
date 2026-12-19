@@ -23,7 +23,6 @@ import {
   KIN_PROJECT_REFUSED,
   KIN_PROJECT_LEAD,
   KIN_PROJECT_SHOWN,
-  kinCampaignResultOpens,
   kinProjectPageView,
   kinProjectTasks,
   kinWorkTimeline,
@@ -75,8 +74,7 @@ import {
 import { KinWorkHealthWord } from "./KinWorkLists";
 import { KinPlaceLists } from "./KinPlaceLists";
 import { KinFileList } from "./components/KinFileList";
-import { KinCampaignResultsSection } from "./KinMarketing";
-import { useKinSectionOn, useKinShell } from "./state/useKinShell";
+import { useKinShell } from "./state/useKinShell";
 import { kinSectionOffLine } from "@t3tools/client-runtime/kin/kinShell";
 import { KinProjectPeopleSection } from "./KinProjectPeopleScreen";
 import { kinClient } from "./state/kinClient";
@@ -96,7 +94,6 @@ import {
   type KinWorkDirectory,
   type KinWorkTarget,
 } from "./state/useKinWork";
-import { KinWorkProcesses } from "./KinSpaceProcesses";
 import { KinRecordFields } from "./KinRecordFields";
 import { KinSpaceInlineMenus } from "./KinSpaceInline";
 import { KinAsideNote, KinAttentionSection } from "./KinAttention";
@@ -262,7 +259,6 @@ function KinProjectBody(
   const openPlace = useKinOpenPlace(props);
   const mayUpdate = useAtomValue(kinClient.workProjectUpdate.permissionAtom(environmentId));
   const canNote = useAtomValue(kinClient.workProjectNote.permissionAtom(environmentId));
-  const dealsOn = useKinSectionOn(environmentId, "deals");
   const update = useAtomCommand(kinClient.workProjectUpdate, { reportFailure: false });
   const now = new Date(kinHostNowMs(useNowMinuteMs(), props.live.summary));
   const [problem, setProblem] = useState<KinWorkFormProblem | null>(null);
@@ -510,32 +506,7 @@ function KinProjectBody(
             }
           />
         }
-        results={
-          props.page.results === undefined ? null : (
-            <KinCampaignResultsSection
-              results={props.page.results}
-              audience={view.audience}
-              deals={dealsOn}
-              shell={shell}
-              onOpen={(id) => {
-                const opened = kinCampaignResultOpens(orgId, view.key, view.name, id);
-                navigation.navigate("KinMarketingList", {
-                  environmentId,
-                  orgId,
-                  title: opened.title,
-                  ...(opened.to === "contacts"
-                    ? { campaign: view.key }
-                    : opened.to === "deals"
-                      ? { campaign: view.key, deals: id === "won" ? "won" : "open" }
-                      : {
-                          cameFrom: opened.filter.cameFrom ?? "",
-                          show: id === "prospects" ? "prospects" : "clients",
-                        }),
-                });
-              }}
-            />
-          )
-        }
+        results={null}
         docs={
           <KinFileList
             environmentId={environmentId}
@@ -548,10 +519,7 @@ function KinProjectBody(
         attention={
           <>
             {props.inline ? null : (
-              <>
-                <KinWorkProcesses target={props} row={props.page.project} />
-                <KinRecordFields target={props} record={view.key} list="projects" />
-              </>
+              <KinRecordFields target={props} record={view.key} list="projects" />
             )}
             <KinAsideNote
               environmentId={environmentId}

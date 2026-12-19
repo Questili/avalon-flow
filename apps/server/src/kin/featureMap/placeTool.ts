@@ -261,8 +261,6 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
 }
 
 function phonePlace(place: Place, action: string | undefined) {
-  if (place.id === "space-workflows")
-    return "On the phone, open Settings › Spaces › the Space › Workflows.";
   if (place.id === "space-archive")
     return (
       "On the phone, open Settings › Spaces" +

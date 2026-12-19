@@ -1,4 +1,3 @@
-import { KIN_TEAM_ROOM_TEAM_ID } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -362,10 +361,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
       const recent = ctx.recent;
       const entries: Array<LeadContextEntry> = [];
       const groupDigest =
-        !ctx.continued &&
-        ctx.laneChat != null &&
-        ctx.laneChat.kind !== "direct" &&
-        ctx.laneChat.teamId !== KIN_TEAM_ROOM_TEAM_ID
+        !ctx.continued && ctx.laneChat != null && ctx.laneChat.kind !== "direct"
           ? yield* buildAddedAgentGroupDigest({
               orgId: ctx.orgId,
               chatId: ctx.laneChat.chatId,

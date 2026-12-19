@@ -11,7 +11,6 @@ import { DAY_MS } from "../durations.ts";
 import { ownerOnlyWakeup } from "../lead/Audience.testkit.ts";
 import * as KinRetention from "../persistence/KinRetention.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { KinSealed } from "../replay/sealed.ts";
 import * as QualityDaily from "./qualityDaily.ts";
 
 const orgId = KinOrgId.make("tidewater");
@@ -99,7 +98,7 @@ it.effect(
     }).pipe(Effect.provide(services)),
 );
 
-it.effect("events skip sealed replays, expire after 30 days and cannot fail the operation", () =>
+it.effect("events expire after 30 days and cannot fail the operation", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const write = record(orgId, "checkin_duplicate", false);
@@ -107,7 +106,6 @@ it.effect("events skip sealed replays, expire after 30 days and cannot fail the 
     yield* write;
     yield* TestClock.setTime(from);
     yield* write;
-    yield* write.pipe(Effect.provideService(KinSealed, { takenAt: from }));
     yield* TestClock.setTime(from + 30 * DAY_MS);
     yield* KinRetention.prune();
     assert.deepStrictEqual(yield* sql`SELECT at FROM kin_quality_events`, [{ at: from }]);

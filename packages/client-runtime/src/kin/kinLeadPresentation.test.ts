@@ -328,12 +328,7 @@ describe("kinWorkingAgents", () => {
     // A group's row names only the viewer, so it can't say which agent is on a run.
     ["a working group names nobody", [row(true)], [], []],
     // The leads list says which agents are on a run, reread when a group's flag flips.
-    [
-      "a group or the Team room it works in",
-      [row(true), row(false, "finance")],
-      ["finance"],
-      ["finance"],
-    ],
+    ["a group it works in", [row(true), row(false, "finance")], ["finance"], ["finance"]],
     ["a group's turn ended", [row(false), row(false, "finance")], ["finance"], []],
     ["a stale lead flag with no group working", [row(false, "finance")], ["finance"], []],
   ] as const)("%s", (_, chats, leads, working) => {

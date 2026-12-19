@@ -1,5 +1,4 @@
 import {
-  KIN_TEAM_ROOM_TEAM_ID,
   type KinChatId,
   type KinChatSummary,
   type KinChatTaskRef,
@@ -25,7 +24,6 @@ export interface KinChatPeers {
 export interface KinChatInboxSlice {
   readonly loaded: boolean;
   readonly summary: KinChatSummary | undefined;
-  readonly teamRoomId: KinChatId | null;
   readonly waiting: ReadonlyArray<KinWaitingItem> | null;
 }
 
@@ -138,24 +136,16 @@ export const kinChatQuiet = Atom.family((source: Atom.Atom<ChatResult>) => ({
 const EMPTY_INBOX_SLICE: KinChatInboxSlice = {
   loaded: false,
   summary: undefined,
-  teamRoomId: null,
   waiting: null,
 };
 
-const chatInboxOf = (
-  result: InboxResult,
-  chatId: KinChatId | null,
-  orgId: string,
-): KinChatInboxSlice => {
+const chatInboxOf = (result: InboxResult, chatId: KinChatId | null): KinChatInboxSlice => {
   if (result === null || !AsyncResult.isSuccess(result)) return EMPTY_INBOX_SLICE;
   const chats = result.value.value.chats ?? [];
   const waiting = result.value.value.waiting;
   return {
     loaded: true,
     summary: chatId === null ? undefined : chats.find((chat) => chat.chatId === chatId),
-    teamRoomId:
-      chats.find((chat) => chat.orgId === orgId && chat.teamId === KIN_TEAM_ROOM_TEAM_ID)?.chatId ??
-      null,
     waiting:
       waiting === undefined
         ? null
@@ -177,29 +167,19 @@ const sameWaiting = (
 
 const sameChatInbox = (a: KinChatInboxSlice, b: KinChatInboxSlice): boolean =>
   a === b ||
-  (a.loaded === b.loaded &&
-    a.summary === b.summary &&
-    a.teamRoomId === b.teamRoomId &&
-    sameWaiting(a.waiting, b.waiting));
+  (a.loaded === b.loaded && a.summary === b.summary && sameWaiting(a.waiting, b.waiting));
 
 const kinChatInboxFamily = Atom.family((source: Atom.Atom<InboxResult>) =>
-  Atom.family((key: string) => {
-    const sep = key.indexOf("\0");
-    const orgId = key.slice(0, sep);
-    const rawChatId = key.slice(sep + 1);
-    const chatId = rawChatId === "" ? null : (rawChatId as KinChatId);
-    return Atom.make((get) => chatInboxOf(get(source), chatId, orgId)).pipe(
-      Atom.withEquality(sameChatInbox),
-    );
-  }),
+  Atom.family((chatId: KinChatId | null) =>
+    Atom.make((get) => chatInboxOf(get(source), chatId)).pipe(Atom.withEquality(sameChatInbox)),
+  ),
 );
 
 /** One chat's slice of the inbox stream, blind to other chats' summaries and waiting items. */
 export const kinChatInbox = (
   source: Atom.Atom<InboxResult>,
   chatId: KinChatId | null,
-  orgId: string,
-): Atom.Atom<KinChatInboxSlice> => kinChatInboxFamily(source)(`${orgId}\0${chatId ?? ""}`);
+): Atom.Atom<KinChatInboxSlice> => kinChatInboxFamily(source)(chatId);
 
 const NO_WORKING_CHATS: ReadonlyArray<KinChatId> = [];
 

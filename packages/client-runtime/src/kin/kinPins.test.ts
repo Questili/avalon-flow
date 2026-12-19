@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
-  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatError,
   KinChatId,
@@ -360,10 +359,6 @@ describe("pinned cards", () => {
       chat("chat-company", {
         title: "Tidewater Freight",
         teamId: KIN_COMPANY_CHAT_TEAM_ID,
-      }),
-      chat("chat-room", {
-        title: "Team room",
-        teamId: KIN_TEAM_ROOM_TEAM_ID,
       }),
     ];
     const directory: KinDirectory = {

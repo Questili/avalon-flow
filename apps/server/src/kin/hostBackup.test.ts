@@ -1860,17 +1860,6 @@ it.effect("keeps skipped-work status through quiet restarts", () =>
         (${orgId}, 'gap', 'mail', 'gap', ${start - HOUR}, ${start}, 'gap', 'settled', 'gap'),
         (${orgId}, 'duplicate', 'mail', 'm4', ${start - HOUR}, ${start}, 'other', 'settled',
           'also recorded in another connected mailbox')`;
-    yield* sql`INSERT INTO kin_discussions
-      (org_id, discussion_id, chat_id, topic, question, decider_agent_id, opened_by_agent_id,
-        origin, state, created_at, last_at, open_key)
-      VALUES (${orgId}, 'TD-1', 'rhea-finance', 'Topic', 'Question', 'chief', 'chief',
-        'owner', 'open', ${start}, ${start}, 'message:team-open')`;
-    yield* sql`INSERT INTO kin_messages
-      (org_id, chat_id, message_id, seq, author_kind, author_member_id, author_person_id,
-        author_role, kind, body, mentions_json, status, created_at, discussion_id)
-      VALUES (${orgId}, 'rhea-finance', 'team-open', 1, 'human', 'm-rhea-finance', 'rhea',
-        'owner', 'text', 'Question', '[]', 'posted',
-        ${DateTime.formatIso(DateTime.makeUnsafe(start - HOUR))}, 'TD-1')`;
     yield* OfflineCatchUp.deliverPending();
     const first =
       "Avalon Flow was offline from 12:59 pm to 4:00 pm. Caught up 3 messages; 3 older messages, 2 scheduled runs and 1 check-in were skipped. Open the affected chat or scheduled task to try the work again.";

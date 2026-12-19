@@ -895,7 +895,7 @@ const make = Effect.gen(function* () {
   };
 
   const GROUP_HANDOFF_REFUSAL =
-    "Agents don't hand off inside a group. Suggest that the person name the other agent with @, or use kin_take_private or team_open instead.";
+    "Agents don't hand off inside a group. Suggest that the person name the other agent with @, or use kin_take_private instead.";
 
   const takePrivate = Effect.fn("KinHandoff.takePrivate")(function* (
     scope: McpInvocationScope,

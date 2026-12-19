@@ -206,25 +206,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "chat-pictures",
-    "name": "Pictures an agent designs or generates, sent as image files and kept in Files",
-    "web": [
-      "chat"
-    ],
-    "phone": [
-      "tab:chats",
-      "KinChat"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A picture is drawn on the host from one page of HTML at a named size, or generated from a prompt by the picture service and counted toward its monthly limit, and arrives under the reply as an image; it is also a doc whose versions are each picture. A teammate's picture is theirs, the owner's and the chat's readers', and no one else's.",
-    "form": false
-  },
-  {
     "id": "chat-pages",
     "name": "Long replies as pages, briefs, and names that open what they name",
     "web": [
@@ -285,7 +266,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "T3's own request_secret and its card, drawn in the owner's or a co-owner's own chat with the agent on a turn their own typed message or tap started, waiting on them alone. Only their session can answer it; anyone else is told it doesn't exist. A connection's key goes through kin_connection_key: the card's one-use reference is spent by Avalon Flow in the same call and saved as that connection's key, so no file and no agent ever holds it. Any other value goes to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within 25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value): the agent points them to Settings → Connections. Refused in a group, the Team room, a task's chat, words Kin copied from a group, a scheduled run or a coding agent's message.",
+    "note": "T3's own request_secret and its card, drawn in the owner's or a co-owner's own chat with the agent on a turn their own typed message or tap started, waiting on them alone. Only their session can answer it; anyone else is told it doesn't exist. A connection's key goes through kin_connection_key: the card's one-use reference is spent by Avalon Flow in the same call and saved as that connection's key, so no file and no agent ever holds it. Any other value goes to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within 25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value): the agent points them to Settings → Connections. Refused in a group, a task's chat, words Kin copied from a group, a scheduled run or a coding agent's message.",
     "form": false
   },
   {
@@ -329,26 +310,6 @@ export const KIN_PLACES = [
       "member": "both"
     },
     "note": "A relay reads as the person's, carried by the agent (\"Sent by Rhea Kapoor\", via Chief of staff; the push says \"Rhea, via Chief of staff\"), both ways.",
-    "form": false
-  },
-  {
-    "id": "team-room",
-    "name": "Agents settle something in the Team room and tell the owner once",
-    "web": [
-      "home",
-      "chat"
-    ],
-    "phone": [
-      "tab:chats",
-      "KinChat"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Not listed in Chats. Only owners and co-owners can open the discussion history from its outcome.",
     "form": false
   },
   {
@@ -448,48 +409,6 @@ export const KIN_PLACES = [
       "member": "none"
     },
     "note": "Only the owner or a co-owner confirms; one Confirm sends once.",
-    "form": false
-  },
-  {
-    "id": "social-week",
-    "name": "Plan a week of social posts, confirmed on one card",
-    "web": [
-      "chat",
-      "card:Social week"
-    ],
-    "phone": [
-      "tab:chats",
-      "KinChat",
-      "card:Social week"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "The Social agent drafts from last week's numbers; one card per group, nothing scheduled before Confirm, Undo until it goes out; on a client's week the owner's Confirm is the one approval, and Make a preview gives a PDF to send the client.",
-    "form": false
-  },
-  {
-    "id": "social-pack",
-    "name": "A ready-to-post pack, with a reminder at its time",
-    "web": [
-      "chat",
-      "card:Social pack"
-    ],
-    "phone": [
-      "tab:chats",
-      "KinChat",
-      "card:Social pack"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "For what Avalon Flow can't post itself, connected or not.",
     "form": false
   },
   {
@@ -1773,28 +1692,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "marketing-list",
-    "name": "A campaign's results, a tag's list, and Export list",
-    "web": [
-      "clients",
-      "?project",
-      "dialog:List"
-    ],
-    "phone": [
-      "tab:clients",
-      "KinProject",
-      "KinMarketingList"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A campaign is a project. Its results, lists and exports hold only what the reader sees in Clients; without Clients there are no results, tag lists or exports, lead or not. On the web the owner level exports the clients list from the bar's Add menu (\"Export this list\", beside Import); a teammate keeps Export list under the list.",
-    "form": false
-  },
-  {
     "id": "project-people",
     "name": "Who is on a project",
     "web": [
@@ -2312,26 +2209,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "developer-panel",
-    "name": "Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen",
-    "web": [
-      "settings",
-      "section:Developer"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinDeveloper"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Off until turned on per device. The web opens it from a corner marker, the palette, its shortcut and a hint beside a reply; the phone from Settings and a reply's or message's long-press sheet. On the web it also lists Keyboard shortcuts, Environments and All app settings under This computer.",
-    "form": false
-  },
-  {
     "id": "kins-computer",
     "name": "Avalon Flow's computer, its space and backups, what stops agents now, and the fixes",
     "web": [
@@ -2348,7 +2225,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Status first: each area (memory, backups, space, last restart, AI account plans, agents, connections) as fine, needs attention or failing, attention first, or one line when all is fine; it also shows what no longer reaches chat, such as quiet restarts and retrying failures. A restart that skipped work has Mark as handled. Then space with what uses it, the last good backup, turns running and what fails with its cause, the version and the last restart, with Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in the owner's chat with Chief of staff, which closes itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and Backups. The web developer panel's Allowances header links here.",
+    "note": "Status first: each area (memory, backups, space, last restart, AI account plans, agents, connections) as fine, needs attention or failing, attention first, or one line when all is fine; it also shows what no longer reaches chat, such as quiet restarts and retrying failures. A restart that skipped work has Mark as handled. Then space with what uses it, the last good backup, turns running and what fails with its cause, the version and the last restart, with Free up space now, Back up now and Try again. The same taps sit on the one notice per cause in the owner's chat with Chief of staff, which closes itself when the cause clears. A server that is not an Avalon Flow host hides Free up space now and Backups.",
     "form": false
   },
   {
@@ -2410,23 +2287,6 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "recommendations",
-    "name": "Recommendations, a setting Avalon Flow suggests changing",
-    "web": [
-      "settings",
-      "section:Recommendations"
-    ],
-    "phone": [],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "When the same hold-up keeps happening and a setting would end it, Avalon Flow puts one silent card in the owner's chat with Chief of staff (so it waits in Needs you); Do it makes the same change the setting's own control makes: a teammate's access to an agent, the daily limit one step up, resuming a paused connection or agent, or counting a bank alert address's mail. On web, the owner and co-owners can see each suggestion and its outcome in Settings. A done one opens its setting. A put-off one can be asked again, except a bank alert address, which must be added again. The cards still come to the owner's Needs you on web and phone.",
-    "form": false
-  },
-  {
     "id": "check-ins",
     "name": "Add, change or pause a check-in",
     "synonyms": [
@@ -2483,26 +2343,6 @@ export const KIN_PLACES = [
     },
     "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and web's Check-ins lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
     "form": true
-  },
-  {
-    "id": "watches",
-    "name": "Avalon Flow keeps watch, the line on a watched record and What Avalon Flow checked",
-    "web": [
-      "settings",
-      "section:What Avalon Flow checked"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinWatchLog"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The line sits under a watched record's header (invoices and other entries, tasks, clients, deals, docs) with Look now, Stop watching or Watch again, and opens the log too. A teammate sees only watches on their own things, never money; their log says when there are none. The log shows today in full; Earlier adds each day before as one counted row that opens in place. When Avalon Flow's computer doesn't answer, the last list this device had stays, with when it is from and Try again.",
-    "form": false
   },
   {
     "id": "connections",
@@ -2619,95 +2459,6 @@ export const KIN_PLACES = [
     },
     "note": "Their agent can also ask for a new key on a card only they answer, in their own chat.",
     "form": true
-  },
-  {
-    "id": "social-accounts",
-    "name": "Social accounts, our own and each client's",
-    "web": [
-      "settings",
-      "section:Connections",
-      "section:Social accounts"
-    ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionService"
-    ],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "One key per group, limited to one profile at the service; a broken connection says why.",
-    "form": false
-  },
-  {
-    "id": "pictures-service",
-    "name": "A picture service and its monthly limit",
-    "web": [
-      "settings",
-      "section:Connections",
-      "section:Pictures"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinConnections",
-      "KinConnectionService"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "One key, kept on the host and never shown again; the count is kept with No limit too.",
-    "form": false
-  },
-  {
-    "id": "social-connect",
-    "name": "Connect social accounts with a profile key",
-    "web": [
-      "settings",
-      "section:Connections",
-      "section:Social accounts",
-      "dialog:Connect social accounts"
-    ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionService",
-      "KinSocialConnect"
-    ],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "social-link",
-    "name": "Send a connect link for an account",
-    "web": [
-      "settings",
-      "section:Connections",
-      "section:Social accounts",
-      "button:Send a connect link"
-    ],
-    "phone": [
-      "KinConnections",
-      "KinConnectionService",
-      "KinSocialLink"
-    ],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": false
   },
   {
     "id": "connection-add",
@@ -3128,6 +2879,28 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-record-actions",
+    "name": "Review and run a register action",
+    "web": [
+      "home",
+      "section:Spaces",
+      "dialog:Review changes"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinBarPlaces",
+      "KinSpace"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Only actions offered on the open record are available. Held changes require the same person's confirmation.",
+    "form": false
+  },
+  {
     "id": "space-archive",
     "name": "Archive or restore a Space",
     "synonyms": [
@@ -3153,35 +2926,6 @@ export const KIN_PLACES = [
       "member": "both"
     },
     "note": "For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.",
-    "form": false
-  },
-  {
-    "id": "space-workflows",
-    "name": "Space workflows",
-    "synonyms": [
-      "Workflows",
-      "Pause workflow",
-      "Resume workflow",
-      "Run workflow"
-    ],
-    "web": [
-      "home",
-      "section:Spaces",
-      "section:Workflows"
-    ],
-    "phone": [
-      "SettingsKin",
-      "KinBarPlaces",
-      "KinSpace",
-      "section:Workflows"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
     "form": false
   },
   {
@@ -3314,7 +3058,7 @@ export const KIN_PLACES = [
       "lead": "web",
       "member": "web"
     },
-    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets, restart watches and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. At most three live keys, 30 days each. Settings → Profile on the web shows the same section.",
+    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/kin/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. At most three live keys, 30 days each. Settings → Profile on the web shows the same section.",
     "form": false
   },
   {

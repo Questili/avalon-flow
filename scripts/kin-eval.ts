@@ -301,7 +301,7 @@ const printUsage = () => {
       "Subcommands:",
       "  dry              Validate every kin*.ndjson case (legacy + session + Gemini) + standalone + day-in-the-life dry runs",
       "  orphans          Report all kin*.ndjson & standalone suites missing from evals/package.json (pass --run to execute)",
-      "  day-in-the-life  Run the 7-scenario real-DB multi-turn Day-in-the-Life suite (--dry-run | --live --model gemini-2.5-pro)",
+      "  day-in-the-life  Run the 7-scenario real-DB multi-turn Day-in-the-Life suite (--dry-run | --live --model gemini-4-neon)",
       "  all              Run every auto-discovered kin*.ndjson file (Gemini by default, or --model claude-*/gpt-*)",
       "  small-models     Run all 3 standalone small-model suites (kin-first-reader, kin-mail-digest, kin-bank-alert)",
       "  compare          Compare baseline and candidate eval run folders (delegates to evals/mcp-tool-use/compare.ts)",

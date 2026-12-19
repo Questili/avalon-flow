@@ -520,7 +520,7 @@ it.effect("shows a pinned project to exactly the people its own page opens for",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("keeps a pin to its chat and out of archived groups and the Team room", () =>
+it.effect("keeps a pin to its chat and out of archived groups", () =>
   Effect.gen(function* () {
     const { sql, rhea, meera, zoya, pins, input, addZoya, create } = yield* setup;
     yield* addZoya;
@@ -546,10 +546,7 @@ it.effect("keeps a pin to its chat and out of archived groups and the Team room"
       [],
     );
     assert.lengthOf((yield* pins.list([rhea], input)).pins, 1);
-    yield* sql`UPDATE kin_chats SET team_id = 'team-room' WHERE chat_id = ${input.chatId}`;
-    assert.strictEqual((yield* Effect.flip(pins.list([zoya], input))).reason, "not_found");
-    assert.lengthOf((yield* pins.list([rhea], input)).pins, 1);
-    yield* sql`UPDATE kin_chats SET team_id = NULL, archived_at = 1 WHERE chat_id = ${input.chatId}`;
+    yield* sql`UPDATE kin_chats SET archived_at = 1 WHERE chat_id = ${input.chatId}`;
     for (const who of [rhea, zoya])
       assert.strictEqual((yield* Effect.flip(pins.list([who], input))).reason, "not_found");
     assert.strictEqual(

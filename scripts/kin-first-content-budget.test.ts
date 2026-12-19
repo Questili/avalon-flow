@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { firstPaintMedian } from "./kin-bench/stats.ts";
 import {
+  firstPaintMedian,
   evaluateFirstContent,
   checkFirstContentBudget,
   formatFirstContentTable,

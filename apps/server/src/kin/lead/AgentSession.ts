@@ -37,8 +37,6 @@ import { isT3Tool } from "./t3Calls.ts";
 import { isDiscoveryTool } from "./toolCatalog.ts";
 import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
 import { wakeupOfActiveRun, wakeupOfRuns } from "../chat/wakeupRuns.ts";
-import { isSocialTool } from "../social/mcp.ts";
-import { socialSeatThread } from "../social/seat.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { seatOf } from "./characterDefaults.ts";
@@ -296,23 +294,6 @@ export const workerToolScope = (name: string) => {
   return leadT3Tools.has(name) || name === McpToolExposure.TOOL_SEARCH ? "any" : "none";
 };
 
-/** A draft also shows in any lead's personal chat; the rest stay with Social. */
-const onSocialSeat = Effect.fn("KinAgentSession.onSocialSeat")(
-  function* (threadId: ThreadId, drafting: boolean) {
-    // Optional, so the endpoint's list needs no Kin server where Kin is off.
-    const services = Option.flatMap(yield* Effect.serviceOption(KinServer), (kin) => kin.services);
-    if (Option.isNone(services)) return false;
-    return yield* socialSeatThread(threadId, drafting).pipe(
-      Effect.provideService(SqlClient.SqlClient, Context.get(services.value, SqlClient.SqlClient)),
-    );
-  },
-  Effect.catchCause((cause) =>
-    Effect.logWarning("Kin social tool visibility failed; hiding", { cause }).pipe(
-      Effect.as(false),
-    ),
-  ),
-);
-
 /** The remit of the lead whose live own thread this is, and those of its org's other live leads. */
 const threadSeat = Effect.fn("KinAgentSession.threadSeat")(
   function* (threadId: ThreadId) {
@@ -404,7 +385,6 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   )
     return false;
   if (isKinGitHubTool(name)) return LOGIN_GITHUB_TOOLS.has(name) && (yield* loginConnected);
-  if (isSocialTool(name)) return yield* onSocialSeat(threadId, name === "social_draft");
   if (seatHomeOf(name) !== undefined) {
     const lead = yield* threadSeat(threadId);
     return lead === undefined || !leftToHome(name, lead);

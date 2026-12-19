@@ -178,7 +178,6 @@ export const OUTSIDE_TOOLS = {
   message_replace: "allowed",
   kin_chart: "allowed",
   kin_visual: "allowed",
-  kin_picture: "allowed",
   kin_chat_read: "allowed",
   // Only on its person's own typed message in their own chat; hits read after outside text are marked.
   kin_chat_search: "allowed",
@@ -196,10 +195,6 @@ export const OUTSIDE_TOOLS = {
   away_set: "allowed",
   // The event each makes carries the turn's stamp, so the turn it starts reads as outside.
   kin_hand_off: "allowed",
-  // Stays inside the company; `KinTeam` stamps every woken turn with the opener's outside stamp.
-  team_open: "allowed",
-  // A turn's words, as kin_chat_post; the turns it wakes act only inside the company.
-  team_say: "allowed",
   // Carries only the person's stored message, never what the turn read.
   kin_take_private: "allowed",
   // Words to one person of the company: after outside text they wait on the asker's card.
@@ -309,12 +304,6 @@ export const OUTSIDE_TOOLS = {
   kin_connection_key: personTurn,
   // Only a card, from its asker's own typed message: nothing activates until they tap Turn on.
   mail_rule: "allowed",
-  // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
-  social_read: "allowed",
-  social_lookup: "allowed",
-  social_draft: "allowed",
-  social_week: "allowed",
-  social_pack: "allowed",
   ...SALES_OUTSIDE_TOOLS,
   // Clones and project changes, browser and device driving, rendered HTML (`OUTSIDE_HTML_REFUSAL`),
   // attachment uploads, PR watches and guide writes, and secret requests stay refused.
@@ -878,32 +867,6 @@ export const messageOutsideStamp = Effect.fn("KinOutsideContent.messageOutsideSt
   const postedAt = Date.parse(row.createdAt);
   return Number.isFinite(postedAt) && row.readAt <= postedAt ? row.source : undefined;
 });
-
-/**
- * The first outside-read stamp among any turn that posted a message in `discussionId` after
- * reading outside text, so a later clean turn deciding the discussion cannot launder it.
- */
-export const discussionOutsideStamp = Effect.fn("KinOutsideContent.discussionOutsideStamp")(
-  function* (orgId: KinOrgId, discussionId: string) {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{
-      createdAt: string;
-      readAt: number;
-      source: string;
-    }>`SELECT m.created_at AS "createdAt", r.read_at AS "readAt", r.source
-      FROM kin_messages m
-      JOIN kin_wakeup_outside_reads r
-        ON r.org_id = m.org_id
-        AND r.wakeup_id = COALESCE(m.posting_wakeup_id, m.source_wakeup_id)
-      WHERE m.org_id = ${orgId} AND m.discussion_id = ${discussionId}
-      ORDER BY m.seq, m.rowid`;
-    for (const row of rows) {
-      const postedAt = Date.parse(row.createdAt);
-      if (Number.isFinite(postedAt) && row.readAt <= postedAt) return row.source;
-    }
-    return undefined;
-  },
-);
 
 /** The outside-read stamp of a legacy `kin_questions` row: its own stamp, else its card's turn. */
 export const questionOutsideStamp = Effect.fn("KinOutsideContent.questionOutsideStamp")(function* (

@@ -80,9 +80,7 @@ function KinPhoneTabs(target: KinWorkTarget) {
         : page === "list"
           ? tab === `list:${id}`
           : current === tab;
-    const space = spaces.find((one) => one.id === kinNavRowOf(tab) && !one.archived);
-    const badgeCount =
-      tab === "chats" ? unread : tab === "tasks" ? (tasksNeedYou ?? 0) : (space?.needsYou ?? 0);
+    const badgeCount = tab === "chats" ? unread : tab === "tasks" ? (tasksNeedYou ?? 0) : 0;
     const badge = kinAttentionBadge(badgeCount);
     const urgent = tab !== "chats";
     const badgeAria =

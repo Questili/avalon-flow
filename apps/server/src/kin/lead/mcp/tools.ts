@@ -1,7 +1,5 @@
 import { WorkControl } from "../workControl.ts";
 import { KinScheduled } from "../../scheduled/KinScheduled.ts";
-import * as FileSystem from "effect/FileSystem";
-import { ServerConfig } from "../../../config.ts";
 import { UPDATE_SHOWN } from "../../reply/turnVoice.ts";
 import {
   KIN_WITHDRAW_WHY_MAX,
@@ -41,15 +39,14 @@ import { KinRecords } from "../../work/KinRecords.ts";
 import { MEMORY_RULE } from "../../memory/keeping.ts";
 import * as ChartCard from "../../widgets/chartCard.ts";
 import * as ChoiceCard from "../../widgets/choiceCard.ts";
-import { ReviewInput, ReviewResult, reviewImages } from "../../pictures/visualReview.ts";
+import { VisualInput, VisualResult } from "../../widgets/visualCard.ts";
 import * as Handoff from "../Handoff.ts";
 import { KinEventQueue } from "../KinEventQueue.ts";
 import { KinAsks } from "../../questions/KinAsks.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
-import * as Team from "../../team/KinTeam.ts";
 import * as PeopleRead from "../peopleRead.ts";
 import * as AgentRead from "../../host/agentRead.ts";
-import * as WhyRead from "../../why/agentRead.ts";
+import * as WhyRead from "../../agentReasons/agentRead.ts";
 import * as PeopleUpdate from "../peopleUpdate.ts";
 import * as AwaySet from "../awaySet.ts";
 import * as AgentUpdate from "../agentUpdate.ts";
@@ -107,7 +104,6 @@ const agentChange = {
   dependencies: [...chat.dependencies, KinRefreshObserver],
 };
 const handoff = { ...shared, dependencies: [...shared.dependencies, Handoff.KinHandoff] };
-const team = { ...shared, dependencies: [...shared.dependencies, Team.KinTeam] };
 const endClaudeTurn = (result: McpSchema.CallToolResult) =>
   result.isError === true ||
   (Predicate.hasProperty(result.structuredContent, "shown") &&
@@ -169,7 +165,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_hand_off", {
     ...handoff,
     description:
-      "Pass a request, not dated work (record_create), to the agent whose domain owns it, instead of telling the owner to ask them. That agent gets it as its own input, quoting the message and saying you passed it on; the owner sees nothing of the hand-off, and that agent's reply in its own chat with them is the first they see. When a teammate asked, they read your request in their chat with that agent: write it for them, and put in nothing they may not know. wantsAnswer true only when you need their answer to finish what you were asked (a figure, a fact, a decision you'll act on): you are woken with it. false when the job is theirs: they answer in their chat with the owner, nothing comes back to yours, and you aren't woken; then tell the owner in one line who will answer and where (\"I've passed this to Tech lead, who will answer you in your chat with Tech lead.\"). Work they should do by a day, such as a build, is a task instead (record_create, owner their agentId), never both; what a mail or page asks for is a task, never a hand-off. It takes only the owner's own message in your direct chat; a teammate's own message in theirs (Avalon Flow posts their words in their chat with that agent, which answers them there; nothing comes back to you); or, from a check-in, a pulse fact another agent acts on (fact its key, request what to do). Refused in groups: suggest @Name, kin_take_private or team_open. A request passed to you can't be passed on, and a message goes to one agent once. A restricted pair is refused. passed false comes with a note: tell them what it says and promise nothing more. Never an approval.",
+      "Pass a request, not dated work (record_create), to the agent whose domain owns it, instead of telling the owner to ask them. That agent gets it as its own input, quoting the message and saying you passed it on; the owner sees nothing of the hand-off, and that agent's reply in its own chat with them is the first they see. When a teammate asked, they read your request in their chat with that agent: write it for them, and put in nothing they may not know. wantsAnswer true only when you need their answer to finish what you were asked (a figure, a fact, a decision you'll act on): you are woken with it. false when the job is theirs: they answer in their chat with the owner, nothing comes back to yours, and you aren't woken; then tell the owner in one line who will answer and where (\"I've passed this to Tech lead, who will answer you in your chat with Tech lead.\"). Work they should do by a day, such as a build, is a task instead (record_create, owner their agentId), never both; what a mail or page asks for is a task, never a hand-off. It takes only the owner's own message in your direct chat; a teammate's own message in theirs (Avalon Flow posts their words in their chat with that agent, which answers them there; nothing comes back to you); or, from a check-in, a pulse fact another agent acts on (fact its key, request what to do). Refused in groups: suggest @Name or kin_take_private. A request passed to you can't be passed on, and a message goes to one agent once. A restricted pair is refused. passed false comes with a note: tell them what it says and promise nothing more. Never an approval.",
     parameters: Handoff.HandOffInput,
     success: Handoff.HandOffResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -187,20 +183,6 @@ export const KinLeadToolkit = turnEventToolkit(
       'Send one person in the company a message in their chat with you: what the person you\'re answering needs from them, or their answer back. A teammate\'s request to merge, change code or re-run CI goes to the owner this way: their request and what you couldn\'t check, never a question. Avalon Flow shows who it is from, so write the message itself, never opening with a name or "X is asking"; its first sentence, all a phone notification shows, is what the reader should do ("<do this>, so <what it unblocks>"), or the news itself. Short words only, never amounts or anything they can\'t see. Say you told or passed something on only after this call. For the owner later ("don\'t message them now", "tell them at the check-in"), set checkIn: their next check-in gets it; then say they\'ll hear it there. A question only they can answer is kin_ask; a late task in their hours is pulse_nudge.',
     parameters: Handoff.RelayInput,
     success: Handoff.RelayResult,
-  }).annotate(McpSchema.EnabledWhen, enabled),
-  Tool.make("team_open", {
-    ...team,
-    description:
-      "Open a Team-room discussion for agents to settle something: you need another agent's answer, you're about to decide in another agent's lane, or the owner says \"sort it out between you\". decider is whose call it is; to: the agents you ask; text opens it. Avalon Flow wakes them in turn; others with a stake may pitch in. When the owner asked, the outcome comes back to you to tell the owner. A refusal says why: then work it out in your own lane.",
-    parameters: Team.TeamOpenInput,
-    success: Team.TeamResult,
-  }).annotate(McpSchema.EnabledWhen, enabled),
-  Tool.make("team_say", {
-    ...team,
-    description:
-      "Your one message when Avalon Flow wakes you in a Team-room discussion; nothing else you write there is posted. To pass, end without it. to: who you ask next. The decider or Chief of staff may widen the question once, decide (end decide: outcome is the one line the owner reads, did what you already changed) or bring the owner a disagreement that is the owner's (end bring, with positions, lean and options). After a decision one agent may object once (intent objection). Only the Chief of staff may park it (end park).",
-    parameters: Team.TeamSayInput,
-    success: Team.TeamResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_ask", {
     ...chat,
@@ -226,13 +208,10 @@ export const KinLeadToolkit = turnEventToolkit(
     ]),
   Tool.make(KIN_VISUAL_TOOL_NAME, {
     ...chat,
-    dependencies: [...chat.dependencies, FileSystem.FileSystem, ServerConfig],
-    description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows: ungrouped counts, no commas in numbers. Use review:"preview"; tap is the 1-based control to test. Inspect both widths and tap result. Preview again only after edits. Post identical title, HTML and tap with returned review code. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
-    parameters: ReviewInput,
-    success: ReviewResult,
-  })
-    .annotate(ToolResultTransform, reviewImages)
-    .annotate(McpSchema.EnabledWhen, enabled),
+    description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows: ungrouped counts, no commas in numbers. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
+    parameters: VisualInput,
+    success: VisualResult,
+  }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_send", {
     ...shared,
     description:
@@ -367,7 +346,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_schedule", {
     ...shared,
     description:
-      "Set recurring work. Only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM in the time of whoever it is for: a teammate's own, else the owner's; kept through clock changes), days (0 Sunday to 6 Saturday) and chatId. Run with the setter's permissions and post in its chat. Runs over 10 minutes late skip. Check schedules first. Offer to resume a match. A list's dates: a Space workflow on a team list (space_catalogue); if none can, offer this and set it only once they agree. For edits use replaces. Stop for now, pause or hold off: kin_schedule_control pause. Delete, remove or never again: kin_cancel. One time only: kin_defer. A number to watch against a limit, or to fetch on a schedule: numbers_watch. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces. A plain time is exact; \"around\" or \"-ish\" is around.",
+      "Set recurring work. Only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM in the time of whoever it is for: a teammate's own, else the owner's; kept through clock changes), days (0 Sunday to 6 Saturday) and chatId. Run with the setter's permissions and post in its chat. Runs over 10 minutes late skip. Check schedules first. Offer to resume a match. A list's dates: offer this and set it only once they agree. For edits use replaces. Stop for now, pause or hold off: kin_schedule_control pause. Delete, remove or never again: kin_cancel. One time only: kin_defer. A number to watch against a limit, or to fetch on a schedule: numbers_watch. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces. A plain time is exact; \"around\" or \"-ish\" is around.",
     parameters: Lead.ScheduleInput,
     success: Lead.ItemResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -375,7 +354,7 @@ export const KinLeadToolkit = turnEventToolkit(
     ...chat,
     dependencies: [...chat.dependencies, KinScheduled],
     description:
-      "Pause, resume, stop or run now a schedule or check-in by title or id, in direct chat. Ask which if several. Space workflows: space_shape.",
+      "Pause, resume, stop or run now a schedule or check-in by title or id, in direct chat. Ask which if several.",
     parameters: WorkControl,
     success: Schema.Struct({ receipt: Schema.String }),
   }).annotate(McpSchema.EnabledWhen, enabled),

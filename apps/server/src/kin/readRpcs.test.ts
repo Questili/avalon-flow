@@ -7,7 +7,6 @@ import {
   type EnvironmentAuthorizationError,
   type KinChatError,
   KinAgentId,
-  KinChatId,
   type KinAskId,
   KinPersonId,
   type KinRpcs,
@@ -32,7 +31,6 @@ import * as Kin from "./layer.ts";
 import { kinHostDependencies } from "./lead/layer.testkit.ts";
 import { KIN_READ_RPCS, type KinReadRpc } from "./readRpcs.ts";
 import { makeKinHandlers } from "./rpcHandlers.ts";
-import { KinWhy } from "./why/KinWhy.ts";
 import * as KinPulse from "./pulse/KinPulse.ts";
 
 // A file database with real auth + SessionStore, so the WAL reader pool runs as on a host.
@@ -175,21 +173,10 @@ const cases = (
   "kin.work.receipts": { payload: { orgId }, member: false },
   "kin.work.lists": { payload: { orgId }, member: false },
   "kin.refreshes.subscribe": { payload: { orgId }, member: true },
-  "kin.watches.list": { payload: { orgId }, member: true },
-  "kin.watches.followUps": { payload: { orgId }, member: true },
-  "kin.watches.log": { payload: { orgId }, member: true },
   "kin.org.get": { payload: { orgId }, member: true },
   "kin.leads.list": { payload: { orgId }, member: true },
   "kin.host.statusList": { payload: { orgId }, member: false },
   "kin.asks.get": { payload: { askId: "ASK-999" satisfies KinAskId }, member: true },
-  "kin.blocks.top": { payload: { orgId, days: 7 }, member: false },
-  "kin.blocks.recent": { payload: { orgId, days: 7 }, member: false },
-  "kin.why.turns": { payload: { orgId }, member: false },
-  "kin.why.health": { payload: { orgId }, member: false },
-  "kin.why.held": { payload: { orgId }, member: false },
-  "kin.why.push": { payload: { orgId }, member: false },
-  "kin.why.chat": { payload: { orgId, chatId: KinChatId.make("fixture-chat") }, member: false },
-  "kin.why.triggers": { payload: { orgId }, member: false },
 });
 
 /** An answer, or a stream's first frame. */
@@ -260,34 +247,6 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
         .slice(firstWrite)
         .every((one) => one.on !== "reader"),
     );
-  }).pipe(Effect.provide(root)),
-);
-
-it.live("the owner why RPC calls the configured diagnostics service", () =>
-  Effect.gen(function* () {
-    const { orgId } = yield* seed;
-    const kin = yield* Kin.KinServer;
-    const services = Option.getOrThrow(kin.services);
-    const calls: unknown[] = [];
-    const existingWhy = Context.get(services, KinWhy);
-    const substitute: KinWhy["Service"] = {
-      ...existingWhy,
-      turns: (input) =>
-        Effect.sync(() => {
-          calls.push(input);
-          return { entries: [], next: null };
-        }),
-    };
-    yield* Effect.gen(function* () {
-      const handlers = yield* makeKinHandlers(ownerSession);
-      yield* call(handlers, "kin.why.turns", { orgId }) as Effect.Effect<unknown, Refusal>;
-    }).pipe(
-      Effect.provideService(Kin.KinServer, {
-        ...kin,
-        services: Option.some(Context.add(services, KinWhy, substitute)),
-      }),
-    );
-    assert.deepStrictEqual(calls, [{ orgId }]);
   }).pipe(Effect.provide(root)),
 );
 

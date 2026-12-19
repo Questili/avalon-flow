@@ -11,7 +11,6 @@ import * as UsageService from "../../usage/UsageService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { KinHostCare } from "./KinHostCare.ts";
-import * as QualityDaily from "./qualityDaily.ts";
 import * as CacheDaily from "./cacheDaily.ts";
 
 const group = RpcGroup.make(...KinHostRpcs);
@@ -53,15 +52,6 @@ export const makeKinHostHandlers = Effect.fn("makeKinHostHandlers")(function* (
         sql: Context.get(services.value, SqlClient.SqlClient),
       };
   return group.of({
-    "kin.host.qualityDaily": (input) =>
-      daily === undefined
-        ? Effect.fail(unavailable)
-        : QualityDaily.KinQualityDaily.pipe(
-            Effect.flatMap((quality) => quality.day({ ...input, orgId: daily.orgId })),
-            Effect.provide(QualityDaily.layer),
-            Effect.provideService(SqlClient.SqlClient, daily.sql),
-            Effect.mapError(() => unavailable),
-          ),
     "kin.host.cacheDaily": (input) =>
       daily === undefined || usage === undefined
         ? Effect.fail(unavailable)

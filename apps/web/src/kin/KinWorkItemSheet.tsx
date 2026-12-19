@@ -157,7 +157,6 @@ import { Textarea } from "../components/ui/textarea";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
-import { KIN_SPACE_PATH } from "./kinPlaces";
 import { KinNotesVersions } from "./KinConfirm";
 import {
   KinNextStepCard,
@@ -181,7 +180,6 @@ import { kinClient } from "./kinClient";
 import { KinTaskLoadingBars, KinTaskLoadingHeader, KinTaskOpeningTitle } from "./KinTaskOpening";
 import { openDestination } from "./KinNotifications";
 import { KinRecordFields } from "./space/RecordFields";
-import { KinWatchLine } from "./KinWatchLine";
 import {
   KinSinceLookedLine,
   scrollIntoViewRespectingMotion,
@@ -1092,21 +1090,6 @@ function KinWorkItem(
             orgId={orgId}
             promise={kinPromiseOf(shown)}
           />
-          {view.workflow === null ? null : (
-            <p className="text-xs text-muted-foreground">
-              {view.workflow.space === null ? (
-                view.workflow.label
-              ) : (
-                <Link
-                  to={KIN_SPACE_PATH}
-                  params={{ environmentId, orgId, space: view.workflow.space }}
-                  className="rounded-sm underline decoration-muted-foreground/40 underline-offset-2 outline-none ring-ring hover:text-foreground hover:decoration-current focus-visible:ring-2 focus-visible:ring-inset"
-                >
-                  {view.workflow.label}
-                </Link>
-              )}
-            </p>
-          )}
           {view.milestoneSummary === null ? null : (
             <p className="text-sm whitespace-normal text-foreground">{view.milestoneSummary}</p>
           )}
@@ -1119,7 +1102,6 @@ function KinWorkItem(
             </p>
           ))}
           <div className="flex flex-wrap items-start gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
-            <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
             <KinSinceLookedLine
               view={props.sinceLooked}
               className="w-auto"
@@ -1349,7 +1331,7 @@ function KinWorkItem(
             />
           )}
         </div>
-        <KinRecordFields work={shown} target={props} record={view.key} list="work" />
+        <KinRecordFields target={props} record={view.key} list="work" />
         <KinTaskDiscussCard
           environmentId={environmentId}
           orgId={orgId}
