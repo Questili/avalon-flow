@@ -857,8 +857,10 @@ export interface KinWorkStepsView {
 }
 
 /** The page's Steps: null where the host keeps none for it, or has none and lets nobody add. */
-function kinWorkSteps(
-  item: Pick<KinRecordDetail, "checklist" | "can" | "state">,
+export function kinWorkSteps(
+  item: Pick<KinRecordDetail, "checklist" | "state"> & {
+    readonly can?: { readonly edit: boolean } | undefined;
+  },
 ): KinWorkStepsView | null {
   // An older host sends no checklist: it would drop steps sent to it.
   if (item.checklist === undefined) return null;

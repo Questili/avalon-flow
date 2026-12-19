@@ -1791,6 +1791,17 @@ export function makeKinClient<R, ER>(
       label: "kin:spaces:rows",
       tag: "kin.spaces.rows",
     }),
+    /** One page of an opened record's child table, with what this reader may do to its rows. */
+    spaceChildRows: createKinRpcCommand(runtime, {
+      label: "kin:spaces:child-rows",
+      tag: "kin.spaces.childRows",
+    }),
+    /** A row added to, changed in or taken off an opened record's child table. */
+    spaceChildMutate: createKinRpcCommand(runtime, {
+      label: "kin:spaces:child-mutate",
+      tag: "kin.spaces.childMutate",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
+    }),
     spaceProposeAction: createKinRpcCommand(runtime, {
       label: "kin:spaces:propose-action",
       tag: "kin.spaces.proposeAction",
@@ -2425,7 +2436,14 @@ export function makeKinClient<R, ER>(
       concurrency: {
         mode: "singleFlight",
         key: ({ input }) =>
-          JSON.stringify([input.orgId, input.key, input.invoice, input.direct, input.withPersonId]),
+          JSON.stringify([
+            input.orgId,
+            input.key,
+            input.registerId,
+            input.invoice,
+            input.direct,
+            input.withPersonId,
+          ]),
       },
     }),
     /** Direct read of one entry (also used to page older changes with `changesBeforeSeq`). */

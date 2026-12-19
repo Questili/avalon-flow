@@ -101,6 +101,7 @@ export const fieldsOf = (kit: KinSpaceDisplay, list: KinSpaceList) =>
 export function kinSpaceRecordText(
   record: KinSpaceOpenedRecord,
   amount: KinSpaceDisplay["amount"],
+  options?: { readonly steps?: boolean },
 ) {
   const context = [
     record.urgent && KIN_WORK_URGENT.label,
@@ -110,12 +111,13 @@ export function kinSpaceRecordText(
   ]
     .filter(Boolean)
     .join(" · ");
-  const steps = record.checklist?.length
-    ? [
-        KIN_WORK_STEPS.title,
-        ...record.checklist.map((step) => (step.done ? "✓ " : "○ ") + step.title),
-      ].join("\n")
-    : "";
+  const steps =
+    options?.steps !== false && record.checklist?.length
+      ? [
+          KIN_WORK_STEPS.title,
+          ...record.checklist.map((step) => (step.done ? "✓ " : "○ ") + step.title),
+        ].join("\n")
+      : "";
   const payments = [
     record.received &&
       KIN_INVOICES.received + ": " + amount(record.received.minor, record.received.currency),

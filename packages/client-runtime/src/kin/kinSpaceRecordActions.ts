@@ -15,10 +15,15 @@ import {
   type KinSpaceList,
   type KinSpaceRecordSlot,
   type KinSpaceView,
+  type KinChatId,
+  type KinListDefinition,
+  type KinSpaceRow,
+  type KinSpaceValues,
+  type KinWorkDiscussResult,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { KinWorkRef } from "./kinWork.ts";
+import { kinWorkSteps, type KinWorkRef } from "./kinWork.ts";
 
 const decodeKey = Schema.decodeUnknownOption(KinRecordKey);
 
@@ -240,12 +245,25 @@ export function kinSpaceRecordExtras(
     },
   block: KinSpaceRecordBlock,
 ) {
-  const page =
-    !block.hidden && kit.view.opened?.some((one) => one.actions?.length || one.children?.length)
-      ? kinSpacePageRecord(kit, block)
-      : null;
+  const page = !block.hidden && kit.view.opened?.length ? kinSpacePageRecord(kit, block) : null;
   const opened = page?.declarations[0]?.id === block.id ? page.opened : undefined;
   const tables = opened?.children ?? [];
+  const { environmentId, orgId } = kit.target;
+  const registerId = opened ? kinSpaceRegisterId(opened.list) : null;
+  const record =
+    opened && registerId !== null && !kit.view.team?.archived
+      ? {
+          scope: JSON.stringify([environmentId, orgId, kit.view.me, opened.list, opened.row.key]),
+          environmentId,
+          orgId,
+          registerId,
+          key: opened.row.key,
+          rev: opened.row.rev,
+          title: page?.title ?? kinSpaceRowTitle(opened.row),
+          checklist: opened.checklist,
+          canEdit: opened.row.can.edit && kit.mayChange !== false,
+        }
+      : null;
   if (
     !opened?.actions?.length ||
     kinSpaceIsBuiltin(opened.list) ||
@@ -253,13 +271,13 @@ export function kinSpaceRecordExtras(
     kit.mayChange === false ||
     kit.view.team?.archived
   )
-    return { tables, commands: null };
+    return { tables, commands: null, record };
   const { row, actions } = opened;
   const list = opened.list;
-  const { environmentId, orgId } = kit.target;
   const input = { orgId, space: kit.view.space, list, key: row.key, rev: row.rev };
   return {
     tables,
+    record,
     commands: {
       scope: JSON.stringify([environmentId, kit.view.me, kit.view.rev, input, actions]),
       environmentId,
@@ -271,3 +289,67 @@ export function kinSpaceRecordExtras(
 }
 
 export type KinRegisterCommands = NonNullable<ReturnType<typeof kinSpaceRecordExtras>["commands"]>;
+export type KinSpaceRecordCollabTarget = NonNullable<
+  ReturnType<typeof kinSpaceRecordExtras>["record"]
+>;
+
+const kinSpaceRowTitle = (row: KinSpaceRow) => {
+  const name = row.values.title ?? row.values.name;
+  return typeof name === "string" && name.trim() ? name : row.key;
+};
+
+/** An action's typed inputs as fields a form can draw, named as the action names them. */
+export function kinSpaceActionInputFields(
+  action: KinRegisterCommands["actions"][number],
+  fields: ReadonlyArray<KinSpaceField>,
+) {
+  return (action.inputs ?? []).flatMap((input) => {
+    const field = fields.find((one) => one.name === input.field);
+    return field && !field.attachment
+      ? [{ ...field, label: input.label ?? field.label, writes: true, required: !!input.required }]
+      : [];
+  });
+}
+
+/** The required inputs still empty, by label; none means the action may be proposed. */
+export const kinSpaceMissingInputs = (
+  fields: ReadonlyArray<KinSpaceField & { readonly required: boolean }>,
+  values: KinSpaceValues,
+) =>
+  fields
+    .filter((field) => {
+      const value = values[field.name];
+      return field.required && (value === undefined || value === null || value === "");
+    })
+    .map((field) => field.label);
+
+/**
+ * What a custom record offers people beside its fields: its own discussion and its checklist.
+ * Discussion follows the list's setting; steps show only where the host sends the checklist.
+ */
+export function kinSpaceRecordCollab(
+  record: KinSpaceRecordCollabTarget,
+  def: Pick<KinListDefinition, "discussion" | "steps"> | undefined,
+) {
+  const steps =
+    def?.steps === false
+      ? null
+      : kinWorkSteps({
+          checklist: record.checklist,
+          can: { edit: record.canEdit },
+          state: "open",
+        });
+  return {
+    discuss: def?.discussion === true,
+    // A custom record's statuses are its own: never tell it to be marked done.
+    steps: steps && { ...steps, allDone: null },
+  };
+}
+
+/** The chat a Discuss answer opens; null when the host had none to give. */
+export const kinRecordDiscussChat = (result: KinWorkDiscussResult): KinChatId | null =>
+  result._tag === "chat"
+    ? result.chat.chatId
+    : result._tag === "direct"
+      ? result.chatId
+      : result.agentChatId;

@@ -665,3 +665,23 @@ it("puts Quotes beside Invoices for whoever the host sends quotes, on one line t
     await act(async () => root.unmount());
   }
 });
+
+it("says to update for a slot this phone doesn't draw, such as one a newer host retired", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  function Unknown() {
+    const kit = useKit(true);
+    const block = { type: "slot", id: "stages", slot: "dealStages" } as unknown as Parameters<
+      typeof KinSpaceSlot
+    >[0]["block"];
+    return <KinSpaceSlot kit={kit} block={block} renderNative={() => null} />;
+  }
+  try {
+    await act(async () => root.render(<Unknown />));
+    expect(container.textContent).toBe("Update Avalon Flow to see this part.");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

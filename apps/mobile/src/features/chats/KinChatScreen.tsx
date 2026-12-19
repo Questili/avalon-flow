@@ -48,6 +48,7 @@ import {
   type KinChatHistoryInput,
   type KinChatHistoryResult,
   type KinChatMember,
+  type KinChatRecordRef,
   type KinChatTaskRef,
   type KinRecordState,
   type KinMessage,
@@ -264,6 +265,7 @@ import { kinWaitingWatcher } from "./state/kinWaitingWatcher";
 import { type KinWaitingChat } from "@t3tools/client-runtime/kin/kinWaiting";
 import { useKinWaiting } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
 import { KinChatPinsStrip, useKinChatPins } from "./components/KinChatPins";
+import { KinChatRecordPin } from "./components/KinChatRecordPin";
 import { KinChatTaskPinLive } from "./components/KinChatTaskPin";
 import { kinChatStreamTask, useKinChatTaskApart } from "./state/kinChatTaskApart";
 import { useKinFeedRowsKept } from "./state/kinFeedRowsKept";
@@ -450,6 +452,7 @@ function KinLiveChat(props: {
         }
         agentName={screen.agentName}
         task={kinChatStreamTask(streamed) ?? summary?.task ?? null}
+        recordRef={summary?.recordRef ?? null}
         unread={session.unread}
         mute={
           environmentId === null || chatId === null || summary === undefined || !canMute
@@ -750,6 +753,8 @@ function KinChatHeaderTitle(props: {
 function KinChatPage(props: {
   /** The route's host, for Reconnect while offline; unset in the dev fixture. */
   readonly environmentId?: EnvironmentId;
+  /** A record's discussion: the record it is about, pinned under the bar. */
+  readonly recordRef?: KinChatRecordRef | null;
   readonly orgId: string;
   readonly chatId: KinChatId;
   readonly title: string;
@@ -914,6 +919,7 @@ function KinChatPage(props: {
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
             taskState={props.task?.state ?? null}
+            recordRef={props.recordRef ?? null}
             draftText={props.draftText ?? null}
           />
         ) : (
@@ -1139,6 +1145,7 @@ function KinChatFeed(props: {
   readonly workingChats: ReadonlyArray<string>;
   /** A task chat's task state; its pin reads the rest itself, so its changes skip the list. */
   readonly taskState: KinRecordState | null;
+  readonly recordRef: KinChatRecordRef | null;
   readonly draftText: KinDraftText | null;
 }) {
   const taskWords = useKinTaskDiscussWords();
@@ -1180,7 +1187,7 @@ function KinChatFeed(props: {
     members: props.members,
   });
   const barSpace = useContentTopInset();
-  const hasTopSlot = standIn !== null || pins.visible || hasTask;
+  const hasTopSlot = standIn !== null || pins.visible || hasTask || props.recordRef !== null;
   const barOverlap = hasTopSlot ? 0 : barSpace;
   const markdownStyle = useMarkdownPreviewStyles().nativeTextStyle;
   const ownMarkdownStyle = useMarkdownStyleIn(markdownStyle, "text-user-bubble-foreground");
@@ -2126,6 +2133,13 @@ function KinChatFeed(props: {
               personId={props.viewer.personId}
             />
           ) : null}
+          {props.recordRef === null ? null : (
+            <KinChatRecordPin
+              environmentId={props.environmentId}
+              orgId={props.orgId}
+              recordRef={props.recordRef}
+            />
+          )}
           <KinChatPinsStrip pins={pins} />
         </View>
       )}

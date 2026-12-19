@@ -268,17 +268,22 @@ export function KinSpaceRecordBlock({
     !paired &&
     headingInBar !== title &&
     (selected !== undefined || !(heading && controls.includes(heading)));
-  const recordText = !paired && selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  const extras = kinSpaceRecordExtras(kit, block);
+  // A custom record's steps are ticked in its own checklist, not read as text.
+  const recordText =
+    !paired && selected
+      ? kinSpaceRecordText(selected, kit.amount, { steps: !extras.record?.checklist })
+      : "";
   const details = properties.flatMap((field) => {
     if (field === heading || controls.includes(field)) return [];
     const value = kit.text(field, row.values[field.name]);
     return value ? [{ field, value }] : [];
   });
   const summary = showHeading || recordText || details.length || (!paired && row.sensitive);
-  const extras = kinSpaceRecordExtras(kit, block);
   if (
     !extras.commands &&
     !extras.tables.length &&
+    !extras.record &&
     !summary &&
     !rollups.length &&
     !controls.length &&
@@ -338,7 +343,7 @@ export function KinSpaceRecordBlock({
           </Text>
         </View>
       ))}
-      {extras.commands || extras.tables.length ? (
+      {extras.commands || extras.tables.length || extras.record ? (
         <Suspense fallback={null}>
           <KinRecordExtras kit={kit} {...extras} />
         </Suspense>

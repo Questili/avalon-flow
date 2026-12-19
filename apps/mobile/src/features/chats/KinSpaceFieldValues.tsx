@@ -28,6 +28,12 @@ import type { useKinSpaceSend } from "./state/useKinSpaces";
 
 const KinSpacePicker = lazy(() => import("./KinSpacePicker"));
 type Send = ReturnType<typeof useKinSpaceSend>;
+/** What saving a field needs: the Space's own `send`, or a child row's or a form's draft. */
+export type FieldSend = {
+  readonly change: (
+    one: Parameters<Send["change"]>[0],
+  ) => Promise<{ readonly ok: boolean; readonly problem?: string }>;
+};
 
 export function KinSpaceFieldValues({
   kit,
@@ -45,7 +51,8 @@ export function KinSpaceFieldValues({
   list: KinSpaceList;
   fields: readonly KinSpaceField[];
   row: KinSpaceRow;
-  send: Send;
+  /** Where each saved field goes: the Space's own rows, or a child row or form's draft. */
+  send: FieldSend;
   /** Who a person field may name; without it, a person field only reads. */
   people?: KinSpaceView["people"];
 }) {
