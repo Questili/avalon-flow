@@ -228,19 +228,36 @@ const source = (lines: ReadonlyArray<KinPulseOutsideLine>): OutsideSource => ({
 });
 const nothingOutside: OutsideRead = { lines: [], seen: [] };
 
+/**
+ * The check-ins whose minute has come by `at` ran: only one still held past it (quiet hours, away)
+ * is still waiting, for a later one to go instead of (`heldPast`).
+ */
+const ranBy = (at: number) =>
+  SqlClient.SqlClient.pipe(
+    Effect.flatMap(
+      (sql) => sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId} AND tag = 'pulse'
+        AND state = 'queued' AND COALESCE(not_before, 0) <= ${at}
+        AND json_extract(json, '$.checkIn') IS NOT NULL`,
+    ),
+  );
+
 const checkIn = (dueAt: number, outside: OutsideRead = nothingOutside, at = dueAt) =>
-  queueCheckIn({
-    orgId,
-    agentId: chief,
-    scheduleId: afternoon,
-    title: "Afternoon check-in",
-    what: "Afternoon check-in.",
-    dueAt,
-    looseAt: "15:30",
-    zone: "UTC",
-    at,
-    outside,
-  });
+  ranBy(at).pipe(
+    Effect.andThen(
+      queueCheckIn({
+        orgId,
+        agentId: chief,
+        scheduleId: afternoon,
+        title: "Afternoon check-in",
+        what: "Afternoon check-in.",
+        dueAt,
+        looseAt: "15:30",
+        zone: "UTC",
+        at,
+        outside,
+      }),
+    ),
+  );
 
 const zoya = KinPersonId.make("zoya");
 const arjun = KinPersonId.make("arjun");
@@ -832,13 +849,40 @@ describe("pulse check-ins", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("two check-ins missed for one person catch up as the latest alone", () =>
+    Effect.gen(function* () {
+      const sql = yield* nextAfternoon;
+      yield* scheduleRow({ slug: "early", at: "15:00", days: [0, 1, 2, 3, 4, 5, 6] });
+      const host = KinSchedules.hostTimeZone();
+      const early = KinSchedules.timeOnDayOf(SLOT, host, "15:00");
+      const later = KinSchedules.timeOnDayOf(SLOT, host, "15:25");
+      yield* sql`UPDATE kin_schedules SET created_at = ${early - HOUR}, updated_at = ${early - HOUR}`;
+      yield* sql`UPDATE scheduled_tasks SET next_run_at = ${DateTime.formatIso(
+        DateTime.makeUnsafe(early + DAY),
+      )}`;
+      yield* sql`UPDATE kin_people SET work_hours_json =
+        '{"days":[0,1,2,3,4,5,6],"start":"00:00","end":"23:59"}' WHERE person_id=${owner}`;
+      const due = Effect.map(missedCheckIns(orgId, later + 5 * MINUTE), (fires) =>
+        fires.map((fire) => fire.dueAt),
+      );
+      assert.deepStrictEqual(yield* due, [DateTime.formatIso(DateTime.makeUnsafe(later))]);
+      // The earlier one stays folded into it on the next pass.
+      assert.deepStrictEqual(yield* due, [DateTime.formatIso(DateTime.makeUnsafe(later))]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT reason FROM kin_offline_skips WHERE org_id = ${orgId}
+          AND ref = ${`ns:${KinSchedules.scheduleTaskId(orgId, "checkin-early")}:${early}`}`,
+        [{ reason: "folded" }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("does not promise a next check-in while the company is stopped", () =>
     Effect.gen(function* () {
       const sql = yield* nextAfternoon;
-      assert.equal((yield* Left.nextCheckIn(orgId, chief))?.title, "afternoon");
+      assert.equal((yield* Left.nextCheckIn(orgId, owner))?.title, "afternoon");
       yield* sql`INSERT INTO kin_org_state (org_id, paused, paused_at, paused_by)
         VALUES (${orgId}, 1, ${SLOT}, ${owner})`;
-      assert.isUndefined(yield* Left.nextCheckIn(orgId, chief));
+      assert.isUndefined(yield* Left.nextCheckIn(orgId, owner));
     }).pipe(Effect.provide(layer)),
   );
 
@@ -859,7 +903,9 @@ describe("pulse check-ins", () => {
       yield* sql`UPDATE scheduled_tasks SET next_run_at = ${DateTime.formatIso(
         DateTime.makeUnsafe(SLOT + HOUR),
       )} WHERE title = 'meera'`;
-      assert.equal((yield* Left.nextCheckIn(orgId, chief))?.title, "afternoon");
+      assert.equal((yield* Left.nextCheckIn(orgId, owner))?.title, "afternoon");
+      // Theirs is the next one that reaches them.
+      assert.equal((yield* Left.nextCheckIn(orgId, mate))?.title, "meera");
       // It is theirs in Scheduled, as their routine; the owner's check-in isn't listed there.
       const theirs = yield* scheduleRows(sql, orgId, { owner: mate });
       assert.deepStrictEqual(
@@ -1293,7 +1339,8 @@ describe("pulse check-ins", () => {
         _tag: "folded",
         into: "checkin-morning",
       });
-      assert.deepStrictEqual((yield* figures).at(-1), ["checkin:checkin-morning:2026-12-13", true]);
+      // Its slot is its Monday on the company's clock, not the host's Sunday.
+      assert.deepStrictEqual((yield* figures).at(-1), ["checkin:checkin-morning:2026-12-14", true]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1303,18 +1350,22 @@ describe("pulse check-ins", () => {
       Effect.gen(function* () {
         yield* seed;
         const run = (scheduleId: string, at: number, outside = nothingOutside) =>
-          queueCheckIn({
-            orgId,
-            agentId: chief,
-            scheduleId: KinMemoryItemId.make(scheduleId),
-            title: scheduleId,
-            what: "Check-in.",
-            dueAt: at,
-            looseAt: null,
-            zone: "UTC",
-            at,
-            outside,
-          });
+          ranBy(at).pipe(
+            Effect.andThen(
+              queueCheckIn({
+                orgId,
+                agentId: chief,
+                scheduleId: KinMemoryItemId.make(scheduleId),
+                title: scheduleId,
+                what: "Check-in.",
+                dueAt: at,
+                looseAt: null,
+                zone: "UTC",
+                at,
+                outside,
+              }),
+            ),
+          );
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE kin_people SET work_hours_json = '{"days":[0,1,2,4,5],"start":"09:00","end":"18:00"}'
         WHERE org_id = ${orgId} AND person_id = ${owner}`;
@@ -1454,18 +1505,22 @@ describe("pulse check-ins", () => {
       yield* sql`UPDATE kin_people SET away_until = '2026-11-20' WHERE person_id = ${owner}`;
       yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
       const morning = (day: number, outside: OutsideRead = nothingOutside) =>
-        queueCheckIn({
-          orgId,
-          agentId: chief,
-          scheduleId: KinMemoryItemId.make("checkin-morning"),
-          title: "Morning brief",
-          what: "Check-in.",
-          dueAt: MONDAY + day * DAY + 9 * HOUR,
-          looseAt: null,
-          zone: "UTC",
-          at: MONDAY + day * DAY + 9 * HOUR,
-          outside,
-        });
+        ranBy(MONDAY + day * DAY + 9 * HOUR).pipe(
+          Effect.andThen(
+            queueCheckIn({
+              orgId,
+              agentId: chief,
+              scheduleId: KinMemoryItemId.make("checkin-morning"),
+              title: "Morning brief",
+              what: "Check-in.",
+              dueAt: MONDAY + day * DAY + 9 * HOUR,
+              looseAt: null,
+              zone: "UTC",
+              at: MONDAY + day * DAY + 9 * HOUR,
+              outside,
+            }),
+          ),
+        );
       assert.include(
         yield* morning(1, { lines: [mail("m-1", "Zoya", "Invented brief")], seen: [] }),
         {
@@ -1818,18 +1873,24 @@ describe("pulse check-ins", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET away_until = '2026-11-20' WHERE person_id = ${owner}`;
       const morning = (day: number, lines: ReadonlyArray<KinPulseOutsideLine>) =>
-        queueCheckIn({
-          orgId,
-          agentId: chief,
-          scheduleId: KinMemoryItemId.make("checkin-morning"),
-          title: "Morning brief",
-          what: "Check-in.",
-          dueAt: MONDAY + day * DAY + 9 * HOUR,
-          looseAt: null,
-          zone: "UTC",
-          at: MONDAY + day * DAY + 9 * HOUR,
-          outside: { lines, seen: [] },
-        });
+        ranBy(MONDAY + day * DAY + 9 * HOUR).pipe(
+          Effect.andThen(
+            queueCheckIn({
+              orgId,
+              agentId: chief,
+              scheduleId: KinMemoryItemId.make("checkin-morning"),
+              title: "Morning brief",
+              what: "Check-in.",
+              dueAt: MONDAY + day * DAY + 9 * HOUR,
+              looseAt: null,
+              zone: "UTC",
+              at: MONDAY + day * DAY + 9 * HOUR,
+              outside: { lines, seen: [] },
+            }),
+          ),
+        );
+      // The afternoons above ran.
+      yield* ranBy(MONDAY + 3 * DAY);
       yield* morning(1, many("c", 70));
       assert.strictEqual((yield* listed("morning:2026-11-17")).notListed, 10);
       yield* morning(2, many("d", 5));
@@ -2253,7 +2314,8 @@ describe("pulse check-ins", () => {
           ["checkin-mine", "checkin-said"].map((scheduleId) => ({
             scheduleId: KinMemoryItemId.make(scheduleId),
             every: { at: "14:00", days: weekdays },
-            ownerTime: { at: "09:00", days: weekdays },
+            // Kept now with the zone it is said in.
+            ownerTime: { at: "09:00", days: weekdays, zone: "America/New_York" },
             keepWording: true,
           })),
         );

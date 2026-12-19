@@ -4,7 +4,7 @@ import {
   type AssetResource,
   type AuthSessionId,
 } from "@t3tools/contracts";
-import type { KinOrgId, KinOutsideMediaLoad } from "@t3tools/contracts";
+import type { KinOrgId } from "@t3tools/contracts";
 import type { KinVisualBrand, KinVisualOutside } from "@t3tools/shared/kinVisual";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -139,8 +139,6 @@ export interface KinVisualSources {
   readonly orgId?: KinOrgId | undefined;
 }
 
-// A lookup that fails or finds nothing serves the page as one that waits: none of it is sent.
-const NO_SOURCES: KinVisualSources = { hosts: [], files: [], waits: true };
 /** A logo bigger than this is left out of a chat's page rather than inlined into every load. */
 const INLINE_LOGO_BYTES = 512 * 1024;
 
@@ -164,39 +162,27 @@ const visualBrand = Effect.fn("Kin.visualBrand")(function* (orgId: KinOrgId) {
   } satisfies KinVisualBrand;
 });
 
-/**
- * What a chat's page may load besides itself. A failed lookup yields nothing, so the page is
- * then served as one that waits: none of it is sent.
- */
+/** A missing policy is not a known waiting page: never render it, even locally. */
 export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attachmentId: string) {
   const kin = yield* Effect.serviceOption(KinServer);
   const services = Option.flatMap(kin, (server) => server.services);
-  if (Option.isNone(services)) return NO_SOURCES;
+  if (Option.isNone(services)) return undefined;
+  const sql = Context.getOption(services.value, SqlClient.SqlClient);
+  if (Option.isNone(sql)) return undefined;
   return yield* Context.get(services.value, KinChatService)
     .visualSources(attachmentId.toLowerCase())
     .pipe(
       Effect.flatMap((sources) =>
         Option.isNone(sources)
-          ? Effect.succeed(NO_SOURCES)
+          ? Effect.undefined
           : Effect.all({
-              // Fails closed: a decision that can't be read keeps the page waiting.
-              load: Option.match(Context.getOption(services.value, SqlClient.SqlClient), {
-                onNone: () => Effect.succeed<KinOutsideMediaLoad | undefined>("tap"),
-                onSome: (sql) =>
-                  visualPageLoad(sources.value.orgId, attachmentId).pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.orElseSucceed(() => "tap" as const),
-                  ),
-              }),
-              // A brand that can't be read is no brand: the page keeps the theme's look.
-              brand: Option.match(Context.getOption(services.value, SqlClient.SqlClient), {
-                onNone: () => Effect.undefined,
-                onSome: (sql) =>
-                  visualBrand(sources.value.orgId).pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.catchCause(() => Effect.undefined),
-                  ),
-              }),
+              load: visualPageLoad(sources.value.orgId, attachmentId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql.value),
+              ),
+              brand: visualBrand(sources.value.orgId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql.value),
+                Effect.catchCause(() => Effect.undefined),
+              ),
             }).pipe(
               // A page with no kept decision is shown as before decisions: allowed hosts only.
               Effect.flatMap(({ load, brand }) =>
@@ -219,6 +205,6 @@ export const kinVisualSources = Effect.fn("Kin.visualSources")(function* (attach
       Effect.tapError((cause) =>
         Effect.logWarning("Kin could not read a visual's sources.", cause),
       ),
-      Effect.orElseSucceed(() => NO_SOURCES),
+      Effect.orElseSucceed(() => undefined),
     );
 });

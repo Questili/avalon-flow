@@ -257,11 +257,11 @@ const KIN_VISUAL_MAX_SAVE_BYTES = 8 * 1024 * 1024;
 const MAX_SAVE_BASE64 = Math.ceil(KIN_VISUAL_MAX_SAVE_BYTES / 3) * 4;
 const MESSAGE_KEY = "kinVisual";
 
-// Relays four reports up (height, a tapped link, a blocked host, a file to save) and the theme
-// down. Served waiting for a tap, it frames nothing, so none of the page's script runs, and says
-// once that it waits. Nothing else crosses, whatever the page posts.
+// Only an open wrapper enables sharing and relays links and saves. It also sends the theme
+// down. Served waiting for a tap, the frame still renders local content immediately under the
+// strict hosts=[] CSP and only reports `waits` if the page actually attempts a blocked outside load.
 const outerScript = (waits: boolean) =>
-  `(function(){var t,f=document.createElement("iframe"),up=window.parent!==window?window.parent:null,rn=window.ReactNativeWebView;f.setAttribute("sandbox","allow-scripts");f.setAttribute("title","Visual");t=new URLSearchParams(location.search).get(${JSON.stringify(KIN_VISUAL_TAP_QUERY)});f.src=location.pathname+"?${KIN_VISUAL_PAGE_QUERY}=1"+(t?"&${KIN_VISUAL_TAP_QUERY}="+encodeURIComponent(t):"")+location.hash;${waits ? "" : "document.body.appendChild(f);"}function send(m){m.${MESSAGE_KEY}=true;if(rn)rn.postMessage(JSON.stringify(m));else if(up)up.postMessage(m,"*");}window.addEventListener("message",function(e){var d=e.data,p;if(!d||d.jsonrpc!=="2.0")return;p=d.params;if(e.source===f.contentWindow){if(!p)return;if(d.method===${JSON.stringify(SIZE_CHANGED_METHOD)}&&typeof p.height==="number")send({type:"height",height:p.height});else if(d.method===${JSON.stringify(OPEN_LINK_METHOD)}&&typeof p.url==="string")send({type:"link",url:p.url});else if(d.method===${JSON.stringify(BLOCKED_METHOD)}&&typeof p.host==="string")send({type:"blocked",host:p.host});else if(d.method===${JSON.stringify(SAVE_METHOD)}&&typeof p.name==="string"&&typeof p.mimeType==="string"&&typeof p.data==="string")send({type:"save",name:p.name,mimeType:p.mimeType,data:p.data});}else if(d.method===${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}&&f.contentWindow){f.contentWindow.postMessage(d,"*");}});${waits ? 'send({type:"waits"});' : ""}})();`;
+  `(function(){var t,f=document.createElement("iframe"),up=window.parent!==window?window.parent:null,rn=window.ReactNativeWebView;f.setAttribute("sandbox","allow-scripts");f.setAttribute("title","Visual");t=new URLSearchParams(location.search).get(${JSON.stringify(KIN_VISUAL_TAP_QUERY)});f.src=location.pathname+"?${KIN_VISUAL_PAGE_QUERY}=1"+(t?"&${KIN_VISUAL_TAP_QUERY}="+encodeURIComponent(t):"")+location.hash;function send(m){m.${MESSAGE_KEY}=true;if(rn)rn.postMessage(JSON.stringify(m));else if(up)up.postMessage(m,"*");}send({type:"policy",shareable:${!waits}});document.body.appendChild(f);window.addEventListener("message",function(e){var d=e.data,p;if(!d||d.jsonrpc!=="2.0")return;p=d.params;if(e.source===f.contentWindow){if(!p)return;if(d.method===${JSON.stringify(SIZE_CHANGED_METHOD)}&&typeof p.height==="number")send({type:"height",height:p.height});else if(${!waits}&&d.method===${JSON.stringify(OPEN_LINK_METHOD)}&&typeof p.url==="string")send({type:"link",url:p.url});else if(d.method===${JSON.stringify(BLOCKED_METHOD)}&&typeof p.host==="string")send(${waits ? '{type:"waits"}' : '{type:"blocked",host:p.host}'});else if(${!waits}&&d.method===${JSON.stringify(SAVE_METHOD)}&&typeof p.name==="string"&&typeof p.mimeType==="string"&&typeof p.data==="string")send({type:"save",name:p.name,mimeType:p.mimeType,data:p.data});}else if(d.method===${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}&&f.contentWindow){f.contentWindow.postMessage(d,"*");}});})();`;
 
 /** The document that frames a page; `waits` when the page loads nothing from outside until a tap. */
 export const kinVisualOuterDocument = (waits: boolean) =>
@@ -269,6 +269,7 @@ export const kinVisualOuterDocument = (waits: boolean) =>
 export const KIN_VISUAL_OUTER_DOCUMENT = kinVisualOuterDocument(false);
 
 export type KinVisualMessage =
+  | { readonly type: "policy"; readonly shareable: boolean }
   | { readonly type: "height"; readonly height: number }
   | { readonly type: "link"; readonly url: string }
   | { readonly type: "blocked"; readonly host: string }
@@ -286,6 +287,8 @@ export function readKinVisualMessage(data: unknown): KinVisualMessage | undefine
   if (typeof data !== "object" || data === null) return undefined;
   const message = data as Record<string, unknown>;
   if (message[MESSAGE_KEY] !== true) return undefined;
+  if (message.type === "policy" && typeof message.shareable === "boolean")
+    return { type: "policy", shareable: message.shareable };
   if (message.type === "height") {
     const { height } = message;
     return typeof height === "number" && Number.isFinite(height) && height > 0

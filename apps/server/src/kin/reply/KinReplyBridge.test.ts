@@ -1,3 +1,4 @@
+import { repoRouting, setRepo } from "../github/githubWatchStore.ts";
 import { whyHealthState } from "../why/healthState.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -5946,7 +5947,7 @@ it.effect("an explicit check-in send waits in the same queue as a relay", () =>
     assert.isTrue("held" in first);
     if ("held" in first) assert.include(first.when, "Rhea's next check-in");
     assert.deepStrictEqual(yield* bridge.send({ orgId, wakeupId, text, level: "check_in" }), first);
-    const holds = yield* leftOpen(orgId, agentId, owner.personId);
+    const holds = yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false });
     assert.lengthOf(holds, 1);
     assert.deepStrictEqual(
       yield* sql`SELECT body, deliver_at AS "deliverAt" FROM kin_held_posts WHERE hold_id = ${holds[0]!}`,
@@ -5962,6 +5963,82 @@ it.effect("an explicit check-in send waits in the same queue as a relay", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([true, false])(
+  "a routine GitHub turn's quiet line waits for a check-in that reaches the owner (one on: %s)",
+  (checkInOn) =>
+    Effect.gen(function* () {
+      const { bridge, owner, orgId, wakeupId, direct, text, posted } = yield* setupSend({
+        event: () =>
+          Effect.succeed((base: WakeupEventBase): KinEvent => ({
+            ...base,
+            _tag: "github",
+            provenance: { _tag: "system" },
+            deliveryId: "delivery-1",
+            eventName: "issue_comment",
+            repo: "acme/site",
+            summary: "A comment on an issue.",
+          })),
+      });
+      if (checkInOn) yield* seedSendCheckIn(orgId, owner.personId, direct.chatId);
+      const sent = yield* bridge.send({ orgId, wakeupId, text, level: "quiet" });
+      assert.strictEqual("held" in sent, checkInOn);
+      assert.lengthOf(
+        yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false }),
+        checkInOn ? 1 : 0,
+      );
+      assert.lengthOf(yield* posted, checkInOn ? 0 : 1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([false, true])(
+  "GitHub sends to owners only, including after a teammate joins (joined: %s)",
+  (joined) =>
+    Effect.gen(function* () {
+      const { bridge, owner, orgId, wakeupId, direct, sql, text } = yield* setupSend({
+        event: () =>
+          Effect.succeed((base: WakeupEventBase): KinEvent => ({
+            ...base,
+            _tag: "github",
+            provenance: { _tag: "system" },
+            deliveryId: "delivery-1",
+            eventName: "issue_comment",
+            repo: "acme/site",
+            summary: "An issue comment.",
+          })),
+      });
+      const target = KinChatId.make("github-group");
+      const at = "1970-01-01T00:00:00.000Z";
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+      VALUES (${target}, ${orgId}, 'team_group', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+      VALUES ('gh-owner', ${orgId}, ${target}, 'person', ${owner.personId}, NULL, 'owner', ${at}),
+             ('gh-lead', ${orgId}, ${target}, 'agent', NULL, ${agentId}, 'member', ${at})`;
+      const prefs = { orgId, repo: "acme/site", notifyMode: "chat", notifyChatId: target } as const;
+      yield* setRepo(prefs, 0);
+      assert.strictEqual((yield* repoRouting(orgId, prefs.repo)).notifyChatId, target);
+      if (joined) {
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('mate', ${orgId}, 'mate', 'Mate', ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('gh-mate', ${orgId}, ${target}, 'person', 'mate', 'member', ${at})`;
+        assert.include(yield* repoRouting(orgId, prefs.repo), {
+          notifyMode: "check_in",
+          notifyChatId: null,
+        });
+        assert.include(yield* Effect.flip(setRepo(prefs, 1)), { reason: "not_allowed" });
+        assert.include(
+          yield* Effect.flip(setRepo({ orgId, repo: prefs.repo, notifyMode: "chat" }, 2)),
+          { reason: "not_allowed" },
+        );
+      }
+      yield* bridge.send({ orgId, wakeupId, text, level: "now" });
+      assert.deepStrictEqual(
+        yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId} AND body = ${text}`,
+        [{ chat_id: joined ? direct.chatId : target }],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a check-in send in a turn private to someone posts quietly, never held", () =>
   Effect.gen(function* () {
     const { bridge, owner, orgId, wakeupId, direct, sql, text, posted } = yield* setupSend({});
@@ -5970,7 +6047,10 @@ it.effect("a check-in send in a turn private to someone posts quietly, never hel
       VALUES (${orgId}, ${wakeupId}, ${owner.personId}, 0)`;
     const sent = yield* bridge.send({ orgId, wakeupId, text, level: "check_in" });
     assert.isFalse("held" in sent);
-    assert.lengthOf(yield* leftOpen(orgId, agentId, owner.personId), 0);
+    assert.lengthOf(
+      yield* leftOpen(orgId, owner.personId, { chatId: direct.chatId, shared: false }),
+      0,
+    );
     assert.deepStrictEqual(
       (yield* posted).map((row) => row.body),
       [text],

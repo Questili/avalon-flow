@@ -475,8 +475,7 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
   });
   const checkEntitlement = shared || triageOutside;
   if (checkEntitlement) yield* entitled();
-  // GitHub text is outside content for the rest of the turn, as a pull request's diff is; in a
-  // shared turn, the turn then only reads and answers there (`REPO_READ_TOOLS`).
+  // Even the company's own issues and pull requests can contain outside contributions.
   const shown = <A>(result: A, texts?: ReadonlyArray<string>) =>
     (checkEntitlement ? entitled() : Effect.void).pipe(
       Effect.andThen(

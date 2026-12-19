@@ -28,9 +28,10 @@ import {
   listScheduleStates,
   readSchedule,
   timeOnDayOf,
+  anchorZone,
 } from "../triggers/kinSchedules.ts";
 import { dayIn } from "../work/money.ts";
-import { endOfDay, ownerZone, startOfDay } from "../work/recordRows.ts";
+import { endOfDay, startOfDay } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { markMailLines, matchLines, outsideKey, type OutsideRead } from "./outside.ts";
 import { importedSince } from "./personMorning.ts";
@@ -39,9 +40,9 @@ import { leftOpen, reservedByCheckIn, reserveLeft } from "./leftForCheckIn.ts";
 import { markTold, toldBy, untold } from "./told.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfList } from "../shell/sections.ts";
-import { validZone } from "../runtime/NotificationPolicy.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
+import { LATE_MS } from "./checkInCatchUp.ts";
 
 const sha = sha256Hex;
 
@@ -136,6 +137,30 @@ export const coveredToday = Effect.fn("KinPulse.coveredToday")(function* (input:
       : ("morning" as const);
 });
 
+/**
+ * Whether `personId` has yet to read, in `chatId`, the last check-in `agentId` posted there: its
+ * read mark is behind that post.
+ */
+const unreadCheckIn = Effect.fn("KinPulse.unreadCheckIn")(function* (
+  orgId: KinOrgId,
+  agentId: KinAgentId,
+  personId: string,
+  chatId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ seq: number | null; read: number | null }>`SELECT
+      (SELECT MAX(m.seq) FROM kin_messages m WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
+        AND m.author_kind = 'agent' AND m.author_agent_id = ${agentId} AND m.status = 'posted'
+        AND m.posting_wakeup_id IN (SELECT e.wakeup_id FROM kin_events e
+          WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.tag = 'pulse'
+            AND e.wakeup_id IS NOT NULL AND json_extract(e.json, '$.checkIn') IS NOT NULL)) AS seq,
+      (SELECT MAX(r.last_read_seq) FROM kin_read_state r JOIN kin_chat_members c
+        ON c.org_id = r.org_id AND c.member_id = r.member_id
+        WHERE r.org_id = ${orgId} AND r.chat_id = ${chatId} AND c.principal_kind = 'person'
+          AND c.person_id = ${personId} AND c.left_at IS NULL) AS read`;
+  return row?.seq != null && (row.read ?? 0) < row.seq;
+});
+
 const hasDueToday = Effect.fn("KinPulse.checkInDueToday")(function* (
   orgId: KinOrgId,
   day: string,
@@ -157,9 +182,10 @@ const hasDueToday = Effect.fn("KinPulse.checkInDueToday")(function* (
 });
 
 /**
- * One check-in at the slot's minute: what the owner hasn't been told and what is new outside.
- * With nothing untold a slot can skip; Run now tells every open fact. `slot`,
- * the host day, keys the event; `day`, the company's, is what the fold and the evening go by.
+ * One check-in at the slot's minute: what its person hasn't been told and what is new outside.
+ * With nothing untold a slot can skip; Run now tells every open fact. `slot`, the day it came
+ * due on its person's clock (`anchorZone`), keys the event; `day`, the day it fires on that clock,
+ * is what the fold and the evening go by.
  */
 export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   readonly orgId: KinOrgId;
@@ -186,17 +212,18 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   // The company's connected sources are the owner level's: never in a teammate's check-in.
   const given: OutsideRead =
     input.forPerson === undefined ? input.outside : { lines: [], seen: [] };
-  const slot = input.manualId ?? dayIn(input.dueAt, input.zone);
+  // A teammate's own check-in keeps their clock; the company's, its agent owner's.
+  const company = yield* anchorZone(orgId, {
+    agentId: input.agentId,
+    scheduleId: input.scheduleId,
+    personId: input.forPerson?.personId,
+  });
+  const slot = input.manualId ?? dayIn(input.dueAt, company);
+  const eventIdOf = (key: string) =>
+    KinEventId.make(`pulse-${sha(`${orgId}\0${key}`).slice(0, 32)}`);
   const dedupeKey = `checkin:${input.scheduleId}:${slot}`;
-  const eventId = KinEventId.make(`pulse-${sha(`${orgId}\0${dedupeKey}`).slice(0, 32)}`);
+  const eventId = eventIdOf(dedupeKey);
   const sql = yield* SqlClient.SqlClient;
-  // A teammate's own check-in keeps their clock; the company's, the owner's.
-  const [own] =
-    input.forPerson === undefined
-      ? []
-      : yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
-          WHERE org_id = ${orgId} AND person_id = ${input.forPerson.personId}`;
-  const company = validZone(own?.zone) ?? (yield* ownerZone(orgId));
   // The minute is picked in the window as it stands that day, never from a late start: a run
   // that starts after its minute fires at once.
   const minute =
@@ -219,26 +246,47 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       ORDER BY event_id LIMIT 1`;
     if (first !== undefined) return { _tag: "folded", into: other } as const;
   }
-  // The same slot fired again, as after a restart: its stored event and minute stand.
-  const [stored] = yield* sql<{ notBefore: number | null; queuedAt: number }>`
-    SELECT not_before AS "notBefore", queued_at AS "queuedAt" FROM kin_events
-    WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+  // The same slot fired again, as after a restart: its stored event and minute stand. One keyed
+  // by the host's day before slots were its person's stands too, for the same day.
+  const legacy =
+    input.manualId === undefined && dayIn(input.dueAt, input.zone) !== slot
+      ? eventIdOf(`checkin:${input.scheduleId}:${dayIn(input.dueAt, input.zone)}`)
+      : undefined;
+  const [stored] = yield* sql<{ eventId: string; notBefore: number | null; queuedAt: number }>`
+    SELECT event_id AS "eventId", not_before AS "notBefore", queued_at AS "queuedAt"
+    FROM kin_events WHERE org_id = ${orgId} AND (event_id = ${eventId}
+      OR (event_id = ${legacy ?? null} AND json_extract(json, '$.checkIn.day') = ${day ?? null}))
+    ORDER BY event_id = ${eventId} DESC LIMIT 1`;
   if (stored !== undefined)
     return {
       _tag: "duplicate",
-      facts: (yield* toldBy(orgId, [eventId])).size,
+      facts: (yield* toldBy(orgId, [stored.eventId])).size,
       outside: given.lines.length,
       notBefore: stored.notBefore ?? stored.queuedAt,
+      zone: company,
     } as const;
-  const [agent] = yield* sql<{ owner: KinPersonId; hours: string | null; shared: number }>`
-    SELECT a.owner_person_id AS owner, p.work_hours_json AS hours,
-      EXISTS (SELECT 1 FROM kin_leads l JOIN kin_chat_members m
-        ON m.org_id = l.org_id AND m.chat_id = l.owner_chat_id
-        WHERE l.org_id = a.org_id AND l.agent_id = a.agent_id AND m.left_at IS NULL
+  // A slot caught up too late, or once its own day is over on its person's clock, isn't sent.
+  if (input.manualId === undefined && (at - input.dueAt >= LATE_MS || dayIn(at, company) !== slot))
+    return { _tag: "past_its_day" } as const;
+  const [agent] = yield* sql<{
+    owner: KinPersonId;
+    hours: string | null;
+    shared: number;
+    chat: string | null;
+  }>`
+    SELECT a.owner_person_id AS owner, p.work_hours_json AS hours, l.owner_chat_id AS chat,
+      EXISTS (SELECT 1 FROM kin_chat_members m
+        WHERE m.org_id = l.org_id AND m.chat_id = l.owner_chat_id AND m.left_at IS NULL
           AND m.principal_kind = 'person' AND m.person_id <> a.owner_person_id) AS shared
     FROM kin_agents a LEFT JOIN kin_people p ON p.org_id = a.org_id AND p.person_id = a.owner_person_id
+      LEFT JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${input.agentId} ORDER BY a.agent_id`;
   if (agent === undefined) return { _tag: "nothing_new" } as const;
+  // Where it is told: a teammate's own in their chat, the company's in its agent owner's.
+  const chat =
+    input.forPerson === undefined
+      ? { chatId: agent.chat ?? "", shared: agent.shared === 1 }
+      : { chatId: input.forPerson.chatId, shared: false };
   // Only open facts: one in hand or set aside is not news, and comes back as news when it ends.
   const read = yield* KinPulse.read({
     orgId,
@@ -252,25 +300,27 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   });
   const facts = read.facts;
   const told = { orgId, personId: input.forPerson?.personId ?? agent.owner, at, zone: company };
-  // Its earlier slots that a hold kept past their own day: this one goes instead, with their news.
+  // Check-ins still waiting to be told to the same person in the same chat, whichever slot: this
+  // one goes instead, with their news, so they never come one after another.
   const heldPast =
     day === undefined
       ? []
-      : (yield* sql<{
+      : yield* sql<{
           eventId: string;
-          notBefore: number;
-          day: string;
           outside: string | null;
           notListed: number | null;
         }>`
-          SELECT event_id AS "eventId", not_before AS "notBefore",
-            json_extract(json, '$.checkIn.day') AS day, json_extract(json, '$.outside') AS outside,
-            json_extract(json, '$.outsideNotListed') AS "notListed"
-          FROM kin_events WHERE org_id = ${orgId} AND agent_id = ${input.agentId}
-            AND tag = 'pulse' AND state = 'queued' AND not_before IS NOT NULL
-            AND json_extract(json, '$.checkIn.scheduleId') = ${input.scheduleId}
-            AND json_extract(json, '$.checkIn.day') < ${day}
-          ORDER BY event_id`).filter((row) => dayIn(row.notBefore, company) > row.day);
+          SELECT e.event_id AS "eventId", json_extract(e.json, '$.outside') AS outside,
+            json_extract(e.json, '$.outsideNotListed') AS "notListed"
+          FROM kin_events e
+            LEFT JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
+            LEFT JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
+          WHERE e.org_id = ${orgId} AND e.tag = 'pulse' AND e.state = 'queued'
+            AND e.event_id <> ${eventId} AND json_extract(e.json, '$.checkIn') IS NOT NULL
+            AND COALESCE(json_extract(e.json, '$.origin.personId'), a.owner_person_id)
+              = ${told.personId}
+            AND COALESCE(json_extract(e.json, '$.chatId'), l.owner_chat_id) = ${chat.chatId}
+          ORDER BY e.event_id`;
   const theirs = yield* toldBy(
     orgId,
     heldPast.map((row) => row.eventId),
@@ -335,7 +385,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const tell = fresh.filter(
     (fact) => fact.subject.recordId === undefined || !imported.has(fact.subject.recordId),
   );
-  const candidates = yield* leftOpen(orgId, input.agentId, told.personId);
+  const candidates = yield* leftOpen(orgId, told.personId, chat);
   // The fallback can post while we prepare. Recheck the selected lines in the same
   // transaction as the empty-check, enqueue and reservation so we never wake for a lost race.
   const commit = Effect.gen(function* () {
@@ -369,6 +419,13 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
         if (!due && input.sumUp !== true) return { _tag: "nothing_new" } as const;
       }
     }
+    // Its person hasn't read this agent's last check-in there: nothing more piles on until they do,
+    // and what this one would tell stays untold for the next one after they have.
+    if (
+      input.manualId === undefined &&
+      (yield* unreadCheckIn(orgId, input.agentId, told.personId, chat.chatId))
+    )
+      return { _tag: "unread" } as const;
     // Nobody asked for it: one that lands in the owner's quiet hours waits for them to end.
     const quietUntil =
       input.manualId !== undefined
@@ -467,6 +524,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
       facts: tell.length,
       outside: sent.length,
       notBefore: notBefore ?? at,
+      zone: company,
     } as const;
   });
   return yield* sql.withTransaction(commit);

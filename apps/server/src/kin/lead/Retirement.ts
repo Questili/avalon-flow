@@ -148,6 +148,8 @@ export const retire = Effect.fn("KinRetirement.retire")(function* (
   );
   yield* KinWatches.closeRetired(orgId, agentId, now);
   yield* pauseMailRulesFor(orgId, { kind: "agent", id: agentId }, now);
+  yield* sql`UPDATE kin_github_repo_prefs SET agent_id = NULL, updated_at = ${now}
+    WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
   yield* closeRetiredTroubles(orgId, agentId, now);
   return {
     turns: turns.map((row) => KinWakeupId.make(row.wakeupId)),

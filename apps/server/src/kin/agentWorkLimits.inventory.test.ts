@@ -56,15 +56,14 @@ const exceptions: Readonly<Record<string, string>> = {
   "gendocs/tables.ts": "TABLE_BUDGET",
   "gendocs/toolchain.ts": "MAX_FONT_BYTES MAX_DOWNLOAD_BYTES MAX_UNPACKED_BYTES MAX_MEMBERS",
   "gendocs/workspace.ts": "MAX_RECIPE_BYTES MAX_RECIPE_MD_BYTES MAX_RECIPES MAX_RECIPE_FILES",
-  // PER_THREAD_HOURLY and TRIAGE_REPLIES: loop guards on public threads, someone else's space; always on.
   // REPOS_*, EVENTS_*, CHECKS_*, and COMMENTS_*: REST page caps and page sizes to stay under KinGitHubLogin's 512 KB output cap.
   "github/GitHubWatch.ts":
-    "THREADS_PER_LOOK DIFF_CAP PER_THREAD_HOURLY REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_MAX EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE CHECKS_MAX CHECKS_PER_PAGE CHECKS_FALLBACK_PER_PAGE COMMENTS_MAX COMMENTS_PER_PAGE COMMENTS_FALLBACK_PER_PAGE",
+    "THREADS_PER_LOOK DIFF_CAP REPOS_MAX REPOS_PER_PAGE REPOS_FALLBACK_PER_PAGE EVENTS_MAX EVENTS_PER_PAGE EVENTS_FALLBACK_PER_PAGE CHECKS_MAX CHECKS_PER_PAGE CHECKS_FALLBACK_PER_PAGE COMMENTS_MAX COMMENTS_PER_PAGE COMMENTS_FALLBACK_PER_PAGE",
   "github/KinGitHubApp.ts": "COMMAND_CAP READ_LIMIT",
   "github/appSetup.ts": "NAME_MAX",
   "github/askedFor.ts": "TITLE_MAX",
   "github/fakeGitHub.ts": "PLAN_LIMIT",
-  "github/githubTriggers.ts": "TEXT_CAP TRIAGE_REPLIES",
+  "github/githubTriggers.ts": "TEXT_CAP",
   "github/headChecks.ts": "NAME_MAX",
   "github/hookHttp.ts": "HOOK_MAX_BODY_BYTES NUMBERS_MAX",
   "github/repoRead.ts": "META_LIMIT CONTENTS_LIMIT",
@@ -208,6 +207,9 @@ const wired = [
   ["pulse/checkInCatchUp.ts", "CATCH_UP_MS", "pulse/checkInCatchUp.ts"],
   ["pulse/outside.ts", "NEW_SENDERS_PER_POLL", "arrivals/rulePlaybook.ts"],
   ["github/appHook.ts", "LOOKS_PER_HOUR", "github/appHook.ts"],
+  // Loop guards: always on someone else's repo or with an outsider, a host limit on the company's own.
+  ["github/GitHubWatch.ts", "PER_THREAD_HOURLY", "github/GitHubWatch.ts"],
+  ["github/githubTriggers.ts", "TRIAGE_REPLIES", "github/GitHubWatch.ts"],
   ["lead/KinBudget.ts", "USUAL_LIMITS", "lead/KinBudget.ts"],
   ["lead/LeadAccess.ts", "DEFAULT_TEAMMATE_DAILY_TURNS", "lead/KinBudget.ts"],
   ["pulse/draftWake.ts", "DOC_TRIES", "pulse/draftWake.ts"],

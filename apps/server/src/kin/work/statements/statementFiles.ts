@@ -1,7 +1,6 @@
 // oxlint-disable-next-line typescript/triple-slash-reference -- evals typechecks this file outside the server project.
 /// <reference path="./pdfjsWorker.d.ts" />
 
-import * as Schema from "effect/Schema";
 import { SaxesParser } from "saxes";
 
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
@@ -21,6 +20,7 @@ import {
   type Line,
   LINE_CAPS,
   isDated,
+  isTooLarge,
   readFacts,
   readTable,
   type Statement,
@@ -62,7 +62,6 @@ const STATEMENT_CAPS = {
   rows: 20_000,
 };
 
-const isTooLarge = Schema.is(TooLarge);
 const tooLarge = (reason: string): Failure => ({ _tag: "unreadable", reason });
 export const TOO_LARGE =
   "Avalon Flow couldn't read this file: it is too large to read safely. Send a shorter period, or the bank's CSV or Excel download.";

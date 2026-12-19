@@ -107,6 +107,7 @@ import {
   sendClientMessageId,
   sendRescuePrompt,
 } from "./turnVoice.ts";
+import { githubOwnerChat } from "../github/githubWatchStore.ts";
 import { AUDIENCE_MOVED, aborted, effectiveAudience, ownerOnlyChat } from "../lead/Audience.ts";
 import { stoppedByJoinNotice, tellStopped } from "../lead/ChatSharing.ts";
 import {
@@ -1558,7 +1559,7 @@ const make = Effect.gen(function* () {
           AND c.direct_key = ${directKey(lead.ownerPersonId, wake.agentId)}`;
       if (owner === undefined)
         return yield* new KinReplySendError({ reason: "non-owner check-in" });
-      const next = yield* nextCheckIn(wake.orgId, wake.agentId).pipe(
+      const next = yield* nextCheckIn(wake.orgId, lead.ownerPersonId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       if (next === undefined) return yield* new KinReplySendError({ reason: "no check-in" });
@@ -1591,6 +1592,58 @@ const make = Effect.gen(function* () {
       SqlError: () => Effect.fail(new KinReplySendError({ reason: "not posted" })),
     }),
   );
+
+  /**
+   * When an automated GitHub wake is configured for `notifyMode = 'chat'` with a live target chat
+   * in the same org (e.g. a `#github` channel), route its `kin_send` there instead of owner DM.
+   */
+  const githubNotifyChat = Effect.fn("KinReplyBridge.githubNotifyChat")(function* (wake: Wake) {
+    if (wake.startedByPerson) return undefined;
+    const [row] = yield* sql<{ chatId: KinChatId }>`SELECT p.notify_chat_id AS "chatId"
+      FROM kin_events e
+      JOIN kin_github_repo_prefs p
+        ON p.org_id = e.org_id AND p.repo = lower(json_extract(e.json, '$.repo'))
+      JOIN kin_chats c
+        ON c.org_id = p.org_id AND c.chat_id = p.notify_chat_id AND c.archived_at IS NULL
+      JOIN kin_chat_members cm
+        ON cm.org_id = c.org_id AND cm.chat_id = c.chat_id
+          AND cm.principal_kind = 'agent' AND cm.agent_id = ${wake.agentId} AND cm.left_at IS NULL
+      WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId}
+        AND e.tag = 'github' AND json_extract(e.json, '$.askedBy') IS NULL
+        AND p.notify_mode = 'chat' AND p.notify_chat_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM kin_events other WHERE other.org_id = e.org_id
+          AND other.wakeup_id = e.wakeup_id
+          AND (other.tag <> 'github' OR json_extract(other.json, '$.askedBy') IS NOT NULL))
+      ORDER BY e.event_id LIMIT 1`;
+    if (!row) return undefined;
+    return (yield* githubOwnerChat(wake.orgId, row.chatId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ))
+      ? row.chatId
+      : undefined;
+  });
+
+  /**
+   * A turn only GitHub started, for no one who asked, in the agent's chat with its owner while a
+   * check-in reaches the owner: its quiet line waits for that check-in with the rest.
+   */
+  const routineGitHub = Effect.fn("KinReplyBridge.routineGitHub")(function* (wake: Wake) {
+    if (wake.startedByPerson) return false;
+    const [row] = yield* sql<{ owner: KinPersonId }>`SELECT a.owner_person_id AS owner
+      FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
+      WHERE l.org_id = ${wake.orgId} AND l.agent_id = ${wake.agentId}
+        AND l.owner_chat_id = ${wake.lane.chatId}
+        AND EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = l.org_id
+          AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'github')
+        AND NOT EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = l.org_id
+          AND e.wakeup_id = ${wake.wakeupId}
+          AND (e.tag <> 'github' OR json_extract(e.json, '$.askedBy') IS NOT NULL))`;
+    if (row === undefined) return false;
+    const next = yield* nextCheckIn(wake.orgId, row.owner).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    return next !== undefined;
+  });
 
   const storedSend = Effect.fn("KinReplyBridge.storedSend")(function* (
     wake: Pick<Wake, "orgId" | "wakeupId" | "agentId">,
@@ -1774,7 +1827,12 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               if (yield* wasStopped(wake)) return yield* notRunning;
               if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-              const stored = yield* storedSend(wake, wake.lane.chatId);
+              const routedChatId = yield* githubNotifyChat(wake);
+              const sendWake =
+                routedChatId === undefined
+                  ? wake
+                  : { ...wake, lane: { ...wake.lane, chatId: routedChatId } };
+              const stored = yield* storedSend(sendWake, sendWake.lane.chatId);
               if (stored !== undefined) {
                 const parsed = stored.hash === undefined ? undefined : parseSendHash(stored.hash);
                 if (parsed !== undefined && parsed.baseHash !== baseHash) return yield* alreadySent;
@@ -1802,12 +1860,20 @@ const make = Effect.gen(function* () {
               const level =
                 wake.startedByPerson || reminder !== undefined || paged
                   ? "now"
-                  : requestedLevel === "check_in" &&
-                      (yield* privateTo(wake).pipe(
-                        Effect.provideService(SqlClient.SqlClient, sql),
-                      )) !== null
-                    ? "quiet"
-                    : requestedLevel;
+                  : routedChatId !== undefined
+                    ? requestedLevel === "check_in"
+                      ? "quiet"
+                      : requestedLevel
+                    : requestedLevel === "quiet" &&
+                        (attachments?.length ?? 0) === 0 &&
+                        (yield* routineGitHub(wake))
+                      ? "check_in"
+                      : requestedLevel === "check_in" &&
+                          (yield* privateTo(wake).pipe(
+                            Effect.provideService(SqlClient.SqlClient, sql),
+                          )) !== null
+                        ? "quiet"
+                        : requestedLevel;
               if (stored !== undefined) {
                 if (!stored.held || level !== "check_in") return yield* alreadySent;
                 return {
@@ -1847,7 +1913,7 @@ const make = Effect.gen(function* () {
                 level === "check_in"
                   ? undefined
                   : yield* sentWords(
-                      wake,
+                      sendWake,
                       clientMessageId,
                       body,
                       level === "quiet" ? true : undefined,

@@ -148,6 +148,7 @@ const POSTERS = new Set([
   "kin_bank_statements.chat_id",
   "kin_bill_reads.card_chat_id",
   "kin_bill_reads.chat_id",
+  "kin_github_repo_prefs.notify_chat_id",
   "kin_leads.owner_chat_id",
   "kin_mail_rules.chat_id",
   "kin_scheduled_memory.chat_id",
@@ -158,6 +159,8 @@ const POSTERS = new Set([
 /** Of a poster table, the rows that post again; the rest are history. */
 const posting = (sql: SqlClient.SqlClient, table: string) => {
   switch (table) {
+    case "kin_github_repo_prefs":
+      return sql`notify_mode = 'chat'`;
     case "kin_mail_rules":
       return sql`state <> 'removed'`;
     case "kin_schedules":
@@ -184,6 +187,7 @@ const HISTORY = new Set([
   "kin_doc_jobs.chat_id",
   "kin_doc_versions.chat_id",
   "kin_gate_hits.chat_id",
+  "kin_github_repo_prefs.notify_chat_id",
   "kin_helper_batches.chat_id",
   "kin_list_proposals.chat_id",
   "kin_mail_rules.chat_id",

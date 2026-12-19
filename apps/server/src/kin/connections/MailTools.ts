@@ -68,7 +68,7 @@ const errorBody = (response: HttpClientResponse.HttpClientResponse) =>
 const vendorAnswer = Effect.fn("KinMail.answer")(function* (
   vendor: Pick<MailVendor, "name" | "refused">,
   response: HttpClientResponse.HttpClientResponse,
-  limit?: { readonly bytes: number; readonly message: string },
+  limit?: { readonly bytes: number; readonly message: string; readonly binary?: boolean },
   credentials: ReadonlyArray<string> = [],
 ) {
   const { name } = vendor;
@@ -100,7 +100,7 @@ const vendorAnswer = Effect.fn("KinMail.answer")(function* (
       "unreachable",
       `${name} answered with an error (HTTP ${response.status}).`,
     );
-  // An answer with no body, such as the last piece of an Outlook upload, says nothing more.
+  // An answer with no body, such as the last piece of a multipart upload, says nothing more.
   if (response.headers["content-length"] === "0") return undefined;
   if (limit !== undefined) {
     const tooLarge = failure("protocol", limit.message);
@@ -114,7 +114,9 @@ const vendorAnswer = Effect.fn("KinMail.answer")(function* (
         return Effect.succeed(state);
       },
     );
-    return yield* decodeJson(Buffer.concat(chunks.chunks, chunks.bytes).toString("utf8")).pipe(
+    const body = Buffer.concat(chunks.chunks, chunks.bytes);
+    if (limit.binary) return body;
+    return yield* decodeJson(body.toString("utf8")).pipe(
       Effect.mapError(() =>
         failure("protocol", `${name} sent an answer Avalon Flow couldn't read.`),
       ),
@@ -228,7 +230,7 @@ export const vendorRequest = (
   http: HttpClient.HttpClient,
   request: HttpClientRequest.HttpClientRequest,
   token: string,
-  limit?: { readonly bytes: number; readonly message: string },
+  limit?: { readonly bytes: number; readonly message: string; readonly binary?: boolean },
 ) => {
   const answer = (sent: HttpClientRequest.HttpClientRequest) =>
     http.execute(sent).pipe(
@@ -282,6 +284,11 @@ export const vendorExchange = (
 
 // A mail's own file is named only by kind: its name is the sender's words, outside any quote.
 const TOO_LARGE = `That attachment exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES / (1024 * 1024)} MB attachment limit.`;
+export const attachmentBinaryLimit = {
+  bytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  message: TOO_LARGE,
+  binary: true,
+};
 export const attachmentJsonLimit = () => ({
   bytes: Math.ceil(PROVIDER_SEND_TURN_MAX_FILE_BYTES / 3) * 4 + 64 * 1024,
   message: TOO_LARGE,
@@ -322,10 +329,11 @@ export const checkMailFile = (file: MailFile) => {
     return failure("protocol", "That attachment is empty or could not be read.");
 };
 export const attachmentBytes = Effect.fn("KinMail.attachmentBytes")(function* (
-  encoded: string | undefined,
+  raw: string | undefined,
   file: MailFile,
   encoding: "base64" | "base64url",
 ) {
+  const encoded = raw?.replace(/\s+/g, "");
   if (
     encoded === undefined ||
     encoded.length % 4 === 1 ||
@@ -335,9 +343,7 @@ export const attachmentBytes = Effect.fn("KinMail.attachmentBytes")(function* (
   const size = Math.floor((encoded.replace(/=+$/, "").length * 3) / 4);
   const problem = checkMailFile({ ...file, bytes: size });
   if (problem !== undefined) return yield* problem;
-  // Outlook (base64) lists a file a little over its bytes, counting the whole attachment; Gmail
-  // (base64url) lists the bytes themselves.
-  if (file.bytes !== null && (encoding === "base64" ? size > file.bytes : size !== file.bytes))
+  if (encoding === "base64url" && file.bytes !== null && size !== file.bytes)
     return yield* failure("protocol", "Avalon Flow couldn't read that mail attachment.");
   return Buffer.from(encoded, encoding);
 });

@@ -2967,7 +2967,6 @@ it.effect(
           continue;
         }
         assert.deepStrictEqual(called.value, row.answer, row.name);
-        // What the repo said is outside text for the rest of the turn, as a diff is.
         const shown =
           row.answer?.text !== undefined ||
           row.answer?.entries !== undefined ||

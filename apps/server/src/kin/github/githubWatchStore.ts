@@ -1,5 +1,7 @@
+import { KIN_SCOPE_OWNERS, KinChatError } from "@t3tools/contracts";
 import type {
   KinGitHubBranchGuard,
+  KinGitHubNotifyMode,
   KinGitHubRepo,
   KinGitHubRepoSetInput,
   KinGitHubWatch,
@@ -13,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { configuredRepositories, githubRepoOf } from "../memory/MemoryConfig.ts";
+import { ownerLevelSql } from "../people/KinAccess.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
 /**
@@ -141,12 +144,42 @@ export const setTriage = Effect.fn("KinGitHubWatchStore.setTriage")(function* (
     ON CONFLICT (org_id, trigger_key) DO UPDATE SET outcome = excluded.outcome, at = excluded.at`;
 });
 
+const parseNotifyMode = (value: string | null | undefined): KinGitHubNotifyMode =>
+  value === "check_in" || value === "chat" ? value : "github_only";
+
 const repoPrefs = Effect.fn("KinGitHubWatchStore.repoPrefs")(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
-  const prefs = yield* sql<{ repo: string; watched: number | null; mentions: number }>`
-    SELECT repo, watched, mentions FROM kin_github_repo_prefs WHERE org_id = ${orgId}
+  const prefs = yield* sql<{
+    repo: string;
+    watched: number | null;
+    mentions: number;
+    agentId: string | null;
+    notifyMode: string | null;
+    notifyChatId: string | null;
+  }>`SELECT repo, watched, mentions, agent_id AS "agentId", notify_mode AS "notifyMode",
+      notify_chat_id AS "notifyChatId"
+    FROM kin_github_repo_prefs WHERE org_id = ${orgId}
     ORDER BY repo`;
   return new Map(prefs.map((pref) => [pref.repo, pref]));
+});
+
+/** Per-repo routing preference: optional dedicated agent and notification target. */
+export const repoRouting = Effect.fn("KinGitHubWatchStore.repoRouting")(function* (
+  orgId: KinOrgId,
+  repo: string,
+) {
+  const pref = (yield* repoPrefs(orgId)).get(repo.trim().toLowerCase());
+  const mode = parseNotifyMode(pref?.notifyMode);
+  if (
+    mode === "chat" &&
+    (!pref?.notifyChatId || !(yield* githubOwnerChat(orgId, pref.notifyChatId)))
+  )
+    return { agentId: pref?.agentId ?? null, notifyMode: "check_in" as const, notifyChatId: null };
+  return {
+    agentId: pref?.agentId ?? null,
+    notifyMode: mode,
+    notifyChatId: pref?.notifyChatId ?? null,
+  };
 });
 
 const watching = (value: number | null | undefined) => value == null || value === 1;
@@ -166,6 +199,9 @@ export const repoList = Effect.fn("KinGitHubWatchStore.repos")(function* (
         fork: entry.fork,
         watched: watching(pref?.watched),
         mentions: pref?.mentions === 1,
+        ...(pref?.agentId ? { agentId: pref.agentId } : {}),
+        notifyMode: parseNotifyMode(pref?.notifyMode),
+        ...(pref?.notifyChatId ? { notifyChatId: pref.notifyChatId } : {}),
       };
     })
     .toSorted((a, b) => a.repo.localeCompare(b.repo));
@@ -256,6 +292,22 @@ export const isWatchedRepo = Effect.fn("KinGitHubWatchStore.isWatchedRepo")(func
   return found && watching((yield* repoPrefs(orgId)).get(named)?.watched);
 });
 
+/** GitHub wakes may carry owner context. Recheck the live audience inside the send transaction. */
+export const githubOwnerChat = Effect.fn("KinGitHubWatchStore.ownerChat")(function* (
+  orgId: KinOrgId,
+  chatId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [chat] = yield* sql`SELECT 1 FROM kin_chats c
+    WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.archived_at IS NULL
+      AND c.task_record_id IS NULL
+      AND (c.scope_id IS NULL OR c.scope_id = ${KIN_SCOPE_OWNERS} OR c.scope_id LIKE 'private:%')
+      AND NOT EXISTS (SELECT 1 FROM kin_chat_members m
+        WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.left_at IS NULL
+          AND m.principal_kind = 'person' AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})`;
+  return chat !== undefined;
+});
+
 export const setRepo = Effect.fn("KinGitHubWatchStore.setRepo")(function* (
   input: KinGitHubRepoSetInput,
   now: number,
@@ -282,12 +334,30 @@ export const setRepo = Effect.fn("KinGitHubWatchStore.setRepo")(function* (
       }
       const watched = input.watched === undefined ? null : input.watched ? 1 : 0;
       const mentions = input.mentions === undefined ? null : input.mentions ? 1 : 0;
-      yield* sql`INSERT INTO kin_github_repo_prefs (org_id, repo, watched, mentions, updated_at)
-      VALUES (${input.orgId}, ${repo}, ${watched}, ${mentions ?? 0}, ${now})
+      const agentId = input.agentId === undefined ? null : input.agentId;
+      const notifyMode = input.notifyMode === undefined ? null : input.notifyMode;
+      const notifyChatId = input.notifyChatId === undefined ? null : input.notifyChatId;
+      const [saved] = yield* sql<{
+        mode: string | null;
+        chat: string | null;
+      }>`INSERT INTO kin_github_repo_prefs (org_id, repo, watched, mentions, agent_id, notify_mode, notify_chat_id, updated_at)
+      VALUES (${input.orgId}, ${repo}, ${watched}, ${mentions ?? 0}, ${agentId}, ${notifyMode}, ${notifyChatId}, ${now})
       ON CONFLICT (org_id, repo) DO UPDATE SET
         watched = CASE WHEN ${input.watched === undefined ? 1 : 0} = 1 THEN watched ELSE excluded.watched END,
         mentions = CASE WHEN ${input.mentions === undefined ? 1 : 0} = 1 THEN mentions ELSE excluded.mentions END,
-        updated_at = excluded.updated_at`;
+        agent_id = CASE WHEN ${input.agentId === undefined ? 1 : 0} = 1 THEN agent_id ELSE excluded.agent_id END,
+        notify_mode = CASE WHEN ${input.notifyMode === undefined ? 1 : 0} = 1 THEN notify_mode ELSE excluded.notify_mode END,
+        notify_chat_id = CASE WHEN ${input.notifyChatId === undefined ? 1 : 0} = 1 THEN notify_chat_id ELSE excluded.notify_chat_id END,
+        updated_at = excluded.updated_at RETURNING notify_mode AS mode, notify_chat_id AS chat`;
+      if (
+        (input.notifyMode === "chat" || input.notifyChatId !== undefined) &&
+        (saved?.mode === "chat" || saved?.chat != null) &&
+        (!saved?.chat || !(yield* githubOwnerChat(input.orgId, saved.chat)))
+      )
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "Choose an active chat that only owners can read.",
+        });
     }),
   );
   return yield* repoList(input.orgId, now);

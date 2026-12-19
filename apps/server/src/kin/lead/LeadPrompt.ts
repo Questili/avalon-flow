@@ -11,6 +11,7 @@ import {
   type KinChatId,
   type KinChatMember,
   type KinEvent,
+  type KinGitHubNotifyMode,
   type KinGithubTrigger,
   githubWakeHasShell,
   type KinMessage,
@@ -82,7 +83,7 @@ import {
 import { KIN_OWNER_LEVEL, listNumberSeenBy, personSees, viewerOfPeople } from "../work/teamView.ts";
 import { isOwnService, personConnections } from "../connections/ConnectionRows.ts";
 import { readingPerson } from "../connections/turnMailbox.ts";
-import { companyRepo } from "../github/githubWatchStore.ts";
+import { companyRepo, repoRouting } from "../github/githubWatchStore.ts";
 import {
   inheritOutside,
   itemSource,
@@ -1047,6 +1048,17 @@ export class KinLeadPrompt extends Context.Service<
                   Effect.provideService(SqlClient.SqlClient, sql),
                   Effect.orElseSucceed(() => undefined),
                 )) === undefined;
+              const routing =
+                event.askedBy === undefined
+                  ? yield* repoRouting(orgId, event.repo).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                      Effect.orElseSucceed(() => ({
+                        agentId: null,
+                        notifyMode: "github_only" as const,
+                        notifyChatId: null,
+                      })),
+                    )
+                  : undefined;
               events.push(
                 githubTriggerEvent(
                   event.eventId,
@@ -1056,6 +1068,7 @@ export class KinLeadPrompt extends Context.Service<
                     ? undefined
                     : (asker?.name ?? "Someone in the company"),
                   chatOnly,
+                  routing?.notifyMode,
                 ),
               );
               continue;
@@ -3386,15 +3399,15 @@ export const COMPACT_INSTRUCTIONS =
 export const STEER_CLOSING =
   "If it changes the plan, answer it, then continue. Your plain text still goes to the same chat.";
 /** Fetched before system rows and the events' own messages drop out. */
-const RECENT_FETCH = 24;
-/** A reply turn reads the conversation it is in; a notice only needs what was last said. */
+const RECENT_FETCH = 40;
+/** A reply turn reads the full recent conversation; a notice only needs recent context. */
 const RECENT_WINDOW = {
-  reply: { messages: 8, chars: 2_400 },
-  notice: { messages: 4, chars: 1_200 },
+  reply: { messages: 24, chars: 16_000 },
+  notice: { messages: 8, chars: 4_000 },
 };
 /** A quiet stretch this long ends the conversation the turn belongs to. */
-const RECENT_GAP_MS = 6 * 60 * 60 * 1000;
-const RECENT_BODY_LIMIT = { other: 600, ownLatest: 800, own: 240 };
+const RECENT_GAP_MS = 24 * 60 * 60 * 1000;
+const RECENT_BODY_LIMIT = { other: 2_400, ownLatest: 3_200, own: 1_200 };
 const LATE_MINUTES = 5;
 const coversLine = (eventId: string, later: number) =>
   `Event ${eventId} also stands for ${later} later ${later === 1 ? "run" : "runs"} of the same schedule that came due while it waited, so this one run covers ${later + 1} scheduled runs: do it once, and say it covers ${later + 1} runs.`;
@@ -3751,8 +3764,9 @@ export const githubTriggerEvent = (
   { ownerAuthored, ...trigger }: KinGithubTrigger,
   askedBy?: string,
   chatOnly = false,
+  notifyMode?: KinGitHubNotifyMode,
 ) =>
-  `${githubTriggerText(repo, { ...trigger, ownerAuthored }, askedBy, chatOnly)}\n\n${quote(
+  `${githubTriggerText(repo, { ...trigger, ownerAuthored }, askedBy, chatOnly, notifyMode)}\n\n${quote(
     trigger.inside ? QUOTE_LABELS.githubTrigger : QUOTE_LABELS.githubTriggerOutside,
     { event: eventId, repo, ...trigger },
   )}`;

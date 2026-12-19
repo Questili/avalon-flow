@@ -51,6 +51,18 @@ export const withLabel = (text: string, sensitive: boolean) => {
   }
 };
 
+/** Staged items may omit review_by, but a landed item must be readable in strict mode. */
+export const withDefaultReview = (text: string, reviewBy: string | null) => {
+  const parts = ITEM_PARTS.exec(text);
+  if (!parts) return undefined;
+  const [, open = "", front = "", rest = ""] = parts;
+  if (/^review_by:/m.test(front)) return text;
+  const doc = parseDocument(front, FRONT_MATTER_YAML);
+  if (doc.has("review_by")) return text;
+  doc.set("review_by", reviewBy);
+  return open + doc.toString().trimEnd() + rest;
+};
+
 export const withRecordedAt = (text: string, at: string) => {
   const parts = ITEM_PARTS.exec(text);
   if (parts === null) return undefined;

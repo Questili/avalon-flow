@@ -1092,6 +1092,7 @@ const WRITTEN = new Set([
   "kin_record_comments",
   "kin_record_comment_files",
   "kin_mail_rules",
+  "kin_github_repo_prefs",
   ...CARD_POINTERS.map((one) => one.table),
   ...MESSAGE_POINTERS.map((one) => one.table),
 ]);
@@ -1125,6 +1126,10 @@ describe("clearing every chat in a company", () => {
             WHERE chat_id = ${chat.chatId}`;
           held.set(chat.chatId, one!);
         }
+        yield* sql`INSERT INTO kin_github_repo_prefs
+            (org_id, repo, notify_mode, notify_chat_id, updated_at)
+          VALUES (${orgId}, 'team/app', 'chat', ${chats.routed.chatId}, 0),
+            (${orgId}, 'team/other', 'check_in', ${chats.group.chatId}, 0)`;
         const before = yield* everything();
         const t3Before = yield* t3Tables();
         const coding = yield* orchestrator.getThreadProjection(codingThread);
@@ -1152,7 +1157,11 @@ describe("clearing every chat in a company", () => {
         // Only rows that post there keep a group; history names a deleted one, or stops naming it.
         assert.strictEqual(done.groupsDeleted, 2);
         assert.deepStrictEqual(done.groupsKept, [
-          { chatId: "invoices-group", title: "Invoices", namedBy: ["kin_mail_rules.chat_id"] },
+          {
+            chatId: "invoices-group",
+            title: "Invoices",
+            namedBy: ["kin_github_repo_prefs.notify_chat_id", "kin_mail_rules.chat_id"],
+          },
           {
             chatId: "release-task",
             title: "Ship it",
@@ -1258,6 +1267,12 @@ describe("clearing every chat in a company", () => {
           })),
         );
         assert.deepStrictEqual(after.kin_mail_rules, before.kin_mail_rules);
+        assert.deepStrictEqual(
+          after.kin_github_repo_prefs,
+          before.kin_github_repo_prefs!.map((row) =>
+            row.notify_mode === "chat" ? row : { ...row, notify_chat_id: null },
+          ),
+        );
         assert.deepStrictEqual(
           after.kin_audit!.slice(0, before.kin_audit!.length),
           before.kin_audit,

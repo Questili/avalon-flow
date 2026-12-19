@@ -1109,6 +1109,7 @@ export const checkBalances = (
 export class TooLarge extends Schema.TaggedError<TooLarge>()("KinStatementTooLarge", {
   reason: Schema.String,
 }) {}
+export const isTooLarge = Schema.is(TooLarge);
 
 /** The widest line Kin keeps and the most cells and lines it reads from one file. */
 export const LINE_CAPS = { width: 256, cells: 2_000_000, lines: 100_000 } as const;

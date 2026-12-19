@@ -331,8 +331,8 @@ describe("Kin chat file URLs", () => {
       expect((yield* page("")).policy).toBe(kinVisualContentSecurityPolicy("outer"));
       expect((yield* page("")).body).toBe(KIN_VISUAL_OUTER_DOCUMENT);
 
-      // Built after an outside read: served with nothing from outside, open or sealed, and the
-      // outer document says it waits, until someone who sees it taps.
+      // Built after an outside read: served immediately under hosts=[] CSP (connect-src 'none'),
+      // so local charts draw without a tap while outside hosts stay blocked until tapped.
       yield* sql`UPDATE kin_visual_outside SET load = 'tap' WHERE attachment_id = ${visualId}`;
       const closed = kinVisualContentSecurityPolicy("page", []);
       for (const on of [false, true]) {
@@ -340,9 +340,8 @@ describe("Kin chat file URLs", () => {
         const waiting = yield* page("?frame=1", { "sec-fetch-dest": "iframe" });
         expect(waiting.policy).toBe(closed);
         expect(waiting.policy).toContain("connect-src 'none'");
-        // None of the page is sent before a tap, so none of its script can run.
-        expect(waiting.body).toBe("<!doctype html><title>Waiting</title>");
-        expect(waiting.body).not.toContain("evil.example.com");
+        expect(waiting.body).toContain("document.write(");
+        expect(waiting.body).toContain("t3-theme");
         expect((yield* page("")).body).toBe(kinVisualOuterDocument(true));
       }
       // A taps: their token, on their own page address, opens it for them alone.
@@ -395,12 +394,14 @@ describe("Kin chat file URLs", () => {
         expect(old.body).not.toBe("<!doctype html><title>Waiting</title>");
         expect((yield* page("")).body).toBe(KIN_VISUAL_OUTER_DOCUMENT);
       }
-      // A sources lookup that fails serves the page as one that waits: none of it is sent.
+      // A failed lookup is not a waiting page. No wrapper or page bytes, even with a tap.
       sourcesFail.on = true;
-      const unread = yield* page("?frame=1", frame);
-      expect(unread.policy).toBe(closed);
-      expect(unread.body).toBe("<!doctype html><title>Waiting</title>");
-      expect((yield* page("")).body).toBe(kinVisualOuterDocument(true));
+      for (const query of ["", "?frame=1", `?frame=1${aTap}`])
+        expect(yield* fetch("GET", visualUrl + query)).toMatchObject({
+          status: 404,
+          body: "",
+          cacheControl: "private, no-store",
+        });
       sourcesFail.on = false;
       // The rest of this test serves the page as one that never waited.
       yield* sql`INSERT INTO kin_visual_outside (org_id, attachment_id, load)

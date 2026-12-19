@@ -443,11 +443,14 @@ it("offers one tap when the server says the page waits, and reloads it once the 
 const button = (host: HTMLElement, text: string) =>
   [...host.querySelectorAll("button")].find((each) => each.textContent?.includes(text));
 
-it("a waiting page offers no Share and shows full screen only as its notice, until this viewer loads it", async () => {
+it("a waiting page keeps its local frame but hides Share inline and in full screen", async () => {
   place.sealed = false;
   const shown = [{ attachmentId: "full-waits", height: 200 }];
   await using screen = await stack(shown);
-  expect(button(screen.host, "Save or share")).toBeDefined();
+  expect(button(screen.host, "Save or share")).toBeUndefined();
+  await screen.post(0, { type: "policy", shareable: false });
+  await screen.post(0, { type: "policy", shareable: true });
+  expect(button(screen.host, "Save or share")).toBeUndefined();
   await screen.post(0, { type: "waits" });
   expect(button(screen.host, "Save or share")).toBeUndefined();
   await act(async () => button(screen.host, "Full screen")!.click());
@@ -455,7 +458,8 @@ it("a waiting page offers no Share and shows full screen only as its notice, unt
   // VoiceOver stays in the viewer: its first view is the modal one.
   expect(modal.querySelector("div")?.getAttribute("aria-modal")).toBe("true");
   expect(modal.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
-  expect(modal.querySelector("[data-frame]")).toBeNull();
+  expect(modal.querySelector("[data-frame]")?.getAttribute("data-frame")).toBe(screen.uri(0));
+  expect(tapped).toEqual([]);
   expect(button(modal as HTMLElement, "Save or share")).toBeUndefined();
 });
 
@@ -463,6 +467,8 @@ it("an open page loads again when the company's chart rule moves, with nobody re
   place.sealed = false;
   const shown = [{ attachmentId: "rule-moves", height: 200 }];
   await using screen = await stack(shown);
+  await screen.post(0, { type: "policy", shareable: true });
+  expect(button(screen.host, "Save or share")).toBeDefined();
   const before = frames.get(screen.uri(0))!.mount;
   await screen.show(shown);
   expect(frames.get(screen.uri(0))!.mount).toBe(before);

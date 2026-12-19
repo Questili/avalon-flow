@@ -1126,7 +1126,7 @@ it.live(
               supersedes: KinMemoryItemId.make("no-such-item"),
             })
             .pipe(Effect.flip)).message,
-          "Not saved: the item it would replace is closed, of another kind or came from somewhere else, so that item still stands. Update it instead, or save this as a new item; then your reply says the old one still stands beside it.",
+          "Not saved: the old item still stands. Use supersede only for an open item of the same kind and privacy, with an equally trusted or stronger source and a new id. The replacement cannot predate the old item.",
         );
         assert.strictEqual(
           (yield* service
@@ -1135,7 +1135,7 @@ it.live(
               item: { ...quoted.item, id: KinMemoryItemId.make("a-item"), sensitive: true },
             })
             .pipe(Effect.flip)).message,
-          "Memory item a-item already exists. Update it, or leave out `id` to make a new item.",
+          "Memory item a-item already exists. To revise an open item, use supersede with a new id. For a separate item, leave out `id`.",
         );
         assert.deepStrictEqual(yield* service.write(scope, status), {
           itemId: KinMemoryItemId.make("status-claim"),
@@ -1611,7 +1611,7 @@ it.live(
           existing: false,
           prompt: "Summarise the open PRs",
           every: { at: "11:30", days: [1, 5] },
-          ownerTime: { at: "08:00", days: [1, 5] },
+          ownerTime: { at: "08:00", days: [1, 5], zone: "Asia/Kolkata" },
           sourceEvent: "fixture-event",
         });
         assert.deepStrictEqual(nativeCancels, [scheduled.itemId, recurring.itemId, secret.itemId]);
@@ -2501,12 +2501,19 @@ it.effect(
         });
         const replaceWake = KinWakeupId.make("wake-replace-0c");
         const replaceRun = yield* startWakeupRun(threadId, replaceWake);
+        const correction = yield* chats.send(owner!, {
+          chatId: chat.chatId,
+          body: "Owner verified directly: no port handling fee applies.",
+          clientMessageId: "owner-0c-correction",
+        });
         yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
           VALUES (${replaceWake}, ${orgId}, ${agentId}, ${threadId}, ${replaceRun.id}, 'fixture', 1794106800000, 'running', '["event-replace-0c"]', 'owner_only')`;
         yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
           VALUES ('event-replace-0c', ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
             ...mailEvent,
             eventId: "event-replace-0c",
+            messageId: correction.messageId,
+            body: correction.body,
           })}, 0, 0, 'claimed', ${replaceWake})`;
         yield* Effect.gen(function* () {
           yield* registry.register(threadId, {
@@ -2520,7 +2527,7 @@ it.effect(
             op: "supersede",
             supersedes: copied.itemId,
             sourceEventId: "event-replace-0c",
-            quote: "look at the supplier email and take a note",
+            quote: correction.body,
             item: {
               id: "invented-port-handling-verified",
               kind: "claim",
