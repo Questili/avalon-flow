@@ -648,6 +648,8 @@ export const followTeamChange = Effect.fn("KinRegisters.followTeamChange")(funct
   def: Pick<ListDef, "id" | "team">,
   next: Pick<StoredDefinition, "team" | "sensitive">,
 ) {
+  const { pruneRecordDiscussAccess } = yield* Effect.promise(() => import("./taskDiscuss.ts"));
+  yield* pruneRecordDiscussAccess(orgId, { registerId: def.id });
   if (next.team === undefined || next.team === (def.team === true) || next.team) return false;
   if (next.sensitive) {
     const sql = yield* SqlClient.SqlClient;

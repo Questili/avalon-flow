@@ -6,6 +6,7 @@ import {
   kinBankDirection,
   KIN_TEXT_LOCALE,
   KIN_WORK_ALSO_ON_MAX,
+  KinWorkSteps,
   KinChatError,
   KIN_CONTACT_EMAIL_ERROR,
   KinAgentId,
@@ -347,7 +348,7 @@ export type Fields = {
   readonly dateAllDay?: boolean;
   /** Needs a due date or a date to repeat from; not on clients, contacts or projects. */
   readonly repeat?: KinRepeatRule | null;
-  /** A task's whole checklist, in order; only Work. */
+  /** The whole checklist, in order. */
   readonly steps?: ReadonlyArray<Step>;
   readonly urgent?: boolean;
 };
@@ -852,6 +853,18 @@ const dealsOnly = new KinChatError({
   message: "A deal changes in Deals: move it, win or lose it there.",
 });
 
+const decodeChecklist = Schema.decodeUnknownOption(Schema.fromJsonString(KinWorkSteps));
+export function registerChecklist(row: Pick<RecordRow, "stepsJson">) {
+  const checklist =
+    row.stepsJson === null ? [] : Option.getOrElse(decodeChecklist(row.stepsJson), () => []);
+  return {
+    checklist,
+    ...(checklist.length
+      ? { steps: { done: checklist.filter((step) => step.done).length, of: checklist.length } }
+      : {}),
+  };
+}
+
 const checkInput = (
   def: ListDef,
   input: {
@@ -863,12 +876,16 @@ const checkInput = (
     readonly dateAt?: number | null | undefined;
     readonly repeat?: KinRepeatRule | null | undefined;
     readonly steps?: boolean;
+    readonly urgent?: boolean;
   },
 ): KinChatError | undefined => {
-  if (input.steps === true && def.id !== "work")
-    return invalid(
-      `Only a task has steps or an urgent mark; ${withArticle(def.noun)} has neither.`,
-    );
+  if (input.urgent && def.id !== "work") return invalid("Only a task can be marked urgent.");
+  if (
+    input.steps &&
+    def.id !== "work" &&
+    (!def.steps || def.builtIn !== null || def.archivedAt !== null)
+  )
+    return invalid(`Steps aren't enabled for ${def.name}.`);
   if (input.title !== undefined && mentionsKinMoney(input.title))
     return invalid(
       "A title never holds an amount: give the amount on its own and keep the title to what it was for.",
@@ -1152,6 +1169,19 @@ const make = Effect.gen(function* () {
     }
   });
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const pruneDiscussions = Effect.fn("KinRecords.pruneDiscussions")(function* (
+    orgId: KinOrgId,
+    scope: { readonly recordId?: string; readonly personIds?: readonly string[] } = {},
+  ) {
+    const { pruneRecordDiscussAccess } = yield* Effect.promise(() => import("./taskDiscuss.ts"));
+    const prune = pruneRecordDiscussAccess(orgId, scope).pipe(provideSql);
+    yield* Option.isSome(chatRepoOpt) && Option.isSome(chatHubOpt)
+      ? prune.pipe(
+          Effect.provideService(KinChatRepository, chatRepoOpt.value),
+          Effect.provideService(KinChatHub, chatHubOpt.value),
+        )
+      : prune;
+  });
   const scopes = liveScopes(sql);
   const gstCompany = (orgId: KinOrgId) =>
     companyMoney(orgId).pipe(
@@ -2263,7 +2293,8 @@ const make = Effect.gen(function* () {
       amount: input.amount,
       dateAt: input.dateAt,
       repeat: input.repeat,
-      steps: (input.steps?.length ?? 0) > 0 || input.urgent === true,
+      steps: (input.steps?.length ?? 0) > 0,
+      urgent: input.urgent === true,
     });
     if (invalidFor !== undefined) return yield* invalidFor;
     // An agent's funder the owner didn't give in person waits with the new entry for Keep.
@@ -2736,7 +2767,10 @@ const make = Effect.gen(function* () {
         fields: kept,
         ...(amount === undefined ? {} : { amount }),
         // The next one's checklist starts unticked; urgent was about this one.
-        steps: stepsOf(row).map((step) => ({ title: step.title, done: false })),
+        steps: (def.steps ? registerChecklist(row).checklist : stepsOf(row)).map((step) => ({
+          title: step.title,
+          done: false,
+        })),
         links: [{ kind: "record", target: row.recordId, relation: "relates", label: row.key }],
       },
       {
@@ -2944,10 +2978,16 @@ const make = Effect.gen(function* () {
           });
           if (refused !== undefined) return yield* refused;
         }
+        // On an opted-in register, a checklist is ordinary editable content. The team
+        // guard still checks write access and every other field; checkInput owns the opt-in.
+        const { steps: _steps, tick: _tick, ...otherFields } = patch;
         const write = {
           row,
           changes: true,
-          input: patch,
+          input:
+            !isBuiltIn(row.registerId) && (patch.steps !== undefined || patch.tick !== undefined)
+              ? otherFields
+              : patch,
           leaveBy: selfLeave(writer, row, asked, also),
         };
         if (writer.teammate === true && writer.actor._tag === "person")
@@ -3004,8 +3044,8 @@ const make = Effect.gen(function* () {
           amount: patch.amount,
           dateAt: patch.dateAt,
           repeat: patch.repeat,
-          steps:
-            patch.steps !== undefined || patch.urgent !== undefined || patch.tick !== undefined,
+          steps: patch.steps !== undefined || patch.tick !== undefined,
+          urgent: patch.urgent !== undefined,
         });
         if (invalidFor !== undefined) return yield* invalidFor;
         if (recordsMoney(patch.amount, patch.fields))
@@ -3772,7 +3812,7 @@ const make = Effect.gen(function* () {
             set("repeat_json", yield* encodeRepeat(next));
           }
         }
-        const storedSteps = stepsOf(row);
+        const storedSteps = def.steps ? registerChecklist(row).checklist : stepsOf(row);
         const ticked = patch.tick === undefined ? undefined : storedSteps[patch.tick.index];
         if (patch.tick !== undefined && ticked?.title !== patch.tick.title)
           return yield* conflict(row.key, row.rev);
@@ -4064,6 +4104,8 @@ const make = Effect.gen(function* () {
           const { refreshForExpense } = yield* Effect.promise(() => import("./bills.ts"));
           yield* refreshForExpense(orgId, row.recordId).pipe(provideSql);
         }
+        if (directoryChanged || changesIndirectRows) yield* pruneDiscussions(orgId);
+        else if (def.discussion) yield* pruneDiscussions(orgId, { recordId: row.recordId });
         if (Option.isSome(chatRepoOpt) && Option.isSome(chatHubOpt)) {
           const provideChat = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
             effect.pipe(
@@ -5025,6 +5067,8 @@ const make = Effect.gen(function* () {
       return yield* failed(
         Effect.gen(function* () {
           const detail = yield* toDetail(row, now, changeLimit, projectHistory);
+          const steps =
+            !isBuiltIn(row.registerId) && (yield* listDef(detail.orgId, row.registerId))?.steps;
           const [record] = yield* sql<{ askedBy: string | null }>`SELECT
               asked_by_person_id AS "askedBy" FROM kin_records
             WHERE org_id = ${row.orgId} AND record_id = ${row.recordId}`;
@@ -5043,6 +5087,7 @@ const make = Effect.gen(function* () {
           );
           return {
             ...detail,
+            ...(steps && registerChecklist(row)),
             changes: detail.changes.map((change) => {
               const one = through.get(change.seq);
               return one === undefined
@@ -5105,6 +5150,8 @@ const make = Effect.gen(function* () {
     // commit (screens read on readers) and a rollback tells no one.
     announce: Effect.fn("KinRecords.announce")(function* (orgId, recordIds, onlyPeople) {
       if (onlyPeople !== undefined && onlyPeople.length === 0) return;
+      // KinShell requests a whole-view refresh inside the section-switch transaction.
+      if (recordIds === undefined) yield* pruneDiscussions(orgId);
       const moved =
         recordIds === undefined
           ? undefined
@@ -5187,6 +5234,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     peopleMoved: Effect.fn("KinRecords.peopleMoved")(function* (orgId, personIds) {
       if (personIds.length === 0) return;
+      yield* pruneDiscussions(orgId, { personIds });
       const team = yield* failed(bumpTeamSeqs(orgId, personIds).pipe(provideSql));
       const seq = yield* failed(latestSeq(orgId).pipe(provideSql));
       yield* sql.afterCommit(PubSub.publish(ticks, { orgId, seq, team, people: personIds }));
