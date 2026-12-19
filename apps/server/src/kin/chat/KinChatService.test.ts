@@ -35,7 +35,6 @@ import {
   KinAgentId,
   KinChatId,
   KinMemberId,
-  KinUiProgram,
   type KinChatListEvent,
   type KinChatStreamEvent,
   KinActionId,
@@ -89,12 +88,17 @@ import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
-import { KIN_VISUAL_OPEN } from "@t3tools/shared/kinVisual";
+import { KIN_VISUAL_OPEN, kinVisualContentSecurityPolicy } from "@t3tools/shared/kinVisual";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
+import { addRegister, recruiting, registerProgram } from "../ui/KinUi.testkit.ts";
+import { compileUi } from "../ui/compile.ts";
+import { snapshot as uiSnapshot } from "../ui/bind.ts";
+import * as Work from "../work/ownerWork.ts";
+import * as KinRecords from "../work/KinRecords.ts";
 import { attachChangeCard, proposeChange, readProfile } from "../work/companyProfile.ts";
 
 const decodeKinOrgId = Schema.decodeSync(KinOrgId);
@@ -105,15 +109,6 @@ const decodeKinMemberId = Schema.decodeSync(KinMemberId);
 const decodeThreadId = Schema.decodeSync(ThreadId);
 const decodeTask = Schema.decodeUnknownEffect(KinTaskCardState);
 const decodeSend = Schema.decodeUnknownEffect(KinMessagesSendInput);
-const uiPlan = Schema.decodeSync(KinUiProgram)({
-  v: 1,
-  title: "Plan",
-  fallback: "A one-step plan.",
-  root: "main",
-  state: [],
-  data: [{ id: "plan", source: "static", columns: ["step"], rows: [["Invented cell"]] }],
-  nodes: [{ id: "main", kind: "table", data: "plan", columns: [{ field: "step", label: "Step" }] }],
-});
 const database = authorityLayer;
 const repositories = Layer.provideMerge(Repository.layer, database);
 const dependencies = Layer.provideMerge(Layer.merge(Hub.layer, RefreshHub.layer), repositories);
@@ -2144,12 +2139,44 @@ describe("KinChatService", () => {
         );
         // A figure and a page in one reply: the page keeps its place among the doc blocks, and
         // the figure travels only as its reference, never its program or rows.
+        yield* addRegister(person, recruiting);
+        const candidate = yield* Work.create([person], {
+          orgId: person.orgId,
+          list: "candidates",
+          title: "Invented candidate",
+          clientRequestId: "candidate",
+        });
+        const plan = registerProgram(recruiting, ["title"]);
         const ui = yield* service.stageUi(inTurn, {
           chatId: chat.chatId,
           clientMessageId: "ui-1",
-          program: uiPlan,
+          program: (yield* compileUi({
+            ...plan,
+            data: [
+              ...plan.data,
+              { id: "plan", source: "static", columns: ["step"], rows: [["Invented cell"]] },
+            ],
+            root: "both",
+            nodes: [
+              ...plan.nodes,
+              { id: "both", kind: "stack", children: ["main", "steps"] },
+              {
+                id: "steps",
+                kind: "table",
+                data: "plan",
+                columns: [{ field: "step", label: "Step" }],
+              },
+            ],
+          })).program,
         });
-        const page = yield* service.visual(inTurn, { ...input, clientMessageId: "visual-mixed" });
+        const hosts = yield* VisualHosts.KinVisualHosts;
+        yield* hosts.seal([person], { orgId: person.orgId, sealed: true });
+        const diagram = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="12"/></svg>';
+        const page = yield* service.visual(inTurn, {
+          ...input,
+          html: diagram,
+          clientMessageId: "visual-mixed",
+        });
         if (!("figure" in page)) return assert.fail("Expected a staged visual");
         const mixed = yield* service.send(inTurn, {
           chatId: chat.chatId,
@@ -2165,12 +2192,53 @@ describe("KinChatService", () => {
           [["ui", "Plan"]],
         );
         assert.notInclude(JSON.stringify(mixed), "Invented cell");
+        assert.notInclude(JSON.stringify(mixed), "Invented candidate");
         // The figure's stored program now belongs to this message, where its readers look it up.
         const [kept] = yield* sql<{ messageId: string | null }>`SELECT message_id AS "messageId"
           FROM kin_turn_figures WHERE org_id = ${person.orgId} AND figure_id = ${mixed.ui?.[0]?.figureId ?? ""}`;
         assert.strictEqual(kept?.messageId, mixed.messageId);
         assert.notInclude(mixed.body, "```kin_ui Typed");
-      }).pipe(Effect.provide(attachmentLayer)),
+        const live = yield* uiSnapshot([person], {
+          orgId: person.orgId,
+          chatId: chat.chatId,
+          messageId: mixed.messageId,
+          figureId: mixed.ui![0]!.figureId,
+        });
+        if (live._tag !== "ready") return assert.fail("Missing figure");
+        assert.deepInclude(live.data[0], {
+          columns: ["title"],
+          rows: [
+            {
+              key: candidate.key,
+              rev: candidate.rev,
+              cells: ["Invented candidate"],
+              editable: true,
+            },
+          ],
+        });
+        const visual = mixed.embeds?.[0];
+        if (visual?._tag !== "visual") return assert.fail("Missing diagram");
+        assert.isTrue(yield* service.attachmentReadable(person, visual.attachmentId));
+        const sources = Option.getOrThrow(yield* service.visualSources(visual.attachmentId));
+        const policy = kinVisualContentSecurityPolicy("page", yield* hosts.served(sources.orgId));
+        assert.include(policy, "connect-src 'none'");
+        assert.notInclude(policy, "https:");
+        assert.include(
+          NodeFS.readFileSync(
+            NodePath.join(config.attachmentsDir, `${visual.attachmentId}.html`),
+            "utf8",
+          ),
+          diagram,
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(KinRecords.layer, VisualHosts.layer).pipe(
+            Layer.provideMerge(KinEventQueue.layer),
+            Layer.provideMerge(identityLayer),
+            Layer.provideMerge(attachmentLayer),
+          ),
+        ),
+      ),
   );
 
   it.effect(

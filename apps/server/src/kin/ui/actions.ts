@@ -1,10 +1,6 @@
 import {
   KinChatError,
-  KinWorkUpdateInput,
-  type KinOrgId,
-  type KinUiAction,
   type KinUiCancelInput,
-  type KinUiCell,
   type KinUiConfirmInput,
   type KinUiConfirmResult,
   type KinUiEditPayload,
@@ -12,28 +8,23 @@ import {
   type KinUiProposeInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { ActionGateway, payloadHashOf, type GatewayAction } from "../operations/ActionGateway.ts";
 import type { OperationCaller } from "../operations/Operations.ts";
-import * as KinSpaces from "../spaces/KinSpaces.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { KinRecords } from "../work/KinRecords.ts";
-import * as Work from "../work/ownerWork.ts";
-import { figureOf, notFound, readerOf, settled, type UiTarget } from "./bind.ts";
-import { KIN_UI_EDITABLE_FIELDS } from "./compile.ts";
+import { notFound, readerOf, settled, type UiTarget } from "./bind.ts";
+import { prepareWrite, stale } from "./spaceWrite.ts";
 
-/** What a figure's change is recorded as; it runs as Work's own update with the person's rights. */
+/** Figure writes share the same review, scope and cancellation path. */
 const KIN_UI_OPERATION = "kin_ui.edit";
+const CREATE = "kin_ui.create";
+type Operation = typeof KIN_UI_OPERATION | typeof CREATE;
 
 const refused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-const stale = () =>
-  invalid("This changed since you saw it, so nothing was changed. Look again and try once more.");
-const decodeUpdate = Schema.decodeUnknownEffect(KinWorkUpdateInput);
 
 /** Where a proposal belongs: one person's tap on one figure of one message. */
 const scopeOf = (payload: KinUiEditPayload) =>
@@ -61,94 +52,35 @@ const callerOf = (
   ...(tapped ? { tappedBy: person.personId } : {}),
 });
 
-const update = Effect.fn("KinUi.update")(function* (
+const execute = Effect.fn("KinUi.execute")(function* (
   people: ReadonlyArray<PersonIdentity>,
-  orgId: KinOrgId,
+  target: UiTarget,
   payload: KinUiEditPayload,
 ) {
-  const record = yield* (yield* KinRecords).get(orgId, payload.key);
-  if (record === undefined || record.registerId !== "work") return yield* notFound();
-  if (record.rev !== payload.rev) return yield* stale();
-  const asked = yield* decodeUpdate({
-    orgId,
-    key: payload.key,
-    rev: payload.rev,
-    ...Object.fromEntries(payload.values.map((one) => [one.field, one.value])),
-  }).pipe(Effect.mapError(() => invalid("A value doesn't fit this task.")));
-  const row = yield* Work.update(people, asked);
-  return { key: row.key as string, rev: row.rev };
+  const prepared = yield* prepareWrite(people, target, payload, "confirm");
+  if (prepared.schemaHash !== payload.schemaHash) return yield* stale();
+  const row = yield* prepared.write;
+  return { key: row.key, rev: row.rev };
 });
 
-/**
- * The governed write: Work's own update of a task, under the person's rights, after its record
- * is read again in the operation's transaction. `Operations.run` wraps it once, in the gateway.
- */
-const editAction = (people: ReadonlyArray<PersonIdentity>, orgId: KinOrgId) =>
+const writeAction = (
+  people: ReadonlyArray<PersonIdentity>,
+  target: UiTarget,
+  operation: Operation,
+) =>
   ({
-    name: "work.update",
-    operation: KIN_UI_OPERATION,
+    name: operation === CREATE ? "record.add" : "record.edit",
+    operation,
     scopeOf,
     targetOf: (payload) => payload.key,
-    // A figure's change always waits for its person's own Confirm.
     forceHold: () => true,
-    execute: (payload) => update(people, orgId, payload),
+    execute: (payload) => execute(people, target, payload),
   }) satisfies GatewayAction<
     KinUiEditPayload,
-    Effect.Success<ReturnType<typeof update>>,
-    Effect.Error<ReturnType<typeof update>>,
-    Effect.Services<ReturnType<typeof update>>
+    Effect.Success<ReturnType<typeof execute>>,
+    Effect.Error<ReturnType<typeof execute>>,
+    Effect.Services<ReturnType<typeof execute>>
   >;
-
-/** A value for one editable field, as Work takes it; a task is dropped only on its own page. */
-const valueProblem = (field: string, value: KinUiCell): string | null => {
-  if (!KIN_UI_EDITABLE_FIELDS.has(field)) return `A figure doesn't change ${field}.`;
-  if (typeof value !== "string") return `${field} takes words.`;
-  if (field === "title" && value.trim() === "") return "A task needs a name.";
-  if (field === "state" && value === "dropped") return "Drop a task from its own page.";
-  return null;
-};
-
-/** The action a form or button carries, if it proposes a change to a Space row. */
-const editOf = Effect.fn("KinUi.editOf")(function* (target: UiTarget, actionId: string) {
-  const compiled = yield* figureOf(target);
-  const found = compiled.actions.get(actionId);
-  if (found === undefined) return yield* notFound();
-  const action: KinUiAction = found.action;
-  if (action.kind !== "spaceEdit")
-    return yield* invalid("That button sends your words as a message, not a change.");
-  const dataset = compiled.program.data.find((one) => one.id === action.data);
-  if (dataset === undefined || dataset.source !== "space") return yield* notFound();
-  return { action, dataset };
-});
-
-/** The row as this viewer may see it now, limited to displayed rows at proposal time. */
-const visibleRow = Effect.fn("KinUi.visibleRow")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  orgId: KinOrgId,
-  dataset: { readonly space: string; readonly part: string; readonly limit: number },
-  key: string,
-  phase: "propose" | "confirm",
-) {
-  const part = { orgId, space: dataset.space, part: dataset.part };
-  const read =
-    phase === "confirm"
-      ? yield* KinSpaces.partRows(
-          people,
-          part,
-          yield* KinSpaces.viewerFor(people, orgId),
-          key,
-        ).pipe(Effect.option)
-      : yield* KinSpaces.rows(people, { ...part, limit: dataset.limit }).pipe(Effect.option);
-  const row = read._tag === "Some" ? read.value?.rows.find((one) => one.key === key) : undefined;
-  if (row === undefined) return yield* notFound();
-  if (!row.can.edit) return yield* refused("You can't change this one.");
-  return row;
-});
-
-const cellOf = (value: unknown): KinUiCell =>
-  typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-    ? value
-    : null;
 
 /** The held proposal behind `opId`, if this person made it for this figure. */
 const ownProposal = Effect.fn("KinUi.ownProposal")(function* (
@@ -159,13 +91,15 @@ const ownProposal = Effect.fn("KinUi.ownProposal")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     scope: string | null;
-  }>`SELECT json_extract(args_json, '$.scopeId') AS scope FROM kin_operations
-    WHERE org_id = ${target.orgId} AND op_id = ${opId} AND operation = ${KIN_UI_OPERATION}
+    operation: Operation;
+  }>`SELECT operation, json_extract(args_json, '$.scopeId') AS scope FROM kin_operations
+    WHERE org_id = ${target.orgId} AND op_id = ${opId} AND operation IN (${KIN_UI_OPERATION}, ${CREATE})
       AND actor_kind = 'person' AND actor_id = ${personId}`.pipe(
     Effect.mapError(toPersistenceSqlError("KinUi.ownProposal")),
   );
   if (row?.scope == null || !row.scope.startsWith(scopePrefix(target, personId)))
     return yield* notFound();
+  return row.operation;
 });
 
 /**
@@ -178,21 +112,19 @@ export const propose = Effect.fn("KinUi.propose")(function* (
 ) {
   yield* humanOnly();
   const target: UiTarget = input;
-  const { person } = yield* readerOf(people, target);
-  const { action, dataset } = yield* editOf(target, input.actionId);
-  const wanted = new Set(action.fields.map((one) => one.field));
-  const given = new Map(input.values.map((one) => [one.field, one.value]));
-  if (given.size !== input.values.length || given.size !== wanted.size)
-    return yield* invalid("Send a value for each field the form changes, once.");
-  for (const [field, value] of given) {
-    if (!wanted.has(field)) return yield* invalid(`This form doesn't change ${field}.`);
-    const problem = valueProblem(field, value);
-    if (problem !== null) return yield* invalid(problem);
-  }
-  const row = yield* visibleRow(people, input.orgId, dataset, input.selection, "propose");
-  if (row.rev !== input.revision) return yield* stale();
-  const values = action.fields.map((one) => ({ field: one.field, value: given.get(one.field)! }));
+  const { person, schemaHash, record, changes, ordered, creating } = yield* prepareWrite(
+    people,
+    target,
+    {
+      ...input,
+      key: input.selection,
+      rev: input.revision,
+    },
+    "propose",
+  );
+  const operation = creating ? CREATE : KIN_UI_OPERATION;
   const payload: KinUiEditPayload = {
+    schemaHash,
     v: 1,
     figureId: input.figureId,
     actionId: input.actionId,
@@ -200,25 +132,16 @@ export const propose = Effect.fn("KinUi.propose")(function* (
     chatId: input.chatId,
     messageId: input.messageId,
     clientRequestId: input.clientRequestId,
-    key: row.key,
-    rev: row.rev,
-    values,
+    key: input.selection,
+    rev: input.revision,
+    values: ordered,
   };
   const payloadHash = yield* payloadHashOf(payload);
-  const review = {
-    payload,
-    payloadHash,
-    record: typeof row.values.title === "string" ? row.values.title : row.key,
-    changes: values.map((one) => ({
-      field: one.field,
-      before: cellOf(row.values[one.field]),
-      after: one.value,
-    })),
-  };
+  const review = { payload, payloadHash, record, changes };
   // The same tap again finds its own proposal, while what it would do is unchanged.
   const sql = yield* SqlClient.SqlClient;
   const [earlier] = yield* sql<{ opId: string }>`SELECT op_id AS "opId" FROM kin_operations
-    WHERE org_id = ${input.orgId} AND operation = ${KIN_UI_OPERATION} AND status = 'held'
+    WHERE org_id = ${input.orgId} AND operation = ${operation} AND status = 'held'
       AND tapped_by IS NULL AND actor_kind = 'person' AND actor_id = ${person.personId}
       AND json_extract(args_json, '$.scopeId') = ${scopeOf(payload)}
       AND json_extract(args_json, '$.payloadHash') = ${payloadHash}
@@ -226,7 +149,7 @@ export const propose = Effect.fn("KinUi.propose")(function* (
   if (earlier !== undefined) return { opId: earlier.opId, ...review } satisfies KinUiProposal;
   const outcome = yield* (yield* ActionGateway).propose(
     callerOf(person, target, "kin.ui.propose", false),
-    editAction(people, input.orgId),
+    writeAction(people, target, operation),
     payload,
   );
   if (outcome._tag !== "held") return yield* invalid("That change wasn't held for your Confirm.");
@@ -252,19 +175,10 @@ export const confirm = Effect.fn("KinUi.confirm")(function* (
     payload.messageId !== input.messageId
   )
     return yield* refused("Only the person who asked for this change can confirm it, here.");
-  yield* ownProposal(target, person.personId, input.opId);
-  const { action, dataset } = yield* editOf(target, payload.actionId);
-  const fields = action.fields.map((one) => one.field);
-  if (
-    fields.length !== payload.values.length ||
-    payload.values.some((one, index) => one.field !== fields[index])
-  )
-    return yield* invalid("This form changed since you saw it, so nothing was changed.");
-  const row = yield* visibleRow(people, input.orgId, dataset, payload.key, "confirm");
-  if (row.rev !== payload.rev) return yield* stale();
+  const operation = yield* ownProposal(target, person.personId, input.opId);
   const outcome = yield* (yield* ActionGateway).confirm(
     callerOf(person, target, "kin.ui.confirm", true),
-    editAction(people, input.orgId),
+    writeAction(people, target, operation),
     { opId: input.opId, payload, expectedPayloadHash: input.expectedPayloadHash },
   );
   switch (outcome._tag) {
@@ -294,10 +208,10 @@ export const cancel = Effect.fn("KinUi.cancel")(function* (
   yield* humanOnly();
   const target: UiTarget = input;
   const { person } = yield* readerOf(people, target);
-  yield* ownProposal(target, person.personId, input.opId);
+  const operation = yield* ownProposal(target, person.personId, input.opId);
   yield* (yield* ActionGateway).cancel(
     callerOf(person, target, "kin.ui.cancel", true),
-    editAction(people, input.orgId),
+    writeAction(people, target, operation),
     { opId: input.opId },
   );
 }, settled);

@@ -2,8 +2,7 @@ import { formatKinChartValue, kinChartView } from "@t3tools/client-runtime/kin/k
 import {
   KIN_UI_COPY,
   kinUiSelections,
-  kinUiAction,
-  kinUiSelected,
+  kinUiReviewProps,
 } from "@t3tools/client-runtime/kin/kinUiRuntime";
 import { useKinUiBlock } from "@t3tools/client-runtime/kin/react/kinUiHooks";
 import type {
@@ -14,21 +13,12 @@ import type {
   KinUiCell,
   KinUiRow,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
-import {
-  Dialog,
-  DialogPopup,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogPanel,
-  DialogFooter,
-} from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../components/ui/number-field";
 import {
@@ -38,6 +28,7 @@ import {
   SelectPopup,
   SelectItem,
 } from "../components/ui/select";
+import { KinChangeReview } from "./KinChangeReview";
 import { KinChart } from "./KinChart";
 import { kinHookApp } from "./kinHookApp";
 
@@ -51,7 +42,7 @@ export function KinUiBlock(props: {
   readonly figure: KinUiRef;
   readonly onReply?: OnReply;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   const view = useKinUiBlock(kinHookApp, props.environmentId, props.input);
   return (
     <section
@@ -65,7 +56,7 @@ export function KinUiBlock(props: {
           {props.figure.fallback}
         </p>
       ) : !view ? (
-        <p className="text-muted-foreground">{gt`Unavailable`}</p>
+        <p className="text-muted-foreground">{m(KIN_UI_COPY.unavailable)}</p>
       ) : (
         <>
           <UiNode view={view} id={view.snapshot.root} reply={props.onReply} />
@@ -77,13 +68,12 @@ export function KinUiBlock(props: {
 }
 
 function Review({ view }: { readonly view: View }) {
-  const gt = useGT();
   const m = useMessages();
   const { review, settle } = view;
   if (review.phase === "done")
     return (
       <div role="status">
-        <Badge variant="success">{gt`Saved`}</Badge>
+        <Badge variant="success">{m(KIN_UI_COPY.saved)}</Badge>
       </div>
     );
   if (review.phase === "error")
@@ -93,52 +83,8 @@ function Review({ view }: { readonly view: View }) {
       </p>
     );
   if (review.phase !== "reviewing" && review.phase !== "confirming")
-    return review.phase === "idle" ? null : <p role="status">{gt`Loading…`}</p>;
-  const busy = review.phase === "confirming";
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) void settle(false);
-      }}
-    >
-      <DialogPopup showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{gt`Review changes`}</DialogTitle>
-          <DialogDescription>
-            <span className="wrap-anywhere">{review.proposal.record}</span>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <dl className="space-y-4 wrap-anywhere">
-            {review.proposal.changes.map((change) => (
-              <div key={change.field}>
-                <dt className="font-medium first-letter:uppercase">{change.field}</dt>
-                <dd className="mt-1 grid grid-cols-2 gap-3 whitespace-pre-wrap">
-                  <div>
-                    <p className="text-xs text-muted-foreground">{gt`Before`}</p>
-                    <bdi>{change.before === "" ? '""' : cell(change.before)}</bdi>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">{gt`After`}</p>
-                    <bdi>{change.after === "" ? '""' : cell(change.after)}</bdi>
-                  </div>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </DialogPanel>
-        <DialogFooter>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void settle(false)}
-          >{gt`Cancel`}</Button>
-          <Button disabled={busy} onClick={() => void settle(true)}>{gt`Confirm`}</Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
+    return review.phase === "idle" ? null : <p role="status">{m(KIN_UI_COPY.loading)}</p>;
+  return <KinChangeReview {...kinUiReviewProps(review, settle)} />;
 }
 
 function Field({
@@ -197,10 +143,9 @@ function Rows({
   readonly view: View;
   readonly node: Extract<KinUiNode, { kind: "table" | "spaceView" }>;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const data = view.projection.data.get(node.data);
-  if (!data) return <p className="text-muted-foreground">{gt`Unavailable`}</p>;
+  if (!data) return <p className="text-muted-foreground">{m(KIN_UI_COPY.unavailable)}</p>;
   const rows = view.projection.tables.get(node.id) ?? data.rows;
   const columns =
     node.kind === "table"
@@ -222,12 +167,12 @@ function Rows({
           for (const id of picks) view.change({ kind: "set", id, value: key });
         }}
       >
-        {selected ? gt`Selected` : gt`Select`}
+        {selected ? m(KIN_UI_COPY.selected) : m(KIN_UI_COPY.select)}
       </Button>
     );
   };
-  if (rows.length === 0) return <p className="text-muted-foreground">{gt`No results`}</p>;
-  if (!columns.length) return <p className="text-muted-foreground">{gt`Unavailable`}</p>;
+  if (rows.length === 0) return <p className="text-muted-foreground">{m(KIN_UI_COPY.noResults)}</p>;
+  if (!columns.length) return <p className="text-muted-foreground">{m(KIN_UI_COPY.unavailable)}</p>;
   const scope = rows.some((row) => row.key !== undefined) ? (
     <p className="text-xs text-muted-foreground">{m(KIN_UI_COPY.shownRowsOnly)}</p>
   ) : null;
@@ -296,7 +241,7 @@ function Rows({
                   </th>
                 );
               })}
-              {selectable ? <th aria-label={gt`Select`} /> : null}
+              {selectable ? <th aria-label={m(KIN_UI_COPY.select)} /> : null}
             </tr>
           </thead>
           <tbody>
@@ -431,11 +376,7 @@ function UiNode({
       ) : null;
     case "actionButton":
     case "form": {
-      const action = kinUiAction(node);
-      const allowed =
-        action?.kind === "spaceEdit"
-          ? view.canEdit && kinUiSelected(action, local, projection) !== null
-          : !!reply;
+      const allowed = view.canAct(node, !!reply);
       const busy = review.phase !== "idle" && review.phase !== "done" && review.phase !== "error";
       return (
         <div className="flex min-w-0 flex-col items-start gap-3">

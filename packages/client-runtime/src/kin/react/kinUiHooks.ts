@@ -15,6 +15,7 @@ import {
   kinUiProject,
   kinUiReduce,
   kinUiReply,
+  kinUiSelected,
   kinUiReviewMachine,
   type KinUiInteraction,
   type KinUiReview,
@@ -68,6 +69,12 @@ export function useKinUiBlock<R, E>(
         : prev,
     );
   };
+  const canAct = (node: KinUiNode, hasReply: boolean) => {
+    const action = kinUiAction(node);
+    return action?.kind === "reply"
+      ? hasReply
+      : !!action && canEdit && kinUiSelected(action, local, projection) !== null;
+  };
   const act = (node: KinUiNode, draft?: (text: string) => void) => {
     if (!current()) return;
     const action = kinUiAction(node);
@@ -107,5 +114,15 @@ export function useKinUiBlock<R, E>(
           (result.value._tag === "settled" && result.value.status === "ok"))
       );
     });
-  return { snapshot, local, projection, change, act, review: status.review, settle, canEdit };
+  return {
+    snapshot,
+    local,
+    projection,
+    change,
+    act,
+    review: status.review,
+    settle,
+    canEdit,
+    canAct,
+  };
 }

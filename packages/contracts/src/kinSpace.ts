@@ -12,7 +12,15 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinLabelText } from "./kinChat.ts";
-import { KinPaymentInput, KinPaymentVoidInput } from "./kinFinance.ts";
+import {
+  KinComputedField,
+  KinRegisterAction,
+  KinRegisterFeatures,
+  KinListDefinition,
+  KinComputedName,
+  KinPaymentInput,
+  KinPaymentVoidInput,
+} from "./kinFinance.ts";
 import { kinCurrency } from "./kinCurrency.ts";
 import type { KinShell } from "./kinShell.ts";
 import { KinListId, KinMoney, KinSignedMoney } from "./kinMoney.ts";
@@ -32,7 +40,9 @@ import { KinRecordKey, KinWorkPrincipal, KinWorkSteps } from "./kinWork.ts";
 export const KinSpaceId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/));
 export type KinSpaceId = typeof KinSpaceId.Type;
 const PartId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/));
-export const KinSpaceFieldName = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/));
+export const KinSpaceFieldName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-zA-Z0-9_]{0,39}(?:\.[a-z][a-zA-Z0-9_]{0,39})?$/),
+);
 const Label = KinTrimmedText;
 const Value = KinTrimmedText;
 
@@ -576,7 +586,11 @@ export function kinSpaceIcon(id: string, icon?: KinSpaceIcon): KinSpaceIcon {
   }
 }
 
+export const KinSpaceComputations = Schema.Array(
+  Schema.Struct({ list: KinSpaceList, ...KinComputedField.fields }),
+).check(Schema.isMaxLength(24));
 export const KinSpaceBody = Schema.Struct({
+  computed: Schema.optional(KinSpaceComputations),
   icon: Schema.optional(KinSpaceIcon),
   name: Label,
   version: Schema.Literal(1),
@@ -628,6 +642,7 @@ export const KinSpaceRow = Schema.Struct({
       Schema.Struct({
         count: NonNegativeInt,
         totals: Schema.Array(KinSignedMoney),
+        value: Schema.optional(Schema.NullOr(Schema.Finite)),
       }),
     ),
   ),
@@ -707,6 +722,23 @@ export const KinSpaceBlockSummary = Schema.Struct({
 export type KinSpaceBlockSummary = typeof KinSpaceBlockSummary.Type;
 
 export const KinSpaceOpenedRecord = Schema.Struct({
+  actions: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ id: KinComputedName, label: Label, requiresConfirm: Schema.Boolean }),
+    ),
+  ),
+  children: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        list: KinSpaceRegister,
+        via: KinComputedName,
+        label: Label,
+        fields: Schema.Array(KinSpaceField),
+        rows: Schema.Array(KinSpaceRow),
+        total: NonNegativeInt,
+      }),
+    ),
+  ),
   /** Only the selected record’s detail, never copied into list rows. */
   brief: Schema.optional(Schema.String),
   balance: Schema.optional(KinMoney),
@@ -1004,6 +1036,21 @@ export const KinSpaceChange = Schema.Union([
   Schema.TaggedStruct("restore", { list: KinSpaceList, key: KinRecordKey, rev: NonNegativeInt }),
 ]);
 export type KinSpaceChange = typeof KinSpaceChange.Type;
+export const KinSpaceActionInput = Schema.Struct({
+  orgId: KinOrgId,
+  space: KinSpaceId,
+  list: KinSpaceRegister,
+  key: KinRecordKey,
+  rev: NonNegativeInt,
+  actionId: KinComputedName,
+});
+export type KinSpaceActionInput = typeof KinSpaceActionInput.Type;
+export const KinSpaceActionConfirm = Schema.Struct({
+  ...KinSpaceActionInput.fields,
+  opId: KinTrimmedText,
+  expectedPayloadHash: KinTrimmedText,
+});
+export type KinSpaceActionConfirm = typeof KinSpaceActionConfirm.Type;
 export const KinSpaceChangeInput = Schema.Struct({
   ...KinSpaceInput.fields,
   change: KinSpaceChange,
@@ -1057,6 +1104,16 @@ export const KinSpaceOpInput = Schema.Union([
 export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
 
 export const KinSpaceShapeInput = Schema.Struct({
+  /** Owner-only list settings, checked against the list revision separately from the layout. */
+  register: Schema.optional(
+    Schema.Struct({
+      list: KinSpaceRegister,
+      rev: NonNegativeInt,
+      ...KinRegisterFeatures,
+      rollups: KinListDefinition.fields.rollups,
+    }),
+  ),
+  computed: KinSpaceBody.fields.computed,
   ...KinSpaceInput.fields,
   team: Schema.optional(Schema.Literal(true)),
   create: Schema.optional(
@@ -1141,7 +1198,42 @@ export const KinSpaceCatalogue = Schema.Struct({
 export type KinSpaceCatalogue = typeof KinSpaceCatalogue.Type;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
+const ActionDone = Schema.TaggedStruct("done", {
+  opId: KinTrimmedText,
+  value: Schema.Struct({ key: KinRecordKey, rev: NonNegativeInt }),
+});
 export const KinSpaceRpcs = [
+  Rpc.make("kin.spaces.proposeAction", {
+    payload: KinSpaceActionInput,
+    success: Schema.Union([
+      ActionDone,
+      Schema.TaggedStruct("held", {
+        opId: KinTrimmedText,
+        payloadHash: KinTrimmedText,
+        label: Label,
+        patch: KinRegisterAction.fields.patch,
+      }),
+    ]),
+    error,
+  }),
+  Rpc.make("kin.spaces.confirmAction", {
+    payload: KinSpaceActionConfirm,
+    success: Schema.Union([
+      ActionDone,
+      Schema.TaggedStruct("settled", {
+        opId: KinTrimmedText,
+        status: Schema.Literals(["ok", "refused", "error"]),
+        error: Schema.NullOr(Schema.String),
+      }),
+      Schema.TaggedStruct("pending", { opId: KinTrimmedText }),
+    ]),
+    error,
+  }),
+  Rpc.make("kin.spaces.cancelAction", {
+    payload: Schema.Struct({ orgId: KinOrgId, opId: KinTrimmedText }),
+    success: Schema.Void,
+    error,
+  }),
   Rpc.make("kin.spaces.list", {
     payload: Schema.Struct({ orgId: KinOrgId }),
     success: KinSpaceListResult,
@@ -1186,6 +1278,9 @@ export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.subscribe": AuthKinChatScope,
   "kin.spaces.rows": AuthKinChatScope,
   "kin.spaces.change": AuthKinChatScope,
+  "kin.spaces.proposeAction": AuthKinChatScope,
+  "kin.spaces.confirmAction": AuthKinChatScope,
+  "kin.spaces.cancelAction": AuthKinChatScope,
   "kin.spaces.shape": AuthKinChatScope,
   "kin.spaces.catalogue": AuthKinChatScope,
 } as const;
@@ -1488,7 +1583,10 @@ export const kinSpaceListsRead = (body: KinSpaceBody): ReadonlyArray<KinSpaceLis
 /** What each socket accepts, so an editor offers only what fits and a host refuses the rest. */
 export const kinSpaceFits = {
   /** A board's columns and any block's groups are a fixed set: a choice or a person. */
-  group: (field: KinSpaceField) => field.kind === "choice" || field.kind === "person",
+  group: (field: KinSpaceField) =>
+    field.kind === "choice" ||
+    field.kind === "person" ||
+    (field.name.includes(".") && field.kind === "text"),
   sum: (field: KinSpaceField) => field.kind === "number" || field.kind === "money",
   date: (field: KinSpaceField) => field.kind === "date",
   axis: (field: KinSpaceField) =>
@@ -1947,8 +2045,10 @@ export function kinSpaceSourceRows(
 ): ReadonlyArray<KinSpaceRow> {
   const fieldOf = (name: string) => fields.find((field) => field.name === name);
   const kept = rows.filter((row) =>
-    (source.where ?? []).every((where) =>
-      matches(where, row.values[where.field], context, fieldOf(where.field)),
+    (source.where ?? []).every(
+      (where) =>
+        (!where.field.includes(".") || Object.hasOwn(row.values, where.field)) &&
+        matches(where, row.values[where.field], context, fieldOf(where.field)),
     ),
   );
   const sort = source.sort;
@@ -2049,6 +2149,7 @@ export function kinSpaceGroups(
   for (const option of options) buckets.set(option, []);
   const none: Array<KinSpaceRow> = [];
   for (const row of rows) {
+    if (groupBy.includes(".") && !Object.hasOwn(row.values, groupBy)) continue;
     const raw = kinSpaceValueKey(row.values[groupBy]);
     if (raw === null) {
       none.push(row);

@@ -3,6 +3,8 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import * as AtomReact from "@effect/atom-react";
 import { environmentId, input, mixed, proposal, ready, target } from "./KinUiBlock.fixture";
 import { KinMessagePage } from "../components/KinMessagePage";
+import KinRecordExtras from "../KinRecordExtras";
+import { mSource } from "gt-react-native";
 import { kinHookApp } from "../state/kinHookApp";
 import type {
   EnvironmentId,
@@ -1814,4 +1816,171 @@ it("does not report a pending confirmation as a saved edit", async () => {
   expect(page.text()).toContain("Check the record before making another change.");
   expect(page.text()).not.toContain("Saved");
   expect(page.confirm).toHaveBeenCalledTimes(1);
+});
+
+it("reviews a new Space entry without picking a row and confirms the host proposal", async () => {
+  using page = await setupUi();
+  const payload = { ...proposal.payload, key: "new", rev: 0 };
+  page.propose.mockReturnValueOnce(
+    Effect.succeed({
+      ...proposal,
+      record: "Create in Staffing",
+      payload,
+      changes: [{ field: "headcount", before: null, after: 4 }],
+    }),
+  );
+  await page.publish({
+    ...ready,
+    root: "save",
+    nodes: [
+      {
+        kind: "actionButton",
+        id: "save",
+        label: "Add shift",
+        action: {
+          kind: "spaceCreate",
+          data: "shifts",
+          fields: [{ field: "headcount", bind: "staff" }],
+        },
+      },
+    ],
+    data: [{ _tag: "rows", id: "shifts", columns: ["headcount"], rows: [] }],
+  });
+  await page.tap("Add shift");
+  expect(page.propose).toHaveBeenCalledWith(expect.anything(), {
+    environmentId,
+    input: {
+      ...input,
+      actionId: "save",
+      selection: "new",
+      revision: 0,
+      clientRequestId: "request",
+      values: payload.values,
+    },
+  });
+  const review = page.container.querySelector('[role="dialog"]');
+  expect(review?.textContent).toContain("Create in Staffingheadcount4");
+  expect(review?.textContent).not.toContain("Before");
+  expect(page.confirm).not.toHaveBeenCalled();
+  await page.tap("Confirm");
+  expect(page.confirm).toHaveBeenCalledWith(expect.anything(), {
+    environmentId,
+    input: { ...input, opId: proposal.opId, payload, expectedPayloadHash: proposal.payloadHash },
+  });
+});
+
+it("opens child entries and reviews the held register action in the same native sheet", async () => {
+  using screen = setup();
+  const registry = AtomRegistry.make();
+  const { RegistryContext, useAtomValue } =
+    await vi.importActual<typeof AtomReact>("@effect/atom-react");
+  const atoms = vi.spyOn(AtomReact, "useAtomValue").mockImplementation(useAtomValue);
+  const permitted = Atom.make(true);
+  const cancel = vi.fn(() => Effect.void);
+  const confirm = vi.fn(() =>
+    Effect.succeed({ _tag: "done", opId: "finish-1", value: { key: "O-1", rev: 5 } }),
+  );
+  Object.assign(kinHookApp, {
+    registry,
+    kinHostConnected: () => true,
+    kinClient: {
+      spaceProposeAction: {
+        permissionAtom: () => permitted,
+        run: () =>
+          Effect.succeed({
+            _tag: "held",
+            opId: "finish-1",
+            payloadHash: "seal",
+            label: "Finish order",
+            patch: { state: "Delivered" },
+          }),
+      },
+      spaceCancelAction: { run: cancel },
+      spaceConfirmAction: { run: confirm },
+    },
+  });
+  const open = vi.fn();
+  const link = vi.fn(() => open);
+  const record = {
+    orgId: input.orgId,
+    space: "orders",
+    list: "list:orders",
+    key: "O-1",
+    rev: 4,
+  } as const;
+  const row = {
+    key: record.key,
+    rev: 4,
+    can: { edit: true, remove: false },
+    values: { title: "Spring delivery", state: "Packing" },
+  };
+  try {
+    screen.render(
+      <RegistryContext.Provider value={registry}>
+        <KinRecordExtras
+          kit={{
+            openKey: row.key,
+            m: mSource,
+            link,
+            text: (_, value) => String(value),
+            view: {
+              space: "orders",
+              me: "reader",
+              rev: 1,
+              from: "starter",
+              history: [],
+              people: [],
+              can: { add: [] },
+              body: { name: "Orders", version: 1, pages: [] },
+              lists: [],
+            },
+          }}
+          commands={{
+            scope: "orders",
+            environmentId,
+            input: record,
+            row,
+            actions: [{ id: "finish", label: "Finish order", requiresConfirm: true }],
+          }}
+          tables={[
+            {
+              list: "list:items",
+              via: "order",
+              label: "Line items",
+              fields: [{ name: "title", label: "Product", kind: "text", writes: false }],
+              total: 1,
+              rows: [{ ...row, key: "I-1", values: { title: "Blue mug", extra: "Not projected" } }],
+            },
+          ]}
+        />
+      </RegistryContext.Provider>,
+    );
+    expect(screen.container.textContent).not.toContain("Not projected");
+    await act(async () => screen.text("Blue mug")!.click());
+    expect(link).toHaveBeenCalledWith("list:items", "I-1");
+    expect(open).toHaveBeenCalledOnce();
+    const tap = (name: string) => act(async () => screen.button(name).click());
+    await tap("Finish order");
+    expect(screen.container.querySelector('[role="dialog"]')?.textContent).toContain(
+      "stateBeforePackingAfterDelivered",
+    );
+    await tap("Cancel");
+    expect(cancel).toHaveBeenCalledWith(expect.anything(), {
+      environmentId,
+      input: { orgId: input.orgId, opId: "finish-1" },
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    await tap("Finish order");
+    await tap("Confirm");
+    expect(confirm).toHaveBeenCalledWith(expect.anything(), {
+      environmentId,
+      input: { ...record, actionId: "finish", opId: "finish-1", expectedPayloadHash: "seal" },
+    });
+    expect(screen.container.textContent).toContain("Saved");
+    await act(() => registry.set(permitted, false));
+    expect(screen.container.textContent).not.toContain("Finish order");
+  } finally {
+    atoms.mockRestore();
+    registry.dispose();
+  }
 });

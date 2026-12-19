@@ -1,6 +1,7 @@
 import {
   kinSpaceVisibleBlocks,
   kinSpaceIsRecordSlot,
+  kinSpaceIsBuiltin,
   type KinSpaceRecordBlock,
   KinRecordKey,
   kinSpaceRecordSlotMatches,
@@ -96,7 +97,7 @@ export function kinSpacePageRecord(
         }
       }
     }
-    return { list, row, title, blocks, fields, declarations, panel };
+    return { list, row, title, blocks, fields, declarations, panel, opened };
   }
   return null;
 }
@@ -229,3 +230,44 @@ export function kinSpaceCommandParty(
   );
   return placed ? { key: record.row.key, title } : null;
 }
+
+/** A page may split its properties across blocks. Draw the host's related rows and actions once. */
+export function kinSpaceRecordExtras(
+  kit: KinSpaceRecordActionInput &
+    KinSpaceRecordActionScopeInput & {
+      readonly view: KinSpaceView;
+      readonly mayChange?: boolean;
+    },
+  block: KinSpaceRecordBlock,
+) {
+  const page =
+    !block.hidden && kit.view.opened?.some((one) => one.actions?.length || one.children?.length)
+      ? kinSpacePageRecord(kit, block)
+      : null;
+  const opened = page?.declarations[0]?.id === block.id ? page.opened : undefined;
+  const tables = opened?.children ?? [];
+  if (
+    !opened?.actions?.length ||
+    kinSpaceIsBuiltin(opened.list) ||
+    !opened.row.can.edit ||
+    kit.mayChange === false ||
+    kit.view.team?.archived
+  )
+    return { tables, commands: null };
+  const { row, actions } = opened;
+  const list = opened.list;
+  const { environmentId, orgId } = kit.target;
+  const input = { orgId, space: kit.view.space, list, key: row.key, rev: row.rev };
+  return {
+    tables,
+    commands: {
+      scope: JSON.stringify([environmentId, kit.view.me, kit.view.rev, input, actions]),
+      environmentId,
+      input,
+      row,
+      actions,
+    },
+  };
+}
+
+export type KinRegisterCommands = NonNullable<ReturnType<typeof kinSpaceRecordExtras>["commands"]>;

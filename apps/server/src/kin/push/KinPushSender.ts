@@ -1348,14 +1348,16 @@ const make = Effect.gen(function* () {
         reason,
         httpStatus,
       });
+    let delivery = recipient.delivery;
+    let reason = recipient.reason;
     const reportGateway = (result: {
       readonly status: number;
       readonly reason: string | undefined;
     }) =>
       result.status === 200
         ? note(
-            recipient.delivery === "ring" ? "sent" : recipient.delivery,
-            recipient.reason ?? (recipient.delivery === "badge" ? "badge_update" : "push_sent"),
+            delivery === "ring" ? "sent" : delivery,
+            reason ?? (delivery === "badge" ? "badge_update" : "push_sent"),
           )
         : note(
             result.status === 429 ? "dropped" : "failed",
@@ -1378,19 +1380,22 @@ const make = Effect.gen(function* () {
         ? yield* recipient.version
         : undefined;
     // A queued attempt, credential refresh or retry may outlive the alert it would replace.
+    let quietNow = false;
     const current = Effect.gen(function* () {
       if (!(yield* devices.stillUsable(device))) return false;
       if (push.chatId !== undefined && (yield* presence.isWatching(device.sessionId, push.chatId)))
         return false;
       if (!(yield* source)) return false;
-      // Recheck quiet hours at dispatch time so a push queued right before the quiet boundary never rings in quiet hours.
+      // Recheck quiet hours at dispatch time so a ring queued right before the boundary downgrades to quiet.
       if (
-        recipient.delivery === "ring" &&
+        delivery === "ring" &&
         recipient.quietReCheck !== false &&
         (yield* holdNow(orgId, device.personId)) === "quiet"
-      )
+      ) {
+        quietNow = true;
         return false;
-      if (recipient.delivery === "badge") return yield* badgeCurrent(device, recipient.badge);
+      }
+      if (delivery === "badge") return yield* badgeCurrent(device, recipient.badge);
       if (version === undefined) return !topical || recipient.version === undefined;
       const [row] = yield* topics.live(orgId, { personId: device.personId, topics: [push.topic] });
       if (row === undefined || row.version !== version) return false;
@@ -1420,7 +1425,7 @@ const make = Effect.gen(function* () {
             },
           }
         : undefined;
-    const landing = recipient.delivery === "badge" ? undefined : (recap?.landing ?? ownLanding);
+    const landing = delivery === "badge" ? undefined : (recap?.landing ?? ownLanding);
     const data = {
       ...baseData,
       ...(recipient.subject === undefined ? {} : { subject: recipient.subject }),
@@ -1438,114 +1443,137 @@ const make = Effect.gen(function* () {
       ? kinTopicCollapseId(environmentId, orgId, push.topic)
       : push.collapseId;
     const title = recap?.title ?? push.title;
-    if (device.platform === "android") {
-      // An Android launcher counts the banners shown, so a badge-only push would show nothing. A
-      // build without the quiet channel would draw a quiet one in Expo's loud fallback channel.
-      if (
-        recipient.delivery === "badge" ||
-        (recipient.delivery === "quiet" && !device.quietChannel)
-      )
-        return yield* note(
-          "skipped",
-          recipient.delivery === "badge" ? "badge_unsupported" : "quiet_unsupported",
-        ).pipe(Effect.as("skipped" as const));
-      let encoded = yield* encodeJson(landing === undefined ? data : { ...data, landing });
-      // Data only: the app draws the banner, with its category's buttons, even when killed.
-      const message = (body: string) => ({
-        title,
-        message: body,
-        // expo-notifications reads a remote push's `content.data` from `body`, as on iOS.
-        body: encoded,
-        categoryId: push.category,
-        channelId: recipient.delivery === "quiet" ? "kin.quiet" : push.channel,
-        badge: String(recipient.badge),
-        ...(push.chatId === undefined ? {} : { threadIdentifier: `kin:${orgId}:${push.chatId}` }),
-        // The shown banner with this tag is replaced, as `apns-collapse-id` replaces on iOS.
-        ...(collapseId === undefined ? {} : { tag: collapseId }),
+    for (let pass = 0; pass < 2; pass += 1) {
+      quietNow = false;
+      if (device.platform === "android") {
+        // An Android launcher counts the banners shown, so a badge-only push would show nothing. A
+        // build without the quiet channel would draw a quiet one in Expo's loud fallback channel.
+        if (delivery === "badge" || (delivery === "quiet" && !device.quietChannel))
+          return yield* note(
+            "skipped",
+            delivery === "badge" ? "badge_unsupported" : "quiet_unsupported",
+          ).pipe(Effect.as("skipped" as const));
+        let encoded = yield* encodeJson(landing === undefined ? data : { ...data, landing });
+        // Data only: the app draws the banner, with its category's buttons, even when killed.
+        const message = (body: string) => ({
+          title,
+          message: body,
+          // expo-notifications reads a remote push's `content.data` from `body`, as on iOS.
+          body: encoded,
+          categoryId: push.category,
+          channelId: delivery === "quiet" ? "kin.quiet" : push.channel,
+          badge: String(recipient.badge),
+          ...(push.chatId === undefined ? {} : { threadIdentifier: `kin:${orgId}:${push.chatId}` }),
+          // The shown banner with this tag is replaced, as `apns-collapse-id` replaces on iOS.
+          ...(collapseId === undefined ? {} : { tag: collapseId }),
+        });
+        if (
+          landing !== undefined &&
+          dataBytes(message("")) > KIN_FCM_DATA_MAX - PUSH_ELLIPSIS_BYTES
+        )
+          encoded = yield* encodeJson(overflowData);
+        const result = yield* fcm.send(
+          {
+            token: device.token,
+            priority: "HIGH",
+            data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
+          },
+          slot,
+        );
+        if (result === obsoletePush) {
+          if (quietNow) {
+            delivery = "quiet";
+            reason = "quiet_hours";
+            continue;
+          }
+          return "dropped" as const;
+        }
+        yield* reportGateway(result);
+        return yield* fcmOutcome(orgId, device, result, recipient.badge);
+      }
+      let apnsData: KinPushData = landing === undefined ? data : { ...data, landing };
+      const payload = (body: string) => ({
+        aps:
+          delivery === "badge"
+            ? { badge: recipient.badge }
+            : {
+                alert: { title, body },
+                badge: recipient.badge,
+                category: push.category,
+                // Passive: listed in Notification Center with no sound, banner or lit screen.
+                ...(delivery === "ring"
+                  ? { sound: "default" }
+                  : { "interruption-level": "passive" }),
+                ...(push.chatId === undefined
+                  ? {}
+                  : { "thread-id": `kin:${orgId}:${push.chatId}` }),
+              },
+        // expo-notifications reads a remote push's `content.data` from `body`.
+        body: apnsData,
       });
-      if (landing !== undefined && dataBytes(message("")) > KIN_FCM_DATA_MAX - PUSH_ELLIPSIS_BYTES)
-        encoded = yield* encodeJson(overflowData);
-      const result = yield* fcm.send(
+      if (
+        landing !== undefined &&
+        jsonBytes(payload("")) > KIN_APNS_PAYLOAD_MAX - PUSH_ELLIPSIS_BYTES
+      )
+        apnsData = overflowData;
+      const result = yield* apns.send(
         {
           token: device.token,
-          priority: "HIGH",
-          data: message(kinPushFit(push.body, KIN_FCM_DATA_MAX - dataBytes(message("")))),
+          environment: device.apsEnvironment,
+          // A badge-only push must not replace the banner a loud one left under the same id.
+          ...(collapseId === undefined || delivery === "badge" ? {} : { collapseId }),
+          payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
         },
         slot,
       );
-      if (result === obsoletePush) return "dropped" as const;
+      if (result === obsoletePush) {
+        if (quietNow) {
+          delivery = "quiet";
+          reason = "quiet_hours";
+          continue;
+        }
+        return "dropped" as const;
+      }
       yield* reportGateway(result);
-      return yield* fcmOutcome(orgId, device, result, recipient.badge);
+      if (result.status === 200) {
+        shownBadge.set(device.token, recipient.badge);
+        return "sent" as const;
+      }
+      const deviceId = kinPushDeviceId(device.token);
+      if (result.status === 410) {
+        yield* devices.forget(orgId, device.token, result.timestamp);
+        yield* Effect.logInfo("Kin push device token is gone.", {
+          deviceId,
+          reason: result.reason,
+        });
+      } else if (DEAD_TOKEN_REASONS.has(result.reason ?? "")) {
+        yield* devices.forget(orgId, device.token);
+        // Often a token sent to the wrong APNs environment, so say which one it went to.
+        yield* Effect.logWarning("APNs called a Kin push device token bad; it was removed.", {
+          deviceId,
+          reason: result.reason,
+          environment: device.apsEnvironment,
+        });
+      } else if (result.status === 429) {
+        yield* Effect.logWarning("APNs is throttling Kin pushes; this one was dropped.", {
+          deviceId,
+          reason: result.reason,
+        });
+      } else if (CONFIG_REASONS.has(result.reason ?? "")) {
+        yield* Effect.logError("APNs refused a Kin push: check KIN_APNS_TOPIC.", {
+          deviceId,
+          reason: result.reason,
+        });
+      } else {
+        yield* Effect.logWarning("APNs refused a Kin push.", {
+          deviceId,
+          status: result.status,
+          reason: result.reason,
+        });
+      }
+      return "failed" as const;
     }
-    let apnsData: KinPushData = landing === undefined ? data : { ...data, landing };
-    const payload = (body: string) => ({
-      aps:
-        recipient.delivery === "badge"
-          ? { badge: recipient.badge }
-          : {
-              alert: { title, body },
-              badge: recipient.badge,
-              category: push.category,
-              // Passive: listed in Notification Center with no sound, banner or lit screen.
-              ...(recipient.delivery === "ring"
-                ? { sound: "default" }
-                : { "interruption-level": "passive" }),
-              ...(push.chatId === undefined ? {} : { "thread-id": `kin:${orgId}:${push.chatId}` }),
-            },
-      // expo-notifications reads a remote push's `content.data` from `body`.
-      body: apnsData,
-    });
-    if (
-      landing !== undefined &&
-      jsonBytes(payload("")) > KIN_APNS_PAYLOAD_MAX - PUSH_ELLIPSIS_BYTES
-    )
-      apnsData = overflowData;
-    const result = yield* apns.send(
-      {
-        token: device.token,
-        environment: device.apsEnvironment,
-        // A badge-only push must not replace the banner a loud one left under the same id.
-        ...(collapseId === undefined || recipient.delivery === "badge" ? {} : { collapseId }),
-        payload: payload(kinPushFit(push.body, KIN_APNS_PAYLOAD_MAX - jsonBytes(payload("")))),
-      },
-      slot,
-    );
-    if (result === obsoletePush) return "dropped" as const;
-    yield* reportGateway(result);
-    if (result.status === 200) {
-      shownBadge.set(device.token, recipient.badge);
-      return "sent" as const;
-    }
-    const deviceId = kinPushDeviceId(device.token);
-    if (result.status === 410) {
-      yield* devices.forget(orgId, device.token, result.timestamp);
-      yield* Effect.logInfo("Kin push device token is gone.", { deviceId, reason: result.reason });
-    } else if (DEAD_TOKEN_REASONS.has(result.reason ?? "")) {
-      yield* devices.forget(orgId, device.token);
-      // Often a token sent to the wrong APNs environment, so say which one it went to.
-      yield* Effect.logWarning("APNs called a Kin push device token bad; it was removed.", {
-        deviceId,
-        reason: result.reason,
-        environment: device.apsEnvironment,
-      });
-    } else if (result.status === 429) {
-      yield* Effect.logWarning("APNs is throttling Kin pushes; this one was dropped.", {
-        deviceId,
-        reason: result.reason,
-      });
-    } else if (CONFIG_REASONS.has(result.reason ?? "")) {
-      yield* Effect.logError("APNs refused a Kin push: check KIN_APNS_TOPIC.", {
-        deviceId,
-        reason: result.reason,
-      });
-    } else {
-      yield* Effect.logWarning("APNs refused a Kin push.", {
-        deviceId,
-        status: result.status,
-        reason: result.reason,
-      });
-    }
-    return "failed" as const;
+    return "dropped" as const;
   });
 
   const deliver = Effect.fn("KinPushSender.deliver")(function* (

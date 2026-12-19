@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import {
+  KIN_UI_CREATE_TARGET,
   KIN_UI_LIMITS,
   type KinUiAction,
   type KinUiBoundData,
@@ -15,6 +16,17 @@ import {
 } from "@t3tools/contracts";
 
 export const KIN_UI_COPY = {
+  saved: msg("Saved"),
+  loading: msg("Loading…"),
+  confirm: msg("Confirm"),
+  cancel: msg("Cancel"),
+  review: msg("Review changes"),
+  before: msg("Before"),
+  after: msg("After"),
+  select: msg("Select"),
+  selected: msg("Selected"),
+  unavailable: msg("Unavailable"),
+  noResults: msg("No results"),
   checkRecordBeforeChange: msg("Check the record before making another change."),
   shownRowsOnly: msg("Only the rows shown here are included."),
 } as const;
@@ -284,10 +296,12 @@ export function kinUiReply(
 }
 
 export function kinUiSelected(
-  action: Extract<KinUiAction, { kind: "spaceEdit" }>,
+  action: Exclude<KinUiAction, { kind: "reply" }>,
   state: KinUiLocal,
   projection: KinUiProjection,
 ) {
+  if (action.kind === "spaceCreate")
+    return projection.data.has(action.data) ? KIN_UI_CREATE_TARGET : null;
   const selection = state.values[slotId(action.selection)];
   const row = projection.data.get(action.data)?.rows.find((one) => one.key === selection);
   if (typeof selection !== "string" || !row?.editable || row.rev === undefined) return null;
@@ -297,7 +311,7 @@ export function kinUiSelected(
 export function kinUiEdit(
   target: KinUiSubscribeInput,
   actionId: string,
-  action: Extract<KinUiAction, { kind: "spaceEdit" }>,
+  action: Exclude<KinUiAction, { kind: "reply" }>,
   state: KinUiLocal,
   projection: KinUiProjection,
   clientRequestId: string,
@@ -310,6 +324,32 @@ export function kinUiEdit(
     ...selected,
     clientRequestId,
     values: action.fields.map(({ field, bind }) => ({ field, value: state.values[bind] ?? null })),
+  };
+}
+
+export const kinUiReviewCell = (value: KinUiCell) => (value === "" ? '""' : String(value ?? "–"));
+
+export interface KinChangeReview {
+  readonly record: string;
+  readonly changes: KinUiProposal["changes"];
+  readonly creating?: boolean;
+  readonly busy: boolean;
+  readonly settle: (confirm: boolean) => void;
+}
+
+export function kinUiReviewProps(
+  review: Extract<KinUiReview, { phase: "reviewing" | "confirming" }>,
+  settle: KinChangeReview["settle"],
+): KinChangeReview {
+  const { record, changes, payload } = review.proposal;
+  return {
+    record,
+    changes,
+    creating:
+      payload.key === KIN_UI_CREATE_TARGET.selection &&
+      payload.rev === KIN_UI_CREATE_TARGET.revision,
+    busy: review.phase === "confirming",
+    settle,
   };
 }
 

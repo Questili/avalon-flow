@@ -5318,6 +5318,66 @@ it.effect(
   },
 );
 
+it.effect(
+  "a ring queued right before quiet hours downgrades to quiet delivery instead of dropping",
+  () => {
+    const full = Deferred.makeUnsafe<void>();
+    const release = Deferred.makeUnsafe<void>();
+    let parked = 0;
+    const apns = makeApns("ready", () =>
+      Effect.gen(function* () {
+        if (parked < 4) {
+          parked += 1;
+          if (parked === 4) yield* Deferred.succeed(full, undefined);
+          yield* Deferred.await(release);
+        }
+      }),
+    );
+    return Effect.gen(function* () {
+      const { notify, sql, devices } = yield* seed;
+      // Three extra devices fill the four-slot gateway semaphore with ownerPhone/ownerTablet, leaving one queued.
+      for (const fill of ["d", "e", "f"])
+        yield* devices.register(caller("sess-owner-phone", owner), {
+          orgId,
+          token: token(fill),
+          platform: "ios",
+          apsEnvironment: "production",
+        });
+      // 20:59 in New York: one minute before the owner's 21:00 quiet hours begin.
+      yield* TestClock.setTime(Date.parse("2026-11-08T01:59:00Z"));
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya" },
+        "posted",
+        {
+          mentions: ["m_owner"],
+          body: "Just before quiet hours.",
+        },
+      );
+      const running = yield* Effect.forkChild(notify({ _tag: "message", orgId, messageId }));
+      yield* Deferred.await(full);
+      // Cross into 21:01 quiet hours while the fifth device is still waiting for a gateway slot.
+      yield* TestClock.adjust("2 minutes");
+      yield* Deferred.succeed(release, undefined);
+      const outcome = yield* Fiber.join(running);
+      assert.deepStrictEqual(outcome, { status: "ready", sent: 5, suppressed: 0, failed: 0 });
+      assert.lengthOf(apns.sent, 5);
+      const quietPushes = apns.sent
+        .map(
+          (push) =>
+            (
+              push.payload as {
+                aps: { sound?: string; "interruption-level"?: string; badge?: number };
+              }
+            ).aps,
+        )
+        .filter((aps) => aps.sound === undefined && aps["interruption-level"] === "passive");
+      assert.lengthOf(quietPushes, 1);
+      assert.isNumber(quietPushes[0]?.badge);
+    }).pipe(Effect.provide(build(apns)));
+  },
+);
+
 describe("a banner's body under a title that names its kind", () => {
   it("says Reminder once in a direct chat, and leaves a group's body as written", () => {
     const direct = { direct: true };

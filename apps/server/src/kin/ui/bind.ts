@@ -3,6 +3,7 @@ import {
   KIN_UI_LIMITS,
   KinChatError,
   formatKinMoney,
+  kinSpaceVisibleBlocks,
   type KinChatId,
   type KinMessageId,
   type KinOrgId,
@@ -32,7 +33,7 @@ import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { coalesced, viewHash } from "../hashedLive.ts";
 import * as KinSpaces from "../spaces/KinSpaces.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { recompile, type CompiledUi } from "./compile.ts";
+import { exprShape, recompile, type CompiledUi } from "./compile.ts";
 
 /** One UI figure on one message of one chat. */
 export interface UiTarget {
@@ -103,13 +104,35 @@ export const figureOf = Effect.fn("KinUi.figureOf")(function* (target: UiTarget)
   return yield* recompile(staged.program);
 });
 
+/** Resolve the part from the viewer's current layout, including team changes and hidden containers. */
+export const liveSource = Effect.fn("KinUi.liveSource")(function* (
+  people: readonly PersonIdentity[],
+  orgId: KinOrgId,
+  { space, part }: Extract<KinUiDataset, { source: "space" }>,
+) {
+  const viewer = yield* KinSpaces.viewerFor(people, orgId);
+  const { view, bodyHash, archived } = yield* KinSpaces.viewWithMeta(
+    people,
+    { orgId, space },
+    viewer,
+  );
+  const block = view.body.pages
+    .flatMap((page) => kinSpaceVisibleBlocks(page.blocks))
+    .find((one) => one.id === part);
+  if (archived || !block || !("source" in block)) return yield* notFound();
+  const list = block.source.list;
+  const descriptor = view.lists.find((one) => one.list === list);
+  if (!descriptor) return yield* notFound();
+  return { viewer, view, bodyHash, descriptor };
+});
+
 const cellText = (text: string) =>
   Array.from(text).length > KIN_UI_LIMITS.cell
     ? Array.from(text).slice(0, KIN_UI_LIMITS.cell).join("")
     : text;
 
 /** A Space value as one cell: money as its words, a link as its title. */
-const cellOf = (value: KinSpaceValue | undefined): KinUiCell => {
+export const cellOf = (value: KinSpaceValue | undefined): KinUiCell => {
   if (value === undefined || value === null) return null;
   if (typeof value === "string") return cellText(value);
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -136,10 +159,16 @@ const spaceData = Effect.fn("KinUi.spaceData")(function* (
   }).pipe(Effect.option);
   if (Option.isNone(read)) return unavailable;
   const rows: ReadonlyArray<KinSpaceRow> = read.value.rows.slice(0, dataset.limit);
-  // A field is this viewer's when the host sent it on one of their rows.
-  const columns = dataset.fields.filter((field) =>
-    rows.some((row) => Object.hasOwn(row.values, field)),
-  );
+  // An empty list may still offer a create form. Don't confuse it with an inaccessible list.
+  const fields =
+    rows.length > 0
+      ? new Set(rows.flatMap((row) => Object.keys(row.values)))
+      : yield* liveSource(people, orgId, dataset).pipe(
+          Effect.map(({ descriptor }) => new Set(descriptor.fields.map((field) => field.name))),
+          Effect.orElseSucceed(() => new Set<string>()),
+        );
+  const columns = dataset.fields.filter((field) => fields.has(field));
+  if (!columns.length) return unavailable;
   const bound: ReadonlyArray<KinUiRow> = rows.map((row) => ({
     key: row.key,
     rev: row.rev,
@@ -187,12 +216,48 @@ const ready = (
   program: KinUiProgram,
   data: ReadonlyArray<KinUiBoundData>,
 ): KinUiSnapshot => {
+  // Field references also occur in the authored nodes. Never send a partial write form or
+  // compute from a hidden field; a table can still show the remaining authorized columns.
+  const visible = (id: string, field: string) =>
+    data.some((one) => one.id === id && one._tag === "rows" && one.columns.includes(field));
+  const hidden = { _tag: "unavailable", figureId } as const;
+  const nodes: Array<KinUiProgram["nodes"][number]> = [];
+  for (const node of program.nodes) {
+    if (node.kind === "table") {
+      const columns = node.columns.filter(({ field }) => visible(node.data, field));
+      if (!columns.length) return hidden;
+      nodes.push({ ...node, columns });
+      continue;
+    }
+    if (node.kind === "filterBar" && node.filters.some(({ field }) => !visible(node.data, field)))
+      return hidden;
+    if (
+      node.kind === "metric" &&
+      exprShape(node.value).reads.some(
+        (read) => read.field !== undefined && !visible(read.data, read.field),
+      )
+    )
+      return hidden;
+    const action =
+      node.kind === "form"
+        ? node.submit.action
+        : node.kind === "actionButton"
+          ? node.action
+          : undefined;
+    if (
+      action &&
+      action.kind !== "reply" &&
+      action.fields.some(({ field }) => !visible(action.data, field))
+    )
+      return hidden;
+    nodes.push(node);
+  }
   const body = {
     title: program.title,
     fallback: program.fallback,
     root: program.root,
     state: program.state,
-    nodes: program.nodes,
+    nodes,
     data,
   };
   return { _tag: "ready", figureId, revision: viewHash(JSON.stringify(body)), ...body };

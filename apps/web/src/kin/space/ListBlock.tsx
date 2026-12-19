@@ -17,8 +17,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinSpaceSummaryLeads } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import { useSpaceFocus } from "@t3tools/client-runtime/kin/react/kinSpaceFocus";
-import { kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
-import { kinWorkEntryKind } from "@t3tools/client-runtime/kin/kinWork";
 import {
   kinSpaceCurrencyOf,
   kinSpaceFits,
@@ -27,14 +25,10 @@ import {
   type KinSpaceListBlock,
   type KinSpaceRow,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../../components/ui/button";
-import { kinRecordPlace } from "../kinPlaces";
-import { useKinOpensClients, useKinOwnerLevel, useKinPlaceReach } from "../useKinOwnerLevel";
-import { useKinSectionOn } from "../useKinShell";
 import { BlockHeader } from "./BlockHeader";
 import { reads, summaryOf, summarySumText, sumText, type Kit } from "./kit";
 import { useUnreadWords } from "./UnreadNote";
@@ -42,6 +36,7 @@ import { ListBoard } from "./ListBoard";
 import { ListCalendar } from "./ListCalendar";
 import { fetchSpaceRowsWindow, type Drawn } from "./listParts";
 import { ListRows } from "./ListRows";
+import { useSpaceRowOpener } from "./useSpaceRowOpener";
 import { ListTable } from "./ListTable";
 import { ListTaskRows, taskShape } from "./ListTaskRows";
 import { ListTools } from "./ListTools";
@@ -97,30 +92,7 @@ export function ListBlock(props: { readonly block: KinSpaceListBlock; readonly k
   const [resync, setResync] = useState(0);
   const syncKey = `${refreshKey}#${resync}`;
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const navigate = useNavigate();
-  const { environmentId, orgId } = kit.target;
-  const ownerLevel = useKinOwnerLevel(environmentId);
-  const places = useKinPlaceReach(environmentId);
-  const reach = {
-    clients: useKinOpensClients(environmentId),
-    money: ownerLevel || places?.money === true,
-    deals: useKinSectionOn(environmentId, "deals"),
-  };
-  const opener = (row: KinSpaceRow) => {
-    const to = kinSpaceRowOpen(block, row.key, reach);
-    if (to === null) return undefined;
-    if (to._tag === "page") return () => kit.open(to.page, to.key);
-    // A list's own entry has no Space of its own: it opens on this one, whose close returns here.
-    if (to.kind === "task" && kinWorkEntryKind(to.key).place === "Lists")
-      return () => kit.open("task", to.key);
-    // Pushed over the Space, so the record's close (or Back) returns to it.
-    return () =>
-      void navigate({
-        ...kinRecordPlace({ kind: to.kind === "deal" ? "task" : to.kind, key: to.key }),
-        params: { environmentId, orgId },
-        state: { kinRecordPushed: true },
-      });
-  };
+  const opener = useSpaceRowOpener(kit, block);
   const loadedCountRef = useRef(SPACE_PAGE_SIZE);
   // The rows `paged` holds, beside it, so a refresh can check a delta before drawing it.
   const heldRef = useRef<{ scopeKey: string; rows: ReadonlyArray<KinSpaceRow> } | null>(null);

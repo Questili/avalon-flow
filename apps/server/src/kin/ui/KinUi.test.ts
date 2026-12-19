@@ -1,76 +1,16 @@
-import "../chat/KinChatService.ts";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  KinChatError,
-  KinChatId,
-  KinMessageId,
-  type KinOrgId,
-  KinPersonId,
-  KinUiSnapshot,
-} from "@t3tools/contracts";
-import * as ConfigProvider from "effect/ConfigProvider";
+import { KinChatError, KinMessageId, type KinOrgId, KinUiSnapshot } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-
-import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
-import { ServerConfig } from "../../config.ts";
-import { scopesNamed } from "../access/KinScopes.testkit.ts";
-import * as Repository from "../chat/KinChatRepository.ts";
-import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
-import * as KinRefreshHub from "../chat/KinRefreshHub.ts";
-import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
-import * as OAuthVault from "../connections/OAuthVault.ts";
-import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import * as ActionGateway from "../operations/ActionGateway.ts";
-import * as Operations from "../operations/Operations.ts";
-import * as KinPersistence from "../persistence/KinPersistence.ts";
-import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import * as KinRecords from "../work/KinRecords.ts";
-import * as Work from "../work/ownerWork.ts";
 import { cancel, confirm, propose } from "./actions.ts";
 import { snapshot } from "./bind.ts";
 import { compileUi } from "./compile.ts";
+import { layer, seedFigure } from "./KinUi.testkit.ts";
 
-// Invented company, people and tasks only.
-const at = "2026-12-01T00:00:00.000Z";
 const isChatError = Schema.is(KinChatError);
 const encodeSnapshot = Schema.encodeSync(KinUiSnapshot);
-
-const identity = KinIdentity.layer.pipe(
-  Layer.provide(
-    Layer.succeed(KinIdentityConfig, {
-      orgName: "Invented Ambermill",
-      ownerHandle: "rhea",
-      ownerDisplayName: "Rhea",
-    }),
-  ),
-  Layer.provideMerge(Repository.layer),
-);
-const layer = Layer.mergeAll(
-  KinRecords.layer,
-  KinRefreshHub.layer,
-  KinShell.layer,
-  ActionGateway.layer.pipe(
-    Layer.provideMerge(Operations.layer),
-    Layer.provideMerge(OAuthVault.layer),
-    Layer.provideMerge(ConnectionSecrets.layer),
-    Layer.provideMerge(ServerSecretStore.layer),
-  ),
-).pipe(
-  Layer.provideMerge(identity),
-  Layer.provideMerge(KinEventQueue.layer),
-  Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-ui-" })),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, PlatformCrypto.layer)),
-);
 
 /** Open tasks, and a form that renames the one picked: a figure a group chat can share. */
 const program = {
@@ -120,60 +60,7 @@ const program = {
   ],
 };
 
-const chatId = KinChatId.make("group-chat");
-const messageId = KinMessageId.make("figure-message");
-const figureId = "f_abcdefghij";
-
-/**
- * Rhea owns; Dev and Zoya are teammates. Rhea keeps a private task and gave Dev one of his own.
- * Rhea and Dev share a group chat where the lead posted the figure; Zoya is not in it.
- */
-const seed = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const { owner } = yield* KinIdentity;
-  const { orgId } = owner;
-  const rhea = owner.personId;
-  const who = (name: "rhea" | "dev" | "zoya") => [
-    { _tag: "person" as const, orgId, personId: name === "rhea" ? rhea : KinPersonId.make(name) },
-  ];
-  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-    VALUES ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL),
-      ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, NULL)`;
-  yield* scopesNamed(orgId);
-  yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
-    VALUES ('dev-session', ${orgId}, 'dev', 0)`;
-  const secret = yield* Work.create([owner], {
-    orgId,
-    clientRequestId: "secret",
-    title: "Invented payroll review",
-  });
-  const mine = yield* Work.create([owner], {
-    orgId,
-    clientRequestId: "mine",
-    title: "Invented shelf repair",
-    owner: { _tag: "person", personId: KinPersonId.make("dev") },
-  });
-  yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
-    VALUES ('chief', ${orgId}, 'Chief of staff', 'lead', ${rhea}, ${at}, NULL)`;
-  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
-    VALUES (${chatId}, ${orgId}, 'team_group', 1, ${at})`;
-  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-    VALUES ('gm-rhea', ${orgId}, ${chatId}, 'person', ${rhea}, 'owner', ${at}),
-      ('gm-dev', ${orgId}, ${chatId}, 'person', 'dev', 'member', ${at})`;
-  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
-    VALUES ('gm-chief', ${orgId}, ${chatId}, 'agent', 'chief', 'member', ${at})`;
-  yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
-      author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
-      mentions_json, status, created_at)
-    VALUES (${messageId}, ${orgId}, ${chatId}, 1, 'agent', 'chief', ${rhea}, 'lead-thread',
-      'gm-chief', 'member', 'text',
-      ${`Here are the tasks.\n\n\`\`\`kin_ui Open tasks\n${figureId}\n\`\`\``}, '[]', 'posted', ${at})`;
-  yield* sql`INSERT INTO kin_turn_figures
-      (org_id, figure_id, wakeup_id, agent_id, chat_id, kind, embed_json, client_message_id, attachment_id, created_at, message_id)
-    VALUES (${orgId}, ${figureId}, 'wake-1', 'chief', ${chatId}, 'ui',
-      ${JSON.stringify({ _tag: "ui", program })}, 'reply-1', NULL, 0, ${messageId})`;
-  return { secret, mine, orgId, who, target: { orgId, chatId, messageId, figureId } };
-});
+const seed = seedFigure(program);
 
 const reasonOf = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flip(effect).pipe(Effect.map((error) => (isChatError(error) ? error.reason : error)));
@@ -244,7 +131,7 @@ describe("compileUi", () => {
       },
     ],
     [
-      "an edit to a field a figure may not change",
+      "an edit outside the bound columns",
       node({
         id: "rename",
         submit: {

@@ -195,9 +195,12 @@ const MEMBER = [
   "kin.scopes.transfer",
   "kin.search",
   // Each person shapes only their own space; what it reads is refused at its lists.
+  "kin.spaces.cancelAction",
   "kin.spaces.catalogue",
   "kin.spaces.change",
+  "kin.spaces.confirmAction",
   "kin.spaces.list",
+  "kin.spaces.proposeAction",
   "kin.spaces.rows",
   "kin.spaces.setBar",
   "kin.spaces.shape",
@@ -723,6 +726,25 @@ it.effect("a coding agent key reaches no RPC: every method T3 and Kin serve refu
         ._tag,
       "Failure",
     );
+    const action = {
+      orgId,
+      space: "sales",
+      list: "list:orders",
+      key: "O-1",
+      rev: 4,
+      actionId: "ship",
+    };
+    for (const [method, payload] of [
+      ["kin.spaces.proposeAction", action],
+      ["kin.spaces.confirmAction", { ...action, opId: "ship-1", expectedPayloadHash: "seal" }],
+      ["kin.spaces.cancelAction", { orgId, opId: "ship-1" }],
+    ] as const) {
+      yield* authorizeRpc([AuthKinChatScope], method, payload);
+      assert.strictEqual(
+        (yield* authorizeRpc([AuthKinTasksScope], method, payload).pipe(Effect.exit))._tag,
+        "Failure",
+      );
+    }
     assert.isAbove(WsRpcGroup.requests.size, KinRpcs.length);
     assert.deepStrictEqual(admitted, []);
   }),

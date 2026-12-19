@@ -116,14 +116,82 @@ export const KinRegisterVisibility = Schema.Struct({
   neverTeam: Schema.Boolean,
 });
 export type KinRegisterVisibility = typeof KinRegisterVisibility.Type;
+export const KinComputedName = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9_]{0,39}$/));
+/** A straight-line program: an argument may reference only an input or an earlier result. */
+export const KinComputedField = Schema.Struct({
+  name: KinComputedName,
+  label: Label,
+  kind: Schema.Literals(["number", "money", "choice", "text"]),
+  op: Schema.Literals([
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "round",
+    "days_since",
+    "days_until",
+    "is_overdue",
+    "eq",
+    "ne",
+    "gt",
+    "gte",
+    "lt",
+    "lte",
+    "and",
+    "or",
+    "if",
+  ]),
+  args: Schema.Array(
+    Schema.Union([Schema.Struct({ field: KinComputedName }), Schema.Finite, Label]),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+});
+export type KinComputedField = typeof KinComputedField.Type;
+
+export const KinRegisterAction = Schema.Struct({
+  id: KinComputedName,
+  label: Label,
+  gate: Schema.Literals(["team", "clients", "money", "books", "owner_level"]),
+  whenState: Schema.optional(KinRecordState),
+  when: Schema.optional(
+    Schema.Struct({ field: KinComputedName, equals: Schema.Union([Schema.Finite, Label]) }),
+  ),
+  patch: Schema.Record(
+    KinListFieldKey,
+    Schema.NullOr(Schema.Union([KinTrimmedText, Schema.Finite, KinMoney])),
+  ),
+  requiresConfirm: Schema.Boolean,
+});
+export type KinRegisterAction = typeof KinRegisterAction.Type;
 export const KinListRollup = Schema.Struct({
-  name: KinListFieldKey,
+  name: KinComputedName,
   from: KinListId,
   via: KinListFieldKey,
   sum: Schema.optional(KinListFieldKey),
+  op: Schema.optional(Schema.Literals(["count", "sum", "avg", "min", "max"])),
+  field: Schema.optional(KinComputedName),
 });
 
+export const KinRegisterFeatures = {
+  computed: Schema.optional(Schema.Array(KinComputedField).check(Schema.isMaxLength(24))),
+  actions: Schema.optional(Schema.Array(KinRegisterAction).check(Schema.isMaxLength(12))),
+  lookups: Schema.optional(
+    Schema.Array(Schema.Struct({ via: KinListFieldKey, field: KinComputedName })).check(
+      Schema.isMaxLength(12),
+    ),
+  ),
+  children: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        from: KinListId,
+        via: KinListFieldKey,
+        label: Label,
+        columns: Schema.Array(KinComputedName).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
+      }),
+    ).check(Schema.isMaxLength(8)),
+  ),
+};
 export const KinListDefinition = Schema.Struct({
+  ...KinRegisterFeatures,
   visibility: Schema.optional(KinRegisterVisibility),
   rollups: Schema.optional(Schema.Array(KinListRollup).check(Schema.isMaxLength(10))),
   list: KinListId,

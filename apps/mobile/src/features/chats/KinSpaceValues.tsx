@@ -1,5 +1,6 @@
 import { kinSpaceRollups } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import {
+  kinSpaceRecordExtras,
   kinSpaceRecordPanel,
   kinSpaceRecordProperties,
 } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
@@ -18,7 +19,7 @@ import {
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -35,6 +36,8 @@ import {
   type KinSpaceKit,
 } from "./state/kinSpaceKit";
 import { useKinSectionOn } from "./state/useKinShell";
+
+const KinRecordExtras = lazy(() => import("./KinRecordExtras"));
 
 type List = KinSpaceView["lists"][number];
 
@@ -272,7 +275,17 @@ export function KinSpaceRecordBlock({
     return value ? [{ field, value }] : [];
   });
   const summary = showHeading || recordText || details.length || (!paired && row.sensitive);
-  if (!summary && !rollups.length && !controls.length && !action && !error) return null;
+  const extras = kinSpaceRecordExtras(kit, block);
+  if (
+    !extras.commands &&
+    !extras.tables.length &&
+    !summary &&
+    !rollups.length &&
+    !controls.length &&
+    !action &&
+    !error
+  )
+    return null;
   return (
     <ListSection>
       {summary ? (
@@ -325,6 +338,11 @@ export function KinSpaceRecordBlock({
           </Text>
         </View>
       ))}
+      {extras.commands || extras.tables.length ? (
+        <Suspense fallback={null}>
+          <KinRecordExtras kit={kit} {...extras} />
+        </Suspense>
+      ) : null}
       {error}
       {action ? (
         <ListActionRow

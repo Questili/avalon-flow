@@ -1,3 +1,9 @@
+import "~/index.css";
+import { KinChatError } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { Atom } from "effect/reactivity";
+import { kinClient } from "../kinClient";
+import { kinHookApp } from "../kinHookApp";
 import type {
   KinSpaceField,
   KinSpaceListBlock,
@@ -7,7 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useState } from "react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
@@ -140,6 +146,10 @@ describe("RecordBlock", () => {
 
 describe("ListTable", () => {
   it("draws the quiet rule in an empty cell, as rows and the record do", async () => {
+    const width = window.innerWidth,
+      height = window.innerHeight;
+    await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(width, height) };
+    await page.viewport(1100, 800);
     await using screen = await render(
       <Space
         rows={[
@@ -363,4 +373,197 @@ it("edits amounts in major units, opens a linked target and keeps reverse totals
   );
   expect(edits).toEqual([{ charge: { minor: 5421, currency: "GBP" } }]);
   expect(opened).toEqual(["account:ACC-1"]);
+});
+
+it("opens projected children and reviews a register transition against the exact opened revision", async () => {
+  using _mocks = { [Symbol.dispose]: () => vi.restoreAllMocks() };
+  vi.spyOn(kinHookApp, "kinHostConnected").mockReturnValue(true);
+  vi.spyOn(kinClient.spaceProposeAction, "permissionAtom").mockReturnValue(Atom.make(true));
+  const propose = vi.spyOn(kinClient.spaceProposeAction, "run").mockReturnValue(
+    Effect.succeed({
+      _tag: "held",
+      opId: "op-release",
+      payloadHash: "seal",
+      label: "Ship release",
+      patch: { state: "done", fee: { minor: 1250, currency: "EUR" } },
+    }),
+  );
+  const cancel = vi.spyOn(kinClient.spaceCancelAction, "run").mockReturnValue(Effect.void);
+  const confirm = vi
+    .spyOn(kinClient.spaceConfirmAction, "run")
+    .mockReturnValueOnce(
+      Effect.fail(
+        new KinChatError({
+          reason: "invalid_state",
+          message: "This entry or action changed. Open it again.",
+        }),
+      ),
+    )
+    .mockReturnValue(
+      Effect.succeed({ _tag: "done", opId: "op-release", value: { key: "R-8", rev: 9 } }),
+    );
+  const open = vi.fn();
+  const block: KinSpaceRecordBlock = {
+    type: "record",
+    id: "release",
+    list: "list:releases",
+    fields: ["title", "state", "progress", "cost"],
+  };
+  function Detail({ rev }: { rev: number }) {
+    const m = useMessages();
+    const row = {
+      ...release("R-8", "doing", ["done"]),
+      rev,
+      values: { title: "Spring collection", state: "doing", progress: 87.5, cost: null },
+      rollups: {
+        average_hours: { count: 2, totals: [], value: 3.5 },
+        fees: {
+          count: 2,
+          totals: [
+            { minor: 1500, currency: "EUR" },
+            { minor: 7200, currency: "GBP" },
+          ],
+        },
+      },
+    };
+    const kit = makeTestKit(
+      {
+        space: "launch",
+        me: "reader",
+        from: "starter",
+        rev: 1,
+        history: [],
+        people: [],
+        can: { add: [] },
+        body: {
+          name: "Launch",
+          version: 1,
+          pages: [
+            { id: "home", blocks: [{ ...TABLE, source: { list: "list:checks" }, opens: "check" }] },
+            {
+              id: "check",
+              param: "key",
+              blocks: [{ type: "record", id: "item", list: "list:checks", fields: ["title"] }],
+            },
+            { id: "details", param: "key", blocks: [block] },
+          ],
+        },
+        lists: [
+          {
+            list: block.list,
+            rows: [],
+            more: 0,
+            fields: [
+              { ...RELEASE, writes: false },
+              STATUS,
+              { name: "progress", label: "Completion (%)", kind: "number", writes: false },
+              { name: "fee", label: "Shipping fee", kind: "money", writes: true },
+              { name: "cost", label: "Cost", kind: "money", writes: false },
+            ],
+          },
+        ],
+        opened: [
+          {
+            list: block.list,
+            row,
+            actions: [{ id: "ship", label: "Ship release", requiresConfirm: true }],
+            children: [
+              {
+                list: "list:checks",
+                via: "release",
+                label: "Quality checks",
+                total: 1,
+                fields: [
+                  { ...RELEASE, label: "Check", writes: false },
+                  { name: "hours", label: "Hours", kind: "number", writes: false },
+                ],
+                rows: [
+                  {
+                    key: "CK-2",
+                    rev: 3,
+                    can: { edit: false, remove: false },
+                    values: { title: "Verify packaging", hours: 4, private: "Hidden note" },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      m,
+      { openKey: row.key, param: row.key, openPage: "details", open, mayChange: true },
+    );
+    return (
+      <div className="mx-auto max-w-2xl p-4">
+        <RecordBlock block={block} kit={kit} />
+      </div>
+    );
+  }
+  await using screen = await render(<Detail rev={7} />);
+  await expect.element(screen.getByText("87.5")).toBeVisible();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Completion (%)" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("img", { name: "None" })).toBeVisible();
+  await expect.element(screen.getByText("3.5", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("EUR €15")).toBeVisible();
+  await expect.element(screen.getByText("GBP £72")).toBeVisible();
+  const table = screen.getByRole("table");
+  await expect.element(table.getByText("Hours")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Hidden note");
+  const shots = import.meta.env.VITE_KIN_SHOTS as string | undefined;
+  const width = window.innerWidth,
+    height = window.innerHeight;
+  await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(width, height) };
+  for (const size of [375, 1100]) {
+    await page.viewport(size, 800);
+    expect(screen.container.scrollWidth).toBeLessThanOrEqual(size);
+    if (shots) await page.screenshot({ path: shots + "/record-" + size + ".png" });
+  }
+  await table.getByRole("button", { name: "Verify packaging" }).click();
+  expect(open).toHaveBeenCalledWith("check", "CK-2");
+  const start = screen.getByRole("button", { name: "Ship release" });
+  await start.click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("Building")).toBeVisible();
+  await expect.element(dialog.getByText("Shipped")).toBeVisible();
+  await expect.element(dialog.getByText("EUR 12.50")).toBeVisible();
+  if (shots) await page.screenshot({ path: shots + "/action.png" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(cancel.mock.calls[0]?.[1].input).toEqual({ orgId: "org", opId: "op-release" });
+  await start.click();
+  await screen.rerender(<Detail rev={8} />);
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
+  await start.click();
+  const accept = dialog.getByRole("button", { name: "Confirm" });
+  await accept.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("This entry or action changed. Open it again.");
+  await start.click();
+  await accept.click();
+  await expect.element(screen.getByText("Saved")).toBeVisible();
+  const input = {
+    orgId: "org",
+    space: "launch",
+    list: "list:releases",
+    key: "R-8",
+    rev: 8,
+    actionId: "ship",
+  };
+  expect(propose.mock.lastCall?.[1].input).toEqual(input);
+  expect(confirm.mock.lastCall?.[1].input).toEqual({
+    ...input,
+    opId: "op-release",
+    expectedPayloadHash: "seal",
+  });
+  await screen.rerender(<Detail rev={9} />);
+  propose.mockReturnValueOnce(
+    Effect.succeed({ _tag: "done", opId: "immediate", value: { key: "R-8", rev: 10 } }),
+  );
+  await start.click();
+  await expect.element(screen.getByText("Saved")).toBeVisible();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(confirm).toHaveBeenCalledTimes(2);
 });

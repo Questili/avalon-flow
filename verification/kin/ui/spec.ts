@@ -28,6 +28,19 @@ const screen = extract((state) => {
   ].filter(
     (d) => (d as HTMLElement).offsetParent !== null || getComputedStyle(d).position === "fixed",
   );
+  // The dock is inside main. Include its portals, but not the mobile sidebar sheet
+  // or a different chat's failed provider preview in the desktop sidebar.
+  const DOCK_ERROR_NOTICE =
+    /Couldn['’]t load|Failed to load|Something went wrong|Unexpected error|Render Error|Try again/i;
+  const dockError =
+    inKin &&
+    [main, ...dialogs, ...doc.querySelectorAll("[role=alertdialog]")].some(
+      (el) =>
+        el &&
+        !el.closest("[data-slot=sidebar]") &&
+        el.getClientRects().length > 0 &&
+        DOCK_ERROR_NOTICE.test((el as HTMLElement).innerText),
+    );
   const busy = doc.querySelectorAll("[aria-busy=true],.animate-spin,[role=progressbar]").length;
   const toggles = doc.querySelectorAll(
     "[aria-checked=true],[aria-expanded=true],[aria-pressed=true],[aria-selected=true],[data-state=open],[data-state=checked]",
@@ -166,6 +179,7 @@ const screen = extract((state) => {
   }
   return {
     counts,
+    dockError,
     duplicateBubbles,
     unsafeIframes,
     uiFrame:
@@ -207,7 +221,7 @@ export const privacyContact = always(leaks("contact"));
 const never = (pattern: RegExp) => always(() => !pattern.test(shown()));
 export const noCouldntLoad = never(/Couldn['’]t load|Failed to load|(?<!check it and )Try again/i);
 export const noGoneRecord = never(
-  /isn['’]t here any ?more|no longer exists|(?:record|page|item|file|task|chat|client|project|document|invoice|quote|deal|page) not found|\b404\b/i,
+  /isn['’]t here any ?more|no longer exists|(?:record|page|item|file|task|chat|client|project|document|invoice|quote|deal) not found|\b404\b/i,
 );
 export const noSomethingWrong = never(/Something went wrong|Unexpected error/i);
 export const noNotAvailable = never(
@@ -271,8 +285,6 @@ export const noDuplicateChatBubbles = always(
 );
 const CHAT_UX_CONTROL =
   /^(?:Review before confirming|Question for you|Previous card|Next card|Read brief|Collapse)\b/i;
-const DOCK_ERROR_NOTICE =
-  /Couldn['’]t load|Failed to load|Something went wrong|Unexpected error|Render Error|Try again/i;
 export const noApprovalDockCrash = always(() =>
   next(() => {
     const fp = clicked(lastAction.current);
@@ -280,7 +292,7 @@ export const noApprovalDockCrash = always(() =>
     const healthy = () => {
       const s = screen.current;
       if (!s) return true;
-      return !s.mainBlank && s.sheets <= 1 && !DOCK_ERROR_NOTICE.test(s.text);
+      return !s.mainBlank && s.sheets <= 1 && !s.dockError;
     };
     return healthy() && next(() => healthy() && next(healthy));
   }),

@@ -2299,6 +2299,21 @@ features:
       - apps/mobile/src/features/chats/kinHomeTabs.test.ts
       - apps/web/src/kin/KinNav.browser.test.tsx
 
+  - id: space-record-actions
+    name: Review and run a register action
+    tab: chats
+    web: [home, "section:Spaces", "dialog:Review changes"]
+    phone: [SettingsKin, KinBarPlaces, KinSpace]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    rpcs: [kin.spaces.proposeAction, kin.spaces.confirmAction, kin.spaces.cancelAction]
+    note: Only actions offered on the open record are available. Held changes require the same person's confirmation.
+    proof:
+      - apps/server/src/kin/spaces/SpacesStressParity.test.ts
+      - apps/web/src/kin/space/RecordBlock.browser.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceValues.test.tsx
+      - apps/mobile/src/features/chats/KinSpaceActions.test.tsx
+      - apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx
+
   - id: space-archive
     name: Archive or restore a Space
     synonyms: [Archive space, Remove space, Restore space, Bring back space, Unarchive space]

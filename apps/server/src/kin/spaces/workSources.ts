@@ -6,12 +6,23 @@ import {
   type WorkClientAccess,
   type WorkFocusPlan,
 } from "./workFocusPaging.ts";
-import { registerOpen, registerPolicy } from "./registerPolicy.ts";
-import { registerRollups, registerFiles } from "./registerRelations.ts";
+import {
+  actionAvailable,
+  actionGateAllowed,
+  registerOpen,
+  registerPolicy,
+} from "./registerPolicy.ts";
+import {
+  registerRelations,
+  registerFiles,
+  registerChildren,
+  registerFieldsWithLookups,
+} from "./registerRelations.ts";
 import { allowedNextStates } from "../work/listMoves.ts";
 import { customValues } from "./customFields.ts";
 import {
   customPlan,
+  encodeIds,
   isSpaceRegister,
   registerValues,
   resolveCustomRegister,
@@ -25,17 +36,21 @@ import {
   type KinPersonId,
   type KinRecordKey,
   type KinRecordState,
+  type KinRegisterAction,
   type KinSpaceCustomField,
   type KinSpaceField,
   type KinSpaceRegister,
   type KinSpaceRow,
 } from "@t3tools/contracts";
+import { computation } from "./computed.ts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import {
   countedEntry,
+  ownerZone,
   inheritedSensitive,
   invoiceDue,
   sensitiveNow,
@@ -46,6 +61,8 @@ import {
   type RecordRow,
 } from "../work/recordRows.ts";
 import {
+  matchesActionPatch,
+  type ListDef,
   isBankRegister,
   listDef,
   stateLabel,
@@ -157,7 +174,7 @@ export const workFields = Effect.fn("KinSpaces.workFields")(function* (
   if (!expenses && isSpaceRegister(list)) {
     const def = yield* resolveCustomRegister(orgId, viewer, list);
     if (def === null) return null;
-    return (yield* customPlan(orgId, viewer, def)).fields;
+    return yield* registerFieldsWithLookups(orgId, viewer, yield* customPlan(orgId, viewer, def));
   }
   const register = expenses ? "expenses" : list;
   if (!(yield* registerOpen(orgId, viewer, registerPolicy(register)))) return null;
@@ -217,13 +234,14 @@ export interface WorkPage {
   readonly needPrivate?: boolean | undefined;
   readonly focus?: WorkFocusPlan | undefined;
 }
-export const workRows = Effect.fn("KinSpaces.workRows")(function* (
+export const baseRows = Effect.fn("KinSpaces.baseRows")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
   list: WorkList,
   page: WorkPage | undefined,
   extra: readonly KinSpaceCustomField[],
   person?: KinPersonId,
+  relation?: { keys: readonly string[]; via?: string },
 ) {
   const focus = page?.focus;
   const expenses = list === "list:expenses";
@@ -241,10 +259,14 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
     };
   }
   const plan = customDef ? yield* customPlan(orgId, viewer, customDef) : null;
+  const program = computation(plan?.fields ?? [], customDef?.computed);
+  const now = program.names.length ? yield* Clock.currentTimeMillis : 0;
+  const zone = program.names.length ? yield* ownerZone(orgId) : "UTC";
   const hiddenColumns =
     plan === null
       ? []
       : [
+          ...program.names,
           ...(plan.hasAmount ? ["amount"] : []),
           ...plan.storedFields
             .filter((field) => field.sensitive || field.type === "money")
@@ -255,8 +277,13 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
   const sql = yield* SqlClient.SqlClient;
   const due = list === "invoices" && viewer._tag === "ownerLevel" ? invoiceDue(sql) : sql`r.due_at`;
   const visible = list === "projects" ? crmSeenBy(sql, viewer) : seenBy(sql, viewer);
-  const where = sql`r.org_id = ${orgId} AND r.register_id = ${registerId} AND ${visible}`;
-  const excludeDone = page !== undefined && list !== "invoices" && !expenses;
+  const relationFilter = !relation
+    ? sql``
+    : relation.via
+      ? sql` AND json_extract(r.fields_json,${"$." + relation.via}) IN (SELECT r.record_id FROM kin_records r WHERE r.org_id=${orgId} AND ${seenBy(sql, viewer)} AND ${countedEntry(sql)} AND r.key IN (SELECT value FROM json_each(${encodeIds(relation.keys)})))`
+      : sql` AND r.key IN (SELECT value FROM json_each(${encodeIds(relation.keys)}))`;
+  const where = sql`r.org_id = ${orgId} AND r.register_id = ${registerId} AND ${visible}${relationFilter}`;
+  const excludeDone = !relation && page !== undefined && list !== "invoices" && !expenses;
   const baseFilter = excludeDone ? sql`${where} AND r.state <> 'done'` : where;
   const writes =
     (list === "work" || list === "invoices" || plan !== null || extra.length > 0) && !viewer.keyed;
@@ -347,14 +374,6 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       plan && parsedByRow
         ? yield* resolveRegisterLinks(orgId, viewer, plan.linkFields, parsedByRow)
         : new Map();
-    const rollups = customDef
-      ? yield* registerRollups(
-          orgId,
-          viewer,
-          customDef,
-          rows.map((row) => row.recordId),
-        )
-      : undefined;
     const files =
       person &&
       plan &&
@@ -365,7 +384,7 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
         : [];
     const parties = readParty ? yield* resolveWorkParties(orgId, viewer, rows) : undefined;
     const can =
-      member && list !== "projects" && rows.length
+      !relation && member && list !== "projects" && rows.length
         ? yield* teamCan(
             orgId,
             member,
@@ -400,7 +419,6 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
       return {
         key: row.key,
         rev: row.rev,
-        ...(rollups?.has(row.recordId) ? { rollups: rollups.get(row.recordId) } : {}),
         ...(files[index] && Object.keys(files[index]).length ? { files: files[index] } : {}),
         can: {
           edit:
@@ -418,32 +436,39 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
         ...(expenses || row.private || party?.private || privateLink || list === "invoices"
           ? { sensitive: true }
           : {}),
-        values: {
-          ...(plan && parsed ? registerValues(plan.storedFields, parsed, links) : {}),
-          ...(extra.length && parsed ? customValues(extra, parsed) : {}),
-          title: row.title,
-          owner: row.owner,
-          state: row.state,
-          ...(plan?.hasCategory
-            ? { category: row.category !== null && row.category !== "" ? row.category : null }
-            : {}),
-          due: row.due === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.due)),
-          ...(plan?.hasDate
-            ? { date: row.date === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.date)) }
-            : {}),
-          updated: DateTime.formatIso(DateTime.makeUnsafe(row.updated)),
-          ...(readParty ? { party: party ? { key: party.key, title: party.title } : null } : {}),
-          ...(readAmount
-            ? {
-                amount:
-                  list === "invoices"
-                    ? row.minor === null || !row.currency
-                      ? null
-                      : { minor: row.minor, currency: row.currency }
-                    : validMoney(row.minor, row.currency),
-              }
-            : {}),
-        },
+        values: program.apply(
+          {
+            ...(plan && parsed ? registerValues(plan.storedFields, parsed, links) : {}),
+            ...(extra.length && parsed ? customValues(extra, parsed) : {}),
+            title: row.title,
+            owner: row.owner,
+            state: row.state,
+            ...(plan?.hasCategory
+              ? { category: row.category !== null && row.category !== "" ? row.category : null }
+              : {}),
+            due: row.due === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.due)),
+            ...(plan?.hasDate
+              ? {
+                  date:
+                    row.date === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.date)),
+                }
+              : {}),
+            updated: DateTime.formatIso(DateTime.makeUnsafe(row.updated)),
+            ...(readParty ? { party: party ? { key: party.key, title: party.title } : null } : {}),
+            ...(readAmount
+              ? {
+                  amount:
+                    list === "invoices"
+                      ? row.minor === null || !row.currency
+                        ? null
+                        : { minor: row.minor, currency: row.currency }
+                      : validMoney(row.minor, row.currency),
+                }
+              : {}),
+          },
+          now,
+          zone,
+        ),
       };
     });
   });
@@ -466,6 +491,118 @@ export const workRows = Effect.fn("KinSpaces.workRows")(function* (
           },
         }
       : {}),
+  };
+});
+
+const governs = (action: KinRegisterAction, values: KinSpaceRow["values"]) =>
+  !action.when ||
+  !Object.hasOwn(values, action.when.field) ||
+  values[action.when.field] == null ||
+  values[action.when.field] === action.when.equals;
+
+const patchAlreadyReached = (action: KinRegisterAction, values: KinSpaceRow["values"]) =>
+  Object.entries(action.patch).every(([key, value]) => values[key] === value);
+
+const nextValues = (
+  pre: KinSpaceRow["values"],
+  input: Record<string, unknown>,
+): KinSpaceRow["values"] => {
+  const next: Record<string, KinSpaceRow["values"][string]> = { ...pre };
+  for (const key of ["title", "state", "due"] as const)
+    if (input[key] !== undefined) next[key] = input[key] as KinSpaceRow["values"][string];
+  if (input.listCategory !== undefined)
+    next.category = input.listCategory as KinSpaceRow["values"][string];
+  else if (input.category !== undefined)
+    next.category = input.category as KinSpaceRow["values"][string];
+  if (typeof input.fields === "object" && input.fields !== null)
+    for (const [key, value] of Object.entries(input.fields))
+      if (value !== undefined && Object.hasOwn(pre, key))
+        next[key] = value as KinSpaceRow["values"][string];
+  return next;
+};
+
+/** Check pre/post projected values against every register action so state and `when`-field detours cannot bypass Confirm. */
+export const governedTransition = Effect.fn("KinSpaces.governedTransition")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  def: ListDef,
+  key: string,
+  input: Record<string, unknown> & { state?: unknown; fields?: unknown },
+) {
+  const actions = def.actions ?? [];
+  if (!actions.length) return false;
+  const matches = actions.filter((action) => matchesActionPatch(action, input));
+  const withWhen = actions.filter((action) => action.when !== undefined);
+  if (!matches.length && !withWhen.length) return false;
+  const [row] = (yield* baseRows(
+    orgId,
+    viewer,
+    `list:${def.id}`,
+    { offset: 0, limit: 0, openKey: key },
+    [],
+  )).rows;
+  if (row === undefined) {
+    // Dropped rows are omitted by `countedEntry` in `baseRows`; fail closed only if the viewer can see the row.
+    const sql = yield* SqlClient.SqlClient;
+    const [seen] = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_records r
+      WHERE r.org_id = ${orgId} AND r.register_id = ${def.id} AND r.key = ${key} AND ${seenBy(sql, viewer)} LIMIT 1`;
+    if (seen === undefined) return false;
+    if (matches.length) return true;
+    for (const action of withWhen)
+      if (!(yield* actionGateAllowed(orgId, viewer, def, action))) return true;
+    return false;
+  }
+  const pre = row.values;
+  let post = nextValues(pre, input);
+  if (def.computed?.length) {
+    const plan = yield* customPlan(orgId, viewer, def);
+    const program = computation(plan.fields, def.computed);
+    if (program.names.length) {
+      const now = yield* Clock.currentTimeMillis;
+      const zone = yield* ownerZone(orgId);
+      post = program.apply(post, now, zone);
+    }
+  }
+  if (matches.some((action) => governs(action, pre) || governs(action, post))) return true;
+  // Block entering `when` on a row that already holds `action.patch` (closes junior -> done -> senior for every caller).
+  if (
+    withWhen.some(
+      (action) =>
+        !governs(action, pre) && governs(action, post) && patchAlreadyReached(action, pre),
+    )
+  )
+    return true;
+  // Block leaving `when` for callers who fail the action's gate while the row hasn't reached `action.patch`.
+  for (const action of withWhen) {
+    if (!governs(action, pre) || governs(action, post) || patchAlreadyReached(action, pre))
+      continue;
+    if (!(yield* actionGateAllowed(orgId, viewer, def, action))) return true;
+  }
+  return false;
+});
+
+export const workRows = Effect.fn("KinSpaces.workRows")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  list: WorkList,
+  page: WorkPage | undefined,
+  extra: readonly KinSpaceCustomField[],
+  person?: KinPersonId,
+) {
+  const result = yield* baseRows(orgId, viewer, list, page, extra, person);
+  if (!isSpaceRegister(list) || list === "list:expenses") return result;
+  const def = yield* resolveCustomRegister(orgId, viewer, list);
+  if (!def || (!def.lookups?.length && !def.rollups?.length)) return result;
+  const rows = result.opened ? [...result.rows, result.opened] : result.rows;
+  const enriched = yield* registerRelations(orgId, viewer, def, rows, baseRows);
+  return {
+    ...result,
+    rows: enriched.slice(0, result.rows.length),
+    ...(result.opened ? { opened: enriched.at(-1)! } : {}),
+    hiddenColumns: [
+      ...(result.hiddenColumns ?? []),
+      ...(def.lookups ?? []).map((f) => f.via + "." + f.field),
+    ],
   };
 });
 
@@ -530,10 +667,26 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
         customDef.payments === true &&
         customDef.amount &&
         (viewer._tag === "ownerLevel" || (yield* allSeeMoney(orgId, viewer.people)));
+  const children = customDef?.children?.length
+    ? yield* registerChildren(orgId, viewer, customDef, row.key, baseRows)
+    : [];
+  const actions = [];
+  if (customDef?.actions?.length) {
+    const plan = yield* customPlan(orgId, viewer, customDef);
+    const fields = computation(plan.fields, customDef.computed).fields;
+    for (const action of customDef.actions) {
+      if (yield* actionAvailable(orgId, viewer, customDef, row, fields, action)) {
+        const { id, label, requiresConfirm } = action;
+        actions.push({ id, label, requiresConfirm });
+      }
+    }
+  }
   const paid = showPayments ? toRecord(source, now) : undefined;
   return {
     list,
     row,
+    ...(actions.length ? { actions } : {}),
+    ...(children.length ? { children } : {}),
     ...(source.shownNotes.trim() ? { brief: source.shownNotes.trim() } : {}),
     ...(list === "work" && source.urgent ? { urgent: true as const } : {}),
     ...(checklist.length ? { checklist } : {}),

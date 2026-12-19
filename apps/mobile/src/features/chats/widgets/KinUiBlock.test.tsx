@@ -41,3 +41,18 @@ it("never drafts a private selection or lets an unavailable dataset target a wri
     "Team size: 4",
   );
 });
+
+it("allows creation with no selected row only while the target register is available", () => {
+  const local = kinUiInitial(ready);
+  const action = {
+    kind: "spaceCreate",
+    data: "orders",
+    fields: [{ field: "headcount", bind: "staff" }],
+  } as const;
+  expect(kinUiSelected(action, local, kinUiProject(ready, local)!)).toBeNull();
+  const empty = kinUiProject(
+    { ...ready, data: [{ _tag: "rows", id: "orders", columns: ["headcount"], rows: [] }] },
+    local,
+  )!;
+  expect(kinUiSelected(action, local, empty)).toEqual({ selection: "new", revision: 0 });
+});

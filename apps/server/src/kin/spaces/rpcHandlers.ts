@@ -64,6 +64,18 @@ export const makeKinSpaceHandlers = Effect.fn("makeKinSpaceHandlers")(function* 
       const asker = yield* caller(people, input.orgId, "kin.spaces.change");
       return yield* KinSpaces.change(asker, input).pipe(Effect.provideContext(context));
     }),
+    "kin.spaces.proposeAction": Effect.fn("KinSpaces.rpc.proposeAction")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* KinSpaces.proposeAction(people, input).pipe(Effect.provideContext(context));
+    }),
+    "kin.spaces.confirmAction": Effect.fn("KinSpaces.rpc.confirmAction")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* KinSpaces.confirmAction(people, input).pipe(Effect.provideContext(context));
+    }),
+    "kin.spaces.cancelAction": Effect.fn("KinSpaces.rpc.cancelAction")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* KinSpaces.cancelAction(people, input).pipe(Effect.provideContext(context));
+    }),
     "kin.spaces.shape": Effect.fn("KinSpaces.rpc.shape")(function* (input) {
       const { context, people } = yield* services;
       const asker = yield* caller(people, input.orgId, "kin.spaces.shape");
