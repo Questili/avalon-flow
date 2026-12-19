@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/global-timers, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 // One command: fresh Kin with an invented company, then Bombadil walks the web UI as each role.
-// node verification/kin/ui/run.ts --out <dir> [--time 3m] [--roles owner,coowner,lead,member,member2] [--viewport desktop|mobile]
+// node verification/kin/ui/run.ts --out <dir> [--time 3m] [--roles owner,coowner,lead,member,member2,member3] [--viewport desktop|mobile]
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -30,7 +30,7 @@ const { values: args } = NodeUtil.parseArgs({
   options: {
     out: { type: "string" },
     time: { type: "string", default: "3m" },
-    roles: { type: "string", default: "owner,coowner,lead,member,member2" },
+    roles: { type: "string", default: "owner,coowner,lead,member,member2,member3" },
     viewport: { type: "string", default: "desktop" },
     bombadil: { type: "string", default: resolveDefaultBombadil() },
     headed: { type: "boolean", default: false },

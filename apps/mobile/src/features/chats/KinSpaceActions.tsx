@@ -245,9 +245,10 @@ export function KinSpaceAddDraft({ kit }: { readonly kit: KinSpaceKit }) {
       });
       if (result.ok) {
         update(null);
-        const opens =
-          kinSpaceRegisterId(item.list) !== null ? spaceEntryOpens(kit.view.body, item.list) : null;
-        if (opens) kit.open(opens, result.value.key);
+        if (kinSpaceRegisterId(item.list) !== null) {
+          const opens = spaceEntryOpens(kit.view.body, item.list);
+          if (opens) kit.open(opens, result.value.key);
+        }
         return;
       }
       update({ problem: result.problem, saving: false });

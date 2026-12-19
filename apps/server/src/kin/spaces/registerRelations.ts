@@ -1,11 +1,19 @@
-import type { KinMoney, KinOrgId, KinPersonId, KinSpaceRow } from "@t3tools/contracts";
+import type {
+  KinSpaceField,
+  KinSpaceOpenedRecord,
+  KinSpaceValue,
+  KinOrgId,
+  KinPersonId,
+  KinSpaceRow,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { personReads } from "../chat/sharing.ts";
 import { fieldList, type FieldValues } from "../work/lists.ts";
-import { countedEntry } from "../work/recordRows.ts";
+import { computation } from "./computed.ts";
+import type { baseRows } from "./workSources.ts";
 import type { ListDef } from "../work/registers.ts";
-import { seenBy, type KinViewer } from "../work/teamView.ts";
+import { type KinViewer } from "../work/teamView.ts";
 import {
   customPlan,
   encodeIds,
@@ -40,62 +48,224 @@ export const registerFiles = Effect.fn("KinSpaces.registerFiles")(function* (
   );
 });
 
-type Result = Record<string, { count: number; totals: KinMoney[] }>;
-/** The target IDs have already passed the row gate. Read the reverse edge once, never the
- * source's layout, first page, or its own computed fields. */
-export const registerRollups = Effect.fn("KinSpaces.registerRollups")(function* (
+const projectedFields = (plan: CustomPlan) => computation(plan.fields, plan.def.computed).fields;
+
+export const registerFieldsWithLookups = Effect.fn("KinSpaces.registerFieldsWithLookups")(
+  function* (orgId: KinOrgId, viewer: KinViewer, plan: CustomPlan) {
+    const fields = projectedFields(plan);
+    const targets = new Map<string, KinSpaceField[]>();
+    for (const lookup of plan.def.lookups ?? []) {
+      const via = plan.linkFields.find((f) => f.key === lookup.via && f.link === "list");
+      if (!via?.linkList) continue;
+      let available = targets.get(via.linkList);
+      if (!available) {
+        const target = yield* resolveCustomRegister(orgId, viewer, `list:${via.linkList}`);
+        if (!target) continue;
+        available = projectedFields(yield* customPlan(orgId, viewer, target));
+        targets.set(via.linkList, available);
+      }
+      const field = available.find((f) => f.name === lookup.field);
+      if (!field || field.kind === "link" || field.attachment) continue;
+      fields.push({
+        ...field,
+        name: lookup.via + "." + lookup.field,
+        label: via.label + " · " + field.label,
+        writes: false,
+      });
+    }
+    return fields;
+  },
+);
+
+const reversePlan = Effect.fn("KinSpaces.reversePlan")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
   target: ListDef,
-  ids: readonly string[],
+  spec: { from: string; via: string },
 ) {
-  const results = new Map<string, Result>();
-  if (!ids.length || !target.rollups?.length) return results;
-  const sql = yield* SqlClient.SqlClient;
-  for (const spec of target.rollups) {
-    const source = yield* resolveCustomRegister(orgId, viewer, `list:${spec.from}`);
-    if (!source) continue;
-    const plan = yield* customPlan(orgId, viewer, source);
+  const source = yield* resolveCustomRegister(orgId, viewer, `list:${spec.from}`);
+  if (!source) return;
+  const plan = yield* customPlan(orgId, viewer, source);
+  if (
+    !plan.linkFields.some(
+      (f) => f.key === spec.via && f.link === "list" && f.linkList === target.id,
+    )
+  )
+    return;
+  return projectedFields(plan);
+});
+
+type Rollups = NonNullable<KinSpaceRow["rollups"]>;
+type Spec = NonNullable<ListDef["rollups"]>[number];
+function aggregate(
+  spec: Spec,
+  rows: readonly KinSpaceRow[],
+  field: KinSpaceField | undefined,
+): Rollups[string] {
+  const op = spec.op ?? (spec.sum ? "sum" : "count");
+  const count = rows.length;
+  if (!field) return { count, totals: [] };
+  const groups = new Map<string, { n: number; value: number }>();
+  for (const row of rows) {
+    const v = row.values[field.name];
+    if (v == null || typeof v === "string" || (typeof v === "object" && !("minor" in v))) continue;
+    const currency = typeof v === "number" ? "" : v.currency;
+    const x = typeof v === "number" ? v : v.minor;
+    const prior = groups.get(currency);
+    const value = !prior
+      ? x
+      : op === "min"
+        ? Math.min(prior.value, x)
+        : op === "max"
+          ? Math.max(prior.value, x)
+          : prior.value + x;
+    groups.set(currency, { n: (prior?.n ?? 0) + 1, value });
+  }
+  const number = (g: { n: number; value: number }) => (op === "avg" ? g.value / g.n : g.value);
+  if (field.kind === "number") {
+    const g = groups.get("");
+    const value = g ? number(g) : null;
+    return { count, totals: [], value: Number.isFinite(value) ? value : null };
+  }
+  const totals = [...groups.keys()].sort().flatMap((currency) => {
+    const g = groups.get(currency)!;
+    const minor = Math.round(number(g));
+    return Number.isSafeInteger(g.value) ? [{ currency, minor }] : [];
+  });
+  return { count, totals };
+}
+
+const linkedKey = (value: KinSpaceValue | undefined) =>
+  value && typeof value === "object" && "key" in value ? value.key : undefined;
+
+/** Only traverse one hop. The loader projects ordinary rows (including derived values),
+ * never their own reverse relations, even when two registers reference each other. */
+export const registerRelations = Effect.fn("KinSpaces.registerRelations")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  def: ListDef,
+  rows: readonly KinSpaceRow[],
+  load: typeof baseRows,
+) {
+  if (!rows.length) return rows;
+  const keys = rows.map((r) => r.key);
+  const results = new Map<string, Record<string, Rollups[string]>>();
+  const lookups = new Map<string, Record<string, KinSpaceValue>>();
+  const edges = new Map<string, Map<string, KinSpaceRow[]>>();
+  const plans = new Map<string, KinSpaceField[]>();
+  for (const spec of def.rollups ?? []) {
+    const edge = spec.from + ":" + spec.via;
+    const fields = plans.get(edge) ?? (yield* reversePlan(orgId, viewer, def, spec));
+    if (!fields) continue;
+    const field = fields.find((f) => f.name === (spec.field ?? spec.sum));
     if (
-      !plan.linkFields.some(
-        (f) => f.key === spec.via && f.link === "list" && f.linkList === target.id,
-      )
+      (spec.op ?? (spec.sum ? "sum" : "count")) !== "count" &&
+      (!field || (field.kind !== "money" && field.kind !== "number"))
     )
       continue;
-    if (spec.sum && !plan.fields.some((f) => f.name === spec.sum && f.kind === "money")) continue;
-    const edge = sql`json_extract(r.fields_json,${"$." + spec.via})`;
-    const amount = !spec.sum
-      ? sql`NULL`
-      : spec.sum === "amount"
-        ? sql`r.amount_minor`
-        : sql`json_extract(r.fields_json,${"$." + spec.sum + ".minor"})`;
-    const currency = !spec.sum
-      ? sql`NULL`
-      : spec.sum === "amount"
-        ? sql`r.currency`
-        : sql`json_extract(r.fields_json,${"$." + spec.sum + ".currency"})`;
-    const rows = yield* sql<{
-      id: string;
-      n: number;
-      code: string | null;
-      minor: number | null;
-    }>`SELECT ${edge} AS id,COUNT(*) AS n,
-       ${currency} AS code,SUM(${amount}) AS minor FROM kin_records r WHERE r.org_id=${orgId}
-       AND r.register_id=${source.id} AND ${countedEntry(sql)} AND ${seenBy(sql, viewer)}
-       AND ${edge} IN (SELECT value FROM json_each(${encodeIds(ids)}))
-       GROUP BY 1,3 ORDER BY 1,3`;
-    for (const id of ids) {
-      const row = results.get(id) ?? {};
-      row[spec.name] = { count: 0, totals: [] };
-      results.set(id, row);
+    plans.set(edge, fields);
+    let byParent = edges.get(edge);
+    if (!byParent) {
+      byParent = new Map();
+      const children = yield* load(orgId, viewer, `list:${spec.from}`, undefined, [], undefined, {
+        keys,
+        via: spec.via,
+      });
+      for (const child of children.rows) {
+        const key = linkedKey(child.values[spec.via]);
+        if (!key) continue;
+        const group = byParent.get(key) ?? [];
+        group.push(child);
+        byParent.set(key, group);
+      }
+      edges.set(edge, byParent);
     }
-    for (const row of rows) {
-      const result = results.get(row.id)?.[spec.name];
-      if (!result) continue;
-      result.count += row.n;
-      if (row.code && row.minor !== null && Number.isSafeInteger(row.minor))
-        result.totals.push({ minor: row.minor, currency: row.code });
+    for (const key of keys) {
+      const group = results.get(key) ?? {};
+      group[spec.name] = aggregate(
+        spec,
+        byParent.get(key) ?? [],
+        spec.op === "count" ? undefined : field,
+      );
+      results.set(key, group);
     }
   }
-  return results as ReadonlyMap<string, NonNullable<KinSpaceRow["rollups"]>>;
+  if (def.lookups?.length) {
+    const plan = yield* customPlan(orgId, viewer, def);
+    const fields = yield* registerFieldsWithLookups(orgId, viewer, plan);
+    for (const via of plan.linkFields) {
+      if (via.link !== "list" || !via.linkList) continue;
+      const offered = fields.filter((f) => f.name.startsWith(via.key + "."));
+      if (!offered.length) continue;
+      const ids = [...new Set(rows.flatMap((r) => linkedKey(r.values[via.key]) ?? []))];
+      const targets = ids.length
+        ? (yield* load(orgId, viewer, `list:${via.linkList}`, undefined, [], undefined, {
+            keys: ids,
+          })).rows
+        : [];
+      const byKey = new Map(targets.map((r) => [r.key, r]));
+      for (const row of rows) {
+        const key = linkedKey(row.values[via.key]);
+        const target = key ? byKey.get(key) : undefined;
+        if (!target && row.values[via.key] !== null) continue;
+        const values = lookups.get(row.key) ?? {};
+        for (const f of offered) {
+          const name = f.name.slice(via.key.length + 1);
+          if (!target || Object.hasOwn(target.values, name))
+            values[f.name] = target?.values[name] ?? null;
+        }
+        lookups.set(row.key, values);
+      }
+    }
+  }
+  return rows.map((row) => ({
+    ...row,
+    ...(results.has(row.key) ? { rollups: results.get(row.key) } : {}),
+    ...(lookups.has(row.key) ? { values: { ...row.values, ...lookups.get(row.key) } } : {}),
+  }));
+});
+
+export const registerChildren = Effect.fn("KinSpaces.registerChildren")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  def: ListDef,
+  key: string,
+  load: typeof baseRows,
+) {
+  const tables: Array<NonNullable<KinSpaceOpenedRecord["children"]>[number]> = [];
+  for (const spec of def.children ?? []) {
+    const offered = yield* reversePlan(orgId, viewer, def, spec);
+    if (!offered) continue;
+    const fields = spec.columns
+      .flatMap((name) => offered.find((f) => f.name === name && !f.attachment) ?? [])
+      .map((f) => ({ ...f, writes: false }));
+    if (!fields.length) continue;
+    const list = `list:${spec.from}` as const;
+    const result = yield* load(
+      orgId,
+      viewer,
+      list,
+      { offset: 0, limit: 100, needPrivate: false },
+      [],
+      undefined,
+      {
+        keys: [key],
+        via: spec.via,
+      },
+    );
+    const rows = result.rows.filter((row) => linkedKey(row.values[spec.via]) === key);
+    tables.push({
+      list,
+      via: spec.via,
+      label: spec.label,
+      fields,
+      total: result.page?.total ?? rows.length,
+      rows: rows.map((row) => ({
+        ...row,
+        can: { edit: false, remove: false },
+        values: Object.fromEntries(fields.map((f) => [f.name, row.values[f.name] ?? null])),
+      })),
+    });
+  }
+  return tables;
 });

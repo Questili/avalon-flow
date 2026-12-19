@@ -162,7 +162,7 @@ const proposal: KinUiProposal = {
     values: [{ field: "title", value: "Check final proofs" }],
   },
 };
-function setup(snapshot: KinUiSnapshot) {
+function setup(snapshot: KinUiSnapshot, reply = true) {
   const source = Atom.make<KinUiSnapshot | null | undefined>(snapshot);
   const permission = Atom.make(true);
   const starts = vi.fn();
@@ -186,7 +186,7 @@ function setup(snapshot: KinUiSnapshot) {
           figure={snapshot._tag === "ready" ? { ...figure, title: snapshot.title } : figure}
           environmentId={environmentId}
           input={input}
-          onReply={draft}
+          {...(reply ? { onReply: draft } : {})}
         />
       </div>
     </AppAtomRegistryProvider>
@@ -381,4 +381,133 @@ it("drops an open review and all rows when access goes away", async () => {
   expect(document.body.textContent).not.toContain("Proof brochure");
   expect(screen.container.querySelector("button")).toBeNull();
   expect(host.confirm).not.toHaveBeenCalled();
+});
+
+it("reviews a creation in an empty register without a selection or reply handler", async () => {
+  using host = setup(
+    {
+      ...edit,
+      root: "create",
+      title: "Commission a print",
+      nodes: [
+        {
+          kind: "form",
+          id: "create",
+          fields: [{ bind: "name", label: "Print title" }],
+          submit: {
+            label: "Add print",
+            action: {
+              kind: "spaceCreate",
+              data: "prints",
+              fields: [{ field: "title", bind: "name" }],
+            },
+          },
+        },
+      ],
+      data: [{ _tag: "rows", id: "prints", columns: ["title"], rows: [] }],
+    },
+    false,
+  );
+  const payload = {
+    ...proposal.payload,
+    actionId: "create",
+    key: "new",
+    rev: 0,
+    values: [{ field: "title", value: "Blue evening" }],
+  };
+  host.propose.mockReturnValue(
+    Effect.succeed({
+      ...proposal,
+      payload,
+      record: "Create in Studio prints",
+      changes: [{ field: "title", before: null, after: "Blue evening" }],
+    }),
+  );
+  await using screen = await render(host.block);
+  await page.getByRole("textbox", { name: "Print title" }).fill("Blue evening");
+  await page.getByRole("button", { name: "Add print" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("Create in Studio prints")).toBeVisible();
+  await expect.element(dialog.getByText("Blue evening")).toBeVisible();
+  await expect.element(dialog.getByText("Before")).not.toBeInTheDocument();
+  expect(host.propose.mock.calls[0]?.[1].input).toMatchObject({
+    ...input,
+    actionId: "create",
+    selection: "new",
+    revision: 0,
+    values: payload.values,
+  });
+  expect(host.confirm).not.toHaveBeenCalled();
+  if (shots) await page.screenshot({ path: shots + "/create.png" });
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect.element(screen.getByText("Saved")).toBeVisible();
+  expect(host.confirm.mock.calls[0]?.[1].input).toEqual({
+    ...input,
+    opId: proposal.opId,
+    expectedPayloadHash: proposal.payloadHash,
+    payload,
+  });
+});
+
+it("edits the selected revision of a custom register, not a task or the first row", async () => {
+  using host = setup(
+    {
+      ...edit,
+      nodes: [
+        { kind: "stack", id: "plan", children: ["prints", "ship"] },
+        { kind: "spaceView", id: "prints", data: "orders", layout: "table" },
+        {
+          kind: "actionButton",
+          id: "ship",
+          label: "Ship",
+          action: {
+            kind: "spaceEdit",
+            data: "orders",
+            selection: "$state.picked",
+            fields: [{ field: "tracking", bind: "name" }],
+          },
+        },
+      ],
+      data: [
+        {
+          _tag: "rows",
+          id: "orders",
+          columns: ["title"],
+          rows: [
+            { key: "PR-1", rev: 2, cells: ["Draft"] },
+            { key: "PR-8", rev: 9, editable: true, cells: ["Blue evening"] },
+          ],
+        },
+      ],
+    },
+    false,
+  );
+  const payload = {
+    ...proposal.payload,
+    actionId: "ship",
+    key: "PR-8",
+    rev: 9,
+    values: [{ field: "tracking", value: "" }],
+  };
+  host.propose.mockReturnValue(
+    Effect.succeed({
+      ...proposal,
+      payload,
+      record: "Studio prints: Blue evening",
+      changes: [{ field: "tracking", before: "Pending", after: "" }],
+    }),
+  );
+  await using screen = await render(host.block);
+  const ship = screen.getByRole("button", { name: "Ship" });
+  await expect.element(ship).toBeDisabled();
+  await screen.getByRole("button", { name: "Select" }).click();
+  await ship.click();
+  await expect.element(page.getByText("Studio prints: Blue evening")).toBeVisible();
+  expect(host.propose.mock.calls[0]?.[1].input).toMatchObject({
+    selection: "PR-8",
+    revision: 9,
+    values: payload.values,
+  });
+  await page.getByRole("button", { name: "Confirm" }).click();
+  expect(host.confirm.mock.calls[0]?.[1].input.payload).toEqual(payload);
 });

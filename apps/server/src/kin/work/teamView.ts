@@ -16,6 +16,7 @@ import {
   type KinRecordState,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
+import { governedTransition } from "../spaces/workSources.ts";
 import { spacedName } from "./nameMatch.ts";
 import { get as shellOf, sectionName, sectionOn, sectionOnFor } from "../shell/KinShell.ts";
 import * as Effect from "effect/Effect";
@@ -30,7 +31,7 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
 import { LISTS, TEAM_LIST_RESERVED } from "./lists.ts";
-import { contactField, listDef, sensitiveKeys } from "./registers.ts";
+import { contactField, listDef, sensitiveKeys, RegisterActionKey } from "./registers.ts";
 import { FUNDED_BY } from "./reimbursement.ts";
 import {
   inheritedSensitive,
@@ -1923,6 +1924,19 @@ export const teamGuard = Effect.fn("KinTeamView.guard")(function* (
     const { fields, amount } = write.input;
     const def = yield* listDef(orgId, list);
     if (def === undefined) return yield* TEAM_REFUSED;
+    if (
+      def.actions?.length &&
+      write.row &&
+      (yield* RegisterActionKey) !== write.row.key &&
+      (yield* governedTransition(
+        orgId,
+        viewerOfPeople([personId]),
+        def,
+        write.row.key,
+        write.input,
+      ))
+    )
+      return yield* TEAM_REFUSED;
     const place = def.visibility?.place;
     if (place && place !== "none" && !(yield* placesOf(orgId, personId))[place])
       return yield* TEAM_REFUSED;

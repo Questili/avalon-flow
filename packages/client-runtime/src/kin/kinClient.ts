@@ -1791,6 +1791,18 @@ export function makeKinClient<R, ER>(
       label: "kin:spaces:rows",
       tag: "kin.spaces.rows",
     }),
+    spaceProposeAction: createKinRpcCommand(runtime, {
+      label: "kin:spaces:propose-action",
+      tag: "kin.spaces.proposeAction",
+    }),
+    spaceConfirmAction: createKinRpcCommand(runtime, {
+      label: "kin:spaces:confirm-action",
+      tag: "kin.spaces.confirmAction",
+    }),
+    spaceCancelAction: createKinRpcCommand(runtime, {
+      label: "kin:spaces:cancel-action",
+      tag: "kin.spaces.cancelAction",
+    }),
     /** A row of a space added, changed, moved, removed or brought back. */
     spaceChange: createKinRpcCommand(runtime, {
       label: "kin:spaces:change",

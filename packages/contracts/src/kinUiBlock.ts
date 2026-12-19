@@ -165,9 +165,17 @@ export const KinUiExpr: Schema.Codec<KinUiExpr> = Schema.Union([
   Schema.Struct({ op: Schema.Literals(["sum", "avg"]), data: KinUiId, field: KinUiId }),
 ]);
 
+/** The existing proposal RPC requires a selection and revision, even without a row. */
+export const KIN_UI_CREATE_TARGET = { selection: "new", revision: 0 } as const;
+
+const SpaceFields = Schema.Array(Schema.Struct({ field: KinUiId, bind: KinUiId })).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(KIN_UI_LIMITS.formFields),
+);
+
 /**
  * What a button or form does. `reply` is sent by the client as the person's own message through
- * `kin.messages.send`; `spaceEdit` is a proposal the host seals and the person confirms
+ * `kin.messages.send`; `spaceEdit` or `spaceCreate` is a proposal the host seals and the person confirms
  * (`kin.ui.propose`, then `kin.ui.confirm`). Nothing writes on a local interaction.
  */
 export const KinUiAction = Schema.Union([
@@ -184,10 +192,12 @@ export const KinUiAction = Schema.Union([
     data: KinUiId,
     /** The text slot holding the chosen row's key. */
     selection: KinUiStateRef,
-    fields: Schema.Array(Schema.Struct({ field: KinUiId, bind: KinUiId })).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(KIN_UI_LIMITS.formFields),
-    ),
+    fields: SpaceFields,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("spaceCreate"),
+    data: KinUiId,
+    fields: SpaceFields,
   }),
 ]);
 export type KinUiAction = typeof KinUiAction.Type;
@@ -380,7 +390,12 @@ export const KinUiEditPayload = Schema.Struct({
   clientRequestId: Schema.String.check(Schema.isMaxLength(120)),
   key: Schema.String.check(Schema.isMaxLength(80)),
   rev: NonNegativeInt,
-  values: Schema.Array(Schema.Struct({ field: KinUiId, value: KinUiCell })),
+  /** Absent on legacy reviews, which must be proposed again before execution. */
+  schemaHash: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  values: Schema.Array(Schema.Struct({ field: KinUiId, value: KinUiCell })).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(KIN_UI_LIMITS.formFields),
+  ),
 });
 export type KinUiEditPayload = typeof KinUiEditPayload.Type;
 

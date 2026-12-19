@@ -20,7 +20,7 @@ import { Amount, FieldValue, isNumeric, NoValue } from "./values";
  * Records in columns, with group bands and a total line. On a phone each record folds into two
  * lines, its name and amount first, so no money is ever scrolled out of sight.
  */
-export function ListTable(props: Drawn) {
+export function ListTable(props: Drawn & { readonly inline?: boolean }) {
   const { block, kit, groups } = props;
   const amount = amountColumn(props);
   const columns = [
@@ -48,9 +48,9 @@ export function ListTable(props: Drawn) {
         : "max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:text-xs";
   return (
     // Clipped, not hidden, so the column heads can stick to the page as it scrolls.
-    <SpaceSurface className="overflow-clip">
-      <table className="w-full text-sm max-sm:block">
-        <thead className="text-xs text-muted-foreground max-sm:sr-only">
+    <SpaceSurface className={props.inline ? "overflow-x-auto" : "overflow-clip"}>
+      <table className={cn("w-full text-sm", !props.inline && "max-sm:block")}>
+        <thead className={cn("text-xs text-muted-foreground", !props.inline && "max-sm:sr-only")}>
           <tr>
             {columns.map((name) => (
               <th
@@ -71,7 +71,7 @@ export function ListTable(props: Drawn) {
         </thead>
         {groups.map((group, at) =>
           group.rows.length === 0 ? null : (
-            <tbody key={group.value ?? ""} className="max-sm:block">
+            <tbody key={group.value ?? ""} className={props.inline ? undefined : "max-sm:block"}>
               {!banded ? null : (
                 <tr
                   className={cn(
@@ -107,7 +107,9 @@ export function ListTable(props: Drawn) {
                     data-kin-row={row.key}
                     aria-current={kit.openKey === row.key ? true : undefined}
                     className={cn(
-                      "group/row border-t max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
+                      "group/row border-t",
+                      !props.inline &&
+                        "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
                       SPACE_HAIRLINE,
                       open !== undefined && cn("cursor-pointer", SPACE_ROW_STATES),
                     )}
@@ -132,11 +134,13 @@ export function ListTable(props: Drawn) {
                         <td
                           key={name}
                           className={cn(
-                            "h-11 px-4 max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            "h-11 px-4",
+                            !props.inline &&
+                              "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
                             index === 0 ? "min-w-48" : "max-w-72",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
-                            cellFold(name, index),
+                            !props.inline && cellFold(name, index),
                           )}
                         >
                           {index === 0 ? (
@@ -162,7 +166,7 @@ export function ListTable(props: Drawn) {
                               )}
                             >
                               {value ?? (
-                                <span className="max-sm:hidden">
+                                <span className={props.inline ? undefined : "max-sm:hidden"}>
                                   <NoValue label={kit.m(KIN_SPACE_COPY.none)} />
                                 </span>
                               )}

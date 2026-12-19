@@ -1,3 +1,4 @@
+import { kinSpaceRecordExtras } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import {
   EnvironmentId,
   KinOrgId,
@@ -491,4 +492,54 @@ it("disables action and register adds offline and assigns matching dedupe keys",
   } finally {
     await close();
   }
+});
+
+it("binds register commands once to the visible opened record, never a stale key or a refused device", () => {
+  const block = { type: "record", id: "lead", list: "list:leads", fields: ["title"] } as const;
+  const next = { ...block, id: "extra", fields: ["region"] };
+  const row = {
+    key: "L-1",
+    rev: 7,
+    values: { title: "New studio" },
+    can: { edit: true, remove: false },
+  };
+  const kit: Parameters<typeof kinSpaceRecordExtras>[0] = {
+    target: { environmentId: EnvironmentId.make("env"), orgId: KinOrgId.make("org") },
+    view: {
+      space: "sales",
+      me: "reader",
+      from: "starter",
+      rev: 1,
+      history: [],
+      people: [],
+      can: { add: [] },
+      lists: [],
+      body: {
+        version: 1,
+        name: "Sales",
+        pages: [{ id: "detail", param: "key", blocks: [block, next] }],
+      },
+      opened: [
+        {
+          list: block.list,
+          row,
+          actions: [{ id: "win", label: "Mark won", requiresConfirm: true }],
+        },
+      ],
+    },
+    openKey: row.key,
+    param: row.key,
+    openPage: "detail",
+    mayChange: true,
+  };
+  expect(kinSpaceRecordExtras(kit, block).commands?.input).toEqual({
+    orgId: kit.target.orgId,
+    space: "sales",
+    list: block.list,
+    key: row.key,
+    rev: 7,
+  });
+  expect(kinSpaceRecordExtras(kit, next).commands).toBeNull();
+  expect(kinSpaceRecordExtras({ ...kit, openKey: "L-2" }, block).commands).toBeNull();
+  expect(kinSpaceRecordExtras({ ...kit, mayChange: false }, block).commands).toBeNull();
 });

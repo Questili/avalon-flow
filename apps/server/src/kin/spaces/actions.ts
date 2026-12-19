@@ -1,0 +1,183 @@
+import {
+  KinChatError,
+  KinWorkUpdateInput,
+  type KinSpaceActionInput,
+  type KinSpaceActionConfirm,
+  type KinRegisterAction,
+  type KinPersonId,
+  type EnvironmentAuthorizationError,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { KinIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
+import { ActionGateway, payloadHashOf } from "../operations/ActionGateway.ts";
+import type { OperationCaller } from "../operations/Operations.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
+import * as Work from "../work/ownerWork.ts";
+import { byKey } from "../work/recordRows.ts";
+import { checkFields, RegisterActionKey, RegisterLinkViewer } from "../work/registers.ts";
+import { teamGuard, type KinViewer } from "../work/teamView.ts";
+import { resolveCustomRegister } from "./customRegisterSource.ts";
+import { entryPatch } from "./entryPatch.ts";
+import { registerFields } from "./spaceOpen.ts";
+import { actionAvailable } from "./registerPolicy.ts";
+import { baseRows } from "./workSources.ts";
+
+const refused = new KinChatError({
+  reason: "not_allowed",
+  message: "This action isn't available.",
+});
+const stale = new KinChatError({
+  reason: "invalid_state",
+  message: "This entry or action changed. Open it again.",
+});
+const decodeUpdate = Schema.decodeEffect(KinWorkUpdateInput);
+const operation = "kin_space.action";
+type ReadSpace = (
+  people: readonly PersonIdentity[],
+  input: KinSpaceActionInput,
+) => Effect.Effect<
+  KinViewer,
+  KinChatError | EnvironmentAuthorizationError,
+  SqlClient.SqlClient | KinIdentity
+>;
+type Payload = {
+  personId: KinPersonId;
+  input: KinSpaceActionInput;
+  action: KinRegisterAction;
+  registerRev: number;
+};
+const scopeOf = ({ personId, input }: Payload) =>
+  JSON.stringify([personId, input.space, input.list, input.key, input.actionId]);
+const callerOf = (person: PersonIdentity, tapped: boolean): OperationCaller => ({
+  actor: { kind: "person", personId: person.personId },
+  orgId: person.orgId,
+  via: "rpc",
+  rpcTag: "kin.spaces.change",
+  ...(tapped ? { tappedBy: person.personId } : {}),
+});
+
+const prepare = Effect.fn("KinSpaces.prepareAction")(function* (
+  read: ReadSpace,
+  people: readonly PersonIdentity[],
+  input: KinSpaceActionInput,
+) {
+  const { orgId, list, key, rev, actionId, space } = input;
+  const person = people.find((p) => p.orgId === orgId);
+  if (!person || (yield* CodingAgentCall) !== undefined) return yield* refused;
+  const viewer = yield* read(people, input);
+  const def = yield* resolveCustomRegister(orgId, viewer, list);
+  const action = def?.actions?.find((a) => a.id === actionId);
+  if (!def || !action) return yield* refused;
+  const fields = yield* registerFields(orgId, viewer, list);
+  if (!fields) return yield* refused;
+  const [row] = (yield* baseRows(orgId, viewer, list, { offset: 0, limit: 0, openKey: key }, []))
+    .rows;
+  if (!row || !(yield* actionAvailable(orgId, viewer, def, row, fields, action)))
+    return yield* refused;
+  if (row.rev !== rev) return yield* stale;
+  const patch = yield* entryPatch(
+    orgId,
+    viewer,
+    { _tag: "edit", list, key, rev, values: action.patch },
+    fields,
+    def,
+  );
+  const problem = patch.fields && checkFields(def, patch.fields);
+  if (problem) return yield* refused;
+  const asked = yield* decodeUpdate({
+    ...patch,
+    orgId,
+    key,
+    rev,
+  }).pipe(Effect.mapError(() => refused));
+  if (viewer._tag === "people") {
+    const record = yield* byKey(orgId, key);
+    if (!record || record.registerId !== def.id || record.rev !== rev) return yield* stale;
+    yield* teamGuard(orgId, person.personId, { row: record, changes: true, input: patch }).pipe(
+      Effect.provideService(RegisterActionKey, key),
+    );
+  }
+  const payload: Payload = {
+    personId: person.personId,
+    input: { orgId, list, key, rev, space, actionId },
+    action,
+    registerRev: def.rev,
+  };
+  return { person, payload, asked, viewer };
+});
+
+const governed = (
+  read: ReadSpace,
+  people: readonly PersonIdentity[],
+  action: KinRegisterAction,
+) => ({
+  name: "record.edit" as const,
+  operation,
+  scopeOf,
+  targetOf: (p: Payload) => p.input.key,
+  ...(action.requiresConfirm ? { forceHold: () => true } : {}),
+  execute: Effect.fn("KinSpaces.executeAction")(function* (payload: Payload) {
+    const fresh = yield* prepare(read, people, payload.input);
+    if ((yield* payloadHashOf(payload)) !== (yield* payloadHashOf(fresh.payload)))
+      return yield* stale;
+    const row = yield* Work.update(people, fresh.asked).pipe(
+      Effect.provideService(RegisterLinkViewer, fresh.viewer),
+      Effect.provideService(RegisterActionKey, payload.input.key),
+    );
+    return { key: row.key, rev: row.rev };
+  }),
+});
+
+const own = Effect.fn("KinSpaces.ownAction")(function* (person: PersonIdentity, opId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] =
+    yield* sql`SELECT 1 FROM kin_operations WHERE org_id=${person.orgId} AND op_id=${opId} AND operation=${operation} AND actor_kind='person' AND actor_id=${person.personId}`;
+  if (!row) return yield* refused;
+});
+
+export const propose = Effect.fn("KinSpaces.proposeAction")(function* (
+  read: ReadSpace,
+  people: readonly PersonIdentity[],
+  input: KinSpaceActionInput,
+) {
+  const { person, payload } = yield* prepare(read, people, input);
+  const result = yield* (yield* ActionGateway).propose(
+    callerOf(person, false),
+    governed(read, people, payload.action),
+    payload,
+  );
+  return result._tag === "held"
+    ? { ...result, label: payload.action.label, patch: payload.action.patch }
+    : result;
+});
+export const confirm = Effect.fn("KinSpaces.confirmAction")(function* (
+  read: ReadSpace,
+  people: readonly PersonIdentity[],
+  input: KinSpaceActionConfirm,
+) {
+  const { person, payload } = yield* prepare(read, people, input);
+  yield* own(person, input.opId);
+  return yield* (yield* ActionGateway).confirm(
+    callerOf(person, true),
+    governed(read, people, payload.action),
+    {
+      opId: input.opId,
+      expectedPayloadHash: input.expectedPayloadHash,
+      payload,
+    },
+  );
+});
+export const cancel = Effect.fn("KinSpaces.cancelAction")(function* (
+  person: PersonIdentity,
+  opId: string,
+) {
+  if ((yield* CodingAgentCall) !== undefined) return yield* refused;
+  yield* own(person, opId);
+  yield* (yield* ActionGateway).cancel(
+    callerOf(person, true),
+    { name: "record.edit", operation, execute: () => Effect.fail(refused) },
+    { opId },
+  );
+});

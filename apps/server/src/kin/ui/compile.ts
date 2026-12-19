@@ -14,12 +14,6 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-/**
- * The fields a figure's `spaceEdit` may change: a task's own words and state, written through
- * Work's own writer with the person's rights. Everything else changes on the record's page.
- */
-export const KIN_UI_EDITABLE_FIELDS: ReadonlySet<string> = new Set(["title", "state", "notes"]);
-
 /** Past these a raw program is refused before it is decoded at all. */
 const RAW_DEPTH = 48;
 const RAW_VALUES = 12_000;
@@ -104,7 +98,7 @@ const childrenOf = (node: KinUiNode): ReadonlyArray<string> => {
   }
 };
 
-const exprShape = (root: KinUiExpr) => {
+export const exprShape = (root: KinUiExpr) => {
   let count = 0;
   let deepest = 0;
   const refs: Array<string> = [];
@@ -251,13 +245,11 @@ const programProblems = (program: KinUiProgram): ReadonlyArray<string> => {
       return;
     }
     const dataset = dataOf(value.data, where, "space");
-    slot(value.selection.slice("$state.".length), where, ["text"]);
+    if (value.kind === "spaceEdit") slot(value.selection.slice("$state.".length), where, ["text"]);
     const changed = new Set<string>();
     for (const one of value.fields) {
       field(dataset, one.field, where);
       slot(one.bind, where);
-      if (!KIN_UI_EDITABLE_FIELDS.has(one.field))
-        problems.push(`${where}: a figure changes only ${[...KIN_UI_EDITABLE_FIELDS].join(", ")}.`);
       if (changed.has(one.field)) problems.push(`${where}: "${one.field}" is changed twice.`);
       changed.add(one.field);
     }

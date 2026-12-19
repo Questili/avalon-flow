@@ -8,6 +8,7 @@ import {
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { SpaceLink, SpacePicker } from "./SpacePicker";
 import {
+  kinSpaceRecordExtras,
   kinSpaceRecordPanel,
   kinSpaceRecordProperties,
 } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
@@ -38,6 +39,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { UNDO_FOR, type FieldKit, type Kit } from "./kit";
+import { RecordExtras } from "./RecordExtras";
 import { SpaceNote } from "./surfaces";
 import { ChoiceValue, FieldValue, NoValue, PersonValue } from "./values";
 
@@ -102,10 +104,18 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
   const panel = kinSpaceRecordPanel(kit, block);
   if (panel && panel !== "entryActions") return null;
   const properties = kinSpaceRecordProperties(fields, block.fields, !!panel);
+  const extras = kinSpaceRecordExtras(kit, block);
+  const related =
+    extras.commands || extras.tables.length ? <RecordExtras kit={kit} {...extras} /> : null;
   if (panel) {
-    return properties.length || row.rollups ? (
-      <RecordProperties kit={kit} list={block.list} row={row} fields={properties} />
-    ) : null;
+    return (
+      <>
+        {properties.length || row.rollups ? (
+          <RecordProperties kit={kit} list={block.list} row={row} fields={properties} />
+        ) : null}
+        {related}
+      </>
+    );
   }
   const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
   const titleField =
@@ -169,6 +179,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
         row={row}
         fields={properties.filter((field) => field !== titleField)}
       />
+      {related}
     </section>
   );
 }

@@ -1,8 +1,9 @@
+import * as Actions from "./actions.ts";
 import { chiefLayoutProblems } from "./layoutQuality.ts";
 import * as NodeUtil from "node:util";
 import { decodeEntryCreate, entryPatch } from "./entryPatch.ts";
 import * as Money from "../work/ownerMoney.ts";
-import { isSpaceRegister } from "./customRegisterSource.ts";
+import { isSpaceRegister, resolveCustomRegister } from "./customRegisterSource.ts";
 import { customFor, customSpec, customValues, editFields } from "./customFields.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { setEditor, teamRights } from "./editors.ts";
@@ -23,6 +24,9 @@ import {
   KinChatError,
   KinDealStageId,
   KinSpaceBody,
+  KinSpaceComputations,
+  type KinSpaceActionInput,
+  type KinSpaceActionConfirm,
   KinSpaceCustomField,
   KinWorkUpdateInput,
   kinSpaceAggregate,
@@ -105,7 +109,13 @@ import { principalOfText } from "../work/projectSpine.ts";
 import * as Work from "../work/ownerWork.ts";
 import { asViewer, ownerWriter, viewerOf, writerOf } from "../work/ownerWork.ts";
 import { byKey, notFound, ownerZone, type RecordRow } from "../work/recordRows.ts";
-import { isUnissuedDraft, listDef, RegisterLinkViewer } from "../work/registers.ts";
+import {
+  isUnissuedDraft,
+  checkFeatures,
+  encodeDefinition,
+  listDef,
+  RegisterLinkViewer,
+} from "../work/registers.ts";
 import {
   seenBy,
   crmSeenBy,
@@ -122,6 +132,7 @@ import {
   type KinViewer,
 } from "../work/teamView.ts";
 import { toolNamesOf, type ToolNames } from "../work/toolNames.ts";
+import { computation } from "./computed.ts";
 import * as Bar from "./bar.ts";
 import { chiefRequest } from "./chief.ts";
 import {
@@ -135,7 +146,14 @@ import {
 } from "./composition.ts";
 import { applyOps, describeOps } from "./patch.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
-import { openWorkRecord, workFields, workRows, workLists, type WorkPage } from "./workSources.ts";
+import {
+  governedTransition,
+  openWorkRecord,
+  workFields,
+  workRows,
+  workLists,
+  type WorkPage,
+} from "./workSources.ts";
 import { registerFields, spaceHomeKind, spaceHomeOpenTo } from "./spaceOpen.ts";
 import { KIN_SPACE_PRESETS, registerStarter, SPACE_TEMPLATES } from "./presets.ts";
 
@@ -153,6 +171,7 @@ const BodyJson = Schema.fromJsonString(
     custom: Schema.optional(Schema.Array(KinSpaceCustomField)),
   }),
 );
+const encodeComputed = Schema.encodeEffect(Schema.fromJsonString(KinSpaceComputations));
 const encodeCustom = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(KinSpaceCustomField)));
 const encodeFocus = Schema.encodeEffect(Schema.fromJsonString(KinSpaceFocus));
 const encodeBody = Schema.encodeEffect(BodyJson);
@@ -470,6 +489,26 @@ interface LoadedList {
   readonly hiddenColumns?: ReadonlyArray<string>;
   /** Every key this reader may see in the list, built on first need. */
   keys?: ReadonlySet<string>;
+}
+
+function withComputed(
+  list: LoadedList,
+  specs: KinSpaceBody["computed"],
+  now: number,
+  zone: string,
+): LoadedList {
+  const local = specs?.filter((s) => s.list === list.list);
+  if (!local?.length) return list;
+  const program = computation(list.fields, local);
+  const project = (row: KinSpaceRow) => ({ ...row, values: program.apply(row.values, now, zone) });
+  return {
+    ...list,
+    id: list.id + ":" + viewHash(JSON.stringify(local)),
+    fields: program.fields,
+    rows: list.rows.map(project),
+    hiddenColumns: [...(list.hiddenColumns ?? []), ...program.names],
+    ...(list.opened ? { opened: project(list.opened) } : {}),
+  };
 }
 
 interface ViewerCache {
@@ -886,6 +925,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   page?: WorkPage,
   custom: readonly KinSpaceCustomField[] = [],
   names?: ToolNames,
+  computed?: KinSpaceBody["computed"],
 ) {
   const person = yield* personIn(people, orgId);
   const me = `person:${person.personId}`;
@@ -912,7 +952,8 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   const base = custom.length
     ? viewHash(token$.stamp + (yield* encodeCustom(custom)))
     : token$.stamp;
-  const scopeStamp = narrowedTo === undefined ? base : viewHash(`${base}:${narrowedTo}`);
+  const identity = computed?.length ? viewHash(base + (yield* encodeComputed(computed))) : base;
+  const scopeStamp = narrowedTo === undefined ? identity : viewHash(`${identity}:${narrowedTo}`);
   const stamp = narrow.focus
     ? viewHash(scopeStamp + (yield* encodeFocus(narrow.focus)))
     : scopeStamp;
@@ -1021,6 +1062,9 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       out.push(loaded);
     }
   }
+  const projected = computed?.length
+    ? out.map((list) => withComputed(list, computed, now, zone))
+    : out;
   if (hasWork) {
     const ids = new Set(scopeLists.map((list) => kinSpaceRegisterId(list) ?? list));
     for (const list of out) {
@@ -1029,6 +1073,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       const source = kinSpaceRegisterId(list.list);
       if (source) {
         const def = yield* listDef(orgId, source);
+        for (const child of def?.children ?? []) ids.add(child.from);
         for (const relation of def?.rollups ?? []) {
           if (list.rows.some((row) => row.rollups?.[relation.name])) ids.add(relation.from);
         }
@@ -1045,7 +1090,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
        WHERE g.org_id=${orgId} AND g.register_id IN ${sql.in([...ids])} ORDER BY g.register_id`;
     const dependencies = heads.map((h) => `${h.id}:${h.seq}:${h.policy}`).join("|");
     return {
-      lists: out,
+      lists: projected,
       cache,
       me,
       now,
@@ -1054,7 +1099,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       zone,
     };
   }
-  return { lists: out, cache, me, now, seq, stamp, zone };
+  return { lists: projected, cache, me, now, seq, stamp, zone };
 });
 
 /** Field definitions and add rights only, with zero `kin_records` reads (for `homeOnly` views). */
@@ -1317,6 +1362,8 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     !team
   )
     return yield* notHere;
+  if (input.computed && (!input.ops || input.rev === undefined))
+    return yield* invalid("Save formulas with a layout revision.");
   const cardTap =
     input.archive === true &&
     caller.operations.via.startsWith("card:") &&
@@ -1346,6 +1393,21 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     !(authoring && input.archive === false)
   )
     return yield* notHere;
+  if (
+    input.register &&
+    (!screenPerson ||
+      !team ||
+      authoring ||
+      input.ops ||
+      input.create ||
+      input.editor ||
+      input.field ||
+      input.archive !== undefined ||
+      input.hiddenParts ||
+      input.undo ||
+      input.restore !== undefined)
+  )
+    return yield* notHere;
   if (input.hiddenParts !== undefined && !screenPerson) return yield* notHere;
   const outcome = yield* ops.run("space.shape", caller.operations, {
     target: space,
@@ -1354,6 +1416,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       ...(team ? { team: true } : {}),
       ...(input.create ? { create: input.create.id } : {}),
       ...(creating !== undefined ? { create: space } : {}),
+      ...(input.register ? { list: input.register.list, registerRev: input.register.rev } : {}),
       ...(input.create?.list ? { list: input.create.list } : {}),
       ...(input.archive !== undefined ? { archive: input.archive } : {}),
       ...(input.editor ? { editor: input.editor } : {}),
@@ -1536,6 +1599,30 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         return { ok: true as const, rev, receipt };
       }
       if (now.archived) return yield* notHere;
+      if (input.register) {
+        const { list, rev, computed, actions, lookups, children, rollups } = input.register;
+        if (!(yield* ownerLevel(orgId, personId)) || !kinSpaceListsRead(now.body).includes(list))
+          return yield* notHere;
+        const def = yield* resolveCustomRegister(orgId, viewer, list);
+        if (!def) return yield* notHere;
+        if (def.rev !== rev) return yield* invalid("This list changed. Open it again.");
+        const next = {
+          ...def,
+          computed: computed ?? def.computed,
+          actions: actions ?? def.actions,
+          lookups: lookups ?? def.lookups,
+          children: children ?? def.children,
+          rollups: rollups ?? def.rollups,
+        };
+        const problem = checkFeatures(next);
+        if (problem) return yield* problem;
+        const [updated] =
+          yield* sql`UPDATE kin_registers SET definition_json=${yield* encodeDefinition(next)}, rev=rev+1
+          WHERE org_id=${orgId} AND register_id=${def.id} AND rev=${rev} RETURNING rev`;
+        if (!updated) return yield* invalid("This list changed. Open it again.");
+        yield* refresh.touch(orgId, "workLists");
+        return { ok: true as const, rev: now.rev, receipt: "List settings updated" };
+      }
       if (input.editor !== undefined) {
         if (
           input.field ||
@@ -1623,18 +1710,26 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
             },
           ]);
         const readable = yield* readableFields(caller.people, orgId, viewer);
-        const base = authoring?.blank
+        const original = authoring?.blank
           ? blankSpace(now.body.name)
           : authoring
             ? composeHome(space, now.body)
             : now.body;
+        if (input.computed && input.rev !== now.rev) return yield* invalid("This layout changed.");
+        const base = input.computed ? { ...original, computed: input.computed } : original;
         const applied = applyOps(
           base,
           input.ops,
           (list) => {
             const fields = readable.get(list)?.fields;
             return fields && fields.length > 1
-              ? [...fields, ...customFor(now.custom, list).map((field) => customSpec(field, false))]
+              ? computation(
+                  [
+                    ...fields,
+                    ...customFor(now.custom, list).map((field) => customSpec(field, false)),
+                  ],
+                  base.computed?.filter((f) => f.list === list),
+                ).fields
               : fields;
           },
           caller.operations.actor.kind === "agent" ? space : undefined,
@@ -2016,9 +2111,12 @@ const sourceRowsCached = (
   list: LoadedList,
   context: KinSpaceContext,
   needSort: boolean,
+  group?: string,
 ): ReadonlyArray<KinSpaceRow> => {
+  const linked = group?.includes(".") ? group : undefined;
   const filterKey = JSON.stringify({
     list: list.id,
+    linked,
     where: source.where ?? [],
     param: context.param ?? null,
     zone: context.zone ?? null,
@@ -2029,7 +2127,7 @@ const sourceRowsCached = (
     filtered = kinSpaceSourceRows(
       { list: source.list, where: source.where },
       list.fields,
-      list.rows,
+      linked ? list.rows.filter((row) => Object.hasOwn(row.values, linked)) : list.rows,
       context,
     );
     putLru(cache.filtered, filterKey, filtered, CACHE_MAX_QUERIES);
@@ -2129,7 +2227,7 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
       if (block.type === "list") {
         const list = focused.find((one) => one.list === block.source.list);
         if (list === undefined) continue;
-        const kept = sourceRowsCached(cache, block.source, list, context, true);
+        const kept = sourceRowsCached(cache, block.source, list, context, true, block.groupBy);
         const groupBy =
           block.layout === "board"
             ? (block.groupBy ?? list.fields.find(kinSpaceFits.group)?.name)
@@ -2203,7 +2301,14 @@ const summariesForPages = Effect.fn("KinSpaces.summariesForPages")(function* (
       } else if (block.type === "figure" || block.type === "chart") {
         const list = listByName.get(block.source.list);
         if (list === undefined) continue;
-        const kept = sourceRowsCached(cache, block.source, list, context, false);
+        const kept = sourceRowsCached(
+          cache,
+          block.source,
+          list,
+          context,
+          false,
+          block.type === "chart" ? block.axis : block.groupBy,
+        );
         const sumField = block.agg.op === "sum" ? block.agg.field : undefined;
         const along = block.type === "chart" ? block.axis : block.groupBy;
         if (!hasSensitive && partSensitive(list, kept, block.source, [sumField, along]))
@@ -2510,10 +2615,14 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
               : undefined,
           now$.custom,
           names,
+          body.computed,
         )),
       };
   const { me, zone } = loaded;
-  let lists = loaded.lists;
+  let lists =
+    loaded.mode === "homeOnly" && body.computed
+      ? loaded.lists.map((list) => withComputed(list, body.computed, 0, zone))
+      : loaded.lists;
   if (visibleLists && visibleLists.size < walked.length) {
     const metadata = yield* readListFields(
       person,
@@ -2604,7 +2713,11 @@ export const viewWithMeta = Effect.fn("KinSpaces.viewWithMeta")(function* (
     const listSensitive =
       !fieldsOnly &&
       lists.some((one) => one.page?.private || one.rows.some((row) => row.sensitive === true));
-    const openedSensitive = opened.some((one) => one.row.sensitive === true);
+    const openedSensitive = opened.some(
+      (one) =>
+        one.row.sensitive === true ||
+        one.children?.some((table) => table.rows.some((row) => row.sensitive === true)),
+    );
     hasSensitive = summarized.hasSensitive || listSensitive || openedSensitive;
   }
   return {
@@ -2744,6 +2857,7 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
       : undefined,
     now$.custom,
     names,
+    now$.body.computed,
   );
   const list =
     lists[0] &&
@@ -2768,6 +2882,7 @@ export const rows = Effect.fn("KinSpaces.rows")(function* (
     list,
     { me, now, zone, ...(input.param === undefined ? {} : { param: input.param }) },
     true,
+    block.type === "chart" ? block.axis : block.groupBy,
   );
   let kept = allKept;
   if (input.groupValue !== undefined && block.type === "list") {
@@ -2871,6 +2986,8 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
     walkOf(now$).lists,
     onlyKey === undefined ? undefined : { offset: 0, limit: 0, openKey: onlyKey },
     now$.custom,
+    undefined,
+    now$.body.computed,
   );
   const list = lists[0];
   const visible = visibleDataBlock(block, list);
@@ -2884,6 +3001,7 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
       list,
       { me, now, zone, ...(input.param === undefined ? {} : { param: input.param }) },
       true,
+      block.type === "chart" ? block.axis : block.groupBy,
     ),
   };
 }, settled);
@@ -3420,6 +3538,8 @@ export const change = Effect.fn("KinSpaces.change")(function* (
           }
           const record = yield* byKey(orgId, c.key);
           if (!record || record.registerId !== register) return yield* notFound(c.key);
+          if (yield* governedTransition(orgId, viewer, def, c.key, patch))
+            return yield* invalid("Use the list action for this change.");
           if ("owner" in patch) {
             if (Object.keys(patch).length !== 1)
               return yield* invalid("Change the owner separately.");
@@ -3672,3 +3792,30 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
       );
     }),
   );
+
+const actionSpace = Effect.fn("KinSpaces.actionSpace")(function* (
+  people: readonly PersonIdentity[],
+  input: KinSpaceActionInput,
+) {
+  const person = yield* personIn(people, input.orgId);
+  const viewer = yield* viewerFor(people, input.orgId);
+  const held = yield* current(input.orgId, input.space, person.personId);
+  if (
+    held.archived ||
+    !kinSpaceListsRead(held.body).includes(input.list) ||
+    !(yield* spaceOpenTo(person, viewer, held))
+  )
+    return yield* notHere;
+  return viewer;
+}, settled);
+
+export const proposeAction = (people: readonly PersonIdentity[], input: KinSpaceActionInput) =>
+  Actions.propose(actionSpace, people, input).pipe(settled);
+export const confirmAction = (people: readonly PersonIdentity[], input: KinSpaceActionConfirm) =>
+  Actions.confirm(actionSpace, people, input).pipe(settled);
+export const cancelAction = Effect.fn("KinSpaces.cancel")(function* (
+  people: readonly PersonIdentity[],
+  input: { orgId: KinOrgId; opId: string },
+) {
+  yield* Actions.cancel(yield* personIn(people, input.orgId), input.opId);
+}, settled);

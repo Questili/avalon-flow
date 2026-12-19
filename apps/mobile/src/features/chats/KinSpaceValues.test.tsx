@@ -267,19 +267,21 @@ it("offers a team list entry's writable fields as editors, keeps its title and n
     },
     { name: "days", kind: "number", label: "Days", writes: true },
     { name: "notes", kind: "text", label: "Notes", writes: false },
+    { name: "remaining", kind: "number", label: "Remaining", writes: false },
   ];
   const record: RecordBlock = {
     type: "record",
     id: "release",
     list: "list:releases",
-    fields: ["title", "state", "days", "notes"],
+    fields: ["title", "state", "days", "notes", "remaining"],
   };
   const row = (states: ReadonlyArray<string>) => ({
     key: "R-1",
     rev: 1,
     can: { edit: true, remove: false, states },
-    values: { title: "Spring launch", state: "open", days: 4, notes: "Proofed" },
+    values: { title: "Spring launch", state: "open", days: 4, notes: "Proofed", remaining: 0 },
     rollups: {
+      average_time: { count: 2, totals: [], value: 1.5 },
       parts_used: {
         count: 3,
         totals: [
@@ -299,6 +301,10 @@ it("offers a team list entry's writable fields as editors, keeps its title and n
   const open = html(kitFor(["done"], true));
   expect(open).toContain("Spring launch");
   expect(open).toContain("Parts used");
+  expect(open).not.toMatch(/<button[^>]*>Remaining<\/button>/);
+  const projected = text(<KinSpaceRecordBlock block={record} kit={kitFor(["done"], true)} />);
+  expect(projected).toContain("Remaining0");
+  expect(projected).toContain("Average timeCount: 2 · 1.5");
   expect(open).toContain("Count: 3 · EUR €74 · GBP £25");
   expect(open).toMatch(/<button[^>]*>Release<\/button>/);
   expect(open).toMatch(/<button[^>]*>Status<\/button>/);

@@ -95,6 +95,7 @@ const PEOPLE = [
   { role: "lead", name: "Dev Iyer", access: "member", places: PLACES.lead },
   { role: "member", name: "Zoya Sheikh", access: "member", places: PLACES.member },
   { role: "member2", name: "Kabir Rao", access: "member", places: PLACES.member2 },
+  { role: "member3", name: "Neha Shah", access: "member", places: PLACES.member3 },
 ] as const;
 
 const AGENTS = [
@@ -337,7 +338,7 @@ function seedChatFixtures(input: {
         form: "brief",
       });
 
-      //    b) Owner-private canary note (must NEVER leak to lead, member, or member2).
+      //    b) Owner-private canary note (must NEVER leak to lead or members).
       appendAgentMessage({
         chatId: chief.ownerChatId,
         agentId: chief.agentId,
@@ -527,7 +528,7 @@ function seedChatFixtures(input: {
         createdAt: isoAt(-20),
       });
 
-      // 3. Shared group chat (owner, coowner, lead, member + Chief of staff; zero private/money leaks).
+      // 3. Shared group chat (owner, coowner, lead, members + Chief of staff; zero private/money leaks).
       appendHumanMessage({
         chatId: input.groupChatId,
         personId: ownerPersonId,
@@ -677,11 +678,11 @@ const program = Effect.gen(function* () {
   }
   const person = (role: string) => ({ _tag: "person", personId: people[role] });
 
-  // Shared group chat with owner, co-owner, lead, member, and Chief of staff.
+  // Shared group chat with owner, co-owner, lead, members, and Chief of staff.
   const group = (yield* call("kin.groups.create", {
     title: "Lumen Grove delivery",
     agentIds: [agents.chief!.agentId],
-    personIds: [people.coowner!, people.lead!, people.member!],
+    personIds: [people.coowner!, people.lead!, people.member!, people.member3!],
     leadAgentId: agents.chief!.agentId,
   })) as { chatId: string };
 
@@ -727,13 +728,13 @@ const program = Effect.gen(function* () {
   const memberDirectChatId = yield* createDirectAs("member");
   const member2DirectChatId = yield* createDirectAs("member2");
 
-  // Dev leads the Lumen Grove project; Zoya and Kabir are on it.
+  // Dev leads the Lumen Grove project; all three members are on it.
   const p1 = yield* call("kin.work.project", { key: "P-1" });
   yield* call("kin.work.updateProject", {
     key: "P-1",
     rev: p1.project.rev,
     owner: person("lead"),
-    members: [person("member"), person("member2")],
+    members: [person("member"), person("member2"), person("member3")],
     value: { minor: 41877700, currency: "INR" },
   });
 
@@ -784,6 +785,73 @@ const program = Effect.gen(function* () {
     phone: "+91 98450 73194",
     clientRequestId: rid(),
   });
+
+  const recruiting = yield* call("kin.work.defineList", {
+    name: "Recruiting",
+    team: true,
+    fields: [
+      { label: "Compensation", type: "text" },
+      { label: "Offer", type: "money" },
+      { label: "Email", type: "text", contact: true },
+      { label: "Assignment", type: "link", link: "projects" },
+    ],
+  });
+  // The list form doesn't expose the sensitive flag for text. Set it before any
+  // value exists, then let Work validate the records and Spaces project each row.
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(baseDir, "userdata", "statev2.sqlite"));
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    const marked = db
+      .prepare(`UPDATE kin_registers
+      SET definition_json = json_set(definition_json, '$.fields[0].sensitive', json('true'))
+      WHERE org_id = ? AND register_id = ? AND json_extract(definition_json, '$.fields[0].key') = 'compensation'`)
+      .run(org, recruiting.list);
+    if (marked.changes !== 1) throw new Error("Missing recruiting compensation field");
+  } finally {
+    db.close();
+  }
+  for (const [title, currency, minor] of [
+    ["Asha Jain", "USD", 4_850_000],
+    ["Noah Costa", "EUR", 1_920_000],
+  ] as const) {
+    yield* call("kin.work.create", {
+      list: recruiting.list,
+      title,
+      project: "P-1",
+      fields: {
+        assignment: p1.project.recordId,
+        compensation: "CANARY-COMP-SECRET",
+        email: "canary.candidate@ambermill.example",
+        offer: { currency, minor },
+      },
+      clientRequestId: rid(),
+    });
+  }
+  const space = "team-recruiting000001";
+  const made = yield* call("kin.spaces.shape", {
+    space: "tasks",
+    team: true,
+    rev: 0,
+    create: { id: space, name: "Candidates", list: `list:${recruiting.list}` },
+  });
+  if (!made.ok) throw new Error(`Candidates Space: ${JSON.stringify(made)}`);
+
+  const layout = yield* call("kin.spaces.shape", {
+    space,
+    team: true,
+    rev: made.rev,
+    ops: [
+      {
+        op: "set",
+        part: "entries",
+        props: {
+          columns: ["title", "offer", "compensation", "email", "assignment"],
+          total: "offer",
+        },
+      },
+    ],
+  });
+  if (!layout.ok) throw new Error(`Candidates layout: ${JSON.stringify(layout)}`);
 
   const chats = seedChatFixtures({
     baseDir,

@@ -1,8 +1,7 @@
 import { formatKinChartValue, kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import {
   KIN_UI_COPY,
-  kinUiAction,
-  kinUiSelected,
+  kinUiReviewProps,
   kinUiSelections,
 } from "@t3tools/client-runtime/kin/kinUiRuntime";
 import { useKinUiBlock } from "@t3tools/client-runtime/kin/react/kinUiHooks";
@@ -22,12 +21,11 @@ import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
 import { IconButton } from "../../../components/ui/IconButton";
-import { Sheet } from "../../../components/ui/Sheet";
-import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { SliderRow } from "../../../components/ui/SliderRow";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import { kinHookApp } from "../state/kinHookApp";
+import { KinChangeReview } from "../KinChangeReview";
 import { KinChart } from "./KinChart";
 
 type Figure = NonNullable<ReturnType<typeof useKinUiBlock>>;
@@ -40,7 +38,7 @@ export function KinUiBlock(props: {
   readonly figure: KinUiRef;
   readonly onReply?: Reply;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   const view = useKinUiBlock(kinHookApp, props.environmentId, props.input);
   return (
     <View className="w-full gap-3 rounded-[20px] border border-border bg-card-alt p-4">
@@ -63,7 +61,7 @@ export function KinUiBlock(props: {
           accessibilityState={{ busy: view === undefined }}
           className="text-foreground-muted"
         >
-          {view === undefined ? props.figure.fallback : gt`Unavailable`}
+          {view === undefined ? props.figure.fallback : m(KIN_UI_COPY.unavailable)}
         </Text>
       )}
     </View>
@@ -71,7 +69,6 @@ export function KinUiBlock(props: {
 }
 
 function Review({ view }: { readonly view: Figure }) {
-  const gt = useGT();
   const m = useMessages();
   const { review, settle } = view;
   if (review.phase === "idle") return null;
@@ -84,49 +81,10 @@ function Review({ view }: { readonly view: Figure }) {
   if (review.phase !== "reviewing" && review.phase !== "confirming")
     return (
       <Text accessibilityLiveRegion="polite" textRole="footnote" className="text-foreground-muted">
-        {review.phase === "done" ? gt`Saved` : gt`Loading…`}
+        {review.phase === "done" ? m(KIN_UI_COPY.saved) : m(KIN_UI_COPY.loading)}
       </Text>
     );
-  const busy = review.phase === "confirming";
-  const cancel = () => void settle(false);
-  return (
-    <Sheet title={gt`Review changes`} dismissDisabled={busy} onClose={cancel}>
-      <SheetScrollView contentContainerClassName="gap-4 px-5 pt-4">
-        <Text textRole="headline" className="font-t3-bold">
-          {review.proposal.record}
-        </Text>
-        {review.proposal.changes.map((change) => (
-          <View key={change.field} className="gap-2 border-t border-border pt-3">
-            <Text className="font-t3-medium">{change.field}</Text>
-            <View className="flex-row flex-wrap gap-3">
-              {(["before", "after"] as const).map((side) => (
-                <View key={side} className="grow basis-32 gap-1">
-                  <Text textRole="footnote" className="text-foreground-muted">
-                    {side === "before" ? gt`Before` : gt`After`}
-                  </Text>
-                  <Text>{change[side] === "" ? '""' : cell(change[side])}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        ))}
-        <View className="flex-row flex-wrap gap-3 pt-2">
-          <View className="grow basis-32">
-            <Button fullWidth tone="outline" label={gt`Cancel`} disabled={busy} onPress={cancel} />
-          </View>
-          <View className="grow basis-32">
-            <Button
-              fullWidth
-              tone="primary"
-              label={gt`Confirm`}
-              loading={busy}
-              onPress={() => void settle(true)}
-            />
-          </View>
-        </View>
-      </SheetScrollView>
-    </Sheet>
-  );
+  return <KinChangeReview {...kinUiReviewProps(review, settle)} />;
 }
 
 function Field({
@@ -233,7 +191,6 @@ function Rows({
   readonly view: Figure;
   readonly node: Extract<KinUiNode, { kind: "table" | "spaceView" }>;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const data = view.projection.data.get(node.data);
   const columns = !data
@@ -242,10 +199,18 @@ function Rows({
       ? node.columns.filter(({ field }) => data.columns.includes(field))
       : data.columns.map((field) => ({ field, label: field }));
   if (!data || !columns.length)
-    return <Text textRole="footnote" className="text-foreground-muted">{gt`Unavailable`}</Text>;
+    return (
+      <Text textRole="footnote" className="text-foreground-muted">
+        {m(KIN_UI_COPY.unavailable)}
+      </Text>
+    );
   const rows = view.projection.tables.get(node.id) ?? data.rows;
   if (!rows.length)
-    return <Text textRole="footnote" className="text-foreground-muted">{gt`No results`}</Text>;
+    return (
+      <Text textRole="footnote" className="text-foreground-muted">
+        {m(KIN_UI_COPY.noResults)}
+      </Text>
+    );
   const picks = kinUiSelections(view.snapshot, node.data);
   const selectable = view.canEdit && picks.length > 0 && rows.some((row) => row.editable);
   const pick = (row: KinUiRow) => {
@@ -255,7 +220,7 @@ function Rows({
     return (
       <Chip
         wrap
-        label={selected ? gt`Selected` : gt`Select`}
+        label={selected ? m(KIN_UI_COPY.selected) : m(KIN_UI_COPY.select)}
         selected={selected}
         onPress={() => {
           for (const id of picks) view.change({ kind: "set", id, value: key });
@@ -458,11 +423,7 @@ function UiNode({
       ) : null;
     case "actionButton":
     case "form": {
-      const action = kinUiAction(node);
-      const allowed =
-        action?.kind === "spaceEdit"
-          ? view.canEdit && kinUiSelected(action, local, projection) !== null
-          : !!reply;
+      const allowed = view.canAct(node, !!reply);
       const busy = review.phase !== "idle" && review.phase !== "done" && review.phase !== "error";
       return (
         <View className="gap-3">

@@ -352,6 +352,8 @@ export const registerValues = (
           typeof raw === "string" && field.link
             ? links.get(`${field.linkList ?? field.link}:${raw}`)
             : undefined;
+        // A stored link without a readable target must not count as an empty link in lookups.
+        if (!target && field.link === "list") break;
         out[field.key] = target ? { key: target.key, title: target.title } : null;
         break;
       }

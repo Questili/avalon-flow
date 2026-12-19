@@ -76,6 +76,7 @@ import { dayIn, monthOf, shiftMonth } from "./money.ts";
 import { findBankList } from "./statements/bankList.ts";
 import { checkedFrom, dealFor, dealLink, fromsOf, theirsHolder } from "./promises.ts";
 import { memberList } from "./listProjection.ts";
+import { governedTransition } from "../spaces/workSources.ts";
 import { registerOpen, registerPolicy } from "../spaces/registerPolicy.ts";
 import { allowedNextStates } from "./listMoves.ts";
 import { isBankRegister, isBuiltIn, listDef, listEntryFor, unknownList } from "./registers.ts";
@@ -1510,7 +1511,7 @@ export const create = Effect.fn("KinWork.create")(function* (
     if (custom !== undefined && input.fields !== undefined)
       yield* ownFiles(person, "{}", input.fields).pipe(workFailure);
     const writer = writerOf(viewer);
-    const { row } = yield* records.create(
+    const { row, created } = yield* records.create(
       input.orgId,
       connection === undefined ? writer : { ...writer, codingAgentKey: connection.sessionId },
       {
@@ -1557,6 +1558,20 @@ export const create = Effect.fn("KinWork.create")(function* (
         ...(deal === undefined || milestone ? {} : { links: [dealLink(deal)] }),
       },
     );
+    // New entries start in the default state, but their fields can already match an action.
+    // Project the actual row (including computed conditions) before the create transaction commits.
+    if (created && custom !== undefined && input.fields) {
+      const def = yield* listDef(input.orgId, custom).pipe(workFailure);
+      const audience = viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
+      if (
+        def &&
+        (yield* governedTransition(input.orgId, audience, def, row.key, input).pipe(workFailure))
+      )
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message: "Use the list action for this change.",
+        });
+    }
     return {
       row,
       shown: yield* shownTo(viewer, yield* records.detail(row, KIN_RECORD_CHANGES_CAP), row, row),

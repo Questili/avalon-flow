@@ -879,6 +879,9 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
     "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
   "kin.spaces.shape":
     "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
+  "kin.spaces.proposeAction": "stays in the app: a person starts the register action",
+  "kin.spaces.confirmAction": "stays in the app: only the proposer can confirm a held action",
+  "kin.spaces.cancelAction": "stays in the app: only the proposer can cancel a held action",
   "kin.spaces.change":
     "not a person action (screens only: a space's forms; keys use create_client, update_client and update_deal)",
 };

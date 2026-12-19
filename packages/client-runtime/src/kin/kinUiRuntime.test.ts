@@ -1,6 +1,15 @@
-import type { KinUiCell, KinUiExpr, KinUiProposal } from "@t3tools/contracts";
+import {
+  KIN_UI_CREATE_TARGET,
+  KinChatId,
+  KinMessageId,
+  KinOrgId,
+  type KinUiCell,
+  type KinUiExpr,
+  type KinUiProposal,
+} from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 import {
+  kinUiEdit,
   kinUiInitial,
   kinUiReduce,
   kinUiProject,
@@ -257,4 +266,34 @@ it("drops late proposals and confirmations after losing the viewer epoch", async
   current = false;
   await confirm;
   expect(phases).toEqual(["proposing", "proposing", "reviewing", "confirming"]);
+});
+
+it("targets a new entry on an empty register, never a prior selection or an unavailable dataset", () => {
+  const target = {
+    orgId: KinOrgId.make("org"),
+    chatId: KinChatId.make("chat"),
+    messageId: KinMessageId.make("msg"),
+    figureId: figure.figureId,
+  };
+  const create = (data: KinUiReady["data"]) =>
+    kinUiEdit(
+      target,
+      "add",
+      {
+        kind: "spaceCreate",
+        data: "jobs",
+        fields: [{ field: "hours", bind: "staff" }],
+      },
+      initial,
+      kinUiProject({ ...figure, data }, initial)!,
+      "request",
+    );
+  expect(create([{ _tag: "rows", id: "jobs", columns: ["hours"], rows: [] }])).toEqual({
+    ...target,
+    actionId: "add",
+    ...KIN_UI_CREATE_TARGET,
+    clientRequestId: "request",
+    values: [{ field: "hours", value: 2 }],
+  });
+  expect(create([{ _tag: "unavailable", id: "jobs" }])).toBeNull();
 });

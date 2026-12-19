@@ -51,19 +51,22 @@ export const kinSpaceRollups = (
   row: KinSpaceRow,
   amount: (minor: number, currency: string | null) => string,
 ) =>
-  Object.entries(row.rollups ?? {}).map(([key, { count, totals }]) => ({
+  Object.entries(row.rollups ?? {}).map(([key, { count, totals, value }]) => ({
     key,
     label: key
       .replace(/_/g, " ")
       .replace(/([a-z])([A-Z])/g, "$1 $2")
       .replace(/^./, (letter) => letter.toUpperCase()),
     count,
-    totals: totals.map((one) => {
-      const formatted = amount(one.minor, one.currency);
-      return totals.length > 1 && !formatted.includes(one.currency)
-        ? one.currency + " " + formatted
-        : formatted;
-    }),
+    totals:
+      value == null
+        ? totals.map((one) => {
+            const formatted = amount(one.minor, one.currency);
+            return totals.length > 1 && !formatted.includes(one.currency)
+              ? one.currency + " " + formatted
+              : formatted;
+          })
+        : [amount(value, null)],
   }));
 
 export type SpaceOption = { readonly id: string; readonly name: string };

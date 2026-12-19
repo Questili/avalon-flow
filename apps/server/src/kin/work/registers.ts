@@ -7,7 +7,11 @@ import {
   KIN_TASK_STATE_WORDS,
   KinChatError,
   KinCurrency,
+  KinMoney,
   KinListDefinition,
+  KinRegisterFeatures,
+  type KinRegisterAction,
+  type KinSpaceValues,
   KinListField,
   KinListFieldKey,
   KinNumberingRule,
@@ -96,6 +100,7 @@ export const StoredDefinition = Schema.Struct({
   sensitive: Schema.Boolean,
   /** It was sensitive when shared: stopping sharing puts the label back (`teamListChange`). */
   sharedSensitive: Schema.optional(Schema.Literal(true)),
+  ...KinRegisterFeatures,
   visibility: KinListDefinition.fields.visibility,
   rollups: KinListDefinition.fields.rollups,
   team: KinListDefinition.fields.team,
@@ -804,6 +809,34 @@ export const describe = (spec: FieldDef) =>
                   ? "yes or no"
                   : "a line of text";
 
+/** A teammate cannot sidestep a governed transition by using the ordinary record editor.
+ * The gateway supplies the key only around its preflight and its sealed write. */
+export const RegisterActionKey = Context.Reference<string | undefined>("kin/RegisterActionKey", {
+  defaultValue: () => undefined,
+});
+const isActionMoney = Schema.is(KinMoney);
+export const actionApplies = ({ whenState, when }: KinRegisterAction, values: KinSpaceValues) =>
+  (!whenState || values.state === whenState) &&
+  (!when || (Object.hasOwn(values, when.field) && values[when.field] === when.equals));
+
+export function matchesActionPatch(
+  { patch }: KinRegisterAction,
+  input: { state?: unknown; fields?: unknown },
+) {
+  const fields = input.fields;
+  return Object.entries(patch).some(([name, target]) => {
+    if (name === "state") return input.state === target;
+    if (!fields || typeof fields !== "object" || !Object.hasOwn(fields, name)) return false;
+    const value = Reflect.get(fields, name) as unknown;
+    if (typeof target === "number") return typeof value === "string" && Number(value) === target;
+    if (target !== null && typeof target === "object")
+      return (
+        isActionMoney(value) && value.currency === target.currency && value.minor === target.minor
+      );
+    return value === target;
+  });
+}
+
 export const RegisterLinkViewer = Context.Reference<KinViewer | undefined>(
   "kin/RegisterLinkViewer",
   { defaultValue: () => undefined },
@@ -912,6 +945,9 @@ export const toDefinition = (
   return {
     list: def.id,
     ...(def.visibility ? { visibility: def.visibility } : {}),
+    ...(def.computed ? { computed: def.computed } : {}),
+    ...(def.children ? { children: def.children } : {}),
+    ...(def.lookups ? { lookups: def.lookups } : {}),
     ...(def.rollups ? { rollups: def.rollups } : {}),
     name: def.name,
     ...(noun === "" ? {} : { noun }),
@@ -1197,6 +1233,75 @@ export const checkWatch = (
   return undefined;
 };
 
+export function checkFeatures(def: StoredDefinition) {
+  const taken = new Set(["updated", ...RESERVED_KEYS, ...def.fields.map((f) => f.key)]);
+  for (const spec of def.computed ?? []) {
+    if (
+      taken.has(spec.name) ||
+      spec.name.startsWith("xSpace") ||
+      spec.args.some((arg) => typeof arg === "object" && !taken.has(arg.field))
+    )
+      return invalid("Use a new formula name and only earlier fields.");
+    const n = spec.args.length;
+    const arity =
+      spec.op === "if"
+        ? 3
+        : spec.op === "days_since" || spec.op === "days_until" || spec.op === "is_overdue"
+          ? 1
+          : 2;
+    if (n !== arity && !(spec.op === "round" && n === 1))
+      return invalid("Check the operands of this formula.");
+    taken.add(spec.name);
+  }
+  const conditions = new Set([
+    "title",
+    "state",
+    "owner",
+    "due",
+    "updated",
+    ...(def.categories.length ? ["category"] : []),
+    ...(def.dateLabel !== undefined || def.remindOn === "date" ? ["date"] : []),
+    ...def.fields
+      .filter((f) => !f.retired && f.type !== "link" && f.type !== "file" && f.type !== "money")
+      .map((f) => f.key),
+    ...(def.computed ?? []).filter((f) => f.kind !== "money").map((f) => f.name),
+  ]);
+  const ids = new Set<string>();
+  for (const action of def.actions ?? []) {
+    const names = Object.keys(action.patch);
+    if (
+      ids.has(action.id) ||
+      !names.length ||
+      names.length > 20 ||
+      names.some(
+        (name) =>
+          name !== "state" &&
+          !def.fields.some(
+            (f) => f.key === name && !f.retired && f.type !== "link" && f.type !== "file",
+          ),
+      ) ||
+      (action.when && !conditions.has(action.when.field)) ||
+      (action.whenState && !def.states.includes(action.whenState)) ||
+      (action.patch.state !== undefined &&
+        !def.states.some((state) => state === action.patch.state))
+    )
+      return invalid("Check the action's name, fields and statuses.");
+    ids.add(action.id);
+  }
+  const names = new Set<string>();
+  for (const spec of def.rollups ?? []) {
+    if (
+      names.has(spec.name) ||
+      (!spec.op && spec.field) ||
+      (spec.op && spec.op !== "count" && !spec.field) ||
+      (spec.sum && (spec.field || spec.op))
+    )
+      return invalid("Check the rollup name and field.");
+    names.add(spec.name);
+  }
+  return undefined;
+}
+
 /** What a proposal would make, checked now, so a yes never meets a refusal. */
 const checkDraft = (draft: Draft): KinChatError | undefined => {
   const def = draft.definition;
@@ -1215,7 +1320,7 @@ const checkDraft = (draft: Draft): KinChatError | undefined => {
   if (!isCurrency(def.currency)) return invalid(`${def.currency} is not a currency code.`);
   const taken = draft.id === "expenses" ? fundingKeyRefusal(def.fields) : undefined;
   if (taken !== undefined) return invalid(taken);
-  return checkFieldDefs(def.fields) ?? checkWatch(def) ?? checkMoves(def);
+  return checkFieldDefs(def.fields) ?? checkWatch(def) ?? checkMoves(def) ?? checkFeatures(def);
 };
 
 /** What a list is asked to be: `list_define`'s input, or an import's list. */
@@ -1228,6 +1333,10 @@ export type ListInput = {
   readonly noun?: string | undefined;
   readonly prefix?: string | undefined;
   readonly visibility?: StoredDefinition["visibility"];
+  readonly computed?: StoredDefinition["computed"];
+  readonly actions?: StoredDefinition["actions"];
+  readonly children?: StoredDefinition["children"];
+  readonly lookups?: StoredDefinition["lookups"];
   readonly rollups?: StoredDefinition["rollups"];
   readonly fields?:
     | ReadonlyArray<{
@@ -1505,6 +1614,10 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
   ];
   const definition: StoredDefinition = {
     ...(input.visibility ? { visibility: input.visibility } : {}),
+    ...(input.computed ? { computed: input.computed } : {}),
+    ...(input.actions ? { actions: input.actions } : {}),
+    ...(input.children ? { children: input.children } : {}),
+    ...(input.lookups ? { lookups: input.lookups } : {}),
     ...(input.rollups ? { rollups: input.rollups } : {}),
     noun: input.noun ?? preset?.noun ?? name.toLowerCase().replace(/s$/, ""),
     states,
