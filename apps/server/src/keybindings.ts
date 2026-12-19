@@ -28,6 +28,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import { stripRetiredKinKeybindings } from "./kin/retiredKeybindings.ts";
 import * as Ref from "effect/Ref";
 import * as Context from "effect/Context";
 import * as Scope from "effect/Scope";
@@ -510,6 +511,17 @@ const make = Effect.gen(function* () {
         }
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
+      }
+
+      const rawBeforeSync = yield* readRawConfig;
+      if (rawBeforeSync !== null) {
+        const decodedBeforeSync = decodeRawKeybindingsEntriesExit(rawBeforeSync);
+        if (decodedBeforeSync._tag === "Success") {
+          const cleaned = stripRetiredKinKeybindings(decodedBeforeSync.value);
+          if (cleaned.length !== decodedBeforeSync.value.length) {
+            yield* writeConfigAtomically(cleaned);
+          }
+        }
       }
 
       const runtimeConfig = yield* loadRuntimeCustomKeybindingsConfig();
