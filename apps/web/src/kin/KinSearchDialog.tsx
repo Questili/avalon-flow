@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useKinOwnerLevel, useKinPlaceReach, useKinViewerScope } from "./useKinOwnerLevel";
 import {
   KIN_SEARCH,
@@ -20,6 +21,8 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
+import { kinGroupFormAtom } from "./kinGroupForm";
+import { kinLeadFormAtom } from "./kinLeadForm";
 import { KinSearchHits } from "./KinSearchHits";
 import { KinWorkNotice } from "./KinWorkParts";
 import { useKinSearch } from "./useKinDocs";
@@ -35,6 +38,8 @@ export function KinSearchDialog(
     readonly initialText?: string;
   },
 ) {
+  const groupForm = useAtomValue(kinGroupFormAtom);
+  const leadForm = useAtomValue(kinLeadFormAtom);
   const { state, search } = useKinSearch(props, null);
   const [initialText] = useState(() => props.initialText?.trim() ?? "");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host once for the words the box was opened with
@@ -92,6 +97,8 @@ export function KinSearchDialog(
     const next = event.key === "ArrowDown" ? Math.min(at + 1, rows.length - 1) : at - 1;
     (next < 0 ? inputRef.current : rows[next])?.focus();
   };
+  if (groupForm !== null || leadForm !== null) return null;
+
   return (
     <Dialog
       open

@@ -104,6 +104,8 @@ function defaultKeybinding(command: KeybindingRule["command"], key: string): Key
   return rule;
 }
 
+const RETIRED_KEYBINDING_COMMANDS = new Set(["kin.developer"]);
+
 const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly id: string;
   readonly alongside: KeybindingRule;
@@ -510,6 +512,26 @@ const make = Effect.gen(function* () {
         }
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
+      }
+
+      const rawBeforeSync = yield* readRawConfig;
+      if (rawBeforeSync !== null) {
+        const decodedBeforeSync = decodeRawKeybindingsEntriesExit(rawBeforeSync);
+        if (decodedBeforeSync._tag === "Success") {
+          const cleaned = decodedBeforeSync.value.filter(
+            (entry) =>
+              !(
+                typeof entry === "object" &&
+                entry !== null &&
+                "command" in entry &&
+                typeof entry.command === "string" &&
+                RETIRED_KEYBINDING_COMMANDS.has(entry.command)
+              ),
+          );
+          if (cleaned.length !== decodedBeforeSync.value.length) {
+            yield* writeConfigAtomically(cleaned);
+          }
+        }
       }
 
       const runtimeConfig = yield* loadRuntimeCustomKeybindingsConfig();
