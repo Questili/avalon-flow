@@ -719,6 +719,9 @@ const ChildId = KinTrimmedText.check(Schema.isMaxLength(100));
 export const kinSpaceChildId = ({ from, via }: { from: string; via: string }) => from + ":" + via;
 
 export const KinSpaceOpenedRecord = Schema.Struct({
+  discussion: Schema.optional(Schema.Boolean),
+  steps: Schema.optional(Schema.Boolean),
+  can: Schema.optional(Schema.Struct({ discuss: Schema.Boolean, steps: Schema.Boolean })),
   actions: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -739,6 +742,11 @@ export const KinSpaceOpenedRecord = Schema.Struct({
         fields: Schema.Array(KinSpaceField),
         rows: Schema.Array(KinSpaceRow),
         total: NonNegativeInt,
+        nextCursor: Schema.optional(Schema.NullOr(Schema.String)),
+        can: Schema.optional(
+          Schema.Struct({ add: Schema.Boolean, edit: Schema.Boolean, remove: Schema.Boolean }),
+        ),
+        editableFields: Schema.optional(Schema.Array(KinListFieldKey)),
       }),
     ),
   ),
