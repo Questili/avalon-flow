@@ -490,13 +490,12 @@ export const baseRows = Effect.fn("KinSpaces.baseRows")(function* (
 });
 
 const governs = (action: KinRegisterAction, values: KinSpaceRow["values"]) =>
-  (!action.whenState || values.state === action.whenState) &&
-  (!action.when ||
-    !Object.hasOwn(values, action.when.field) ||
-    values[action.when.field] == null ||
-    values[action.when.field] === action.when.equals);
+  !action.when ||
+  !Object.hasOwn(values, action.when.field) ||
+  values[action.when.field] == null ||
+  values[action.when.field] === action.when.equals;
 
-/** Check the same projected values as the action gateway, failing closed on hidden or null `when` fields. */
+/** Check the same projected values as the action gateway, ignoring `whenState` so detours cannot bypass Confirm. */
 export const governedTransition = Effect.fn("KinSpaces.governedTransition")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -513,7 +512,14 @@ export const governedTransition = Effect.fn("KinSpaces.governedTransition")(func
     { offset: 0, limit: 0, openKey: key },
     [],
   )).rows;
-  return row !== undefined && matches.some((action) => governs(action, row.values));
+  if (row === undefined) {
+    // Dropped rows are omitted by `countedEntry` in `baseRows`; fail closed only if the viewer can see the row.
+    const sql = yield* SqlClient.SqlClient;
+    const [seen] = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_records r
+      WHERE r.org_id = ${orgId} AND r.register_id = ${def.id} AND r.key = ${key} AND ${seenBy(sql, viewer)} LIMIT 1`;
+    return seen !== undefined;
+  }
+  return matches.some((action) => governs(action, row.values));
 });
 
 export const workRows = Effect.fn("KinSpaces.workRows")(function* (

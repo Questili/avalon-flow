@@ -78,7 +78,7 @@ function evaluate(
   const currency = money(a) ? a.currency : money(b) ? b.currency : null;
   if (!currency) return n;
   const minor = Math.round(n);
-  return Number.isSafeInteger(minor) && minor >= 0 ? { minor, currency } : null;
+  return Number.isSafeInteger(minor) ? { minor, currency } : null;
 }
 
 /** Compile against projected metadata; evaluate eagerly against only the projected row.

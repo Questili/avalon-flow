@@ -79,7 +79,14 @@ import { memberList } from "./listProjection.ts";
 import { governedTransition } from "../spaces/workSources.ts";
 import { registerOpen, registerPolicy } from "../spaces/registerPolicy.ts";
 import { allowedNextStates } from "./listMoves.ts";
-import { isBankRegister, isBuiltIn, listDef, listEntryFor, unknownList } from "./registers.ts";
+import {
+  isBankRegister,
+  isBuiltIn,
+  listDef,
+  listEntryFor,
+  RegisterActionKey,
+  unknownList,
+} from "./registers.ts";
 import { type AssignNotice, movedNotices, tellOnTasks, toldWhenBack } from "./assignNotices.ts";
 import { teamAgent as theTeamAgent } from "../lead/LeadAccess.ts";
 import {
@@ -1799,6 +1806,19 @@ export const update = Effect.fn("KinWork.update")(function* (
   // A teammate's task is read only inside the write, so an earlier read decides nothing.
   const row = viewer.teammate ? undefined : yield* inList(input.orgId, input.key, "work");
   const defined = row !== undefined && !isBuiltIn(row.registerId);
+  if (defined && (yield* RegisterActionKey) !== row.key) {
+    const def = yield* listDef(input.orgId, row.registerId).pipe(workFailure);
+    if (
+      def?.actions?.length &&
+      (yield* governedTransition(input.orgId, KIN_OWNER_LEVEL, def, row.key, input).pipe(
+        workFailure,
+      ))
+    )
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: "Use the list action for this change.",
+      });
+  }
   if (
     row !== undefined &&
     !defined &&

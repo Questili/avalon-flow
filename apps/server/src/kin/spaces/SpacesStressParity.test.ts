@@ -346,7 +346,16 @@ describe("Declarative Spaces across six audiences", () => {
       yield* checkActions("candidates", row, elevated, "owner");
       const other = yield* add("candidates", "Bea");
       const dropped = yield* edit("candidates", other, { state: "dropped" });
-      yield* edit("candidates", dropped, { state: "done" });
+      // Detour through dropped cannot bypass Approve Offer's Confirm or owner_level gate.
+      yield* Effect.flip(edit("candidates", dropped, { state: "done" }));
+      yield* Effect.flip(
+        Spaces.change(caller("kin.spaces.change", "member"), {
+          orgId,
+          space: spaceOf("candidates"),
+          change: { _tag: "edit", list: "list:candidates", ...dropped, values: { state: "done" } },
+        }),
+      );
+      yield* Effect.flip(Work.update(who("owner"), { orgId, ...dropped, state: "done" }));
     }).pipe(Effect.provide(layer)),
   );
   it.effect(
@@ -833,7 +842,10 @@ describe("Declarative Spaces across six audiences", () => {
   );
   it("evaluates only finite results in order and propagates unavailable operands", () => {
     const program = computation(
-      [],
+      [
+        { name: "budget", label: "Budget", kind: "money", writes: true },
+        { name: "spend", label: "Spend", kind: "money", writes: true },
+      ],
       [
         { name: "a", label: "A", op: "add", args: [1, 2], kind: "number" },
         { name: "b", label: "B", op: "sub", args: [ref("a"), 1.123], kind: "number" },
@@ -843,6 +855,13 @@ describe("Declarative Spaces across six audiences", () => {
         { name: "invalid", label: "Cycle", op: "add", args: [ref("invalid"), 1], kind: "number" },
         { name: "since", label: "Since", op: "days_since", args: ["2026-12-01"], kind: "number" },
         { name: "until", label: "Until", op: "days_until", args: ["2026-12-08"], kind: "number" },
+        {
+          name: "remaining",
+          label: "Remaining",
+          op: "sub",
+          args: [ref("budget"), ref("spend")],
+          kind: "money",
+        },
         ...(["gt", "gte", "lt", "lte", "ne"] as const).map((op) => ({
           op,
           name: op,
@@ -853,20 +872,33 @@ describe("Declarative Spaces across six audiences", () => {
         { name: "either", label: "Either", op: "or", args: [ref("gt"), ref("lt")], kind: "choice" },
       ],
     );
-    assert.deepStrictEqual(program.apply({}, Date.parse("2026-12-03T23:30:00Z"), "Asia/Kolkata"), {
-      a: 3,
-      b: 1.877,
-      c: 1.88,
-      zero: null,
-      branch: null,
-      since: 3,
-      until: 4,
-      gt: "no",
-      gte: "no",
-      lt: "yes",
-      lte: "yes",
-      ne: "yes",
-      either: "yes",
-    });
+    assert.deepStrictEqual(
+      program.apply(
+        {
+          budget: { minor: 1000, currency: "USD" },
+          spend: { minor: 1250, currency: "USD" },
+        },
+        Date.parse("2026-12-03T23:30:00Z"),
+        "Asia/Kolkata",
+      ),
+      {
+        budget: { minor: 1000, currency: "USD" },
+        spend: { minor: 1250, currency: "USD" },
+        a: 3,
+        b: 1.877,
+        c: 1.88,
+        zero: null,
+        branch: null,
+        since: 3,
+        until: 4,
+        remaining: { minor: -250, currency: "USD" },
+        gt: "no",
+        gte: "no",
+        lt: "yes",
+        lte: "yes",
+        ne: "yes",
+        either: "yes",
+      },
+    );
   });
 });
