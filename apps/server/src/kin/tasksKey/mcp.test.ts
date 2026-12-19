@@ -9,6 +9,7 @@ import {
   EnvironmentId,
   KIN_MEMORY_CHANGES_CARD,
   KinAgentId,
+  type KinOrgId,
   KinChatId,
   KinWakeupId,
   KinMemoryChangeCard,
@@ -74,6 +75,13 @@ import { type CreateInput, KinRecords } from "../work/KinRecords.ts";
 import * as KinTasksKeyMcp from "./mcp.ts";
 import { layer, team } from "./tasksKey.testkit.ts";
 import * as TasksKeys from "./TasksKeys.ts";
+
+// Read calls must change exactly one quality row each and no business state.
+const writeCounts = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
+  sql<{ writes: number; calls: number }>`SELECT total_changes() AS writes, COUNT(*) AS calls
+    FROM kin_quality_events WHERE org_id = ${orgId} AND kind = 'coding_key_tool'`.pipe(
+    Effect.map((rows) => rows[0]!),
+  );
 
 const decodeTools = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -303,6 +311,27 @@ it.effect("a tasks key sees wider tools as unknown, even when called directly", 
     const people = yield* request("tools/call", { name: "list_people", arguments: {} });
     assert.include(people, '"name":"Zoya"');
     assert.notInclude(people, '"kind":"agent"');
+    const failure = yield* request("tools/call", {
+      name: "comment_on_task",
+      arguments: { key: "W-123", text: "private" },
+    });
+    assert.include(failure, '"isError":true');
+    const sql = yield* SqlClient.SqlClient;
+    assert.deepStrictEqual(
+      yield* sql`SELECT ok, detail_json FROM kin_quality_events
+      WHERE org_id = ${orgId} AND kind = 'coding_key_tool' ORDER BY id`,
+      [
+        { ok: 1, detail_json: JSON.stringify({ tool: "list_people", ok: true }) },
+        {
+          ok: 0,
+          detail_json: JSON.stringify({
+            tool: "comment_on_task",
+            ok: false,
+            errorReason: "invalid_state",
+          }),
+        },
+      ],
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -687,10 +716,8 @@ it.effect(
           }),
         );
       });
-      const writes = sql<{ n: number }>`SELECT total_changes() AS n`.pipe(
-        Effect.map(([row]) => row?.n ?? 0),
-      );
-      // Admission's own bookkeeping, `last_used_at` at most once a minute, is the one write.
+      const writes = writeCounts(sql, orgId);
+      // Admission already recorded last_used_at for this minute.
       const [used] = yield* sql<{ at: number | null }>`SELECT last_used_at AS at
         FROM kin_tasks_keys WHERE session_id = ${owners.key.sessionId}`;
       assert.isNotNull(used?.at ?? null);
@@ -705,7 +732,10 @@ it.effect(
         const answered = yield* tool(name, { key: wrong });
         assert.include(answered, "Not found.");
         assert.strictEqual(answered, yield* tool(name, { key: never }));
-        assert.strictEqual(yield* writes, before);
+        assert.deepStrictEqual(yield* writes, {
+          writes: before.writes + 2,
+          calls: before.calls + 2,
+        });
       }
       for (const [name, args] of [
         ["open_client", { key: client.key }],
@@ -721,7 +751,10 @@ it.effect(
         const answered = yield* tool(name, args);
         assert.notInclude(answered, "\u200B");
         assert.notInclude(answered, "\\u200b");
-        assert.strictEqual(yield* writes, before);
+        assert.deepStrictEqual(yield* writes, {
+          writes: before.writes + 1,
+          calls: before.calls + 1,
+        });
         if (name === "open_client") assert.include(answered, "Invented Lanterns");
       }
 
@@ -2970,13 +3003,16 @@ it.effect(
       assert.include(JSON.stringify(screen), "2026-11-10");
       const denied = yield* MoneyAnswers.budgets(zoya.app, { orgId }).pipe(Effect.flip);
       refusedLike(yield* zoya.use("budgets"), denied.message);
-      const beforeRead = yield* sql`SELECT total_changes() AS changes`;
+      const beforeRead = yield* writeCounts(sql, orgId);
       for (let read = 0; read < 2; read++) {
         const result = yield* meera.use("budgets");
         assert.isNotTrue(result.isError);
         assert.deepStrictEqual(result.structuredContent, expected);
       }
-      assert.deepStrictEqual(yield* sql`SELECT total_changes() AS changes`, beforeRead);
+      assert.deepStrictEqual(yield* writeCounts(sql, orgId), {
+        writes: beforeRead.writes + 2,
+        calls: beforeRead.calls + 2,
+      });
     }).pipe(Effect.scoped, Effect.provide(roundTwoLayer)),
 );
 

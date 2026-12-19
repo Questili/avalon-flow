@@ -11,6 +11,7 @@ import * as UsageService from "../../usage/UsageService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { KinHostCare } from "./KinHostCare.ts";
+import * as QualityDaily from "./qualityDaily.ts";
 import * as CacheDaily from "./cacheDaily.ts";
 
 const group = RpcGroup.make(...KinHostRpcs);
@@ -45,23 +46,30 @@ export const makeKinHostHandlers = Effect.fn("makeKinHostHandlers")(function* (
     Effect.mapError((error) => (isKinError(error) ? error : unavailable)),
   );
   const services = Option.flatMap(kin, (k) => k.services);
-  const daily =
-    Option.isNone(services) || usage === undefined
-      ? undefined
-      : {
-          orgId: Context.get(services.value, KinIdentity).owner.orgId,
-          sql: Context.get(services.value, SqlClient.SqlClient),
-          usage,
-        };
+  const daily = Option.isNone(services)
+    ? undefined
+    : {
+        orgId: Context.get(services.value, KinIdentity).owner.orgId,
+        sql: Context.get(services.value, SqlClient.SqlClient),
+      };
   return group.of({
-    "kin.host.cacheDaily": (input) =>
+    "kin.host.qualityDaily": (input) =>
       daily === undefined
+        ? Effect.fail(unavailable)
+        : QualityDaily.KinQualityDaily.pipe(
+            Effect.flatMap((quality) => quality.day({ ...input, orgId: daily.orgId })),
+            Effect.provide(QualityDaily.layer),
+            Effect.provideService(SqlClient.SqlClient, daily.sql),
+            Effect.mapError(() => unavailable),
+          ),
+    "kin.host.cacheDaily": (input) =>
+      daily === undefined || usage === undefined
         ? Effect.fail(unavailable)
         : CacheDaily.KinCacheDaily.pipe(
             Effect.flatMap((cache) => cache.day({ ...input, orgId: daily.orgId })),
             Effect.provide(CacheDaily.layer),
             Effect.provideService(SqlClient.SqlClient, daily.sql),
-            Effect.provideService(UsageService.UsageService, daily.usage),
+            Effect.provideService(UsageService.UsageService, usage),
             Effect.mapError(() => unavailable),
           ),
     "kin.host.status": (input) =>

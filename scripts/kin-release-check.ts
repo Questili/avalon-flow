@@ -1365,7 +1365,7 @@ const ENV_SKIPPABLE: ReadonlySet<Stage> = new Set(["restore", "migrate"]);
 /**
  * Whether a run may serve as a comparison baseline for future runs: at least one stage ran to the
  * end, and every unchecked stage was skipped by environment or an owner-held baseline (`restore`
- * off Linux, `lookbook` without an accepted set, or `migrate` with no prior release).
+ * off Linux or `migrate` with no prior release).
  */
 export const isBaselineEligible = (findings: Findings): boolean => {
   if (completedStagesOf(findings.stages).length === 0) return false;

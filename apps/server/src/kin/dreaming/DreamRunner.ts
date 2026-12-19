@@ -30,6 +30,7 @@ import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { VcsProcess } from "../../vcs/VcsProcess.ts";
+import { recordQualityEvent } from "../host/qualityDaily.ts";
 import * as KinBudget from "../lead/KinBudget.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
@@ -290,6 +291,11 @@ const make = Effect.gen(function* () {
         );
   });
 
+  const recordSettlement = (orgId: KinOrgId, ok: boolean, landed: number, dropped: number) =>
+    recordQualityEvent(orgId, "dream_settled", ok, { landed, dropped }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+
   const settle = Effect.fn("DreamRunner.settle")(function* (
     orgId: KinOrgId,
     dreamId: string,
@@ -300,12 +306,14 @@ const make = Effect.gen(function* () {
     // A landed dream was settled in the transaction that landed it.
     if (outcome._tag === "succeeded") {
       const consume = EMPTY_DREAM_CONSUMES_MATERIAL && outcome.leftOut.length === 0;
-      yield* sql`UPDATE kin_dream_runs SET status = 'succeeded', head = ${outcome.head},
+      const settled =
+        yield* sql`UPDATE kin_dream_runs SET status = 'succeeded', head = ${outcome.head},
         dream_json = ${yield* encodeDream(outcome.dream)}, ended_at = ${now},
         failure = ${leftOutLine(outcome.leftOut)},
         material_until = ${consume ? sql`material_until` : sql`material_from`},
         material_until_seqs = ${consume ? sql`material_until_seqs` : sql`material_from_seqs`}
         WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running' RETURNING dream_id`;
+      if (settled.length > 0) yield* recordSettlement(orgId, true, 0, outcome.leftOut.length);
       return;
     }
     const failure =
@@ -321,6 +329,7 @@ const make = Effect.gen(function* () {
       failure = ${failure}, ended_at = ${now}
       WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running'
       RETURNING owner_date AS "ownerDate"`;
+    if (run !== undefined) yield* recordSettlement(orgId, false, 0, 0);
     if (outcome._tag !== "failed") return;
     yield* Effect.logWarning("Kin dream failed; it retries its material", {
       orgId,
@@ -766,6 +775,14 @@ const make = Effect.gen(function* () {
           ),
         })
         .pipe(
+          Effect.tap(() =>
+            recordSettlement(
+              orgId,
+              true,
+              [...changes.keys()].filter(isItemPath).length,
+              checked.leftOut.length,
+            ),
+          ),
           Effect.tap(() => cleanupBranch(orgId, branch)),
           Effect.uninterruptible,
         );

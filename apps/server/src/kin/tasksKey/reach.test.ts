@@ -800,6 +800,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.recommendations.list": "not a person action (screens only: Settings → Recommendations)",
   "kin.recommendations.askAgain": "stays in the app: 5 (host, company sections and settings)",
   "kin.host.cacheDaily": "not a person action (owner-only Usage read)",
+  "kin.host.qualityDaily": "not a person action (owner-only diagnostics read)",
   "kin.host.status": "not a person action (screens only: host screen)",
   "kin.host.statusList": "not a person action (owner-only host status read)",
   "kin.host.restartHandled": "stays in the app: 5 (host, company sections and settings)",

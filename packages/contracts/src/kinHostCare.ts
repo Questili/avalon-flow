@@ -519,6 +519,37 @@ export const KinCacheDailyResult = Schema.Struct({
 });
 export type KinCacheDailyResult = typeof KinCacheDailyResult.Type;
 
+export const KinQualityDailyInput = KinCacheDailyInput;
+export type KinQualityDailyInput = typeof KinQualityDailyInput.Type;
+
+const Share = Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })));
+export const KinQualityDailyResult = Schema.Struct({
+  localDate: KinFourDigitDay,
+  totalWakeups: NonNegativeInt,
+  skippedWakeups: NonNegativeInt,
+  skippedWakeupRate: Share,
+  outsideTaintBlocks: NonNegativeInt,
+  // Several gates can block one wake-up.
+  outsideTaintBlockRate: Schema.NullOr(
+    Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  ),
+  checkinDuplicates: NonNegativeInt,
+  repeatTells: NonNegativeInt,
+  totalTells: NonNegativeInt,
+  duplicateBriefRate: Share,
+  unreadCheckinBackoffs: NonNegativeInt,
+  totalRuns: NonNegativeInt,
+  succeeded: NonNegativeInt,
+  dreamSuccessRate: Share,
+  landedItems: NonNegativeInt,
+  droppedItems: NonNegativeInt,
+  dreamItemDropRate: Share,
+  totalCalls: NonNegativeInt,
+  erroredCalls: NonNegativeInt,
+  codingKeyToolErrorRate: Share,
+});
+export type KinQualityDailyResult = typeof KinQualityDailyResult.Type;
+
 const KIN_HOST_WS_METHODS = {
   status: "kin.host.status",
   statusList: "kin.host.statusList",
@@ -527,6 +558,7 @@ const KIN_HOST_WS_METHODS = {
   retry: "kin.host.retry",
   restartHandled: "kin.host.restartHandled",
   cacheDaily: "kin.host.cacheDaily",
+  qualityDaily: "kin.host.qualityDaily",
 } as const;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
@@ -563,6 +595,11 @@ export const KinHostRpcs = [
     success: KinCacheDailyResult,
     error,
   }),
+  Rpc.make(KIN_HOST_WS_METHODS.qualityDaily, {
+    payload: KinQualityDailyInput,
+    success: KinQualityDailyResult,
+    error,
+  }),
 ] as const;
 
 export const KIN_HOST_RPC_SCOPES = {
@@ -573,6 +610,7 @@ export const KIN_HOST_RPC_SCOPES = {
   [KIN_HOST_WS_METHODS.retry]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.restartHandled]: AuthKinChatScope,
   [KIN_HOST_WS_METHODS.cacheDaily]: AuthDiagnosticsReadScope,
+  [KIN_HOST_WS_METHODS.qualityDaily]: AuthDiagnosticsReadScope,
 } as const;
 
 const GB = 1000 ** 3;
