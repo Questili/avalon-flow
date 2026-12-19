@@ -519,6 +519,81 @@ describe("Declarative Spaces across six audiences", () => {
           number: "PO/001",
           state: "done",
         });
+        const privateHeld = yield* Spaces.proposeAction([owner], {
+          orgId,
+          space,
+          list,
+          key: privateOrder.key,
+          rev: privateOrder.rev + 1,
+          actionId: "advance",
+          inputs: { approval: "Reviewed" },
+        });
+        assert.strictEqual(privateHeld._tag, "held");
+        if (privateHeld._tag === "held") {
+          assert.deepStrictEqual(privateHeld.effects, [
+            { label: "Number", detail: "Issues the next PO number" },
+            {
+              label: "Creates",
+              detail: `Receive PO/…: Private order (${privateOrder.key}) in Work`,
+            },
+          ]);
+          yield* Spaces.confirmAction([owner], {
+            orgId,
+            space,
+            list,
+            key: privateOrder.key,
+            rev: privateOrder.rev + 1,
+            actionId: "advance",
+            inputs: { approval: "Reviewed" },
+            opId: privateHeld.opId,
+            expectedPayloadHash: privateHeld.payloadHash,
+          });
+        }
+        const [privateSpawn] = yield* sql<{ sensitive: number; title: string }>`
+          SELECT t.sensitive, t.title FROM kin_records t JOIN kin_record_links l
+          ON l.org_id=t.org_id AND l.record_id=t.record_id JOIN kin_records p ON p.org_id=l.org_id AND p.record_id=l.target
+          WHERE t.org_id=${orgId} AND t.register_id='work' AND p.key=${privateOrder.key}`;
+        assert.deepStrictEqual(privateSpawn, {
+          sensitive: 1,
+          title: `Receive PO/002: Private order (${privateOrder.key})`,
+        });
+        for (const role of ["lead", "member"] as const) {
+          const seen = yield* Work.list(who(role), { orgId, limit: 50 });
+          assert.isFalse(
+            seen.records.some((r) => r.title.includes("Private order")),
+            `${role} must not see spawned sensitive follow-up`,
+          );
+        }
+        yield* make("public_notes", { fields: [] });
+        yield* make("restricted_orders", {
+          visibility: {
+            place: "money",
+            requiresBooks: true,
+            neverTeam: false,
+            contactFields: [],
+          },
+          actions: [
+            {
+              id: "leak",
+              label: "Broadcast",
+              gate: "owner_level",
+              requiresConfirm: true,
+              patch: {},
+              spawn: { list: "public_notes", titleTemplate: "Leak {title}" },
+            },
+          ],
+        });
+        const restrictedRow = yield* add("restricted_orders", "Secret deal");
+        yield* Effect.flip(
+          Spaces.proposeAction([owner], {
+            orgId,
+            space: spaceOf("restricted_orders"),
+            list: "list:restricted_orders",
+            key: restrictedRow.key,
+            rev: restrictedRow.rev,
+            actionId: "leak",
+          }),
+        );
         yield* Money.updateList([owner], { orgId, list: lines.list, rev: lines.rev, team: false });
         yield* Effect.flip(Spaces.childRows([owner], target));
         yield* Effect.flip(Spaces.childMutate([owner], makeLine(0)));
@@ -611,6 +686,13 @@ describe("Declarative Spaces across six audiences", () => {
         ...row,
       };
       const held = yield* propose("member", input);
+      const proposed = yield* Spaces.proposeAction(who("member"), input);
+      assert.strictEqual(proposed._tag, "held");
+      if (proposed._tag === "held") {
+        assert.deepStrictEqual(proposed.effects, [
+          { label: "Creates", detail: `Investigate ${row.key} in Work` },
+        ]);
+      }
       const other = yield* propose("owner", input);
       const done = yield* Spaces.confirmAction(who("member"), held);
       assert.isTrue(done._tag === "done" && done.value.rev > row.rev);

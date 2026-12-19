@@ -341,8 +341,9 @@ const make = Effect.gen(function* () {
     person: PersonIdentity,
     principal: KinPrincipal,
     alongside: ReadonlyArray<KinPrincipal>,
+    allowSelf = false,
   ) {
-    if (principal._tag !== "person" || principal.personId !== person.personId)
+    if (!allowSelf || principal._tag !== "person" || principal.personId !== person.personId)
       yield* mayAdd(person, principal);
     if (yield* isOwner(person)) return;
     for (const other of alongside) {
@@ -476,6 +477,7 @@ const make = Effect.gen(function* () {
         adder,
         principal,
         rows.filter((row) => row.leftAt === null).map((row) => row.principal),
+        record,
       );
     // Someone added to a task's chat goes on the task, as Discuss does and the add form says.
     // An agent here is the owner's (`ownersLead`), and the owner sees every task.

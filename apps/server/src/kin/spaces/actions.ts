@@ -14,7 +14,14 @@ import type { KinIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { ActionGateway, payloadHashOf } from "../operations/ActionGateway.ts";
 import type { OperationCaller } from "../operations/Operations.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { conflict, executeEffects, needsConfirm, refused, spawnTarget } from "./actionEffects.ts";
+import {
+  conflict,
+  executeEffects,
+  needsConfirm,
+  refused,
+  renderSpawnTitle,
+  spawnTarget,
+} from "./actionEffects.ts";
 import { byKey } from "../work/recordRows.ts";
 import { checkFields, RegisterActionKey, verifyRefs } from "../work/registers.ts";
 import { teamGuard, type KinViewer } from "../work/teamView.ts";
@@ -159,15 +166,36 @@ export const propose = Effect.fn("KinSpaces.proposeAction")(function* (
   people: readonly PersonIdentity[],
   input: KinSpaceActionInput,
 ) {
-  const { person, payload } = yield* prepare(read, people, input);
+  const { person, payload, row, target } = yield* prepare(read, people, input);
   const result = yield* (yield* ActionGateway).propose(
     callerOf(person, false),
     governed(read, people, payload.action),
     payload,
   );
-  return result._tag === "held"
-    ? { ...result, label: payload.action.label, patch: payload.action.patch }
-    : result;
+  if (result._tag !== "held") return result;
+  const effects: Array<{ readonly label: string; readonly detail: string }> = [];
+  if (payload.action.issueNumber)
+    effects.push({
+      label: "Number",
+      detail: `Issues the next ${payload.action.issueNumber.prefix} number`,
+    });
+  if (payload.action.spawn) {
+    const previewTitle = renderSpawnTitle(
+      row,
+      payload.action.spawn.titleTemplate,
+      payload.action.issueNumber ? `${payload.action.issueNumber.prefix}/…` : undefined,
+    );
+    effects.push({
+      label: "Creates",
+      detail: `${previewTitle} in ${target?.def?.name ?? "Work"}`,
+    });
+  }
+  return {
+    ...result,
+    label: payload.action.label,
+    patch: payload.action.patch,
+    ...(effects.length ? { effects } : {}),
+  };
 });
 export const confirm = Effect.fn("KinSpaces.confirmAction")(function* (
   read: ReadSpace,

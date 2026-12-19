@@ -1475,7 +1475,7 @@ export const summaryOf = Effect.fn("KinWork.summaryOf")(function* (
 export const create = Effect.fn("KinWork.create")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinWorkCreateInput &
-    Pick<KinWorkUpdateInput, "listCategory" | "amount" | "dateAt" | "dateAllDay">,
+    Pick<KinWorkUpdateInput, "listCategory" | "amount" | "dateAt" | "dateAllDay" | "sensitive">,
   connection?: CodingAgentConnection,
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
@@ -1547,6 +1547,7 @@ export const create = Effect.fn("KinWork.create")(function* (
         dueAt,
         dueAllDay: input.dueAllDay === true,
         ...(input.notes === undefined ? {} : { notes: input.notes }),
+        ...(input.sensitive === true ? { sensitive: true } : {}),
         ...(input.category === undefined ? {} : { category: input.category }),
         ...(custom && input.listCategory != null ? { category: input.listCategory } : {}),
         ...(custom && input.amount != null ? { amount: input.amount } : {}),

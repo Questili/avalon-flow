@@ -58,21 +58,28 @@ export function useKinRegisterAction<R, E>(
         record:
           held.label + " · " + (typeof row.values.title === "string" ? row.values.title : row.key),
         input: { ...request, opId: held.opId, expectedPayloadHash: held.payloadHash },
-        changes: Object.entries({ ...held.patch, ...inputs }).map(([name, value]) => {
-          const field = fields?.find((one) => one.name === name);
-          // Never round an amount or collapse two different currencies in a write preview.
-          const show = (one: KinSpaceValue | undefined) =>
-            typeof one === "number"
-              ? one
-              : one && typeof one === "object" && "minor" in one
-                ? kinMoneyDraft(one, "")
-                : kit.text(field, one);
-          return {
-            field: field?.label ?? name,
-            before: show(row.values[name]),
-            after: show(value),
-          };
-        }),
+        changes: [
+          ...Object.entries({ ...held.patch, ...inputs }).map(([name, value]) => {
+            const field = fields?.find((one) => one.name === name);
+            // Never round an amount or collapse two different currencies in a write preview.
+            const show = (one: KinSpaceValue | undefined) =>
+              typeof one === "number"
+                ? one
+                : one && typeof one === "object" && "minor" in one
+                  ? kinMoneyDraft(one, "")
+                  : kit.text(field, one);
+            return {
+              field: field?.label ?? name,
+              before: show(row.values[name]),
+              after: show(value),
+            };
+          }),
+          ...(held.effects ?? []).map((effect) => ({
+            field: effect.label,
+            before: null,
+            after: effect.detail,
+          })),
+        ],
       });
     });
   const settle = (accept: boolean) =>

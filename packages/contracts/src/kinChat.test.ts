@@ -789,6 +789,7 @@ const samples = {
       nextStep: "Roll back the cache",
     },
   ],
+  KinChatRecordRef: [{ registerId: "purchase_orders", key: "PO-1", title: "Spring order" }],
 } satisfies Record<SchemaName, ReadonlyArray<unknown>>;
 
 const decodeSend = Schema.decodeUnknownSync(Kin.KinMessagesSendInput);

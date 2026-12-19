@@ -1262,6 +1262,14 @@ export const KinSpaceRpcs = [
         payloadHash: KinTrimmedText,
         label: Label,
         patch: KinRegisterAction.fields.patch,
+        effects: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              label: Label,
+              detail: KinTrimmedText,
+            }),
+          ).check(Schema.isMaxLength(4)),
+        ),
       }),
     ]),
     error,

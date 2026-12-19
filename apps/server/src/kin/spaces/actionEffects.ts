@@ -22,7 +22,7 @@ import {
 import type { KinViewer } from "../work/teamView.ts";
 import { customPlan, resolveCustomRegister } from "./customRegisterSource.ts";
 import { decodeEntryCreate, entryPatch } from "./entryPatch.ts";
-import { canWriteRegister } from "./registerPolicy.ts";
+import { canWriteRegister, registerPolicy } from "./registerPolicy.ts";
 
 export const refused = new KinChatError({
   reason: "not_allowed",
@@ -36,6 +36,31 @@ export const conflict = new KinChatError({
 export const needsConfirm = (action: KinRegisterAction) =>
   action.requiresConfirm || !!action.spawn || !!action.issueNumber || !!action.inputs?.length;
 
+export const renderSpawnTitle = (row: KinSpaceRow, titleTemplate: string, number?: string) =>
+  titleTemplate.replace(/\{\{?\s*(key|title|number)\s*\}\}?/g, (_, token: string) =>
+    token === "title"
+      ? String(row.values.title)
+      : token === "number"
+        ? (number ?? row.key)
+        : row.key,
+  );
+
+const isTeamOpen = (def: ListDef) => {
+  const policy = registerPolicy(def.id, def);
+  return def.team === true && !policy.neverTeam && !def.sensitive;
+};
+
+// A spawned follow-up copies source fields (title/key/number); never target a register wider than source.
+const targetAudienceWider = (source: ListDef, target: ListDef) => {
+  if (!isTeamOpen(target)) return false;
+  if (!isTeamOpen(source)) return true;
+  const from = registerPolicy(source.id, source);
+  const to = registerPolicy(target.id, target);
+  if (from.requiresBooks && !to.requiresBooks) return true;
+  if (from.place !== "none" && to.place !== from.place) return true;
+  return false;
+};
+
 // A target need not have its own page here. Its live register and link field, never the
 // source Space's layout grant, decide whether it can receive this record.
 export const spawnTarget = Effect.fn("KinSpaces.spawnTarget")(function* (
@@ -46,7 +71,8 @@ export const spawnTarget = Effect.fn("KinSpaces.spawnTarget")(function* (
 ) {
   if (list === "work") return (yield* canWriteRegister(orgId, viewer)) ? { rev: 0 } : undefined;
   const def = yield* resolveCustomRegister(orgId, viewer, `list:${list}`);
-  if (!def || !(yield* canWriteRegister(orgId, viewer, def))) return;
+  if (!def || !(yield* canWriteRegister(orgId, viewer, def)) || targetAudienceWider(source, def))
+    return;
   const { fields } = yield* customPlan(orgId, viewer, def);
   if (
     linkField &&
@@ -99,16 +125,11 @@ const spawnRecord = Effect.fn("KinSpaces.spawnRecord")(function* (
   spawn: NonNullable<KinRegisterAction["spawn"]>,
   target: NonNullable<Target>,
   clientRequestId: string,
+  sensitive: boolean,
   number?: string,
 ) {
   const { list, linkField, titleTemplate } = spawn;
-  const title = titleTemplate.replace(/\{\{?\s*(key|title|number)\s*\}\}?/g, (_, token: string) =>
-    token === "title"
-      ? String(row.values.title)
-      : token === "number"
-        ? (number ?? row.key)
-        : row.key,
-  );
+  const title = renderSpawnTitle(row, titleTemplate, number);
   const patch =
     target.def && linkField
       ? yield* entryPatch(
@@ -131,7 +152,7 @@ const spawnRecord = Effect.fn("KinSpaces.spawnRecord")(function* (
     ...(list !== "work" ? { list } : {}),
   }).pipe(Effect.mapError(() => refused));
   const Work = yield* loadWork();
-  const made = yield* Work.create(people, input).pipe(
+  const made = yield* Work.create(people, sensitive ? { ...input, sensitive: true } : input).pipe(
     Effect.provideService(RegisterLinkViewer, viewer),
   );
   if (list === "work" || !linkField) {
@@ -199,6 +220,10 @@ export const executeEffects = Effect.fn("KinSpaces.executeEffects")(function* (
   }
   if (action.spawn) {
     if (!target) return yield* refused;
+    const keepSensitive =
+      record.sensitive === 1 ||
+      !isTeamOpen(def) ||
+      (def.teamSince != null && record.createdAt < def.teamSince);
     yield* spawnRecord(
       people,
       viewer,
@@ -208,6 +233,7 @@ export const executeEffects = Effect.fn("KinSpaces.executeEffects")(function* (
       action.spawn,
       target,
       "spawn_" + hash,
+      keepSensitive,
       number,
     );
   }
