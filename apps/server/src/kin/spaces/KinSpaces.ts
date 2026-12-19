@@ -1,5 +1,7 @@
 import { chiefLayoutProblems } from "./layoutQuality.ts";
 import * as NodeUtil from "node:util";
+import { decodeEntryCreate, entryPatch } from "./entryPatch.ts";
+import * as Money from "../work/ownerMoney.ts";
 import { isSpaceRegister } from "./customRegisterSource.ts";
 import { customFor, customSpec, customValues, editFields } from "./customFields.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -22,7 +24,6 @@ import {
   KinDealStageId,
   KinSpaceBody,
   KinSpaceCustomField,
-  KinWorkCreateInput,
   KinWorkUpdateInput,
   kinSpaceAggregate,
   kinSpaceBlockKit,
@@ -74,7 +75,7 @@ import {
   type KinSpaceValue,
   type KinSpaceValues,
   type KinSpaceView,
-  type KinWorkPrincipal,
+  KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -104,8 +105,9 @@ import { principalOfText } from "../work/projectSpine.ts";
 import * as Work from "../work/ownerWork.ts";
 import { asViewer, ownerWriter, viewerOf, writerOf } from "../work/ownerWork.ts";
 import { byKey, notFound, ownerZone, type RecordRow } from "../work/recordRows.ts";
-import { listDef, type ListDef } from "../work/registers.ts";
+import { isUnissuedDraft, listDef, RegisterLinkViewer } from "../work/registers.ts";
 import {
+  seenBy,
   crmSeenBy,
   crmVisible,
   hasLiveTeamSession,
@@ -135,7 +137,7 @@ import { applyOps, describeOps } from "./patch.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
 import { openWorkRecord, workFields, workRows, workLists, type WorkPage } from "./workSources.ts";
 import { registerFields, spaceHomeKind, spaceHomeOpenTo } from "./spaceOpen.ts";
-import { KIN_SPACE_PRESETS, registerStarter } from "./presets.ts";
+import { KIN_SPACE_PRESETS, registerStarter, SPACE_TEMPLATES } from "./presets.ts";
 
 /**
  * Spaces: each person's own pages of blocks over the records they may read. A definition changes
@@ -569,16 +571,22 @@ const sourceSeq = Effect.fn("KinSpaces.sourceSeq")(function* (orgId: KinOrgId) {
   return row?.seq ?? 0;
 });
 
-const recordsStamp = Effect.fn("KinSpaces.recordsStamp")(function* (orgId: KinOrgId) {
+const recordsStamp = Effect.fn("KinSpaces.recordsStamp")(function* (
+  orgId: KinOrgId,
+  scoped: boolean,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const [stats] = yield* sql<{ count: number; maxUpdated: number }>`SELECT
-      COUNT(*) AS count, COALESCE(MAX(updated_at), 0) AS "maxUpdated"
+  // Moving a record between scopes does not write a record change or bump updated_at.
+  const [stats] = yield* sql<{ count: number; maxUpdated: number; access: string }>`SELECT
+      COUNT(*) AS count, COALESCE(MAX(updated_at), 0) AS "maxUpdated",
+      ${scoped ? sql`json_group_array(json_array(rowid,scope_id,sensitive,marked_by_person_id))` : sql`''`} AS access
     FROM kin_records WHERE org_id = ${orgId} AND register_id IN ${sql.in(SOURCE_REGISTERS)}`;
   const registers = yield* sql<{ id: string; def: string }>`SELECT
-      register_id AS id, COALESCE(definition_json, '') AS def
+      register_id AS id, json_array(rev, archived_at, bank_register, definition_json) AS def
     FROM kin_registers WHERE org_id = ${orgId} AND register_id IN ${sql.in(SOURCE_REGISTERS)}
     ORDER BY register_id`;
   return {
+    access: viewHash(stats?.access ?? ""),
     records: `${stats?.count ?? 0}:${stats?.maxUpdated ?? 0}`,
     registers: registers.map((one) => `${one.id}=${one.def}`).join("|"),
   };
@@ -620,7 +628,10 @@ const cacheToken = Effect.fn("KinSpaces.cacheToken")(function* (
   now: number,
 ) {
   const seq = yield* sourceSeq(orgId);
-  const { records, registers } = yield* recordsStamp(orgId);
+  const { records, registers, access } = yield* recordsStamp(
+    orgId,
+    viewer._tag === "people" || viewer.keyed === true,
+  );
   const clientsOn = yield* sectionOnFor(orgId, "clients");
   const dealsOn = yield* sectionOnFor(orgId, "deals");
   const zone = yield* ownerZone(orgId);
@@ -629,11 +640,19 @@ const cacheToken = Effect.fn("KinSpaces.cacheToken")(function* (
   let placesKey = "owner";
   if (viewer._tag === "people") {
     const parts: Array<string> = [];
+    const sql = yield* SqlClient.SqlClient;
     for (const personId of viewer.people) {
       const p = yield* placesOf(orgId, personId).pipe(
         Effect.orElseSucceed(() => ({ clients: false, docs: false, money: false })),
       );
-      parts.push(`${personId}:${p.clients ? 1 : 0}${p.money ? 1 : 0}`);
+      const [grants] = yield* sql<{ stamp: string }>`SELECT json_array(access,removed_at,
+        (SELECT json_group_array(scope_id ORDER BY scope_id) FROM kin_scope_members
+          WHERE org_id=${orgId} AND person_id=${personId}),
+        EXISTS(SELECT 1 FROM kin_handovers WHERE org_id=${orgId} AND person_id=${personId} AND thing='books')) AS stamp
+        FROM kin_people WHERE org_id=${orgId} AND person_id=${personId}`;
+      parts.push(
+        `${personId}:${p.clients ? 1 : 0}${p.money ? 1 : 0}${p.docs ? 1 : 0}:${grants?.stamp}`,
+      );
     }
     placesKey = parts.join(",");
   }
@@ -642,9 +661,9 @@ const cacheToken = Effect.fn("KinSpaces.cacheToken")(function* (
     seq,
     zone,
     orgToken,
-    token: `${orgToken}:${placesKey}`,
+    token: `${orgToken}:${placesKey}:${access}`,
     stamp: viewHash(
-      `${sections}:${registers}:${placesKey}:${viewerKeyOf(viewer, me)}:${zone}:${day}`,
+      `${sections}:${registers}:${access}:${placesKey}:${viewerKeyOf(viewer, me)}:${zone}:${day}`,
     ),
   };
 });
@@ -921,7 +940,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
       continue;
     }
     if (list !== "clients" && list !== "deals") {
-      const register = kinSpaceRegisterId(list) !== null;
+      const register = list !== "list:expenses" && kinSpaceRegisterId(list) !== null;
       const fields = register
         ? yield* registerFields(orgId, viewer, list)
         : yield* workFields(orgId, viewer, list);
@@ -946,7 +965,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
           id,
           list,
           fields: listFields,
-          ...(yield* workRows(orgId, viewer, list, workPage, extra)),
+          ...(yield* workRows(orgId, viewer, list, workPage, extra, person.personId)),
           add: register && addsEntries(viewer),
         });
       }
@@ -1003,12 +1022,37 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
     }
   }
   if (hasWork) {
-    const [head] = yield* sql<{
-      seq: number | null;
-    }>`SELECT MAX(seq) AS seq FROM kin_register_change_heads
-      WHERE org_id = ${orgId}
-        AND register_id IN ${sql.in(scopeLists.map((list) => kinSpaceRegisterId(list) ?? list))}`;
-    return { lists: out, cache, me, now, seq: Math.max(seq, head?.seq ?? 0), stamp, zone };
+    const ids = new Set(scopeLists.map((list) => kinSpaceRegisterId(list) ?? list));
+    for (const list of out) {
+      for (const field of list.fields)
+        if (field.to) ids.add(kinSpaceRegisterId(field.to) ?? field.to);
+      const source = kinSpaceRegisterId(list.list);
+      if (source) {
+        const def = yield* listDef(orgId, source);
+        for (const relation of def?.rollups ?? []) {
+          if (list.rows.some((row) => row.rollups?.[relation.name])) ids.add(relation.from);
+        }
+      }
+    }
+    const heads = yield* sql<{
+      id: string;
+      seq: number;
+      policy: string;
+    }>`SELECT g.register_id AS id,
+       COALESCE(h.seq,0) AS seq,json_array(g.rev,g.archived_at,g.bank_register,g.definition_json) AS policy
+       FROM kin_registers g LEFT JOIN kin_register_change_heads h
+       ON h.org_id=g.org_id AND h.register_id=g.register_id
+       WHERE g.org_id=${orgId} AND g.register_id IN ${sql.in([...ids])} ORDER BY g.register_id`;
+    const dependencies = heads.map((h) => `${h.id}:${h.seq}:${h.policy}`).join("|");
+    return {
+      lists: out,
+      cache,
+      me,
+      now,
+      seq: Math.max(seq, ...heads.map((h) => h.seq)),
+      stamp: viewHash(stamp + dependencies),
+      zone,
+    };
   }
   return { lists: out, cache, me, now, seq, stamp, zone };
 });
@@ -1044,7 +1088,7 @@ const readListFields = Effect.fn("KinSpaces.readListFields")(function* (
       ),
     );
     if (list !== "clients" && list !== "deals") {
-      const register = kinSpaceRegisterId(list) !== null;
+      const register = list !== "list:expenses" && kinSpaceRegisterId(list) !== null;
       const fields = register
         ? yield* registerFields(orgId, viewer, list)
         : yield* workFields(orgId, viewer, list);
@@ -1435,6 +1479,11 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         const at = yield* Clock.currentTimeMillis;
         if (added) {
           if (!Object.hasOwn(KIN_SPACE_PRESETS, space)) return yield* notHere;
+          if (
+            added.template &&
+            (added.list || (added.template === "pipeline" ? "prospects" : added.template) !== space)
+          )
+            return yield* invalid("Choose the matching starter for this template.");
           const [exists] =
             yield* sql`SELECT 1 FROM kin_space_shapes WHERE org_id = ${orgId} AND space_id = ${target} LIMIT 1`;
           if (exists) return yield* invalid("This space already exists.");
@@ -1460,7 +1509,10 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
                   added.list,
                   fields.map((field) => field.name),
                 )
-              : { ...KIN_SPACE_PRESETS[space]!, name: added.name }
+              : {
+                  ...(added.template ? SPACE_TEMPLATES[added.template] : KIN_SPACE_PRESETS[space]!),
+                  name: added.name,
+                }
             : {
                 ...now.body,
                 ...(team ? { custom: now.custom } : {}),
@@ -3187,61 +3239,12 @@ const clientWrites = (values: KinSpaceValues) => {
   };
 };
 
-const decodeCreate = Schema.decodeUnknownEffect(KinWorkCreateInput);
+const registerFilesOnBuiltin = (change: KinSpaceChangeInput["change"]) =>
+  (change._tag === "add" || change._tag === "edit") &&
+  change.files !== undefined &&
+  !isSpaceRegister(change.list);
+const decodePrincipal = Schema.decodeUnknownEffect(KinWorkPrincipal);
 const decodeUpdate = Schema.decodeUnknownEffect(KinWorkUpdateInput);
-/** A team list's own fields a space writes: plain values, never money, files or links. */
-const ENTRY_KINDS = new Set(["text", "choice", "date", "number", "yesno"]);
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * A team list entry's values as Work takes them: its title, status and due, and those of its
- * own fields this reader is offered (`offered`). Work then applies the person's own rules.
- */
-const entryPatch = (
-  tag: "add" | "edit",
-  values: KinSpaceValues,
-  offered: ReadonlyArray<KinSpaceField>,
-  def: ListDef,
-) => {
-  const names = Object.keys(values);
-  if (names.length === 0) return invalid("Nothing to change.");
-  const shown = new Set(offered.map((field) => field.name));
-  const fields: Record<string, string | null> = {};
-  let title: string | undefined;
-  let state: string | undefined;
-  let due: string | null | undefined;
-  for (const name of names) {
-    const raw = values[name];
-    const value = typeof raw === "number" ? String(raw) : raw;
-    if (value === undefined || (value !== null && typeof value !== "string"))
-      return invalid(`${name} takes text.`);
-    if (!shown.has(name)) return invalid(`${name} isn't a field of this list.`);
-    const spec = def.fields.find((field) => field.key === name && field.retired !== true);
-    if (name === "title") {
-      if (!value?.trim()) return invalid("An entry needs a title.");
-      title = value.trim();
-    } else if (name === "state") {
-      if (!value) return invalid("Choose a status.");
-      // Work.create always uses the custom list's starting status. Never add then edit to fake one.
-      if (tag === "edit") state = value;
-      else if (value !== def.defaultState)
-        return invalid("New entries must start with the list's default status.");
-    } else if (name === "due") due = value || null;
-    else if (spec !== undefined && ENTRY_KINDS.has(spec.type))
-      fields[name] = value === "" ? null : value;
-    else return invalid(`${name} changes on the entry's own page.`);
-  }
-  if (tag === "add" && title === undefined) return invalid("A new entry needs a title.");
-  return {
-    ...(title === undefined ? {} : { title }),
-    ...(state === undefined ? {} : { state }),
-    ...(due === undefined || (due === null && tag === "add")
-      ? {}
-      : { dueAt: due, ...(due !== null && DAY.test(due) ? { dueAllDay: true } : {}) }),
-    ...(Object.keys(fields).length ? { fields } : {}),
-  };
-};
-
 /** A layout grant has no bearing on a value. Recheck the list's own edit rule at save. */
 const memberFieldEdit = Effect.fn("KinSpaces.memberFieldEdit")(function* (
   { orgId, personId }: PersonIdentity,
@@ -3297,10 +3300,13 @@ export const change = Effect.fn("KinSpaces.change")(function* (
     return yield* invalid(`This space doesn't show ${input.change.list}.`);
   const ops = yield* Operations.resolve();
   const c = input.change;
+  if (registerFilesOnBuiltin(c)) return yield* invalid("Choose a file field on a team list.");
+  if (c.list === "list:expenses") return yield* invalid("Edit an expense in Money.");
   const register = kinSpaceRegisterId(c.list);
   const editsCustom =
     c._tag === "edit" && Object.keys(c.values).some((name) => name.startsWith("xSpace"));
-  if (register !== null || c.list === "work" || editsCustom) {
+  const payment = c._tag === "recordPayment" || c._tag === "voidPayment";
+  if (register !== null || c.list === "work" || c.list === "invoices" || payment || editsCustom) {
     // Only the person on their own screen; a key or an agent changes entries through Work's tools.
     if (
       caller.operations.actor.kind !== "person" ||
@@ -3309,6 +3315,68 @@ export const change = Effect.fn("KinSpaces.change")(function* (
       (yield* CodingAgentCall) !== undefined
     )
       return yield* notHere;
+  }
+  if (payment || (c.list === "invoices" && c._tag === "edit" && !editsCustom)) {
+    const result = yield* ops.run("record.edit", caller.operations, {
+      target: c.key,
+      args: { space: input.space, list: c.list, key: c.key, action: c._tag },
+      execute: Effect.fn("KinSpaces.changeMoney")(function* () {
+        const viewer = yield* viewerFor(caller.people, orgId);
+        const currentSpace = yield* current(orgId, input.space, personId);
+        if (
+          currentSpace.archived ||
+          !(yield* spaceOpenTo(caller.person, viewer, currentSpace)) ||
+          !kinSpaceListsRead(currentSpace.body).includes(c.list)
+        )
+          return yield* notHere;
+        const sql = yield* SqlClient.SqlClient;
+        if (c.list === "invoices") {
+          if (!(yield* workFields(orgId, viewer, "invoices"))) return yield* notHere;
+        } else if (
+          !register ||
+          !(yield* registerFields(orgId, viewer, c.list)) ||
+          !(yield* listDef(orgId, register))?.payments
+        )
+          return yield* notHere;
+        const [record] = yield* sql<{
+          rev: number;
+          state: string;
+          fieldsJson: string;
+        }>`SELECT r.rev,r.state,r.fields_json AS fieldsJson FROM kin_records r
+          WHERE r.org_id=${orgId} AND r.register_id=${register ?? c.list} AND r.key=${c.key}
+          AND r.confirmed=1 AND r.state <> 'dropped' AND ${seenBy(sql, viewer)}`;
+        if (!record) return yield* notFound(c.key);
+        if (c._tag === "edit") {
+          if (Object.keys(c.values).length !== 1 || !Object.hasOwn(c.values, "amount") || c.files)
+            return yield* invalid("Change only the invoice amount.");
+          if (record.rev !== c.rev)
+            return yield* new KinChatError({
+              reason: "conflict",
+              message: "The invoice changed. Read it again.",
+            });
+          if (
+            viewer._tag !== "ownerLevel" ||
+            !(yield* isUnissuedDraft(orgId, { ...record, registerId: c.list }))
+          )
+            return yield* notHere;
+          const asked = yield* decodeUpdate({
+            orgId,
+            key: c.key,
+            rev: c.rev,
+            amount: c.values.amount,
+          }).pipe(Effect.mapError(() => invalid("Check the invoice amount.")));
+          const row = yield* Work.update(caller.people, asked);
+          return { key: row.key, rev: row.rev };
+        }
+        yield* Work.booksHolder(caller.people, orgId);
+        const row =
+          c._tag === "recordPayment"
+            ? yield* Money.recordPayment(caller.people, { ...c, orgId })
+            : yield* Money.voidPayment(caller.people, { ...c, orgId });
+        return { key: row.key, rev: row.rev };
+      }),
+    });
+    return result.value;
   }
   if (register !== null) {
     if (c._tag === "remove" || c._tag === "restore")
@@ -3322,38 +3390,50 @@ export const change = Effect.fn("KinSpaces.change")(function* (
           space: input.space,
           list: c.list,
           ...(c._tag === "edit" ? { key: c.key } : {}),
-          fields: Object.keys(c.values).sort(),
+          fields: [...Object.keys(c.values), ...Object.keys(c.files ?? {})].sort(),
         },
         execute: Effect.fn("KinSpaces.changeEntry")(function* () {
           yield* personIn([caller.person], orgId);
           const now = yield* current(orgId, input.space, personId);
           if (now.archived || !kinSpaceListsRead(now.body).includes(c.list))
             return yield* invalid("This list is no longer in this space.");
-          const fields = yield* registerFields(
-            orgId,
-            yield* viewerFor(caller.people, orgId),
-            c.list,
-          );
+          const viewer = yield* viewerFor(caller.people, orgId);
+          if (!(yield* spaceOpenTo(caller.person, viewer, now))) return yield* notHere;
+          const fields = yield* registerFields(orgId, viewer, c.list);
           const def = fields ? yield* listDef(orgId, register) : undefined;
           if (!fields || !def) return yield* notHere;
-          const patch = entryPatch(c._tag, c.values, fields, def);
-          if (isChatError(patch)) return yield* patch;
+          if (def.payments || def.visibility?.requiresBooks)
+            yield* Work.booksHolder(caller.people, orgId);
+          const patch = yield* entryPatch(orgId, viewer, c, fields, def);
           if (c._tag === "add") {
-            const made = yield* decodeCreate({
+            const made = yield* decodeEntryCreate({
               ...patch,
               orgId,
               list: register,
               clientRequestId: c.clientRequestId,
             }).pipe(Effect.mapError(() => invalid("A value doesn't fit this list.")));
-            const row = yield* Work.create(caller.people, made);
+            const row = yield* Work.create(caller.people, made).pipe(
+              Effect.provideService(RegisterLinkViewer, viewer),
+            );
             return { key: row.key, rev: row.rev };
           }
           const record = yield* byKey(orgId, c.key);
           if (!record || record.registerId !== register) return yield* notFound(c.key);
+          if ("owner" in patch) {
+            if (Object.keys(patch).length !== 1)
+              return yield* invalid("Change the owner separately.");
+            const to = yield* decodePrincipal(patch.owner).pipe(
+              Effect.mapError(() => invalid("Choose an owner.")),
+            );
+            const row = yield* Work.assign(caller.people, { orgId, key: c.key, rev: c.rev, to });
+            return { key: row.key, rev: row.rev };
+          }
           const asked = yield* decodeUpdate({ ...patch, orgId, key: c.key, rev: c.rev }).pipe(
             Effect.mapError(() => invalid("A value doesn't fit this list.")),
           );
-          const row = yield* Work.update(caller.people, asked);
+          const row = yield* Work.update(caller.people, asked).pipe(
+            Effect.provideService(RegisterLinkViewer, viewer),
+          );
           return { key: row.key, rev: row.rev };
         }),
       },

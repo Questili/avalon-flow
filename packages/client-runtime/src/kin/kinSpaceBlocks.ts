@@ -14,11 +14,24 @@ import {
   type KinSpaceLayout,
   type KinSpaceListBlock,
   type KinSpacePage,
+  type KinSpaceRow,
+  type KinSpaceValue,
   type KinSpaceView,
 } from "@t3tools/contracts";
 import type { KinMoneyBlock } from "./kinMoney.ts";
 
 export { kinSpaceFocusFor, kinSpaceRowColumns } from "@t3tools/contracts";
+
+export function kinSpaceCell(
+  name: string,
+  field: KinSpaceField | undefined,
+  row: KinSpaceRow,
+  text: (field: KinSpaceField | undefined, value: KinSpaceValue | undefined) => string | null,
+) {
+  return field?.attachment
+    ? (row.files?.[field.name]?.join(", ") ?? null)
+    : text(field, row.values[name]);
+}
 
 /** On a phone, adjacent totals share a strip even when saved as individual blocks. */
 export function kinSpaceCompactFigures(blocks: readonly KinSpaceBlock[]): readonly KinSpaceBlock[] {

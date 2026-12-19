@@ -1,3 +1,4 @@
+import { kinSpaceCell } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinSpaceRowColumns } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { kinSpaceMoveRank, type KinSpaceMove } from "@t3tools/client-runtime/kin/kinSpaceTaskMove";
 import type { KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
@@ -99,7 +100,7 @@ const ticks = (list: KinSpaceList, state: KinSpaceField | undefined) =>
 
 export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): KinSpaceRowLook {
   const { fields, text, block } = context;
-  const cell = (name: string) => text(fields.get(name), row.values[name]);
+  const cell = (name: string) => kinSpaceCell(name, fields.get(name), row, text);
   const columns = kinSpaceRowColumns(block, [...fields.values()]);
   const stateField = fields.get("state");
   const raw = stateField?.kind === "choice" ? kinSpaceValueKey(row.values.state) : null;

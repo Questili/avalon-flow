@@ -101,6 +101,20 @@ export function kinSpacePageRecord(
   return null;
 }
 
+/** Select the current host projection, not fields from a broader Work definition.
+ * A native panel owns its own title. Space-only fields follow the configured properties. */
+export function kinSpaceRecordProperties(
+  offered: readonly KinSpaceField[],
+  requested: Iterable<string>,
+  paired: boolean,
+) {
+  const names = new Set(requested);
+  if (paired) names.delete("title");
+  const byName = new Map(offered.map((field) => [field.name, field]));
+  for (const field of offered) if (field.name.startsWith("xSpace")) names.add(field.name);
+  return [...names].flatMap((name) => byName.get(name) ?? []);
+}
+
 /** Only omit the relationship the page already names and the whole list is pinned to. */
 export function kinSpaceParentField(
   input: KinSpaceRecordActionInput,
@@ -184,6 +198,14 @@ export function kinSpaceRecordActionScope(
     resolved.list,
     resolved.key,
   ]);
+}
+
+export function kinSpaceBoundAction(
+  input: KinSpaceRecordActionInput & KinSpaceRecordActionScopeInput,
+  slot: KinSpaceRecordSlot,
+) {
+  const resolved = kinSpaceRecordActionTarget(input, slot);
+  return resolved && { resolved, scope: kinSpaceRecordActionScope(input, resolved) };
 }
 
 /** The phone lifts commands to the page bar; web keeps the slot. Both start from the

@@ -48,12 +48,16 @@ import * as OwnerDocs from "./ownerDocs.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";
+import { workFields, workRows } from "../spaces/workSources.ts";
+import { registerPolicy } from "../spaces/registerPolicy.ts";
 import { PRESETS } from "./registers.ts";
 import * as WorkStream from "./workStream.ts";
 import { search } from "./search.ts";
 import { indexWhere, searchIndexed } from "./searchIndex.ts";
 import { listDef } from "./registers.ts";
 import {
+  clientCreditSeenBy,
+  crmSees,
   docVersionSeen,
   KIN_OWNER_LEVEL,
   listMoneySeenBy,
@@ -450,6 +454,136 @@ layer(testLayer)("negated document visibility", (it) => {
 });
 
 layer(testLayer)("what a teammate sees and is told", (it) => {
+  it.effect.prop(
+    "Space twins of the built-in registers keep exactly the Work, CRM, list money and credit rows",
+    [world, someOf],
+    ([w, books]) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* install(w);
+        for (const member of books)
+          yield* sql`INSERT INTO kin_handovers (org_id,person_id,thing,given_by,given_at)
+        VALUES (${orgId},${member},'books',${ownerId},0)`;
+        const access = Effect.fnUntraced(function* () {
+          return yield* Effect.forEach(MEMBERS, (member) => {
+            const person = KinPersonId.make(member);
+            const viewer = viewerOfPeople([person]);
+            return sql`SELECT r.record_id, ${personSees(sql, person)} AS work, ${crmSees(sql, person)} AS crm,
+            ${listMoneySeenBy(sql, viewer)} AS money, ${clientCreditSeenBy(sql, viewer)} AS credit
+            FROM kin_records r WHERE r.org_id=${orgId} ORDER BY r.record_id`;
+          });
+        });
+        const original = yield* access();
+        // Twins are presentations over the same records, not copies with fresh scope IDs.
+        for (const [id] of REGISTERS) {
+          if (id === "notes") continue;
+          yield* sql`UPDATE kin_registers SET definition_json=json_set(definition_json,'$.visibility',
+          json(${JSON.stringify(registerPolicy(id))})) WHERE org_id=${orgId} AND register_id=${id}`;
+        }
+        assert.deepStrictEqual(yield* access(), original);
+        yield* sql`UPDATE kin_registers SET definition_json=json_remove(definition_json,'$.visibility') WHERE org_id=${orgId}`;
+        yield* sql`DELETE FROM kin_handovers WHERE org_id=${orgId} AND thing='books'`;
+      }),
+  );
+
+  it.effect("custom money lists keep the CRM and credit gate at every declared place", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const places = { clients: true, docs: true, money: false };
+      yield* install({ ...emptyWorld, places: [places, { ...places, money: true }] }, [
+        { ...rowsOf(emptyWorld)[0]!, id: "n1", list: "notes" },
+      ]);
+      const access = Effect.fnUntraced(function* () {
+        return yield* Effect.forEach(MEMBERS, (member) => {
+          const person = KinPersonId.make(member);
+          return sql`SELECT ${crmSees(sql, person)} AS crm,
+            ${clientCreditSeenBy(sql, viewerOfPeople([person]))} AS credit
+            FROM kin_records r WHERE r.org_id=${orgId} AND r.register_id='notes'`;
+        });
+      });
+      for (const feature of [
+        { amount: true },
+        { payments: true },
+        { fields: [{ key: "fee", type: "money" }] },
+        { fields: [{ key: "cost", type: "number", sensitive: true }] },
+      ]) {
+        const def = { team: true, teamSince: 0, sensitive: false, ...feature };
+        yield* sql`UPDATE kin_records SET amount_minor=${feature.amount ? 2300 : null},
+          currency=${feature.amount ? "EUR" : null} WHERE org_id=${orgId} AND record_id='n1'`;
+        yield* sql`UPDATE kin_registers SET definition_json=${JSON.stringify(def)}
+          WHERE org_id=${orgId} AND register_id='notes' AND built_in=0`;
+        yield* scopesNamed(orgId);
+        const original = yield* access();
+        assert.deepStrictEqual(original, [[{ crm: 0, credit: 0 }], [{ crm: 1, credit: 1 }]]);
+        for (const place of ["clients", "docs", "none", "money"]) {
+          const visibility = { ...registerPolicy("notes"), place };
+          yield* sql`UPDATE kin_registers SET definition_json=${JSON.stringify({ ...def, visibility })}
+            WHERE org_id=${orgId} AND register_id='notes' AND built_in=0`;
+          assert.deepStrictEqual(yield* access(), original, place);
+        }
+      }
+      yield* sql`UPDATE kin_registers SET definition_json='{}' WHERE register_id='notes' AND org_id=${orgId}`;
+    }),
+  );
+
+  it.effect.prop(
+    "a Space list always uses the declared place; no combination of Money and books grants contact",
+    [places, flag, pick(["none", "clients", "docs", "money"]), flag, flag],
+    ([switches, books, place, requiresBooks, neverTeam]) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const person = KinPersonId.make("ana");
+        const viewer = viewerOfPeople([person]);
+        const def = {
+          noun: "note",
+          states: ["open"],
+          defaultState: "open",
+          stateLabels: {},
+          categories: [],
+          fields: [
+            { key: "address", type: "text", label: "Address", sensitive: false },
+            { key: "phone", type: "text", label: "Phone", sensitive: false },
+            { key: "email", type: "text", label: "Email", sensitive: false },
+            { key: "mobile", type: "text", label: "Cell", sensitive: false, contact: true },
+          ],
+          currency: "EUR",
+          team: true,
+          teamSince: 0,
+          sensitive: false,
+          amount: false,
+          visibility: { place, contactFields: ["address"], requiresBooks, neverTeam },
+        };
+        yield* once;
+        yield* sql`UPDATE kin_registers SET definition_json=${JSON.stringify(def)} WHERE register_id='notes' AND org_id=${orgId}`;
+        if (books)
+          yield* sql`INSERT INTO kin_handovers(org_id,person_id,thing,given_by,given_at) VALUES (${orgId},${person},'books',${ownerId},0)`;
+        yield* install({ ...emptyWorld, places: [switches, switches] }, [
+          {
+            ...rowsOf(emptyWorld)[0]!,
+            id: "n1",
+            list: "notes",
+            sensitive: false,
+            fields: {
+              address: "hidden-address",
+              email: "hidden-email",
+              phone: "hidden-phone",
+              mobile: "hidden-mobile",
+            },
+          },
+        ]);
+        const allowed =
+          !neverTeam && (place === "none" || switches[place]) && (!requiresBooks || books);
+        assert.strictEqual((yield* workFields(orgId, viewer, "list:notes")) !== null, allowed);
+        const { rows } = yield* workRows(orgId, viewer, "list:notes", undefined, []);
+        assert.strictEqual(rows.length, allowed ? 1 : 0);
+        if (allowed && switches.clients)
+          assert.strictEqual(rows[0]?.values.address, "hidden-address");
+        else assert.notInclude(JSON.stringify(rows), "hidden-");
+        yield* sql`UPDATE kin_registers SET definition_json='{}' WHERE register_id='notes' AND org_id=${orgId}`;
+        yield* sql`DELETE FROM kin_handovers WHERE org_id=${orgId} AND thing='books'`;
+      }),
+  );
+
   it.effect.prop(
     "a member never sees an entry the owner labelled private unless they hold or attend it",
     [world],

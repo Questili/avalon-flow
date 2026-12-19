@@ -62,6 +62,7 @@ import {
   placeRefusals,
   theOwner,
 } from "./ownerWork.ts";
+import { memberList } from "./listProjection.ts";
 import { lookaheadPage } from "./page.ts";
 import { chatLinksFor, iso, workFailure } from "./recordRows.ts";
 import { findBankList } from "./statements/bankList.ts";
@@ -107,7 +108,7 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
   const all = yield* allLists(input.orgId);
   // Only owner-level readers learn which list statements go to; a teammate never gets that list.
   const bank = team === undefined ? (yield* findBankList(input.orgId))?.id : undefined;
-  const candidates = [...all.values()]
+  const available = [...all.values()]
     // Docs and deals are lists underneath, with their own screens and RPCs.
     .filter(
       (def) =>
@@ -118,6 +119,12 @@ export const lists = Effect.fn("KinMoney.lists")(function* (
     .filter(
       (def) => team === undefined || shared.has(def.id) || (!refused.money && def.builtIn === null),
     );
+  const candidates =
+    team === undefined
+      ? available
+      : (yield* Effect.forEach(available, (def) => memberList(input.orgId, team, def))).flatMap(
+          (view) => (view ? [view.def] : []),
+        );
   const open = yield* openCounts(
     input.orgId,
     team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople([team]),
@@ -384,6 +391,11 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
       const { viewer } = yield* placeRefusals(people, input.orgId);
       const isOwner = !viewer.teammate;
       if (!isOwner) {
+        if (input.visibility || input.rollups)
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "Only an owner can set list visibility or rollups.",
+          });
         if (
           input.amount === true ||
           input.currency !== undefined ||
@@ -410,6 +422,8 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
       const proposal = yield* proposalFor(input.orgId, {
         name: input.name,
         autoPrefix: true,
+        visibility: input.visibility,
+        rollups: input.rollups,
         fields: input.fields,
         categories: input.categories,
         amount: input.amount,

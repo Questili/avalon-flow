@@ -6,7 +6,10 @@ import {
 } from "@t3tools/client-runtime/kin/kinSpace";
 import { type KinRecordKey, type KinSpaceList, type KinSpaceView } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
-import type { kinSpacePageRecord } from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
+import {
+  kinSpaceRecordProperties,
+  type kinSpacePageRecord,
+} from "@t3tools/client-runtime/kin/kinSpaceRecordActions";
 import { createContext, useContext } from "react";
 import { kinClient } from "../kinClient";
 import { KinLoadingLine } from "../KinPageLine";
@@ -26,11 +29,8 @@ type RecordTarget = {
 export function recordPanelFields(kit: Kit, record: ReturnType<typeof kinSpacePageRecord>) {
   if (!record?.panel) return null;
   const { list, row } = record;
-  const names = new Set(record.fields);
-  names.delete("title");
   const offered = kit.view.lists.find((one) => one.list === list)?.fields ?? [];
-  for (const field of offered) if (field.name.startsWith("xSpace")) names.add(field.name);
-  const fields = [...names].flatMap((name) => offered.filter((field) => field.name === name));
+  const fields = kinSpaceRecordProperties(offered, record.fields, true);
   return { kit, list, row, fields };
 }
 

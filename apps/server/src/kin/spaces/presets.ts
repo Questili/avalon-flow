@@ -209,3 +209,33 @@ export const KIN_SPACE_PRESETS: Readonly<Record<string, KinSpaceBody>> = {
   clients: starter("Clients", "clients"),
   money: starter("Money", "money"),
 };
+
+// New copies only: keep revision zero and all existing page and block links intact.
+const money = starter("Money", "money");
+export const SPACE_TEMPLATES = {
+  clients: starter("Clients", "clients"),
+  pipeline: { ...PROSPECTS, name: "Pipeline" },
+  money: {
+    ...money,
+    pages: [
+      {
+        id: "home",
+        blocks: [
+          { type: "slot", id: "expenses", slot: "newExpense", title: "New expense" },
+          { type: "slot", id: "invoice", slot: "newInvoice", title: "New invoice" },
+          ...money.pages[0]!.blocks,
+          {
+            type: "list",
+            id: "expense-ledger",
+            title: "Expenses",
+            layout: "table",
+            views: ["table", "rows"],
+            source: { list: "list:expenses", sort: { field: "updated", dir: "desc" } },
+            columns: ["title", "amount", "state", "owner"],
+          },
+        ],
+      },
+      ...money.pages.slice(1),
+    ],
+  },
+} satisfies Record<string, KinSpaceBody>;

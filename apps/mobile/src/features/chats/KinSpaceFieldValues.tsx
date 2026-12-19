@@ -1,7 +1,16 @@
+import {
+  kinSpaceDraft,
+  kinSpaceEdit,
+  kinSpaceClearable,
+  spaceFileEdit,
+  type SpaceOption,
+} from "@t3tools/client-runtime/kin/kinSpaceFields";
+import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
+
+import type { KinSpaceKit } from "./state/kinSpaceKit";
 import { kinWorkTitleCount, kinWorkTitleTooLong } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_SPACE_COPY as copy } from "@t3tools/client-runtime/kin/kinSpace";
 import {
-  kinSpaceValueKey,
   kinSpaceCanChoose,
   type KinSpaceField,
   type KinSpaceList,
@@ -9,7 +18,7 @@ import {
   type KinSpaceView,
 } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -17,9 +26,11 @@ import { KinDayField } from "./components/KinDayField";
 import { KinWorkTextField } from "./components/KinWorkPieces";
 import type { useKinSpaceSend } from "./state/useKinSpaces";
 
+const KinSpacePicker = lazy(() => import("./KinSpacePicker"));
 type Send = ReturnType<typeof useKinSpaceSend>;
 
 export function KinSpaceFieldValues({
+  kit,
   list,
   fields,
   row,
@@ -28,6 +39,7 @@ export function KinSpaceFieldValues({
   zone,
   headingField,
 }: {
+  kit?: KinSpaceKit;
   zone: string | undefined;
   headingField?: string | undefined;
   list: KinSpaceList;
@@ -39,11 +51,27 @@ export function KinSpaceFieldValues({
 }) {
   const m = useMessages();
   const [now] = useState(() => new Date());
-  const [draft, setDraft] = useState<{ name: string; value: string; rev: number } | null>(null);
+  const [draft, setDraft] = useState<{
+    name: string;
+    value: string;
+    rev: number;
+    picked: readonly SpaceOption[];
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const save = async () => {
     if (!draft || busy) return;
+    const field = fields.find((one) => one.name === draft.name);
+    if (!field?.writes || !row.can.edit) return;
+    const current = row.values[field.name];
+    const values = kinSpaceEdit(
+      field,
+      draft.value,
+      current && typeof current === "object" && "currency" in current
+        ? current.currency
+        : kit?.currency,
+    );
+    if (!values) return setProblem(KIN_LISTS.entry.amountPlaceholder);
     setBusy(true);
     setProblem(null);
     const out = await send
@@ -52,7 +80,12 @@ export function KinSpaceFieldValues({
         list,
         key: row.key,
         rev: draft.rev,
-        values: { [draft.name]: draft.value.trim() || null },
+        ...(field.attachment
+          ? spaceFileEdit(
+              field.name,
+              draft.picked.map((one) => one.id),
+            )
+          : { values }),
       })
       .catch(() => null);
     setBusy(false);
@@ -62,17 +95,28 @@ export function KinSpaceFieldValues({
   return (
     <>
       {fields.map((field) => {
-        const value = kinSpaceValueKey(row.values[field.name]) ?? "";
+        const raw = row.values[field.name];
+        const value = kinSpaceDraft(field, raw, zone);
+        const files = row.files?.[field.name] ?? [];
+        const open =
+          kit && field.to && raw && typeof raw === "object" && "key" in raw
+            ? kit.link?.(field.to, raw.key)
+            : undefined;
+        const linked =
+          open && raw && typeof raw === "object" && "key" in raw ? (
+            <ListActionRow label={raw.title} detail={raw.key} onPress={open} />
+          ) : null;
         const options = field.kind === "person" ? people : field.options;
-        const shown = options?.find((option) => option.id === value)?.name ?? value;
+        const shown = field.attachment
+          ? files.join(", ")
+          : (kit?.text(field, raw) ??
+            options?.find((option) => option.id === value)?.name ??
+            value);
         const taskTitle = (list === "work" || list.startsWith("list:")) && field.name === "title";
         // A name can't be emptied, and only a custom or team list choice can be cleared: the host
         // keeps a status, a stage or who looks after a client.
         const kept =
-          field.name === "title" ||
-          (options !== undefined &&
-            !field.name.startsWith("xSpace") &&
-            !(list.startsWith("list:") && field.name !== "state"));
+          field.name === "title" || (options !== undefined && !kinSpaceClearable(list, field.name));
         const stuck = field.name === "state" && row.can.states?.length === 0;
         const unpicked = field.kind === "person" && people === undefined;
         if (!field.writes || !row.can.edit || stuck || unpicked)
@@ -81,26 +125,54 @@ export function KinSpaceFieldValues({
               <Text textRole="footnote" className="text-foreground-muted">
                 {field.label}
               </Text>
-              <Text selectable>{shown || m(copy.none)}</Text>
+              {linked ?? <Text selectable>{shown || m(copy.none)}</Text>}
             </View>
           );
         if (draft?.name !== field.name)
           return (
-            <ListActionRow
-              key={field.name}
-              label={headingField === field.name ? m(msg("Rename")) : field.label}
-              {...(headingField === field.name ? {} : { detail: shown || m(copy.none) })}
-              accessibilityLabel={field.label + ": " + (shown || m(copy.none))}
-              disabled={draft !== null}
-              onPress={() => {
-                setProblem(null);
-                setDraft({ name: field.name, value, rev: row.rev });
-              }}
-            />
+            <View key={field.name}>
+              {linked}
+              <ListActionRow
+                label={headingField === field.name ? m(msg("Rename")) : field.label}
+                {...(linked || headingField === field.name
+                  ? {}
+                  : { detail: shown || m(copy.none) })}
+                accessibilityLabel={field.label + ": " + (shown || m(copy.none))}
+                disabled={draft !== null}
+                onPress={() => {
+                  setProblem(null);
+                  setDraft({
+                    name: field.name,
+                    value,
+                    rev: row.rev,
+                    picked: field.attachment
+                      ? files.map((id) => ({ id, name: id }))
+                      : value
+                        ? [{ id: value, name: shown }]
+                        : [],
+                  });
+                }}
+              />
+            </View>
           );
         return (
           <View key={field.name} className="gap-3 px-4 py-3">
-            {options ? (
+            {kit && (field.attachment || field.kind === "link") ? (
+              <>
+                <Text>{field.label}</Text>
+                <Suspense fallback={null}>
+                  <KinSpacePicker
+                    kit={kit}
+                    field={field}
+                    held={draft.picked}
+                    disabled={busy}
+                    onChange={(picked) =>
+                      setDraft({ ...draft, picked, value: picked[0]?.id ?? "" })
+                    }
+                  />
+                </Suspense>
+              </>
+            ) : options ? (
               <>
                 <Text>{field.label}</Text>
                 <View className="gap-1">
@@ -175,7 +247,10 @@ export function KinSpaceFieldValues({
                 label={m(copy.saveField)}
                 loading={busy}
                 disabled={
-                  draft.value.trim() === value ||
+                  (field.attachment
+                    ? files.length === draft.picked.length &&
+                      files.every((id, index) => id === draft.picked[index]?.id)
+                    : draft.value.trim() === value) ||
                   (kept && !draft.value.trim()) ||
                   (taskTitle && kinWorkTitleTooLong(draft.value))
                 }

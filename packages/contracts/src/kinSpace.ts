@@ -12,9 +12,10 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinLabelText } from "./kinChat.ts";
+import { KinPaymentInput, KinPaymentVoidInput } from "./kinFinance.ts";
 import { kinCurrency } from "./kinCurrency.ts";
 import type { KinShell } from "./kinShell.ts";
-import { KinListId, KinMoney } from "./kinMoney.ts";
+import { KinListId, KinMoney, KinSignedMoney } from "./kinMoney.ts";
 import {
   KinNextPageCursor,
   KinPageInputFields,
@@ -69,6 +70,7 @@ export const KinSpaceField = Schema.Struct({
   options: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))),
   /** The list a link points at. */
   to: Schema.optional(KinSpaceList),
+  attachment: Schema.optional(Schema.Literal(true)),
   /** Whether a block may change it: drag on a board, an editor in a record. */
   writes: Schema.Boolean,
   /** Text that runs to several lines, such as notes. */
@@ -595,7 +597,7 @@ export type KinSpaceBody = typeof KinSpaceBody.Type;
 export const KinSpaceValue = Schema.Union([
   Schema.String,
   Schema.Number,
-  KinMoney,
+  KinSignedMoney,
   Schema.Struct({ key: KinRecordKey, title: Schema.String }),
   Schema.Null,
 ]);
@@ -619,6 +621,16 @@ export const KinSpaceRow = Schema.Struct({
   key: KinRecordKey,
   rev: NonNegativeInt,
   values: KinSpaceValues,
+  files: Schema.optional(Schema.Record(KinSpaceFieldName, Schema.Array(KinTrimmedText))),
+  rollups: Schema.optional(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        count: NonNegativeInt,
+        totals: Schema.Array(KinSignedMoney),
+      }),
+    ),
+  ),
   /** Private: shown only to the owner level and whoever looks after it. */
   sensitive: Schema.optional(Schema.Literal(true)),
   /** What this reader may do to it, as the host's own checks would answer. */
@@ -952,10 +964,33 @@ export const KinSpaceListResult = Schema.Struct({
   ),
 });
 
+const FileChanges = Schema.optional(
+  Schema.Record(
+    KinSpaceFieldName,
+    Schema.NullOr(
+      Schema.Array(KinTrimmedText).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
+    ),
+  ),
+);
 export const KinSpaceChange = Schema.Union([
+  Schema.TaggedStruct("recordPayment", {
+    list: KinSpaceList,
+    key: KinRecordKey,
+    amount: KinPaymentInput.fields.amount,
+    paidOn: KinPaymentInput.fields.paidOn,
+    note: KinPaymentInput.fields.note,
+    tds: KinPaymentInput.fields.tds,
+    clientRequestId: KinRequestId,
+  }),
+  Schema.TaggedStruct("voidPayment", {
+    list: KinSpaceList,
+    key: KinRecordKey,
+    paymentId: KinPaymentVoidInput.fields.paymentId,
+  }),
   Schema.TaggedStruct("add", {
     list: KinSpaceList,
     values: KinSpaceValues,
+    files: FileChanges,
     clientRequestId: KinRequestId,
   }),
   Schema.TaggedStruct("edit", {
@@ -963,6 +998,7 @@ export const KinSpaceChange = Schema.Union([
     key: KinRecordKey,
     rev: NonNegativeInt,
     values: KinSpaceValues,
+    files: FileChanges,
   }),
   Schema.TaggedStruct("remove", { list: KinSpaceList, key: KinRecordKey, rev: NonNegativeInt }),
   Schema.TaggedStruct("restore", { list: KinSpaceList, key: KinRecordKey, rev: NonNegativeInt }),
@@ -1024,7 +1060,12 @@ export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
   team: Schema.optional(Schema.Literal(true)),
   create: Schema.optional(
-    Schema.Struct({ id: KinSpaceId, name: CustomLabel, list: Schema.optional(KinSpaceRegister) }),
+    Schema.Struct({
+      id: KinSpaceId,
+      name: CustomLabel,
+      list: Schema.optional(KinSpaceRegister),
+      template: Schema.optional(Schema.Literals(["clients", "pipeline", "money"])),
+    }),
   ),
   archive: Schema.optional(Schema.Boolean),
   field: Schema.optional(FieldEdit),
@@ -1805,7 +1846,7 @@ export const kinSpaceValueKey = (value: KinSpaceValue | undefined): string | nul
   return "key" in value ? value.key : String(value.minor);
 };
 
-const isMoney = Schema.is(KinMoney);
+const isMoney = Schema.is(KinSignedMoney);
 
 const compareMoney = (raw: KinSpaceValue | undefined, boundText: string): number | null => {
   if (!isMoney(raw) || !boundText.trim()) return null;

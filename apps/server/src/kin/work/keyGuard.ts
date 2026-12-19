@@ -1,7 +1,6 @@
 import { KinChatError, type KinRecordState } from "@t3tools/contracts";
 
-import { LISTS, TEAM_LIST_RESERVED } from "./lists.ts";
-import { PRESET_IDS } from "./registers.ts";
+import { LISTS, PRESET_IDS, TEAM_LIST_RESERVED } from "./lists.ts";
 
 /**
  * The lists that hold money: the reserved registers that are not Kin's built-in lists (expenses,
@@ -55,17 +54,16 @@ export const keyRefusal = (write: {
  * A list the company made itself: none of Kin's own (Work, Clients, Deals, Docs and the rest), no
  * money list, no preset and not the bank's, however named; what a key's entry tools work on.
  */
-const NOT_OWN: ReadonlyArray<string> = [
+export const RESERVED_REGISTER_IDS: ReadonlySet<string> = new Set([
   ...TEAM_LIST_RESERVED,
   ...PRESET_IDS,
   ...MONEY_LISTS,
-  "credit_notes",
-];
+]);
 export const companyList = (list: string, money: ListMoney, bank: boolean) =>
-  !bank && !NOT_OWN.includes(list) && !holdsMoney(list, money);
+  !bank && !RESERVED_REGISTER_IDS.has(list) && !holdsMoney(list, money);
 /** SQL over trusted names, for `sql.literal`: entry `r` is in a list the company made itself. */
 export const companyListSql = (r: string) =>
-  `(${r}.register_id NOT IN (${NOT_OWN.map((id) => `'${id}'`).join(", ")})
+  `(${r}.register_id NOT IN (${[...RESERVED_REGISTER_IDS].map((id) => `'${id}'`).join(", ")})
     AND EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = ${r}.org_id
       AND g.register_id = ${r}.register_id AND g.bank_register = 0
       AND COALESCE(json_extract(g.definition_json, '$.payments'), 0) <> 1

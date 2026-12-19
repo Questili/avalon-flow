@@ -164,13 +164,16 @@ import {
   UNISSUED_INVOICE,
   workFailure,
 } from "./recordRows.ts";
+import { resolveCustomRegister, resolveRegisterLinks } from "../spaces/customRegisterSource.ts";
 import { personInTurn } from "./dismissedHold.ts";
 import {
+  RegisterLinkViewer,
   allLists,
   isBankRegister,
   isBuiltIn,
   isFieldNumber,
   isInvoiceDraft,
+  type FieldDef,
   type ListDef,
   listEntryFor,
   listByName,
@@ -2330,6 +2333,7 @@ const slipCheck = Effect.fn("KinWorkTools.slipCheck")(function* (
 /** What a row or an update adds for a defined list, or Work's amount and repeat. */
 const moneyPatch = Effect.fn("KinWorkTools.moneyPatch")(function* (
   lead: Lead,
+  team: View | undefined,
   def: ListDef,
   row: {
     readonly amount?: string | null | undefined;
@@ -2361,6 +2365,22 @@ const moneyPatch = Effect.fn("KinWorkTools.moneyPatch")(function* (
         : yield* typedFields(def, row.fields, {
             who: (text) => resolveWho(lead, text),
             ref: (text, list) => resolveRef(lead, text, list),
+            list: Effect.fn("KinWorkTools.resolveList")(function* (key: string, field: FieldDef) {
+              const viewer = team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people);
+              if (
+                !field.linkList ||
+                !(yield* resolveCustomRegister(lead.orgId, viewer, `list:${field.linkList}`))
+              )
+                return yield* notFound(key);
+              const links = yield* resolveRegisterLinks(
+                lead.orgId,
+                viewer,
+                [field],
+                [{ [field.key]: key }],
+                true,
+              );
+              return links.get(`${field.linkList}:${key}`)?.id ?? (yield* notFound(key));
+            }, workFailure),
             files: () => turnFiles(lead),
           });
   return {
@@ -3773,7 +3793,7 @@ const createRow = Effect.fnUntraced(function* (
     list === "work" || !isBuiltIn(list)
       ? undefined
       : yield* sameNamed(lead, list, row.title, partyId ?? null, categoryOf(list, row).category);
-  const money = yield* moneyPatch(lead, def, row);
+  const money = yield* moneyPatch(lead, team, def, row);
   if (row.confirmed !== true)
     yield* slipCheck(lead, def, {
       amount: money.amount,
@@ -3915,43 +3935,50 @@ const createRow = Effect.fnUntraced(function* (
           list === "clients" ? "record.add" : undefined,
           { target: list, args: { list, kind: row.kind ?? null } },
           () =>
-            records.create(
-              lead.orgId,
-              crmFor === undefined ? writer : { ...unguarded, namesSeenBy: crmFor },
-              {
-                list,
-                originKey,
-                title: row.title,
-                owner,
-                ...(partyId === undefined ? {} : { partyId }),
-                ...(inProject === undefined ? {} : { projectId: inProject }),
-                ...(row.repo === undefined ? {} : { repo: row.repo }),
-                // Private only when asked, or a money goal; never for what the turn happened to read.
-                ...(row.sensitive === undefined &&
-                !(row.measure !== undefined && isMoneyMeasure(row.measure))
-                  ? {}
-                  : { sensitive: true }),
-                ...(Object.keys(fields).length === 0 ? {} : { fields }),
-                ...(row.state === undefined ? {} : { state: row.state }),
-                ...(waitingOn === undefined ? {} : { waitingOn }),
-                ...stepsIn(row.steps),
-                ...(row.urgent === undefined ? {} : { urgent: row.urgent }),
-                ...due,
-                ...(closedAt === undefined ? {} : { closedAt }),
-                ...money,
-                ...spine.at,
-                ...(row.notes === undefined ? {} : { notes: row.notes }),
-                ...categoryOf(list, row),
-                ...(row.side === undefined ? {} : { side: row.side }),
-                ...(deal === undefined ? {} : { links: [dealLink(deal)] }),
-                // What an owner-level person asked for in person is kept; what a lead inferred waits
-                // for Keep. A shared turn's tasks keep the default; its quotes and invoices
-                // `KinRecords` decides.
-                ...(team === undefined ? { confirmed: row.suggested !== true && keeps } : {}),
-                // Where it was first asked stays the owner's to know.
-                ...(source === undefined || team !== undefined ? {} : { source }),
-              },
-            ),
+            records
+              .create(
+                lead.orgId,
+                crmFor === undefined ? writer : { ...unguarded, namesSeenBy: crmFor },
+                {
+                  list,
+                  originKey,
+                  title: row.title,
+                  owner,
+                  ...(partyId === undefined ? {} : { partyId }),
+                  ...(inProject === undefined ? {} : { projectId: inProject }),
+                  ...(row.repo === undefined ? {} : { repo: row.repo }),
+                  // Private only when asked, or a money goal; never for what the turn happened to read.
+                  ...(row.sensitive === undefined &&
+                  !(row.measure !== undefined && isMoneyMeasure(row.measure))
+                    ? {}
+                    : { sensitive: true }),
+                  ...(Object.keys(fields).length === 0 ? {} : { fields }),
+                  ...(row.state === undefined ? {} : { state: row.state }),
+                  ...(waitingOn === undefined ? {} : { waitingOn }),
+                  ...stepsIn(row.steps),
+                  ...(row.urgent === undefined ? {} : { urgent: row.urgent }),
+                  ...due,
+                  ...(closedAt === undefined ? {} : { closedAt }),
+                  ...money,
+                  ...spine.at,
+                  ...(row.notes === undefined ? {} : { notes: row.notes }),
+                  ...categoryOf(list, row),
+                  ...(row.side === undefined ? {} : { side: row.side }),
+                  ...(deal === undefined ? {} : { links: [dealLink(deal)] }),
+                  // What an owner-level person asked for in person is kept; what a lead inferred waits
+                  // for Keep. A shared turn's tasks keep the default; its quotes and invoices
+                  // `KinRecords` decides.
+                  ...(team === undefined ? { confirmed: row.suggested !== true && keeps } : {}),
+                  // Where it was first asked stays the owner's to know.
+                  ...(source === undefined || team !== undefined ? {} : { source }),
+                },
+              )
+              .pipe(
+                Effect.provideService(
+                  RegisterLinkViewer,
+                  team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people),
+                ),
+              ),
         );
   // A retry finds what the first call stored, answered only while they may still see it.
   if (
@@ -5025,7 +5052,7 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
     ...(yield* goalFields(lead.orgId, input, beforeFields)),
     ...(holds ? { untold: `person:${giving.personId}` } : releases ? { untold: null } : {}),
   };
-  const money = yield* moneyPatch(lead, def, input, before.currency);
+  const money = yield* moneyPatch(lead, team, def, input, before.currency);
   if (input.confirmed !== true)
     yield* slipCheck(lead, def, {
       amount: money.amount,
@@ -5074,17 +5101,24 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
   // `memberChangesContact` decided it, as their form's own write; a books holder's held expense
   // change writes nothing here and waits on their confirm card.
   const applyUpdate = () =>
-    records.update(
-      lead.orgId,
-      contactFor !== undefined && team !== undefined
-        ? { ...unguardedOf(viewWriter(owned, team)), namesSeenBy: contactFor }
-        : booksExpense && held.length > 0 && Object.keys(remainder).length === 0
-          ? unguardedOf(viewWriter(owned, team))
-          : writer,
-      key,
-      remainder,
-      input.expectedRev,
-    );
+    records
+      .update(
+        lead.orgId,
+        contactFor !== undefined && team !== undefined
+          ? { ...unguardedOf(viewWriter(owned, team)), namesSeenBy: contactFor }
+          : booksExpense && held.length > 0 && Object.keys(remainder).length === 0
+            ? unguardedOf(viewWriter(owned, team))
+            : writer,
+        key,
+        remainder,
+        input.expectedRev,
+      )
+      .pipe(
+        Effect.provideService(
+          RegisterLinkViewer,
+          team === undefined ? KIN_OWNER_LEVEL : viewerOfPeople(team.people),
+        ),
+      );
   const after = yield* throughRunner(
     lead,
     before.registerId === "work"

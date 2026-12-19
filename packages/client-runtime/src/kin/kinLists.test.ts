@@ -419,9 +419,7 @@ describe("a list by its definition", () => {
       null,
       null,
     ]);
-    expect(kinFieldText({ type: "link" }, "rec-gone", context)).toBe(
-      "Something that isn't here any more",
-    );
+    expect(kinFieldText({ type: "link" }, "rec-gone", context)).toBeNull();
   });
 
   it("says what Kin watches on a list: its check and the day it reminds on", () => {

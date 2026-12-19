@@ -30,7 +30,7 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { targetless } from "../numbers/numberRows.ts";
 import { approvedDocOrigin } from "../questions/approval.ts";
 import { LISTS, TEAM_LIST_RESERVED } from "./lists.ts";
-import { listDef, sensitiveKeys } from "./registers.ts";
+import { contactField, listDef, sensitiveKeys } from "./registers.ts";
 import { FUNDED_BY } from "./reimbursement.ts";
 import {
   inheritedSensitive,
@@ -111,11 +111,14 @@ export const listMoneySeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
     ? sql`1 = 1`
     : sql`CASE WHEN ${listMoneyFor(sql, viewer.people)} THEN 1 ELSE 0 END`;
 
+const privateFieldSpec = (sql: SqlClient.SqlClient) =>
+  sql`(json_extract(spec.value, '$.sensitive') = 1 OR json_extract(spec.value, '$.type') = 'money')`;
+
 export const privateListField = (sql: SqlClient.SqlClient, key: string | Statement.Fragment) =>
   sql`EXISTS (SELECT 1 FROM kin_registers g, json_each(g.definition_json, '$.fields') spec
     WHERE g.org_id = r.org_id AND g.register_id = r.register_id
       AND json_extract(spec.value, '$.key') = ${key}
-      AND (json_extract(spec.value, '$.sensitive') = 1 OR json_extract(spec.value, '$.type') = 'money'))`;
+      AND ${privateFieldSpec(sql)})`;
 
 export const listNumberSeenBy = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
   viewer._tag === "ownerLevel"
@@ -262,17 +265,33 @@ const teamRegister = (sql: SqlClient.SqlClient) =>
   sql`(g.built_in = 0 AND json_type(g.definition_json, '$.team') = 'true'
     AND g.register_id NOT IN ${sql.in(TEAM_LIST_RESERVED)}
     AND g.bank_register = 0
+    AND json_extract(g.definition_json, '$.visibility.neverTeam') IS NOT 1
     AND json_type(g.definition_json, '$.sensitive') = 'false'
     AND json_type(g.definition_json, '$.teamSince') = 'integer'
     AND json_extract(g.definition_json, '$.teamSince') >= 0)`;
 
-/** For a team list, only payments place it in a switchable section (`sectionOfRegister`). */
+/** A declared place adds a section gate; it never replaces the payments gate. */
 const teamSectionOff = (sql: SqlClient.SqlClient) =>
-  sql`(g.register_id NOT IN ('dates', 'subscriptions')
-    AND json_type(g.definition_json, '$.payments') IS 'true'
-    AND EXISTS (SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) section
-      WHERE sh.org_id = g.org_id AND json_extract(section.value, '$.id') = 'money'
-        AND json_type(section.value, '$.on') = 'false'))`;
+  sql`EXISTS (SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) section
+      WHERE sh.org_id = g.org_id AND json_type(section.value, '$.on') = 'false'
+        AND (json_extract(section.value, '$.id') = json_extract(g.definition_json, '$.visibility.place')
+          OR (g.register_id NOT IN ('dates', 'subscriptions')
+            AND json_type(g.definition_json, '$.payments') IS 'true'
+            AND json_extract(section.value, '$.id') = 'money')))`;
+
+const policyDenies = (sql: SqlClient.SqlClient, person: KinPersonId | Statement.Fragment) =>
+  sql`EXISTS (SELECT 1 FROM kin_registers g
+    WHERE g.org_id = r.org_id AND g.register_id = r.register_id AND g.built_in = 0
+      AND g.register_id NOT IN ${sql.in(TEAM_LIST_RESERVED)}
+      AND json_type(g.definition_json, '$.visibility') IS NOT NULL
+      AND (json_extract(g.definition_json, '$.visibility.neverTeam') IS NOT 0
+        OR (json_extract(g.definition_json, '$.visibility.requiresBooks') IS NOT 0 AND NOT ${keepsBooks(sql, person)})
+        OR NOT CASE json_extract(g.definition_json, '$.visibility.place')
+          WHEN 'none' THEN 1
+          WHEN 'clients' THEN ${placeOn(sql, person, "sees_clients")}
+          WHEN 'money' THEN ${placeOn(sql, person, "sees_money")}
+          WHEN 'docs' THEN ${placeOn(sql, person, "sees_docs")}
+          ELSE 0 END))`;
 
 export const linkRecordGrants = (
   sql: SqlClient.SqlClient,
@@ -729,6 +748,7 @@ const ownPart = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
  */
 const recordSeesNotDoc = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`COALESCE(CASE
+    WHEN ${policyDenies(sql, personId)} THEN 0
     WHEN ${onTeamList(sql)} AND EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
       AND g.register_id = r.register_id AND ${teamSectionOff(sql)}) THEN 0
     WHEN r.register_id = 'goals' AND ${targetless(sql)} THEN ${inScope(sql, personId)}
@@ -774,7 +794,15 @@ export const personSeesAs = (sql: SqlClient.SqlClient, personId: KinPersonId, al
  * or a doc that is a quote or was made from such an entry.
  */
 const moneyKind = (sql: SqlClient.SqlClient) =>
-  sql`(r.register_id NOT IN ${sql.in(NOT_LISTS.filter((one) => one !== "bank_transactions"))}
+  sql`((r.register_id NOT IN ${sql.in(NOT_LISTS.filter((one) => one !== "bank_transactions"))}
+      AND NOT EXISTS (SELECT 1 FROM kin_registers g WHERE g.org_id = r.org_id
+        AND g.register_id = r.register_id AND g.built_in = 0
+        AND g.register_id NOT IN ${sql.in(TEAM_LIST_RESERVED)}
+        AND json_extract(g.definition_json, '$.visibility.place') IN ('clients','docs','none')
+        AND json_extract(g.definition_json, '$.amount') IS NOT 1
+        AND json_extract(g.definition_json, '$.payments') IS NOT 1
+        AND NOT EXISTS (SELECT 1 FROM json_each(g.definition_json, '$.fields') spec
+          WHERE ${privateFieldSpec(sql)})))
     OR (r.register_id = 'docs' AND (r.category = 'quote' OR EXISTS (SELECT 1
       FROM kin_doc_versions mv
       JOIN kin_doc_jobs mj ON mj.org_id = mv.org_id AND mj.worker_id = mv.worker_id
@@ -900,10 +928,10 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ clients: number; money: number }>`SELECT
-      sees_clients AS clients, sees_money AS money
+  const [row] = yield* sql<{ clients: number; money: number; docs: number }>`SELECT
+      sees_clients AS clients, sees_money AS money, sees_docs AS docs
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
-  return { clients: row?.clients === 1, money: row?.money === 1 };
+  return { clients: row?.clients === 1, money: row?.money === 1, docs: row?.docs === 1 };
 });
 
 /**
@@ -1894,9 +1922,24 @@ export const teamGuard = Effect.fn("KinTeamView.guard")(function* (
           : undefined;
     if (refused !== undefined) return yield* refused;
     const { fields, amount } = write.input;
+    const def = yield* listDef(orgId, list);
+    if (def === undefined) return yield* TEAM_REFUSED;
+    const place = def.visibility?.place;
+    if (place && place !== "none" && !(yield* placesOf(orgId, personId))[place])
+      return yield* TEAM_REFUSED;
+    if (
+      (def.visibility?.requiresBooks || def.payments) &&
+      !(yield* holds(orgId, personId, "books"))
+    )
+      return yield* TEAM_REFUSED;
     if (fields !== undefined || amount !== undefined) {
-      const def = yield* listDef(orgId, list);
-      if (def === undefined) return yield* TEAM_REFUSED;
+      if (
+        typeof fields === "object" &&
+        fields !== null &&
+        def.fields.some((field) => contactField(def, field) && Object.hasOwn(fields, field.key)) &&
+        !(yield* placesOf(orgId, personId)).clients
+      )
+        return yield* TEAM_REFUSED;
       if (
         (amount !== undefined ||
           (typeof fields === "object" &&

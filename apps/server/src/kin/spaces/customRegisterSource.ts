@@ -1,4 +1,4 @@
-import { isMoney, TEAM_LIST_RESERVED, type FieldValues } from "../work/lists.ts";
+import { isMoney, type FieldValues } from "../work/lists.ts";
 import {
   KinSpaceFieldName,
   KinSpaceRegister,
@@ -12,15 +12,15 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { registerOpen, registerPolicy } from "./registerPolicy.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 import { sectionOfRegister } from "../shell/sections.ts";
-import { MONEY_LISTS } from "../work/keyGuard.ts";
-import { sensitiveNow } from "../work/recordRows.ts";
+import { RESERVED_REGISTER_IDS } from "../work/keyGuard.ts";
+import { countedEntry, sensitiveNow } from "../work/recordRows.ts";
 import {
+  contactField,
   isBankRegister,
-  isBuiltIn,
   listDef,
-  PRESET_IDS,
   stateLabel,
   type FieldDef,
   type ListDef,
@@ -29,16 +29,11 @@ import {
   allSeeMoney,
   clientsPlaceSeenBy,
   crmSeenBy,
+  seenBy,
   placesOf,
   type KinViewer,
 } from "../work/teamView.ts";
 
-const RESERVED_CUSTOM_REGISTERS = new Set<string>([
-  ...TEAM_LIST_RESERVED,
-  ...PRESET_IDS,
-  ...MONEY_LISTS,
-  "credit_notes",
-]);
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 const isSpaceFieldName = Schema.is(KinSpaceFieldName);
 export const isSpaceRegister = Schema.is(KinSpaceRegister);
@@ -47,11 +42,7 @@ const hasValidTeamSince = (def: ListDef) =>
   typeof def.teamSince === "number" && Number.isInteger(def.teamSince) && def.teamSince >= 0;
 
 export const validMoney = (minor: number | null, currency: string | null): KinSpaceValue =>
-  minor !== null &&
-  currency !== null &&
-  Number.isSafeInteger(minor) &&
-  minor >= 0 &&
-  CURRENCY_CODE.test(currency)
+  minor !== null && currency !== null && Number.isSafeInteger(minor) && CURRENCY_CODE.test(currency)
     ? { minor, currency }
     : null;
 
@@ -69,8 +60,7 @@ export const resolveCustomRegister = Effect.fn("KinSpaces.resolveCustomRegister"
   const registerId = kinSpaceRegisterId(list);
   if (
     registerId === null ||
-    isBuiltIn(registerId) ||
-    RESERVED_CUSTOM_REGISTERS.has(registerId) ||
+    RESERVED_REGISTER_IDS.has(registerId) ||
     (yield* isBankRegister(orgId, registerId))
   )
     return null;
@@ -82,6 +72,7 @@ export const resolveCustomRegister = Effect.fn("KinSpaces.resolveCustomRegister"
     !(def.team === true && def.sensitive === false && hasValidTeamSince(def))
   )
     return null;
+  if (!(yield* registerOpen(orgId, viewer, registerPolicy(def.id, def)))) return null;
   const section = sectionOfRegister({
     id: def.id,
     payments: def.payments === true ? 1 : null,
@@ -105,7 +96,7 @@ export interface CustomPlan {
 const mapRegisterField = (
   field: FieldDef,
   seesClients: boolean,
-  seesProjects: boolean,
+  linkList: KinSpaceRegister | null,
 ): KinSpaceField | null => {
   switch (field.type) {
     case "text":
@@ -140,11 +131,13 @@ const mapRegisterField = (
     case "link":
       if (field.link === "clients" && seesClients)
         return { name: field.key, label: field.label, kind: "link", to: "clients", writes: false };
-      if (field.link === "projects" && seesProjects)
+      if (field.link === "projects" && seesClients)
         return { name: field.key, label: field.label, kind: "link", to: "projects", writes: false };
-      return null;
+      return linkList
+        ? { name: field.key, label: field.label, kind: "link", to: linkList, writes: false }
+        : null;
     case "file":
-      return null;
+      return { name: field.key, label: field.label, kind: "text", attachment: true, writes: false };
   }
 };
 
@@ -169,13 +162,16 @@ export const customPlan = Effect.fn("KinSpaces.customPlan")(function* (
   );
   // Projects live in Clients: both follow each reader's Clients switch.
   let seesClients = false;
-  if (hasLinks && (yield* sectionOnFor(orgId, "clients"))) {
+  if (
+    (hasLinks || def.fields.some((f) => contactField(def, f))) &&
+    (yield* sectionOnFor(orgId, "clients"))
+  ) {
     seesClients = true;
     if (viewer._tag === "people")
       for (const person of viewer.people)
         if (!(yield* placesOf(orgId, person)).clients) seesClients = false;
   }
-  const seesProjects = seesClients;
+
   const hasCategory = def.categories.length > 0;
   const hasDate = def.dateLabel !== undefined || def.remindOn === "date";
   const hasAmount = def.amount && seesMoney;
@@ -196,36 +192,42 @@ export const customPlan = Effect.fn("KinSpaces.customPlan")(function* (
             label: "Category",
             kind: "choice" as const,
             options: def.categories.map((id) => ({ id, name: def.categoryLabels?.[id] ?? id })),
-            writes: false,
+            writes,
           },
         ]
       : []),
-    { name: "owner", label: "Owner", kind: "person", writes: false },
-    { name: "due", label: def.dueLabel ?? "Due", kind: "date", writes: false },
+    { name: "owner", label: "Owner", kind: "person", writes },
+    { name: "due", label: def.dueLabel ?? "Due", kind: "date", writes },
     ...(hasDate
-      ? [{ name: "date", label: def.dateLabel ?? "Date", kind: "date" as const, writes: false }]
+      ? [
+          {
+            name: "date",
+            label: def.dateLabel ?? "Date",
+            kind: "date" as const,
+            writes: writes && viewer._tag === "ownerLevel",
+          },
+        ]
       : []),
     { name: "updated", label: "Last changed", kind: "date", writes: false },
-    ...(hasAmount
-      ? [{ name: "amount", label: "Amount", kind: "money" as const, writes: false }]
-      : []),
+    ...(hasAmount ? [{ name: "amount", label: "Amount", kind: "money" as const, writes }] : []),
   ];
   const taken = new Set(fields.map((field) => field.name));
   const storedFields: Array<FieldDef> = [];
   const linkFields: Array<FieldDef> = [];
   for (const field of def.fields) {
-    if (field.retired === true || field.type === "file") continue;
+    if (field.retired || (contactField(def, field) && !seesClients)) continue;
     if ((field.sensitive || field.type === "money") && !seesMoney) continue;
     if (!isSpaceFieldName(field.key) || taken.has(field.key) || field.key.startsWith("xSpace"))
       continue;
-    const mapped = mapRegisterField(field, seesClients, seesProjects);
+    let target: KinSpaceRegister | null = null;
+    if (field.link === "list" && field.linkList) {
+      const list = `list:${field.linkList}` as const;
+      if (yield* resolveCustomRegister(orgId, viewer, list)) target = list;
+    }
+    const mapped = mapRegisterField(field, seesClients, target);
     if (mapped === null) continue;
     taken.add(field.key);
-    fields.push(
-      writes && (mapped.kind === "text" || mapped.kind === "choice" || mapped.kind === "number")
-        ? { ...mapped, writes: true }
-        : mapped,
-    );
+    fields.push({ ...mapped, writes });
     storedFields.push(field);
     if (field.type === "link") linkFields.push(field);
   }
@@ -241,9 +243,15 @@ export const customPlan = Effect.fn("KinSpaces.customPlan")(function* (
   } satisfies CustomPlan;
 });
 
+export const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 type ResolvedLinks = ReadonlyMap<
   string,
-  { readonly key: KinRecordKey; readonly title: string; readonly private: boolean }
+  {
+    readonly id: string;
+    readonly key: KinRecordKey;
+    readonly title: string;
+    readonly private: boolean;
+  }
 >;
 
 export const resolveRegisterLinks = Effect.fn("KinSpaces.resolveRegisterLinks")(function* (
@@ -251,10 +259,16 @@ export const resolveRegisterLinks = Effect.fn("KinSpaces.resolveRegisterLinks")(
   viewer: KinViewer,
   linkFields: ReadonlyArray<FieldDef>,
   parsedByRow: ReadonlyArray<FieldValues>,
+  byKey = false,
 ) {
   const links = new Map<
     string,
-    { readonly key: KinRecordKey; readonly title: string; readonly private: boolean }
+    {
+      readonly id: string;
+      readonly key: KinRecordKey;
+      readonly title: string;
+      readonly private: boolean;
+    }
   >();
   if (linkFields.length === 0 || parsedByRow.length === 0) return links as ResolvedLinks;
   const targetIds = new Set<string>();
@@ -267,6 +281,13 @@ export const resolveRegisterLinks = Effect.fn("KinSpaces.resolveRegisterLinks")(
   if (targetIds.size === 0) return links as ResolvedLinks;
   const sql = yield* SqlClient.SqlClient;
   const ownerPrivate = viewer._tag === "ownerLevel" && !viewer.keyed;
+  const lists = [
+    ...new Set(
+      linkFields.flatMap((field) =>
+        field.link === "list" && field.linkList ? [field.linkList] : [],
+      ),
+    ),
+  ];
   const targets = yield* sql<{
     id: string;
     list: string;
@@ -276,11 +297,15 @@ export const resolveRegisterLinks = Effect.fn("KinSpaces.resolveRegisterLinks")(
   }>`SELECT r.record_id AS id, r.register_id AS list, r.key, r.title,
       ${ownerPrivate ? sensitiveNow(sql) : sql`0`} AS private
     FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...targetIds])}
+    WHERE r.org_id = ${orgId} AND ${byKey ? sql`r.key` : sql`r.record_id`}
+      IN (SELECT value FROM json_each(${encodeIds([...targetIds])}))
+      AND ${countedEntry(sql)}
       AND ((r.register_id = 'projects' AND ${crmSeenBy(sql, viewer)})
-        OR (r.register_id = 'clients' AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)}))`;
+        OR (r.register_id = 'clients' AND ${clientsPlaceSeenBy(sql, viewer)} AND ${crmSeenBy(sql, viewer)})
+        ${lists.length ? sql`OR (r.register_id IN ${sql.in(lists)} AND ${seenBy(sql, viewer)})` : sql``})`;
   for (const target of targets)
-    links.set(`${target.list}:${target.id}`, {
+    links.set(`${target.list}:${byKey ? target.key : target.id}`, {
+      id: target.id,
       key: target.key,
       title: target.title,
       private: target.private === 1,
@@ -324,7 +349,9 @@ export const registerValues = (
         break;
       case "link": {
         const target =
-          typeof raw === "string" && field.link ? links.get(`${field.link}:${raw}`) : undefined;
+          typeof raw === "string" && field.link
+            ? links.get(`${field.linkList ?? field.link}:${raw}`)
+            : undefined;
         out[field.key] = target ? { key: target.key, title: target.title } : null;
         break;
       }

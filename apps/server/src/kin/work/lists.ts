@@ -1,4 +1,5 @@
 import {
+  formatKinMoney,
   KIN_DOC_KINDS,
   KIN_LISTS_NEVER_TEAM,
   KIN_SENSITIVE_FIELDS,
@@ -12,7 +13,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { withArticle } from "../article.ts";
-import { formatMoney } from "./money.ts";
 
 /**
  * The built-in lists and what each allows. Code depends on each, so they are fixed here; the
@@ -162,6 +162,7 @@ export const LISTS: Record<ListName, List> = {
     fields: ["home"],
   },
 };
+export const PRESET_IDS = ["expenses", "invoices", "dates", "receipts", "quotes"] as const;
 export const TEAM_LIST_RESERVED = [...Object.keys(LISTS), ...KIN_LISTS_NEVER_TEAM];
 
 export const listOf = (registerId: string): ListName =>
@@ -208,7 +209,7 @@ export const shownField = (value: FieldValue | null | undefined) =>
     : typeof value === "string"
       ? value
       : isMoney(value)
-        ? formatMoney(value)
+        ? formatKinMoney(value.minor, value.currency, { cents: "always" })
         : value.join(", ");
 export const isMoney = (value: FieldValue): value is KinMoney =>
   typeof value === "object" && "currency" in value;
