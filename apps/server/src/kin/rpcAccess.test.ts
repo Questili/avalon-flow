@@ -198,6 +198,8 @@ const MEMBER = [
   "kin.spaces.cancelAction",
   "kin.spaces.catalogue",
   "kin.spaces.change",
+  "kin.spaces.childMutate",
+  "kin.spaces.childRows",
   "kin.spaces.confirmAction",
   "kin.spaces.list",
   "kin.spaces.proposeAction",

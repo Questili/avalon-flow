@@ -280,7 +280,7 @@
     },
     "list_define": {
       "desc": 651,
-      "schema": 2836
+      "schema": 5312
     },
     "mail_rule": {
       "desc": 446,
@@ -412,7 +412,7 @@
     },
     "space_shape": {
       "desc": 1277,
-      "schema": 4013
+      "schema": 4916
     },
     "statement_read": {
       "desc": 1389,

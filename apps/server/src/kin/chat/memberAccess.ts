@@ -15,8 +15,17 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { effectiveAudience, peopleBehind } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { TEAM_LIST_RESERVED } from "../work/lists.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordSight.ts";
-import { invoiceReaders, teamVisible } from "../work/teamView.ts";
+import {
+  invoiceReaders,
+  KIN_OWNER_LEVEL,
+  placesOf,
+  teamListOf,
+  personSees,
+  teamVisible,
+  viewerOfPeople,
+} from "../work/teamView.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 import { historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
@@ -26,7 +35,7 @@ import { historyFloor, readableBy, readableFrom, taskViewerFloor } from "./shari
  * makes itself. A member's agent also always acts for its own owner.
  */
 export const actingPeopleForAgent = Effect.fn("KinChatMembers.actingPeopleForAgent")(function* (
-  agent: AgentIdentity,
+  agent: Omit<AgentIdentity, "threadId" | "_tag">,
   extraPeople?: ReadonlyArray<KinPersonId>,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -78,6 +87,57 @@ export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(funct
     : ("member" as const);
 });
 
+// Record groups deliberately leave task_record_id null: no task pins, settlement or viewer floor.
+export const RECORD_CHAT_PREFIX = "record:";
+export const discussionRecordId = (teamId: string | null) =>
+  teamId?.startsWith(RECORD_CHAT_PREFIX) ? teamId.slice(RECORD_CHAT_PREFIX.length) : null;
+
+/** Quoted fields cannot be redacted. Require the whole record, not just a projected row. */
+export const visibleRecordDiscussions = Effect.fn("KinChatMembers.visibleRecordDiscussions")(
+  function* (orgId: KinOrgId, personId: KinPersonId, ids: ReadonlyArray<string>) {
+    const seen = new Set<string>();
+    if (!ids.length) return seen;
+    const sql = yield* SqlClient.SqlClient;
+    const owner = yield* ownerLevel(orgId, personId);
+    const rows = yield* sql<{ recordId: string; registerId: string; createdAt: number }>`SELECT
+      r.record_id AS "recordId", r.register_id AS "registerId", r.created_at AS "createdAt"
+    FROM kin_records r JOIN kin_people reader ON reader.org_id = r.org_id
+      AND reader.person_id = ${personId} AND reader.removed_at IS NULL
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...new Set(ids)])}
+      ${owner ? sql`` : sql`AND r.sensitive = 0 AND ${teamListOf(sql, "open")} AND ${personSees(sql, personId)}`}`;
+    if (!rows.length) return seen;
+    const [{ registerOpen, registerPolicy }, { contactField, listDef, sensitiveKeys }] =
+      yield* Effect.promise(() =>
+        Promise.all([import("../spaces/registerPolicy.ts"), import("../work/registers.ts")]),
+      );
+    const viewer = owner ? KIN_OWNER_LEVEL : viewerOfPeople([personId]);
+    const places = owner ? undefined : yield* placesOf(orgId, personId);
+    for (const [id, entries] of Map.groupBy(rows, (row) => row.registerId)) {
+      if (TEAM_LIST_RESERVED.includes(id)) continue;
+      const def = yield* listDef(orgId, id);
+      if (
+        !def?.discussion ||
+        def.archivedAt !== null ||
+        !(yield* registerOpen(orgId, viewer, registerPolicy(id, def)))
+      )
+        continue;
+      if (
+        places &&
+        ((!places.money && sensitiveKeys(def).length > 0) ||
+          (!places.clients && def.fields.some((field) => contactField(def, field))) ||
+          (def.visibility && def.fields.some((field) => field.sensitive)))
+      )
+        continue;
+      for (const row of entries) {
+        if (owner || (def.teamSince != null && row.createdAt >= def.teamSince))
+          seen.add(row.recordId);
+      }
+    }
+    return seen;
+  },
+  Effect.mapError(toPersistenceSqlError("KinChatMembers.recordSight")),
+);
+
 /** Sight of a chat from its stored team and task; `actorCanSeeChat` reads them from its row. */
 export const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
   identity: PersonIdentity | AgentIdentity,
@@ -85,11 +145,17 @@ export const sightOf = Effect.fn("KinChatMembers.sightOf")(function* (
   taskRecordId: string | null,
 ) {
   const invoiceId = kinInvoiceChatRecordId(teamId);
-  if (teamId === "team-room" || invoiceId !== null) {
+  const recordId = discussionRecordId(teamId);
+  if (teamId === "team-room" || invoiceId !== null || recordId !== null) {
     const people =
       identity._tag === "person" ? [identity.personId] : yield* actingPeopleForAgent(identity);
     if (people === null || people.length === 0) return false;
     for (const person of people) {
+      if (recordId !== null) {
+        if (!(yield* visibleRecordDiscussions(identity.orgId, person, [recordId])).has(recordId))
+          return false;
+        continue;
+      }
       if (invoiceId === null) {
         if (!(yield* ownerLevel(identity.orgId, person))) return false;
         continue;
@@ -240,19 +306,28 @@ export const visibleChatsForPerson = Effect.fn("KinChatMembers.visibleChatsForPe
     taskRecordId: string | null;
     member: number;
   }>`SELECT c.chat_id AS "chatId", c.team_id AS "teamId", c.task_record_id AS "taskRecordId",
-      CASE WHEN c.team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"} THEN EXISTS (
+      CASE WHEN c.team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"}
+        OR c.team_id GLOB ${RECORD_CHAT_PREFIX + "*"} THEN EXISTS (
         SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
           AND m.person_id = ${identity.personId} AND m.left_at IS NULL
       ) ELSE 1 END AS member
     FROM kin_chats c
     WHERE c.org_id = ${identity.orgId} AND c.chat_id IN ${sql.in([...new Set(chatIds)])}
-      AND (task_record_id IS NOT NULL OR team_id = 'team-room' OR team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"})`.pipe(
+      AND (task_record_id IS NOT NULL OR team_id = 'team-room' OR team_id GLOB ${KIN_INVOICE_CHAT_TEAM_PREFIX + "*"}
+        OR team_id GLOB ${RECORD_CHAT_PREFIX + "*"})`.pipe(
     Effect.mapError(toPersistenceSqlError("KinChatMembers.visibleChatsForPerson")),
   );
   const allowed = new Set(chatIds);
   if (linked.length === 0) return allowed;
   const invoices = yield* visibleInvoiceIds(identity.orgId, identity.personId, linked);
+  const records = yield* visibleRecordDiscussions(
+    identity.orgId,
+    identity.personId,
+    linked.flatMap((row) => discussionRecordId(row.teamId) ?? []),
+  );
   for (const row of linked) {
+    const recordId = discussionRecordId(row.teamId);
+    if (recordId !== null && (!row.member || !records.has(recordId))) allowed.delete(row.chatId);
     const invoiceId = kinInvoiceChatRecordId(row.teamId);
     if (invoiceId !== null && (!row.member || !invoices.has(invoiceId))) allowed.delete(row.chatId);
   }

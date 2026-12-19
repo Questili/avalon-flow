@@ -1152,6 +1152,8 @@ export type KinWorkHandBackResult = typeof KinWorkHandBackResult.Type;
 
 /** Older clients only understand task groups and the solo picker. */
 export const KinWorkDiscussInput = Schema.Struct({
+  /** Non-Work register discussion, distinct from task or invoice routing. */
+  registerId: Schema.optional(KinListId),
   /** Open a separate Finance group, never a task chat or the direct Finance chat. */
   invoice: Schema.optional(Schema.Literal(true)),
   orgId: KinOrgId,

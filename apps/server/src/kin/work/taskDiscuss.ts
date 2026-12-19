@@ -13,6 +13,7 @@ import {
   KinPersonId,
   type KinTaskDiscussion,
   type KinTaskDiscussionMember,
+  type KinWakeupId,
   type KinWorkActor,
   type KinWorkDiscussInput,
   type KinWorkDiscussResult,
@@ -34,7 +35,13 @@ import * as Reach from "../lead/Reach.ts";
 import type { KinGroups } from "../chat/KinGroups.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
-import { actingPeopleForAgent, sightOf, taskChatRoleFor } from "../chat/memberAccess.ts";
+import {
+  actingPeopleForAgent,
+  RECORD_CHAT_PREFIX,
+  sightOf,
+  taskChatRoleFor,
+  visibleRecordDiscussions,
+} from "../chat/memberAccess.ts";
 import { readableFrom, taskViewerFloor, visibleToPeople } from "../chat/sharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinPresence } from "../reply/KinPresence.ts";
@@ -386,6 +393,17 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
   const { orgId } = input;
+  if (input.registerId !== undefined) {
+    const { KinGroups } = yield* Effect.promise(() => import("../chat/KinGroups.ts"));
+    const groups = yield* Effect.serviceOption(KinGroups);
+    if (Option.isNone(groups)) return yield* unavailable;
+    const recordChat = yield* groups.value.discussRecord(people, input).pipe(workFailure);
+    return {
+      _tag: "chat" as const,
+      chat: recordChat.chat,
+      created: recordChat.created,
+    } satisfies KinWorkDiscussResult;
+  }
   const me = viewer.person.personId;
   const records = yield* KinRecords;
   const repo = yield* KinChatRepository;
@@ -971,6 +989,109 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
   ),
 );
 
+/** Run after the policy write, in its transaction. Never commit a partial revocation. */
+export const pruneRecordDiscussAccess = Effect.fn("KinTaskDiscuss.pruneRecordAccess")(function* (
+  orgId: KinOrgId,
+  scope: {
+    readonly registerId?: string;
+    readonly recordId?: string;
+    readonly personIds?: readonly string[];
+  } = {},
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (scope.personIds?.length === 0) return;
+  const members = yield* sql<{
+    chatId: KinChatId;
+    memberId: KinMemberId;
+    personId: KinPersonId | null;
+    agentId: KinAgentId | null;
+    wakeupId: KinWakeupId | null;
+    recordId: string;
+  }>`
+    SELECT m.chat_id AS "chatId", m.member_id AS "memberId",
+      COALESCE(m.person_id, a.owner_person_id) AS "personId",
+      m.agent_id AS "agentId", w.wakeup_id AS "wakeupId",
+      substr(c.team_id, ${RECORD_CHAT_PREFIX.length + 1}) AS "recordId"
+    FROM kin_chats c
+    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.left_at IS NULL
+    LEFT JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id AND a.retired_at IS NULL
+    LEFT JOIN kin_wakeups w ON w.org_id = a.org_id AND w.agent_id = a.agent_id
+      AND w.status = 'running' AND w.settled_at IS NULL AND EXISTS (
+        SELECT 1 FROM kin_events e WHERE e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+          AND (json_extract(e.json, '$.chatId') = c.chat_id OR json_extract(e.json, '$.origin.chatId') = c.chat_id))
+    WHERE c.org_id = ${orgId} AND c.team_id GLOB ${RECORD_CHAT_PREFIX + "*"}
+      ${scope.recordId === undefined ? sql`` : sql`AND c.team_id = ${RECORD_CHAT_PREFIX + scope.recordId}`}
+      ${
+        scope.registerId === undefined
+          ? sql``
+          : sql`AND EXISTS (SELECT 1 FROM kin_records r
+        WHERE r.org_id = c.org_id AND r.register_id = ${scope.registerId}
+          AND r.record_id = substr(c.team_id, ${RECORD_CHAT_PREFIX.length + 1}))`
+      }
+      ${scope.personIds === undefined ? sql`` : sql`AND (w.wakeup_id IS NOT NULL OR COALESCE(m.person_id, a.owner_person_id) IN ${sql.in(scope.personIds)})`}`;
+  if (!members.length) return;
+  const repo = yield* Effect.serviceOption(KinChatRepository);
+  const hub = yield* Effect.serviceOption(KinChatHub);
+  if (Option.isNone(repo) || Option.isNone(hub)) return yield* unavailable;
+  const leftAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
+  // Resolve shared turns before changing membership: the audience includes current readers.
+  const readers = [...members];
+  for (const row of members) {
+    if (!row.agentId || !row.wakeupId || !row.personId) continue;
+    const acting = yield* actingPeopleForAgent({
+      orgId,
+      agentId: row.agentId,
+      ownerPersonId: row.personId,
+      wakeupId: row.wakeupId,
+    });
+    for (const personId of acting ?? [null]) readers.push({ ...row, personId });
+  }
+  const changed = new Set<KinChatId>();
+  const pruned = new Set<KinMemberId>();
+  for (const [personId, rows] of Map.groupBy(readers, (row) => row.personId)) {
+    const allowed =
+      personId === null
+        ? new Set<string>()
+        : yield* visibleRecordDiscussions(
+            orgId,
+            personId,
+            rows.map((row) => row.recordId),
+          );
+    for (const { chatId, memberId, recordId, agentId } of rows) {
+      if (allowed.has(recordId) || pruned.has(memberId)) continue;
+      pruned.add(memberId);
+      changed.add(chatId);
+      if (agentId !== null) {
+        const { dropQueued } = yield* Effect.promise(() => import("../chat/KinGroups.ts"));
+        yield* dropQueued(
+          sql,
+          yield* Effect.serviceOption(KinPresence),
+          { orgId, chatId },
+          agentId,
+        );
+        yield* sql`UPDATE kin_chats SET lead_agent_id = NULL, default_answerer = 0
+          WHERE org_id = ${orgId} AND chat_id = ${chatId} AND lead_agent_id = ${agentId}`;
+      }
+      for (const item of yield* repo.value.leaveChat({ orgId, chatId, memberId, leftAt }))
+        yield* sql.afterCommit(hub.value.publish({ type: "waiting.updated", orgId, item }));
+      const removed = yield* repo.value.getMember({ orgId, memberId });
+      if (Option.isSome(removed))
+        yield* sql.afterCommit(
+          hub.value.publish({ type: "member.removed", orgId, member: removed.value }),
+        );
+    }
+  }
+  for (const chatId of changed) {
+    yield* afterPersonLeft(orgId, chatId, leftAt, {
+      stop: yield* Effect.serviceOption(KinStop),
+      presence: yield* Effect.serviceOption(KinPresence),
+    }).pipe(
+      Effect.provideService(KinChatRepository, repo.value),
+      Effect.provideService(KinChatHub, hub.value),
+    );
+  }
+}, workFailure);
+
 /**
  * Removes people from task or invoice chats whose records they can no longer see (when someone is
  * removed from a project, removed from the company, or a project/client becomes private).
@@ -1081,7 +1202,7 @@ export const closeTaskChatsOf = Effect.fn("KinTaskDiscuss.closeForRemoved")(func
   const sql = yield* SqlClient.SqlClient;
   const chats = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
     WHERE org_id = ${orgId} AND (task_record_id IN ${sql.in(recordIds)}
-      OR team_id IN ${sql.in(recordIds.map((id) => KIN_INVOICE_CHAT_TEAM_PREFIX + id))}) AND archived_at IS NULL`;
+      OR team_id IN ${sql.in(recordIds.flatMap((id) => [KIN_INVOICE_CHAT_TEAM_PREFIX + id, RECORD_CHAT_PREFIX + id]))}) AND archived_at IS NULL`;
   if (chats.length === 0) return;
   const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
   for (const row of chats) {

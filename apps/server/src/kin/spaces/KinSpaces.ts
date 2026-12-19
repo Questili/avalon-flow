@@ -1,8 +1,9 @@
 import * as Actions from "./actions.ts";
+import { childPage, childPlan } from "./registerRelations.ts";
+import { payloadHashOf } from "../operations/ActionGateway.ts";
 import { chiefLayoutProblems } from "./layoutQuality.ts";
 import * as NodeUtil from "node:util";
-import { decodeEntryCreate, entryPatch } from "./entryPatch.ts";
-import * as Money from "../work/ownerMoney.ts";
+import { canonicalWrite, writeAudit } from "./canonicalWrite.ts";
 import { isSpaceRegister, resolveCustomRegister } from "./customRegisterSource.ts";
 import { customFor, customSpec, customValues, editFields } from "./customFields.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -14,7 +15,6 @@ import {
   KIN_SPACE_MONEY_OWNER_PARTS,
   KIN_SPACE_SLOTS,
   KIN_SPACE_NATIVE_SLOTS,
-  isCalendarDay,
   kinSpaceIsHomeSlot,
   kinSpaceIsRecordSlot,
   kinSpaceSlotKnown,
@@ -22,16 +22,14 @@ import {
   type KinSpaceIcon,
   KIN_SPACE_COMMANDS,
   KinChatError,
-  KinDealStageId,
   KinSpaceBody,
   KinSpaceComputations,
   type KinSpaceActionInput,
   type KinSpaceActionConfirm,
   KinSpaceCustomField,
-  KinWorkUpdateInput,
   kinSpaceAggregate,
+  kinSpaceChildId,
   kinSpaceBlockKit,
-  kinSpaceCanChoose,
   kinSpaceBlocks,
   kinSpaceVisibleBlocks,
   kinSpaceCurrencyOf,
@@ -54,6 +52,8 @@ import {
   type KinSpaceBlock,
   type KinSpaceBlockSummary,
   type KinSpaceCatalogue,
+  type KinSpaceChildRowsInput,
+  type KinSpaceChildMutateInput,
   type KinSpaceChangeInput,
   type KinSpaceChangeNote,
   type KinSpaceContext,
@@ -79,7 +79,7 @@ import {
   type KinSpaceValue,
   type KinSpaceValues,
   type KinSpaceView,
-  KinWorkPrincipal,
+  type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -105,30 +105,16 @@ import { KinRecords } from "../work/KinRecords.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { parseFields } from "../work/lists.ts";
 import * as Clients from "../work/ownerClients.ts";
-import { principalOfText } from "../work/projectSpine.ts";
-import * as Work from "../work/ownerWork.ts";
-import { asViewer, ownerWriter, viewerOf, writerOf } from "../work/ownerWork.ts";
-import { byKey, notFound, ownerZone, type RecordRow } from "../work/recordRows.ts";
+import { countedEntry, ownerZone } from "../work/recordRows.ts";
+import { checkFeatures, registerFeatures, encodeDefinition, listDef } from "../work/registers.ts";
 import {
-  isUnissuedDraft,
-  checkFeatures,
-  encodeDefinition,
-  listDef,
-  RegisterLinkViewer,
-} from "../work/registers.ts";
-import {
-  seenBy,
   crmSeenBy,
-  crmVisible,
   hasLiveTeamSession,
-  mayWriteProject,
+  seenBy,
   placesOf,
-  teamClients,
-  teamGuard,
   teamLists,
   viewerOfPeople,
   viewerSeesClients,
-  KIN_OWNER_LEVEL,
   type KinViewer,
 } from "../work/teamView.ts";
 import { toolNamesOf, type ToolNames } from "../work/toolNames.ts";
@@ -147,7 +133,7 @@ import {
 import { applyOps, describeOps } from "./patch.ts";
 import { planWorkFocus } from "./workFocusPaging.ts";
 import {
-  governedTransition,
+  baseRows,
   openWorkRecord,
   workFields,
   workRows,
@@ -240,6 +226,17 @@ interface Parsed {
     readonly lists: ReadonlyArray<KinSpaceList>;
   };
 }
+
+const unreadable = (parsed: Parsed | null | undefined) =>
+  parsed?.json != null && parsed.body === null;
+const layoutProblem = (rev: number) =>
+  refused(rev, [
+    {
+      code: "bad_value",
+      message:
+        "This host cannot read that layout. Update the host, restore a readable revision or reset to the starter layout.",
+    },
+  ]);
 
 interface Version extends Parsed {
   readonly via: string;
@@ -377,6 +374,7 @@ const current = Effect.fn("KinSpaces.current")(function* (
   orgId: KinOrgId,
   space: string,
   personId: Audience,
+  forShape = false,
 ) {
   const stored = yield* latest(orgId, space, personId);
   const preset = Object.hasOwn(KIN_SPACE_PRESETS, space) ? KIN_SPACE_PRESETS[space] : undefined;
@@ -384,7 +382,9 @@ const current = Effect.fn("KinSpaces.current")(function* (
   if (team?.archived && personId !== TEAM && !(yield* ownerLevel(orgId, personId)))
     return yield* unknownSpace;
   const effective = stored?.body != null ? stored : team;
-  const body = effective?.body ?? preset;
+  // A custom Space may have no preset. Only shape needs a recovery path to an older revision.
+  const body =
+    effective?.body ?? preset ?? (forShape && unreadable(stored) ? blankSpace("Space") : undefined);
   if (body === undefined) return yield* unknownSpace;
   return {
     space,
@@ -1395,9 +1395,9 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
     return yield* notHere;
   if (
     input.register &&
-    (!screenPerson ||
+    ((!screenPerson && !authoring) ||
       !team ||
-      authoring ||
+      creating !== undefined ||
       input.ops ||
       input.create ||
       input.editor ||
@@ -1497,7 +1497,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       }
       const now =
         creating === undefined
-          ? yield* current(orgId, space, audience).pipe(
+          ? yield* current(orgId, space, audience, true).pipe(
               Effect.catchIf(
                 (error) => !team && space.startsWith("team-") && error === unknownSpace,
                 () => Effect.fail(notHere),
@@ -1511,6 +1511,16 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
               custom: [],
               archived: false,
             };
+      if (
+        input.editor?.grant !== false &&
+        (unreadable(now.stored) || ("effective" in now && unreadable(now.effective))) &&
+        (input.restore === undefined ||
+          input.create ||
+          input.archive !== undefined ||
+          input.editor ||
+          input.register)
+      )
+        return layoutProblem(now.rev);
       if (!team && creating === undefined) {
         if (!(yield* spaceOpenTo(caller.person, viewer, now))) return yield* notHere;
         if (caller.audience && !(yield* spaceOpenTo(caller.person, caller.audience, now)))
@@ -1600,7 +1610,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       }
       if (now.archived) return yield* notHere;
       if (input.register) {
-        const { list, rev, computed, actions, lookups, children, rollups } = input.register;
+        const { list, rev } = input.register;
         if (!(yield* ownerLevel(orgId, personId)) || !kinSpaceListsRead(now.body).includes(list))
           return yield* notHere;
         const def = yield* resolveCustomRegister(orgId, viewer, list);
@@ -1608,17 +1618,23 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         if (def.rev !== rev) return yield* invalid("This list changed. Open it again.");
         const next = {
           ...def,
-          computed: computed ?? def.computed,
-          actions: actions ?? def.actions,
-          lookups: lookups ?? def.lookups,
-          children: children ?? def.children,
-          rollups: rollups ?? def.rollups,
+          ...registerFeatures(input.register),
         };
         const problem = checkFeatures(next);
         if (problem) return yield* problem;
-        const [updated] =
-          yield* sql`UPDATE kin_registers SET definition_json=${yield* encodeDefinition(next)}, rev=rev+1
-          WHERE org_id=${orgId} AND register_id=${def.id} AND rev=${rev} RETURNING rev`;
+        const encoded = yield* encodeDefinition(next);
+        const updated = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const [row] = yield* sql`UPDATE kin_registers SET definition_json=${encoded}, rev=rev+1
+              WHERE org_id=${orgId} AND register_id=${def.id} AND rev=${rev} RETURNING rev`;
+            if (!row) return false;
+            const { pruneRecordDiscussAccess } = yield* Effect.promise(
+              () => import("../work/taskDiscuss.ts"),
+            );
+            yield* pruneRecordDiscussAccess(orgId, { registerId: def.id });
+            return true;
+          }),
+        );
         if (!updated) return yield* invalid("This list changed. Open it again.");
         yield* refresh.touch(orgId, "workLists");
         return { ok: true as const, rev: now.rev, receipt: "List settings updated" };
@@ -1837,6 +1853,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
           back = yield* rawAt(orgId, space, audience, stepRev);
         }
         const landed = parsedOf(back?.json ?? null);
+        if (unreadable(landed)) return layoutProblem(now.rev);
         next = {
           body: landed.body,
           json: landed.body === null ? null : landed.json,
@@ -1855,6 +1872,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
             },
           ]);
         const landed = parsedOf(back.json);
+        if (unreadable(landed)) return layoutProblem(now.rev);
         next = {
           body: landed.body,
           json: landed.body === null ? null : landed.json,
@@ -1958,8 +1976,9 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
       const unchanged =
         next.body === null
           ? alreadyCleanStarter
-          : next.json ===
-            (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
+          : !unreadable(now.stored) &&
+            next.json ===
+              (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
       // Bringing a starter in that waits for its first record (`starterWaits`) keeps it the
       // starter, and is a change: it is what puts the space in their dock.
       const bringsIn =
@@ -3225,7 +3244,6 @@ const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
   bankStatement: "Open a request for a bank statement. No file is sent by the layout.",
   moneyBank:
     "Bank balance and status only. Place bankAlerts and bankStatement separately if requested.",
-  dealStages: "The company's deal stages, as Clients draws them.",
   deal: "On a deal's page: the whole deal, as Deals shows it, with its stage, value, history, people, notes, files and tasks, and Won and Lost for whoever may move it.",
   closedDeals:
     "The deals won and lost, newest first and a page at a time, each opening on the deal's page, where whoever may move it reopens it. Nothing shows while there are none.",
@@ -3328,413 +3346,36 @@ export const catalogue = Effect.fn("KinSpaces.catalogue")(function* (
   return yield* catalogueFor(people, orgId, yield* viewerFor(people, orgId));
 }, settled);
 
-const CLIENT_WRITES = new Set(["title", "source", "owner", "notes"]);
-const textOf = (value: KinSpaceValue | undefined) =>
-  value === undefined ? undefined : typeof value === "string" ? value : null;
-
-/** A change's values as Clients' writer takes them; anything else is refused in plain words. */
-const clientWrites = (values: KinSpaceValues) => {
-  const other = Object.keys(values).find((name) => !CLIENT_WRITES.has(name));
-  if (other !== undefined)
-    return invalid(
-      `${other} changes on its own or in Clients, not here. A space changes title, source, owner and notes.`,
-    );
-  const notText = Object.entries(values).find(
-    ([, value]) => value !== null && typeof value !== "string",
-  );
-  if (notText !== undefined) return invalid(`${notText[0]} takes text.`);
-  const title = textOf(values.title);
-  const source = textOf(values.source);
-  const notes = textOf(values.notes);
-  const ownerText = textOf(values.owner);
-  const owner = ownerText == null ? undefined : principalOfText(ownerText);
-  if (ownerText != null && owner === null)
-    return invalid("Looks after is a person or an agent of the company.");
-  return {
-    ...(title == null || title.trim() === "" ? {} : { name: title.trim() }),
-    ...(source === undefined ? {} : { source: source === null || source === "" ? null : source }),
-    ...(notes === undefined ? {} : { notes: notes ?? "" }),
-    ...(owner == null ? {} : { owner: owner as KinWorkPrincipal }),
-  };
-};
-
-const registerFilesOnBuiltin = (change: KinSpaceChangeInput["change"]) =>
-  (change._tag === "add" || change._tag === "edit") &&
-  change.files !== undefined &&
-  !isSpaceRegister(change.list);
-const decodePrincipal = Schema.decodeUnknownEffect(KinWorkPrincipal);
-const decodeUpdate = Schema.decodeUnknownEffect(KinWorkUpdateInput);
-/** A layout grant has no bearing on a value. Recheck the list's own edit rule at save. */
-const memberFieldEdit = Effect.fn("KinSpaces.memberFieldEdit")(function* (
-  { orgId, personId }: PersonIdentity,
-  list: KinSpaceList,
-  row: RecordRow,
-) {
-  const { recordId } = row;
-  if (list !== "work" && list !== "invoices" && !(yield* hasLiveTeamSession(orgId, personId)))
-    return false;
-  switch (list) {
-    case "work":
-      // Same probe as teamCan.edit; KinRecords separately validates the one generated field.
-      yield* teamGuard(orgId, personId, { row, changes: true, input: {} });
-      return true;
-    case "projects":
-      return yield* mayWriteProject(orgId, personId, row);
-    case "clients":
-      return (
-        row.ownerKind === "person" &&
-        row.ownerId === personId &&
-        (yield* teamClients(orgId, personId, [recordId])).has(recordId)
-      );
-    case "deals":
-      return (
-        Deals.canFor(viewerOfPeople([personId]), row).edit &&
-        (yield* crmVisible(orgId, personId, [recordId])).has(recordId)
-      );
-    case "invoices":
-      // KinRecords checks the entire patch with writerOf: on the project, with Money, a draft.
-      return row.state === "open";
-    default:
-      // A team list's entries change through Work (`change`), never as a space field.
-      return false;
-  }
-});
-
-/**
- * A record added, changed, removed or brought back, through its list's own writer under the
- * runner. A deal's stage changes through Deals' mover; nothing is deleted.
- */
-export const change = Effect.fn("KinSpaces.change")(function* (
+export const prepareChange = Effect.fn("KinSpaces.prepareChange")(function* (
   caller: SpaceCaller,
   input: KinSpaceChangeInput,
 ) {
   const { orgId } = input;
   const { personId } = yield* personIn([caller.person], orgId);
   const held = yield* current(orgId, input.space, personId);
-  const reader = yield* viewerFor(caller.people, orgId);
-  if (!(yield* spaceOpenTo(caller.person, reader, held))) return yield* unknownSpace;
-  const { body, archived } = held;
-  if (archived) return yield* notHere;
-  if (!kinSpaceListsRead(body).includes(input.change.list))
+  const viewer = yield* viewerFor(caller.people, orgId);
+  if (!(yield* spaceOpenTo(caller.person, viewer, held))) return yield* unknownSpace;
+  if (held.archived) return yield* notHere;
+  if (!kinSpaceListsRead(held.body).includes(input.change.list))
     return yield* invalid(`This space doesn't show ${input.change.list}.`);
+  return yield* canonicalWrite(caller, input, viewer, held.custom);
+}, settled);
+
+export const change = Effect.fn("KinSpaces.change")(function* (
+  caller: SpaceCaller,
+  input: KinSpaceChangeInput,
+) {
+  const { name, ...audit } = writeAudit(input);
   const ops = yield* Operations.resolve();
-  const c = input.change;
-  if (registerFilesOnBuiltin(c)) return yield* invalid("Choose a file field on a team list.");
-  if (c.list === "list:expenses") return yield* invalid("Edit an expense in Money.");
-  const register = kinSpaceRegisterId(c.list);
-  const editsCustom =
-    c._tag === "edit" && Object.keys(c.values).some((name) => name.startsWith("xSpace"));
-  const payment = c._tag === "recordPayment" || c._tag === "voidPayment";
-  if (register !== null || c.list === "work" || c.list === "invoices" || payment || editsCustom) {
-    // Only the person on their own screen; a key or an agent changes entries through Work's tools.
-    if (
-      caller.operations.actor.kind !== "person" ||
-      caller.operations.via !== "rpc" ||
-      caller.operations.actor.personId !== personId ||
-      (yield* CodingAgentCall) !== undefined
-    )
-      return yield* notHere;
-  }
-  if (payment || (c.list === "invoices" && c._tag === "edit" && !editsCustom)) {
-    const result = yield* ops.run("record.edit", caller.operations, {
-      target: c.key,
-      args: { space: input.space, list: c.list, key: c.key, action: c._tag },
-      execute: Effect.fn("KinSpaces.changeMoney")(function* () {
-        const viewer = yield* viewerFor(caller.people, orgId);
-        const currentSpace = yield* current(orgId, input.space, personId);
-        if (
-          currentSpace.archived ||
-          !(yield* spaceOpenTo(caller.person, viewer, currentSpace)) ||
-          !kinSpaceListsRead(currentSpace.body).includes(c.list)
-        )
-          return yield* notHere;
-        const sql = yield* SqlClient.SqlClient;
-        if (c.list === "invoices") {
-          if (!(yield* workFields(orgId, viewer, "invoices"))) return yield* notHere;
-        } else if (
-          !register ||
-          !(yield* registerFields(orgId, viewer, c.list)) ||
-          !(yield* listDef(orgId, register))?.payments
-        )
-          return yield* notHere;
-        const [record] = yield* sql<{
-          rev: number;
-          state: string;
-          fieldsJson: string;
-        }>`SELECT r.rev,r.state,r.fields_json AS fieldsJson FROM kin_records r
-          WHERE r.org_id=${orgId} AND r.register_id=${register ?? c.list} AND r.key=${c.key}
-          AND r.confirmed=1 AND r.state <> 'dropped' AND ${seenBy(sql, viewer)}`;
-        if (!record) return yield* notFound(c.key);
-        if (c._tag === "edit") {
-          if (Object.keys(c.values).length !== 1 || !Object.hasOwn(c.values, "amount") || c.files)
-            return yield* invalid("Change only the invoice amount.");
-          if (record.rev !== c.rev)
-            return yield* new KinChatError({
-              reason: "conflict",
-              message: "The invoice changed. Read it again.",
-            });
-          if (
-            viewer._tag !== "ownerLevel" ||
-            !(yield* isUnissuedDraft(orgId, { ...record, registerId: c.list }))
-          )
-            return yield* notHere;
-          const asked = yield* decodeUpdate({
-            orgId,
-            key: c.key,
-            rev: c.rev,
-            amount: c.values.amount,
-          }).pipe(Effect.mapError(() => invalid("Check the invoice amount.")));
-          const row = yield* Work.update(caller.people, asked);
-          return { key: row.key, rev: row.rev };
-        }
-        yield* Work.booksHolder(caller.people, orgId);
-        const row =
-          c._tag === "recordPayment"
-            ? yield* Money.recordPayment(caller.people, { ...c, orgId })
-            : yield* Money.voidPayment(caller.people, { ...c, orgId });
-        return { key: row.key, rev: row.rev };
-      }),
-    });
-    return result.value;
-  }
-  if (register !== null) {
-    if (c._tag === "remove" || c._tag === "restore")
-      return yield* invalid("Open the entry to archive it or bring it back.");
-    const outcome = yield* ops.run(
-      c._tag === "add" ? "record.add" : "record.edit",
-      caller.operations,
-      {
-        target: c._tag === "add" ? input.space : c.key,
-        args: {
-          space: input.space,
-          list: c.list,
-          ...(c._tag === "edit" ? { key: c.key } : {}),
-          fields: [...Object.keys(c.values), ...Object.keys(c.files ?? {})].sort(),
-        },
-        execute: Effect.fn("KinSpaces.changeEntry")(function* () {
-          yield* personIn([caller.person], orgId);
-          const now = yield* current(orgId, input.space, personId);
-          if (now.archived || !kinSpaceListsRead(now.body).includes(c.list))
-            return yield* invalid("This list is no longer in this space.");
-          const viewer = yield* viewerFor(caller.people, orgId);
-          if (!(yield* spaceOpenTo(caller.person, viewer, now))) return yield* notHere;
-          const fields = yield* registerFields(orgId, viewer, c.list);
-          const def = fields ? yield* listDef(orgId, register) : undefined;
-          if (!fields || !def) return yield* notHere;
-          if (def.payments || def.visibility?.requiresBooks)
-            yield* Work.booksHolder(caller.people, orgId);
-          const patch = yield* entryPatch(orgId, viewer, c, fields, def);
-          if (c._tag === "add") {
-            const made = yield* decodeEntryCreate({
-              ...patch,
-              orgId,
-              list: register,
-              clientRequestId: c.clientRequestId,
-            }).pipe(Effect.mapError(() => invalid("A value doesn't fit this list.")));
-            const row = yield* Work.create(caller.people, made).pipe(
-              Effect.provideService(RegisterLinkViewer, viewer),
-            );
-            return { key: row.key, rev: row.rev };
-          }
-          const record = yield* byKey(orgId, c.key);
-          if (!record || record.registerId !== register) return yield* notFound(c.key);
-          if (yield* governedTransition(orgId, viewer, def, c.key, patch))
-            return yield* invalid("Use the list action for this change.");
-          if ("owner" in patch) {
-            if (Object.keys(patch).length !== 1)
-              return yield* invalid("Change the owner separately.");
-            const to = yield* decodePrincipal(patch.owner).pipe(
-              Effect.mapError(() => invalid("Choose an owner.")),
-            );
-            const row = yield* Work.assign(caller.people, { orgId, key: c.key, rev: c.rev, to });
-            return { key: row.key, rev: row.rev };
-          }
-          const asked = yield* decodeUpdate({ ...patch, orgId, key: c.key, rev: c.rev }).pipe(
-            Effect.mapError(() => invalid("A value doesn't fit this list.")),
-          );
-          const row = yield* Work.update(caller.people, asked).pipe(
-            Effect.provideService(RegisterLinkViewer, viewer),
-          );
-          return { key: row.key, rev: row.rev };
-        }),
-      },
-    );
-    return outcome.value;
-  }
-  if (editsCustom && c._tag === "edit") {
-    const names = Object.keys(c.values);
-    const name = names[0]!;
-    const value = c.values[name] === "" ? null : c.values[name];
-    if (names.length !== 1) return yield* invalid("Change one space field at a time.");
-    const actor = yield* viewerOf([caller.person], orgId);
-    const viewer = actor.teammate ? viewerOfPeople([personId]) : KIN_OWNER_LEVEL;
-    const outcome = yield* ops.run("record.edit", caller.operations, {
-      target: c.key,
-      args: { space: input.space, list: c.list, key: c.key, fields: [name] },
-      execute: () =>
-        asViewer(
-          actor,
-          Effect.gen(function* () {
-            yield* personIn([caller.person], orgId);
-            if (!(yield* homeOpenTo(orgId, viewer, input.space))) return yield* unknownSpace;
-            const currentSpace = yield* current(orgId, input.space, personId);
-            const field = customFor(currentSpace.custom, c.list).find((one) => one.name === name);
-            if (
-              !field ||
-              currentSpace.archived ||
-              !kinSpaceListsRead(currentSpace.body).includes(c.list)
-            )
-              return yield* invalid("This field is no longer available.");
-            const visible =
-              c.list === "clients" || c.list === "deals"
-                ? (yield* sectionOnFor(orgId, c.list)) && (yield* Clients.switchedOn(orgId, viewer))
-                : yield* workFields(orgId, viewer, c.list);
-            if (!visible) return yield* notHere;
-            const record = yield* byKey(orgId, c.key);
-            if (
-              !record ||
-              record.registerId !== c.list ||
-              record.confirmed !== 1 ||
-              record.state === "dropped" ||
-              (c.list === "deals" && record.state !== "open") ||
-              (actor.teammate && !(yield* memberFieldEdit(actor.person, c.list, record)))
-            )
-              return yield* notFound(c.key);
-            if (
-              field.format === "date" &&
-              value !== null &&
-              (typeof value !== "string" || !isCalendarDay(value))
-            )
-              return yield* invalid("Enter a date as YYYY-MM-DD, like 2028-02-29.");
-            if (value !== null && typeof value !== "string")
-              return yield* invalid("Change one space field at a time.");
-            const records = yield* KinRecords;
-            const row = yield* records.update(
-              orgId,
-              {
-                ...(c.list === "invoices" ? writerOf(actor) : ownerWriter(actor.person)),
-                spaceField: field,
-                ...(actor.teammate && c.list === "clients" ? { namesSeenBy: personId } : {}),
-                ...(c.list === "deals" ? { deal: true as const } : {}),
-              },
-              c.key,
-              { fields: { [name]: value } },
-              c.rev,
-            );
-            return { key: row.key, rev: row.rev };
-          }),
-        ),
-    });
-    return outcome.value;
-  }
-  if (c.list === "work" && c._tag === "edit") {
-    const [field, ...more] = Object.keys(c.values);
-    if (more.length || (field !== "title" && field !== "state"))
-      return yield* invalid("Change the task name or status one at a time.");
-    if (!kinSpaceCanChoose(c.list, field, kinSpaceValueKey(c.values[field])))
-      return yield* invalid("Drop a task from its own page.");
-    const asked = yield* decodeUpdate({
-      orgId,
-      key: c.key,
-      rev: c.rev,
-      [field]: c.values[field],
-    }).pipe(Effect.mapError(() => invalid("Check the task name or status.")));
-    const result = yield* ops.run("work.update", caller.operations, {
-      target: c.key,
-      args: Operations.summarizeWorkUpdateArgs(c.key, asked),
-      execute: Effect.fn("KinSpaces.changeTask")(function* () {
-        const now = yield* current(orgId, input.space, personId);
-        if (now.archived || !kinSpaceListsRead(now.body).includes("work")) return yield* notHere;
-        const record = yield* byKey(orgId, c.key);
-        if (record?.registerId !== "work") return yield* notHere;
-        return yield* Work.update(caller.people, asked);
-      }),
-    });
-    return { key: result.value.key, rev: result.value.rev };
-  }
-  if (c.list === "deals") {
-    if (c._tag !== "edit")
-      return yield* invalid("A deal is added through its own form, and won or lost on its page.");
-    const other = Object.keys(c.values).find((name) => name !== "stage");
-    const stage = c.values.stage;
-    if (other !== undefined || typeof stage !== "string")
-      return yield* invalid(
-        "A space moves a deal between stages; the rest changes on its own page.",
-      );
-    const { stages } = yield* stagesOf(orgId);
-    if (!stages.some((one) => one.id === stage))
-      return yield* invalid(`Stage is one of ${stages.map((one) => one.name).join(", ")}.`);
-    const outcome = yield* ops.run("deals.move", caller.operations, {
-      target: c.key,
-      args: { space: input.space, key: c.key, stage },
-      execute: () =>
-        Deals.move(caller.people, {
-          orgId,
-          key: c.key,
-          rev: c.rev,
-          to: { _tag: "stage", stage: KinDealStageId.make(stage) },
-        }),
-    });
-    return { key: outcome.value.deal.key, rev: outcome.value.deal.rev };
-  }
-  if (c.list !== "clients") return yield* invalid("Open the record to change it.");
-  switch (c._tag) {
-    case "add": {
-      const kind = textOf(c.values.kind);
-      const fields = clientWrites(
-        Object.fromEntries(Object.entries(c.values).filter(([name]) => name !== "kind")),
-      );
-      if (isChatError(fields)) return yield* fields;
-      if (fields.name === undefined) return yield* invalid("A new one needs a name.");
-      const { name, ...rest } = fields;
-      const outcome = yield* ops.run("record.add", caller.operations, {
-        target: input.space,
-        args: { space: input.space, list: "clients", fields: Object.keys(c.values).sort() },
-        execute: () =>
-          Clients.createParty(caller.people, {
-            orgId,
-            name,
-            ...(kind === "prospect"
-              ? { prospect: true }
-              : kind === "vendor"
-                ? { kind: "vendor" as const }
-                : {}),
-            ...(rest.source == null ? {} : { source: rest.source }),
-            ...(rest.notes === undefined || rest.notes === "" ? {} : { notes: rest.notes }),
-            ...(rest.owner === undefined ? {} : { owner: rest.owner }),
-            clientRequestId: c.clientRequestId,
-          }),
-      });
-      return { key: outcome.value.key, rev: outcome.value.rev };
-    }
-    case "edit": {
-      const fields = clientWrites(c.values);
-      if (isChatError(fields)) return yield* fields;
-      const outcome = yield* ops.run("record.edit", caller.operations, {
-        target: c.key,
-        args: { space: input.space, key: c.key, fields: Object.keys(c.values).sort() },
-        execute: () =>
-          Clients.updateParty(caller.people, { orgId, key: c.key, rev: c.rev, ...fields }),
-      });
-      return { key: outcome.value.key, rev: outcome.value.rev };
-    }
-    case "remove":
-    case "restore": {
-      const outcome = yield* ops.run("record.edit", caller.operations, {
-        operation: c._tag === "remove" ? "record.remove" : "record.restore",
-        target: c.key,
-        args: { space: input.space, key: c.key },
-        execute: () =>
-          Clients.updateParty(caller.people, {
-            orgId,
-            key: c.key,
-            rev: c.rev,
-            active: c._tag === "restore",
-          }),
-      });
-      return { key: outcome.value.key, rev: outcome.value.rev };
-    }
-  }
+  const result = yield* ops.run(name, caller.operations, {
+    ...audit,
+    execute: Effect.fn("KinSpaces.executeChange")(function* () {
+      const save = yield* prepareChange(caller, input);
+      const { key, rev } = yield* save;
+      return { key, rev };
+    }),
+  });
+  return result.value;
 }, settled);
 
 const BATCH_WINDOW = Duration.millis(50);
@@ -3792,6 +3433,132 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
       );
     }),
   );
+
+const childTarget = Effect.fn("KinSpaces.childTarget")(function* (
+  people: readonly PersonIdentity[],
+  { orgId, space, parentKey, childId }: KinSpaceChildRowsInput,
+) {
+  const person = yield* personIn(people, orgId);
+  const viewer = yield* viewerFor(people, orgId);
+  if (
+    (yield* CodingAgentCall) !== undefined ||
+    (viewer._tag === "people" && !(yield* hasLiveTeamSession(orgId, person.personId)))
+  )
+    return yield* notHere;
+  const held = yield* current(orgId, space, person.personId);
+  if (held.archived || !(yield* spaceOpenTo(person, viewer, held))) return yield* notHere;
+  const sql = yield* SqlClient.SqlClient;
+  const [parent] = yield* sql<{
+    id: string;
+    list: string;
+  }>`SELECT r.record_id AS id,r.register_id AS list
+    FROM kin_records r WHERE r.org_id=${orgId} AND r.key=${parentKey}
+      AND ${countedEntry(sql)} AND ${seenBy(sql, viewer)}`;
+  if (!parent || !kinSpaceListsRead(held.body).includes(`list:${parent.list}`))
+    return yield* notHere;
+  const def = yield* resolveCustomRegister(orgId, viewer, `list:${parent.list}`);
+  const spec = def?.children?.find((one) => kinSpaceChildId(one) === childId);
+  if (!def || !spec) return yield* notHere;
+  const table = yield* childPlan(orgId, viewer, def, spec);
+  if (!table) return yield* notHere;
+  return { viewer, table, parent, spec };
+});
+
+export const childRows = Effect.fn("KinSpaces.childRows")(
+  function* (people: readonly PersonIdentity[], input: KinSpaceChildRowsInput) {
+    if (input.limit !== undefined && !Number.isInteger(input.limit))
+      return yield* invalid("Choose a page size.");
+    const offset = yield* offsetOf(input.cursor);
+    const { viewer, table } = yield* childTarget(people, input);
+    return yield* childPage(
+      input.orgId,
+      viewer,
+      table,
+      input.parentKey,
+      baseRows,
+      offset,
+      input.limit,
+    );
+  },
+  (effect) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+  settled,
+);
+
+const childConflict = new KinChatError({
+  reason: "conflict",
+  message: "This line changed. Open it again.",
+});
+export const childMutate = Effect.fn("KinSpaces.childMutate")(
+  function* (people: readonly PersonIdentity[], input: KinSpaceChildMutateInput) {
+    const { orgId, space, parentKey, clientRequestId, op } = input;
+    const caller = personCaller(people, orgId, "kin.spaces.change");
+    if (isChatError(caller)) return yield* caller;
+    const { viewer, table, parent, spec } = yield* childTarget(people, input);
+    const { list, via, editableFields } = table;
+    if (!table.can[op]) return yield* notHere;
+    if (
+      input.op !== "remove" &&
+      (Object.keys(input.fields).some((name) => name === via || !editableFields.includes(name)) ||
+        input.fields.state === "dropped")
+    )
+      return yield* notHere;
+    const sql = yield* SqlClient.SqlClient;
+    // The operation row doubles as the receipt. Resolve both permissions and the live link
+    // even on replay; the original answer and the write commit in the same transaction.
+    const opId = "child_" + (yield* payloadHashOf([caller.person.personId, clientRequestId]));
+    const hash = yield* payloadHashOf(input);
+    const [prior] = yield* sql<{ hash: string; key: string; rev: number }>`SELECT
+    json_extract(args_json,'$.hash') AS hash, json_extract(args_json,'$.key') AS key,
+    json_extract(args_json,'$.rev') AS rev FROM kin_operations
+    WHERE org_id=${orgId} AND op_id=${opId} AND status='ok'`;
+    if (prior && prior.hash !== hash) return yield* childConflict;
+    const key = input.op === "add" ? prior?.key : input.childKey;
+    if (key) {
+      const [bound] = yield* sql<{ rev: number }>`SELECT r.rev FROM kin_records r
+      WHERE r.org_id=${orgId} AND r.register_id=${spec.from} AND r.key=${key}
+        AND json_extract(r.fields_json,${"$." + via})=${parent.id}
+        AND ${countedEntry(sql, prior ? ["dropped"] : undefined)} AND ${seenBy(sql, viewer)}`;
+      if (!bound) return yield* notHere;
+      if (!prior && input.op !== "add" && input.rev !== bound.rev) return yield* childConflict;
+    }
+    if (prior) return { key: prior.key, rev: prior.rev };
+    const change: KinSpaceChangeInput["change"] =
+      input.op === "add"
+        ? {
+            _tag: "add",
+            list,
+            clientRequestId: opId,
+            values: { ...input.fields, [via]: parentKey },
+          }
+        : {
+            _tag: "edit",
+            list,
+            rev: input.rev,
+            key: input.childKey,
+            values: input.op === "remove" ? { state: "dropped" } : input.fields,
+          };
+    const args = { hash, space, parentKey, childId: input.childId, op };
+    const ops = yield* Operations.resolve();
+    const result = yield* ops.run(
+      op === "add" ? "record.add" : "record.edit",
+      { ...caller.operations, opId },
+      {
+        operation: "kin_space.child." + op,
+        target: parentKey,
+        args,
+        execute: Effect.fn("KinSpaces.executeChild")(function* () {
+          const save = yield* canonicalWrite(caller, { orgId, space, change }, viewer, []);
+          const { key, rev } = yield* save;
+          Object.assign(args, { key, rev });
+          return { key, rev };
+        }),
+      },
+    );
+    return result.value;
+  },
+  (effect) => Effect.flatMap(SqlClient.SqlClient, (sql) => sql.withTransaction(effect)),
+  settled,
+);
 
 const actionSpace = Effect.fn("KinSpaces.actionSpace")(function* (
   people: readonly PersonIdentity[],

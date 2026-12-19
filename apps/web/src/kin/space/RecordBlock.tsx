@@ -106,7 +106,9 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
   const properties = kinSpaceRecordProperties(fields, block.fields, !!panel);
   const extras = kinSpaceRecordExtras(kit, block);
   const related =
-    extras.commands || extras.tables.length ? <RecordExtras kit={kit} {...extras} /> : null;
+    extras.commands || extras.tables.length || extras.record ? (
+      <RecordExtras kit={kit} {...extras} />
+    ) : null;
   if (panel) {
     return (
       <>
@@ -117,7 +119,10 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
       </>
     );
   }
-  const recordText = selected ? kinSpaceRecordText(selected, kit.amount) : "";
+  // A custom record's steps are ticked in its own checklist, not read as text.
+  const recordText = selected
+    ? kinSpaceRecordText(selected, kit.amount, { steps: !extras.record?.checklist })
+    : "";
   const titleField =
     properties.find((field) => field.name === "title") ??
     properties.find((field) => field.name === "name");

@@ -159,6 +159,23 @@ export const KinRegisterAction = Schema.Struct({
     KinListFieldKey,
     Schema.NullOr(Schema.Union([KinTrimmedText, Schema.Finite, KinMoney])),
   ),
+  inputs: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        field: KinListFieldKey,
+        required: Schema.optional(Schema.Boolean),
+        label: Schema.optional(Label),
+      }),
+    ).check(Schema.isMaxLength(20)),
+  ),
+  issueNumber: Schema.optional(Schema.Struct({ prefix: KinNumberingRule.fields.prefix })),
+  spawn: Schema.optional(
+    Schema.Struct({
+      list: KinListId,
+      titleTemplate: KinTrimmedText.check(Schema.isMaxLength(240)),
+      linkField: Schema.optional(KinListFieldKey),
+    }),
+  ),
   requiresConfirm: Schema.Boolean,
 });
 export type KinRegisterAction = typeof KinRegisterAction.Type;
@@ -171,6 +188,22 @@ export const KinListRollup = Schema.Struct({
   field: Schema.optional(KinComputedName),
 });
 
+export const KinRegisterChildSpec = Schema.Struct({
+  from: KinListId,
+  via: KinListFieldKey,
+  label: Label,
+  columns: Schema.Array(KinComputedName).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
+  writable: Schema.optional(
+    Schema.Struct({
+      add: Schema.optional(Schema.Boolean),
+      edit: Schema.optional(Schema.Boolean),
+      remove: Schema.optional(Schema.Boolean),
+      fields: Schema.optional(Schema.Array(KinListFieldKey).check(Schema.isMaxLength(24))),
+    }),
+  ),
+});
+export type KinRegisterChildSpec = typeof KinRegisterChildSpec.Type;
+
 export const KinRegisterFeatures = {
   computed: Schema.optional(Schema.Array(KinComputedField).check(Schema.isMaxLength(24))),
   actions: Schema.optional(Schema.Array(KinRegisterAction).check(Schema.isMaxLength(12))),
@@ -179,16 +212,9 @@ export const KinRegisterFeatures = {
       Schema.isMaxLength(12),
     ),
   ),
-  children: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        from: KinListId,
-        via: KinListFieldKey,
-        label: Label,
-        columns: Schema.Array(KinComputedName).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
-      }),
-    ).check(Schema.isMaxLength(8)),
-  ),
+  children: Schema.optional(Schema.Array(KinRegisterChildSpec).check(Schema.isMaxLength(8))),
+  discussion: Schema.optional(Schema.Boolean),
+  steps: Schema.optional(Schema.Boolean),
 };
 export const KinListDefinition = Schema.Struct({
   ...KinRegisterFeatures,
@@ -387,6 +413,8 @@ export const KIN_LISTS_NEVER_TEAM = [
  * entries, a retired field keeps its values. Each has its way back. Built-in lists are refused.
  */
 export const KinListUpdateInput = Schema.Struct({
+  ...KinRegisterFeatures,
+  rollups: KinListDefinition.fields.rollups,
   orgId: KinOrgId,
   list: KinListId,
   rev: NonNegativeInt,
@@ -436,6 +464,7 @@ export type KinListNewFieldType = typeof KinListNewFieldType.Type;
  * and Avalon Flow's own lists.
  */
 export const KinListDefineInput = Schema.Struct({
+  ...KinRegisterFeatures,
   visibility: KinListDefinition.fields.visibility,
   rollups: KinListDefinition.fields.rollups,
   orgId: KinOrgId,

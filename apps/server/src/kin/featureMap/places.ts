@@ -2901,6 +2901,33 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-record-children",
+    "name": "Add, change or remove a record's child rows",
+    "synonyms": [
+      "Line items",
+      "Child table",
+      "Related rows",
+      "Load more rows"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinBarPlaces",
+      "KinSpace"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "A child table pages past its first rows. Add, edit and remove appear only where the host allows them for this reader, and a row changed meanwhile is reloaded before trying again.",
+    "form": false
+  },
+  {
     "id": "space-archive",
     "name": "Archive or restore a Space",
     "synonyms": [

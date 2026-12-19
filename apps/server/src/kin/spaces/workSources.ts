@@ -18,6 +18,7 @@ import {
   registerChildren,
   registerFieldsWithLookups,
 } from "./registerRelations.ts";
+import { needsConfirm, spawnTarget } from "./actionEffects.ts";
 import { allowedNextStates } from "../work/listMoves.ts";
 import { customValues } from "./customFields.ts";
 import {
@@ -384,14 +385,24 @@ export const baseRows = Effect.fn("KinSpaces.baseRows")(function* (
         : [];
     const parties = readParty ? yield* resolveWorkParties(orgId, viewer, rows) : undefined;
     const can =
-      !relation && member && list !== "projects" && rows.length
+      (!relation || paged) && member && list !== "projects" && rows.length
         ? yield* teamCan(
             orgId,
             member,
             rows.flatMap(({ recordId, key, state, owner, draft }) => {
               if (list === "invoices" && !draft) return [];
               const who = storedPrincipal(owner);
-              return who ? [{ recordId, key, state, owner: who, states: [] }] : [];
+              return who
+                ? [
+                    {
+                      recordId,
+                      key,
+                      state,
+                      owner: who,
+                      states: relation ? ["dropped" as const] : [],
+                    },
+                  ]
+                : [];
             }),
           )
         : undefined;
@@ -430,7 +441,12 @@ export const baseRows = Effect.fn("KinSpaces.baseRows")(function* (
               (list === "projects"
                 ? projectEditor && row.owner === `person:${member}` && !row.private
                 : can?.get(row.recordId)?.edit === true)),
-          remove: false,
+          remove:
+            !!relation &&
+            writes &&
+            (viewer._tag === "ownerLevel" ||
+              can?.get(row.recordId)?.states.includes("dropped") === true) &&
+            (!customDef?.moves || allowedNextStates(customDef, row.state).includes("dropped")),
           ...(customDef?.moves ? { states: allowedNextStates(customDef, row.state) } : {}),
         },
         ...(expenses || row.private || party?.private || privateLink || list === "invoices"
@@ -531,6 +547,13 @@ export const governedTransition = Effect.fn("KinSpaces.governedTransition")(func
 ) {
   const actions = def.actions ?? [];
   if (!actions.length) return false;
+  if (
+    actions.some((action) => action.issueNumber) &&
+    input.fields &&
+    typeof input.fields === "object" &&
+    Object.hasOwn(input.fields, "number")
+  )
+    return true;
   const matches = actions.filter((action) => matchesActionPatch(action, input));
   const withWhen = actions.filter((action) => action.when !== undefined);
   if (!matches.length && !withWhen.length) return false;
@@ -676,8 +699,14 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
     const fields = computation(plan.fields, customDef.computed).fields;
     for (const action of customDef.actions) {
       if (yield* actionAvailable(orgId, viewer, customDef, row, fields, action)) {
-        const { id, label, requiresConfirm } = action;
-        actions.push({ id, label, requiresConfirm });
+        if (action.spawn && !(yield* spawnTarget(orgId, viewer, customDef, action.spawn))) continue;
+        const { id, label } = action;
+        actions.push({
+          id,
+          label,
+          requiresConfirm: needsConfirm(action),
+          ...(action.inputs && { inputs: action.inputs }),
+        });
       }
     }
   }
@@ -685,11 +714,21 @@ export const openWorkRecord = Effect.fn("KinSpaces.openWorkRecord")(function* (
   return {
     list,
     row,
+    ...(customDef && (customDef.discussion !== undefined || customDef.steps !== undefined)
+      ? {
+          discussion: customDef.discussion === true,
+          steps: customDef.steps === true,
+          can: {
+            discuss: customDef.discussion === true && !viewer.keyed,
+            steps: customDef.steps === true && row.can.edit,
+          },
+        }
+      : {}),
     ...(actions.length ? { actions } : {}),
     ...(children.length ? { children } : {}),
     ...(source.shownNotes.trim() ? { brief: source.shownNotes.trim() } : {}),
     ...(list === "work" && source.urgent ? { urgent: true as const } : {}),
-    ...(checklist.length ? { checklist } : {}),
+    ...(checklist.length && (!customDef || customDef.steps === true) ? { checklist } : {}),
     ...(project ? { project } : {}),
     ...(party ? { party } : {}),
     ...(milestone ? { milestone: milestone.title } : {}),

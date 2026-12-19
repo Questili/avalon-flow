@@ -6,10 +6,12 @@ import {
   type KinRegisterVisibility,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { alreadyIssued } from "../gendocs/numbering.ts";
+import { byKey } from "../work/recordRows.ts";
 import { holds } from "../people/handoverRows.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
-import { placesOf, type KinViewer } from "../work/teamView.ts";
-import { actionApplies, type ListDef } from "../work/registers.ts";
+import { hasLiveTeamSession, placesOf, type KinViewer } from "../work/teamView.ts";
+import { actionApplies, numberingOf, type ListDef } from "../work/registers.ts";
 
 const defaults: KinRegisterVisibility = {
   place: "none",
@@ -55,6 +57,21 @@ export const registerOpen = Effect.fn("KinSpaces.registerOpen")(function* (
   return true;
 });
 
+export const canWriteRegister = Effect.fn("KinSpaces.canWriteRegister")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+  def?: ListDef,
+) {
+  if (viewer.keyed) return false;
+  if (viewer._tag === "ownerLevel") return true;
+  const [person] = viewer.people;
+  if (!person || viewer.people.length !== 1 || !(yield* hasLiveTeamSession(orgId, person)))
+    return false;
+  return (
+    !(def?.payments || def?.visibility?.requiresBooks) || (yield* holds(orgId, person, "books"))
+  );
+});
+
 export const actionGateAllowed = Effect.fn("KinSpaces.actionGateAllowed")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
@@ -83,6 +100,7 @@ export const actionAvailable = Effect.fn("KinSpaces.actionAvailable")(function* 
     !row.can.edit ||
     !actionApplies(action, row.values) ||
     (action.when && !fields.some((f) => f.name === action.when?.field)) ||
+    action.inputs?.some(({ field }) => !fields.some((f) => f.name === field && f.writes)) ||
     Object.keys(action.patch).some(
       (name) => name === "owner" || !fields.some((f) => f.name === name && f.writes),
     ) ||
@@ -91,5 +109,15 @@ export const actionAvailable = Effect.fn("KinSpaces.actionAvailable")(function* 
         (row.can.states && !row.can.states.some((s) => s === action.patch.state))))
   )
     return false;
-  return yield* actionGateAllowed(orgId, viewer, def, action);
+  if (!(yield* actionGateAllowed(orgId, viewer, def, action))) return false;
+  if (!action.issueNumber) return true;
+  // Configured billing series still require the same owner-level tap as Money.issue.
+  const rule = numberingOf(def);
+  if (rule && (viewer._tag !== "ownerLevel" || rule.prefix !== action.issueNumber.prefix))
+    return false;
+  const number = def.fields.find((field) => field.key === "number");
+  if (number && (number.retired || number.type !== "text" || row.values.number !== null))
+    return false;
+  const record = yield* byKey(orgId, row.key);
+  return !!record && !(yield* alreadyIssued(orgId, record));
 });

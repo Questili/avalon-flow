@@ -189,6 +189,7 @@ import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import {
   actorCanSeeChat,
+  discussionRecordId,
   personCanReadChat,
   repliesForViewer,
   sightOf,
@@ -3055,6 +3056,21 @@ const make = Effect.gen(function* () {
   ) {
     if (entries.length === 0) return [];
     const { orgId, personId } = identity;
+    const recordIds = entries.flatMap(({ chat }) => discussionRecordId(chat.teamId) ?? []);
+    const refs = new Map<string, NonNullable<KinChat["recordRef"]>>();
+    if (recordIds.length) {
+      const records = yield* sql<{
+        recordId: string;
+        registerId: string;
+        key: string;
+        title: string;
+      }>`
+        SELECT record_id AS "recordId", register_id AS "registerId", key, title
+        FROM kin_records WHERE org_id = ${orgId} AND record_id IN ${sql.in(recordIds)}`.pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatService.recordRefs")),
+      );
+      for (const { recordId, ...ref } of records) refs.set(recordId, ref);
+    }
     const history = yield* repo.previewCandidates({
       orgId,
       personId,
@@ -3168,6 +3184,7 @@ const make = Effect.gen(function* () {
       const { authorId, otherId } = labels[index]!;
       const authorName = authorId === undefined ? undefined : names.get(authorId);
       const otherName = otherId === undefined ? undefined : names.get(otherId);
+      const recordRef = refs.get(discussionRecordId(chat.teamId) ?? "");
       const corrected = activity.get(chat.chatId);
       const lines = Option.isSome(presence) ? presence.value.lines(orgId, chat.chatId) : [];
       const activeWakeups = lines
@@ -3175,6 +3192,7 @@ const make = Effect.gen(function* () {
         .map(({ agentId, wakeupId }) => ({ agentId, wakeupId }));
       return {
         ...chat,
+        ...(recordRef && { recordRef }),
         lastMessageAt: corrected === undefined ? chat.lastMessageAt : corrected.at,
         ...(otherName === undefined ? {} : { title: otherName }),
         // A group carries only the viewer's membership; a pair also says who it is with.
@@ -4712,8 +4730,15 @@ const make = Effect.gen(function* () {
                 if (event.type === "member.removed") {
                   // A task chat's leaver may have just lost sight of the task: its title, step and
                   // holder stay behind, so the row says only that the chat is gone.
-                  const { task, ...chat } = yield* requireRecord(repo.getChat(event.member));
-                  const hidden = task === undefined ? {} : { title: null, lastMessageAt: null };
+                  const {
+                    task,
+                    recordRef: _recordRef,
+                    ...chat
+                  } = yield* requireRecord(repo.getChat(event.member));
+                  const hidden =
+                    task === undefined && discussionRecordId(chat.teamId) === null
+                      ? {}
+                      : { title: null, lastMessageAt: null };
                   return {
                     _tag: "chat" as const,
                     chat: {

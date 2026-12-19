@@ -42,7 +42,7 @@ import { keptFileId } from "../chat/attachmentIds.ts";
 import { typedBy } from "../chat/keySent.ts";
 import { ownerLevelPeople } from "../people/KinAccess.ts";
 import { billedParty, billingClientFromProject } from "./billTo.ts";
-import { fieldList, fieldText, listNameOf, parseFields } from "./lists.ts";
+import { fieldList, fieldText, isBuiltIn, listNameOf, parseFields } from "./lists.ts";
 import {
   clientCreditSeenBy,
   KIN_OWNER_LEVEL,
@@ -50,7 +50,6 @@ import {
   teamSeesField,
   teamSeesProjectChange,
 } from "./teamView.ts";
-import { isBuiltIn } from "./registers.ts";
 import { bankKnown } from "./statements/bankKnown.ts";
 import { DAY_MS } from "../durations.ts";
 import { entryAfterReading } from "../lead/OutsideContent.ts";
@@ -154,10 +153,10 @@ export const notFound = (key: string) =>
 
 const isChatError = Schema.is(KinChatError);
 /** A Work read or write that failed for any reason but a refusal: logged, and "unavailable". */
-export const workFailure = <A, E extends { readonly _tag: string }, R>(
+export function workFailure<A, E extends { readonly _tag: string }, R>(
   effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, KinChatError, R> =>
-  effect.pipe(
+): Effect.Effect<A, KinChatError, R> {
+  return effect.pipe(
     Effect.tapError((error) =>
       isChatError(error)
         ? Effect.void
@@ -165,6 +164,7 @@ export const workFailure = <A, E extends { readonly _tag: string }, R>(
     ),
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
   );
+}
 export { iso } from "../dayText.ts";
 export const mistakenPromise = (sql: SqlClient.SqlClient) =>
   sql`(r.register_id = 'work' AND r.state = 'dropped' AND json_extract(r.fields_json, '$.mistaken') IS 'yes')`;

@@ -2,6 +2,9 @@ import { SpaceLink } from "./SpacePicker";
 import { kinSpaceCell } from "@t3tools/client-runtime/kin/kinSpaceBlocks";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 
+import type { KinSpaceRow } from "@t3tools/contracts";
+import type { ReactNode } from "react";
+
 import { cn } from "../../lib/utils";
 import {
   amountColumn,
@@ -20,7 +23,13 @@ import { Amount, FieldValue, isNumeric, NoValue } from "./values";
  * Records in columns, with group bands and a total line. On a phone each record folds into two
  * lines, its name and amount first, so no money is ever scrolled out of sight.
  */
-export function ListTable(props: Drawn & { readonly inline?: boolean }) {
+export function ListTable(
+  props: Drawn & {
+    readonly inline?: boolean;
+    /** A row's own controls, in a last column that never opens the row. */
+    readonly rowEnd?: ((row: KinSpaceRow) => ReactNode) | undefined;
+  },
+) {
   const { block, kit, groups } = props;
   const amount = amountColumn(props);
   const columns = [
@@ -67,6 +76,17 @@ export function ListTable(props: Drawn & { readonly inline?: boolean }) {
                 {fieldOf(props, name)?.label ?? name}
               </th>
             ))}
+            {props.rowEnd === undefined ? null : (
+              <th
+                scope="col"
+                className={cn(
+                  "sticky top-0 z-10 h-9 w-0 px-2 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border",
+                  SPACE_FILL,
+                )}
+              >
+                <span className="sr-only">{kit.m(KIN_SPACE_COPY.moreActions)}</span>
+              </th>
+            )}
           </tr>
         </thead>
         {groups.map((group, at) =>
@@ -83,7 +103,7 @@ export function ListTable(props: Drawn & { readonly inline?: boolean }) {
                 >
                   <th
                     scope="rowgroup"
-                    colSpan={columns.length}
+                    colSpan={columns.length + (props.rowEnd === undefined ? 0 : 1)}
                     className="h-9 px-4 text-start text-xs font-normal max-sm:flex max-sm:flex-1 max-sm:items-center"
                   >
                     <span className="flex w-full items-center gap-2">
@@ -175,6 +195,14 @@ export function ListTable(props: Drawn & { readonly inline?: boolean }) {
                         </td>
                       );
                     })}
+                    {props.rowEnd === undefined ? null : (
+                      <td
+                        className="h-11 w-0 px-2 text-end whitespace-nowrap"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {props.rowEnd(row)}
+                      </td>
+                    )}
                   </tr>
                 );
               })}

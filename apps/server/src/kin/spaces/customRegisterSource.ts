@@ -227,7 +227,8 @@ export const customPlan = Effect.fn("KinSpaces.customPlan")(function* (
     const mapped = mapRegisterField(field, seesClients, target);
     if (mapped === null) continue;
     taken.add(field.key);
-    fields.push({ ...mapped, writes });
+    const issued = field.key === "number" && def.actions?.some((a) => a.issueNumber);
+    fields.push({ ...mapped, writes: writes && !issued });
     storedFields.push(field);
     if (field.type === "link") linkFields.push(field);
   }

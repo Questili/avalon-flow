@@ -49,6 +49,7 @@ import {
 import { summaryGroups } from "./crm.ts";
 import {
   KinRecords,
+  registerChecklist,
   requestHashOf,
   type Patch,
   type QueryInput,
@@ -953,10 +954,21 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
       ({ row, record }) => row.registerId === "work" && (record.party || record.project),
     ) && !(yield* sectionOnFor(orgId, "clients").pipe(workFailure));
   const views = new Map<string, Effect.Success<ReturnType<typeof memberList>>>();
+  const withSteps = new Set<string>();
+  if (!viewer.teammate) {
+    for (const id of new Set(
+      rows
+        .filter((row) => row.stepsJson !== null && !isBuiltIn(row.registerId))
+        .map((row) => row.registerId),
+    )) {
+      if ((yield* listDef(orgId, id).pipe(workFailure))?.steps) withSteps.add(id);
+    }
+  }
   if (viewer.teammate) {
     for (const id of new Set(rows.map((row) => row.registerId))) {
       if (TEAM_LIST_RESERVED.includes(id)) continue;
       const def = yield* listDef(orgId, id).pipe(workFailure);
+      if (def?.steps) withSteps.add(id);
       views.set(
         id,
         def
@@ -979,8 +991,10 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
       // Only the task's own sheet sets a repeat or links, so its rows don't carry the answers.
       const { repeat: _repeat, links: _links, ...rowCan } = can(whole.recordId);
       const discussion = discussions.get(whole.recordId);
+      const steps = withSteps.has(row.registerId) ? registerChecklist(row).steps : undefined;
       const record = {
         ...whole,
+        ...(steps && { steps }),
         can: rowCan,
         ...(discussion === undefined ? {} : { discussion }),
       };
@@ -1461,7 +1475,7 @@ export const summaryOf = Effect.fn("KinWork.summaryOf")(function* (
 export const create = Effect.fn("KinWork.create")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinWorkCreateInput &
-    Pick<KinWorkUpdateInput, "listCategory" | "amount" | "dateAt" | "dateAllDay">,
+    Pick<KinWorkUpdateInput, "listCategory" | "amount" | "dateAt" | "dateAllDay" | "sensitive">,
   connection?: CodingAgentConnection,
 ) {
   const viewer = yield* viewerOf(people, input.orgId);
@@ -1533,6 +1547,7 @@ export const create = Effect.fn("KinWork.create")(function* (
         dueAt,
         dueAllDay: input.dueAllDay === true,
         ...(input.notes === undefined ? {} : { notes: input.notes }),
+        ...(input.sensitive === true ? { sensitive: true } : {}),
         ...(input.category === undefined ? {} : { category: input.category }),
         ...(custom && input.listCategory != null ? { category: input.listCategory } : {}),
         ...(custom && input.amount != null ? { amount: input.amount } : {}),

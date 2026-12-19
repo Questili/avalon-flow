@@ -182,7 +182,15 @@ export const KinChatTaskRef = Schema.Struct({
 });
 export type KinChatTaskRef = typeof KinChatTaskRef.Type;
 
+export const KinChatRecordRef = Schema.Struct({
+  registerId: KinTrimmedText,
+  key: KinRefKey,
+  title: Schema.String,
+});
+export type KinChatRecordRef = typeof KinChatRecordRef.Type;
+
 export const KinChat = Schema.Struct({
+  recordRef: Schema.optional(KinChatRecordRef),
   orgId: KinOrgId,
   chatId: KinChatId,
   kind: KinChatKind,

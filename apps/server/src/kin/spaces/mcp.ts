@@ -12,7 +12,9 @@ import {
   KinSpaceIcon,
   KinSpaceId,
   KinSpaceShapeInput,
+  KinSpaceRegisterSettings,
   KinSpaceOpInput,
+  KIN_SPACE_OP_NAMES,
   KinSpaceProblem,
   formatKinMoney,
   kinBarDefaults,
@@ -49,6 +51,8 @@ import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool, viewOf } from "../work/leadWork.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
 import { viewerOfPeople, viewerSeesClients } from "../work/teamView.ts";
+import { registerFeatures } from "../work/registers.ts";
+import { isSpaceRegister, resolveCustomRegister } from "./customRegisterSource.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 import { chiefRequest } from "./chief.ts";
 import { shortHash } from "../shortHash.ts";
@@ -116,6 +120,7 @@ const SpaceReadOne = Schema.Struct({
   rev: Schema.Number,
   from: Schema.Literals(["mine", "starter", "team"]),
   fields: Schema.optional(Schema.Array(KinSpaceCustomField)),
+  registers: Schema.optional(Schema.Array(KinSpaceRegisterSettings)),
   definition: ModelBody,
   ...Outline,
   history: Schema.Array(KinSpaceChangeNote),
@@ -144,6 +149,11 @@ const SpaceReadList = Schema.Struct({
 export const SpaceReadResult = Schema.Union([SpaceReadOne, SpaceReadList]);
 
 export const SpaceShapeInput = Schema.Struct({
+  computed: KinSpaceShapeInput.fields.computed,
+  register: KinSpaceShapeInput.fields.register.annotate({
+    description:
+      "Owner only, team:true. Send alone with layout rev; list and register.rev from space_read registers.",
+  }),
   bar: Schema.optional(Schema.Literals(["pin", "unpin", "first", "second", "third"])).annotate({
     description: "My bottom bar. Send only space and bar.",
   }),
@@ -158,7 +168,17 @@ export const SpaceShapeInput = Schema.Struct({
     description: "team:true. Add alone. Use addedField.name + rev. date=YYYY-MM-DD",
   }),
   rev: Schema.optional(NonNegativeInt),
-  ops: Schema.optional(Schema.Array(KinSpaceOpInput)),
+  // applyOps checks each op against KinSpaceOp and returns actionable errors for unknown ones.
+  ops: Schema.optional(
+    Schema.Array(
+      KinSpaceOpInput.members[1].annotate({
+        description:
+          "op: " +
+          KIN_SPACE_OP_NAMES.join(", ") +
+          ". Page edits use page, part edits use part; set uses props.",
+      }),
+    ),
+  ),
   undo: Schema.optional(Schema.Literal(true)),
   restore: Schema.optional(NonNegativeInt),
   why: Schema.optional(Schema.String),
@@ -298,6 +318,14 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
           space: spaceId,
           before: input.historyBefore,
         });
+  const registers: KinSpaceRegisterSettings[] = [];
+  if (input.team && viewer._tag === "ownerLevel") {
+    for (const { list } of view.lists) {
+      if (!isSpaceRegister(list)) continue;
+      const def = yield* resolveCustomRegister(orgId, viewer, list);
+      if (def) registers.push({ list, rev: def.rev, ...registerFeatures(def) });
+    }
+  }
   const part = behindPart?.block;
   const summed =
     part !== undefined && "agg" in part && part.agg.op === "sum"
@@ -310,6 +338,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
     rev: view.rev,
     from: input.team ? ("team" as const) : view.from,
     ...(input.team && view.team?.fields ? { fields: view.team.fields } : {}),
+    ...(registers.length && { registers }),
     definition: Struct.omit(view.body, ["hiddenParts"]),
     ...outlineOf(view, now, input.team),
     history: history.notes,
@@ -543,6 +572,8 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
       space,
       ...(input.team ? { team: true as const } : {}),
       ...(input.field ? { field: input.field } : {}),
+      ...(input.register ? { register: input.register } : {}),
+      ...(input.computed ? { computed: input.computed } : {}),
       ...(input.create !== undefined
         ? { rev: 0 }
         : input.rev === undefined

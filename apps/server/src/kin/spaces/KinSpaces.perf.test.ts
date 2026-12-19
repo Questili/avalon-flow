@@ -8,6 +8,9 @@ import {
   KinPersonId,
   KinRecordKey,
   KinSpaceRowsInput,
+  KinSpaceChildRowsResult,
+  KinSpaceView,
+  KinSpaceOpenedRecord,
   type KinSpaceRowsResult,
   ThreadId,
 } from "@t3tools/contracts";
@@ -31,6 +34,10 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
+import * as Money from "../work/ownerMoney.ts";
+import * as Work from "../work/ownerWork.ts";
+import { wireBytes } from "../wireBudget.testkit.ts";
+import budget from "../kinWireBudget.json" with { type: "json" };
 import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
@@ -178,6 +185,91 @@ const keep = (name: string, report: Record<string, string>) =>
         JSON.stringify(report, null, 2),
       );
   });
+
+it.effect("a Space, opened record and 100 authorized child rows fit their wire budgets", () =>
+  Effect.gen(function* () {
+    yield* seedMany(0, "client");
+    const edge = { from: "order_lines", via: "order" };
+    yield* Money.defineList([owner], {
+      orgId,
+      name: "Orders",
+      team: true,
+      fields: [],
+      children: [
+        {
+          ...edge,
+          label: "Lines",
+          columns: ["title", "qty", "price"],
+          writable: { add: true, edit: true, remove: true },
+        },
+      ],
+      rollups: [{ ...edge, name: "total", op: "sum", field: "price" }],
+      discussion: true,
+      steps: true,
+    });
+    yield* Money.defineList([owner], {
+      orgId,
+      name: "Order lines",
+      team: true,
+      fields: [
+        { label: "Order", type: "link", link: "list", linkList: "orders" },
+        { label: "Qty", type: "number" },
+        { label: "Price", type: "money" },
+      ],
+    });
+    const space = "team-orders0000000000";
+    const caller = KinSpaces.personCaller([owner], orgId, "kin.spaces.shape");
+    if (isChatError(caller)) return yield* caller;
+    const shaped = yield* KinSpaces.shape(caller, {
+      orgId,
+      space: "tasks",
+      team: true,
+      rev: 0,
+      create: { id: space, name: "Orders", list: "list:orders" },
+    });
+    assert.isTrue(shaped.ok);
+    const order = yield* Work.create([owner], {
+      orgId,
+      list: "orders",
+      title: "Invented order",
+      clientRequestId: "order",
+    });
+    const target = { orgId, space, parentKey: order.key, childId: "order_lines:order" };
+    for (let i = 0; i < 101; i++)
+      yield* KinSpaces.childMutate([owner], {
+        ...target,
+        op: "add",
+        clientRequestId: "item-" + i,
+        fields: {
+          title: "Invented line " + i,
+          qty: 2,
+          price: { minor: 100, currency: i % 2 ? "USD" : "EUR" },
+        },
+      });
+    const view = yield* KinSpaces.view([owner], {
+      orgId,
+      space,
+      openPage: "entry",
+      openKey: order.key,
+    });
+    const opened = view.opened![0]!;
+    const page = yield* KinSpaces.childRows([owner], target);
+    assert.lengthOf(page.rows, 100);
+    assert.strictEqual(page.total, 101);
+    assert.deepStrictEqual(opened.children![0]!.rows, page.rows);
+    const measured = {
+      "spaces.view.bytes": wireBytes(KinSpaceView, view),
+      "spaces.opened.bytes": wireBytes(KinSpaceOpenedRecord, opened),
+      "spaces.childRows.bytes": wireBytes(KinSpaceChildRowsResult, page),
+    };
+    const pinned = Object.fromEntries(
+      Object.entries(budget).filter(([key]) => key.startsWith("spaces.")),
+    );
+    assert.sameMembers(Object.keys(measured), Object.keys(pinned));
+    for (const [key, bytes] of Object.entries(measured))
+      assert.isAtMost(bytes, pinned[key]!, JSON.stringify(measured));
+  }).pipe(Effect.provide(layer)),
+);
 
 describe("Prospects with thousands of invented records (numbers kept with KIN_PERF_OUT)", () => {
   it.effect("measures the view, a page of rows, the spaces list and a deal's page", () =>

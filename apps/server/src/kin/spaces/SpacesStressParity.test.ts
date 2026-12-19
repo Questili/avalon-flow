@@ -6,6 +6,7 @@ import {
   KinOrgId,
   KinPersonId,
   KinSpaceView,
+  KinSpaceChildRowsResult,
   kinSpaceBlocks,
   type KinSpaceActionInput,
   type KinSpaceValues,
@@ -17,6 +18,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as Vcs from "../../vcs/VcsProcess.ts";
+import * as Workspace from "../gendocs/workspace.ts";
 import { ServerConfig } from "../../config.ts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
@@ -35,6 +38,7 @@ import * as KinShell from "../shell/KinShell.ts";
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
+import * as Money from "../work/ownerMoney.ts";
 import * as Work from "../work/ownerWork.ts";
 import { defineList, proposalFor, type ListInput } from "../work/registers.ts";
 import * as Spaces from "./KinSpaces.ts";
@@ -56,6 +60,7 @@ const clients = (role: string) => elevated(role) || role === "lead" || role === 
 const money = (role: string) => elevated(role) || role === "lead" || role === "member3";
 const layer = Layer.mergeAll(
   KinRecords.layer,
+  Workspace.layer.pipe(Layer.provide(Vcs.layer)),
   KinRefreshHub.layer,
   KinShell.layer,
   ActionGateway.layer.pipe(
@@ -160,6 +165,7 @@ const link = (label: string, linkList: string) => ({
   link: "list" as const,
   linkList,
 });
+const validChildPage = Schema.is(KinSpaceChildRowsResult);
 const validView = Schema.is(KinSpaceView);
 const propose = Effect.fnUntraced(function* (role: string, input: KinSpaceActionInput) {
   const held = yield* Spaces.proposeAction(who(role), input);
@@ -222,6 +228,549 @@ const checkActions = Effect.fnUntraced(function* (
 });
 
 describe("Declarative Spaces across six audiences", () => {
+  it.effect(
+    "Production gate: authored purchase orders, paged lines, retries and one confirmed issue",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seed;
+        const orders = yield* Money.defineList([owner], {
+          orgId,
+          name: "Purchase Orders",
+          team: true,
+          fields: [
+            { label: "Number", type: "text" },
+            { label: "Approval", type: "choice", choices: ["Ready", "Reviewed"] },
+          ],
+        });
+        const lines = yield* Money.defineList([owner], {
+          orgId,
+          name: "PO Line Items",
+          team: true,
+          fields: [
+            link("Order", orders.list),
+            { label: "Qty", type: "number" },
+            { label: "Price", type: "money" },
+            { label: "Internal", type: "text" },
+          ],
+          computed: [
+            {
+              name: "cost",
+              label: "Cost",
+              kind: "money",
+              op: "mul",
+              args: [ref("qty"), ref("price")],
+            },
+          ],
+          actions: [action("Approve line", "owner_level")],
+        });
+        const edge = { from: lines.list, via: "order" };
+        const issue: KinRegisterAction = {
+          ...action("Issue PO", "books"),
+          requiresConfirm: false,
+          inputs: [{ field: "approval", required: true }],
+          issueNumber: { prefix: "PO" },
+          spawn: { list: "work", titleTemplate: "Receive {number}: {{title}} ({key})" },
+        };
+        yield* Money.updateList([owner], {
+          orgId,
+          list: orders.list,
+          rev: orders.rev,
+          discussion: true,
+          steps: true,
+          actions: [issue],
+          children: [
+            {
+              ...edge,
+              label: "Lines",
+              columns: ["title", "qty", "price", "cost", "state"],
+              writable: {
+                add: true,
+                edit: true,
+                remove: true,
+                fields: ["title", "qty", "price", "state"],
+              },
+            },
+          ],
+          rollups: [{ ...edge, op: "sum", field: "cost", name: "total" }],
+        });
+        const space = spaceOf(orders.list);
+        const list = `list:${orders.list}` as const;
+        const shape = yield* Spaces.shape(caller("kin.spaces.shape"), {
+          orgId,
+          space: "tasks",
+          rev: 0,
+          team: true,
+          create: { id: space, name: "Purchase Orders", list },
+        });
+        assert.isTrue(shape.ok);
+        const order = yield* add(orders.list, "Copper");
+        const other = yield* add(orders.list, "Other order");
+        const privateOrder = yield* add(orders.list, "Private order");
+        yield* Work.update([owner], { orgId, ...privateOrder, sensitive: true });
+        const target = { orgId, space, parentKey: order.key, childId: lines.list + ":order" };
+        const makeLine = (i: number) => ({
+          ...target,
+          op: "add" as const,
+          clientRequestId: "line-" + i,
+          fields: {
+            title: "Item " + i,
+            qty: 2,
+            price: { minor: 100, currency: i % 2 ? "USD" : "EUR" },
+          },
+        });
+        const [first, retry] = yield* Effect.all(
+          [Spaces.childMutate([owner], makeLine(0)), Spaces.childMutate([owner], makeLine(0))],
+          { concurrency: 2 },
+        );
+        assert.deepStrictEqual(retry, first);
+        const made = yield* Effect.forEach(
+          Array.from({ length: 124 }, (_, i) => i + 1),
+          (i) => Spaces.childMutate([owner], makeLine(i)),
+        );
+        const hidden = made.at(-1)!;
+        yield* Work.update([owner], { orgId, ...hidden, sensitive: true });
+        assert.deepStrictEqual(yield* Spaces.childMutate([owner], makeLine(0)), first);
+        yield* Effect.flip(
+          Spaces.childMutate([owner], { ...makeLine(0), fields: { title: "Changed" } }),
+        );
+        yield* Effect.flip(Spaces.childRows([owner], { ...target, cursor: "bad" }));
+        const small = yield* Spaces.childRows([owner], { ...target, limit: 7 });
+        assert.lengthOf(small.rows, 7);
+        assert.strictEqual(small.nextCursor, "o:7");
+        assert.lengthOf((yield* Spaces.childRows([owner], { ...target, limit: 500 })).rows, 100);
+        const confirmInput = {
+          orgId,
+          space,
+          list,
+          ...order,
+          actionId: "advance",
+          inputs: { approval: "Ready" },
+        };
+        const held = yield* propose("lead", confirmInput);
+        const update = {
+          ...target,
+          op: "edit" as const,
+          childKey: first.key,
+          rev: first.rev,
+          fields: { qty: 3 },
+          clientRequestId: "update",
+        };
+        const remove = {
+          ...target,
+          op: "remove" as const,
+          childKey: first.key,
+          rev: first.rev,
+          clientRequestId: "remove",
+        };
+        for (const role of roles) {
+          const people = who(role);
+          const page = yield* Spaces.childRows(people, target);
+          assert.isTrue(validChildPage(page));
+          assert.strictEqual(page.total, elevated(role) ? 125 : 124, role);
+          assert.lengthOf(page.rows, 100);
+          assert.deepStrictEqual(page.can, { add: true, edit: true, remove: true });
+          assert.strictEqual(page.editableFields.includes("price"), money(role));
+          const rest = yield* Spaces.childRows(people, { ...target, cursor: page.nextCursor! });
+          assert.isNull(rest.nextCursor);
+          const all = [...page.rows, ...rest.rows];
+          assert.strictEqual(new Set(all.map((r) => r.key)).size, page.total);
+          assert.strictEqual(
+            all.some((r) => r.key === hidden.key),
+            elevated(role),
+          );
+          assert.strictEqual(
+            all.find((r) => r.key === first.key)?.can.remove,
+            elevated(role),
+            role,
+          );
+          const opened = (yield* read(role, orders.list, order.key)).opened![0]!;
+          assert.propertyVal(opened, "discussion", true);
+          assert.propertyVal(opened, "steps", true);
+          assert.deepPropertyVal(opened, "can", { discuss: true, steps: true });
+          assert.deepInclude(opened.children![0]!, { ...page, childId: target.childId });
+          if (money(role)) {
+            assert.deepStrictEqual(opened.row.rollups?.total?.totals, [
+              { currency: "EUR", minor: elevated(role) ? 12600 : 12400 },
+              { currency: "USD", minor: 12400 },
+            ]);
+          } else {
+            assert.isUndefined(opened.row.rollups);
+            assert.notInclude(JSON.stringify(all), "price");
+            assert.notInclude(JSON.stringify(all), "cost");
+            yield* Effect.flip(Spaces.childMutate(people, makeLine(200)));
+            yield* Effect.flip(
+              Spaces.childMutate(people, {
+                ...update,
+                fields: { price: { minor: 1, currency: "EUR" } },
+              }),
+            );
+          }
+          if (!elevated(role)) {
+            const privateTarget = { ...target, parentKey: privateOrder.key };
+            yield* Effect.flip(Spaces.childRows(people, privateTarget));
+            yield* Effect.flip(Spaces.childMutate(people, { ...makeLine(300), ...privateTarget }));
+            yield* Effect.flip(
+              Spaces.childMutate(people, { ...update, childKey: hidden.key, rev: hidden.rev + 1 }),
+            );
+            yield* Effect.flip(Spaces.childMutate(people, remove));
+          }
+          yield* Effect.flip(Spaces.childMutate(people, { ...update, parentKey: other.key }));
+          yield* Effect.flip(Spaces.childMutate(people, { ...remove, parentKey: other.key }));
+          yield* Effect.flip(
+            Spaces.childMutate(people, { ...update, fields: { order: other.key } }),
+          );
+          yield* Effect.flip(
+            Spaces.childMutate(people, {
+              ...makeLine(301),
+              fields: { title: "Wrong", order: other.key },
+            }),
+          );
+          for (const fields of [{ internal: "no" }, { state: "done" }, { state: "dropped" }])
+            yield* Effect.flip(Spaces.childMutate(people, { ...update, fields }));
+          const added = yield* Spaces.childMutate(people, {
+            ...makeLine(400),
+            fields: { title: "Extra", qty: 1 },
+          });
+          const edited = yield* Spaces.childMutate(people, {
+            ...update,
+            childKey: added.key,
+            rev: added.rev,
+            clientRequestId: "own-edit",
+          });
+          const ownRemove = {
+            ...remove,
+            childKey: added.key,
+            rev: edited.rev,
+            clientRequestId: "own-remove",
+          };
+          const removed = yield* Spaces.childMutate(people, ownRemove);
+          assert.deepStrictEqual(yield* Spaces.childMutate(people, ownRemove), removed);
+          if (role !== "lead") yield* Effect.flip(Spaces.confirmAction(people, held));
+          if (elevated(role) || role === "lead") {
+            assert.isTrue(opened.actions?.[0]?.requiresConfirm);
+            const pending = yield* propose(role, confirmInput);
+            yield* Spaces.cancelAction(people, pending);
+          } else {
+            assert.isUndefined(opened.actions);
+            yield* Effect.flip(Spaces.proposeAction(people, confirmInput));
+          }
+        }
+        const edited = yield* Spaces.childMutate([owner], update);
+        assert.deepStrictEqual(yield* Spaces.childMutate([owner], update), edited);
+        const stale = yield* Effect.flip(
+          Spaces.childMutate([owner], { ...update, clientRequestId: "stale" }),
+        );
+        assert.strictEqual(isError(stale) && stale.reason, "conflict");
+        const totals = () =>
+          read("owner", orders.list, order.key).pipe(
+            Effect.map((v) => v.opened![0]!.row.rollups?.total?.totals),
+          );
+        assert.deepStrictEqual(yield* totals(), [
+          { currency: "EUR", minor: 12700 },
+          { currency: "USD", minor: 12400 },
+        ]);
+        yield* Spaces.childMutate([owner], { ...remove, rev: edited.rev });
+        assert.deepStrictEqual(yield* totals(), [
+          { currency: "EUR", minor: 12400 },
+          { currency: "USD", minor: 12400 },
+        ]);
+        yield* sql`UPDATE kin_session_bindings SET revoked_at=1 WHERE org_id=${orgId} AND person_id='member2'`;
+        yield* Effect.flip(Spaces.childRows(who("member2"), target));
+        yield* Effect.flip(Spaces.childMutate(who("member2"), makeLine(501)));
+        yield* sql`UPDATE kin_people SET removed_at='2026-12-02' WHERE org_id=${orgId} AND person_id='member3'`;
+        yield* Effect.flip(Spaces.childRows(who("member3"), target));
+        for (const request of [makeLine(500), update, remove])
+          yield* Effect.flip(Spaces.childMutate(who("member3"), request));
+        yield* Effect.flip(
+          Spaces.confirmAction(who("lead"), { ...held, inputs: { approval: "Reviewed" } }),
+        );
+        const results = yield* Effect.forEach(
+          [0, 1],
+          () => Effect.result(Spaces.confirmAction(who("lead"), held)),
+          { concurrency: 2 },
+        );
+        assert.lengthOf(
+          results.filter((r) => r._tag === "Success" && r.success._tag === "done"),
+          1,
+        );
+        assert.lengthOf(
+          results.filter(
+            (r) => r._tag === "Failure" && isError(r.failure) && r.failure.reason === "conflict",
+          ),
+          1,
+        );
+        yield* Effect.flip(Spaces.confirmAction(who("lead"), held));
+        assert.deepStrictEqual(
+          yield* sql`SELECT number,seq FROM kin_issued_numbers WHERE org_id=${orgId}`,
+          [{ number: "PO/001", seq: 1 }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT last_seq FROM kin_number_series WHERE org_id=${orgId}`,
+          [{ last_seq: 1 }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT t.title,p.key FROM kin_records t JOIN kin_record_links l
+        ON l.org_id=t.org_id AND l.record_id=t.record_id JOIN kin_records p ON p.org_id=l.org_id AND p.record_id=l.target
+        WHERE t.org_id=${orgId} AND t.register_id='work' AND l.kind='record'`,
+          [{ title: `Receive PO/001: Copper (${order.key})`, key: order.key }],
+        );
+        assert.include((yield* read("owner", orders.list, order.key)).opened![0]!.row.values, {
+          approval: "Ready",
+          number: "PO/001",
+          state: "done",
+        });
+        const privateHeld = yield* Spaces.proposeAction([owner], {
+          orgId,
+          space,
+          list,
+          key: privateOrder.key,
+          rev: privateOrder.rev + 1,
+          actionId: "advance",
+          inputs: { approval: "Reviewed" },
+        });
+        assert.strictEqual(privateHeld._tag, "held");
+        if (privateHeld._tag === "held") {
+          assert.deepStrictEqual(privateHeld.effects, [
+            { label: "Number", detail: "Issues the next PO number" },
+            {
+              label: "Creates",
+              detail: `Receive PO/…: Private order (${privateOrder.key}) in Work`,
+            },
+          ]);
+          yield* Spaces.confirmAction([owner], {
+            orgId,
+            space,
+            list,
+            key: privateOrder.key,
+            rev: privateOrder.rev + 1,
+            actionId: "advance",
+            inputs: { approval: "Reviewed" },
+            opId: privateHeld.opId,
+            expectedPayloadHash: privateHeld.payloadHash,
+          });
+        }
+        const [privateSpawn] = yield* sql<{ sensitive: number; title: string }>`
+          SELECT t.sensitive, t.title FROM kin_records t JOIN kin_record_links l
+          ON l.org_id=t.org_id AND l.record_id=t.record_id JOIN kin_records p ON p.org_id=l.org_id AND p.record_id=l.target
+          WHERE t.org_id=${orgId} AND t.register_id='work' AND p.key=${privateOrder.key}`;
+        assert.deepStrictEqual(privateSpawn, {
+          sensitive: 1,
+          title: `Receive PO/002: Private order (${privateOrder.key})`,
+        });
+        for (const role of ["lead", "member"] as const) {
+          const seen = yield* Work.list(who(role), { orgId, limit: 50 });
+          assert.isFalse(
+            seen.records.some((r) => r.title.includes("Private order")),
+            `${role} must not see spawned sensitive follow-up`,
+          );
+        }
+        yield* make("public_notes", { fields: [] });
+        yield* make("restricted_orders", {
+          visibility: {
+            place: "money",
+            requiresBooks: true,
+            neverTeam: false,
+            contactFields: [],
+          },
+          actions: [
+            {
+              id: "leak",
+              label: "Broadcast",
+              gate: "owner_level",
+              requiresConfirm: true,
+              patch: {},
+              spawn: { list: "public_notes", titleTemplate: "Leak {title}" },
+            },
+          ],
+        });
+        const restrictedRow = yield* add("restricted_orders", "Secret deal");
+        yield* Effect.flip(
+          Spaces.proposeAction([owner], {
+            orgId,
+            space: spaceOf("restricted_orders"),
+            list: "list:restricted_orders",
+            key: restrictedRow.key,
+            rev: restrictedRow.rev,
+            actionId: "leak",
+          }),
+        );
+        yield* Money.updateList([owner], { orgId, list: lines.list, rev: lines.rev, team: false });
+        yield* Effect.flip(Spaces.childRows([owner], target));
+        yield* Effect.flip(Spaces.childMutate([owner], makeLine(0)));
+        const closed = (yield* read("owner", orders.list, order.key)).opened![0]!;
+        assert.isUndefined(closed.children);
+        assert.isUndefined(closed.row.rollups);
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "Confirm rechecks the spawn target and rolls back a failed follow-up without consuming a number",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* seed;
+        const source = "requests";
+        yield* make(source, {
+          actions: [
+            {
+              ...action("Issue", "team"),
+              requiresConfirm: false,
+              issueNumber: { prefix: "RQ" },
+              spawn: {
+                list: "followups",
+                linkField: "request",
+                titleTemplate: "Check {title} {number}",
+              },
+            },
+          ],
+        });
+        yield* make("followups", {
+          visibility: {
+            place: "clients",
+            contactFields: [],
+            requiresBooks: false,
+            neverTeam: false,
+          },
+          fields: [link("Request", source)],
+        });
+        const input = {
+          orgId,
+          space: spaceOf(source),
+          list: "list:requests" as const,
+          actionId: "advance",
+        };
+        const row = yield* add(source, "First");
+        const pending = yield* propose("member2", { ...input, ...row });
+        yield* sql`UPDATE kin_people SET sees_clients=0 WHERE org_id=${orgId} AND person_id='member2'`;
+        yield* Effect.flip(Spaces.confirmAction(who("member2"), pending));
+        assert.isUndefined((yield* read("member2", source, row.key)).opened?.[0]?.actions);
+        const long = yield* Work.create([owner], {
+          orgId,
+          list: source,
+          title: "x".repeat(275),
+          clientRequestId: "long",
+        });
+        const invalid = yield* propose("owner", { ...input, key: long.key, rev: long.rev });
+        yield* Effect.flip(Spaces.confirmAction([owner], invalid));
+        assert.strictEqual((yield* read("owner", source, long.key)).opened![0]!.row.rev, long.rev);
+        assert.isEmpty(yield* sql`SELECT 1 FROM kin_issued_numbers WHERE org_id=${orgId}`);
+        assert.isEmpty(yield* sql`SELECT 1 FROM kin_number_series WHERE org_id=${orgId}`);
+        const fresh = yield* propose("owner", { ...input, ...row });
+        yield* Spaces.confirmAction([owner], fresh);
+        const followups = (yield* read("owner", "followups")).lists[0]!.rows;
+        assert.lengthOf(followups, 1);
+        assert.deepInclude(followups[0]!.values, {
+          title: "Check First RQ/001",
+          request: { key: row.key, title: "First" },
+        });
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("spawn alone holds for Confirm and consumes the revision even with no patch", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* make("tickets", {
+        actions: [
+          {
+            ...action("Follow up", "team"),
+            requiresConfirm: false,
+            patch: {},
+            spawn: { list: "work", titleTemplate: "Investigate {key}" },
+          },
+        ],
+      });
+      const row = yield* add("tickets", "Ticket");
+      const input = {
+        orgId,
+        space: spaceOf("tickets"),
+        list: "list:tickets" as const,
+        actionId: "advance",
+        ...row,
+      };
+      const held = yield* propose("member", input);
+      const proposed = yield* Spaces.proposeAction(who("member"), input);
+      assert.strictEqual(proposed._tag, "held");
+      if (proposed._tag === "held") {
+        assert.deepStrictEqual(proposed.effects, [
+          { label: "Creates", detail: `Investigate ${row.key} in Work` },
+        ]);
+      }
+      const other = yield* propose("owner", input);
+      const done = yield* Spaces.confirmAction(who("member"), held);
+      assert.isTrue(done._tag === "done" && done.value.rev > row.rev);
+      yield* Effect.flip(Spaces.confirmAction([owner], other));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("configured series keep the billing issuer, width and sequence", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const source = "dispatches";
+      yield* make(source, { amount: true, sensitive: false });
+      yield* Money.updateList([owner], {
+        orgId,
+        list: source,
+        rev: 1,
+        numbering: { prefix: "DS", series: "running", width: 5 },
+        actions: [{ ...action("Issue", "team"), issueNumber: { prefix: "DS" }, patch: {} }],
+      });
+      for (const i of [1, 2]) {
+        const row = yield* add(source, "Dispatch " + i, {
+          amount: { minor: 100, currency: "EUR" },
+        });
+        const input = {
+          orgId,
+          space: spaceOf(source),
+          list: "list:dispatches" as const,
+          ...row,
+          actionId: "advance",
+        };
+        yield* Effect.flip(Spaces.proposeAction(who("lead"), input));
+        const held = yield* propose("owner", input);
+        yield* Spaces.confirmAction([owner], held);
+        yield* Effect.flip(Spaces.confirmAction([owner], held));
+        const opened = (yield* read("owner", source, row.key)).opened![0]!;
+        assert.strictEqual(opened.row.values.number, "DS/0000" + i);
+        assert.isUndefined(opened.actions);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("action inputs are declared, required, validated, and sealed for Confirm", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* make("approvals", {
+        fields: [{ label: "Reason", type: "choice", choices: ["Ready", "Reviewed"] }],
+        actions: [
+          {
+            ...action("Approve", "team"),
+            requiresConfirm: false,
+            inputs: [{ field: "reason", required: true }],
+          },
+        ],
+      });
+      const row = yield* add("approvals", "Request");
+      const input = {
+        orgId,
+        space: spaceOf("approvals"),
+        list: "list:approvals" as const,
+        ...row,
+        actionId: "advance",
+      };
+      for (const inputs of [{}, { reason: "Unknown" }, { reason: "Ready", other: "x" }]) {
+        yield* Effect.flip(Spaces.proposeAction(who("owner"), { ...input, inputs }));
+      }
+      const held = yield* propose("owner", { ...input, inputs: { reason: "Ready" } });
+      yield* Effect.flip(
+        Spaces.confirmAction(who("owner"), { ...held, inputs: { reason: "Reviewed" } }),
+      );
+      const result = yield* Spaces.confirmAction(who("owner"), held);
+      assert.strictEqual(result._tag, "done");
+      assert.strictEqual(
+        (yield* read("owner", "approvals", row.key)).opened?.[0]?.row.values.reason,
+        "Ready",
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("Recruiting: every visible scorecard, never private rows or compensation probes", () =>
     Effect.gen(function* () {
       const sql = yield* seed;
@@ -327,6 +876,7 @@ describe("Declarative Spaces across six audiences", () => {
         assert.strictEqual(rollups?.sum_score?.value, elevated(role) ? 1101 : 1002);
         assert.strictEqual(rollups?.min_score?.value, 2);
         assert.strictEqual(rollups?.max_score?.value, elevated(role) ? 99 : 4);
+        assert.strictEqual(opened.children?.[0]?.childId, "interviews:candidate");
         assert.strictEqual(opened.children?.[0]?.total, n);
         assert.lengthOf(opened.children![0]!.rows, 100);
         assert.strictEqual(values.offer, money(role) ? 118518 : undefined);

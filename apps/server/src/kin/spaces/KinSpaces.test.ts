@@ -706,8 +706,31 @@ describe("the access review's probes", () => {
       const broken = yield* KinSpaces.view(who("zoya"), space);
       assert.strictEqual(broken.from, "starter");
       assert.strictEqual(broken.body.name, "Prospects");
+      const blocked = yield* shape("zoya", {
+        rev: 1,
+        ops: [{ op: "name", name: "Do not overwrite" }],
+      });
+      assert.isFalse(blocked.ok);
+      if (!blocked.ok) assert.match(blocked.errors[0]!.message, /restore/i);
+      assert.isFalse((yield* shape("zoya", { restore: 1 })).ok);
       const back = yield* shape("zoya", { restore: 0 });
       assert.deepStrictEqual(back, { ok: true, rev: 2, receipt: "Back to the starter layout" });
+      assert.isFalse((yield* shape("zoya", { undo: true })).ok);
+      for (const [index, body] of [
+        { ...broken.body, composed: false },
+        { ...broken.body, pages: [{ id: "home", blocks: [{ id: "future", type: "futurePart" }] }] },
+      ].entries()) {
+        const rev = 3 + index;
+        yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json,
+          undo_to, set_by, via, set_at, why)
+          VALUES (${orgId}, 'prospects', 'zoya', ${rev}, ${JSON.stringify(body)}, 2,
+          'person:zoya', 'rpc', 0, 'future')`;
+        assert.isFalse(
+          (yield* shape("zoya", { rev, ops: [{ op: "name", name: "Do not overwrite" }] })).ok,
+        );
+        assert.strictEqual((yield* KinSpaces.view(who("zoya"), space)).rev, rev);
+      }
+      assert.isTrue((yield* shape("zoya", { restore: 2 })).ok);
     }).pipe(Effect.provide(layer)),
   );
 });

@@ -1,6 +1,12 @@
 import { canManageGroup, teammateWipeBlock } from "./sharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
-import { personCanReadChat } from "./memberAccess.ts";
+import {
+  discussionRecordId,
+  personCanReadChat,
+  RECORD_CHAT_PREFIX,
+  sightOf,
+  taskChatRoleFor,
+} from "./memberAccess.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
@@ -43,6 +49,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
+import { shortHash } from "../shortHash.ts";
 import { cutText, oneLine } from "../text.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import {
@@ -75,6 +82,10 @@ type GroupError = Repository.RepositoryError;
 export class KinGroups extends Context.Service<
   KinGroups,
   {
+    readonly discussRecord: (
+      caller: Viewers,
+      input: KinWorkDiscussInput,
+    ) => Effect.Effect<Extract<KinWorkDiscussResult, { _tag: "chat" }>, GroupError>;
     readonly discussInvoice: (
       caller: Viewers,
       input: KinWorkDiscussInput,
@@ -168,6 +179,35 @@ export const companyChatOf = Effect.fn("KinGroups.companyChatOf")(function* (org
   return row ?? null;
 });
 
+/** A lead no longer hears a chat it left: what was queued for it there never runs. */
+export const dropQueued = Effect.fn("KinGroups.dropQueued")(function* (
+  sql: SqlClient.SqlClient,
+  presence: Option.Option<KinPresence["Service"]>,
+  chat: Pick<KinChat, "orgId" | "chatId">,
+  agentId?: KinAgentId,
+) {
+  const dropped = yield* sql<{ agentId: string }>`
+      UPDATE kin_events SET state = 'expired'
+      WHERE org_id = ${chat.orgId} AND state = 'queued' AND tag IN ${sql.in(CHAT_EVENT_TAGS)}
+        AND json_extract(json, '$.chatId') = ${chat.chatId}
+        AND (${agentId ?? null} IS NULL OR agent_id = ${agentId ?? null})
+      RETURNING agent_id AS "agentId"`.pipe(
+    Effect.mapError(toPersistenceSqlError("KinGroups.dropQueued")),
+  );
+  if (Option.isNone(presence)) return;
+  const line = presence.value;
+  yield* sql.afterCommit(
+    Effect.forEach(
+      new Set(dropped.map((row) => row.agentId)),
+      (id) =>
+        syncQueued(line, chat.orgId, KinAgentId.make(id)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
+      { discard: true },
+    ),
+  );
+});
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* Repository.KinChatRepository;
@@ -218,7 +258,14 @@ const make = Effect.gen(function* () {
         chatId,
         principal: { _tag: "person", personId: person.personId },
       });
-      if (Option.isSome(member)) return { person, chat: chat.value, member: member.value };
+      if (Option.isNone(member)) continue;
+      const recordId = discussionRecordId(chat.value.teamId);
+      if (recordId === null) return { person, chat: chat.value, member: member.value };
+      if (Option.isNone(records)) return yield* notFound;
+      const row = yield* records.value.getById(person.orgId, recordId);
+      if (!row) return yield* notFound;
+      const recordRef = { registerId: row.registerId, key: row.key, title: row.title };
+      return { person, chat: { ...chat.value, recordRef }, member: member.value };
     }
     return yield* notFound;
   });
@@ -294,8 +341,10 @@ const make = Effect.gen(function* () {
     person: PersonIdentity,
     principal: KinPrincipal,
     alongside: ReadonlyArray<KinPrincipal>,
+    allowSelf = false,
   ) {
-    yield* mayAdd(person, principal);
+    if (!allowSelf || principal._tag !== "person" || principal.personId !== person.personId)
+      yield* mayAdd(person, principal);
     if (yield* isOwner(person)) return;
     for (const other of alongside) {
       const reach = yield* query("KinGroups.mayJoin")(
@@ -332,31 +381,6 @@ const make = Effect.gen(function* () {
       ...(showEarlier === undefined ? {} : { showEarlier }),
       ...(showEarlierBy === undefined ? {} : { showEarlierBy }),
     });
-  });
-
-  /** A lead no longer hears a chat it left: what was queued for it there never runs. */
-  const dropQueued = Effect.fn("KinGroups.dropQueued")(function* (
-    chat: Pick<KinChat, "orgId" | "chatId">,
-    agentId?: KinAgentId,
-  ) {
-    const dropped = yield* query("KinGroups.dropQueued")(sql<{ agentId: string }>`
-      UPDATE kin_events SET state = 'expired'
-      WHERE org_id = ${chat.orgId} AND state = 'queued' AND tag IN ${sql.in(CHAT_EVENT_TAGS)}
-        AND json_extract(json, '$.chatId') = ${chat.chatId}
-        AND (${agentId ?? null} IS NULL OR agent_id = ${agentId ?? null})
-      RETURNING agent_id AS "agentId"`);
-    if (Option.isNone(presence)) return;
-    const line = presence.value;
-    yield* sql.afterCommit(
-      Effect.forEach(
-        new Set(dropped.map((row) => row.agentId)),
-        (id) =>
-          syncQueued(line, chat.orgId, KinAgentId.make(id)).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-        { discard: true },
-      ),
-    );
   });
 
   /**
@@ -432,20 +456,33 @@ const make = Effect.gen(function* () {
     if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
+    const record = discussionRecordId(chat.teamId) !== null;
+    if (record) {
+      // ownersLead above restricts agent invitations to this owner's own leads.
+      const personId = principal._tag === "person" ? principal.personId : owner.personId;
+      if (
+        !(yield* sightOf({ _tag: "person", orgId: chat.orgId, personId }, chat.teamId, null).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "Only people who can read the full record can join its discussion.",
+        });
+    }
+    const rows = yield* repo.listMembers(chat);
     const adder = by?.find((entry) => entry.orgId === chat.orgId);
     if (adder !== undefined)
       yield* mayJoin(
         adder,
         principal,
-        (yield* repo.listMembers(chat))
-          .filter((row) => row.leftAt === null)
-          .map((row) => row.principal),
+        rows.filter((row) => row.leftAt === null).map((row) => row.principal),
+        record,
       );
     // Someone added to a task's chat goes on the task, as Discuss does and the add form says.
     // An agent here is the owner's (`ownersLead`), and the owner sees every task.
     const putOn =
       chat.task !== undefined && principal._tag === "person" ? principal.personId : undefined;
-    const rows = yield* repo.listMembers(chat);
     const earlier = rows.find((row) =>
       row.principal._tag === "person"
         ? principal._tag === "person" && row.principal.personId === principal.personId
@@ -453,13 +490,19 @@ const make = Effect.gen(function* () {
     );
     if (earlier !== undefined && earlier.leftAt === null) return earlier;
     const joinedAt = yield* now;
+    const role =
+      record && principal._tag === "person"
+        ? yield* taskChatRoleFor(chat.orgId, rows, principal.personId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          )
+        : "member";
     const member =
       earlier === undefined
-        ? yield* join(chat, principal, "member", joinedAt, showEarlier, showEarlierBy)
+        ? yield* join(chat, principal, role, joinedAt, showEarlier, showEarlierBy)
         : // Someone who was here before keeps their member id, so their old messages stay theirs.
           yield* repo.addMember({
             ...earlier,
-            role: "member",
+            role,
             joinedAt,
             leftAt: null,
             ...(showEarlier === undefined ? {} : { showEarlier }),
@@ -504,7 +547,7 @@ const make = Effect.gen(function* () {
         chatId: chat.chatId,
         leadAgentId: principal.agentId,
       });
-    yield* changed(member);
+    yield* record ? sql.afterCommit(changed(member)) : changed(member);
     return member;
   });
 
@@ -514,7 +557,7 @@ const make = Effect.gen(function* () {
     for (const item of yield* repo.leaveChat({ ...member, leftAt: yield* now }))
       yield* hub.publish({ type: "waiting.updated", orgId: chat.orgId, item });
     if (principal._tag === "agent") {
-      yield* dropQueued(chat, principal.agentId);
+      yield* dropQueued(sql, presence, chat, principal.agentId);
       if (chat.leadAgentId === principal.agentId && chat.defaultAnswerer !== false) {
         // The group still needs someone to answer: the lead who has been in it longest.
         const [next] = yield* query("KinGroups.nextLead")(sql<{ agentId: string }>`
@@ -630,6 +673,56 @@ const make = Effect.gen(function* () {
   return KinGroups.of({
     create,
 
+    discussRecord: Effect.fn("KinGroups.discussRecord")(function* (caller, input) {
+      const { orgId, key, registerId } = input;
+      const person = caller.find((entry) => entry.orgId === orgId);
+      if (!person || !registerId || input.direct || input.invoice || Option.isNone(records))
+        return yield* notFound;
+      const row = yield* records.value.get(orgId, key);
+      if (!row || row.registerId !== registerId) return yield* notFound;
+      const teamId = RECORD_CHAT_PREFIX + row.recordId;
+      if (
+        !(yield* sightOf(person, teamId, null).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* notFound;
+      const chatId = KinChatId.make(`record-chat-${shortHash(`${orgId}:${row.recordId}`, 24)}`);
+      const before = yield* repo.getChat({ orgId, chatId });
+      const stored = Option.isSome(before)
+        ? before.value
+        : yield* repo.createChat({
+            orgId,
+            chatId,
+            teamId,
+            kind: "team_group",
+            title: row.title.trim().slice(0, 120) || key,
+            directKey: null,
+            lastMessageAt: null,
+            createdAt: yield* now,
+            archivedAt: null,
+            leadAgentId: null,
+            defaultAnswerer: false,
+          });
+      if (stored.teamId !== teamId) return yield* notFound;
+      if (stored.archivedAt !== null)
+        yield* query("KinGroups.reopenRecord")(
+          sql`UPDATE kin_chats SET archived_at = NULL WHERE org_id = ${orgId} AND chat_id = ${chatId}`,
+        );
+      const chat = {
+        ...stored,
+        archivedAt: null,
+        recordRef: { registerId, key, title: row.title },
+      };
+      const created = Option.isNone(before);
+      if (created || stored.archivedAt !== null)
+        yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
+      yield* admit(chat, { _tag: "person", personId: person.personId }, false, caller);
+      if (input.withPersonId && input.withPersonId !== person.personId)
+        yield* admit(chat, { _tag: "person", personId: input.withPersonId }, false, caller);
+      return { _tag: "chat" as const, chat, created };
+    }, transaction),
+
     discussInvoice: Effect.fn("KinGroups.discussInvoice")(function* (caller, input) {
       const { orgId, key } = input;
       const person = caller.find((entry) => entry.orgId === orgId);
@@ -640,7 +733,7 @@ const make = Effect.gen(function* () {
         (yield* readers(orgId, row.recordId, person.personId)).length === 0
       )
         return yield* notFound;
-      if (input.withPersonId !== undefined)
+      if (input.withPersonId !== undefined || input.registerId !== undefined)
         return yield* invalid("Invite invoice readers from the discussion after opening it.");
       // Another reader can start their own discussion but never discover or enter this one.
       const teamId = KIN_INVOICE_CHAT_TEAM_PREFIX + row.recordId;
@@ -1038,7 +1131,7 @@ const make = Effect.gen(function* () {
           defaultAnswerer: false,
         });
         yield* changed(member);
-        return updated;
+        return chat.recordRef ? { ...updated, recordRef: chat.recordRef } : updated;
       }
       yield* ownersLead(chat.orgId, input.agentId);
       const lead = yield* repo.activeMember({
@@ -1054,7 +1147,7 @@ const make = Effect.gen(function* () {
         defaultAnswerer: true,
       });
       yield* changed(member);
-      return updated;
+      return chat.recordRef ? { ...updated, recordRef: chat.recordRef } : updated;
     }, transaction),
 
     rename: Effect.fn("KinGroups.rename")(function* (caller, raw) {
@@ -1074,7 +1167,7 @@ const make = Effect.gen(function* () {
         title: input.title,
       });
       yield* changed(member);
-      return updated;
+      return chat.recordRef ? { ...updated, recordRef: chat.recordRef } : updated;
     }, transaction),
 
     remove: Effect.fn("KinGroups.remove")(function* (caller, input) {
@@ -1094,7 +1187,7 @@ const make = Effect.gen(function* () {
         return yield* new KinChatError({ reason: "not_allowed", message: blocked });
       const at = yield* now;
       yield* repo.updateChat({ orgId: chat.orgId, chatId: chat.chatId, archivedAt: at });
-      yield* dropQueued(chat);
+      yield* dropQueued(sql, presence, chat);
       for (const member of yield* repo.listMembers(chat)) {
         if (member.leftAt !== null) continue;
         for (const item of yield* repo.leaveChat({ ...member, leftAt: at }))

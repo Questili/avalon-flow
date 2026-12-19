@@ -131,7 +131,7 @@ import { KinStopDialog } from "./KinStopDialog";
 import { kinStopDialogCopy, kinStopDialogView } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
-import { KinChatTaskFace, KinChatTaskPin } from "./KinChatTaskPin";
+import { KinChatRecordPin, KinChatTaskFace, KinChatTaskPin } from "./KinChatTaskPin";
 import { kinChatTaskDropped, kinChatTaskOf, kinChatWithoutTask } from "./kinChatTaskAtoms";
 import { useKinPinZones } from "./useKinPins";
 import { KinWorkingTimer } from "./KinPresenceControls";
@@ -337,6 +337,7 @@ function Conversation(props: ChatViewProps) {
   );
   const hasPins = (Option.getOrUndefined(AsyncResult.value(pinsResult))?.pins.length ?? 0) > 0;
   const { tasks, taskHeld } = session;
+  const recordRef = group?.chat.recordRef ?? summary?.recordRef;
   const taskZones = useKinPinZones(
     { environmentId: props.environmentId, orgId: pinsOrgId },
     viewer.personId,
@@ -382,6 +383,12 @@ function Conversation(props: ChatViewProps) {
           held={taskHeld}
           names={taskZones}
           now={new Date(nowMs)}
+        />
+      ) : recordRef !== undefined ? (
+        <KinChatRecordPin
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          recordRef={recordRef}
         />
       ) : null}
       {pinsReady ? (

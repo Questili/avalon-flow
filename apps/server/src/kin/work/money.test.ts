@@ -773,6 +773,17 @@ describe("lists through the tools", () => {
       const decodeDefine = Schema.decodeUnknownEffect(LeadMoney.DefineInput);
       const previousShape = {
         ...bookings,
+        discussion: true,
+        steps: true,
+        children: [
+          {
+            from: "attendees",
+            via: "booking",
+            label: "Attendees",
+            columns: ["title"],
+            writable: { add: true, fields: ["title"] },
+          },
+        ],
         noun: "booking",
         prefix: "BK",
         fields: [
@@ -818,7 +829,7 @@ describe("lists through the tools", () => {
       if (misspelt._tag === "Failure")
         assert.include(
           misspelt.failure.message,
-          'List field takes no "senstive"; pass one of: label, type, choices, link, sensitive.',
+          'List field takes no "senstive"; pass one of: label, type, choices, link, linkList, sensitive.',
         );
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_list_proposals`, 0);
       assert.deepStrictEqual(yield* sql`SELECT * FROM kin_widgets ORDER BY widget_id`, before);
@@ -842,6 +853,9 @@ describe("lists through the tools", () => {
       assert.deepStrictEqual(yield* listSections, [{ id: "list:bookings", on: true, dock: true }]);
       const definedBookings = yield* listDef(orgId, "bookings");
       assert.strictEqual(definedBookings?.remindOn, "bookedFor");
+      assert.isTrue(definedBookings?.discussion);
+      assert.isTrue(definedBookings?.steps);
+      assert.deepStrictEqual(definedBookings?.children, previousShape.children);
       assert.includeMembers(definedBookings?.fields.map((field) => field.type) ?? [], [
         "date",
         "text",
