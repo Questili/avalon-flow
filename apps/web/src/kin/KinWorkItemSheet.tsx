@@ -924,10 +924,11 @@ function KinWorkItem(
   const hasSteps = view.steps !== null && view.steps.items.length > 0;
   const stepsVisible = view.steps !== null && (hasSteps || showSteps);
   const canAddStep = view.steps !== null && !stepsVisible && change !== null && view.steps.editable;
-  const hasMilestone =
-    props.item.milestone !== undefined || props.item.tasks !== undefined || showMilestone;
-  const canLinkMilestone =
-    !hasMilestone && props.canChange && (props.item.milestoneChoices?.length ?? 0) > 0;
+  const hasLinkedMilestone =
+    props.item.milestone !== undefined || props.item.automaticMilestone === true;
+  const hasMilestoneChoices = props.canChange && (props.item.milestoneChoices?.length ?? 0) > 0;
+  const showMilestonePanel = hasLinkedMilestone || showMilestone;
+  const canLinkMilestone = hasMilestoneChoices && !showMilestone;
   const hasTopMenu = ask.agents.length > 0 || pinActions.canPin;
   const rename = reword !== null;
   const hasOtherMenu = true;
@@ -1063,7 +1064,11 @@ function KinWorkItem(
                     {!canLinkMilestone ? null : (
                       <MenuItem onClick={() => setShowMilestone(true)}>
                         <FlagIcon />
-                        {m(KIN_WORK_MILESTONE.label)}
+                        {props.item.tasks !== undefined
+                          ? m(msg("Link task"))
+                          : props.item.milestone !== undefined
+                            ? m(msg("Change milestone"))
+                            : m(KIN_WORK_MILESTONE.label)}
                       </MenuItem>
                     )}
                     <MenuItem onClick={() => setShowMore((open) => !open)}>
@@ -1208,15 +1213,14 @@ function KinWorkItem(
             )}
           </Section>
         )}
-        {hasMilestone &&
-        (props.item.milestone !== undefined ||
-          (props.canChange && (props.item.milestoneChoices?.length ?? 0) > 0)) ? (
+        {showMilestonePanel && (props.item.milestone !== undefined || hasMilestoneChoices) ? (
           <MilestoneLinks
             key={props.item.key}
             target={props}
             item={props.item}
             editable={props.canChange}
             disabled={saving}
+            expanded={showMilestone}
             onOpen={props.onOpenKey}
           />
         ) : null}
@@ -2286,11 +2290,21 @@ function MilestoneLinks(props: {
   item: KinRecordDetail;
   editable: boolean;
   disabled: boolean;
+  expanded: boolean;
   onOpen: (key: string) => void;
 }) {
   const m = useMessages();
   const links = useKinMilestoneLinks(props.target, props.item, m);
   const current = props.item.milestone;
+  // Keep suggested/change pills tucked behind the overflow menu unless explicitly expanded;
+  // only an automatic milestone keeps its one-click Undo visible beside the linked name.
+  const shownActions = !props.editable
+    ? []
+    : props.expanded
+      ? links.actions
+      : props.item.automaticMilestone === true && current !== undefined
+        ? links.actions.slice(0, 1)
+        : [];
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
       {current === undefined ? null : (
@@ -2301,20 +2315,20 @@ function MilestoneLinks(props: {
           </Button>
         </>
       )}
-      {links.note === null ? null : <span className="text-muted-foreground">{links.note}</span>}
-      {!props.editable
-        ? null
-        : links.actions.map((action) => (
-            <Button
-              key={action.key ?? action.label}
-              size="sm"
-              variant="outline"
-              disabled={links.busy || props.disabled}
-              onClick={action.run}
-            >
-              <span className="max-w-48 truncate">{action.label}</span>
-            </Button>
-          ))}
+      {props.expanded && links.note !== null ? (
+        <span className="text-muted-foreground">{links.note}</span>
+      ) : null}
+      {shownActions.map((action) => (
+        <Button
+          key={action.key ?? action.label}
+          size="sm"
+          variant="outline"
+          disabled={links.busy || props.disabled}
+          onClick={action.run}
+        >
+          <span className="max-w-48 truncate">{action.label}</span>
+        </Button>
+      ))}
       {links.problem === null ? null : (
         <p role="alert" className="text-destructive-foreground">
           {links.problem}

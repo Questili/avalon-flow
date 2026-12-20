@@ -83,7 +83,6 @@ vi.mock("./KinGithubLogin", () => ({
   KinTeammateStatus: () => null,
 }));
 vi.mock("./KinReach", () => ({ KinPersonReach: () => null, KinReachList: () => null }));
-vi.mock("./KinTeamAgent", () => ({ KinTalkToSection: () => null }));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");

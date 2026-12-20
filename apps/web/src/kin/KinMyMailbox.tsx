@@ -17,7 +17,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { PlusIcon } from "lucide-react";
+import { MailIcon, PlusIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -145,15 +145,21 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
               {m(COPY.connectAnother)}
             </MenuTrigger>
             <MenuPopup align="end">
-              {view.services.map((service) => (
-                <MenuItem
-                  key={service.service}
-                  disabled={!service.ready}
-                  onClick={() => void signIn(service.service)}
-                >
-                  {service.ready ? service.label : COPY.notReady(service.label, undefined, m)}
-                </MenuItem>
-              ))}
+              {view.services.map((service) => {
+                const brand = kinConnectionBrandKind(service.service);
+                return (
+                  <MenuItem
+                    key={service.service}
+                    disabled={!service.ready}
+                    onClick={() => void signIn(service.service)}
+                  >
+                    {brand === null ? null : <KinConnectionIcon service={brand} />}
+                    <span>
+                      {service.ready ? service.label : COPY.notReady(service.label, undefined, m)}
+                    </span>
+                  </MenuItem>
+                );
+              })}
             </MenuPopup>
           </Menu>
         )
@@ -276,7 +282,11 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
  * Never what is in it.
  */
 export function KinPeopleMailboxes(
-  props: Target & { readonly mailboxes: ReadonlyArray<KinPersonMailbox> },
+  props: Target & {
+    readonly mailboxes: ReadonlyArray<
+      KinPersonMailbox & { readonly preset?: KinConnectionPreset | null }
+    >;
+  },
 ) {
   const m = useMessages();
   const { environmentId, orgId } = props;
@@ -299,39 +309,51 @@ export function KinPeopleMailboxes(
       description={m(COPY.teammatesFooter)}
       problem={problem}
     >
-      {teammates.map((mailbox) => (
-        <KinSettingsRow
-          key={mailbox.connectionId}
-          stack
-          title={names.get(mailbox.personId) ?? mailbox.account ?? m(COPY.title)}
-          detail={mailbox.account ?? undefined}
-          status={
-            mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true ? (
-              <KinSettingsStatus tone="attention">{m(COPY.teammateNeedsSignIn)}</KinSettingsStatus>
-            ) : null
-          }
-          control={
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() =>
-                void remove({
-                  environmentId,
-                  input: { orgId, connectionId: mailbox.connectionId },
-                }).then((done) =>
-                  setProblem(
-                    AsyncResult.isSuccess(done)
-                      ? null
-                      : kinFailureText(done, "disconnect it", undefined, m),
-                  ),
-                )
-              }
-            >
-              {m(COPY.disconnect)}
-            </Button>
-          }
-        />
-      ))}
+      {teammates.map((mailbox) => {
+        const brand = kinConnectionBrandKind(mailbox.preset);
+        return (
+          <KinSettingsRow
+            key={mailbox.connectionId}
+            stack
+            leading={
+              brand === null ? (
+                <MailIcon aria-hidden="true" className="size-4" />
+              ) : (
+                <KinConnectionIcon service={brand} />
+              )
+            }
+            title={names.get(mailbox.personId) ?? mailbox.account ?? m(COPY.title)}
+            detail={mailbox.account ?? undefined}
+            status={
+              mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true ? (
+                <KinSettingsStatus tone="attention">
+                  {m(COPY.teammateNeedsSignIn)}
+                </KinSettingsStatus>
+              ) : null
+            }
+            control={
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  void remove({
+                    environmentId,
+                    input: { orgId, connectionId: mailbox.connectionId },
+                  }).then((done) =>
+                    setProblem(
+                      AsyncResult.isSuccess(done)
+                        ? null
+                        : kinFailureText(done, "disconnect it", undefined, m),
+                    ),
+                  )
+                }
+              >
+                {m(COPY.disconnect)}
+              </Button>
+            }
+          />
+        );
+      })}
     </KinSettingsSection>
   );
 }

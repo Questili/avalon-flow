@@ -10,6 +10,7 @@ import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { Sheet } from "../../../components/ui/Sheet";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -34,10 +35,13 @@ export function KinAskSheet(props: {
   readonly chatId: string;
   readonly direct: boolean | undefined;
   readonly onOpenLink: (url: string) => void;
+  /** Jumps straight to the ask's message in its chat when opened from Waiting on you. */
+  readonly onOpenChat?: () => void;
   readonly onClose: () => void;
   /** After a tap on the card, such as reading Waiting on you again. */
   readonly onTapped?: () => void;
 }) {
+  const gt = useGT();
   const bottomInset = useUnadjustedBottomInset();
   const read = kinClient.askCard({
     environmentId: props.environmentId,
@@ -110,6 +114,17 @@ export function KinAskSheet(props: {
           ) : (
             <View className="items-center py-8">
               <AppActivityIndicator />
+            </View>
+          )}
+          {props.onOpenChat === undefined ? null : (
+            <View className="mt-3 items-start">
+              <Button
+                tone="outline"
+                size="compact"
+                icon="bubble.left"
+                label={gt`View in chat`}
+                onPress={props.onOpenChat}
+              />
             </View>
           )}
         </ScreenScrollView>

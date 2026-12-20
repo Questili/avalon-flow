@@ -13002,7 +13002,7 @@
   "72df96aec13832e2": "Original order",
   "185ce62ab22a6295": "Using the team default",
   "8604f669428d1907": "This applies to everyone who hasn’t customized their bar. Each person sees only tabs they can open.",
-  "0c77a7facda99eca": "Choose up to three tabs between Chats and Files.",
+  "33a1878ac7cc20e5": "Drag to reorder. Choose up to three spaces alongside Chats and Files.",
   "266eb070428e861d": "Always shown",
   "3c3e9c958232be70": "Unavailable tab",
   "30c8423abdbbfe1c": "Restore original order",
@@ -13017,6 +13017,9 @@
   "03c5bee4e7314a20": "Couldn't take this message back.",
   "8392f8dc00d64f42": "It may still send. Check its status before trying again.",
   "b9a93aac9a650346": "An earlier message",
+  "b0584f57fb76c6d9": "Viewing earlier message · Back to latest",
+  "97f778f286017b60": "Viewing earlier message",
+  "7eb197ea6e32841d": "Back to latest",
   "1c1e351463121de1": "Message deleted",
   "c2cb29128044e0d2": "New group",
   "2e119a0603dfdba8": "New agent",
@@ -15448,6 +15451,7 @@
       "v": "v"
     }
   ],
+  "81891d15979bd68d": "View in chat",
   "785388106f53737f": "Review before confirming",
   "2fdd5ce45936fe75": "Question for you",
   "016a8894ec3445da": "Ungroup threads",

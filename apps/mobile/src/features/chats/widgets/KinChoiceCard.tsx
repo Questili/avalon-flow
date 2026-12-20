@@ -745,7 +745,6 @@ export const kinChoiceSettledSay = (heard: string | null | undefined, line: stri
 
 export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
-  readonly docked?: boolean | undefined;
   /** The card as an ask; its blocks are drawn when this build knows them, and never for a mail. */
   readonly ask?: KinAskView | null;
   readonly environmentId: EnvironmentId;
@@ -1140,99 +1139,86 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       lesson={lesson}
       notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
     >
-      <View
-        className={
-          props.docked
-            ? "w-full gap-3 px-3 pb-2"
-            : "w-full gap-3 rounded-[20px] border border-border bg-card-alt p-4"
-        }
-      >
-        <ReviewBody docked={props.docked === true}>
-          <View
-            // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
-            accessible={grouped}
-            accessibilityLabel={kinChoiceAccessibilityLabel(
-              choice,
-              answered?.text ?? null,
-              edited,
-              {
-                message: true,
-              },
-            )}
-            className="gap-1.5"
-          >
-            {blocks === null ||
-            !kinAskForShown(
-              blocks.addressedTo,
-              props.viewerPersonId,
-              props.direct === true,
-            ) ? null : (
-              <KinAskFor
-                addressedTo={blocks.addressedTo}
-                environmentId={environmentId}
-                orgId={choice.orgId}
-                viewerPersonId={props.viewerPersonId}
-              />
-            )}
-            {choice.askedBy === null ? null : (
-              <Text textRole="footnote" className="text-foreground-secondary">
-                {choice.askedBy}
-              </Text>
-            )}
-            <KinAddressSentence
-              text={question}
-              textRole="headline"
-              className="font-t3-bold text-foreground"
+      <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
+        <View
+          // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
+          accessible={grouped}
+          accessibilityLabel={kinChoiceAccessibilityLabel(choice, answered?.text ?? null, edited, {
+            message: true,
+          })}
+          className="gap-1.5"
+        >
+          {blocks === null ||
+          !kinAskForShown(
+            blocks.addressedTo,
+            props.viewerPersonId,
+            props.direct === true,
+          ) ? null : (
+            <KinAskFor
+              addressedTo={blocks.addressedTo}
+              environmentId={environmentId}
+              orgId={choice.orgId}
+              viewerPersonId={props.viewerPersonId}
             />
-            {blocks !== null ? (
-              <KinAskShows show={blocks.show} fold={cardFold} />
-            ) : choice.send !== null ? (
-              <SendDetail
-                send={choice.send}
-                edited={edited}
-                pickFrom={fromPicker}
-                editor={
-                  shownEdit === null ? null : (
-                    <SendEditor
-                      draft={shownEdit.draft}
-                      busy={busy}
-                      problem={shownEdit.problem}
-                      onChange={(draft) => setEditing({ ...shownEdit, draft })}
-                    />
-                  )
-                }
-              />
-            ) : choice.draft !== null ? (
-              <ChoiceDraft
-                draft={choice.draft}
-                choice={choice}
-                environmentId={environmentId}
-                onOpen={(open) =>
-                  navigation.navigate("KinDoc", {
-                    environmentId: String(environmentId),
-                    orgId: String(choice.orgId),
-                    doc: open.key,
-                    v: String(open.version),
-                  })
-                }
-              />
-            ) : choice.detail === null ? null : (
-              <KinFoldText text={choice.detail} fold={cardFold}>
-                {(shown) => (
-                  <Text textRole="footnote" className="text-foreground-secondary">
-                    {shown}
-                  </Text>
-                )}
-              </KinFoldText>
-            )}
-          </View>
-          {choice.send !== null && shownEdit === null && choice.send.folds ? (
-            <SendFold send={choice.send} />
-          ) : null}
-          {choice.image === null ? null : (
-            <ChoiceImage environmentId={environmentId} image={choice.image} />
           )}
-        </ReviewBody>
+          {choice.askedBy === null ? null : (
+            <Text textRole="footnote" className="text-foreground-secondary">
+              {choice.askedBy}
+            </Text>
+          )}
+          <KinAddressSentence
+            text={question}
+            textRole="headline"
+            className="font-t3-bold text-foreground"
+          />
+          {blocks !== null ? (
+            <KinAskShows show={blocks.show} fold={cardFold} />
+          ) : choice.send !== null ? (
+            <SendDetail
+              send={choice.send}
+              edited={edited}
+              pickFrom={fromPicker}
+              editor={
+                shownEdit === null ? null : (
+                  <SendEditor
+                    draft={shownEdit.draft}
+                    busy={busy}
+                    problem={shownEdit.problem}
+                    onChange={(draft) => setEditing({ ...shownEdit, draft })}
+                  />
+                )
+              }
+            />
+          ) : choice.draft !== null ? (
+            <ChoiceDraft
+              draft={choice.draft}
+              choice={choice}
+              environmentId={environmentId}
+              onOpen={(open) =>
+                navigation.navigate("KinDoc", {
+                  environmentId: String(environmentId),
+                  orgId: String(choice.orgId),
+                  doc: open.key,
+                  v: String(open.version),
+                })
+              }
+            />
+          ) : choice.detail === null ? null : (
+            <KinFoldText text={choice.detail} fold={cardFold}>
+              {(shown) => (
+                <Text textRole="footnote" className="text-foreground-secondary">
+                  {shown}
+                </Text>
+              )}
+            </KinFoldText>
+          )}
+        </View>
+        {choice.send !== null && shownEdit === null && choice.send.folds ? (
+          <SendFold send={choice.send} />
+        ) : null}
+        {choice.image === null ? null : (
+          <ChoiceImage environmentId={environmentId} image={choice.image} />
+        )}
         {sendTapOwner !== null ||
         warnedView.send?.mayHaveGone == null ||
         answered !== null ||
@@ -1473,16 +1459,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     </KinReviewStatusLine>
   );
 });
-
-function ReviewBody(props: { readonly docked: boolean; readonly children: ReactNode }) {
-  return props.docked ? (
-    <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" className="max-h-44">
-      {props.children}
-    </ScrollView>
-  ) : (
-    props.children
-  );
-}
 
 function AuditTime({
   choice,

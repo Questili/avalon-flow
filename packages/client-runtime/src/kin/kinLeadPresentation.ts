@@ -251,13 +251,6 @@ export function kinOtherProviderAgentsSwitch(
   };
 }
 
-/** The host's switch on Settings → Agents, web and phone: a reply clears its turn's progress updates. */
-export const KIN_CLEAR_UPDATES = {
-  section: "Chats",
-  row: "Hide progress updates once the agent replies",
-  rowDetail: "For everyone's chats. Updates stay when no reply comes. Nothing is deleted.",
-};
-
 /** What an agent on this provider can't do, from the providers table; null when nothing. */
 export function kinProviderLimitLine(driver: string | undefined): string | null {
   const facts = kinProviderFacts(driver);

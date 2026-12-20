@@ -82,7 +82,6 @@ import { KIN_PERSON_TASKS, kinTaskLine } from "@t3tools/client-runtime/kin/kinTa
 import { kinClient } from "./kinClient";
 import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { openKinProfile } from "./kinProfileState";
-import { KinTalkToSection } from "./KinTeamAgent";
 import { KinPersonReach, KinReachList } from "./KinReach";
 import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";
 import { useKinHostAt } from "./useKinHost";
@@ -396,8 +395,6 @@ function KinTeamBody(props: KinTeamTarget) {
       ) : reachFailed ? (
         <KinReachList environmentId={environmentId} orgId={orgId} />
       ) : null}
-      {/* Agents everyone can use mean nothing until there is someone besides you. */}
-      {alone ? null : <KinTalkToSection environmentId={environmentId} orgId={orgId} />}
       {inviteDialog}
     </KinSettingsPage>
   );

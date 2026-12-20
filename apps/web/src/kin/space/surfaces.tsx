@@ -6,7 +6,7 @@ import { cn } from "../../lib/utils";
  * table's bands) and a raised surface (figures, lists, cards). They are mixed from the theme's own
  * colours, so a custom theme keeps its steps.
  */
-export const SPACE_CANVAS = "bg-foreground/[0.022] dark:bg-background";
+export const SPACE_CANVAS = "bg-background";
 
 export const SPACE_WELL = "bg-foreground/[0.04] dark:bg-foreground/[0.04]";
 

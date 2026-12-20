@@ -17,7 +17,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinCheckIn, KinCheckInActInput, KinCheckInsResult } from "@t3tools/contracts";
-import { EllipsisIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
@@ -27,7 +27,6 @@ import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
 import {
   Select,
   SelectItem,
@@ -67,10 +66,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
   const act = useAtomCommand(kinClient.checkInAct, { reportFailure: false });
   const save = useAtomCommand(kinClient.checkInSave, { reportFailure: false });
   const saving = useKinSettingsSave();
-  const [editing, setEditing] = useState<KinCheckIn | "new" | null>(null);
-  // The row whose ⋯ menu is open, by its button or a right-click on the row.
-  const [menuFor, setMenuFor] = useState<KinCheckIn["scheduleId"] | null>(null);
-  const [removing, setRemoving] = useState<KinCheckIn | null>(null);
+  const [editing, setEditing] = useState<KinCheckIn["scheduleId"] | "new" | null>(null);
   // Run now from the press until the host answers, then what the check-in read says.
   const [starting, setStarting] = useState<KinCheckIn["scheduleId"] | null>(null);
   const [refused, setRefused] = useState<{
@@ -78,7 +74,6 @@ export function KinCheckInsPage(props: KinWorkTarget) {
     readonly text: string;
   } | null>(null);
   const m = useMessages();
-  const gt = useGT();
   const value = Option.getOrNull(AsyncResult.value(result));
   // A teammate's read is refused, so there is nothing to show them.
   if (!canRead) return null;
@@ -93,8 +88,8 @@ export function KinCheckInsPage(props: KinWorkTarget) {
     refresh();
     return ok;
   };
-  const runNow = async (checkIn: KinCheckIn) => {
-    if (!checkIn.on || checkIn.runNowPending || starting !== null) return;
+  const runNow = async (checkIn: KinCheckIn): Promise<string | null> => {
+    if (!checkIn.on || checkIn.runNowPending || starting !== null) return null;
     setStarting(checkIn.scheduleId);
     setRefused(null);
     const outcome = await act({
@@ -102,14 +97,24 @@ export function KinCheckInsPage(props: KinWorkTarget) {
       input: { orgId: props.orgId, scheduleId: checkIn.scheduleId, action: "run_now" },
     });
     setStarting(null);
-    if (!AsyncResult.isSuccess(outcome))
-      setRefused({
-        scheduleId: checkIn.scheduleId,
-        text: kinFailureText(squashAtomCommandFailure(outcome), KIN_CHECK_INS.failed, undefined, m),
-      });
+    let problem: string | null = null;
+    if (!AsyncResult.isSuccess(outcome)) {
+      problem = kinFailureText(
+        squashAtomCommandFailure(outcome),
+        KIN_CHECK_INS.failed,
+        undefined,
+        m,
+      );
+      setRefused({ scheduleId: checkIn.scheduleId, text: problem });
+    }
     refresh();
+    return problem;
   };
   const canAdd = value !== null && value.agents.length > 0;
+  const editingCheckIn =
+    editing === null || editing === "new"
+      ? null
+      : (value?.checkIns.find((one) => one.scheduleId === editing) ?? null);
 
   return (
     <KinSettingsPage
@@ -156,7 +161,7 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                 )
               }
               openLabel={`${KIN_CHECK_INS.edit}: ${kinCheckInName(checkIn)}`}
-              onOpen={() => setEditing(checkIn)}
+              onOpen={() => setEditing(checkIn.scheduleId)}
               status={
                 checkIn.runNowPending || starting === checkIn.scheduleId ? (
                   <KinSettingsStatus tone="quiet">{m(KIN_SCHEDULED.starting)}</KinSettingsStatus>
@@ -164,68 +169,28 @@ export function KinCheckInsPage(props: KinWorkTarget) {
                   <KinSettingsStatus tone="quiet">{KIN_CHECK_INS.coveredToday}</KinSettingsStatus>
                 ) : null
               }
-              onContextMenu={(event) => {
-                event.preventDefault();
-                setMenuFor(checkIn.scheduleId);
-              }}
               control={
-                <>
-                  <Menu
-                    open={menuFor === checkIn.scheduleId}
-                    onOpenChange={(open) => setMenuFor(open ? checkIn.scheduleId : null)}
-                  >
-                    <MenuTrigger
-                      render={
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={KIN_CHECK_INS.menu(kinCheckInName(checkIn))}
-                        />
-                      }
-                    >
-                      <EllipsisIcon />
-                    </MenuTrigger>
-                    <MenuPopup align="end">
-                      {/* Runs the saved check-in: nothing typed elsewhere can be the one that runs. */}
-                      {checkIn.on ? (
-                        <MenuItem
-                          disabled={checkIn.runNowPending || starting !== null}
-                          onClick={() => void runNow(checkIn)}
-                        >
-                          {checkIn.runNowPending || starting === checkIn.scheduleId
-                            ? m(KIN_SCHEDULED.starting)
-                            : KIN_CHECK_INS.runNow}
-                        </MenuItem>
-                      ) : (
-                        <MenuItem disabled>{gt`Turn it on to run it now`}</MenuItem>
-                      )}
-                      <MenuItem onClick={() => setEditing(checkIn)}>
-                        {KIN_CHECK_INS.editMenu}
-                      </MenuItem>
-                      <MenuSeparator />
-                      <MenuItem variant="destructive" onClick={() => setRemoving(checkIn)}>
-                        {KIN_CHECK_INS.removeMenu}
-                      </MenuItem>
-                    </MenuPopup>
-                  </Menu>
-                  <Switch
-                    aria-label={`${checkIn.on ? KIN_CHECK_INS.turnOff : KIN_CHECK_INS.turnOn}: ${kinCheckInName(checkIn)}`}
-                    checked={checkIn.on}
-                    disabled={saving.busy !== null}
-                    onCheckedChange={(on) =>
-                      void run(checkIn.scheduleId, on ? "turn_on" : "turn_off")
-                    }
-                  />
-                </>
+                <Switch
+                  aria-label={`${checkIn.on ? KIN_CHECK_INS.turnOff : KIN_CHECK_INS.turnOn}: ${kinCheckInName(checkIn)}`}
+                  checked={checkIn.on}
+                  disabled={saving.busy !== null}
+                  onCheckedChange={(on) =>
+                    void run(checkIn.scheduleId, on ? "turn_on" : "turn_off")
+                  }
+                />
               }
             />
           ))
         )}
       </KinSettingsSection>
-      {editing === null || value === null ? null : (
+      {editing === null ||
+      value === null ||
+      (editing !== "new" && editingCheckIn === null) ? null : (
         <CheckInDialog
-          checkIn={editing === "new" ? null : editing}
+          checkIn={editing === "new" ? null : editingCheckIn}
           result={value}
+          starting={editingCheckIn !== null && starting === editingCheckIn.scheduleId}
+          onRunNow={runNow}
           onSave={async (draft) => {
             if (draft.agentId === null) return false;
             const outcome = await save({
@@ -248,55 +213,45 @@ export function KinCheckInsPage(props: KinWorkTarget) {
           onClose={() => setEditing(null)}
         />
       )}
-      <KinConfirm
-        ask={
-          removing === null
-            ? null
-            : {
-                title: KIN_CHECK_INS.removeTitle(kinCheckInName(removing)),
-                detail: KIN_CHECK_INS.removeDetail,
-                action: KIN_CHECK_INS.remove,
-                destructive: true,
-              }
-        }
-        onConfirm={() => {
-          if (removing !== null) void run(removing.scheduleId, "remove");
-        }}
-        onClose={() => setRemoving(null)}
-      />
     </KinSettingsPage>
   );
 }
 
 /**
  * Add a check-in, or change one's name, words, time and days; its agent stays. Everything in it,
- * the weekly brief's pipeline switch too, saves on Save. Run now is on the row's menu, so it always
- * runs the saved check-in.
+ * the weekly brief's pipeline switch too, saves on Save. Run now sits in the footer alongside
+ * Remove, running the saved check-in.
  */
 export function CheckInDialog(props: {
   readonly checkIn: KinCheckIn | null;
   readonly result: KinCheckInsResult;
+  readonly starting?: boolean;
+  readonly onRunNow?: (checkIn: KinCheckIn) => Promise<string | null>;
   readonly onSave: (draft: KinCheckInDraft) => Promise<boolean>;
   readonly onRemove: (scheduleId: KinCheckIn["scheduleId"]) => Promise<boolean>;
   readonly onPipeline: (scheduleId: KinCheckIn["scheduleId"], on: boolean) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
   const { checkIn, result } = props;
+  const gt = useGT();
   const m = useMessages();
   const [opened] = useState(() => kinCheckInDraft(checkIn, result.agents[0]?.agentId ?? null));
   const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [runProblem, setRunProblem] = useState<string | null>(null);
   const shownPipeline = kinCheckInPipeline(checkIn);
   const [pipeline, setPipeline] = useState(shownPipeline);
   const pipelineId = useId();
+  const isStarting = checkIn !== null && (checkIn.runNowPending || props.starting === true);
   const edit = (patch: Partial<KinCheckInDraft>) => setDraft({ ...draft, ...patch });
   const agentName = (agentId: string | null) =>
     result.agents.find((agent) => agent.agentId === agentId)?.name ?? checkIn?.agentName ?? "";
   const finish = async (work: () => Promise<boolean>) => {
     setBusy(true);
     setFailed(false);
+    setRunProblem(null);
     const ok = await work();
     setBusy(false);
     if (ok) props.onClose();
@@ -321,16 +276,38 @@ export function CheckInDialog(props: {
         submitLabel={KIN_CHECK_INS.save}
         busy={busy}
         notReady={kinCheckInProblem(draft)}
-        problem={failed ? KIN_CHECK_INS.failed : null}
+        problem={runProblem ?? (failed ? KIN_CHECK_INS.failed : null)}
         remove={
           checkIn === null ? undefined : (
             <Button
               type="button"
               variant="ghost-destructive"
-              disabled={busy}
+              disabled={busy || isStarting}
               onClick={() => setConfirmRemove(true)}
             >
               {KIN_CHECK_INS.remove}
+            </Button>
+          )
+        }
+        secondary={
+          checkIn === null || props.onRunNow === undefined ? undefined : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!checkIn.on || busy || isStarting}
+              aria-busy={isStarting}
+              title={checkIn.on ? undefined : gt`Turn it on to run it now`}
+              onClick={() => {
+                if (!checkIn.on || busy || isStarting || props.onRunNow === undefined) return;
+                setRunProblem(null);
+                setFailed(false);
+                void props.onRunNow(checkIn).then((problem) => {
+                  if (problem === null) props.onClose();
+                  else setRunProblem(problem);
+                });
+              }}
+            >
+              {isStarting ? m(KIN_SCHEDULED.starting) : KIN_CHECK_INS.runNow}
             </Button>
           )
         }

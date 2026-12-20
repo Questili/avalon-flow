@@ -12591,7 +12591,7 @@
   "72df96aec13832e2": "元の順序",
   "185ce62ab22a6295": "チームの標準設定を使用中",
   "8604f669428d1907": "バーをカスタマイズしていない全員に適用されます。各メンバーには、自分が開けるタブだけが表示されます。",
-  "0c77a7facda99eca": "「チャット」と「ファイル」の間に表示するタブを3つまで選べます。",
+  "33a1878ac7cc20e5": "Drag to reorder. Choose up to three spaces alongside Chats and Files.",
   "266eb070428e861d": "Always shown",
   "3c3e9c958232be70": "利用できないタブ",
   "30c8423abdbbfe1c": "元の順序に戻す",
@@ -12606,6 +12606,9 @@
   "03c5bee4e7314a20": "このメッセージを取り消せませんでした。",
   "8392f8dc00d64f42": "まだ送信される可能性があります。もう一度試す前にステータスを確認してください。",
   "b9a93aac9a650346": "An earlier message",
+  "b0584f57fb76c6d9": "Viewing earlier message · Back to latest",
+  "97f778f286017b60": "Viewing earlier message",
+  "7eb197ea6e32841d": "Back to latest",
   "1c1e351463121de1": "メッセージを削除しました",
   "c2cb29128044e0d2": "新しいグループ",
   "2e119a0603dfdba8": "新しいエージェント",
@@ -14929,6 +14932,7 @@
       "v": "v"
     }
   ],
+  "81891d15979bd68d": "View in chat",
   "785388106f53737f": "Review before confirming",
   "2fdd5ce45936fe75": "Question for you",
   "016a8894ec3445da": "グループを解除",

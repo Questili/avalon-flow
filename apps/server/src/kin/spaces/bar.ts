@@ -1,6 +1,8 @@
 import {
   KinChatError,
   KinSpaceSetBarInput,
+  kinBarIsFixedTab,
+  kinBarNormalizeTabs,
   type KinSpaceBar,
   type KinShell,
 } from "@t3tools/contracts";
@@ -56,6 +58,7 @@ const read = Effect.fn("KinSpaces.readBar")(function* ({ orgId, personId }: Pers
 
 const visible = (spaces: Spaces, bar: KinSpaceBar, shell?: KinShell, deals = false) => {
   const offered = (tab: string, team: boolean) => {
+    if (kinBarIsFixedTab(tab)) return true;
     if (tab.startsWith("list:"))
       return shell?.sections.some((section) => section.id === tab && section.on) === true;
     if (tab === "deals") return deals;
@@ -72,13 +75,25 @@ const visible = (spaces: Spaces, bar: KinSpaceBar, shell?: KinShell, deals = fal
   const choice = (value: KinSpaceBar["team"], team: boolean) => {
     const { rev, tabs } = value;
     if (!tabs) return { rev, tabs };
-    const shown = tabs.filter((tab) => offered(tab, team)).slice(0, 3);
+    const source = tabs.some(kinBarIsFixedTab) ? kinBarNormalizeTabs(tabs) : tabs;
+    const shown = source.filter((tab) => !kinBarIsFixedTab(tab) && offered(tab, team)).slice(0, 3);
     // Older clients round-trip named team defaults even when switched off. Never let one
     // displace an available pin or expose a private Space or list id.
-    const inherited = tabs
-      .filter((tab) => !tab.includes(":") && bar.team.tabs?.includes(tab) && !shown.includes(tab))
+    const inherited = source
+      .filter(
+        (tab) =>
+          !kinBarIsFixedTab(tab) &&
+          !tab.includes(":") &&
+          bar.team.tabs?.includes(tab) &&
+          !shown.includes(tab),
+      )
       .slice(0, 3 - shown.length);
-    return { rev, tabs: tabs.filter((tab) => shown.includes(tab) || inherited.includes(tab)) };
+    return {
+      rev,
+      tabs: source.filter(
+        (tab) => kinBarIsFixedTab(tab) || shown.includes(tab) || inherited.includes(tab),
+      ),
+    };
   };
   return { bar: { team: choice(bar.team, true), personal: choice(bar.personal, false) }, offered };
 };
@@ -174,17 +189,22 @@ export const save = Effect.fn("KinSpaces.saveBar")(function* (
   const shell = yield* shellFor(orgId, owner ? KIN_OWNER_LEVEL : viewerOfPeople([personId]));
   const deals = sectionOn(shell, "deals") && (owner || (yield* placesOf(orgId, personId)).clients);
   const { bar, offered } = visible(spaces, held, shell, deals);
-  for (const tab of tabs ?? []) {
+  const normalized =
+    tabs !== null && tabs.some(kinBarIsFixedTab) ? kinBarNormalizeTabs(tabs) : tabs;
+  for (const tab of normalized ?? []) {
     if (!offered(tab, team) && !bar[scope].tabs?.includes(tab) && !bar.team.tabs?.includes(tab))
       return yield* unavailable;
   }
   // Missing from the editor is not an unpin. A reset (null) alone discards the override.
   const pending =
     held[scope].tabs?.filter(
-      (tab) => !tabs?.includes(tab) && (!offered(tab, team) || !bar[scope].tabs?.includes(tab)),
+      (tab) =>
+        !kinBarIsFixedTab(tab) &&
+        !normalized?.includes(tab) &&
+        (!offered(tab, team) || !bar[scope].tabs?.includes(tab)),
     ) ?? [];
   const sql = yield* SqlClient.SqlClient;
-  const next = { rev: rev + 1, tabs: tabs && [...tabs, ...pending] };
+  const next = { rev: rev + 1, tabs: normalized && [...normalized, ...pending] };
   yield* sql`INSERT INTO kin_space_bars (org_id, audience, rev, tabs_json)
     VALUES (${orgId}, ${team ? "team" : `person:${personId}`}, ${next.rev}, ${yield* encode(next.tabs)})
     ON CONFLICT (org_id, audience) DO UPDATE SET rev = excluded.rev, tabs_json = excluded.tabs_json`;

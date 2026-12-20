@@ -94,7 +94,7 @@ describe("This computer in Kin's Settings", () => {
       </AppAtomRegistryProvider>,
       { router: "/kin?settings=profile" },
     );
-    await userEvent.click(page.getByRole("button", { name: "This computer" }));
+    await userEvent.click(page.getByRole("button", { name: "Advanced" }));
     await expect.element(page.getByRole("link", { name: "AI accounts" })).toBeVisible();
     return screen;
   };

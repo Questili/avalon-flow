@@ -97,9 +97,11 @@ export const KIN_PROFILE_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "kin-coding-agent-keys",
-    title: msg("Coding agent keys"),
+    title: msg("MCP keys"),
     to: "/settings/kin-profile",
-    searchTerms: ["kin coding agent keys mcp token key cli terminal harness external"],
+    searchTerms: [
+      "kin mcp keys server coding agent token key ai app claude chatgpt cursor cli terminal harness external",
+    ],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 

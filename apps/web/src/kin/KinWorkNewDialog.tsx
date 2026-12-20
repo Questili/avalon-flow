@@ -1,7 +1,7 @@
 import { TALK, makeKinTaskTalk } from "@t3tools/client-runtime/kin/react/kinTaskTalk";
 import { kinHookApp } from "./kinHookApp";
 import { useKinOpenChat } from "./useKinOpenChat";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import { KIN_WORK_COPY } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import {
@@ -111,6 +111,7 @@ export function KinWorkNewDialog(
   const [start] = useState<KinWorkDraft>(props.start);
   const [draft, setDraft] = useState<KinWorkDraft>(props.start);
   const [talking, setTalking] = useState(false);
+  const gt = useGT();
   const m = useMessages();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -133,15 +134,33 @@ export function KinWorkNewDialog(
   const mine = assignees.people[0]?.key ?? "";
   const ownerKey = draft.owner === null ? mine : kinWorkPrincipalKey(draft.owner);
   const holder = everyone.find((row) => row.key === ownerKey);
+  const alsoOn = draft.alsoOn ?? [];
+  const shownWith = kinTaskWith({ item: { alsoOn }, names, edit: true, change: true });
+  const withChoices = kinTaskWithChoices(assignees, {
+    owner: holder?.principal ?? draft.owner,
+    alsoOn,
+  });
+  const withFull = alsoOn.length >= KIN_WORK_ALSO_ON_MAX;
+  const hasMorePeople = withChoices.people.length > 0 || withChoices.leads.length > 0;
+  const removePrimary = () => {
+    const [nextOwner, ...rest] = alsoOn;
+    if (nextOwner === undefined) return;
+    setDraft({
+      ...draft,
+      owner: kinWorkPrincipalKey(nextOwner) === mine ? null : nextOwner,
+      alsoOn: rest,
+    });
+  };
   const checked = kinWorkDraftCheck(draft);
   const hint = kinWorkDraftHint(draft, names);
   const words = kinWorkDraftWords(draft);
   const titleCount = kinWorkTitleCount(draft.title);
   const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
   const choices = props.choices === null ? null : kinNewTaskChoices(props.choices, me);
-  // Repeats, with, client, project and notes wait under More; it opens on what the form started with.
+  // Repeats, client, project and notes wait under More; it opens on what the form started with.
   const fold = kinShortFormFold("task", {
     absent: [
+      "with",
       ...(choices === null || (choices.clients.length === 0 && draft.party === null)
         ? (["client"] as const)
         : []),
@@ -151,9 +170,7 @@ export function KinWorkNewDialog(
     ],
   });
   const [moreOpen, setMoreOpen] = useState(
-    props.start.party !== null ||
-      props.start.project !== null ||
-      (props.start.alsoOn ?? []).length > 0,
+    props.start.party !== null || props.start.project !== null,
   );
 
   const save = async () => {
@@ -168,6 +185,29 @@ export function KinWorkNewDialog(
       props.onAdded(outcome.item.key);
     } else setProblem(outcome.problem);
   };
+
+  const primaryPicker = (
+    <KinPeoplePickerButton
+      choices={assignees}
+      me={names.me}
+      agentLine={KIN_PEOPLE_PICKER.agentStarts}
+      onPick={(picked) =>
+        setDraft(kinWorkDraftHolder(draft, picked.key === mine ? null : picked.principal, names.me))
+      }
+      trigger={
+        <Button
+          type="button"
+          size={alsoOn.length === 0 ? "default" : "sm"}
+          variant={alsoOn.length === 0 ? "outline" : "ghost"}
+          aria-label={`${KIN_WORK_NEW_COPY.ownerLabel}: ${holder?.name ?? "You"}`}
+        >
+          {holder === undefined ? null : <KinAvatar avatar={holder.avatar} size="xs" />}
+          <span className="max-w-44 truncate text-start">{holder?.name ?? "You"}</span>
+          <ChevronsUpDownIcon />
+        </Button>
+      }
+    />
+  );
 
   return (
     <Dialog
@@ -227,89 +267,143 @@ export function KinWorkNewDialog(
                     </p>
                   )}
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <Label>{KIN_WORK_NEW_COPY.ownerLabel}</Label>
-                    <KinPeoplePickerButton
-                      choices={assignees}
-                      me={names.me}
-                      agentLine={KIN_PEOPLE_PICKER.agentStarts}
-                      onPick={(picked) =>
-                        setDraft(
-                          kinWorkDraftHolder(
-                            draft,
-                            picked.key === mine ? null : picked.principal,
-                            names.me,
-                          ),
-                        )
-                      }
-                      trigger={
-                        <Button
-                          type="button"
-                          variant="outline"
-                          aria-label={`${KIN_WORK_NEW_COPY.ownerLabel}: ${holder?.name ?? "You"}`}
-                        >
-                          {holder === undefined ? null : (
-                            <KinAvatar avatar={holder.avatar} size="xs" />
-                          )}
-                          <span className="min-w-0 flex-1 truncate text-start">
-                            {holder?.name ?? "You"}
-                          </span>
-                          <ChevronsUpDownIcon />
-                        </Button>
-                      }
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label id={dueId}>{KIN_WORK_NEW_COPY.dueLabel}</Label>
-                    <Popover open={dueOpen} onOpenChange={setDueOpen}>
-                      <PopoverTrigger
-                        render={<Button type="button" variant="outline" aria-labelledby={dueId} />}
-                      >
-                        <CalendarIcon aria-hidden />
-                        <span className="min-w-0 flex-1 truncate text-start">
-                          {draft.due === null
-                            ? KIN_WORK_COPY.pickDate
-                            : kinWorkDueLabel(draft.due, kinNow())}
-                        </span>
-                      </PopoverTrigger>
-                      <PopoverPopup align="start" touchBackdrop>
-                        <Calendar
-                          mode="single"
-                          {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
-                          selected={
-                            draft.due === null ? undefined : new Date(`${draft.due}T00:00:00`)
-                          }
-                          defaultMonth={
-                            draft.due === null
-                              ? new Date(`${today}T00:00:00`)
-                              : new Date(`${draft.due}T00:00:00`)
-                          }
-                          disabled={{ before: new Date(`${today}T00:00:00`) }}
-                          onSelect={(date) => {
-                            setDueOpen(false);
-                            setDraft({
-                              ...draft,
-                              due: date === undefined ? null : kinWorkDayOf(date),
-                            });
-                          }}
-                        />
-                        {draft.due === null ? null : (
+                <div className="flex flex-col gap-1.5">
+                  <Label>{KIN_WORK_NEW_COPY.ownerLabel}</Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {alsoOn.length === 0 ? (
+                      primaryPicker
+                    ) : (
+                      <span className="inline-flex min-w-0 items-center rounded-md border border-border bg-muted/40 pe-0.5">
+                        {primaryPicker}
+                        {holder === undefined ? null : (
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setDueOpen(false);
-                              setDraft({ ...draft, due: null });
-                            }}
+                            size="icon-xs"
+                            variant="ghost-muted"
+                            aria-label={KIN_TASK_WITH.remove(holder.name)}
+                            onClick={removePrimary}
                           >
-                            {KIN_WORK_COPY.noDate}
+                            <XIcon />
                           </Button>
                         )}
-                      </PopoverPopup>
-                    </Popover>
+                      </span>
+                    )}
+                    {shownWith.people.map((who) => (
+                      <span
+                        key={who.key}
+                        className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted/40 py-1 ps-2.5 pe-1 text-sm"
+                      >
+                        <KinAvatar avatar={who.avatar} size="xs" />
+                        <span className="max-w-40 truncate text-foreground">{who.name}</span>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          aria-label={KIN_TASK_WITH.remove(who.name)}
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              alsoOn: kinTaskWithout({ alsoOn }, who.principal),
+                            })
+                          }
+                        >
+                          <XIcon />
+                        </Button>
+                      </span>
+                    ))}
+                    {withFull ? (
+                      <Menu>
+                        <MenuTrigger
+                          render={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              aria-label={gt`Add person`}
+                            />
+                          }
+                        >
+                          <PlusIcon />
+                          {gt`Add`}
+                        </MenuTrigger>
+                        <MenuPopup align="start">
+                          <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
+                            {KIN_TASK_WITH.full}
+                          </p>
+                        </MenuPopup>
+                      </Menu>
+                    ) : hasMorePeople ? (
+                      <KinPeoplePickerButton
+                        choices={withChoices}
+                        me={names.me}
+                        agentLine={null}
+                        onPick={(picked) =>
+                          setDraft({ ...draft, alsoOn: [...alsoOn, picked.principal] })
+                        }
+                        trigger={
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            aria-label={gt`Add person`}
+                          >
+                            <PlusIcon />
+                            {gt`Add`}
+                          </Button>
+                        }
+                      />
+                    ) : null}
                   </div>
+                </div>
+                <div className="flex flex-col gap-1.5 sm:max-w-[calc(50%-0.5rem)]">
+                  <Label id={dueId}>{KIN_WORK_NEW_COPY.dueLabel}</Label>
+                  <Popover open={dueOpen} onOpenChange={setDueOpen}>
+                    <PopoverTrigger
+                      render={<Button type="button" variant="outline" aria-labelledby={dueId} />}
+                    >
+                      <CalendarIcon aria-hidden />
+                      <span className="min-w-0 flex-1 truncate text-start">
+                        {draft.due === null
+                          ? KIN_WORK_COPY.pickDate
+                          : kinWorkDueLabel(draft.due, kinNow())}
+                      </span>
+                    </PopoverTrigger>
+                    <PopoverPopup align="start" touchBackdrop>
+                      <Calendar
+                        mode="single"
+                        {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
+                        selected={
+                          draft.due === null ? undefined : new Date(`${draft.due}T00:00:00`)
+                        }
+                        defaultMonth={
+                          draft.due === null
+                            ? new Date(`${today}T00:00:00`)
+                            : new Date(`${draft.due}T00:00:00`)
+                        }
+                        disabled={{ before: new Date(`${today}T00:00:00`) }}
+                        onSelect={(date) => {
+                          setDueOpen(false);
+                          setDraft({
+                            ...draft,
+                            due: date === undefined ? null : kinWorkDayOf(date),
+                          });
+                        }}
+                      />
+                      {draft.due === null ? null : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setDueOpen(false);
+                            setDraft({ ...draft, due: null });
+                          }}
+                        >
+                          {KIN_WORK_COPY.noDate}
+                        </Button>
+                      )}
+                    </PopoverPopup>
+                  </Popover>
                 </div>
                 {hint === null ? null : <p className="text-xs text-muted-foreground">{hint}</p>}
                 <KinWorkSection
@@ -354,16 +448,6 @@ export function KinWorkNewDialog(
                         </SelectPopup>
                       </Select>
                     </div>
-                    <KinWorkNewWith
-                      draft={draft}
-                      choices={kinTaskWithChoices(assignees, {
-                        owner: holder?.principal ?? draft.owner,
-                        alsoOn: draft.alsoOn,
-                      })}
-                      names={names}
-                      me={names.me}
-                      onChange={setDraft}
-                    />
                     {draft.repeat === null || problem !== null ? null : (
                       <p className="text-xs text-muted-foreground">
                         {draft.due === null ? KIN_WORK_REPEAT.needsDue : KIN_WORK_REPEAT.note}
@@ -474,67 +558,6 @@ export function KinWorkNewDialog(
         {discard.ask}
       </DialogPopup>
     </Dialog>
-  );
-}
-
-/** "+ With" under the holder: who else is on the new task, picked from the holder's own list. */
-function KinWorkNewWith(props: {
-  readonly draft: KinWorkDraft;
-  readonly choices: ReturnType<typeof kinTaskWithChoices>;
-  readonly names: KinWorkDirectory["names"];
-  readonly me: KinWorkDirectory["names"]["me"];
-  readonly onChange: (draft: KinWorkDraft) => void;
-}) {
-  const { draft, choices } = props;
-  const alsoOn = draft.alsoOn ?? [];
-  const shown = kinTaskWith({ item: { alsoOn }, names: props.names, edit: true, change: true });
-  const full = alsoOn.length >= KIN_WORK_ALSO_ON_MAX;
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-      {shown.people.map((who) => (
-        <span key={who.key} className="flex min-w-0 items-center gap-1.5">
-          <KinAvatar avatar={who.avatar} size="xs" />
-          <span className="truncate text-foreground">{who.name}</span>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={KIN_TASK_WITH.remove(who.name)}
-            onClick={() =>
-              props.onChange({ ...draft, alsoOn: kinTaskWithout({ alsoOn }, who.principal) })
-            }
-          >
-            <XIcon />
-          </Button>
-        </span>
-      ))}
-      {full ? (
-        <Menu>
-          <MenuTrigger render={<Button type="button" size="xs" variant="ghost" />}>
-            <PlusIcon />
-            {KIN_TASK_WITH.label}
-          </MenuTrigger>
-          <MenuPopup align="start">
-            <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
-              {KIN_TASK_WITH.full}
-            </p>
-          </MenuPopup>
-        </Menu>
-      ) : (
-        <KinPeoplePickerButton
-          choices={choices}
-          me={props.me}
-          agentLine={null}
-          onPick={(picked) => props.onChange({ ...draft, alsoOn: [...alsoOn, picked.principal] })}
-          trigger={
-            <Button type="button" size="xs" variant="ghost" aria-label={KIN_TASK_WITH.label}>
-              <PlusIcon />
-              {KIN_TASK_WITH.label}
-            </Button>
-          }
-        />
-      )}
-    </div>
   );
 }
 

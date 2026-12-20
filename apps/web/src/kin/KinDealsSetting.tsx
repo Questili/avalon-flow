@@ -37,7 +37,7 @@ import {
   KinSettingsRow,
   KinSettingsSection,
 } from "./settings/KinSettingsLayout";
-import { KinSectionInactive, KinSectionSwitch } from "./settings/KinSectionSwitch";
+import { KinSectionInactive } from "./settings/KinSectionSwitch";
 import { useKinDealQuietDaysSet, useKinDealStages, useKinDealStagesSet } from "./useKinDeals";
 import { useKinSectionNamed } from "./useKinShell";
 import type { KinWorkTarget } from "./useKinWork";
@@ -68,7 +68,6 @@ export function KinDealStagesSettings(props: KinWorkTarget) {
             )}
           </KinSettingsSection>
         </KinSectionInactive>
-        <KinSectionSwitch {...props} id="deals" />
       </KinSettingsPage>
     );
   return <Stages {...props} held={state.value} searchId={searchId} />;
@@ -134,8 +133,6 @@ function Stages(
         </KinSettingsSection>
         <QuietDays {...props} />
       </KinSectionInactive>
-      {/* Last: the page is for the stages; turning Deals off is the rare change. */}
-      <KinSectionSwitch {...props} id="deals" />
       {editing === null ? null : (
         <StageDialog
           {...props}

@@ -305,20 +305,11 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
         />
       ) : null}
       {target.mine ? (
-        <>
-          {profile.skills === "" && !profile.talkStyle ? null : (
-            <KinPageFold title={KIN_PROFILE_COPY.aboutYou} summary={null}>
-              <AboutSections profile={profile} />
-            </KinPageFold>
-          )}
-          <KinPageFold title={KIN_PROFILE_COPY.yourTasks} summary={null}>
-            <KinPersonTasks
-              environmentId={target.environmentId}
-              orgId={target.orgId}
-              personId={profile.personId}
-            />
+        profile.skills === "" && !profile.talkStyle ? null : (
+          <KinPageFold title={KIN_PROFILE_COPY.aboutYou} summary={null}>
+            <AboutSections profile={profile} />
           </KinPageFold>
-        </>
+        )
       ) : (
         <>
           {profile.skills === "" && !profile.talkStyle ? null : (

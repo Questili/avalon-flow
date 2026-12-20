@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 
 import { kinPlaceReach } from "./kinJoin.ts";
 import {
+  KIN_SETTINGS_PAGE_TITLES,
   kinDestinations,
   kinDockBack,
   kinDockSelection,
@@ -19,6 +20,7 @@ import {
   kinPrimaryLayout,
   kinSettingsGroups,
   kinSettingsHubOf,
+  kinSettingsMenuEntries,
   kinSettingsPageOf,
   kinSettingsSectionOf,
   kinSettingsSections,
@@ -501,5 +503,35 @@ describe("Settings in three groups", () => {
     expect(kinSettingsSectionOf("memory")).toBe("teamAgents");
     expect(kinSettingsSectionOf("rules")).toBe("workspace");
     expect(kinSettingsSectionOf("host")).toBe("workspace");
+    expect(KIN_SETTINGS_PAGE_TITLES.sections).toBe("Spaces");
+    // Owners see Workspace tabs as Company details, Standing rules, Spaces (Deals lives inside Spaces).
+    expect(
+      kinSettingsMenuEntries(groups).map((entry) => [entry.section, entry.id, entry.pages]),
+    ).toEqual([
+      ["account", "profile", ["profile", "notifications", "appearance"]],
+      ["teamAgents", "team", ["team", "agents", "check-ins"]],
+      ["teamAgents", "rules", ["memory"]],
+      ["workspace", "workspace", ["company", "rules", "sections"]],
+      ["workspace", "connections", ["connections"]],
+      ["workspace", "activity", ["host"]],
+    ]);
+    // A teammate with only Deals keeps Deals directly reachable as a single-page entry.
+    const dealsOnly = kinSettingsGroups({
+      ...ROLES.member,
+      notifications: false,
+      deals: true,
+    });
+    expect(
+      kinSettingsMenuEntries(dealsOnly).map((entry) => [
+        entry.id,
+        entry.title,
+        entry.singleOther,
+        entry.pages,
+      ]),
+    ).toEqual([
+      ["profile", "Profile", false, ["profile", "appearance"]],
+      ["workspace", "Deals", true, ["deals"]],
+      ["connections", "Connections", false, ["connections"]],
+    ]);
   });
 });

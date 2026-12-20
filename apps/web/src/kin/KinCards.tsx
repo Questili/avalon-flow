@@ -207,7 +207,7 @@ const keepCardFocus = kinKeepFocus();
 
 export function CardFrame(props: {
   readonly eyebrow?: string;
-  readonly docked?: boolean | undefined;
+  readonly borderless?: boolean;
   readonly label?: string;
   readonly children: ReactNode;
 }) {
@@ -216,11 +216,10 @@ export function CardFrame(props: {
       ref={keepCardFocus}
       tabIndex={-1}
       aria-label={props.label}
-      className={
-        props.docked
-          ? "flex w-full flex-col gap-3 px-2 pb-1 text-sm"
-          : "flex w-full flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-sm"
-      }
+      className={cn(
+        "flex w-full flex-col gap-3 rounded-xl bg-card px-4 py-3.5 text-sm",
+        !props.borderless && "border border-border",
+      )}
     >
       {props.eyebrow === undefined ? null : (
         <p className="text-xs font-medium text-muted-foreground">{props.eyebrow}</p>
@@ -267,7 +266,6 @@ function useWidgetPost(environmentId: EnvironmentId) {
 export const KinCard = memo(function KinCard(props: {
   readonly widget: KinWidget | undefined;
   readonly onUiReply?: ((text: string) => void) | undefined;
-  readonly docked?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: KinPersonId | null;
@@ -310,7 +308,6 @@ export const KinCard = memo(function KinCard(props: {
         <KinChoiceCard
           choice={view.choice}
           closedAt={props.widget?.closedAt ?? props.widget?.updatedAt ?? null}
-          docked={props.docked}
           ask={kinHasAskBlocks(props.widget) ? kinAskWidgetView(props.widget, askViewer) : null}
           environmentId={props.environmentId}
           viewerPersonId={props.viewerPersonId}
@@ -931,7 +928,6 @@ const noMembersAtom: Atom.Atom<KinMembersRead> = Atom.make<KinMembersRead>(null)
 function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
   readonly closedAt: string | null;
-  readonly docked?: boolean | undefined;
   /** The card as an ask; its blocks are drawn when this build knows them, and never for a mail. */
   readonly ask: KinAskView | null;
   readonly environmentId: EnvironmentId;
@@ -1261,16 +1257,10 @@ function KinChoiceCard(props: {
       notice={phase === "open" ? null : <CardNotice notice={undoOffer?.notice ?? status?.notice} />}
     >
       <CardFrame
-        docked={props.docked}
+        borderless
         label={kinChoiceAccessibilityLabel(choice, answered?.text ?? null, edited)}
       >
-        <div
-          className={
-            props.docked
-              ? "flex max-h-[clamp(7rem,calc(42dvh-6.5rem),19rem)] flex-col gap-1.5 overflow-y-auto px-1"
-              : "contents"
-          }
-        >
+        <div className="contents">
           {blocks === null ||
           !kinAskForShown(
             blocks.addressedTo,

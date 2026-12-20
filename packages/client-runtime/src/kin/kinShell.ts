@@ -304,7 +304,7 @@ export type KinListSectionId = `list:${string}`;
 
 const LIST_SECTION = /^list:([a-z][a-z0-9_]{1,39})$/;
 
-export const kinListSectionId = (list: string): KinListSectionId => `list:${list}`;
+const kinListSectionId = (list: string): KinListSectionId => `list:${list}`;
 
 /** The list a section shows, or null for one of Kin's own sections (or an id this build can't read). */
 export function kinListOfSection(id: string): string | null {
@@ -458,20 +458,6 @@ export function kinListCanBeSection(def: {
 
 const KINS_OWN_LISTS = new Set(["work", "goals", "docs", "dates", "subscriptions", "payments"]);
 
-/** Settings › Sections' part for a company's own lists, written once for the web and the phone. */
-export const KIN_LIST_SECTIONS = {
-  title: "Your lists as sections",
-  detail:
-    "A list shown as a section has a place of its own in the sidebar, for everyone who can see the list.",
-  remove: "Remove from sidebar",
-  /** The phone has no sidebar: the same move, said as the place it adds. */
-  removeOnPhone: "Stop showing as a section",
-  removeDetail: "The list itself stays under Lists.",
-  add: "Show a list as a section",
-  addPick: "Choose a list",
-  addSave: "Show",
-} as const;
-
 /** What `kin.shell.set` takes to switch one section: every section as held, that one changed. */
 export const kinShellSwitched = (shell: KinShell, id: KinSectionId, on: boolean) =>
   kinShellChanged(shell, { id, on });
@@ -492,7 +478,7 @@ export interface KinSectionSwitchWords {
 }
 
 const KEPT = "Nothing is deleted, and you can turn it back on at any time.";
-const IN_SECTIONS = "Settings › Sections";
+const IN_SECTIONS = "Settings › Spaces";
 
 const sectionWords = (
   id: Exclude<KinSwitchableSection, "deals">,
@@ -520,8 +506,8 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
     kept: KEPT,
     inactive: "Deals is off, so these settings aren't used until you turn it back on.",
     off: "Deals is turned off for this company.",
-    offOwner: "You can turn it on in Settings › Deals.",
-    offMember: "An owner can turn it on in Settings › Deals.",
+    offOwner: `You can turn it on in ${IN_SECTIONS}.`,
+    offMember: `An owner can turn it on in ${IN_SECTIONS}.`,
   },
   money: sectionWords(
     "money",
@@ -537,16 +523,16 @@ export const KIN_SECTION_SWITCHES: Readonly<Record<KinSwitchableSection, KinSect
   ),
 };
 
-/** Settings › Sections, written once for the web and the phone. */
+/** Settings › Spaces, written once for the web and the phone. */
 export const KIN_SECTIONS_PAGE = {
-  title: "Sections",
+  title: "Spaces",
   intro: msg(
     "Turning a feature off hides it for everyone and pauses its follow-ups. Records stay. Chats, Files and other enabled features keep working.",
   ),
-  olderHost: "This computer's Avalon Flow is too old for sections. Update it to choose them.",
+  olderHost: "This computer's Avalon Flow is too old for spaces. Update it to choose them.",
   onlyOwner: {
-    title: "Sections aren't open to you",
-    detail: "An owner chooses the sections this company uses.",
+    title: "Spaces aren't open to you",
+    detail: "An owner chooses the spaces this company uses.",
   },
   rename: {
     title: "What you call clients",

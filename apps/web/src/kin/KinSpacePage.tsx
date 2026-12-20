@@ -178,7 +178,7 @@ function ViewerSpace(props: KinWorkTarget & Opening & { readonly space: string }
         <RenderErrorBoundary
           resetKeys={[view.rev]}
           fallback={
-            <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
+            <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>
               <SpaceHeader target={target} space={props.space} name={view.body.name} />
               <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
                 <KinWorkNotice
@@ -198,7 +198,7 @@ function ViewerSpace(props: KinWorkTarget & Opening & { readonly space: string }
     <KinWorkNotice title={m(KIN_SPACE_COPY.noAccessTitle)} detail={m(KIN_SPACE_COPY.goneDetail)} />
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
+    <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>
       <SpaceHeader target={target} space={props.space} name="" loading={state._tag === "loading"} />
       {props.owner !== null && state._tag === "failed" ? (
         // A failed filter can be cleared without changing the layout.
@@ -334,7 +334,6 @@ function SpaceCanvas(props: {
     <div
       className={cn(
         "min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both",
-        SPACE_CANVAS,
         props.hidden && (props.main ? "hidden" : "hidden lg:block"),
       )}
     >
@@ -511,9 +510,23 @@ function ReadySpace(
     dealFirst || (first?.type === "record" && first.list !== panelFields?.list);
   // The whole deal brings its own padding, as in Deals' pane; what follows it keeps the page's.
   const rest = dealFirst ? opened!.blocks.filter((block) => block !== first) : [];
+  const showLayoutMenu =
+    canShape &&
+    !props.openKey &&
+    !(
+      layout.kind === "tasks" &&
+      layout.choices.length === 0 &&
+      props.view.rev === 0 &&
+      props.view.from === "starter" &&
+      !spaceManagementLabel(props.view)
+    );
   return (
     <SpaceAddsProvider value={adds}>
-      <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS} aria-busy={props.busy}>
+      <div
+        className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)}
+        style={SPACE_VARS}
+        aria-busy={props.busy}
+      >
         <SpaceHeader
           target={props}
           space={props.view.space}
@@ -582,7 +595,7 @@ function ReadySpace(
               <SpaceFormIntent kit={homeKit} form={composed.form} onClose={homeKit.close} />
             </KinLazy>
           ) : null}
-          {canShape ? (
+          {showLayoutMenu ? (
             <SpaceLayoutMenu
               target={props}
               view={props.view}
@@ -607,7 +620,6 @@ function ReadySpace(
             className={cn(
               "min-h-0 min-w-0 flex-1 flex-col",
               opened || nativeRecord ? (main ? "hidden" : "hidden lg:flex") : "flex",
-              SPACE_CANVAS,
             )}
           >
             {home && layout.tabs.length > 1 ? (

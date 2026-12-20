@@ -26,11 +26,19 @@ vi.mock(
 vi.mock(import("./KinVisualHosts"), () => ({ KinVisualHosts: () => null }) as never);
 vi.mock(
   import("./KinOwnConnections"),
-  () => ({ KinOwnConnections: () => null, KinTeammatesConnections: () => null }) as never,
+  () =>
+    ({
+      KinOwnConnections: () => <p>Personal own connections</p>,
+      KinTeammatesConnections: () => null,
+    }) as never,
 );
 vi.mock(
   import("./KinMyMailbox"),
-  () => ({ KinMyMailbox: () => null, KinPeopleMailboxes: () => null }) as never,
+  () =>
+    ({
+      KinMyMailbox: () => <p>Personal own mail</p>,
+      KinPeopleMailboxes: () => null,
+    }) as never,
 );
 // A mailbox's Rules block has its own test; here it only says which mailbox it is under.
 vi.mock(import("./settings/KinMailRules"), async (importOriginal) => ({
@@ -318,5 +326,25 @@ describe("company mail", () => {
     await expect.element(company.getByText("box8@ambermill.example")).toBeVisible();
     await userEvent.click(company.getByRole("button", { name: "Show fewer" }));
     expect(company.getByText("box8@ambermill.example").query()).toBeNull();
+  });
+
+  it("splits Company and Personal tabs and hides tabs on subpages", async () => {
+    setup(null, {
+      connections: [mailbox("conn-g", "google", "accounts@ambermill.example")],
+    });
+    await using _view = await render(screen());
+    await expect.element(page.getByRole("button", { name: "Company" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Personal" })).toBeVisible();
+    await expect.element(page.getByText("accounts@ambermill.example")).toBeVisible();
+    expect(page.getByText("Personal own mail").query()).toBeNull();
+
+    await userEvent.click(page.getByRole("button", { name: "Personal" }));
+    await expect.element(page.getByText("Personal own mail")).toBeVisible();
+    await expect.element(page.getByText("Personal own connections")).toBeVisible();
+    expect(page.getByText("accounts@ambermill.example").query()).toBeNull();
+
+    await userEvent.click(page.getByRole("button", { name: "Company" }));
+    await userEvent.click(page.getByRole("button", { name: "Open: accounts@ambermill.example" }));
+    expect(page.getByRole("button", { name: "Personal" }).query()).toBeNull();
   });
 });

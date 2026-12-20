@@ -232,7 +232,7 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>>
   agents: "Agents",
   "check-ins": "Check-ins",
   connections: "Connections",
-  sections: "Sections",
+  sections: "Spaces",
   deals: "Deals",
   memory: "Memory",
   rules: KIN_RULES_COPY.title,
@@ -566,7 +566,7 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
     id: "profile",
     section: "account",
     title: msg("Profile"),
-    pages: ["profile", "appearance", "notifications"],
+    pages: ["profile", "notifications", "appearance"],
   },
   {
     id: "team",
@@ -610,7 +610,10 @@ export function kinSettingsMenuEntries(
 ): ReadonlyArray<KinSettingsMenuEntry> {
   const shown = new Set(groups.flatMap((group) => group.pages));
   return KIN_SETTINGS_MENU_SPEC.flatMap((entry) => {
-    const pages = entry.pages.filter((page) => shown.has(page));
+    // Owners manage Deals inside Spaces; teammates with only Deals keep it directly reachable.
+    const pages = entry.pages.filter(
+      (page) => shown.has(page) && !(page === "deals" && shown.has("sections")),
+    );
     const [only] = pages;
     if (only === undefined) return [];
     const singleOther = pages.length === 1 && only !== entry.id;

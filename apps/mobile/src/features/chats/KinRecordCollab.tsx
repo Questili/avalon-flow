@@ -113,19 +113,24 @@ export default function KinRecordCollab({
           ))}
           {editable ? (
             <View className="flex-row items-center gap-2 pt-1">
-              <TextInput
-                placeholder={KIN_WORK_STEPS.placeholder}
-                accessibilityLabel={KIN_WORK_STEPS.add}
-                value={draft}
-                editable={!busy}
-                returnKeyType="done"
-                onSubmitEditing={add}
-                onChangeText={(text) => {
-                  setDraft(text);
-                  setRefused(null);
-                }}
-                className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-input px-3 py-2 text-body text-foreground placeholder:text-foreground-subtle"
-              />
+              <View className="min-h-11 min-w-0 flex-1 justify-center rounded-xl border border-border bg-input px-3">
+                <TextInput
+                  placeholder={KIN_WORK_STEPS.placeholder}
+                  placeholderTextColorClassName="accent-placeholder"
+                  accessibilityLabel={KIN_WORK_STEPS.add}
+                  value={draft}
+                  editable={!busy}
+                  returnKeyType="done"
+                  textAlignVertical="center"
+                  onSubmitEditing={add}
+                  onChangeText={(text) => {
+                    setDraft(text);
+                    setRefused(null);
+                  }}
+                  className="min-h-11 py-0 font-sans text-foreground"
+                  style={{ fontSize: 16 }}
+                />
+              </View>
               <IconButton
                 icon="plus"
                 accessibilityLabel={KIN_WORK_STEPS.add}

@@ -19,7 +19,6 @@ import { kinClient } from "../kinClient";
 import { openKinLeadForm } from "../KinNewLeadButton";
 import { withKinAgentPage } from "../kinPlaces";
 import { KinTalkToSection } from "../KinTeamAgent";
-import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { KinStopSetting } from "../KinStopSetting";
 import { useKinWorkingAgents } from "../useKinHost";
 import {
@@ -42,7 +41,6 @@ export function KinAgentsPage(props: KinSettingsTarget) {
   const atom = kinClient.leads({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
   const working = useKinWorkingAgents(environmentId, orgId);
-  const owner = useKinOwnerLevel(environmentId);
   const canAdd = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const canStop = useAtomValue(kinClient.orgPause.permissionAtom(environmentId));
   const navigate = useNavigate();
@@ -65,7 +63,7 @@ export function KinAgentsPage(props: KinSettingsTarget) {
       }
     >
       {canStop ? <KinStopSetting /> : null}
-      {!owner && canAdd ? <KinTalkToSection {...props} /> : null}
+      {canAdd ? <KinTalkToSection {...props} /> : null}
       <KinSettingsSection>
         {agents === null ? (
           AsyncResult.isFailure(result) ? (

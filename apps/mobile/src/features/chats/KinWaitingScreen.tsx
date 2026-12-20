@@ -379,6 +379,7 @@ export function KinWaitingScreen() {
                             direct={kinChatDirect(
                               ready.inbox.value.chats.find((chat) => chat.chatId === item.chatId),
                             )}
+                            {...(row.opensChat ? { onOpenChat: () => openChat(item) } : {})}
                             onReread={reread}
                           />
                         </ListSection>
@@ -389,18 +390,14 @@ export function KinWaitingScreen() {
                       row.asking !== null ? "questionmark.bubble" : "exclamationmark.circle";
                     const cardBody = (
                       <>
-                        <View className="mt-0.5 self-start">
-                          <SymbolView
-                            name={iconName}
-                            size={20}
-                            tintColorClassName={
-                              row.asking !== null
-                                ? "accent-icon-muted"
-                                : "accent-warning-foreground"
-                            }
-                            type="monochrome"
-                          />
-                        </View>
+                        <SymbolView
+                          name={iconName}
+                          size={20}
+                          tintColorClassName={
+                            row.asking !== null ? "accent-icon-muted" : "accent-warning-foreground"
+                          }
+                          type="monochrome"
+                        />
                         <View className="min-w-0 flex-1 gap-1">
                           <View className="flex-row items-baseline gap-2">
                             <Text

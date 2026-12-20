@@ -298,7 +298,7 @@ function KinVisualShare(props: { readonly uri: string; readonly title: string })
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={sharing ? "Opening…" : "Share"}
+      accessibilityLabel={sharing ? "Opening…" : "Save or share"}
       accessibilityState={{ disabled: sharing }}
       disabled={sharing}
       className="size-11 items-center justify-center rounded-full active:opacity-60 disabled:opacity-40"

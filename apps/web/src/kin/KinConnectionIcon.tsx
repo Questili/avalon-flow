@@ -4,23 +4,24 @@ import { GitHubIcon, GoogleIcon } from "../components/Icons";
 
 export type KinConnectionBrand = "google" | "microsoft" | "github";
 
-const BRAND_BY_PRESET: Partial<Record<KinConnectionPreset, KinConnectionBrand>> = {
+const BRAND_BY_PRESET: Readonly<Record<string, KinConnectionBrand>> = {
   google: "google",
   microsoft: "microsoft",
+  github: "github",
 };
 
 export function kinConnectionBrandKind(
-  preset: KinConnectionPreset | null | undefined,
+  preset: KinConnectionPreset | KinConnectionBrand | string | null | undefined,
 ): KinConnectionBrand | null {
   return preset == null ? null : (BRAND_BY_PRESET[preset] ?? null);
 }
 
-/** Crisp brand SVGs for third-party connection rows on web. */
+/** Crisp brand SVGs for third-party connection rows and menus on web. */
 export function KinConnectionIcon(props: {
   readonly service: KinConnectionBrand;
   readonly className?: string;
 }) {
-  const className = props.className ?? "size-4";
+  const className = props.className ?? "size-4 shrink-0 opacity-100";
   if (props.service === "google") {
     return <GoogleIcon aria-hidden="true" className={className} />;
   }

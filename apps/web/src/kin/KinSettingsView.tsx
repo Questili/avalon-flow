@@ -85,7 +85,7 @@ import {
 import { KinRulesPage } from "./settings/KinRulesPage";
 import { KinProfilePage } from "./settings/KinProfilePage";
 import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSettingsModalFrame";
-import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
+import { KinSettingsSubpage, KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
 
 const MENU_ICON: Readonly<Record<KinSettingsMenuId, LucideIcon>> = {
@@ -239,6 +239,8 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
   // A section this person can't open shows their own profile, not a refusal.
   const page = kinSettingsPageOf(wanted, groups);
   const waiting = !atIndex && page !== wanted && !known;
+  const hasSpaces = groups.some((group) => group.pages.includes("sections"));
+  const dealsUnderSpaces = hasSpaces && page === "deals";
   const hub = kinSettingsMenu(groups).find((entry) => entry.pages.includes(page));
   const show = (section: KinSettingsPage | "") => openKinSettings(router.history, section);
   const landing = useKinSettingLanding();
@@ -281,8 +283,10 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
               <span className="truncate">{KIN_SETTINGS_TITLE}</span>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
-            <WorkspaceBreadcrumbItem current>
-              <h2 className="truncate">{KIN_SETTINGS_PAGE_TITLES[page]}</h2>
+            <WorkspaceBreadcrumbItem current={!dealsUnderSpaces}>
+              <h2 className="truncate">
+                {KIN_SETTINGS_PAGE_TITLES[dealsUnderSpaces ? "sections" : page]}
+              </h2>
             </WorkspaceBreadcrumbItem>
             <span ref={setTrailSlot} className="contents" />
           </WorkspaceBreadcrumb>
@@ -303,9 +307,21 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
           )}
         >
           <KinSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
-            {waiting ? null : <KinSettingsTabs hub={hub} page={page} onOpen={show} />}
+            {waiting || dealsUnderSpaces ? null : (
+              <KinSettingsTabs hub={hub} page={page} onOpen={show} />
+            )}
             {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
-            {waiting ? null : <KinSettingsPageBody key={page} page={page} target={target} />}
+            {waiting ? null : dealsUnderSpaces ? (
+              <KinSettingsSubpage
+                title={KIN_SETTINGS_PAGE_TITLES.deals}
+                backTo={KIN_SETTINGS_PAGE_TITLES.sections}
+                onBack={() => show("sections")}
+              >
+                <KinDealsPage {...target} />
+              </KinSettingsSubpage>
+            ) : (
+              <KinSettingsPageBody key={page} page={page} target={target} />
+            )}
           </KinSettingsTrail>
         </div>
       </div>
@@ -322,7 +338,7 @@ function KinSettingsMenu(props: {
   const m = useMessages();
   const target = kinHostKeptTarget(useKinHost());
   const attention = useKinComputerAttention(kinClient, target);
-  const [computerOpen, setComputerOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const menu = kinSettingsMenu(props.groups);
   const computer = props.groups.some((group) => group.id === "computer");
   const advancedTitle = gt`Advanced`;
@@ -340,7 +356,10 @@ function KinSettingsMenu(props: {
               {entries.map((entry) => {
                 const [first] = entry.pages;
                 const Icon = entry.icon;
-                const active = props.active !== null && entry.pages.includes(props.active);
+                const active =
+                  props.active !== null &&
+                  (entry.pages.includes(props.active) ||
+                    (props.active === "deals" && entry.pages.includes("sections")));
                 return (
                   <SidebarMenuItem key={entry.id}>
                     <SidebarMenuButton
@@ -367,34 +386,38 @@ function KinSettingsMenu(props: {
         );
       })}
       <section aria-label={advancedTitle} className="flex flex-col gap-1">
-        <h3 className="px-2 text-xs font-medium text-sidebar-muted-foreground/80">
-          {advancedTitle}
-        </h3>
-        {computer ? (
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                aria-expanded={computerOpen}
-                onClick={() => setComputerOpen(!computerOpen)}
-              >
-                {computerOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                <span className="truncate">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen(!advancedOpen)}
+            >
+              {advancedOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+              <span className="truncate">{advancedTitle}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        {advancedOpen ? (
+          <div className="flex flex-col gap-1 ps-2">
+            {computer ? (
+              <div className="flex flex-col gap-1">
+                <h3 className="px-2 pt-1 text-xs font-medium text-sidebar-muted-foreground/80">
                   {props.groups.find((group) => group.id === "computer")?.title}
-                </span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            {computerOpen
-              ? kinSettingsShown(THIS_COMPUTER).map((item) => (
-                  <SidebarMenuItem key={item.to}>
-                    <SidebarMenuButton render={<Link to={item.to} />}>
-                      <span className="truncate">{item.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))
-              : null}
-          </SidebarMenu>
+                </h3>
+                <SidebarMenu>
+                  {kinSettingsShown(THIS_COMPUTER).map((item) => (
+                    <SidebarMenuItem key={item.to}>
+                      <SidebarMenuButton render={<Link to={item.to} />}>
+                        <span className="truncate">{item.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </div>
+            ) : null}
+            <KinGetHelp target={target} />
+          </div>
         ) : null}
-        <KinGetHelp target={target} />
       </section>
     </div>
   );

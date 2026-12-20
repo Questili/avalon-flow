@@ -73,6 +73,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip"
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
@@ -80,6 +81,7 @@ import { kinClient, refreshKinBriefs } from "./kinClient";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
+import { SPACE_CANVAS } from "./space/surfaces";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinScheduled } from "./useKinScheduled";
@@ -215,7 +217,10 @@ export function KinScheduledPage(
       {header}
       <div
         hidden={fullPage}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both",
+          SPACE_CANVAS,
+        )}
       >
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">
           {offerEveryone || listed !== null ? (
@@ -467,7 +472,10 @@ function ScheduledItem(
           aria-label={title}
           tabIndex={-1}
           ref={focusOnMount}
-          className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-6 overflow-y-auto p-6 outline-none"
+          className={cn(
+            "mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-6 overflow-y-auto p-6 outline-none",
+            SPACE_CANVAS,
+          )}
           onKeyDown={(event) => {
             if (event.key !== "Escape" || event.defaultPrevented || asking !== null) return;
             if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target))

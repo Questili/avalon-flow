@@ -92,7 +92,7 @@ function setup(keys: KinTasksKey[] = []) {
   host.show();
 }
 
-describe("coding agent keys on your own profile", () => {
+describe("MCP keys on your own profile", () => {
   it("makes a key, shows it once with the address, then lists and removes it", async () => {
     setup();
     await using _screen = await render(
@@ -135,7 +135,7 @@ describe("coding agent keys on your own profile", () => {
         'claude mcp add --transport http --scope user avalon-flow https://kin.ambermill.example/kin/you/mcp --header "Authorization: Bearer YOUR_KEY"',
       );
 
-    await userEvent.click(page.getByRole("button", { name: "Make a coding agent key" }));
+    await userEvent.click(page.getByRole("button", { name: "Make an MCP key" }));
     await userEvent.type(page.getByLabelText("What is it for?"), "Work laptop");
     await userEvent.click(page.getByRole("button", { name: "Make key" }));
 
@@ -241,6 +241,6 @@ describe("coding agent keys on your own profile", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Remove Dev's laptop" }));
     await userEvent.click(page.getByRole("button", { name: "Remove key" }));
-    await expect.element(page.getByText("Coding agent keys")).not.toBeInTheDocument();
+    await expect.element(page.getByText("MCP keys")).not.toBeInTheDocument();
   });
 });

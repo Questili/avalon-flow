@@ -111,7 +111,10 @@ const ask = {
   updatedAt: "2026-11-30T08:00:00.000Z",
 };
 
-async function sheet(chat: { chatId: string; direct: boolean | undefined } = OWN_CHAT) {
+async function sheet(
+  chat: { chatId: string; direct: boolean | undefined } = OWN_CHAT,
+  extra?: { readonly onOpenChat?: () => void },
+) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -124,6 +127,7 @@ async function sheet(chat: { chatId: string; direct: boolean | undefined } = OWN
         chatId={chat.chatId}
         direct={chat.direct}
         onOpenLink={() => {}}
+        {...(extra?.onOpenChat === undefined ? {} : { onOpenChat: extra.onOpenChat })}
         onClose={() => {}}
       />,
     ),
@@ -236,4 +240,16 @@ it.each([
   phone.grows = false;
   await using screen = await sheet(chat);
   expect(screen.html()).toContain(`data-direct="${seen}"`);
+});
+
+it("offers View in chat when opened from Waiting on you", async () => {
+  phone.result = AsyncResult.success({
+    kind: "card",
+    ask: { chatId: "finance-rhea", widget: ask },
+  });
+  phone.grows = false;
+  let opened = 0;
+  await using screen = await sheet(OWN_CHAT, { onOpenChat: () => (opened += 1) });
+  await screen.press("View in chat");
+  expect(opened).toBe(1);
 });

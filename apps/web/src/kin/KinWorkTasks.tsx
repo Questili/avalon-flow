@@ -469,7 +469,12 @@ export function KinWorkTaskList(
                 everyone={within === undefined}
                 scope={
                   within === undefined
-                    ? kinTasksScopeTotals(unnarrowed, counts, names.me, live.summary)
+                    ? kinTasksScopeTotals(
+                        unnarrowed,
+                        counts,
+                        names.me,
+                        live.summary?.owners ? live.summary : null,
+                      )
                     : null
                 }
                 shown={listState.total}

@@ -119,10 +119,10 @@ describe("kinSectionOffLine", () => {
     ["deals", off("clients"), "Clients is turned off for this company."],
   ] as const)("%s in %#", (id, shell, line) => {
     expect(kinSectionOffLine(shell, id, true)).toBe(
-      `${line} You can turn it on in Settings › Sections.`,
+      `${line} You can turn it on in Settings › Spaces.`,
     );
     expect(kinSectionOffLine(shell, id, false)).toBe(
-      `${line} An owner can turn it on in Settings › Sections.`,
+      `${line} An owner can turn it on in Settings › Spaces.`,
     );
   });
 
@@ -134,7 +134,7 @@ describe("kinSectionOffLine", () => {
       ),
     };
     expect(kinSectionOffLine(named, "clients", false)).toBe(
-      "Patients is turned off for this company. An owner can turn it on in Settings › Sections.",
+      "Patients is turned off for this company. An owner can turn it on in Settings › Spaces.",
     );
   });
 });
@@ -334,10 +334,10 @@ describe("kinSectionOffLine", () => {
     expect(kinSectionOffLine(defaults, "deals", true)).toBeNull();
     expect(kinSectionOffLine(undefined, "deals", false)).toBeNull();
     expect(kinSectionOffLine(dealsOff, "deals", true)).toBe(
-      "Deals is turned off for this company. You can turn it on in Settings › Deals.",
+      "Deals is turned off for this company. You can turn it on in Settings › Spaces.",
     );
     expect(kinSectionOffLine(dealsOff, "deals", false)).toBe(
-      "Deals is turned off for this company. An owner can turn it on in Settings › Deals.",
+      "Deals is turned off for this company. An owner can turn it on in Settings › Spaces.",
     );
   });
 });

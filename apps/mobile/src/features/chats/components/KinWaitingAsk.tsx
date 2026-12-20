@@ -46,6 +46,8 @@ interface KinWaitingAskProps {
   readonly environmentId: EnvironmentId;
   /** Whether the ask's chat is someone's own with the agent; undefined until the inbox is read. */
   readonly direct: boolean | undefined;
+  /** Jumps straight to the ask's message in its chat when the viewer can open it. */
+  readonly onOpenChat?: () => void;
   /** Reads Waiting on you again from the host. */
   readonly onReread: () => void;
 }
@@ -92,14 +94,12 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
         }}
         className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
       >
-        <View className="mt-0.5 self-start">
-          <SymbolView
-            name="questionmark.bubble"
-            size={20}
-            tintColorClassName="accent-primary"
-            type="monochrome"
-          />
-        </View>
+        <SymbolView
+          name="questionmark.bubble"
+          size={20}
+          tintColorClassName="accent-primary"
+          type="monochrome"
+        />
         <View className="min-w-0 flex-1 gap-1">
           <View className="flex-row items-baseline gap-2">
             <Text
@@ -140,6 +140,14 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
           chatId={props.item.chatId}
           direct={props.direct}
           onOpenLink={NO_LINK}
+          {...(props.onOpenChat === undefined
+            ? {}
+            : {
+                onOpenChat: () => {
+                  setOpen(false);
+                  props.onOpenChat?.();
+                },
+              })}
           onClose={() => setOpen(false)}
           onTapped={props.onReread}
         />
@@ -194,15 +202,13 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
   };
   return (
     <View className="gap-2.5 bg-grouped-card px-4 py-3">
-      <View className="flex-row items-start gap-3">
-        <View className="mt-0.5">
-          <SymbolView
-            name="questionmark.bubble"
-            size={20}
-            tintColorClassName="accent-primary"
-            type="monochrome"
-          />
-        </View>
+      <View className="flex-row items-center gap-3">
+        <SymbolView
+          name="questionmark.bubble"
+          size={20}
+          tintColorClassName="accent-primary"
+          type="monochrome"
+        />
         <View className="min-w-0 flex-1 gap-1">
           <View className="flex-row items-baseline gap-2">
             <Text

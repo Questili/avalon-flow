@@ -97,12 +97,12 @@ export function RecordChildTable({ kit, table }: { kit: Kit; table: KinSpaceChil
             {child.can.remove ? (
               <Button
                 size="icon-xs"
-                variant="ghost"
+                variant="ghost-destructive"
                 aria-label={kit.m(KIN_SPACE_COPY.removeRow) + ": " + rowName(row)}
                 disabled={child.busy !== null}
                 onClick={() => setRemoving(row)}
               >
-                <Trash2Icon />
+                <Trash2Icon className="text-destructive-foreground" />
               </Button>
             ) : null}
           </span>

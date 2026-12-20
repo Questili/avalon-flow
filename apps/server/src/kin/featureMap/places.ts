@@ -230,7 +230,7 @@ export const KIN_PLACES = [
     "id": "waiting-on-you",
     "name": "Waiting on you",
     "web": [
-      "home",
+      "waiting",
       "section:Waiting on you",
       "chat"
     ],
@@ -734,7 +734,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "It asks what, who and when; repeats, with, client, project and notes wait under More. Give it to is the people picker on the web, and five likely people plus Someone else… on the phone. The web Due is a date button with a calendar. Teammates can add a task in any project they are on.",
+    "note": "It asks what, who (supporting multiple assignees directly) and when; repeats, client, project and notes wait under More. Give it to lets you pick one or more people right at the top on both web and phone. The web Due is a date button with a calendar. Teammates can add a task in any project they are on.",
     "form": true
   },
   {
@@ -3085,15 +3085,17 @@ export const KIN_PLACES = [
   },
   {
     "id": "coding-agent-keys",
-    "name": "Coding agent keys that act as you",
+    "name": "MCP keys that act as you",
     "synonyms": [
+      "Remove an MCP key",
+      "Revoke an MCP key",
       "Remove a coding agent key",
       "Revoke a coding agent key"
     ],
     "web": [
       "home",
       "sheet:Profile",
-      "section:Coding agent keys"
+      "section:MCP keys"
     ],
     "phone": [],
     "roles": {
@@ -3107,15 +3109,17 @@ export const KIN_PLACES = [
   },
   {
     "id": "teammate-coding-agent-keys",
-    "name": "See and remove a teammate's coding agent keys",
+    "name": "See and remove a teammate's MCP keys",
     "synonyms": [
+      "Remove a teammate's MCP key",
+      "Revoke a teammate's MCP key",
       "Remove a teammate's coding agent key",
       "Revoke a teammate's coding agent key"
     ],
     "web": [
       "home",
       "sheet:Profile",
-      "section:Coding agent keys"
+      "section:MCP keys"
     ],
     "phone": [],
     "roles": {

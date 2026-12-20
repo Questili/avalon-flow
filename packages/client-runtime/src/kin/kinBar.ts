@@ -8,7 +8,14 @@ import {
   type KinNavigationSpace,
 } from "./kinNavigation.ts";
 import { kinSectionName, kinSectionOn, kinSectionRenamed } from "./kinShell.ts";
-import { kinBarDefaults, kinBarOrder, type KinShell, type KinSpaceBar } from "@t3tools/contracts";
+import {
+  kinBarDefaults,
+  kinBarIsFixedTab,
+  kinBarNormalizeTabs,
+  kinBarOrder,
+  type KinShell,
+  type KinSpaceBar,
+} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 /** The bar's words that the phone's editor and the web sidebar's menu both say. */
@@ -51,7 +58,19 @@ export type KinBarChoice = {
 };
 
 export function kinBarMiddleTabs(tabs: readonly KinDockTab[]): readonly KinBarTab[] {
-  return tabs.filter((tab): tab is KinBarTab => tab !== "chats" && tab !== "files");
+  return tabs.filter((tab): tab is KinBarTab => !kinBarIsFixedTab(tab));
+}
+
+/**
+ * The tabs list to mutate for a personal pin action: keeps Chats/Files when the active bar
+ * already stores custom fixed-tab positions, and stays space-only for legacy bars.
+ */
+export function kinBarMutationCurrent(
+  bar: KinSpaceBar | null | undefined,
+  tabs: readonly KinDockTab[],
+): readonly KinDockTab[] {
+  const source = bar?.personal.tabs ?? bar?.team.tabs;
+  return source?.some(kinBarIsFixedTab) ? tabs : kinBarMiddleTabs(tabs);
 }
 
 export type KinBarPersonalAction =
@@ -63,12 +82,12 @@ export type KinBarPersonalAction =
 /** Compute a personal bottom-bar mutation without ever touching team defaults. */
 export function kinBarPersonalMutation(input: {
   readonly bar: KinSpaceBar | null;
-  readonly current: readonly KinBarTab[];
+  readonly current: readonly KinDockTab[];
   readonly action: KinBarPersonalAction;
 }) {
   const { bar, current, action } = input;
   if (bar === null) return { kind: "noop" as const };
-  const save = (tabs: readonly KinBarTab[] | null) => ({
+  const save = (tabs: readonly KinDockTab[] | null) => ({
     kind: "save" as const,
     scope: "personal" as const,
     rev: bar.personal.rev,
@@ -78,19 +97,25 @@ export function kinBarPersonalMutation(input: {
   if (action.kind === "swap") {
     if (!current.includes(action.tab) || !current.includes(action.with))
       return { kind: "noop" as const };
-    const other = (id: KinBarTab) => (id === action.tab ? action.with : action.tab);
+    const other = (id: KinDockTab) => (id === action.tab ? action.with : action.tab);
     return save(current.map((id) => (id === action.tab || id === action.with ? other(id) : id)));
   }
   const tab = action.kind === "toggle" ? action.tab : action.add;
+  if (kinBarIsFixedTab(tab)) return { kind: "noop" as const };
   if (current.includes(tab)) return save(current.filter((id) => id !== tab));
-  if (current.length < 3) return save([...current, tab]);
+  const removable = kinBarMiddleTabs(current);
+  if (removable.length < 3) {
+    return save(
+      current.at(-1) === "files" ? [...current.slice(0, -1), tab, "files"] : [...current, tab],
+    );
+  }
   if (action.kind === "replace" && current.includes(action.replace)) {
     return save(current.map((id) => (id === action.replace ? tab : id)));
   }
-  return { kind: "full" as const, current };
+  return { kind: "full" as const, current: removable };
 }
 
-export { kinBarOrder };
+export { kinBarIsFixedTab, kinBarNormalizeTabs, kinBarOrder };
 
 /** A layout is a preference, never a grant. Resolve names from this viewer's directory. */
 export function kinBarLayout(input: {
@@ -158,11 +183,26 @@ export function kinBarLayout(input: {
   const defaults = kinBarDefaults(places, shell, collapseClients, []);
   const selected = bar?.personal.tabs ?? bar?.team.tabs ?? defaults;
   const offered = new Map<string, KinBarChoice>(choices.map((choice) => [choice.id, choice]));
-  const tabs: KinDockTab[] = ["chats"];
-  for (const id of kinBarOrder(selected, collapse)) {
+  const hasFiles = work && destinations.includes("files");
+  const normalized = kinBarNormalizeTabs(kinBarOrder(selected, collapse), {
+    includeFiles: hasFiles,
+  });
+  const tabs: KinDockTab[] = [];
+  let spaceCount = 0;
+  for (const id of normalized) {
+    if (id === "chats") {
+      if (!tabs.includes("chats")) tabs.push("chats");
+      continue;
+    }
+    if (id === "files") {
+      if (hasFiles && !tabs.includes("files")) tabs.push("files");
+      continue;
+    }
     const choice = offered.get(id);
-    if (choice && tabs.length < 4 && !tabs.includes(choice.id)) tabs.push(choice.id);
+    if (choice && spaceCount < 3 && !tabs.includes(choice.id)) {
+      tabs.push(choice.id);
+      spaceCount += 1;
+    }
   }
-  if (work && destinations.includes("files")) tabs.push("files");
   return { tabs, defaults, choices, collapse };
 }

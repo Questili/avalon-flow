@@ -13259,7 +13259,7 @@
   "72df96aec13832e2": "Orden original",
   "185ce62ab22a6295": "Se usa la barra predeterminada del equipo",
   "8604f669428d1907": "Se aplica a quienes no hayan personalizado su barra. Cada persona solo ve las pestañas que puede abrir.",
-  "0c77a7facda99eca": "Elige hasta tres pestañas entre Chats y Archivos.",
+  "33a1878ac7cc20e5": "Drag to reorder. Choose up to three spaces alongside Chats and Files.",
   "266eb070428e861d": "Always shown",
   "3c3e9c958232be70": "Pestaña no disponible",
   "30c8423abdbbfe1c": "Restaurar el orden original",
@@ -13274,6 +13274,9 @@
   "03c5bee4e7314a20": "No se pudo retirar este mensaje.",
   "8392f8dc00d64f42": "Es posible que aún se envíe. Comprueba su estado antes de volver a intentarlo.",
   "b9a93aac9a650346": "An earlier message",
+  "b0584f57fb76c6d9": "Viewing earlier message · Back to latest",
+  "97f778f286017b60": "Viewing earlier message",
+  "7eb197ea6e32841d": "Back to latest",
   "1c1e351463121de1": "Mensaje eliminado",
   "c2cb29128044e0d2": "Nuevo grupo",
   "2e119a0603dfdba8": "Nuevo agente",
@@ -15728,6 +15731,7 @@
       "v": "v"
     }
   ],
+  "81891d15979bd68d": "View in chat",
   "785388106f53737f": "Review before confirming",
   "2fdd5ce45936fe75": "Question for you",
   "016a8894ec3445da": "Desagrupar hilos",

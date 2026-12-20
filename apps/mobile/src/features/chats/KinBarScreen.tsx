@@ -12,7 +12,6 @@ import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListActionRow } from "../../components/ui/ListActionRow";
-import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { cn } from "../../lib/cn";
@@ -21,8 +20,13 @@ import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinPreventRemove } from "./kinFormNavigation";
 import { NO_LINK, targetOf } from "./KinWorkFormScreens";
-import { KIN_BAR_COPY, kinBarOrder } from "@t3tools/client-runtime/kin/kinBar";
-import { kinBarChoiceSymbol, kinDockIcons, kinSpaceIdOfTab } from "./kinBar";
+import {
+  KIN_BAR_COPY,
+  kinBarIsFixedTab,
+  kinBarNormalizeTabs,
+  kinBarOrder,
+} from "@t3tools/client-runtime/kin/kinBar";
+import { kinBarInsertTab, kinDockIcons, kinDockSymbol, kinSpaceIdOfTab } from "./kinBar";
 import { useKinBar } from "./state/useKinBar";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -48,8 +52,18 @@ function KinBarEditor(target: KinWorkTarget) {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
-  const { choices, defaults, bar, owner, status, save, collapse, spaces, canEditBar } =
-    useKinBar(target);
+  const {
+    tabs: layoutTabs,
+    choices,
+    defaults,
+    bar,
+    owner,
+    status,
+    save,
+    collapse,
+    spaces,
+    canEditBar,
+  } = useKinBar(target);
   const [scope, setScope] = useState<Scope>("personal");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -93,10 +107,25 @@ function KinBarEditor(target: KinWorkTarget) {
   const saved = bar[scope];
   const selected = draft === null ? saved.tabs : draft.tabs;
   const eligible = choices.filter((choice) => !team || choice.team);
+  const includeFiles = layoutTabs.includes("files");
   const order = selected ?? (team ? null : bar.team.tabs) ?? defaults;
-  const tabs = kinBarOrder(order, collapse)
-    .filter((id) => eligible.some((choice) => choice.id === id))
-    .slice(0, 3);
+  const normalized = kinBarNormalizeTabs(kinBarOrder(order, collapse), { includeFiles });
+  const tabs: string[] = [];
+  let spaceCount = 0;
+  for (const id of normalized) {
+    if (id === "chats") {
+      if (!tabs.includes("chats")) tabs.push("chats");
+      continue;
+    }
+    if (id === "files") {
+      if (includeFiles && !tabs.includes("files")) tabs.push("files");
+      continue;
+    }
+    if (eligible.some((choice) => choice.id === id) && spaceCount < 3 && !tabs.includes(id)) {
+      tabs.push(id);
+      spaceCount += 1;
+    }
+  }
   const icons = kinDockIcons(spaces);
   const spaceById = new Map(spaces.map((space) => [space.id, space]));
   const sharedOf = (id: string): boolean => {
@@ -104,12 +133,16 @@ function KinBarEditor(target: KinWorkTarget) {
     return spaceId !== null && spaceById.get(spaceId)?.shared === true;
   };
   const remaining = eligible.filter((choice) => !tabs.includes(choice.id));
-  const full = tabs.length >= 3;
+  const full = spaceCount >= 3;
+  const draftVisibleCount =
+    draft?.tabs == null
+      ? null
+      : kinBarNormalizeTabs(kinBarOrder(draft.tabs, collapse), { includeFiles }).length;
   const stale =
     draft !== null &&
     (draft.rev !== saved.rev ||
       (draft.teamRev !== null && draft.teamRev !== bar.team.rev) ||
-      (draft.tabs !== null && tabs.length !== draft.tabs.length));
+      (draftVisibleCount !== null && tabs.length !== draftVisibleCount));
   const locked = saving || stale;
   const problem =
     stale && !saving
@@ -121,12 +154,17 @@ function KinBarEditor(target: KinWorkTarget) {
   const edit = (next: readonly string[] | null) => {
     if (locked) return;
     setFailed(false);
-    if (
+    const sameAsSaved =
       next === saved.tabs ||
       (next !== null &&
-        next.length === saved.tabs?.length &&
-        next.every((id, i) => id === saved.tabs?.[i]))
-    ) {
+        saved.tabs !== null &&
+        (() => {
+          const baseline = kinBarNormalizeTabs(kinBarOrder(saved.tabs, collapse), {
+            includeFiles,
+          });
+          return next.length === baseline.length && next.every((id, i) => id === baseline[i]);
+        })());
+    if (sameAsSaved) {
       setDraft(null);
       return;
     }
@@ -193,14 +231,9 @@ function KinBarEditor(target: KinWorkTarget) {
         footer={
           team
             ? gt`This applies to everyone who hasn’t customized their bar. Each person sees only tabs they can open.`
-            : gt`Choose up to three tabs between Chats and Files.`
+            : gt`Drag to reorder. Choose up to three spaces alongside Chats and Files.`
         }
       >
-        <ListRowLayout
-          icon="bubble.left.and.bubble.right"
-          label={gt({ context: "navigation tab, list of chat threads" })`Chats`}
-          detail={gt`Always shown`}
-        />
         <DraggableBarTabs
           tabs={tabs}
           icons={icons}
@@ -208,11 +241,6 @@ function KinBarEditor(target: KinWorkTarget) {
           sharedOf={sharedOf}
           disabled={locked}
           onChange={edit}
-        />
-        <ListRowLayout
-          icon="folder"
-          label={gt({ context: "navigation tab, the company's files" })`Files`}
-          detail={gt`Always shown`}
         />
       </ListSection>
       {selected !== null || draft !== null ? (
@@ -248,7 +276,7 @@ function KinBarEditor(target: KinWorkTarget) {
               label={title}
               accessibilityLabel={gt`Add ${{ title }}`}
               disabled={locked || full}
-              onPress={() => edit([...tabs, id])}
+              onPress={() => edit(kinBarInsertTab(tabs, id))}
             />
           ))}
         </ListSection>
@@ -314,33 +342,44 @@ function DraggableBarTabs(props: {
     }
   };
 
+  const titleOf = (id: string) => {
+    if (id === "chats") return gt({ context: "navigation tab, list of chat threads" })`Chats`;
+    if (id === "files") return gt({ context: "navigation tab, the company's files" })`Files`;
+    return props.eligible.find((choice) => choice.id === id)?.title ?? gt`Unavailable tab`;
+  };
+
   return (
     <>
-      {tabs.map((id, index) => (
-        <BarTab
-          key={id}
-          icon={kinBarChoiceSymbol(id, props.icons[id])}
-          shared={props.sharedOf(id)}
-          title={props.eligible.find((choice) => choice.id === id)?.title ?? gt`Unavailable tab`}
-          index={index}
-          count={tabs.length}
-          rowHeight={rowHeight}
-          dragging={dragging}
-          dragY={dragY}
-          disabled={disabled}
-          onMove={move}
-          onRemove={() => onChange(tabs.filter((_, at) => at !== index))}
-          onDragStart={() => onDragStart(index)}
-          onDragMove={(dy) => onDragMove(index, dy)}
-          onDragEnd={(dy, cancelled) => onDragEnd(index, dy, cancelled)}
-        />
-      ))}
+      {tabs.map((id, index) => {
+        const fixed = kinBarIsFixedTab(id);
+        return (
+          <BarTab
+            key={id}
+            icon={kinDockSymbol(id, props.icons)}
+            fixed={fixed}
+            shared={!fixed && props.sharedOf(id)}
+            title={titleOf(id)}
+            index={index}
+            count={tabs.length}
+            rowHeight={rowHeight}
+            dragging={dragging}
+            dragY={dragY}
+            disabled={disabled}
+            onMove={move}
+            onRemove={() => onChange(tabs.filter((_, at) => at !== index))}
+            onDragStart={() => onDragStart(index)}
+            onDragMove={(dy) => onDragMove(index, dy)}
+            onDragEnd={(dy, cancelled) => onDragEnd(index, dy, cancelled)}
+          />
+        );
+      })}
     </>
   );
 }
 
 function BarTab({
   icon,
+  fixed,
   shared,
   title,
   index,
@@ -356,6 +395,7 @@ function BarTab({
   onDragEnd,
 }: {
   readonly icon: AppSymbolName;
+  readonly fixed: boolean;
   readonly shared: boolean;
   readonly title: string;
   readonly index: number;
@@ -413,7 +453,7 @@ function BarTab({
   const accessibilityActions = [
     ...(index > 0 ? [{ name: "moveUp", label: gt`Move ${{ title }} up` }] : []),
     ...(index < count - 1 ? [{ name: "moveDown", label: gt`Move ${{ title }} down` }] : []),
-    { name: "remove", label: gt`Remove ${{ title }}` },
+    ...(fixed ? [] : [{ name: "remove", label: gt`Remove ${{ title }}` }]),
   ];
 
   return (
@@ -429,7 +469,7 @@ function BarTab({
         if (nativeEvent.actionName === "moveUp" && index > 0) onMove(index, index - 1);
         else if (nativeEvent.actionName === "moveDown" && index < count - 1)
           onMove(index, index + 1);
-        else if (nativeEvent.actionName === "remove") onRemove();
+        else if (!fixed && nativeEvent.actionName === "remove") onRemove();
       }}
       className={cn(
         "min-h-14 flex-row flex-wrap items-center justify-end bg-grouped-card py-1 pr-2 pl-4",
@@ -466,24 +506,30 @@ function BarTab({
         ) : null}
       </View>
       <View className="flex-row items-center">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Remove ${{ title }}`}
-          disabled={disabled}
-          hitSlop={8}
-          onPress={onRemove}
-          className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
-        >
-          <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
-            <SymbolView
-              name="minus"
-              size={13}
-              tintColor="#ffffff"
-              type="monochrome"
-              weight="bold"
-            />
-          </View>
-        </Pressable>
+        {fixed ? (
+          <AppText textRole="footnote" className="px-2 text-foreground-muted">
+            {gt`Always shown`}
+          </AppText>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Remove ${{ title }}`}
+            disabled={disabled}
+            hitSlop={8}
+            onPress={onRemove}
+            className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
+          >
+            <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
+              <SymbolView
+                name="minus"
+                size={13}
+                tintColor="#ffffff"
+                type="monochrome"
+                weight="bold"
+              />
+            </View>
+          </Pressable>
+        )}
         {count > 1 && !disabled ? (
           <GestureDetector gesture={panGesture}>
             <View

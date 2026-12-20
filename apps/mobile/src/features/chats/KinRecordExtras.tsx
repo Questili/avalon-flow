@@ -20,6 +20,7 @@ import {
 import type { KinRecordKey, KinSpaceField, KinSpaceRow, KinSpaceValues } from "@t3tools/contracts";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -245,18 +246,18 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
                 ))}
               </Pressable>
               {canEdit || child.can.remove ? (
-                <View className="flex-row flex-wrap justify-end gap-1 pb-2">
+                <View className="flex-row items-center justify-end gap-1 pb-2">
                   {canEdit ? (
-                    <Button
-                      tone="text"
-                      size="compact"
+                    <IconButton
                       icon="pencil"
-                      label={
-                        editing === item.key
+                      selected={editing === item.key}
+                      accessibilityLabel={
+                        (editing === item.key
                           ? kit.m(KIN_SPACE_COPY.doneEditing)
-                          : kit.m(KIN_SPACE_COPY.editRow)
+                          : kit.m(KIN_SPACE_COPY.editRow)) +
+                        ": " +
+                        rowName(item)
                       }
-                      accessibilityLabel={kit.m(KIN_SPACE_COPY.editRow) + ": " + rowName(item)}
                       disabled={child.busy !== null}
                       onPress={() => {
                         setAdding(false);
@@ -265,16 +266,19 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
                     />
                   ) : null}
                   {child.can.remove ? (
-                    <Button
-                      tone="text"
-                      size="compact"
-                      icon="trash"
-                      label={kit.m(KIN_SPACE_COPY.remove)}
-                      accessibilityLabel={kit.m(KIN_SPACE_COPY.removeRow) + ": " + rowName(item)}
-                      loading={child.busy === item.key}
-                      disabled={child.busy !== null}
-                      onPress={() => confirmRemove(item)}
-                    />
+                    child.busy === item.key ? (
+                      <View className="size-12 items-center justify-center">
+                        <AppActivityIndicator />
+                      </View>
+                    ) : (
+                      <IconButton
+                        icon="trash"
+                        tintColorClassName="accent-danger-foreground"
+                        accessibilityLabel={kit.m(KIN_SPACE_COPY.removeRow) + ": " + rowName(item)}
+                        disabled={child.busy !== null}
+                        onPress={() => confirmRemove(item)}
+                      />
+                    )
                   ) : null}
                 </View>
               ) : null}

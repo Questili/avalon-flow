@@ -224,10 +224,12 @@ export function KinHostStatus(props: {
           </View>
         ))}
         {fold ? (
-          <ListActionRow
-            label={expanded ? m(msg("Show less")) : m(msg("Show more"))}
-            onPress={() => setExpanded(!expanded)}
-          />
+          <View className="border-t border-border-subtle">
+            <ListActionRow
+              label={expanded ? m(msg("Show less")) : m(msg("Show more"))}
+              onPress={() => setExpanded(!expanded)}
+            />
+          </View>
         ) : null}
       </>
     );
@@ -246,7 +248,7 @@ export function KinHostStatus(props: {
         )}
       </ListSection>
       {notices.length === 0 ? null : (
-        <ListSection title={m(COPY.notices)}>
+        <ListSection>
           <ListActionRow
             label={m(COPY.notices)}
             detail={String(notices.length)}
@@ -256,7 +258,7 @@ export function KinHostStatus(props: {
           {!noticesOpen
             ? null
             : notices.map((notice) => (
-                <View key={notice.id}>
+                <View key={notice.id} className="border-t border-border-subtle">
                   <ListActionRow
                     label={notice.title}
                     description={notice.when}

@@ -32,6 +32,10 @@ vi.mock("react-native", async () => {
     },
   };
 });
+vi.mock("../../native/native-glass", () => ({ NATIVE_LIQUID_GLASS_SUPPORTED: false }));
+vi.mock("./GlassSurface", () => ({
+  GlassSurface: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("./AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("./useAndroidControlSizing", () => ({
   useAndroidControlSizing: () => ({ scale: 1, mediumIconSize: 24 }),

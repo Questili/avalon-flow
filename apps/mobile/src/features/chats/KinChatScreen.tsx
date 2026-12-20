@@ -78,6 +78,7 @@ import {
 import {
   AppState,
   Platform,
+  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -96,6 +97,7 @@ import Animated, { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import { KinScrollToEndButton } from "./components/KinScrollToEndButton";
 import * as Dialog from "../../components/ui/Dialog";
@@ -1404,6 +1406,8 @@ function KinChatFeed(props: {
   const openingLine = useRef(false);
   // The message a row opened, tinted a moment once it has loaded so the eye lands on it.
   const [markDone, setMarkDone] = useState<string | null>(null);
+  const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null);
+  const [jumpBannerDismissed, setJumpBannerDismissed] = useState<string | null>(null);
   // LegendList grows an empty list to its frame, under both insets, which hid the intro under the
   // composer; the visible height ends it above the composer instead.
   const emptyMinHeight =
@@ -1509,7 +1513,7 @@ function KinChatFeed(props: {
   const openKind = openRow?.kind ?? null;
   const openKey = openRow?.key ?? null;
   const openIndex = openRow?.index ?? -1;
-  const openViewPosition = openRow?.viewPosition ?? 0;
+  const openViewPosition = openKind === "land" ? 0.45 : (openRow?.viewPosition ?? 0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list, outside React, to the requested message or the "New" line on open
   useEffect(() => {
     if (openKind === null || openKey === null || openIndex < 0) return;
@@ -1622,7 +1626,10 @@ function KinChatFeed(props: {
     (viewabilityConfig) => ({ viewabilityConfig, onViewableItemsChanged: markSeen }),
   );
 
+  const activeJump = jumpedMessageId ?? (landOn !== null && landIndex >= 0 ? landOn : null);
   const jumpToEnd = () => {
+    setJumpedMessageId(null);
+    if (activeJump !== null) setJumpBannerDismissed(activeJump);
     transition({ type: "jump-to-end" });
     pinToEnd(!reduceMotion);
   };
@@ -1641,6 +1648,8 @@ function KinChatFeed(props: {
           [row.first, ...row.tasks].some((one) => one.message.messageId === messageId)),
     );
     if (index < 0) return navigation.setParams({ message: messageId });
+    setJumpedMessageId(messageId);
+    setJumpBannerDismissed(null);
     leftEndByHand();
     void listRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition });
   };
@@ -1708,6 +1717,8 @@ function KinChatFeed(props: {
   };
   const { themeAppearance } = useAppearancePreferences();
   const showScrollToEnd = !followsEnd && rows.length > 0;
+  const showJumpBanner =
+    activeJump !== null && !followsEnd && rows.length > 0 && jumpBannerDismissed !== activeJump;
   // What floats over the feed's end, so its last lines can still scroll clear of it. The work
   // trail and the queue sit in the composer's own measured space, so only the pill floats.
   const endCoverage = unseen > 0 ? NEW_MESSAGES_PILL_COVERAGE : 0;
@@ -2175,7 +2186,7 @@ function KinChatFeed(props: {
         renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) => (
           <KinFeedReveal value={reveal}>
             {marked && index === landIndex ? (
-              <View className="bg-primary/10">{renderItem({ item })}</View>
+              <View className="rounded-2xl bg-primary/12">{renderItem({ item })}</View>
             ) : (
               renderItem({ item })
             )}
@@ -2273,10 +2284,49 @@ function KinChatFeed(props: {
           <View pointerEvents="none" className={KIN_FOOT_BACKDROP} />
           <KinScrollToEndButton
             colorScheme={themeAppearance}
-            showScrollToEnd={showScrollToEnd}
-            unseen={unseen}
+            showScrollToEnd={showScrollToEnd && !showJumpBanner}
+            unseen={showJumpBanner ? 0 : unseen}
             onScrollToEnd={jumpToEnd}
           />
+          {showJumpBanner ? (
+            <View className="items-center px-4 pb-2">
+              <View className="flex-row items-center rounded-full border border-border bg-glass-fallback pl-3.5 pr-1 shadow-sm">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={reactorWords(msg("Viewing earlier message · Back to latest"))}
+                  onPress={jumpToEnd}
+                  className="min-h-10 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
+                >
+                  <AppText textRole="caption" className="font-t3-medium text-foreground-muted">
+                    {reactorWords(msg("Viewing earlier message"))}
+                  </AppText>
+                  <AppText textRole="caption" className="text-foreground-muted">
+                    ·
+                  </AppText>
+                  <AppText textRole="caption" className="font-t3-semibold text-primary-text">
+                    {reactorWords(msg("Back to latest"))}
+                  </AppText>
+                  <SymbolView
+                    name={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+                    size={12}
+                    tintColorClassName="accent-primary"
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={reactorWords(msg("Dismiss"))}
+                  hitSlop={8}
+                  onPress={() => {
+                    setJumpBannerDismissed(activeJump);
+                    setJumpedMessageId(null);
+                  }}
+                  className="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+                >
+                  <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
           {noticeBar}
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">

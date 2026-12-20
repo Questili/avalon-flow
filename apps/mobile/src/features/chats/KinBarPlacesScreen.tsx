@@ -20,6 +20,7 @@ import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { useKinListPull } from "./components/useKinListPull";
 import {
   KIN_BAR_COPY,
+  kinBarMutationCurrent,
   kinBarPersonalMutation,
   type KinBarPersonalAction,
   type KinBarTab,
@@ -130,7 +131,11 @@ function PlacesContent({
 
   const applyPersonal = async (key: string, action: KinBarPersonalAction, onFull?: () => void) => {
     if (busy.current) return;
-    const mutation = kinBarPersonalMutation({ bar, current: model.pinned, action });
+    const mutation = kinBarPersonalMutation({
+      bar,
+      current: kinBarMutationCurrent(bar, barState.tabs),
+      action,
+    });
     if (mutation.kind === "noop") return;
     if (mutation.kind === "full") {
       onFull?.();

@@ -11,7 +11,6 @@ const KIN_SETTING_PAGES: Readonly<Record<string, KinSettingsPage>> = {
 // A found Kin setting that Kin's Settings keeps on another page than its app address names.
 const KIN_SETTING_ELSEWHERE: Readonly<Record<string, KinSettingsPage>> = {
   "kin-agents": "agents",
-  "kin-clear-updates": "agents",
   "kin-stop": "agents",
   "kin-who-can-message": "team",
   "thread-notifications": "notifications",

@@ -51,8 +51,8 @@ interface KinTasksKeysTarget {
 }
 
 /**
- * A person's coding agent keys on their phone profile. Mirrors Web `KinTasksKeysSection`:
- * list, make one (with once-only secret & 4-harness setup snippets), setup guide, and remove.
+ * A person's MCP keys on their phone profile. Mirrors Web `KinTasksKeysSection`:
+ * list, make one (with once-only secret & MCP client setup snippets), setup guide, and remove.
  */
 export function KinTasksKeysSection(
   props: KinTasksKeysTarget & {

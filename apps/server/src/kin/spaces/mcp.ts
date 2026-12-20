@@ -18,6 +18,7 @@ import {
   KinSpaceProblem,
   formatKinMoney,
   kinBarDefaults,
+  kinBarIsFixedTab,
   kinBarOrder,
   kinPrimarySpace,
   kinSpaceOutline,
@@ -399,30 +400,48 @@ const changeBar = Effect.fn("KinSpaceTools.changeBar")(function* (
       if (seesClients && !ids.has("prospects") && sectionOn(shell, "deals")) offered.add("deals");
       const tab = tabOf(input.space);
       if (clients && tab === "clients") return yield* invalid("Choose a Space you can open.");
-      const current = kinBarOrder(bar.personal.tabs ?? bar.team.tabs ?? defaults, {
+      const rawCurrent = kinBarOrder(bar.personal.tabs ?? bar.team.tabs ?? defaults, {
         clients,
         deals,
-      }).filter((id) => offered.has(id));
+      });
+      const hasFixed = rawCurrent.some(kinBarIsFixedTab);
+      const current = rawCurrent.filter((id) => kinBarIsFixedTab(id) || offered.has(id));
+      const currentSpaces = current.filter((id) => !kinBarIsFixedTab(id));
       const nameOf = (id: string) =>
-        live.find((one) => tabOf(one.id) === id)?.name ??
-        shell.sections.find((section) => section.id === id)?.name ??
-        (id === "deals" ? "Deals" : "List");
-      const pinned = current.includes(tab);
-      const tabs = current.filter((id) => id !== tab);
-      if (action === "pin" && !pinned && tabs.length >= 3)
-        return yield* invalid(
-          `Your bottom bar is full. Chats stays. Which of ${tabs.map(nameOf).join(", ")} should I unpin?`,
-        );
-      if (action !== "pin" && action !== "unpin") {
-        if (!pinned) return yield* invalid("Pin that Space before moving it.");
-        tabs.splice(["first", "second", "third"].indexOf(action), 0, tab);
+        id === "chats"
+          ? "Chats"
+          : id === "files"
+            ? "Files"
+            : (live.find((one) => tabOf(one.id) === id)?.name ??
+              shell.sections.find((section) => section.id === id)?.name ??
+              (id === "deals" ? "Deals" : "List"));
+      const pinned = currentSpaces.includes(tab);
+      let tabs: string[];
+      if (action === "unpin") {
+        tabs = current.filter((id) => id !== tab);
       } else if (action === "pin") {
-        tabs.splice(pinned ? current.indexOf(tab) : tabs.length, 0, tab);
+        if (!pinned && currentSpaces.length >= 3)
+          return yield* invalid(
+            `Your bottom bar is full. Chats stays. Which of ${currentSpaces.map(nameOf).join(", ")} should I unpin?`,
+          );
+        tabs = pinned
+          ? current
+          : current.at(-1) === "files"
+            ? [...current.slice(0, -1), tab, "files"]
+            : [...current, tab];
+      } else {
+        if (!pinned) return yield* invalid("Pin that Space before moving it.");
+        const nextSpaces = currentSpaces.filter((id) => id !== tab);
+        nextSpaces.splice(["first", "second", "third"].indexOf(action), 0, tab);
+        let spaceIndex = 0;
+        tabs = current.map((id) => (kinBarIsFixedTab(id) ? id : nextSpaces[spaceIndex++]!));
       }
       if (!Equal.equals(tabs, current))
         yield* KinSpaces.setBar(people, { orgId, scope: "personal", rev: bar.personal.rev, tabs });
-      const names = tabs.map(nameOf);
-      const receipt = `${target.name} is ${action === "unpin" ? "off" : "on"} your bar. After Chats: ${names.join(", ") || "no pins"}. Change it back in Spaces or on your phone in Settings → Bottom bar.`;
+      const spaceNames = tabs.filter((id) => !kinBarIsFixedTab(id)).map(nameOf);
+      const receipt = hasFixed
+        ? `${target.name} is ${action === "unpin" ? "off" : "on"} your bar. Order: ${tabs.map(nameOf).join(", ")}. Change it back in Spaces or on your phone in Settings → Bottom bar.`
+        : `${target.name} is ${action === "unpin" ? "off" : "on"} your bar. After Chats: ${spaceNames.join(", ") || "no pins"}. Change it back in Spaces or on your phone in Settings → Bottom bar.`;
       return {
         ok: true as const,
         space: input.space,

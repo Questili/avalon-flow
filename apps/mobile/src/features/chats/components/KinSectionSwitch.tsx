@@ -1,6 +1,5 @@
 import { useMessages } from "gt-react-native";
 import {
-  KIN_LIST_SECTIONS,
   KIN_SECTION_SWITCHES,
   KIN_SECTIONS_PAGE,
   KIN_SWITCHABLE_SECTIONS,
@@ -12,14 +11,10 @@ import {
   kinSectionNoun,
   kinSectionOn,
   kinSectionRenamed,
-  kinListCanBeSection,
-  kinListSectionId,
-  kinListSections,
   type KinSectionChange,
   type KinSwitchableSection,
 } from "@t3tools/client-runtime/kin/kinShell";
 import { kinFailureText, kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinListName } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SET_UP, kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_SET_UP_MESSAGE_PREFIX, type KinShell } from "@t3tools/contracts";
@@ -41,10 +36,9 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { kinClient } from "../state/kinClient";
 import { deliverKinOutbox, kinOutbox } from "../state/kinOutboxDelivery";
 import { useKinOpenChat } from "../state/useKinOpenChat";
-import { kinListsOf, useKinLists } from "../state/useKinMoney";
 import { useKinSectionCanSet, useKinSectionSet, useKinShell } from "../state/useKinShell";
 import type { KinWorkTarget } from "../state/useKinWork";
-import { KinFoldSection, KinWorkLoading, KinWorkTextField } from "./KinWorkPieces";
+import { KinWorkLoading, KinWorkTextField } from "./KinWorkPieces";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import {
   useKinHeldShell,
@@ -233,7 +227,6 @@ export function KinSectionsSettings(props: KinWorkTarget) {
         held={held}
         shell={shell}
       />
-      <KinListSectionsSettings {...props} held={held} shell={shell} />
     </>
   );
 }
@@ -295,75 +288,6 @@ export function KinSetUpRow(props: KinWorkTarget) {
           onPress={() => void ask()}
         />
       </ListSection>
-    </>
-  );
-}
-
-function KinListSectionsSettings(
-  props: KinWorkTarget & { readonly held: KinHeldShell; readonly shell: KinShell },
-) {
-  const lists = useKinLists(props, { enabled: true });
-  const defs = kinListsOf(lists);
-  const sections = kinListSections(props.shell);
-  const shown = new Set(sections.map((section) => section.list));
-  const offered = defs.filter((def) => kinListCanBeSection(def) && !shown.has(def.list));
-  const name = (list: string) => kinListName(list, defs);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const send = async (change: KinSectionChange) => {
-    setBusy(true);
-    setProblem(null);
-    setProblem(await props.held.change(props.shell, change));
-    setBusy(false);
-  };
-  return (
-    <>
-      {problem === null ? null : (
-        <Notice message={problem} tone="danger" onDismiss={() => setProblem(null)} />
-      )}
-      {sections.length === 0 ? null : (
-        <>
-          <ListSection title={KIN_LIST_SECTIONS.title}>
-            {sections.map((section) => (
-              <ListToggleRow
-                key={section.id}
-                label={name(section.list)}
-                disabled={busy}
-                value={section.on}
-                onValueChange={(on) => void send({ id: section.id, on })}
-              />
-            ))}
-          </ListSection>
-          <KinFoldSection
-            title={KIN_LIST_SECTIONS.removeOnPhone}
-            summary={KIN_LIST_SECTIONS.removeDetail}
-          >
-            {sections.map((section) => (
-              <ListActionRow
-                key={section.id}
-                label={name(section.list)}
-                accessibilityLabel={`${KIN_LIST_SECTIONS.removeOnPhone}: ${name(section.list)}`}
-                tone="danger"
-                disabled={busy}
-                onPress={() => void send({ id: section.id, remove: true })}
-              />
-            ))}
-          </KinFoldSection>
-        </>
-      )}
-      {offered.length === 0 ? null : (
-        <KinFoldSection title={KIN_LIST_SECTIONS.add} summary={null}>
-          {offered.map((def) => (
-            <ListActionRow
-              key={def.list}
-              label={def.name}
-              accessibilityLabel={`${KIN_LIST_SECTIONS.add}: ${def.name}`}
-              disabled={busy}
-              onPress={() => void send({ id: kinListSectionId(def.list), on: true })}
-            />
-          ))}
-        </KinFoldSection>
-      )}
     </>
   );
 }

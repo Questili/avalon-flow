@@ -338,9 +338,12 @@ vi.mock("../components/KinSenderAddress", () => ({
 vi.mock("./KinBillBatchCard", () => ({ KinBillBatchCard: () => null }));
 vi.mock("react-native-svg", () => ({
   Circle: "circle",
+  Defs: "defs",
   G: "g",
+  LinearGradient: "linearGradient",
   Path: "path",
   Rect: "rect",
+  Stop: "stop",
   Svg: "svg",
   Text: "text",
 }));

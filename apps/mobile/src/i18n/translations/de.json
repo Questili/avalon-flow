@@ -13281,7 +13281,7 @@
   "72df96aec13832e2": "Ursprüngliche Reihenfolge",
   "185ce62ab22a6295": "Teamstandard aktiv",
   "8604f669428d1907": "Das gilt für alle, die ihre Leiste nicht angepasst haben. Alle sehen nur die Tabs, die sie öffnen können.",
-  "0c77a7facda99eca": "Wähle bis zu drei Tabs zwischen „Chats“ und „Dateien“ aus.",
+  "33a1878ac7cc20e5": "Drag to reorder. Choose up to three spaces alongside Chats and Files.",
   "266eb070428e861d": "Always shown",
   "3c3e9c958232be70": "Tab nicht verfügbar",
   "30c8423abdbbfe1c": "Ursprüngliche Reihenfolge wiederherstellen",
@@ -13296,6 +13296,9 @@
   "03c5bee4e7314a20": "Diese Nachricht konnte nicht zurückgezogen werden.",
   "8392f8dc00d64f42": "Sie wird möglicherweise trotzdem gesendet. Prüfe ihren Status, bevor du es erneut versuchst.",
   "b9a93aac9a650346": "An earlier message",
+  "b0584f57fb76c6d9": "Viewing earlier message · Back to latest",
+  "97f778f286017b60": "Viewing earlier message",
+  "7eb197ea6e32841d": "Back to latest",
   "1c1e351463121de1": "Nachricht gelöscht",
   "c2cb29128044e0d2": "Neue Gruppe",
   "2e119a0603dfdba8": "Neuer Agent",
@@ -15758,6 +15761,7 @@
       "v": "v"
     }
   ],
+  "81891d15979bd68d": "View in chat",
   "785388106f53737f": "Review before confirming",
   "2fdd5ce45936fe75": "Question for you",
   "016a8894ec3445da": "Gruppierung aufheben",

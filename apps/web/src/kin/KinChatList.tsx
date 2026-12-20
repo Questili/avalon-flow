@@ -36,7 +36,6 @@ import {
 } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   kinDirectory,
-  kinMeIn,
   kinWaitingBannerView,
   kinWaitingRowView,
   type KinDirectory,
@@ -149,7 +148,7 @@ export function KinChatList() {
   const params = useParams({ strict: false });
   const openChatId = "chatId" in params ? (params.chatId ?? null) : null;
   const held = useKinInbox();
-  const { host, retry, reread } = held;
+  const { host, retry } = held;
   const keptTarget = kinHostKeptTarget(host);
   const state = useKinInboxShown(held.state, keptTarget);
   const paused = useKinPausedAgents(keptTarget);
@@ -233,15 +232,6 @@ export function KinChatList() {
       ) : (
         <KinStandInLine className="px-2 py-1 text-xs text-muted-foreground" />
       )}
-      <KinWaiting
-        meIn={(orgId) => kinMeIn(host, orgId)}
-        waiting={view.waiting}
-        waitsFor={view.waitsFor}
-        chats={inbox.chats}
-        directory={directory}
-        environmentId={state.environmentId}
-        onReread={reread}
-      />
       {rows.length === 0 ? (
         mine === null ? (
           <Empty size="compact">
