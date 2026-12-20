@@ -79,7 +79,7 @@ export function kinDockSymbol(
   icons?: Readonly<Record<string, KinSpaceIcon>>,
 ): AppSymbolName {
   if (tab === "chats") return "text.bubble";
-  if (tab === "files") return "doc.text";
+  if (tab === "files") return "folder";
   return kinBarChoiceSymbol(tab, icons?.[tab]);
 }
 
