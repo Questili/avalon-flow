@@ -102,7 +102,11 @@ export default function KinRecordCollab({
                   onPress={() => void collab.removeStep(item.index)}
                   className="min-h-11 min-w-11 items-center justify-center active:opacity-60"
                 >
-                  <SymbolView name="xmark" size={14} tintColorClassName="accent-danger-text" />
+                  <SymbolView
+                    name="xmark"
+                    size={14}
+                    tintColorClassName="accent-danger-foreground"
+                  />
                 </Pressable>
               ) : null}
             </View>

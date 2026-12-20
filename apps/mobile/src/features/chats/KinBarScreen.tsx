@@ -474,7 +474,7 @@ function BarTab({
           onPress={onRemove}
           className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
         >
-          <View className="size-6 items-center justify-center rounded-full bg-danger">
+          <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
             <SymbolView
               name="minus"
               size={13}

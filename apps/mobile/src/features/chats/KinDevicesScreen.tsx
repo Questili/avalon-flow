@@ -297,7 +297,7 @@ export function KinDeviceList(props: {
                   {removing === device.sessionId ? (
                     <AppActivityIndicator />
                   ) : (
-                    <View className="size-6 items-center justify-center rounded-full bg-danger">
+                    <View className="size-6 items-center justify-center rounded-full bg-danger-foreground">
                       <Text textRole="body" className="leading-none font-t3-bold text-white">
                         −
                       </Text>
