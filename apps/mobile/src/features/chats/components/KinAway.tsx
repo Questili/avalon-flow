@@ -31,10 +31,8 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
-import { RowPressable } from "../../../components/ui/RowPressable";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
@@ -158,22 +156,24 @@ export function KinAwayCompactRow(props: {
   return (
     <>
       {props.mayEdit ? (
-        <RowPressable
-          accessibilityRole="button"
-          accessibilityLabel={`${KIN_AWAY.label}: ${detail}`}
+        <ListActionRow
+          icon="calendar.badge.clock"
+          label={KIN_AWAY.label}
+          detail={detail}
+          loading={busy}
           disabled={busy}
+          accessibilityLabel={`${KIN_AWAY.label}: ${detail}`}
           onPress={() => setPicking(true)}
-          className="bg-grouped-card"
-        >
-          <ListRowLayout
-            icon="calendar.badge.clock"
-            label={KIN_AWAY.label}
-            detail={detail}
-            disabled={busy}
-          />
-        </RowPressable>
+        />
       ) : (
-        <ListRowLayout icon="calendar.badge.clock" label={KIN_AWAY.label} detail={detail} />
+        <View className="flex-row items-center justify-between bg-grouped-card px-4 py-3">
+          <Text textRole="body" className="text-foreground">
+            {KIN_AWAY.label}
+          </Text>
+          <Text textRole="body" className="text-foreground-muted">
+            {detail}
+          </Text>
+        </View>
       )}
       {props.mayEdit && line !== null ? (
         <View className="border-t border-border-subtle">
