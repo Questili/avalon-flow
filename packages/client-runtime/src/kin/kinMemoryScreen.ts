@@ -65,6 +65,8 @@ const SHARE = "Let the team know";
 const KEEP = "Keep to myself";
 /** A list this short is skimmed faster than it is searched. */
 const SEARCH_FROM = 9;
+/** Non-suggested sections start compact at this many items until the person expands them. */
+export const KIN_MEMORY_SECTION_PREVIEW_COUNT = 5;
 
 const SECTIONS: ReadonlyArray<{
   readonly state: KinMemoryVisibility;
@@ -301,6 +303,73 @@ export type KinMemoryRow =
       readonly count: number;
     }
   | { readonly type: "item"; readonly key: string; readonly item: KinMemoryItemView };
+
+export type KinMemoryCompactRow =
+  | KinMemoryRow
+  | {
+      readonly type: "more";
+      readonly key: string;
+      readonly state: KinMemoryVisibility;
+      readonly remaining: number;
+      readonly total: number;
+    };
+
+/**
+ * Compacts flat memory rows so long lists don't become a wall of text: "Waiting for your yes"
+ * always shows every item, while other sections cap at `KIN_MEMORY_SECTION_PREVIEW_COUNT` until
+ * expanded or searched, and collapsed sections hide their items behind their heading.
+ */
+export function kinMemoryCompactRows(
+  rows: ReadonlyArray<KinMemoryRow>,
+  options: {
+    readonly collapsed: ReadonlySet<KinMemoryVisibility>;
+    readonly expandedAll: ReadonlySet<KinMemoryVisibility>;
+    readonly searching: boolean;
+    readonly previewCount?: number;
+  },
+): ReadonlyArray<KinMemoryCompactRow> {
+  const limit = options.previewCount ?? KIN_MEMORY_SECTION_PREVIEW_COUNT;
+  const out: Array<KinMemoryCompactRow> = [];
+  let sectionState: KinMemoryVisibility | null = null;
+  let sectionTotal = 0;
+  let sectionShown = 0;
+  const flushMore = () => {
+    if (
+      sectionState !== null &&
+      sectionState !== "suggested" &&
+      !options.searching &&
+      !options.collapsed.has(sectionState) &&
+      !options.expandedAll.has(sectionState) &&
+      sectionTotal > limit
+    ) {
+      out.push({
+        type: "more",
+        key: `more:${sectionState}`,
+        state: sectionState,
+        remaining: sectionTotal - sectionShown,
+        total: sectionTotal,
+      });
+    }
+  };
+  for (const row of rows) {
+    if (row.type === "section") {
+      flushMore();
+      sectionState = row.state;
+      sectionTotal = row.count;
+      sectionShown = 0;
+      out.push(row);
+      continue;
+    }
+    if (sectionState !== null && sectionState !== "suggested" && !options.searching) {
+      if (options.collapsed.has(sectionState)) continue;
+      if (!options.expandedAll.has(sectionState) && sectionShown >= limit) continue;
+    }
+    sectionShown += 1;
+    out.push(row);
+  }
+  flushMore();
+  return out;
+}
 
 export interface KinMemoryConfirmAll {
   readonly label: string;

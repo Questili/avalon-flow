@@ -149,7 +149,7 @@ function KinJoinForm(props: { readonly openedLink: string; readonly signingOut: 
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={m(KIN_JOIN_TEAM)}
-        onClose={() => navigation.goBack()}
+        onBack={() => navigation.goBack()}
         confirm={
           standing === null
             ? {

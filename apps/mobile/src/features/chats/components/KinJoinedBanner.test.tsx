@@ -8,17 +8,18 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const text = vi.hoisted(() => ({ fontScale: 1 }));
 
 vi.mock("react-native", () => ({
-  View: ({ children }: Props) => <div>{children}</div>,
+  Platform: { OS: "ios" },
+  Text: ({ children }: Props) => <span>{children}</span>,
+  View: ({ children, className }: Props) => <div data-class={className as string}>{children}</div>,
+  Pressable: ({ children, accessibilityLabel, onPress }: Props) => (
+    <button type="button" aria-label={accessibilityLabel as string} onClick={onPress as () => void}>
+      {children}
+    </button>
+  ),
   useWindowDimensions: () => ({ fontScale: text.fontScale }),
 }));
-vi.mock("../../../components/ui/Notice", () => ({
-  Notice: (props: Props) => (
-    <section aria-label={props.message as string}>
-      {props.action === undefined ? null : (
-        <button type="button">{(props.action as { label: string }).label}</button>
-      )}
-    </section>
-  ),
+vi.mock("../../../components/ui/AppSymbol", () => ({
+  SymbolView: ({ name }: { readonly name: string }) => <i data-symbol={name} />,
 }));
 vi.mock("../../../components/ui/Button", () => ({
   Button: (props: Props) => <button type="button">{props.label as string}</button>,
@@ -26,7 +27,7 @@ vi.mock("../../../components/ui/Button", () => ({
 
 import { KinJoinedBanner } from "./KinJoinedBanner";
 
-/** Where Change name sits: inside the notice, beside the message, or under it. */
+/** Where Change name sits: inside the aligned top row, or stacked cleanly below when text grows. */
 function changeName(fontScale: number): "beside" | "under" | null {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   text.fontScale = fontScale;
@@ -35,21 +36,24 @@ function changeName(fontScale: number): "beside" | "under" | null {
   act(() =>
     root.render(<KinJoinedBanner name="Zoya Sheikh" onKeep={() => {}} onChange={() => {}} />),
   );
+  expect(container.textContent).toContain("Joined as Zoya Sheikh");
   const button = [...container.querySelectorAll("button")].find(
     (one) => one.textContent === "Change name",
   );
-  const where = button === undefined ? null : button.closest("section") ? "beside" : "under";
-  expect(container.querySelector("section")?.getAttribute("aria-label")).toBe(
-    "Joined as Zoya Sheikh",
-  );
+  const where =
+    button === undefined
+      ? null
+      : button.closest('[data-class*="flex-row items-center"]')
+        ? "beside"
+        : "under";
   act(() => root.unmount());
   return where;
 }
 
-it("keeps Change name beside the name at the default size", () => {
+it("keeps Change name aligned beside the name at the default size", () => {
   expect(changeName(1)).toBe("beside");
 });
 
-it("puts Change name under the notice when text is set larger, so the name stays whole", () => {
+it("puts Change name under the row when text is set larger, so the name stays whole", () => {
   expect(changeName(2)).toBe("under");
 });

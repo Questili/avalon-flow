@@ -296,7 +296,11 @@ function ScheduledRow(props: {
         <span className={status?.tone === "paused" ? "text-muted-foreground" : "text-foreground"}>
           {when.text}
         </span>
-        <span className="text-muted-foreground">{kinScheduledRepeat(row, props.listZone, m)}</span>
+        {status?.tone === "paused" ? (
+          <span className="text-muted-foreground">
+            {kinScheduledRepeat(row, props.listZone, m)}
+          </span>
+        ) : null}
       </span>
     </>
   );

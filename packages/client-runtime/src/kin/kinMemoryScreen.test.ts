@@ -17,8 +17,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   KIN_MEMORY_NO_EDITS,
+  KIN_MEMORY_SECTION_PREVIEW_COUNT,
   KIN_MEMORY_TEAM_SWITCH,
   createKinMemoryActions,
+  kinMemoryCompactRows,
   kinMemoryEntrySummary,
   kinMemoryStarted,
   kinMemoryView,
@@ -391,5 +393,42 @@ describe("the team memory switch", () => {
       expect(line).not.toContain("The team can know");
       expect(line).toContain("let the team know");
     }
+  });
+});
+
+describe("compact memory rows", () => {
+  it("keeps suggested items expanded while capping and folding other sections", () => {
+    const items = [
+      ...Array.from({ length: 7 }, (_, i) => item(`sug-${i}`, "suggested")),
+      ...Array.from({ length: 7 }, (_, i) => item(`team-${i}`, "team")),
+      ...Array.from({ length: 2 }, (_, i) => item(`own-${i}`, "only_owner")),
+    ];
+    const view = kinMemoryView(listOf(items), KIN_MEMORY_NO_EDITS, "");
+    const compacted = kinMemoryCompactRows(view.rows, {
+      collapsed: new Set(["only_owner"]),
+      expandedAll: new Set(),
+      searching: false,
+    });
+    const sugItems = compacted.filter(
+      (row) => row.type === "item" && row.item.state === "suggested",
+    );
+    const teamItems = compacted.filter((row) => row.type === "item" && row.item.state === "team");
+    const teamMore = compacted.filter((row) => row.type === "more" && row.state === "team");
+    const ownItems = compacted.filter(
+      (row) => row.type === "item" && row.item.state === "only_owner",
+    );
+    expect(sugItems).toHaveLength(7);
+    expect(teamItems).toHaveLength(KIN_MEMORY_SECTION_PREVIEW_COUNT);
+    expect(teamMore).toHaveLength(1);
+    expect(teamMore[0]).toMatchObject({ type: "more", state: "team", remaining: 2, total: 7 });
+    expect(ownItems).toHaveLength(0);
+
+    const searched = kinMemoryCompactRows(view.rows, {
+      collapsed: new Set(["only_owner"]),
+      expandedAll: new Set(),
+      searching: true,
+    });
+    expect(searched.filter((row) => row.type === "item")).toHaveLength(items.length);
+    expect(searched.some((row) => row.type === "more")).toBe(false);
   });
 });

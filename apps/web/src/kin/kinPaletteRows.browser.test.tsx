@@ -229,7 +229,6 @@ describe("Kin's rows in the command palette", () => {
       "Clients: who you work for, their projects and contacts⌘4",
       "Files: every document and file, in its folder⌘5",
       "Projects: how each one is going",
-      "Lists: everything your agents keep track of",
       "Dates: everything due, across every list",
       "Chief of staff: model, character and settings",
     ]);

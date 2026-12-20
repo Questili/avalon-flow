@@ -669,8 +669,28 @@ describe("choice cards", () => {
       undo: false,
     });
     expect(kinChoiceDismissedLine(open, rhea)).toBeNull();
-    // Offered only on an open card that asks the viewer; a Confirm card keeps its own Cancel.
-    const asks = choice({ awaiting: [rhea] });
+    // Offered only on an open card that asks the viewer and has no Cancel/decline option of its own.
+    const asks = choice({
+      awaiting: [rhea],
+      state: {
+        ...choiceState(),
+        options: [
+          { optionId: "option-1", label: "Monday" },
+          { optionId: "option-2", label: "Tuesday" },
+        ],
+      },
+    });
+    const asksWithNo = choice({ awaiting: [rhea] });
+    const asksWithCancel = choice({
+      awaiting: [rhea],
+      state: {
+        ...choiceState(),
+        options: [
+          { optionId: "option-1", label: "Save", kind: "yes" },
+          { optionId: "option-2", label: "Cancel" },
+        ],
+      },
+    });
     const confirm = choice({
       awaiting: [rhea],
       state: {
@@ -692,8 +712,11 @@ describe("choice cards", () => {
       kinChoiceDismissible(asks, "open", rhea),
       kinChoiceDismissible(asks, "open", meera),
       kinChoiceDismissible(asks, "expired", rhea),
+      kinChoiceDismissible(asksWithNo, "open", rhea),
+      kinChoiceDismissible(asksWithCancel, "open", rhea),
+      kinChoiceDismissible(asks, "open", rhea, [{ label: "Not now" }]),
       kinChoiceDismissible(confirm, "open", rhea),
-    ]).toEqual([true, false, false, false]);
+    ]).toEqual([true, false, false, false, false, false, false]);
     expect(kinChoiceDismissInput(asks, true, "undo-1")).toEqual({
       widgetId: asks.widgetId,
       revision: asks.revision,

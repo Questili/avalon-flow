@@ -63,6 +63,7 @@ export function KinHostStatus(props: {
   const canOpenAgents = useAtomValue(kinClient.leadCreate.permissionAtom(environmentId));
   const handled = useAtomCommand(kinClient.hostRestartHandled, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
+  const [noticesOpen, setNoticesOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [marking, setMarking] = useState(false);
   const [done, setDone] = useState<Done>(null);
@@ -182,29 +183,32 @@ export function KinHostStatus(props: {
             key={row.area}
             className={cn("gap-1 px-4 py-3", index > 0 && "border-t border-border-subtle")}
           >
-            <View accessible accessibilityLabel={row.accessibilityLabel} className="gap-1">
-              <View className="flex-row flex-wrap items-center justify-between gap-2">
+            <View accessible accessibilityLabel={row.accessibilityLabel} className="gap-1.5">
+              <View className="flex-row items-baseline justify-between gap-2">
                 <Text textRole="body" className="font-t3-medium text-foreground">
                   {row.title}
                 </Text>
-                <Text
-                  textRole="caption"
-                  className={cn(
-                    row.state === "failing"
-                      ? "font-t3-medium text-danger-foreground"
-                      : row.state === "needs_attention"
-                        ? "font-t3-medium text-warning-foreground"
-                        : "text-foreground-muted",
-                  )}
-                >
-                  {row.stateLabel}
-                </Text>
+                <View className="flex-row shrink-0 items-baseline gap-1">
+                  <Text
+                    textRole="caption"
+                    className={cn(
+                      row.state === "failing"
+                        ? "font-t3-medium text-danger-foreground"
+                        : row.state === "needs_attention"
+                          ? "font-t3-medium text-warning-foreground"
+                          : "text-foreground-muted",
+                    )}
+                  >
+                    {row.stateLabel}
+                  </Text>
+                  <Text textRole="caption" className="text-foreground-muted">
+                    {`· ${row.when}`}
+                  </Text>
+                </View>
               </View>
               <Text
-                className={cn(
-                  "text-sm",
-                  row.state === "ok" ? "text-foreground-muted" : "text-foreground",
-                )}
+                textRole="body"
+                className={row.state === "ok" ? "text-foreground-muted" : "text-foreground"}
               >
                 {row.sentence}
               </Text>
@@ -214,9 +218,6 @@ export function KinHostStatus(props: {
               {row.control === "mark_handled" && ownerLevel ? (
                 <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
               ) : null}
-              <Text textRole="caption" className="text-foreground-muted">
-                {row.when}
-              </Text>
             </View>
             {lineFor(row) === null ? null : <DoneLine done={lineFor(row)!} />}
             {row.control === null ? null : <View className="pt-2">{control(row)}</View>}
@@ -246,37 +247,45 @@ export function KinHostStatus(props: {
       </ListSection>
       {notices.length === 0 ? null : (
         <ListSection title={m(COPY.notices)}>
-          {notices.map((notice) => (
-            <View key={notice.id}>
-              <ListActionRow
-                label={notice.title}
-                description={notice.when}
-                icon={opened === notice.id ? "chevron.down" : "chevron.right"}
-                onPress={() => setOpened(opened === notice.id ? null : notice.id)}
-              />
-              {opened !== notice.id ? null : (
-                <View className="gap-2 px-4 pb-4">
-                  <Text textRole="body" className="text-foreground">
-                    {notice.body}
-                  </Text>
-                  <Text className="font-t3-medium text-foreground">{notice.status}</Text>
-                  {notice.action === null ? null : <Quiet text={notice.action} />}
-                  {notice.openAgents ? (
-                    canOpenAgents ? (
-                      <Button
-                        size="compact"
-                        tone="outline"
-                        label={m(COPY.openAgents)}
-                        onPress={() => navigation.navigate("KinAgents", props.target)}
-                      />
-                    ) : null
-                  ) : notice.active === undefined ? null : (
-                    control(notice.active)
+          <ListActionRow
+            label={m(COPY.notices)}
+            detail={String(notices.length)}
+            icon={noticesOpen ? "chevron.down" : "chevron.right"}
+            onPress={() => setNoticesOpen((open) => !open)}
+          />
+          {!noticesOpen
+            ? null
+            : notices.map((notice) => (
+                <View key={notice.id}>
+                  <ListActionRow
+                    label={notice.title}
+                    description={notice.when}
+                    icon={opened === notice.id ? "chevron.down" : "chevron.right"}
+                    onPress={() => setOpened(opened === notice.id ? null : notice.id)}
+                  />
+                  {opened !== notice.id ? null : (
+                    <View className="gap-2 px-4 pb-4">
+                      <Text textRole="body" className="text-foreground">
+                        {notice.body}
+                      </Text>
+                      <Text className="font-t3-medium text-foreground">{notice.status}</Text>
+                      {notice.action === null ? null : <Quiet text={notice.action} />}
+                      {notice.openAgents ? (
+                        canOpenAgents ? (
+                          <Button
+                            size="compact"
+                            tone="outline"
+                            label={m(COPY.openAgents)}
+                            onPress={() => navigation.navigate("KinAgents", props.target)}
+                          />
+                        ) : null
+                      ) : notice.active === undefined ? null : (
+                        control(notice.active)
+                      )}
+                    </View>
                   )}
                 </View>
-              )}
-            </View>
-          ))}
+              ))}
         </ListSection>
       )}
     </>

@@ -8,6 +8,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -40,6 +41,7 @@ export function KinVisualHosts(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sealProblem, setSealProblem] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [open, setOpen] = useState(false);
 
   const setSealed = async (sealed: boolean) => {
@@ -76,32 +78,51 @@ export function KinVisualHosts(props: {
     );
   };
 
+  const Chevron = advancedOpen ? ChevronUpIcon : ChevronDownIcon;
   return (
     <>
-      <KinSettingsSection title={m(COPY.section)} problem={sealProblem}>
-        <KinSettingsRow
-          title={m(SEAL.title)}
-          wrap
-          detail={read === null ? undefined : m(read.sealed ? SEAL.sealed : SEAL.open)}
-          control={
-            <Switch
-              checked={read?.sealed ?? false}
-              disabled={read === null || busy}
-              onCheckedChange={(checked) => void setSealed(Boolean(checked))}
-              aria-label={m(SEAL.title)}
+      <KinSettingsSection problem={sealProblem}>
+        <button
+          type="button"
+          aria-expanded={advancedOpen}
+          onClick={() => setAdvancedOpen(!advancedOpen)}
+          className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-start text-sm outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+        >
+          <span className="text-foreground">
+            {m(COPY.advanced)}
+            {read?.sealed === true ? (
+              <span className="text-muted-foreground">{` · ${COPY.count(read.hosts.length, m)}`}</span>
+            ) : null}
+          </span>
+          <Chevron aria-hidden className="ms-auto size-4 shrink-0 text-muted-foreground" />
+        </button>
+        {advancedOpen ? (
+          <>
+            <KinSettingsRow
+              title={m(SEAL.title)}
+              wrap
+              detail={read === null ? undefined : m(read.sealed ? SEAL.sealed : SEAL.open)}
+              control={
+                <Switch
+                  checked={read?.sealed ?? false}
+                  disabled={read === null || busy}
+                  onCheckedChange={(checked) => void setSealed(Boolean(checked))}
+                  aria-label={m(SEAL.title)}
+                />
+              }
             />
-          }
-        />
-        {read?.sealed === true ? (
-          <KinSettingsRow
-            title={m(COPY.title)}
-            wrap
-            detail={COPY.summary(read.hosts, m)}
-            onOpen={() => {
-              setProblem(null);
-              setOpen(true);
-            }}
-          />
+            {read?.sealed === true ? (
+              <KinSettingsRow
+                title={m(COPY.title)}
+                wrap
+                detail={COPY.summary(read.hosts, m)}
+                onOpen={() => {
+                  setProblem(null);
+                  setOpen(true);
+                }}
+              />
+            ) : null}
+          </>
         ) : null}
       </KinSettingsSection>
       {!open ? null : (

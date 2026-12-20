@@ -34,7 +34,6 @@ import {
   SquareKanbanIcon,
   FolderKanbanIcon,
   ListChecksIcon,
-  ListIcon,
   ListPlusIcon,
   type LucideIcon,
   MessagesSquareIcon,
@@ -50,7 +49,6 @@ import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
 import { useKinBillReader, useKinCanScanBills } from "./useKinBills";
-import { useKinListsReach } from "./useKinMoney";
 import { useKinAccessMeAt } from "./useKinOwnerLevel";
 import { kinClient } from "./kinClient";
 import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
@@ -152,10 +150,6 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const m = useMessages();
   const named = (text: string) => kinSectionNamed(shell, text);
   const destinations = kinSpaceDestinations(shown?.destinations ?? [], directory, seesClients);
-  const reachesLists = useKinListsReach(
-    destinations.length === 0 ? null : target,
-    destinations.includes("money"),
-  );
   if (target === null || destinations.length === 0) return [];
   const row = (
     value: string,
@@ -172,7 +166,6 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     run,
   });
   const has = (place: KinDestination) => destinations.includes(place);
-  const listsReach = reachesLists;
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
   return [
     ...destinations.map((destination, index) => {
@@ -300,19 +293,6 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
                 params: target,
                 search: { open: "import" },
               });
-            },
-          ),
-        ]
-      : []),
-    ...(listsReach
-      ? [
-          row(
-            "lists",
-            "Lists: everything your agents keep track of",
-            ListIcon,
-            ["lists", "expenses", "invoices", "renewals", "tracking", "register", "new list"],
-            async () => {
-              await navigate({ to: "/kin/$environmentId/$orgId/lists", params: target });
             },
           ),
         ]

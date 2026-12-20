@@ -1,18 +1,21 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { KinSpaceSetBarInput } from "@t3tools/contracts";
+import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { useEffectEvent, useRef, useState } from "react";
+import { Platform, Pressable, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { IconButton } from "../../components/ui/IconButton";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
+import { cn } from "../../lib/cn";
 import { KinSegmentedControl } from "./components/KinSegmentedControl";
 import { useKinTextGrows } from "./components/kinTextGrows";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
@@ -194,24 +197,22 @@ function KinBarEditor(target: KinWorkTarget) {
         }
       >
         <ListRowLayout
-          icon="lock"
+          icon="bubble.left.and.bubble.right"
           label={gt({ context: "navigation tab, list of chat threads" })`Chats`}
+          detail={gt`Always shown`}
         />
-        {tabs.map((id, index) => (
-          <BarTab
-            key={id}
-            icon={kinBarChoiceSymbol(id, icons[id])}
-            shared={sharedOf(id)}
-            title={eligible.find((choice) => choice.id === id)?.title ?? gt`Unavailable tab`}
-            index={index}
-            tabs={tabs}
-            disabled={locked}
-            onChange={edit}
-          />
-        ))}
+        <DraggableBarTabs
+          tabs={tabs}
+          icons={icons}
+          eligible={eligible}
+          sharedOf={sharedOf}
+          disabled={locked}
+          onChange={edit}
+        />
         <ListRowLayout
-          icon="lock"
+          icon="folder"
           label={gt({ context: "navigation tab, the company's files" })`Files`}
+          detail={gt`Always shown`}
         />
       </ListSection>
       {selected !== null || draft !== null ? (
@@ -256,33 +257,185 @@ function KinBarEditor(target: KinWorkTarget) {
   );
 }
 
+const DEFAULT_ROW_HEIGHT = 56;
+const REORDER_SPRING = { damping: 24, stiffness: 280 } as const;
+
+function DraggableBarTabs(props: {
+  readonly tabs: readonly string[];
+  readonly icons: ReturnType<typeof kinDockIcons>;
+  readonly eligible: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  readonly sharedOf: (id: string) => boolean;
+  readonly disabled: boolean;
+  readonly onChange: (tabs: readonly string[]) => void;
+}) {
+  const gt = useGT();
+  const { tabs, disabled, onChange } = props;
+  const rowHeight = useSharedValue(DEFAULT_ROW_HEIGHT);
+  const [dragging, setDragging] = useState<{ readonly from: number; readonly to: number } | null>(
+    null,
+  );
+  const dragY = useSharedValue(0);
+
+  const move = (from: number, to: number) => {
+    if (from === to) return;
+    const next = [...tabs];
+    const moved = next.splice(from, 1);
+    next.splice(to, 0, ...moved);
+    onChange(next);
+  };
+
+  const onDragStart = (index: number) => {
+    if (disabled) return;
+    dragY.set(0);
+    setDragging({ from: index, to: index });
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+
+  const onDragMove = (index: number, dy: number) => {
+    dragY.set(dy);
+    const step = Math.round(dy / Math.max(rowHeight.get(), 1));
+    const nextTo = Math.max(0, Math.min(tabs.length - 1, index + step));
+    setDragging((current) => {
+      if (current === null || current.from !== index) return current;
+      if (current.to === nextTo) return current;
+      void Haptics.selectionAsync();
+      return { from: index, to: nextTo };
+    });
+  };
+
+  const onDragEnd = (index: number, dy: number, cancelled: boolean) => {
+    dragY.set(0);
+    if (dragging?.from !== index) return;
+    const step = Math.round(dy / Math.max(rowHeight.get(), 1));
+    const target = Math.max(0, Math.min(tabs.length - 1, index + step));
+    setDragging(null);
+    if (!cancelled && target !== index) {
+      move(index, target);
+    }
+  };
+
+  return (
+    <>
+      {tabs.map((id, index) => (
+        <BarTab
+          key={id}
+          icon={kinBarChoiceSymbol(id, props.icons[id])}
+          shared={props.sharedOf(id)}
+          title={props.eligible.find((choice) => choice.id === id)?.title ?? gt`Unavailable tab`}
+          index={index}
+          count={tabs.length}
+          rowHeight={rowHeight}
+          dragging={dragging}
+          dragY={dragY}
+          disabled={disabled}
+          onMove={move}
+          onRemove={() => onChange(tabs.filter((_, at) => at !== index))}
+          onDragStart={() => onDragStart(index)}
+          onDragMove={(dy) => onDragMove(index, dy)}
+          onDragEnd={(dy, cancelled) => onDragEnd(index, dy, cancelled)}
+        />
+      ))}
+    </>
+  );
+}
+
 function BarTab({
   icon,
   shared,
   title,
   index,
-  tabs,
+  count,
+  rowHeight,
+  dragging,
+  dragY,
   disabled,
-  onChange,
+  onMove,
+  onRemove,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
 }: {
   readonly icon: AppSymbolName;
   readonly shared: boolean;
   readonly title: string;
   readonly index: number;
-  readonly tabs: readonly string[];
+  readonly count: number;
+  readonly rowHeight: ReturnType<typeof useSharedValue<number>>;
+  readonly dragging: { readonly from: number; readonly to: number } | null;
+  readonly dragY: ReturnType<typeof useSharedValue<number>>;
   readonly disabled: boolean;
-  readonly onChange: (tabs: readonly string[]) => void;
+  readonly onMove: (from: number, to: number) => void;
+  readonly onRemove: () => void;
+  readonly onDragStart: () => void;
+  readonly onDragMove: (dy: number) => void;
+  readonly onDragEnd: (dy: number, cancelled: boolean) => void;
 }) {
   const gt = useGT();
   const grows = useKinTextGrows();
-  const move = (to: number) => {
-    const next = [...tabs];
-    const moved = next.splice(index, 1);
-    next.splice(to, 0, ...moved);
-    onChange(next);
-  };
+  const isDragged = dragging?.from === index;
+  const shiftSlots =
+    dragging === null || isDragged
+      ? 0
+      : dragging.from < index && dragging.to >= index
+        ? -1
+        : dragging.from > index && dragging.to <= index
+          ? 1
+          : 0;
+  const animatedStyle = useAnimatedStyle(() => {
+    if (isDragged) {
+      return {
+        transform: [{ translateY: dragY.value }, { scale: withSpring(1.02, REORDER_SPRING) }],
+        zIndex: 10,
+      };
+    }
+    return {
+      transform: [
+        { translateY: withSpring(shiftSlots * rowHeight.value, REORDER_SPRING) },
+        { scale: 1 },
+      ],
+      zIndex: 0,
+    };
+  }, [isDragged, shiftSlots]);
+
+  const handleStart = useEffectEvent(() => onDragStart());
+  const handleMove = useEffectEvent((dy: number) => onDragMove(dy));
+  const handleEnd = useEffectEvent((dy: number, cancelled: boolean) => onDragEnd(dy, cancelled));
+  const [panGesture] = useState(() =>
+    Gesture.Pan()
+      .minDistance(4)
+      .shouldCancelWhenOutside(false)
+      .runOnJS(true)
+      .onStart(() => handleStart())
+      .onUpdate((event) => handleMove(event.translationY))
+      .onFinalize((event, success) => handleEnd(event.translationY, !success)),
+  );
+
+  const accessibilityActions = [
+    ...(index > 0 ? [{ name: "moveUp", label: gt`Move ${{ title }} up` }] : []),
+    ...(index < count - 1 ? [{ name: "moveDown", label: gt`Move ${{ title }} down` }] : []),
+    { name: "remove", label: gt`Remove ${{ title }}` },
+  ];
+
   return (
-    <View className="min-h-14 flex-row flex-wrap items-center justify-end pr-2 pl-4 py-1">
+    <Reanimated.View
+      style={animatedStyle}
+      onLayout={(event) => {
+        const measured = event.nativeEvent.layout.height;
+        if (measured > 0) rowHeight.set(measured);
+      }}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (disabled) return;
+        if (nativeEvent.actionName === "moveUp" && index > 0) onMove(index, index - 1);
+        else if (nativeEvent.actionName === "moveDown" && index < count - 1)
+          onMove(index, index + 1);
+        else if (nativeEvent.actionName === "remove") onRemove();
+      }}
+      className={cn(
+        "min-h-14 flex-row flex-wrap items-center justify-end bg-grouped-card py-1 pr-2 pl-4",
+        isDragged && "shadow-md",
+      )}
+    >
       <View
         className={
           grows
@@ -312,27 +465,44 @@ function BarTab({
           />
         ) : null}
       </View>
-      <View className="max-w-full flex-row flex-wrap">
-        <IconButton
-          icon="arrow.up"
-          accessibilityLabel={gt`Move ${{ title }} up`}
-          disabled={disabled || index === 0}
-          onPress={() => move(index - 1)}
-        />
-        <IconButton
-          icon="arrow.down"
-          accessibilityLabel={gt`Move ${{ title }} down`}
-          disabled={disabled || index === tabs.length - 1}
-          onPress={() => move(index + 1)}
-        />
-        <IconButton
-          icon="minus"
+      <View className="flex-row items-center">
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={gt`Remove ${{ title }}`}
-          tintColorClassName="accent-danger-foreground"
           disabled={disabled}
-          onPress={() => onChange(tabs.filter((_, at) => at !== index))}
-        />
+          hitSlop={8}
+          onPress={onRemove}
+          className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
+        >
+          <View className="size-6 items-center justify-center rounded-full bg-danger">
+            <SymbolView
+              name="minus"
+              size={13}
+              tintColor="#ffffff"
+              type="monochrome"
+              weight="bold"
+            />
+          </View>
+        </Pressable>
+        {count > 1 && !disabled ? (
+          <GestureDetector gesture={panGesture}>
+            <View
+              collapsable={false}
+              accessible
+              accessibilityLabel={gt`Reorder ${{ title }}`}
+              accessibilityHint={gt`Drag up or down to reorder`}
+              className="min-h-[44px] min-w-[44px] items-center justify-center"
+            >
+              <SymbolView
+                name="line.3.horizontal"
+                size={18}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </View>
+          </GestureDetector>
+        ) : null}
       </View>
-    </View>
+    </Reanimated.View>
   );
 }

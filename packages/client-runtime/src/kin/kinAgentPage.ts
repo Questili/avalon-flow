@@ -139,33 +139,15 @@ export type KinAgentFold = {
  */
 export function kinAgentPageFolds(
   page: Pick<KinAgentPage, "connections" | "playbooks" | "changed">,
-  checkIns: number | null,
+  _checkIns: number | null = null,
 ): ReadonlyArray<KinAgentFold> {
+  if (page.changed === undefined) return [];
   return [
     {
-      id: "checkIns",
-      title: KIN_AGENT_PAGE.checkIns,
-      summary: checkIns === null ? null : counted(checkIns, "check-in", "check-ins"),
+      id: "changed" as const,
+      title: KIN_AGENT_CHANGES.title,
+      summary: counted(page.changed.length, "change", "changes"),
     },
-    {
-      id: "reach",
-      title: KIN_AGENT_PAGE.reach,
-      summary: counted(page.connections.length, "account", "accounts"),
-    },
-    {
-      id: "playbooks",
-      title: KIN_AGENT_PAGE.playbooks,
-      summary: counted(page.playbooks.length, "playbook", "playbooks"),
-    },
-    ...(page.changed === undefined
-      ? []
-      : [
-          {
-            id: "changed" as const,
-            title: KIN_AGENT_CHANGES.title,
-            summary: counted(page.changed.length, "change", "changes"),
-          },
-        ]),
   ];
 }
 
@@ -361,7 +343,7 @@ export function kinAgentChangeLine(
   /** The company's, whose calendar a due or date is on; this device's until it is read. */
   zone: string | null = null,
 ): string {
-  const record = `${change.key} ${change.title}`;
+  const record = change.title.trim() || change.key;
   if (change.kind === "created") return `Added ${record}`;
   const short = (shown: string) =>
     shown.length > VALUE_MAX ? `${shown.slice(0, VALUE_MAX - 1)}…` : shown;
@@ -371,7 +353,7 @@ export function kinAgentChangeLine(
       change.linkedTo === null
         ? KIN_AGENT_CHANGES.unseenEnd
         : change.linkedTo !== undefined
-          ? short(`${change.linkedTo.key} ${change.linkedTo.title}`)
+          ? short(change.linkedTo.title.trim() || change.linkedTo.key)
           : made?.to != null && SHOWN_LINKS.has(made.field)
             ? short(made.to)
             : undefined;
@@ -385,8 +367,8 @@ export function kinAgentChangeLine(
         : null;
     if (who !== null) return kinMidSentence(who);
     if (field === "party" || field === "project") {
-      const title = change.named?.find((one) => one.key === shown)?.title;
-      return title === undefined ? shown : short(`${shown} ${title}`);
+      const title = change.named?.find((one) => one.key === shown)?.title?.trim();
+      return title === undefined || title === "" ? shown : short(title);
     }
     const day = field === "due" || field === "date" ? kinWorkAllDay(shown, true, { zone }) : null;
     if (day !== null)

@@ -2,7 +2,7 @@ import { useKinTaskControls } from "@t3tools/client-runtime/kin/react/kinTaskCon
 import { KIN_PLACE_PATH } from "./kinPlacePaths";
 import { KinReviewStatusLine } from "./KinReviewStatusLine";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
-import { KIN_RETRY, kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { msg, useGT, useMessages } from "gt-react";
@@ -218,8 +218,8 @@ export function CardFrame(props: {
       aria-label={props.label}
       className={
         props.docked
-          ? "flex flex-col gap-2 px-2 pb-1 text-sm"
-          : "flex flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+          ? "flex w-full flex-col gap-3 px-2 pb-1 text-sm"
+          : "flex w-full flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-sm"
       }
     >
       {props.eyebrow === undefined ? null : (
@@ -344,9 +344,14 @@ export const KinCard = memo(function KinCard(props: {
       );
     case "visual":
       return (
-        <CardFrame label={view.visual.title}>
+        <section
+          ref={keepCardFocus}
+          tabIndex={-1}
+          aria-label={view.visual.title}
+          className="w-full text-sm"
+        >
           <KinVisual environmentId={props.environmentId} orgId={view.orgId} visual={view.visual} />
-        </CardFrame>
+        </section>
       );
     case "digest":
       return <KinDigestCard digest={view.digest} />;
@@ -971,48 +976,16 @@ function KinChoiceCard(props: {
   const saveEdited = useAtomCommand(kinClient.connectionSaveEdited, { reportFailure: false });
   const heldKey = kinSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
   const atom = reviewState(heldKey);
-  const { editing, busy: editBusy, ack, lesson, why, feedback, sentRevision } = useAtomValue(atom);
+  const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: KinSendEditing | null) => updateReview({ editing: next });
   const setWhy = (text: string | null) => updateReview({ why: text });
-  const setFeedback = (text: string) => updateReview({ feedback: text });
-  const [sendingFeedback, setSendingFeedback] = useState(false);
-  const [feedbackError, setFeedbackError] = useState<string | null>(null);
-  const reply = useAtomCommand(kinClient.send, { reportFailure: false });
   const saveInstructions = useAtomCommand(kinClient.instructionsAppendLine, {
     reportFailure: false,
   });
   const inline = kinChoiceInlineView(choice);
   const decline = inline.actions.decline;
-  const sendFeedback = async () => {
-    const body = feedback.trim();
-    if (busy || !body) return;
-    if (!appAtomRegistry.get(kinClient.send.permissionAtom(environmentId)))
-      return setFeedbackError(m(KIN_CHOICE_INLINE_COPY.feedbackUnavailable));
-    setSendingFeedback(true);
-    const result = await reply({
-      environmentId,
-      input: {
-        chatId: choice.chatId,
-        replyTo: choice.messageId,
-        clientMessageId: randomUUID(),
-        body,
-      },
-    });
-    setSendingFeedback(false);
-    setFeedbackError(
-      AsyncResult.isFailure(result)
-        ? kinFailure(
-            squashAtomCommandFailure(result),
-            m(KIN_CHOICE_INLINE_COPY.feedbackFailed),
-            undefined,
-            m,
-          ).text
-        : null,
-    );
-    if (AsyncResult.isSuccess(result)) setFeedback("");
-  };
   const saveLesson = async (reason: string) => {
     const failed = m(KIN_CHOICE_INLINE_COPY.lessonFailed);
     const chat = appAtomRegistry.get(
@@ -1086,7 +1059,7 @@ function KinChoiceCard(props: {
           editable,
           kinSendCheckPending(warnedView, ticked),
         );
-  const busy = switching || pending !== null || editBusy !== null || sendingFeedback;
+  const busy = switching || pending !== null || editBusy !== null;
   const choose = (id: string) => {
     if (busy) return;
     if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
@@ -1205,7 +1178,9 @@ function KinChoiceCard(props: {
     props.onTapped?.();
   };
   const dismissible =
-    sendTapOwner === null && canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
+    sendTapOwner === null &&
+    canAct &&
+    kinChoiceDismissible(choice, phase, props.viewerPersonId, blocks?.buttons);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
@@ -1269,13 +1244,11 @@ function KinChoiceCard(props: {
     canAct &&
     sendTapOwner === null &&
     status?.behind !== true;
-  const canReply =
-    props.viewerPersonId !== null &&
-    choice.awaiting.includes(props.viewerPersonId) &&
-    blocks?.mayTap !== false;
   const declining = why !== null && decline !== null;
-  const prompt = declining ? m(KIN_CHOICE_INLINE_COPY.why) : m(KIN_CHOICE_INLINE_COPY.replyInChat);
-  const submit = () => (declining ? choose(decline.id) : void sendFeedback());
+  const prompt = m(KIN_CHOICE_INLINE_COPY.why);
+  const submit = () => {
+    if (declining) choose(decline.id);
+  };
   return (
     <KinReviewStatusLine
       choice={choice}
@@ -1540,58 +1513,43 @@ function KinChoiceCard(props: {
             )}
           </>
         )}
-        {openForViewer && (declining || (canReply && !wordsOpen)) ? (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                {declining ? null : <span className="h-px w-3 bg-border" />}
-                {declining ? prompt : gt`Or`}
-                {declining ? null : <span className="h-px w-3 bg-border" />}
-              </span>
-              <div className="min-w-24 flex-1">
-                <Input
-                  aria-label={prompt}
-                  size="sm"
-                  value={why ?? feedback}
-                  disabled={busy}
-                  maxLength={declining ? 240 : 1000}
-                  placeholder={declining ? m(KIN_CHOICE_INLINE_COPY.whyHint) : prompt}
-                  onChange={(event) =>
-                    declining ? setWhy(event.target.value) : setFeedback(event.target.value)
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      submit();
-                    }
-                    if (event.key === "Escape" && declining) setWhy(null);
-                  }}
-                />
-              </div>
-              <Button
-                variant="outline"
+        {openForViewer && declining ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">{prompt}</span>
+            <div className="min-w-24 flex-1">
+              <Input
+                aria-label={prompt}
                 size="sm"
-                aria-busy={sendingFeedback || (declining && pending === decline.id)}
-                disabled={busy || (!declining && !feedback.trim())}
-                onClick={submit}
-              >
-                {declining ? gt`Decline` : gt`Send`}
-              </Button>
-              {declining ? (
-                <Button
-                  variant="ghost-muted"
-                  size="xs"
-                  disabled={busy}
-                  onClick={() => setWhy(null)}
-                >{gt`Back`}</Button>
-              ) : null}
+                value={why ?? ""}
+                disabled={busy}
+                maxLength={240}
+                placeholder={m(KIN_CHOICE_INLINE_COPY.whyHint)}
+                onChange={(event) => setWhy(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    submit();
+                  }
+                  if (event.key === "Escape") setWhy(null);
+                }}
+              />
             </div>
-            {feedbackError && !declining ? (
-              <p role="alert" className="text-xs text-destructive-foreground">
-                {feedbackError}
-              </p>
-            ) : null}
-          </>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-busy={pending === decline.id}
+              disabled={busy}
+              onClick={submit}
+            >
+              {gt`Decline`}
+            </Button>
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              disabled={busy}
+              onClick={() => setWhy(null)}
+            >{gt`Back`}</Button>
+          </div>
         ) : null}
         {decided === null ? null : <p className="text-xs text-muted-foreground">{decided}</p>}
         {props.ask?.told == null ? null : (
@@ -1718,7 +1676,7 @@ function KinSendLines(props: {
 }) {
   if (props.lines.length === 0) return null;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
           <dt className="text-muted-foreground">{line.label}</dt>
@@ -1880,7 +1838,7 @@ function KinSendMessage(props: {
     <div
       tabIndex={0}
       aria-label={props.label}
-      className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 px-3 py-2 text-sm text-foreground"
+      className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/40 px-3.5 py-3 text-sm text-foreground"
     >
       {props.body}
       {props.quoted === null ? null : (

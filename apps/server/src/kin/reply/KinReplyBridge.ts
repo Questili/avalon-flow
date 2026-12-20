@@ -217,7 +217,7 @@ export type FailedOutcome =
   | SetupFailure;
 /** "<lead> couldn't start" and why, from the one table (`KIN_TROUBLE_WHY`); bare when unknown. */
 const couldnt = (lead: string, cause: KinTroubleCause | undefined) =>
-  cause === undefined
+  cause === undefined || cause === "unknown"
     ? `${lead} couldn't start`
     : `${lead} couldn't start: ${KIN_TROUBLE_WHY[cause]}`;
 const GAVE_UP = "It won't try again on its own.";
@@ -231,7 +231,7 @@ const failedNotices: Record<
   partway: {
     prefix: "kin-partway",
     body: (lead, cause) =>
-      cause === undefined
+      cause === undefined || cause === "unknown"
         ? `${lead} stopped partway.`
         : `${lead} stopped partway: ${KIN_TROUBLE_WHY[cause]}.`,
   },
@@ -246,7 +246,10 @@ const failedNotices: Record<
   },
   gave_up: {
     prefix: KIN_REPLY_FAILURE_KIND,
-    body: (lead, cause) => `${couldnt(lead, cause)}. ${GAVE_UP}`,
+    body: (lead, cause) =>
+      cause === undefined || cause === "unknown"
+        ? `${lead} couldn't reply.`
+        : `${couldnt(lead, cause)}. ${GAVE_UP}`,
   },
   // A run that ignored Stop ended for certain; repeating its work needs a new request.
   stopped: {
@@ -3073,6 +3076,13 @@ const make = Effect.gen(function* () {
       } = input;
       const retrying = input.outcome === "retrying" || input.outcome === "retrying_later";
       const subject = yield* noticeSubject(orgId, wakeupId, chatId);
+      if (
+        input.outcome === "gave_up" &&
+        (input.cause === undefined || input.cause === "unknown") &&
+        subject === undefined
+      ) {
+        return;
+      }
       if (retrying) {
         const agentId = yield* agentOf(orgId, wakeupId);
         if (agentId === undefined) return;
@@ -3374,7 +3384,7 @@ const make = Effect.gen(function* () {
       if (rows.length === 0) return;
       const at = iso(yield* Clock.currentTimeMillis);
       for (const { messageId, body } of rows) {
-        if (body.endsWith(GAVE_UP)) {
+        if (body.endsWith(GAVE_UP) || messageId.startsWith(`${KIN_REPLY_FAILURE_KIND}:`)) {
           yield* chat.replaceSystemNotice({
             orgId,
             messageId,

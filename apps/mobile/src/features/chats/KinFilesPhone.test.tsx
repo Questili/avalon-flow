@@ -375,7 +375,9 @@ vi.mock("../../components/ui/ListSection", () => ({
 }));
 vi.mock("../../components/ui/Menu", () => ({
   Menu: (props: Props) =>
-    props.title === "Tell Avalon Flow what you sell" || props.title === "Sort by" ? (
+    props.shouldOpenOnLongPress ? (
+      <div>{props.children}</div>
+    ) : props.title === "Tell Avalon Flow what you sell" || props.title === "Sort by" ? (
       <div data-menu="">
         {props.children}
         {(props.actions as ReadonlyArray<{ readonly id: string; readonly title: string }>).map(
@@ -650,7 +652,7 @@ describe("Files on the phone", () => {
       screen.querySelector<HTMLButtonElement>('button[aria-label="Grid view"]')!.click(),
     );
     await click(screen, "Name Z–A");
-    expect(screen.querySelectorAll('[data-row="grid"]')).toHaveLength(1);
+    expect(screen.querySelectorAll('[data-row="grid"]')).toHaveLength(2);
     expect(screen.querySelectorAll('[data-row="item"]')).toHaveLength(0);
     expect(screen.textContent!.indexOf("Pear.txt")).toBeLessThan(
       screen.textContent!.indexOf("Apple.txt"),
@@ -1677,7 +1679,7 @@ function TaskMenus({ page }: { readonly page: "tasks" | "settings" }) {
 }
 
 describe("Lists on the phone", () => {
-  it("keeps Scheduled and Lists independently gated and reachable without Tasks", async () => {
+  it("keeps Scheduled gated and omits user-facing Lists from task/settings menus", async () => {
     state.lists = { _tag: "refused" };
     const screen = await render(<TaskMenus page="tasks" />);
     expect(screen.textContent).toBe("");
@@ -1688,8 +1690,7 @@ describe("Lists on the phone", () => {
     expect(state.pushed.at(-1)).toEqual({ name: "KinScheduled", params: target });
     state.places = { answered: true, destinations: ["chats", "tasks", "money", "files"] };
     await redraw(<TaskMenus page="tasks" />);
-    await click(screen, "Lists");
-    expect(state.pushed.at(-1)).toEqual({ name: "KinLists", params: target });
+    expect(screen.textContent).toBe("Scheduled");
     await redraw(<TaskMenus page="settings" />);
     expect(screen.textContent).toBe("");
     state.scheduled = false;
@@ -1699,7 +1700,7 @@ describe("Lists on the phone", () => {
     expect(screen.textContent).toBe("");
     state.places = { answered: true, destinations: ["chats"] };
     await redraw(<TaskMenus page="settings" />);
-    expect(screen.textContent).toBe("Lists");
+    expect(screen.textContent).toBe("");
   });
 
   const def = (list: string, name: string) => ({

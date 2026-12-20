@@ -20,15 +20,21 @@ import {
   type KinDateRowView,
   type KinDatesEntry,
 } from "@t3tools/client-runtime/kin/kinDates";
+import { KIN_WORK_HOME } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import type { KinRecordKey } from "@t3tools/contracts";
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
-import { useId, useState } from "react";
+import {
+  CalendarIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  ListFilterIcon,
+} from "lucide-react";
+import { useState } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Label } from "../components/ui/label";
-import { Switch } from "../components/ui/switch";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { cn } from "../lib/utils";
 import { weekStartsOn } from "../timestampFormat";
@@ -188,8 +194,7 @@ export function KinWorkDates(
   const events = calendar.state._tag === "ready" ? calendar.state.calendar : undefined;
   const eventsDim = calendar.state._tag === "ready" && calendar.state.refreshing;
   const calendarNotice = kinCalendarNotice(calendar.state);
-  const switchId = useId();
-  const calendarSwitchId = useId();
+  const showCalendarToggle = deviceKey !== null && kinCalendarSwitchShown(calendar.state);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6 scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-3">
@@ -207,25 +212,29 @@ export function KinWorkDates(
               <Toggle value="month">{KIN_DATES.month}</Toggle>
             </ToggleGroup>
           </div>
-          <div className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
-            {deviceKey !== null && kinCalendarSwitchShown(calendar.state) ? (
-              <div className="flex items-center gap-2">
-                <Label htmlFor={calendarSwitchId}>{KIN_CALENDAR.toggle}</Label>
-                <Switch
-                  id={calendarSwitchId}
-                  size="sm"
-                  checked={calendarOn === true}
-                  onCheckedChange={(on) => {
-                    rememberKinCalendarShown(deviceKey, on);
-                    setChosen({ key: deviceKey, on });
-                  }}
-                />
-              </div>
-            ) : null}
-            <div className="flex items-center gap-2">
-              <Label htmlFor={switchId}>{KIN_DATES.openOnly}</Label>
-              <Switch id={switchId} size="sm" checked={openOnly} onCheckedChange={setOpenOnly} />
-            </div>
+          <div className="ms-auto flex items-center gap-2">
+            <Menu>
+              <MenuTrigger render={<Button size="sm" variant="outline" />}>
+                <ListFilterIcon />
+                {KIN_WORK_HOME.filter}
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {showCalendarToggle ? (
+                  <MenuCheckboxItem
+                    checked={calendarOn === true}
+                    onCheckedChange={(on) => {
+                      rememberKinCalendarShown(deviceKey, on);
+                      setChosen({ key: deviceKey, on });
+                    }}
+                  >
+                    {KIN_CALENDAR.toggle}
+                  </MenuCheckboxItem>
+                ) : null}
+                <MenuCheckboxItem checked={openOnly} onCheckedChange={setOpenOnly}>
+                  {KIN_DATES.openOnly}
+                </MenuCheckboxItem>
+              </MenuPopup>
+            </Menu>
           </div>
         </div>
         {props.stale ? <KinWorkStaleLine environmentId={props.environmentId} /> : null}

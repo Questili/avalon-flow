@@ -37,7 +37,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { CheckIcon, CopyIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
@@ -293,14 +293,14 @@ function KinDeviceRows(
       }
       control={
         !props.readOnly && device.current !== true && kinDeviceRemovable(device) ? (
-          <Button
-            size="xs"
-            variant="ghost"
+          <button
+            type="button"
+            className="inline-flex size-6 items-center justify-center rounded-full bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-label={`${KIN_DEVICES_COPY.remove} ${kinDeviceLabel(device)}`}
             onClick={() => removal.ask(device)}
           >
-            {KIN_DEVICES_COPY.remove}
-          </Button>
+            <MinusIcon aria-hidden="true" className="size-3.5" />
+          </button>
         ) : null
       }
     />

@@ -71,6 +71,7 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { useAtomCommand } from "../state/use-atom-command";
+import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
 import { KinConnectionPage } from "./KinConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { KinGitHubConnect, KinGitHubPage } from "./KinGitHubConnect";
@@ -459,9 +460,11 @@ function ConnectionsBody(
                 account.label === address || account.label === kinConnectionProvider(account)
                   ? null
                   : account.label;
+              const brand = kinConnectionBrandKind(account.preset);
               return (
                 <KinSettingsRow
                   key={account.connectionId}
+                  leading={brand === null ? undefined : <KinConnectionIcon service={brand} />}
                   title={address}
                   detail={[label, kinConnectionProvider(account)]
                     .filter((part) => part !== null)

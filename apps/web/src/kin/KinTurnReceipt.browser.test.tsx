@@ -67,7 +67,9 @@ describe("a reply's receipt", () => {
     await using screen = await render(view(receipt(false)));
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Changed W-25 and W-26. Show the changes" }),
+      screen.getByRole("button", {
+        name: "Changed Send the October invoice and Chase the courier refund. Show the changes",
+      }),
     );
     const list = page.getByRole("list", { name: "What this reply changed" });
     await expect.element(list.getByText("Send the October invoice")).toBeVisible();

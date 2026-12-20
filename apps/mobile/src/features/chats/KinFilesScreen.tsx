@@ -244,8 +244,8 @@ export function KinFilesPage(
 
   const folder = view === undefined ? (listed?.folder ?? null) : null;
   const display = useKinFilesDisplay();
-  const { width, fontScale } = useWindowDimensions();
-  const columns = useKinTimeStacks() ? 1 : width >= 380 * fontScale ? 3 : 2;
+  const { width } = useWindowDimensions();
+  const columns = useKinTimeStacks() ? 1 : width >= 700 ? 3 : 2;
   const items =
     listed === null
       ? []
@@ -925,6 +925,9 @@ function KinFileRow(props: {
           },
           m,
         );
+  const onMenuAction = ({ nativeEvent: { event } }: { nativeEvent: { event: string } }) => {
+    if (actions.some((one) => one.id === event && !one.attributes.disabled)) props.onAct(event);
+  };
   const menu =
     actions.length === 0 ? null : (
       <Menu
@@ -933,10 +936,7 @@ function KinFileRow(props: {
         accessibilityLabel={kinFileMoreLabel(name, m)}
         title={name}
         actions={actions}
-        onPressAction={({ nativeEvent: { event } }) => {
-          if (actions.some((one) => one.id === event && !one.attributes.disabled))
-            props.onAct(event);
-        }}
+        onPressAction={onMenuAction}
       >
         <View className="size-[44px] items-center justify-center android:size-[48px]">
           <SymbolView
@@ -990,30 +990,61 @@ function KinFileRow(props: {
     onPress: open,
   };
   if (props.grid) {
+    const tile = (
+      <Pressable {...opener} className="grow items-center gap-1.5 px-2 py-3.5 active:opacity-60">
+        <SymbolView
+          name={item === "recent" ? "clock" : icon === "folder" ? "folder.fill" : ICON[icon]}
+          size={56}
+          tintColorClassName={icon === "folder" ? "accent-primary-text" : "accent-icon-muted"}
+          type="monochrome"
+        />
+        <Text
+          textRole="footnote"
+          numberOfLines={kinLines(3, grows)}
+          className="text-center text-foreground"
+        >
+          {name}
+        </Text>
+        {props.showDate && row?.when ? (
+          <Text textRole="caption" className="text-center text-foreground-muted">
+            {row.when}
+          </Text>
+        ) : null}
+        {badges}
+      </Pressable>
+    );
     return (
       <View className="min-w-0 flex-1">
-        <Pressable {...opener} className="grow items-center gap-1 px-1.5 py-3 active:opacity-60">
-          <SymbolView
-            name={item === "recent" ? "clock" : icon === "folder" ? "folder.fill" : ICON[icon]}
-            size={44}
-            tintColorClassName={icon === "folder" ? "accent-primary-text" : "accent-icon-muted"}
-            type="monochrome"
-          />
-          <Text
-            textRole="footnote"
-            numberOfLines={kinLines(3, grows)}
-            className="text-center text-foreground"
-          >
-            {name}
-          </Text>
-          {props.showDate && row?.when ? (
-            <Text textRole="caption" className="text-center text-foreground-muted">
-              {row.when}
-            </Text>
-          ) : null}
-          {badges}
-        </Pressable>
-        {menu === null ? null : <View className="absolute top-0 right-0">{menu}</View>}
+        {actions.length > 0 ? (
+          <Menu shouldOpenOnLongPress title={name} actions={actions} onPressAction={onMenuAction}>
+            {tile}
+          </Menu>
+        ) : (
+          tile
+        )}
+        {actions.length === 0 ? null : (
+          <View className="absolute top-1 right-0.5">
+            <Menu
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={kinFileMoreLabel(name, m)}
+              title={name}
+              actions={actions}
+              onPressAction={onMenuAction}
+            >
+              <View className="h-8 w-7 items-center justify-center">
+                <View style={{ transform: [{ rotate: "90deg" }] }}>
+                  <SymbolView
+                    name="ellipsis"
+                    size={15}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                </View>
+              </View>
+            </Menu>
+          </View>
+        )}
       </View>
     );
   }
@@ -1146,7 +1177,7 @@ function KinWhatWeSellEmpty(props: {
         >
           <SymbolView
             name="doc.text"
-            size={props.grid ? 44 : 20}
+            size={props.grid ? 56 : 20}
             tintColorClassName="accent-icon-muted"
             type="monochrome"
           />

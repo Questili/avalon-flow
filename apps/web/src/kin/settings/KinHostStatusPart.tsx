@@ -16,7 +16,7 @@ import type { EnvironmentId, KinOrgId, KinComputerNotice } from "@t3tools/contra
 import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -28,6 +28,7 @@ import { kinRouteHostAtom } from "../useKinHost";
 import { useNowMinuteMs } from "../useKinClock";
 import {
   KinSettingsEmpty,
+  KinSettingsFold,
   KinSettingsLoadFailed,
   KinSettingsLoading,
   KinSettingsRow,
@@ -59,6 +60,7 @@ export function KinHostStatusPart(props: {
   readonly taps: Readonly<Record<PageControl, KinHostPageTap>> | null;
 }) {
   const { environmentId, orgId } = props;
+  const gt = useGT();
   const m = useMessages();
   const router = useRouter();
   const result = useAtomValue(kinClient.hostStatusList({ environmentId, input: { orgId } }));
@@ -69,6 +71,7 @@ export function KinHostStatusPart(props: {
   const handled = useAtomCommand(kinClient.hostRestartHandled, { reportFailure: false });
   const [marking, setMarking] = useState(false);
   const [done, setDone] = useState<Done>(null);
+  const [noticesOpen, setNoticesOpen] = useState(false);
   const refresh = () => refreshKinHost(environmentId, orgId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host pushes no change for most areas, so coming back to the window reads them again.
   useEffect(() => {
@@ -169,8 +172,13 @@ export function KinHostStatusPart(props: {
             <li key={row.area} aria-label={row.accessibilityLabel}>
               <KinSettingsRow
                 title={row.title}
-                detail={`${row.sentence} ${row.when}.`}
-                status={<KinSettingsStatus tone="quiet">{row.stateLabel}</KinSettingsStatus>}
+                detail={row.sentence}
+                status={
+                  <span className="inline-flex items-baseline gap-1.5 tabular-nums">
+                    <KinSettingsStatus tone="quiet">{row.stateLabel}</KinSettingsStatus>
+                    <span className="text-xs text-muted-foreground">{`· ${row.when}`}</span>
+                  </span>
+                }
                 wrap
               />
             </li>
@@ -204,7 +212,13 @@ export function KinHostStatusPart(props: {
         {body}
       </KinSettingsSection>
       {notices.length === 0 ? null : (
-        <KinSettingsSection title={m(COPY.notices)}>
+        <KinSettingsFold
+          title={m(COPY.notices)}
+          count={notices.length}
+          open={noticesOpen}
+          onOpenChange={setNoticesOpen}
+          hideLabel={gt`Hide`}
+        >
           <div className="divide-y divide-border/50">
             {notices.map((notice) => (
               <details key={notice.id} className="px-4">
@@ -235,7 +249,7 @@ export function KinHostStatusPart(props: {
               </details>
             ))}
           </div>
-        </KinSettingsSection>
+        </KinSettingsFold>
       )}
     </>
   );
@@ -250,23 +264,23 @@ function AttentionRow(props: {
   const m = useMessages();
   return (
     <li aria-label={row.accessibilityLabel} className="flex flex-col gap-1.5 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium text-foreground">{row.title}</span>
-        <KinSettingsStatus tone={row.state === "failing" ? "error" : "attention"}>
-          {row.stateLabel}
-        </KinSettingsStatus>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <KinSettingsStatus tone={row.state === "failing" ? "error" : "attention"}>
+            {row.stateLabel}
+          </KinSettingsStatus>
+          <span className="text-xs text-muted-foreground tabular-nums">{row.when}</span>
+        </div>
       </div>
-      <p className="text-pretty text-sm text-foreground">{row.sentence}</p>
+      <p className="text-pretty text-base leading-snug text-foreground">{row.sentence}</p>
       {row.action === null ? null : (
         <p className="text-pretty text-xs text-muted-foreground">{row.action}</p>
       )}
       {row.control === "mark_handled" && props.control !== null ? (
         <p className="text-pretty text-xs text-muted-foreground">{m(COPY.markHandledHint)}</p>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <span className="text-xs text-muted-foreground tabular-nums">{row.when}</span>
-        {props.control}
-      </div>
+      {props.control === null ? null : <div className="pt-1">{props.control}</div>}
       {props.done === null ? null : <DoneLine done={props.done} />}
     </li>
   );

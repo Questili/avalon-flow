@@ -189,6 +189,19 @@ export const KIN_JOINED = {
   keep: "Keep this name",
   change: "Change name",
 } as const;
+
+/** First-join setup prompt: confirm name and add a photo before landing in Chats. */
+export const KIN_JOIN_SETUP = {
+  title: msg("Set up your profile"),
+  subtitle: msg("Confirm your name and add a photo so your team recognizes you."),
+  nameLabel: msg("Your name"),
+  namePlaceholder: msg("Enter your name"),
+  nameRequired: msg("Enter your name."),
+  addPhoto: msg("Add photo"),
+  changePhoto: msg("Change photo"),
+  continue: msg("Continue"),
+  skip: msg("Skip"),
+} as const;
 export const KIN_JOIN_FAILED =
   "Couldn't join. Try again, or ask your team for a new link if it keeps happening.";
 

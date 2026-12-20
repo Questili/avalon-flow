@@ -13,8 +13,10 @@ import {
   kinApplyMention,
   kinGroupClears,
   kinGroupDeletes,
+  kinGroupFilterItems,
   kinGroupManaged,
   kinGroupProblem,
+  kinGroupPromoteCoordinator,
   kinGroupMemberViews,
   kinGroupNameCheck,
   kinMentionCandidates,
@@ -419,5 +421,26 @@ describe("kinSystemLineText", () => {
     );
     // Every sentence goes through the reader's language; none is the stored English.
     expect(said.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("kinGroupPromoteCoordinator and kinGroupFilterItems", () => {
+  it("promotes a selected agent to index 0 without duplicating it", () => {
+    const a = KinAgentId.make("a");
+    const b = KinAgentId.make("b");
+    const c = KinAgentId.make("c");
+    expect(kinGroupPromoteCoordinator([a, b, c], c)).toEqual([c, a, b]);
+    expect(kinGroupPromoteCoordinator([a, b], a)).toEqual([a, b]);
+  });
+
+  it("filters group picker candidates across name and secondary fields", () => {
+    const items = [
+      { name: "Finance", domain: "Accounting" },
+      { name: "Growth", domain: "Marketing" },
+    ];
+    expect(kinGroupFilterItems(items, "market", (one) => [one.name, one.domain])).toEqual([
+      items[1],
+    ]);
+    expect(kinGroupFilterItems(items, "  ", (one) => [one.name])).toEqual(items);
   });
 });

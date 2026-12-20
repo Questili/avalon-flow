@@ -36,10 +36,13 @@ function message(
   } as never;
 }
 
-const display = (rows: ReadonlyArray<KinFeedRow>, options: { readonly direct?: boolean } = {}) => {
+const display = (
+  rows: ReadonlyArray<KinFeedRow>,
+  options: { readonly direct?: boolean | undefined } = {},
+) => {
   const shown = kinFeedDisplay({
     rows,
-    direct: options.direct ?? true,
+    direct: "direct" in options ? options.direct : true,
     formatTime: (iso) => iso.slice(11, 16),
   });
   return rows.map((row) => shown.get(row.key));
@@ -55,6 +58,13 @@ describe("kinFeedDisplay", () => {
       message("e", 3, { own: true }),
     ];
     expect(display(rows).map((shown) => shown?.head)).toEqual(["09:01", null, null, "09:03", null]);
+    expect(display(rows, { direct: undefined }).map((shown) => shown?.head)).toEqual([
+      "09:01",
+      null,
+      null,
+      "09:03",
+      null,
+    ]);
     expect(display(rows, { direct: false }).map((shown) => shown?.head)).toEqual([
       "09:01",
       "Tech lead",

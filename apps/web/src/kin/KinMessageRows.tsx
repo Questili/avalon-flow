@@ -2,6 +2,7 @@ import {
   kinBodyMarkdown,
   kinChangedAfterReading,
   kinChangedMark,
+  kinIsRawDiagnosticNoise,
   kinMessageLabel,
   kinNoteParts,
   kinViaCodingAgentBadge,
@@ -69,7 +70,6 @@ import { useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { KinMarkdown } from "./KinMarkdown";
 import { KinFoldText } from "./KinFold";
 import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
@@ -97,9 +97,6 @@ export const formatKinMessageTime = (iso: string) => timeFormat.format(new Date(
 const formatTime = formatKinMessageTime;
 
 const ROW = "mx-auto flex w-full max-w-4xl flex-col gap-1 px-4";
-/** A card that is one of a reply's figures, drawn as wide as the reply's page. */
-const kinFigureCard = (widget: KinWidget | undefined) =>
-  widget?.type === "chart" || widget?.type === KIN_VISUAL_CARD_TYPE;
 // Tight inside one author's run, a clear step between authors.
 const rowSpacing = (continues: boolean) => (continues ? "pt-0.5" : "pt-3");
 // The viewer's message in the thread's user bubble; everyone else's on a quieter surface.
@@ -108,12 +105,13 @@ const BUBBLE =
 // Dark accent is a 4% hover wash that vanishes on the black canvas, so dark takes the raised tone.
 const OTHER_BUBBLE =
   "min-w-0 max-w-[85%] rounded-2xl bg-accent px-3.5 py-2 text-sm text-foreground dark:bg-card";
+const AGENT_TEXT = "min-w-0 flex-1 py-1 text-sm text-foreground";
 // An agent's progress update: in the column its next bubble's words take, muted, with no fill.
-const UPDATE_LINE = "min-w-0 max-w-[85%] px-3.5 py-1 text-sm text-muted-foreground";
+const UPDATE_LINE = "min-w-0 flex-1 py-1 text-sm text-muted-foreground";
 // One agent's words relayed into another's chat: always on the left, on a quiet bordered surface,
 // never in the viewer's own bubble fill.
 const RELAY_SURFACE =
-  "flex min-w-0 max-w-[85%] flex-col rounded-2xl border border-border bg-muted/40 text-sm text-foreground";
+  "flex w-full min-w-0 flex-col rounded-2xl border border-border bg-muted/40 text-sm text-foreground";
 
 // A streamed reply's layout by the row key its message takes, so posting never re-lays it out.
 const streamLayouts = new Map<string, KinMessageLayout>();
@@ -342,7 +340,7 @@ export function KinMessageRow(props: {
           <HeadLine
             label={props.head}
             avatar={
-              row.showAuthor && !props.direct && message.author._tag !== "system"
+              row.showAuthor && props.direct === false && message.author._tag !== "system"
                 ? kinAuthorAvatar(message.author)
                 : null
             }
@@ -414,7 +412,15 @@ export function KinMessageRow(props: {
             <div
               role="article"
               aria-label={label}
-              className={update ? UPDATE_LINE : row.own ? BUBBLE : OTHER_BUBBLE}
+              className={
+                update
+                  ? UPDATE_LINE
+                  : row.own
+                    ? BUBBLE
+                    : message.author._tag === "agent" && !deleted
+                      ? AGENT_TEXT
+                      : OTHER_BUBBLE
+              }
             >
               {hasBody ? (
                 <KinFoldText text={message.body} fold={KIN_FOLD_MESSAGE}>
@@ -455,7 +461,7 @@ export function KinMessageRow(props: {
           ) : null}
         </div>
         {inPlace.kind === "card" && !deleted ? (
-          <div className="min-w-0 w-full max-w-[85%]">
+          <div className="min-w-0 w-full">
             <KinAskInPlaceCard
               askId={inPlace.askId}
               ended={message.askRef?.ended?.ending ?? null}
@@ -469,10 +475,7 @@ export function KinMessageRow(props: {
         ) : null}
         {hasCard && !onPage ? (
           <div className="flex w-full items-start gap-1">
-            {/* A chart or visual after a reply lines up with the reply's own figures. */}
-            <div className={cn("min-w-0 flex-1", !kinFigureCard(props.widget) && "max-w-[85%]")}>
-              {card}
-            </div>
+            <div className="min-w-0 flex-1">{card}</div>
             {canReact && !hasBubble ? <KinReactMenu mine={mine} onReact={onReact} /> : null}
           </div>
         ) : null}
@@ -667,7 +670,7 @@ export function KinDraftRow(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   /** A direct chat has one lead, so its reply needs no name. */
-  readonly direct: boolean;
+  readonly direct: boolean | undefined;
   /** Live streaming text for this draft; falls back to `row.draft.text` when omitted. */
   readonly draftTextAtom?: Atom.Atom<string | null>;
 }) {
@@ -689,7 +692,7 @@ export function KinDraftRow(props: {
       value={{ place: KIN_UNSENT_OUTSIDE_MEDIA, environmentId: props.environmentId }}
     >
       <div className={cn(ROW, rowSpacing(row.continues), "items-start")}>
-        {row.showAuthor && !props.direct ? (
+        {row.showAuthor && props.direct === false ? (
           <HeadLine label={row.authorLabel} avatar={kinAgentAvatar(row.draft.agentId)} />
         ) : null}
         {layout === "page" ? (
@@ -703,7 +706,7 @@ export function KinDraftRow(props: {
             head={null}
           />
         ) : (
-          <div role="article" aria-label={label} className={OTHER_BUBBLE}>
+          <div role="article" aria-label={label} className={AGENT_TEXT}>
             <KinBody markdown={text} environmentId={props.environmentId} />
           </div>
         )}
@@ -786,6 +789,7 @@ export function KinSystemRow(props: {
   const open = props.open ?? null;
   const title = props.title ?? null;
   const onOpenAgents = props.onOpenAgents ?? null;
+  if (title === null && props.onRetry === null && kinIsRawDiagnosticNoise(props.body)) return null;
   if (title !== null)
     return (
       <div className="mx-auto w-full max-w-4xl px-4 py-2">
@@ -848,7 +852,9 @@ export function KinRelayRow(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly previewKey: string;
+  readonly direct?: boolean | undefined;
 }) {
+  const gt = useGT();
   const { row } = props;
   const [expanded, setExpanded] = useState(false);
   const time = formatTime(row.message.createdAt);
@@ -869,21 +875,40 @@ export function KinRelayRow(props: {
   // naming whose words they are and who brought them; the words themselves stay open.
   if (row.personLabel !== undefined) {
     const words = row.text ?? row.message.body;
+    const showVia = props.direct !== true;
+    const personId = row.message.relay?.personId;
     return (
       <div className={cn(ROW, "pt-3", "items-start")}>
         <div
           role="article"
-          aria-label={`Sent by ${row.personLabel}, via ${row.agentLabel}, ${time}: ${kinPlainText(words)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
+          aria-label={`Sent by ${row.personLabel}${showVia ? `, via ${row.agentLabel}` : ""}, ${time}: ${kinPlainText(words)}${row.afterReading === undefined ? "" : `. ${row.afterReading}`}`}
           className={RELAY_SURFACE}
         >
-          <p
-            aria-hidden
-            className="flex flex-wrap items-center gap-x-1.5 px-3.5 pt-2 text-xs text-muted-foreground"
-          >
-            <ArrowRightIcon className="size-3.5 shrink-0" />
-            <span className="font-medium text-foreground">Sent by {row.personLabel}</span>
+          <p className="flex flex-wrap items-center gap-x-1.5 px-3.5 pt-2 text-xs text-muted-foreground">
+            <ArrowRightIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="font-medium text-foreground">
+              {gt`Sent by`}{" "}
+              {personId === undefined ? (
+                row.personLabel
+              ) : (
+                <button
+                  type="button"
+                  className="rounded-xs font-medium text-info-foreground outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
+                  onClick={() =>
+                    openKinProfile({
+                      environmentId: props.environmentId,
+                      orgId: KinOrgId.make(props.orgId),
+                      personId,
+                    })
+                  }
+                >
+                  {row.personLabel}
+                </button>
+              )}
+            </span>
             <span>
-              via {row.agentLabel} · <span className="tabular-nums">{time}</span>
+              {showVia ? `via ${row.agentLabel} · ` : null}
+              <span className="tabular-nums">{time}</span>
             </span>
           </p>
           <div className="px-3.5 pb-2 pt-1">

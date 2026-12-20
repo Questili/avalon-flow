@@ -50,6 +50,14 @@ export interface TaskShape {
  */
 export function taskShape(drawn: Drawn): TaskShape | null {
   if (drawn.list !== "work" && kinSpaceIsBuiltin(drawn.list)) return null;
+  if (
+    drawn.kit.view.opened?.some(
+      (one) => one.list === drawn.list && (one.actions?.length ?? 0) > 0,
+    ) === true
+  )
+    return null;
+  if (drawn.groups.some((group) => group.rows.some((row) => row.can.states !== undefined)))
+    return null;
   const state = fieldOf(drawn, "state");
   const options = state?.options ?? [];
   if (state?.kind !== "choice" || options.length === 0) return null;

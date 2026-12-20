@@ -22,6 +22,16 @@ const host = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
+  Pressable: ({ children, onPress, accessibilityLabel, disabled }: Props) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel as string | undefined}
+      disabled={disabled === true}
+      onClick={onPress as () => void}
+    >
+      {children}
+    </button>
+  ),
   Share: { share: async () => {} },
 }));
 vi.mock("@react-navigation/native", () => ({

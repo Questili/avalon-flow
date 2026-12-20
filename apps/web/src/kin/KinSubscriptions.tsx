@@ -29,6 +29,7 @@ import {
   KinWorkStaleLine,
 } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
+import { SpaceEntryNewDialog } from "./space/SpaceEntryNew";
 import { kinHostConnected } from "./useKinHost";
 import {
   kinListsOf,
@@ -210,6 +211,7 @@ export function KinSubscriptionsPage(
   const seq = props.stale ? null : props.live.seq;
   const lists = useKinLists(props, { enabled: true });
   const rates = useKinRates(props);
+  const agent = useKinAskAgent(props);
   const def = kinSubscriptionsList(kinListsOf(lists));
   if (lists.state._tag === "refused") return <KinWorkNotice {...KIN_MONEY.onlyOwner} />;
   if (lists.state._tag !== "ready")
@@ -229,7 +231,20 @@ export function KinSubscriptionsPage(
         className="mx-auto w-full max-w-3xl p-4"
       />
     );
-  if (def === null) return <KinWorkNotice {...KIN_SUBSCRIPTIONS.none} />;
+  if (def === null)
+    return (
+      <KinWorkNotice
+        {...KIN_SUBSCRIPTIONS.none}
+        action={
+          agent === null ? undefined : (
+            <Button size="sm" onClick={() => agent.ask(KIN_SUBSCRIPTIONS.addMessage)}>
+              <PlusIcon />
+              {KIN_SUBSCRIPTIONS.add}
+            </Button>
+          )
+        }
+      />
+    );
   return <KinSubscriptionsBody {...props} def={def} seq={seq} rates={rates} />;
 }
 
@@ -255,9 +270,17 @@ function KinSubscriptionsBody(
   const agent = useKinAskAgent(props);
   const update = useAtomCommand(kinClient.workUpdate, { reportFailure: false });
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
+  const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [undo, setUndo] = useState<KinSubscriptionUndo | null>(null);
+  const canAddDirect = canCreate && props.def.archivedAt === null;
+  const onAdd = canAddDirect
+    ? () => setAdding(true)
+    : agent !== null
+      ? () => agent.ask(KIN_SUBSCRIPTIONS.addMessage)
+      : undefined;
   const actions = kinSubscriptionActions({
     environmentId,
     orgId,
@@ -293,26 +316,26 @@ function KinSubscriptionsBody(
       >
         <div className="flex flex-wrap items-center gap-2 px-2">
           <h2 className="text-sm font-medium text-foreground">{KIN_SUBSCRIPTIONS.title}</h2>
-          {agent === null ? null : (
+          {agent !== null || onAdd !== undefined ? (
             <div className="ms-auto flex items-center gap-1">
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => agent.ask(KIN_SUBSCRIPTIONS.askAbout)}
-              >
-                <MessageSquareIcon />
-                Ask {agent.name}
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => agent.ask(KIN_SUBSCRIPTIONS.addMessage)}
-              >
-                <PlusIcon />
-                {KIN_SUBSCRIPTIONS.add}
-              </Button>
+              {agent === null ? null : (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => agent.ask(KIN_SUBSCRIPTIONS.askAbout)}
+                >
+                  <MessageSquareIcon />
+                  Ask {agent.name}
+                </Button>
+              )}
+              {onAdd === undefined ? null : (
+                <Button size="xs" variant="outline" onClick={onAdd}>
+                  <PlusIcon />
+                  {KIN_SUBSCRIPTIONS.add}
+                </Button>
+              )}
             </div>
-          )}
+          ) : null}
         </div>
         {props.stale || state.stale ? (
           <div className="px-2">
@@ -351,6 +374,18 @@ function KinSubscriptionsBody(
           <div role="status" aria-label="Loading subscriptions">
             <KinWorkRowSkeletons />
           </div>
+        ) : state.records.length === 0 ? (
+          <KinWorkNotice
+            {...KIN_SUBSCRIPTIONS.none}
+            action={
+              onAdd === undefined ? undefined : (
+                <Button size="sm" onClick={onAdd}>
+                  <PlusIcon />
+                  {KIN_SUBSCRIPTIONS.add}
+                </Button>
+              )
+            }
+          />
         ) : (
           <>
             <section className="flex flex-col gap-2">
@@ -408,6 +443,18 @@ function KinSubscriptionsBody(
           </p>
         )}
       </div>
+      {adding && canAddDirect ? (
+        <SpaceEntryNewDialog
+          kit={{ target: props }}
+          list={props.def.list}
+          onAdded={(key) => {
+            setAdding(false);
+            entries.refresh();
+            props.onOpenKey(key);
+          }}
+          onClose={() => setAdding(false)}
+        />
+      ) : null}
     </div>
   );
 }

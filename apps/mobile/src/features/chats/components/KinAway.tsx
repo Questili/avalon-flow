@@ -31,8 +31,10 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
+import { RowPressable } from "../../../components/ui/RowPressable";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
@@ -104,6 +106,91 @@ export function KinAwaySection(props: {
           </View>
         ) : null}
       </ListSection>
+      {picking ? (
+        <KinAwaySheet
+          profile={profile}
+          mine={props.mine}
+          busy={busy}
+          problem={problem}
+          onSave={async (day) => {
+            if (await save(day)) setPicking(false);
+          }}
+          onClose={() => {
+            setProblem(null);
+            setPicking(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Compact inline Away row for grouping inside a shared card alongside Working hours. */
+export function KinAwayCompactRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly profile: KinPersonProfile;
+  readonly mine: boolean;
+  readonly mayEdit: boolean;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const { profile } = props;
+  const update = useAtomCommand(kinClient.profileUpdate, { reportFailure: false });
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const line = kinAwayLine(profile, { mine: props.mine });
+  if (line === null && !props.mayEdit) return null;
+  const save = async (awayUntil: string | null) => {
+    setBusy(true);
+    setProblem(null);
+    const outcome = await update({
+      environmentId: props.environmentId,
+      input: { orgId: props.orgId, personId: profile.personId, awayUntil },
+    });
+    setBusy(false);
+    if (AsyncResult.isSuccess(outcome)) return true;
+    setProblem(kinFailureText(squashAtomCommandFailure(outcome), KIN_AWAY.failed, undefined, m));
+    return false;
+  };
+  const detail = line ?? gt`Available`;
+  return (
+    <>
+      {props.mayEdit ? (
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={`${KIN_AWAY.label}: ${detail}`}
+          disabled={busy}
+          onPress={() => setPicking(true)}
+          className="bg-grouped-card"
+        >
+          <ListRowLayout
+            icon="calendar.badge.clock"
+            label={KIN_AWAY.label}
+            detail={detail}
+            disabled={busy}
+          />
+        </RowPressable>
+      ) : (
+        <ListRowLayout icon="calendar.badge.clock" label={KIN_AWAY.label} detail={detail} />
+      )}
+      {props.mayEdit && line !== null ? (
+        <View className="border-t border-border-subtle">
+          <ListActionRow
+            icon="arrow.uturn.backward"
+            label={KIN_AWAY.back}
+            loading={busy}
+            disabled={busy}
+            onPress={() => void save(null)}
+          />
+        </View>
+      ) : null}
+      {problem === null ? null : (
+        <Text textRole="footnote" className="px-4 pb-2 text-danger-foreground">
+          {problem}
+        </Text>
+      )}
       {picking ? (
         <KinAwaySheet
           profile={profile}

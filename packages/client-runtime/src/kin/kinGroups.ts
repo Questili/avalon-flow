@@ -447,4 +447,55 @@ export const KIN_GROUP_FORM = {
   onlyWhenNamedHint: msg(
     "A message that names no agent gets no answer. Name one with @ to ask it.",
   ),
+  stepOf: (step: number, total: number) => msg`Step ${{ step }} of ${{ total }}`,
+  stepNameTitle: msg("Name your group"),
+  stepNameHint: msg("Choose a clear name for this group chat."),
+  stepPeopleTitle: msg("Add people"),
+  stepPeopleHint: msg("Optional. You can add teammates now or later."),
+  stepAgentsTitle: msg("Add agents"),
+  stepAgentsHint: msg("Optional. Pick agents to help in this group."),
+  searchPeople: msg("Search people"),
+  searchAgents: msg("Search agents"),
+  noMatchingPeople: msg("No matching people"),
+  noMatchingAgents: msg("No matching agents"),
+  tryDifferentName: msg("Try a different name."),
+  noTeammatesYet: msg("No teammates to add yet"),
+  noTeammatesYetDetail: msg("You can create the group now and invite teammates later."),
+  noAgentsYet: msg("No agents to add yet"),
+  noAgentsYetDetail: msg("You can create the group now and add agents later."),
+  everyoneHere: msg("Everyone is already here"),
+  groupNameLabel: msg("Group name"),
+  coordinator: msg("Coordinator"),
+  makeCoordinator: msg("Make coordinator"),
+  next: msg("Next"),
+  back: msg("Back"),
+  skip: msg("Skip"),
+  create: msg("Create"),
+  createGroup: msg("Create group"),
+  selectedCount: (count: number) => msg`${{ count }} selected`,
+  showMore: (remaining: number) => msg`Show more (${{ remaining }})`,
 } as const;
+
+export const KIN_GROUP_PICKER_PAGE_SIZE = 25;
+
+/** Moves a selected agent to index 0 so it becomes the group's coordinator. */
+export function kinGroupPromoteCoordinator(
+  agentIds: ReadonlyArray<KinAgentId>,
+  agentId: KinAgentId,
+): ReadonlyArray<KinAgentId> {
+  if (agentIds[0] === agentId) return agentIds;
+  return [agentId, ...agentIds.filter((held) => held !== agentId)];
+}
+
+/** Case-insensitive filter for group picker entries by display name and optional secondary text. */
+export function kinGroupFilterItems<Item>(
+  items: ReadonlyArray<Item>,
+  query: string,
+  fields: (item: Item) => ReadonlyArray<string | null | undefined>,
+): ReadonlyArray<Item> {
+  const words = query.trim().toLocaleLowerCase();
+  if (words === "") return items;
+  return items.filter((item) =>
+    fields(item).some((field) => field != null && field.toLocaleLowerCase().includes(words)),
+  );
+}

@@ -376,6 +376,8 @@ describe("whether a card's chat is someone's own", () => {
     expect(kinChatDirect(undefined)).toBeUndefined();
     expect(kinChatDirect(null)).toBeUndefined();
     expect(kinChatDirect({ kind: "direct" })).toBe(true);
+    expect(kinChatDirect({ kind: "team_group", teamId: "people:p1:p2" })).toBe(true);
+    expect(kinChatDirect({ kind: "team_group", teamId: "team-1" })).toBe(false);
     expect(kinChatDirect({ kind: "team_group" })).toBe(false);
   });
 });

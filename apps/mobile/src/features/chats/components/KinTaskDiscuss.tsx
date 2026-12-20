@@ -88,8 +88,23 @@ export function KinTaskDiscussRow(props: {
         onPress={props.onOpen}
         className="bg-grouped-card"
       >
-        <View className="min-h-14 flex-row items-start gap-3 px-4 py-3">
-          {last?.avatar == null ? null : <KinAvatar avatar={last.avatar} size="small" />}
+        <View
+          className={
+            last === null
+              ? "min-h-14 flex-row items-center gap-3 px-4 py-3"
+              : "min-h-14 flex-row items-start gap-3 px-4 py-3"
+          }
+        >
+          {last?.avatar == null ? (
+            <SymbolView
+              name="bubble.left"
+              size={18}
+              tintColorClassName="accent-icon"
+              type="monochrome"
+            />
+          ) : (
+            <KinAvatar avatar={last.avatar} size="small" />
+          )}
           <View className="min-w-0 flex-1 gap-1">
             {last === null ? (
               <Text textRole="body" className="text-foreground">

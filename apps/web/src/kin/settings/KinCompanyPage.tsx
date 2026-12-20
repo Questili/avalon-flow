@@ -10,7 +10,9 @@ import { KinDailyLimitSetting } from "../KinDailyLimit";
 import { kinNewLeadTarget } from "../KinNewLeadButton";
 import { kinClient } from "../kinClient";
 import { useKinHost } from "../useKinHost";
+import { useKinSectionCanSet } from "../useKinShell";
 import { useKinMilestoneSetting, type KinWorkTarget } from "../useKinWork";
+import { KinSetUpRow } from "./KinSectionSwitch";
 import { KinSettingsChoice } from "./KinSettingsControls";
 import {
   KinSettingsLoadFailed,
@@ -25,11 +27,17 @@ export function KinCompanyPage() {
   return (
     <KinSettingsPage purpose={KIN_COMPANY_SETTINGS.purpose}>
       <KinCompanyProfileSettings />
+      {target === null ? null : <CompanySetUp {...target} />}
       {target === null ? null : <TimeAndLimits {...target} />}
       {target === null ? null : <MilestoneSetting {...target} />}
       {target === null ? null : <KinCompanyExportSection {...target} />}
     </KinSettingsPage>
   );
+}
+
+function CompanySetUp(props: KinWorkTarget) {
+  if (!useKinSectionCanSet(props.environmentId)) return null;
+  return <KinSetUpRow {...props} />;
 }
 
 function TimeAndLimits(props: KinWorkTarget) {

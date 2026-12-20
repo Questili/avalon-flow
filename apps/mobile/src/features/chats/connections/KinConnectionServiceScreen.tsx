@@ -13,6 +13,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "../components/KinScrollView";
 import { kinClient } from "../state/kinClient";
+import { KinConnectionIcon } from "./KinConnectionIcon";
 import { KinGitHubSection } from "./KinGitHubConnect";
 import {
   decodeConnectionsTarget,
@@ -73,7 +74,6 @@ export function KinOtherConnections(props: {
   const rows = [
     {
       service: "github",
-      icon: "chevron.left.forwardslash.chevron.right",
       line:
         githubRow === null
           ? null
@@ -96,7 +96,9 @@ export function KinOtherConnections(props: {
           className={index === 0 ? undefined : "border-t border-border-subtle"}
         >
           <ListRow
-            icon={row.line?.attention === true ? "exclamationmark.triangle" : row.icon}
+            {...(row.line?.attention === true
+              ? { icon: "exclamationmark.triangle" }
+              : { leading: <KinConnectionIcon service={row.service} /> })}
             label={TITLE[row.service]}
             {...(row.line === null ? {} : { description: row.line.label })}
             onPress={() =>

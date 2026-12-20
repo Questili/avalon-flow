@@ -15,6 +15,7 @@ import type {
   KinPersonId,
   KinReachParty,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -25,6 +26,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
 import { KinPageFold } from "./components/KinPageFold";
+import { KinFoldSection } from "./components/KinWorkPieces";
 import { KinAvatar } from "./components/KinAvatar";
 import { kinHookApp } from "./state/kinHookApp";
 
@@ -353,41 +355,49 @@ export function KinReachListSection(props: KinReachTarget) {
 }
 
 function ReachListBody(props: KinReachTarget) {
+  const gt = useGT();
   const state = useKinReach(props);
   const rows = state.input === null ? null : kinReachRows(state.input);
-  if (rows?.length === 0 && state.note === null) {
+  if (rows === null && !state.failed) return null;
+  if (rows !== null && rows.length === 0 && state.note === null) return null;
+  if (rows === null) {
     return (
-      <Text textRole="footnote" className="px-4 text-foreground-muted">
-        {KIN_REACH_COPY.allNone}
-      </Text>
+      <ListSection title={gt`Messaging permissions`}>
+        <Line text={waiting(state)} />
+      </ListSection>
     );
   }
   return (
-    <ListSection
-      title={KIN_REACH_COPY.title}
-      footer={state.note ?? (rows === null ? undefined : KIN_REACH_COPY.allBody)}
-    >
-      {rows === null ? (
-        <Line text={waiting(state)} />
-      ) : rows.length === 0 ? (
-        <Line text={KIN_REACH_COPY.allNone} />
-      ) : (
-        <Rows
-          rows={rows}
-          keyOf={(row) => row.key}
-          render={(row) => (
-            <ListRow
-              label={`${row.names[0]} and ${row.names[1]}`}
-              description={row.detail}
-              detail={KIN_REACH_COPY.lift}
-              disabled={state.busy}
-              onPress={() =>
-                state.lift({ a: row.a, b: row.b, names: row.names, agent: row.b.kind === "agent" })
-              }
-            />
-          )}
-        />
+    <View className="gap-2">
+      {rows.length > 0 ? (
+        <KinFoldSection title={gt`Messaging permissions`} summary={String(rows.length)}>
+          <Rows
+            rows={rows}
+            keyOf={(row) => row.key}
+            render={(row) => (
+              <ListRow
+                label={`${row.names[0]} and ${row.names[1]}`}
+                description={row.detail}
+                detail={KIN_REACH_COPY.lift}
+                disabled={state.busy}
+                onPress={() =>
+                  state.lift({
+                    a: row.a,
+                    b: row.b,
+                    names: row.names,
+                    agent: row.b.kind === "agent",
+                  })
+                }
+              />
+            )}
+          />
+        </KinFoldSection>
+      ) : null}
+      {state.note === null ? null : (
+        <Text textRole="footnote" className="px-4 text-foreground-muted">
+          {state.note}
+        </Text>
       )}
-    </ListSection>
+    </View>
   );
 }

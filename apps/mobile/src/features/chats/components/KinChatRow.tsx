@@ -108,7 +108,7 @@ export function KinChatRow(props: {
               className={cn(
                 "min-w-0 flex-1",
                 row.retired ? "text-foreground-muted" : "text-foreground",
-                unread ? "font-t3-bold" : "font-t3-medium",
+                unread ? "font-t3-semibold" : "font-t3-medium",
               )}
             >
               {view.title}
@@ -195,23 +195,8 @@ export function KinChatRow(props: {
               type="monochrome"
             />
           ) : null}
-          {row.needsYou ? (
-            <Text textRole="caption" className="font-t3-bold text-warning-foreground">
-              {resolve(KIN_THREAD_GROUP_COPY.needsYou)}
-            </Text>
-          ) : props.status === "stalled" ? (
+          {props.status === "stalled" ? (
             <KinStatusChip tone="warning" label={KIN_THREAD_GROUP_COPY.stalled} />
-          ) : props.status === "covered" ? (
-            <View className="flex-row items-center gap-1">
-              <View
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-                className="size-1.5 rounded-full bg-foreground-muted"
-              />
-              <Text textRole="caption" className="text-foreground-muted">
-                {KIN_THREAD_GROUP_COPY.covered}
-              </Text>
-            </View>
           ) : null}
           {unread ? (
             <View className="min-w-5 items-center rounded-full bg-primary px-1.5 py-0.5">

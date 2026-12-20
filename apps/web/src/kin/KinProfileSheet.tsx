@@ -34,7 +34,7 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { KIN_PERSON_TASKS } from "@t3tools/client-runtime/kin/kinTasksList";
 import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -368,18 +368,15 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
         />
       ) : null}
       {mine ? <KinRecoveryCode environmentId={environmentId} orgId={orgId} /> : null}
-      {/* Only some teams work on GitHub, so it follows what everyone sets. */}
+      {/* Hide GitHub username unless already set or the workspace has GitHub connected. */}
       {profile.githubLogin === undefined ? null : (
-        <KinSettingsSection description={KIN_GITHUB_LOGIN.who}>
-          <KinGithubLoginRow
-            environmentId={environmentId}
-            orgId={orgId}
-            profile={profile}
-            mine={mine}
-            editable={mayEdit}
-            {...(mine ? { searchId: "kin-github-username" } : {})}
-          />
-        </KinSettingsSection>
+        <KinGithubProfileSection
+          environmentId={environmentId}
+          orgId={orgId}
+          profile={profile}
+          mine={mine}
+          mayEdit={mayEdit}
+        />
       )}
       {mine || ownerLevel === true || (mayManagePeople && mayEdit) ? (
         <KinTasksKeysSection
@@ -391,6 +388,36 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
         />
       ) : null}
     </>
+  );
+}
+
+const NO_GITHUB_ATOM = Atom.make(AsyncResult.initial());
+
+function KinGithubProfileSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly profile: KinPersonProfile;
+  readonly mine: boolean;
+  readonly mayEdit: boolean;
+}) {
+  const { environmentId, orgId, profile, mine, mayEdit } = props;
+  const hasLogin = typeof profile.githubLogin === "string" && profile.githubLogin !== "";
+  const github = useAtomValue(
+    hasLogin ? NO_GITHUB_ATOM : kinClient.github({ environmentId, input: { orgId } }),
+  );
+  const githubConnected = Option.getOrNull(AsyncResult.value(github))?.account != null;
+  if (!hasLogin && !githubConnected) return null;
+  return (
+    <KinSettingsSection description={KIN_GITHUB_LOGIN.who}>
+      <KinGithubLoginRow
+        environmentId={environmentId}
+        orgId={orgId}
+        profile={profile}
+        mine={mine}
+        editable={mayEdit}
+        {...(mine ? { searchId: "kin-github-username" } : {})}
+      />
+    </KinSettingsSection>
   );
 }
 

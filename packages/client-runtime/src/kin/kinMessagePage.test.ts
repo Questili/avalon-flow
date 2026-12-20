@@ -362,8 +362,10 @@ describe("kinLinkedMarkdown", () => {
         name: "Check the *logo* files for the new Orbit Dental waiting room signs" as never,
       },
     ];
-    expect(kinLinkedMarkdown("Sent INV-1; W-12 next; W-13 stays.", named, "plain")).toBe(
-      "Sent [INV/26-27/004](kin-link:0); [Check the \\*logo\\* files for the new Orbi…](kin-link:1) next; W-13 stays.",
+    expect(
+      kinLinkedMarkdown("Sent INV-1; W-12 next; W-12 again; W-13 stays.", named, "plain"),
+    ).toBe(
+      "Sent [INV/26-27/004](kin-link:0); [Check the \\*logo\\* files for the new Orbi…](kin-link:1) next; [Check the \\*logo\\* files for the new Orbi…](kin-link:1) again; W-13 stays.",
     );
     expect(kinLinkTitle(named[0]!)).toBe("INV-1 · INV-1");
     expect(kinLinkTitle(links[0]!)).toBeUndefined();

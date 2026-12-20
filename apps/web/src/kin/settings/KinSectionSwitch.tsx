@@ -27,6 +27,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { KIN_SET_UP_MESSAGE_PREFIX, type EnvironmentId, type KinShell } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import { PencilIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -160,15 +161,17 @@ function KinSectionRenameRow(props: { readonly held: KinHeldShell; readonly shel
               </Button>
             ) : null}
             <Button
-              size="xs"
-              variant="outline"
+              size="icon-xs"
+              variant="ghost"
               disabled={busy}
+              aria-label={words.rename}
+              title={words.rename}
               onClick={() => {
                 setProblem(null);
                 setEditing(true);
               }}
             >
-              {words.rename}
+              <PencilIcon />
             </Button>
           </>
         }
@@ -270,23 +273,18 @@ export function KinSectionsSettings(props: KinWorkTarget) {
       </p>
     );
   const shell = held.held;
-  return (
+  return shell === null ? (
+    <KinSettingsSection>
+      <KinSettingsLoading rows={4} />
+    </KinSettingsSection>
+  ) : (
     <>
-      <KinSetUpRow {...props} />
-      {shell === null ? (
-        <KinSettingsSection>
-          <KinSettingsLoading rows={4} />
-        </KinSettingsSection>
-      ) : (
-        <>
-          {KIN_SWITCHABLE_SECTIONS.map((id) => (
-            <KinSectionRow key={id} id={id} held={held} shell={shell} titled="name">
-              {id === "clients" ? <KinSectionRenameRow held={held} shell={shell} /> : null}
-            </KinSectionRow>
-          ))}
-          <KinListSectionsSettings {...props} held={held} shell={shell} />
-        </>
-      )}
+      {KIN_SWITCHABLE_SECTIONS.map((id) => (
+        <KinSectionRow key={id} id={id} held={held} shell={shell} titled="name">
+          {id === "clients" ? <KinSectionRenameRow held={held} shell={shell} /> : null}
+        </KinSectionRow>
+      ))}
+      <KinListSectionsSettings {...props} held={held} shell={shell} />
     </>
   );
 }
@@ -295,7 +293,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
  * "Set up for my kind of company…": sends the owner's own ask to their Chief of staff and opens
  * that chat. Nothing changes here; the Chief of staff proposes each change on its own card.
  */
-function KinSetUpRow(props: KinWorkTarget) {
+export function KinSetUpRow(props: KinWorkTarget) {
   const m = useMessages();
   const { environmentId, orgId } = props;
   const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));

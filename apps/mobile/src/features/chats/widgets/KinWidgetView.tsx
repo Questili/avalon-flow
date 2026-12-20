@@ -42,7 +42,7 @@ import { SecretRequestCard } from "../../threads/SecretRequestCard";
 /** A chart in a card's frame, in a chat or a doc alike. */
 export function KinChartCard(props: { readonly view: KinChartView }) {
   return (
-    <View className="rounded-[20px] border border-border bg-card-alt p-4">
+    <View className="w-full rounded-[20px] border border-border bg-card-alt p-4">
       <KinChart view={props.view} />
     </View>
   );

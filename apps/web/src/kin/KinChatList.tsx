@@ -8,6 +8,7 @@ import {
   kinChatListGroups,
   kinChatListRowLabel,
   kinChatListRows,
+  kinChatListRowsByRecency,
   kinChatsKeptUp,
   kinChatsSettleAfterHours,
   KIN_CHATS_SETTLED,
@@ -270,6 +271,7 @@ export function KinChatList() {
           environmentId={mine.environmentId}
           orgId={mine.orgId}
           chats={inbox.chats}
+          hasChats={rows.length > 0}
           me={directory.me}
           onOpen={closeSidebar}
         />
@@ -348,23 +350,15 @@ function KinFoldedChats(props: {
   if (inView !== kept.inView || settleAfterHours !== kept.settleAfterHours || keptNext !== kept.ids)
     setKept({ inView, settleAfterHours, ids: keptNext });
   const groups = kinChatListGroups(props.rows, props.inbox, nowMs);
-  const priorityIds = new Set([
-    ...groups.needsYou.map((row) => row.chat.chatId),
-    ...groups.waitingOnOthers.map((row) => row.chat.chatId),
-  ]);
-  const restUp = fold.up.filter((row) => !priorityIds.has(row.chat.chatId));
-  const restSettled = fold.settled.filter((row) => !priorityIds.has(row.chat.chatId));
-  const hasPriority = groups.needsYou.length > 0 || groups.waitingOnOthers.length > 0;
-  const stalledCount = groups.waitingOnOthers.filter(
-    (row) => groups.statuses.get(row) === "stalled",
-  ).length;
+  const unifiedUp = kinChatListRowsByRecency(fold.up, fold.fixed);
+  const unifiedSettled = kinChatListRowsByRecency(fold.settled, fold.fixed);
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
   const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
-    toggled ?? (open || restSettled.some((row) => row.chat.chatId === props.openChatId));
+    toggled ?? (open || unifiedSettled.some((row) => row.chat.chatId === props.openChatId));
   const item = (row: KinChatListRow) => {
     const status = groups.statuses.get(row);
     const waitingMessageId =
@@ -386,55 +380,10 @@ function KinFoldedChats(props: {
   };
   return (
     <>
-      {groups.needsYou.length === 0 ? null : (
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center gap-2 px-2 pt-1 pb-0.5">
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-warning-foreground">
-              {KIN_THREAD_GROUP_COPY.needsYou}
-            </span>
-            <span className="text-xs font-medium text-warning-foreground tabular-nums">
-              {groups.needsYou.length}
-            </span>
-          </div>
-          <ul className="flex flex-col gap-0.5">{groups.needsYou.map(item)}</ul>
-        </div>
+      {unifiedUp.length === 0 ? null : (
+        <ul className="flex flex-col gap-0.5">{unifiedUp.map(item)}</ul>
       )}
-      {groups.waitingOnOthers.length === 0 ? null : (
-        <div className={cn("flex flex-col gap-0.5", groups.needsYou.length > 0 && "mt-1.5")}>
-          <div className="flex items-center gap-2 px-2 pt-1 pb-0.5">
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate text-xs font-medium",
-                stalledCount > 0 ? "text-warning-foreground" : "text-sidebar-muted-foreground",
-              )}
-            >
-              {KIN_THREAD_GROUP_COPY.waitingOnOthers}
-            </span>
-            <span
-              className={cn(
-                "text-xs tabular-nums",
-                stalledCount > 0
-                  ? "font-medium text-warning-foreground"
-                  : "text-sidebar-muted-foreground",
-              )}
-            >
-              {groups.waitingOnOthers.length}
-            </span>
-          </div>
-          <ul className="flex flex-col gap-0.5">{groups.waitingOnOthers.map(item)}</ul>
-        </div>
-      )}
-      {restUp.length === 0 ? null : hasPriority ? (
-        <div className="mt-1.5 flex flex-col gap-0.5">
-          <p className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
-            {m(msg({ context: "sidebar section for quiet chats" })`Chats`)}
-          </p>
-          <ul className="flex flex-col gap-0.5">{restUp.map(item)}</ul>
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-0.5">{restUp.map(item)}</ul>
-      )}
-      {restSettled.length === 0 ? null : (
+      {unifiedSettled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
           <Button
             variant="ghost"
@@ -452,7 +401,7 @@ function KinFoldedChats(props: {
               {KIN_CHATS_SETTLED}
             </span>
             <span className="text-xs font-normal text-sidebar-muted-foreground tabular-nums">
-              {restSettled.length}
+              {unifiedSettled.length}
             </span>
           </Button>
           <p
@@ -461,18 +410,21 @@ function KinFoldedChats(props: {
           >
             {m(kinChatsSettledLine(settleAfterHours))}
           </p>
-          {showSettled ? <ul className="flex flex-col gap-0.5">{restSettled.map(item)}</ul> : null}
+          {showSettled ? (
+            <ul className="flex flex-col gap-0.5">{unifiedSettled.map(item)}</ul>
+          ) : null}
         </div>
       )}
     </>
   );
 }
 
-/** Agents the host lets this person message that they have no chat with yet; never counted unread. */
+/** Agents the host lets this person message that they have no chat with yet; collapsed once chats exist. */
 function KinAgentsToMessage(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly chats: ReadonlyArray<KinChatSummary>;
+  readonly hasChats: boolean;
   readonly me: ReadonlySet<string>;
   readonly onOpen: () => void;
 }) {
@@ -484,42 +436,60 @@ function KinAgentsToMessage(props: {
     ),
   );
   const openAgentChat = useKinOpenAgentChat();
+  const [toggled, setToggled] = useState<boolean | null>(null);
   const agents = kinChatListAgents(props.chats, leads, props.me);
   if (agents.length === 0) return null;
+  const open = toggled ?? !props.hasChats;
   return (
-    <div className="mt-2 flex flex-col">
-      <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">{KIN_CHATS_AGENTS_TITLE}</p>
-      <ul className="flex flex-col gap-0.5">
-        {agents.map((agent) => (
-          <li key={agent.agentId}>
-            <button
-              type="button"
-              aria-label={`Message ${agent.name}`}
-              onClick={() => {
-                props.onOpen();
-                void openAgentChat(props.environmentId, props.orgId, agent.agentId).then(
-                  (problem) => {
-                    if (problem !== null) toastManager.add({ type: "error", title: problem });
-                  },
-                );
-              }}
-              className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
-            >
-              <KinAvatar avatar={kinAgentAvatar(agent.agentId)} />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-sm font-medium text-sidebar-foreground">
-                  {agent.name}
-                </span>
-                {agent.intro === null ? null : (
-                  <span className="truncate text-xs text-sidebar-muted-foreground">
-                    {agent.intro}
+    <div className="mt-1 flex flex-col">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-expanded={open}
+        className="justify-start"
+        onClick={() => setToggled(!open)}
+      >
+        {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+        <span className="min-w-0 flex-1 text-start font-normal text-sidebar-muted-foreground">
+          {KIN_CHATS_AGENTS_TITLE}
+        </span>
+        <span className="text-xs font-normal text-sidebar-muted-foreground tabular-nums">
+          {agents.length}
+        </span>
+      </Button>
+      {open ? (
+        <ul className="flex flex-col gap-0.5">
+          {agents.map((agent) => (
+            <li key={agent.agentId}>
+              <button
+                type="button"
+                aria-label={`Message ${agent.name}`}
+                onClick={() => {
+                  props.onOpen();
+                  void openAgentChat(props.environmentId, props.orgId, agent.agentId).then(
+                    (problem) => {
+                      if (problem !== null) toastManager.add({ type: "error", title: problem });
+                    },
+                  );
+                }}
+                className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
+              >
+                <KinAvatar avatar={kinAgentAvatar(agent.agentId)} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-sm font-medium text-sidebar-foreground">
+                    {agent.name}
                   </span>
-                )}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+                  {agent.intro === null ? null : (
+                    <span className="truncate text-xs text-sidebar-muted-foreground">
+                      {agent.intro}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -876,22 +846,10 @@ export function KinChatListItem(props: {
             {view.muted ? (
               <BellOffIcon aria-hidden className="size-3 shrink-0 text-sidebar-muted-foreground" />
             ) : null}
-            {row.needsYou ? (
-              <Badge size="sm" variant="warning">
-                Needs you
-              </Badge>
-            ) : props.status === "stalled" ? (
+            {props.status === "stalled" ? (
               <Badge size="sm" variant="warning">
                 {KIN_THREAD_GROUP_COPY.stalled}
               </Badge>
-            ) : props.status === "covered" ? (
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs text-sidebar-muted-foreground">
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full bg-sidebar-muted-foreground/60"
-                />
-                {KIN_THREAD_GROUP_COPY.covered}
-              </span>
             ) : null}
             {unread ? <Badge size="sm">{view.unread}</Badge> : null}
           </span>

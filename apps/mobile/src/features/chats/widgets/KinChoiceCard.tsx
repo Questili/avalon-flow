@@ -1,4 +1,3 @@
-import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
@@ -130,18 +129,26 @@ function SendLines(props: {
 }) {
   if (props.lines.length === 0) return null;
   return (
-    <View className="gap-0.5">
-      {props.lines.map((line) => (
-        <View key={line.label} className="flex-row items-center gap-2">
+    <View className="gap-2 rounded-xl border border-border px-3.5 py-3">
+      {props.lines.map((line, index) => (
+        <View
+          key={line.label}
+          className={cn(
+            "flex-row items-baseline gap-3",
+            index > 0 && "border-t border-border-subtle pt-2",
+          )}
+        >
           {line.label === "From" && props.fromAction != null ? (
             props.fromAction
           ) : (
-            <Text textRole="footnote" className="flex-1 text-foreground">
-              <Text textRole="footnote" className="text-foreground-muted">
+            <>
+              <Text textRole="footnote" className="w-16 shrink-0 text-foreground-muted">
                 {line.label}{" "}
               </Text>
-              {kinAddressPieces(line.value).join("​")}
-            </Text>
+              <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">
+                {kinAddressPieces(line.value).join("​")}
+              </Text>
+            </>
           )}
         </View>
       ))}
@@ -286,7 +293,7 @@ function SendArgValue(props: { readonly parts: SendArgParts }) {
 /** The mail's words as they go, with the earlier message quoted below them. */
 function SendMessage(props: { readonly body: string | null; readonly quoted: string | null }) {
   return (
-    <View className="rounded-xl bg-subtle px-3 py-2">
+    <View className="rounded-xl bg-subtle px-3.5 py-3">
       {props.body === null ? null : (
         <Text textRole="body" className="text-foreground" selectable>
           {props.body}
@@ -785,48 +792,16 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   const saveEdited = useAtomCommand(kinClient.connectionSaveEdited, { reportFailure: false });
   const heldKey = kinSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
   const atom = reviewState(heldKey);
-  const { editing, busy: editBusy, ack, lesson, why, feedback, sentRevision } = useAtomValue(atom);
+  const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: KinSendEditing | null) => updateReview({ editing: next });
   const setWhy = (text: string | null) => updateReview({ why: text });
-  const setFeedback = (text: string) => updateReview({ feedback: text });
-  const [sendingFeedback, setSendingFeedback] = useState(false);
-  const [feedbackError, setFeedbackError] = useState<string | null>(null);
-  const reply = useAtomCommand(kinClient.send, { reportFailure: false });
   const saveInstructions = useAtomCommand(kinClient.instructionsAppendLine, {
     reportFailure: false,
   });
   const inline = kinChoiceInlineView(choice);
   const decline = inline.actions.decline;
-  const sendFeedback = async () => {
-    const body = feedback.trim();
-    if (busy || !body) return;
-    if (!appAtomRegistry.get(kinClient.send.permissionAtom(environmentId)))
-      return setFeedbackError(messages(KIN_CHOICE_INLINE_COPY.feedbackUnavailable));
-    setSendingFeedback(true);
-    const result = await reply({
-      environmentId,
-      input: {
-        chatId: choice.chatId,
-        replyTo: choice.messageId,
-        clientMessageId: uuidv4(),
-        body,
-      },
-    });
-    setSendingFeedback(false);
-    setFeedbackError(
-      AsyncResult.isFailure(result)
-        ? kinFailure(
-            squashAtomCommandFailure(result),
-            messages(KIN_CHOICE_INLINE_COPY.feedbackFailed),
-            undefined,
-            messages,
-          ).text
-        : null,
-    );
-    if (AsyncResult.isSuccess(result)) setFeedback("");
-  };
   const saveLesson = async (reason: string) => {
     const failed = messages(KIN_CHOICE_INLINE_COPY.lessonFailed);
     const chat = appAtomRegistry.get(
@@ -910,7 +885,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           editable,
           kinSendCheckPending(warnedView, ticked),
         );
-  const busy = switching || pending !== null || editBusy !== null || sendingFeedback;
+  const busy = switching || pending !== null || editBusy !== null;
   const choose = (id: string) => {
     if (busy) return;
     if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
@@ -1062,7 +1037,9 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       : null;
 
   const dismissible =
-    sendTapOwner === null && canAct && kinChoiceDismissible(choice, phase, props.viewerPersonId);
+    sendTapOwner === null &&
+    canAct &&
+    kinChoiceDismissible(choice, phase, props.viewerPersonId, blocks?.buttons);
   const dismissed = kinChoiceDismissedLine(choice, props.viewerPersonId);
 
   const dismissing = pending !== null && choice.options.every((option) => option.id !== pending);
@@ -1146,15 +1123,11 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     canAct &&
     sendTapOwner === null &&
     status?.behind !== true;
-  const canReply =
-    props.viewerPersonId !== null &&
-    choice.awaiting.includes(props.viewerPersonId) &&
-    blocks?.mayTap !== false;
   const declining = why !== null && decline !== null;
-  const prompt = declining
-    ? messages(KIN_CHOICE_INLINE_COPY.why)
-    : messages(KIN_CHOICE_INLINE_COPY.replyInChat);
-  const submit = () => (declining ? choose(decline.id) : void sendFeedback());
+  const prompt = messages(KIN_CHOICE_INLINE_COPY.why);
+  const submit = () => {
+    if (declining) choose(decline.id);
+  };
   const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
   return (
     <KinReviewStatusLine
@@ -1170,8 +1143,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       <View
         className={
           props.docked
-            ? "gap-2 px-3 pb-2"
-            : "gap-2 rounded-[20px] border border-border bg-card-alt p-3"
+            ? "w-full gap-3 px-3 pb-2"
+            : "w-full gap-3 rounded-[20px] border border-border bg-card-alt p-4"
         }
       >
         <ReviewBody docked={props.docked === true}>
@@ -1432,55 +1405,38 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             )}
           </>
         )}
-        {openForViewer && (declining || (canReply && !wordsOpen)) ? (
-          <>
-            <View className="flex-row flex-wrap items-center gap-2">
-              <View className="flex-row items-center gap-1">
-                {declining ? null : <View className="h-px w-3 bg-border" />}
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {declining ? prompt : gt`Or`}
-                </Text>
-                {declining ? null : <View className="h-px w-3 bg-border" />}
-              </View>
-              <TextInput
-                accessibilityLabel={prompt}
-                value={why ?? feedback}
-                editable={!busy}
-                placeholder={declining ? messages(KIN_CHOICE_INLINE_COPY.whyHint) : prompt}
-                className="min-h-11 min-w-24 flex-1 rounded-xl bg-subtle px-3 font-sans text-base text-foreground"
-                onChangeText={declining ? setWhy : setFeedback}
-                onSubmitEditing={submit}
-                returnKeyType="send"
-                maxLength={declining ? 240 : 1000}
-              />
-              <Button
-                label={declining ? gt`Decline` : gt`Send`}
-                tone="outline"
-                size="compact"
-                loading={sendingFeedback || (declining && pending === decline.id)}
-                disabled={busy || (!declining && !feedback.trim())}
-                onPress={submit}
-              />
-              {declining ? (
-                <Button
-                  label={gt`Back`}
-                  tone="text"
-                  size="compact"
-                  disabled={busy}
-                  onPress={() => setWhy(null)}
-                />
-              ) : null}
-            </View>
-            {feedbackError && !declining ? (
-              <Text
-                accessibilityRole="alert"
-                textRole="footnote"
-                className="text-danger-foreground"
-              >
-                {feedbackError}
-              </Text>
-            ) : null}
-          </>
+        {openForViewer && declining ? (
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Text textRole="footnote" className="text-foreground-muted">
+              {prompt}
+            </Text>
+            <TextInput
+              accessibilityLabel={prompt}
+              value={why ?? ""}
+              editable={!busy}
+              placeholder={messages(KIN_CHOICE_INLINE_COPY.whyHint)}
+              className="min-h-11 min-w-24 flex-1 rounded-xl bg-subtle px-3 font-sans text-base text-foreground"
+              onChangeText={setWhy}
+              onSubmitEditing={submit}
+              returnKeyType="send"
+              maxLength={240}
+            />
+            <Button
+              label={gt`Decline`}
+              tone="outline"
+              size="compact"
+              loading={pending === decline.id}
+              disabled={busy}
+              onPress={submit}
+            />
+            <Button
+              label={gt`Back`}
+              tone="text"
+              size="compact"
+              disabled={busy}
+              onPress={() => setWhy(null)}
+            />
+          </View>
         ) : null}
         {openForViewer && dismissible ? (
           <Button

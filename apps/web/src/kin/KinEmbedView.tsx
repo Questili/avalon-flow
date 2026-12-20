@@ -40,9 +40,9 @@ export function KinEmbedView(props: {
       );
     case "visual":
       return (
-        <CardFrame label={embed.title}>
+        <div className="w-full py-1">
           <KinVisual environmentId={props.environmentId} orgId={props.orgId} visual={embed} />
-        </CardFrame>
+        </div>
       );
     case "broken":
       return <p className="text-sm text-muted-foreground">{embed.message}</p>;

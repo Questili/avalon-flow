@@ -252,11 +252,17 @@ function Frame(props: {
   readonly target: KinWorkTarget | null;
   readonly onBack: () => void;
   readonly onRefresh?: () => void;
+  readonly onAdd?: () => void;
   readonly children: React.ReactNode;
 }) {
   const agent = useKinAskAgent(
     props.target ?? { environmentId: "" as EnvironmentId, orgId: "" as KinOrgId },
   );
+  const onAdd =
+    props.onAdd ??
+    (agent !== null && props.target !== null
+      ? () => agent.ask(KIN_SUBSCRIPTIONS.addMessage)
+      : undefined);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -265,7 +271,7 @@ function Frame(props: {
         {...(props.onRefresh === undefined
           ? {}
           : { refresh: { accessibilityLabel: "Refresh", onPress: props.onRefresh } })}
-        {...(agent === null || props.target === null
+        {...(onAdd === undefined
           ? {}
           : {
               actions: [
@@ -273,7 +279,7 @@ function Frame(props: {
                   accessibilityLabel: KIN_SUBSCRIPTIONS.add,
                   icon: "plus" as const,
                   primary: true,
-                  onPress: () => agent.ask(KIN_SUBSCRIPTIONS.addMessage),
+                  onPress: onAdd,
                 },
               ],
             })}
@@ -301,6 +307,7 @@ function KinSubscriptionsGate(props: KinWorkTarget) {
   const lists = useKinLists(props, { enabled: ready });
   const rates = useKinRates(props, ready);
   const back = () => navigation.goBack();
+  const agent = useKinAskAgent(props);
   const def = kinSubscriptionsList(kinListsOf(lists));
   if (work._tag === "refused" || lists.state._tag === "refused")
     return (
@@ -326,7 +333,19 @@ function KinSubscriptionsGate(props: KinWorkTarget) {
   if (def === null)
     return (
       <Frame target={props} onBack={back}>
-        <EmptyState variant="plain" {...KIN_SUBSCRIPTIONS.none} />
+        <EmptyState
+          variant="plain"
+          {...KIN_SUBSCRIPTIONS.none}
+          action={
+            agent === null ? undefined : (
+              <Button
+                tone="primary"
+                label={KIN_SUBSCRIPTIONS.add}
+                onPress={() => agent.ask(KIN_SUBSCRIPTIONS.addMessage)}
+              />
+            )
+          }
+        />
       </Frame>
     );
   return (
@@ -362,6 +381,19 @@ function KinSubscriptionsBody(
   );
   const update = useAtomCommand(kinClient.workUpdate, { reportFailure: false });
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
+  const canCreate = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
+  const agent = useKinAskAgent(props);
+  const onAdd =
+    canCreate && props.def.archivedAt === null
+      ? () =>
+          navigation.navigate("KinListEntryNew", {
+            environmentId,
+            orgId,
+            list: props.def.list,
+          })
+      : agent !== null
+        ? () => agent.ask(KIN_SUBSCRIPTIONS.addMessage)
+        : undefined;
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [undo, setUndo] = useState<KinSubscriptionUndo | null>(null);
@@ -403,7 +435,7 @@ function KinSubscriptionsBody(
       />
     ));
   return (
-    <Frame target={props} onBack={() => navigation.goBack()} onRefresh={refresh}>
+    <Frame target={props} onBack={() => navigation.goBack()} onRefresh={refresh} onAdd={onAdd}>
       {props.stale || state.stale ? (
         <KinWorkStaleNotice environmentId={environmentId} onRetry={refresh} />
       ) : null}
@@ -423,7 +455,15 @@ function KinSubscriptionsBody(
       {state.loading && state.records.length === 0 ? (
         <KinWorkLoading label="Loading subscriptions" />
       ) : state.records.length === 0 ? (
-        <EmptyState variant="plain" {...KIN_SUBSCRIPTIONS.none} />
+        <EmptyState
+          variant="plain"
+          {...KIN_SUBSCRIPTIONS.none}
+          action={
+            onAdd === undefined ? undefined : (
+              <Button tone="primary" label={KIN_SUBSCRIPTIONS.add} onPress={onAdd} />
+            )
+          }
+        />
       ) : (
         <SubscriptionsFigures
           view={view}

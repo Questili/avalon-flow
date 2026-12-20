@@ -506,14 +506,9 @@ describe("kinSpaceCommands", () => {
     ).toBe(true);
   });
 
-  it("offers Search your work in the bar of a page that keeps its own search, to whoever may search", () => {
+  it("never adds a duplicate search icon when a page already has its own search", () => {
     const onPress = vi.fn();
-    expect(kinSpaceSearchAll({ ownSearch: true, canSearch: true, onPress })).toEqual({
-      accessibilityLabel: "Search",
-      icon: "magnifyingglass",
-      onPress,
-    });
-    // A page without its own search, such as Tasks or Clients, already has one; nobody else gets it.
+    expect(kinSpaceSearchAll({ ownSearch: true, canSearch: true, onPress })).toBeNull();
     expect(kinSpaceSearchAll({ ownSearch: false, canSearch: true, onPress })).toBeNull();
     expect(kinSpaceSearchAll({ ownSearch: true, canSearch: false, onPress })).toBeNull();
   });

@@ -59,6 +59,7 @@ import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
+import { KinConnectionIcon } from "./KinConnectionIcon";
 import { makeKinGitHubHooks } from "@t3tools/client-runtime/kin/react/kinGitHubHooks";
 import { kinHookApp } from "./kinHookApp";
 import { kinClient } from "./kinClient";
@@ -175,6 +176,7 @@ function GitHubSection(props: {
       )
     ) : (
       <KinSettingsRow
+        leading={<KinConnectionIcon service="github" />}
         title={row.title}
         wrap
         detail={kinGitHubRowDetail(status)}

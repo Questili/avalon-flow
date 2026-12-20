@@ -6,7 +6,6 @@ import {
 import { KIN_BANK_SENDERS } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BILL_SENDERS } from "@t3tools/client-runtime/kin/kinBillSenders";
 import { KIN_CHATS_SETTLE } from "@t3tools/client-runtime/kin/kinChatListRows";
-import { KIN_CLEAR_UPDATES } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { KIN_MAIL_RULES } from "@t3tools/client-runtime/kin/kinMailRules";
 import { KIN_MESSAGE_ALERTS } from "@t3tools/client-runtime/kin/kinMessageAlerts";
 import { KIN_CHAT_OPENS_IN } from "./kinChatOpensInCopy";
@@ -147,12 +146,6 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: "Agents",
     to: "/settings/company",
     searchTerms: ["kin agents model character personality pause retire new agents default"],
-  },
-  {
-    id: "kin-clear-updates",
-    title: KIN_CLEAR_UPDATES.row,
-    to: "/settings/company",
-    searchTerms: ["kin chats progress updates clear hide reply arrives agent working"],
   },
   {
     id: "kin-who-can-message",

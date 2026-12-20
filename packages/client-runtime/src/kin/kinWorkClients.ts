@@ -747,6 +747,7 @@ export function kinClientRow(
   names: KinWorkNames,
   now: Date,
   resolve: M = mSource,
+  options?: { readonly showNoNext?: boolean },
 ): KinClientRowView {
   const prospect = row.prospect === true;
   const who = kinWorkName(row.owner, names);
@@ -783,14 +784,21 @@ export function kinClientRow(
     .filter((part) => part !== null)
     .join(" · ");
   const day = row.next === null ? null : kinWorkDueText(row.next, names, now);
-  const noNext = row.next === null && row.active && row.kind === "client" && counted;
+  const noNext =
+    options?.showNoNext === true &&
+    row.next === null &&
+    row.active &&
+    row.kind === "client" &&
+    counted;
   const source = prospect ? (row.source?.trim() ?? "") : "";
   const next =
     row.next !== null
       ? `${row.next.late ? "Late" : "Next"}: ${row.next.title}${day === null ? "" : `, ${row.next.late ? "was due " : ""}${day}`}`
       : noNext
         ? `${KIN_CLIENTS.noNextStep}${source === "" ? "" : ` · from ${source}`}`
-        : null;
+        : row.active && counted && source !== ""
+          ? `from ${source}`
+          : null;
   const late = row.late > 0 || row.overdue > 0;
   const mark = prospect ? KIN_CLIENTS.kindProspect : null;
   const name = clientLabel(row);
@@ -2052,7 +2060,7 @@ export function kinProjectPageView(
           note: project.sensitive ? KIN_PROJECTS.privateOn : KIN_PROJECTS.privateOff,
         },
     progress:
-      counted === 0
+      counted === 0 || counts.done === 0
         ? null
         : { line: `${counts.done} of ${counted} done`, share: counts.done / counted },
     nextMilestone: milestones.find((one) => one.next) ?? null,

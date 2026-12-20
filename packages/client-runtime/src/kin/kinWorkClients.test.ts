@@ -228,7 +228,18 @@ describe("kinClientRow", () => {
     ["a closed prospect", { ...prospect, active: false }, named, "Prospect", "Zoya · Closed", null],
   ] as const)("%s reads its mark, line and next", (_what, held, who, mark, line, next) => {
     const view = kinClientRow(held, who, now);
+    const defaultNext =
+      next !== null && next.startsWith("No next step · ")
+        ? next.slice("No next step · ".length)
+        : null;
     expect([view.mark, view.line, view.next, view.noNext]).toEqual([
+      mark,
+      line,
+      defaultNext,
+      false,
+    ]);
+    const withNoNext = kinClientRow(held, who, now, undefined, { showNoNext: true });
+    expect([withNoNext.mark, withNoNext.line, withNoNext.next, withNoNext.noNext]).toEqual([
       mark,
       line,
       next,
@@ -1358,6 +1369,7 @@ describe("kinProjectPageView", () => {
     expect(owing.moneyLine).toEqual({ text: "Client owes €9,625", owed: true });
     expect(owing.money.at(-1)).toEqual({ label: "Client owes", value: "€9,625" });
     expect(kinProjectPageView(base, names, now).closedTasks).toBeNull();
+    expect(kinProjectPageView(base, names, now).progress).toBeNull();
     expect(
       kinProjectPageView({ ...base, counts: { ...base.counts, open: 0 } }, names, now).progress,
     ).toBeNull();

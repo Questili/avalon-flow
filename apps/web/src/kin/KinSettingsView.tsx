@@ -1,6 +1,6 @@
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink, type KinHost } from "@t3tools/client-runtime/kin/kinHost";
@@ -221,9 +221,10 @@ function KinSettingsHostUnavailable({ host }: { readonly host: KinHost }) {
 }
 
 /**
- * Account, Team & Agents, Workspace and System, as on the phone; This computer, where the session
- * has the app's own settings, folds under System. Wide, the groups sit beside the open section;
- * narrow, the groups are the first screen and each section opens over them.
+ * Account, Team & Agents, Workspace, and Advanced, as on the phone; This computer (where the
+ * session has the app's own settings) and Get help live under Advanced. Wide, the groups sit
+ * beside the open section; narrow, the groups are the first screen and each section opens over
+ * them.
  */
 function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly section: string }) {
   const { target } = props;
@@ -317,19 +318,20 @@ function KinSettingsMenu(props: {
   readonly active: KinSettingsPage | null;
   readonly onOpen: (page: KinSettingsPage) => void;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const target = kinHostKeptTarget(useKinHost());
   const attention = useKinComputerAttention(kinClient, target);
   const [computerOpen, setComputerOpen] = useState(false);
   const menu = kinSettingsMenu(props.groups);
   const computer = props.groups.some((group) => group.id === "computer");
+  const advancedTitle = gt`Advanced`;
   return (
     // The sidebar's muted text at 80% reads 3.2:1 on light; Settings' labels need 4.5:1.
     <div className="flex flex-col gap-4 [--contrast-sidebar-muted-foreground:color-mix(in_oklab,var(--contrast-sidebar-foreground)_75%,var(--sidebar))]">
       {KIN_SETTINGS_SECTIONS.map((section) => {
         const entries = menu.filter((entry) => entry.section === section);
-        const withComputer = section === "system" && computer;
-        if (entries.length === 0 && !withComputer) return null;
+        if (entries.length === 0) return null;
         const title = m(KIN_SETTINGS_SECTION_TITLES[section]);
         return (
           <section key={section} aria-label={title} className="flex flex-col gap-1">
@@ -360,35 +362,40 @@ function KinSettingsMenu(props: {
                   </SidebarMenuItem>
                 );
               })}
-              {withComputer ? (
-                <>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      aria-expanded={computerOpen}
-                      onClick={() => setComputerOpen(!computerOpen)}
-                    >
-                      {computerOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                      <span className="truncate">
-                        {props.groups.find((group) => group.id === "computer")?.title}
-                      </span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  {computerOpen
-                    ? kinSettingsShown(THIS_COMPUTER).map((item) => (
-                        <SidebarMenuItem key={item.to}>
-                          <SidebarMenuButton render={<Link to={item.to} />}>
-                            <span className="truncate">{item.label}</span>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      ))
-                    : null}
-                </>
-              ) : null}
             </SidebarMenu>
           </section>
         );
       })}
-      <KinGetHelp target={target} />
+      <section aria-label={advancedTitle} className="flex flex-col gap-1">
+        <h3 className="px-2 text-xs font-medium text-sidebar-muted-foreground/80">
+          {advancedTitle}
+        </h3>
+        {computer ? (
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                aria-expanded={computerOpen}
+                onClick={() => setComputerOpen(!computerOpen)}
+              >
+                {computerOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                <span className="truncate">
+                  {props.groups.find((group) => group.id === "computer")?.title}
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            {computerOpen
+              ? kinSettingsShown(THIS_COMPUTER).map((item) => (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton render={<Link to={item.to} />}>
+                      <span className="truncate">{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))
+              : null}
+          </SidebarMenu>
+        ) : null}
+        <KinGetHelp target={target} />
+      </section>
     </div>
   );
 }

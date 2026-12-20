@@ -10,13 +10,11 @@ import {
   KIN_TEAM_SEARCH_FROM,
   KIN_TEAM_TITLE,
   kinTeamEntrySummary,
-  kinTeamFooter,
   kinTeamGroups,
   kinTeamSearch,
   kinTeamView,
   type KinTeammate,
 } from "@t3tools/client-runtime/kin/kinTeam";
-import { KIN_ONLY } from "../../lib/kinOnly";
 import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -227,15 +225,14 @@ function KinTeamBody(target: KinTeamTarget) {
               )}
               <ListSection
                 title={KIN_TEAM_LIST.heading(grouped.people.length)}
-                footer={
-                  searchable && query.trim() !== ""
-                    ? `${
+                {...(searchable && query.trim() !== ""
+                  ? {
+                      footer:
                         shown.length === 0
                           ? KIN_TEAM_LIST.noMatch
-                          : KIN_TEAM_LIST.matching(shown.length, grouped.people.length)
-                      }\n\n${kinTeamFooter(KIN_ONLY)}`
-                    : kinTeamFooter(KIN_ONLY)
-                }
+                          : KIN_TEAM_LIST.matching(shown.length, grouped.people.length),
+                    }
+                  : {})}
               >
                 {teamRows(shown)}
               </ListSection>

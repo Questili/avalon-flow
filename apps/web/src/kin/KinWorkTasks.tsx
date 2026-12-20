@@ -16,6 +16,7 @@ import {
   KIN_TASK_FILTER,
   KIN_TASK_GROUP_BY,
   kinTaskFilter,
+  kinTasksExcludeMine,
   kinTasksScope,
   kinTasksScoped,
   kinTasksScopeTotals,
@@ -350,11 +351,18 @@ export function KinWorkTaskList(
     within === undefined && !kinWorkByMove(filter)
       ? kinTasksDealFacts({ ownerLevel, names, now, pulse, filter })
       : [];
+  const excludeMine = within === undefined && kinTasksExcludeMine(filter);
+  const visibleRecords =
+    excludeMine && names.me !== null
+      ? records.filter(
+          (record) => !(record.owner._tag === "person" && record.owner.personId === names.me),
+        )
+      : records;
   const listed: ReadonlyArray<KinTasksItem<KinRecord>> =
     within === undefined &&
     (kinWorkByMove(filter) || (!clientsOn && groupBy === "project" && !searching))
       ? kinTasksByMove({
-          records,
+          records: visibleRecords,
           moves: list.moves(),
           held,
           counts,
@@ -369,15 +377,22 @@ export function KinWorkTaskList(
         })
       : kinTasksWithFacts(
           within === undefined && groupBy !== "me" && !searching
-            ? kinTasksGroupedBy({ records, groupBy, summary: live.summary, names, now })
-            : records.map((record, index) => ({
+            ? kinTasksGroupedBy({
+                records: visibleRecords,
+                groupBy,
+                summary: live.summary,
+                names,
+                now,
+                excludeMine,
+              })
+            : visibleRecords.map((record, index) => ({
                 type: "task" as const,
                 key: record.key,
                 record,
                 move: null,
                 inProject: within !== undefined,
                 first: index === 0,
-                last: index === records.length - 1,
+                last: index === visibleRecords.length - 1,
               })),
           listState.seq === null ? [] : matchingFacts,
         );
@@ -452,7 +467,11 @@ export function KinWorkTaskList(
                 choices={within === undefined ? props.choices : null}
                 records={records}
                 everyone={within === undefined}
-                scope={within === undefined ? kinTasksScopeTotals(unnarrowed, counts) : null}
+                scope={
+                  within === undefined
+                    ? kinTasksScopeTotals(unnarrowed, counts, names.me, live.summary)
+                    : null
+                }
                 shown={listState.total}
                 of={
                   unnarrowed.chips.find(
@@ -507,7 +526,7 @@ export function KinWorkTaskList(
           </div>
         }
         ListEmptyComponent={
-          records.length > 0 || items.length > 0 ? null : (
+          visibleRecords.length > 0 || items.length > 0 ? null : (
             <div className="mx-auto w-full max-w-5xl px-4">
               {shown === "offline" ? (
                 <KinWorkNotice {...kinWorkOffline("tasks")} />

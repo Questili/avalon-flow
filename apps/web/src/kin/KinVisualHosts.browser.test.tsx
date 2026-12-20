@@ -61,6 +61,9 @@ async function settings() {
       </div>
     </AppAtomRegistryProvider>,
   );
+  const fold = screen.container.querySelector<HTMLButtonElement>("button");
+  if (fold && !screen.container.querySelector('[role="switch"]')) fold.click();
+  await expect.poll(() => screen.container.querySelector('[role="switch"]')).not.toBeNull();
   const toggle = () => screen.container.querySelector<HTMLElement>('[role="switch"]')!;
   return {
     screen,

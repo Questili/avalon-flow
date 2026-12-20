@@ -2973,6 +2973,23 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "phone-notifications",
+    "name": "Manage phone notifications and quiet hours",
+    "web": [],
+    "phone": [
+      "SettingsKin",
+      "KinNotifications"
+    ],
+    "roles": {
+      "owner": "phone",
+      "co_owner": "phone",
+      "lead": "phone",
+      "member": "phone"
+    },
+    "note": "In-app notifications screen on phone combining notification status, OS settings shortcut, and quiet hours.",
+    "form": false
+  },
+  {
     "id": "teammate-profile",
     "name": "Change a teammate's profile",
     "web": [

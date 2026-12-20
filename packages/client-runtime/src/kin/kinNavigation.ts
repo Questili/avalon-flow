@@ -257,8 +257,8 @@ const KIN_SETTINGS_HUB_PAGES: Readonly<Record<KinSettingsHub, ReadonlyArray<KinS
   profile: ["profile", "appearance"],
   notifications: ["notifications"],
   team: ["team"],
-  agents: ["agents", "check-ins", "rules", "memory"],
-  workspace: ["company", "sections", "deals"],
+  agents: ["agents", "check-ins", "memory"],
+  workspace: ["company", "rules", "sections", "deals"],
   connections: ["connections"],
   activity: ["host"],
 };
@@ -437,11 +437,9 @@ export function kinPhoneSettingsRows(input: {
           "team",
           "agents",
           ...(input.aiAccounts === true ? (["aiAccounts"] as const) : []),
-          ...(input.rules === true ? (["rules"] as const) : []),
           "memory",
           "company",
-          "sections",
-          "deals",
+          ...(input.rules === true ? (["rules"] as const) : []),
           "mailRules",
           "host",
           "stop",
@@ -449,31 +447,29 @@ export function kinPhoneSettingsRows(input: {
       : [
           ...(input.team === true ? (["team"] as const) : []),
           ...(input.agents === true ? (["agents"] as const) : []),
-          ...(input.rules === true ? (["rules"] as const) : []),
           ...(input.company === true ? (["company"] as const) : []),
+          ...(input.rules === true ? (["rules"] as const) : []),
           "mailRules",
           ...(input.company === true ? (["host", "stop"] as const) : []),
         ],
   };
 }
 
-// Settings in four groups, on web and phone alike. The pages, hubs and rows above keep their
-// addresses; these only say which group lists each.
+// Settings in three groups, on web and phone alike, with rarer controls folded under Advanced.
+// The pages, hubs and rows above keep their addresses; these only say which group lists each.
 
-export type KinSettingsSection = "account" | "teamAgents" | "workspace" | "system";
+export type KinSettingsSection = "account" | "teamAgents" | "workspace";
 
 export const KIN_SETTINGS_SECTIONS: ReadonlyArray<KinSettingsSection> = [
   "account",
   "teamAgents",
   "workspace",
-  "system",
 ];
 
 export const KIN_SETTINGS_SECTION_TITLES: Readonly<Record<KinSettingsSection, string>> = {
   account: msg("Account"),
   teamAgents: msg("Team & Agents"),
   workspace: msg("Workspace"),
-  system: msg("System"),
 };
 
 const KIN_SETTINGS_HUB_SECTION: Readonly<Record<KinSettingsHub, KinSettingsSection>> = {
@@ -483,7 +479,7 @@ const KIN_SETTINGS_HUB_SECTION: Readonly<Record<KinSettingsHub, KinSettingsSecti
   agents: "teamAgents",
   workspace: "workspace",
   connections: "workspace",
-  activity: "system",
+  activity: "workspace",
 };
 
 const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSection>> = {
@@ -494,14 +490,14 @@ const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSec
   team: "teamAgents",
   agents: "teamAgents",
   aiAccounts: "teamAgents",
-  rules: "teamAgents",
   memory: "teamAgents",
   company: "workspace",
+  rules: "workspace",
   sections: "workspace",
   deals: "workspace",
   mailRules: "workspace",
-  host: "system",
-  stop: "system",
+  host: "workspace",
+  stop: "workspace",
 };
 
 /** The group that lists a page, so a deep link opens with its group in view. */
@@ -581,14 +577,14 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "rules",
     section: "teamAgents",
-    title: msg("Rules & memory"),
-    pages: ["rules", "memory"],
+    title: msg("Memory"),
+    pages: ["memory"],
   },
   {
     id: "workspace",
     section: "workspace",
     title: msg("Workspace"),
-    pages: ["company", "sections", "deals"],
+    pages: ["company", "rules", "sections", "deals"],
   },
   {
     id: "connections",
@@ -598,7 +594,7 @@ const KIN_SETTINGS_MENU_SPEC: ReadonlyArray<{
   },
   {
     id: "activity",
-    section: "system",
+    section: "workspace",
     title: msg("Activity & host"),
     pages: ["host"],
   },

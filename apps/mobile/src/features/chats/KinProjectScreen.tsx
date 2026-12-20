@@ -414,6 +414,7 @@ function KinProjectBody(
       )}
       <KinProjectSummary
         view={view}
+        nameInBar={!props.inline}
         sinceLooked={sinceLooked}
         changedOpen={changedOpen}
         onChangedOpenChange={setChangedOpen}
@@ -594,7 +595,7 @@ function KinProjectBody(
         </View>
       ) : (
         <KinWorkFrame
-          title="Project"
+          title={view.name}
           onBack={() => navigation.goBack()}
           actions={bar.actions}
           menus={bar.menus}
@@ -760,6 +761,7 @@ function KinProjectTasksSection(
 /** Everything about the project. Health is shown and never set here. */
 function KinProjectSummary(props: {
   readonly view: KinProjectPageView;
+  readonly nameInBar?: boolean;
   readonly sinceLooked: KinSinceLookedView | null;
   readonly changedOpen: boolean;
   readonly onChangedOpenChange: (open: boolean) => void;
@@ -810,7 +812,7 @@ function KinProjectSummary(props: {
     <>
       <View className="gap-1 px-2">
         <View className="flex-row items-start justify-between gap-3">
-          {headingInBar === view.name ? null : (
+          {props.nameInBar || headingInBar === view.name ? null : (
             <Text
               textRole="headline"
               accessibilityRole="header"

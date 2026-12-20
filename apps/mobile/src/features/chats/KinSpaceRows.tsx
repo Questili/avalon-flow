@@ -256,6 +256,9 @@ function Rows({
         zone: kit.view.zone,
         groupedBy: groupBy,
         parentField,
+        governed:
+          kit.view.opened?.some((one) => one.list === name && (one.actions?.length ?? 0) > 0) ===
+          true,
       }),
     ]),
   );

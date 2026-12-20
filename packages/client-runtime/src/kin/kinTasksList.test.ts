@@ -31,6 +31,7 @@ import {
   kinTaskRowMenu,
   kinTaskRowMenuPick,
   kinTasksNarrowedTo,
+  kinTasksExcludeMine,
   kinTasksScope,
   kinTasksScoped,
   kinTasksScopeTotals,
@@ -1115,17 +1116,33 @@ describe("kinTaskFilter and Mine | Team", () => {
     const unnarrowed = kinWorkOverview(summary, KIN_WORK_DEFAULT_FILTER, names);
     // Mine says how many tasks its groups show, from the by-move read's counts.
     expect(
-      kinTasksScopeTotals(unnarrowed, {
-        needsYou: 2,
-        waiting: 1,
-        rest: 4,
-        doneRecently: 3,
-        noDate: 1,
-        comingUp: 2,
-      }),
-    ).toEqual({ mine: 6, team: 9 });
+      kinTasksScopeTotals(
+        unnarrowed,
+        {
+          needsYou: 2,
+          waiting: 1,
+          rest: 4,
+          doneRecently: 3,
+          noDate: 1,
+          comingUp: 2,
+        },
+        names.me,
+        summary,
+      ),
+    ).toEqual({ mine: 6, team: 3 });
     // On Team there is no by-move read, so Mine shows no number rather than a different one.
+    expect(kinTasksScopeTotals(unnarrowed, null, names.me, summary)).toEqual({
+      mine: null,
+      team: 3,
+    });
+    // Without `me`, Team keeps the full open count.
     expect(kinTasksScopeTotals(unnarrowed, null)).toEqual({ mine: null, team: 9 });
+    // Unnarrowed Team excludes the reader's own tasks; narrowed or explicit owner keeps them.
+    expect(kinTasksExcludeMine({ ...KIN_WORK_DEFAULT_FILTER, groupBy: "person" })).toBe(true);
+    expect(kinTasksExcludeMine({ ...KIN_WORK_DEFAULT_FILTER, groupBy: "me" })).toBe(false);
+    expect(
+      kinTasksExcludeMine({ ...KIN_WORK_DEFAULT_FILTER, groupBy: "person", owner: rhea }),
+    ).toBe(false);
   });
 
   it("opens a list narrowed to a client or project on Team, and Mine there is the reader's own", () => {
@@ -1360,14 +1377,15 @@ describe("kinTasksGroupedBy", () => {
     ).toEqual(["Kestrel onboarding 3", "C", "B", "Not in a project -", "A"]);
   });
 
-  it("groups Team by person with the reader first, whatever the names' order", () => {
+  it("groups Team by person with the reader first, and excludes the reader when excludeMine is set", () => {
+    const teamRecords = [
+      row("A", { owner: meera }),
+      row("B", { owner: zoya }),
+      row("C"),
+      row("D", { owner: chief }),
+    ];
     const items = kinTasksGroupedBy({
-      records: [
-        row("A", { owner: meera }),
-        row("B", { owner: zoya }),
-        row("C"),
-        row("D", { owner: chief }),
-      ],
+      records: teamRecords,
       groupBy: "person",
       summary: null,
       names,
@@ -1375,6 +1393,19 @@ describe("kinTasksGroupedBy", () => {
     });
     expect(items.flatMap((item) => (item.type === "heading" ? [item.title] : []))).toEqual([
       "You",
+      "Chief of staff",
+      "Meera Rao",
+      "Zoya",
+    ]);
+    const teamOnly = kinTasksGroupedBy({
+      records: teamRecords,
+      groupBy: "person",
+      summary: null,
+      names,
+      now,
+      excludeMine: true,
+    });
+    expect(teamOnly.flatMap((item) => (item.type === "heading" ? [item.title] : []))).toEqual([
       "Chief of staff",
       "Meera Rao",
       "Zoya",

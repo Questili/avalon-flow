@@ -18,6 +18,7 @@ import {
   replaceThreadLinks,
   threadLinkRefs,
 } from "@t3tools/shared/threadLinks";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -45,6 +46,8 @@ export interface LinkName {
   readonly note: string | null;
   /** An agent's name also links as "finance chat", in any case. */
   readonly chat?: boolean;
+  /** Match regardless of letter case (safe for multi-word titles, never single common words). */
+  readonly ignoreCase?: boolean;
 }
 
 const KEY = /(?<![\p{L}\p{N}-])([A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8})(?![\p{L}\p{N}-])/gu;
@@ -102,7 +105,8 @@ export function linkMatcher(
       name: one.name,
       lower: one.name.toLowerCase(),
       link: { to: one.to, note: one.note },
-      exact: around(escape(one.name), "gu"),
+      ignoreCase: one.ignoreCase === true,
+      exact: around(escape(one.name), one.ignoreCase === true ? "giu" : "gu"),
       chat: one.chat === true ? around(`${escape(one.name)}\\s+chat`, "giu") : null,
     }));
   return (body: string): ReadonlyArray<KinMessageLink> => {
@@ -126,7 +130,7 @@ export function linkMatcher(
     for (const one of usable) {
       if (!lower.includes(one.lower)) continue;
       if (one.chat !== null) addFirst(one.chat, one.link);
-      if (text.includes(one.name)) addFirst(one.exact, one.link);
+      if (one.ignoreCase || text.includes(one.name)) addFirst(one.exact, one.link);
     }
     for (const match of text.matchAll(KEY)) {
       const link = keys.get(match[1]!);
@@ -238,16 +242,29 @@ const linkSources = Effect.fn("KinMessageLinks.sources")(function* (
       r.key, r.title, r.register_id AS register, r.state FROM kin_records r
     WHERE r.org_id = ${orgId} AND r.register_id IN ('clients', 'projects', 'deals')
       AND r.state <> 'dropped' AND ${seenBy(sql, viewer)}`;
-  // Open tasks written by their whole title, found here rather than listing every task. A title of
-  // one word is an ordinary word too often.
+  // Multi-word titles for open tasks, recently completed tasks, docs, and custom Space records
+  // written in the message text (matched case-insensitively; single-word titles stay unlinked to
+  // avoid matching ordinary words).
+  const RECENT_DONE_MS = 30 * 24 * 60 * 60 * 1000;
+  const recentDoneCutoff = Math.max(1, (yield* Clock.currentTimeMillis) - RECENT_DONE_MS);
+  const lowerText = text.toLowerCase();
   const titled =
     text.trim() === ""
       ? []
       : yield* sql<{ key: string; title: string; register: string; state: string }>`SELECT
           r.key, r.title, r.register_id AS register, r.state FROM kin_records r
-        WHERE r.org_id = ${orgId} AND r.register_id = 'work'
-          AND r.state NOT IN ('done', 'dropped') AND instr(trim(r.title), ' ') > 0
-          AND instr(${text}, trim(r.title)) > 0 AND ${seenBy(sql, viewer)}
+          JOIN kin_registers reg ON reg.org_id = r.org_id AND reg.register_id = r.register_id
+        WHERE r.org_id = ${orgId}
+          AND (
+            (r.register_id = 'work' AND (
+              r.state NOT IN ('done', 'dropped')
+              OR (r.state = 'done' AND r.updated_at >= ${recentDoneCutoff})
+            ))
+            OR (r.register_id = 'docs' AND r.state <> 'dropped')
+            OR (reg.built_in = 0 AND r.state <> 'dropped')
+          )
+          AND instr(trim(r.title), ' ') > 0
+          AND instr(${lowerText}, lower(trim(r.title))) > 0 AND ${seenBy(sql, viewer)}
         ORDER BY r.key`;
   // A document's own number, such as INV/26-27/004, as it is printed and mailed.
   const numbered =
@@ -304,20 +321,31 @@ const linkSources = Effect.fn("KinMessageLinks.sources")(function* (
     })),
     ...named
       .filter((row) => row.register !== "deals")
-      .map((row) => ({ name: row.title, ...record(row) })),
+      .map((row) => ({
+        name: row.title,
+        ignoreCase: row.title.trim().includes(" "),
+        ...record(row),
+      })),
     ...numbered.map((row) => ({ name: row.number, ...record(row) })),
-    ...titled.map((row) => ({ name: row.title.trim(), ...record(row) })),
+    ...titled.map((row) => ({ name: row.title.trim(), ignoreCase: true, ...record(row) })),
   ];
   // A deal named like its client, or anything else, leaves that name to it.
-  const others = new Set(names.map((one) => one.name));
+  const others = new Set(names.map((one) => one.name.toLowerCase()));
   for (const row of named)
-    if (row.register === "deals" && !others.has(row.title))
-      names.push({ name: row.title, ...record(row) });
+    if (row.register === "deals" && !others.has(row.title.toLowerCase()))
+      names.push({
+        name: row.title,
+        ignoreCase: row.title.trim().includes(" "),
+        ...record(row),
+      });
   // Two things by one name would be a guess, so neither links.
   const counts = new Map<string, number>();
-  for (const one of names) counts.set(one.name, (counts.get(one.name) ?? 0) + 1);
+  for (const one of names) {
+    const key = one.name.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   return {
-    names: names.filter((one) => counts.get(one.name) === 1),
+    names: names.filter((one) => counts.get(one.name.toLowerCase()) === 1),
     keys: new Map(
       keyed.map((row) => {
         const name = oneLine(typeof row.number === "string" ? row.number : row.title);

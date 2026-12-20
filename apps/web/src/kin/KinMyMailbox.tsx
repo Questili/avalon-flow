@@ -26,6 +26,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
+import { KinConnectionIcon, kinConnectionBrandKind } from "./KinConnectionIcon";
 import { openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { kinClient } from "./kinClient";
 import { useKinMe } from "./useKinMe";
@@ -159,31 +160,37 @@ export function KinMyMailbox(props: Target & { readonly title?: string }) {
       }
     >
       {all.length === 0
-        ? view.services.map((service) => (
-            <KinSettingsRow
-              key={service.service}
-              title={service.label}
-              wrap
-              detail={service.ready ? undefined : COPY.notReady(service.label, undefined, m)}
-              control={
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={!service.ready || busy}
-                  aria-label={COPY.connect(service.label, m)}
-                  onClick={() => void signIn(service.service)}
-                >
-                  {m(COPY.connectShort)}
-                </Button>
-              }
-            />
-          ))
+        ? view.services.map((service) => {
+            const brand = kinConnectionBrandKind(service.service);
+            return (
+              <KinSettingsRow
+                key={service.service}
+                leading={brand === null ? undefined : <KinConnectionIcon service={brand} />}
+                title={service.label}
+                wrap
+                detail={service.ready ? undefined : COPY.notReady(service.label, undefined, m)}
+                control={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!service.ready || busy}
+                    aria-label={COPY.connect(service.label, m)}
+                    onClick={() => void signIn(service.service)}
+                  >
+                    {m(COPY.connectShort)}
+                  </Button>
+                }
+              />
+            );
+          })
         : all.map((mailbox) => {
             const lapsed = mailbox.state === "needs_sign_in" || mailbox.needsSignInToSend === true;
+            const brand = kinConnectionBrandKind(mailbox.preset);
             return (
               <KinSettingsRow
                 key={mailbox.connectionId}
                 stack
+                leading={brand === null ? undefined : <KinConnectionIcon service={brand} />}
                 title={mailbox.account ?? m(COPY.title)}
                 detail={m(COPY.yours)}
                 status={

@@ -173,8 +173,9 @@ describe("the Clients list", () => {
       .element(prospect.getByText("Prospect", { exact: true }))
       .toHaveClass(/text-primary/);
     expect(prospect.element().textContent).toContain("Prospect · Zoya");
-    const none = prospect.getByText("No next step · from Harbour trade fair");
-    await expect.element(none).toHaveClass(/text-warning-foreground/);
+    // "No next step" is hidden by default on client/prospect rows.
+    expect(prospect.getByText(/No next step/).elements()).toHaveLength(0);
+    expect(prospect.element().textContent).toContain("from Harbour trade fair");
     const late = page.getByRole("button", { name: /^Orbit Dental/ });
     expect(late.element().textContent).toContain("Late: Reminder texts copy");
     await expect.element(late.getByText("Late", { exact: true })).toBeVisible();

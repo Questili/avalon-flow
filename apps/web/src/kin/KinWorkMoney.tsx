@@ -339,8 +339,8 @@ const SCROLLS =
   "@container min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both";
 const PAGE = "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-4 @4xl:gap-6 lg:px-6";
 
-/** The blocks that sit in the left column on a wide screen; the rest go right. */
-const LEFT: ReadonlySet<KinMoneyBlock> = new Set(["owed", "look"]);
+/** The blocks that sit in the primary column on a wide screen (and top on narrow); the rest go right. */
+const LEFT: ReadonlySet<KinMoneyBlock> = new Set(["bank", "owed", "look"]);
 
 /**
  * Outstanding work on the left, balances on the right. Narrower, the left stacks over the right, so the
@@ -550,7 +550,13 @@ function MoneyHome(
               !hasOwed && !hasLook && summaryLoading ? (
                 <KinMoneySummaryStatus failed={null} />
               ) : ready === null ? null : empty ? (
-                <KinMoneyMoreRow title={title} onOpenPage={onOpenPage} />
+                <KinMoneyMoreRow
+                  {...props}
+                  title={title}
+                  ownerLevel={ownerLevel}
+                  onOpenPage={onOpenPage}
+                  onDates={props.onDates}
+                />
               ) : (
                 <KinMoneyMonthAndNext
                   {...props}
@@ -558,6 +564,7 @@ function MoneyHome(
                   summary={ready}
                   outlook={ownerLevel}
                   onOpenPage={onOpenPage}
+                  onDates={props.onDates}
                 />
               ),
           }}

@@ -28,6 +28,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -126,9 +127,12 @@ function KinSectionRename(props: { readonly held: KinHeldShell; readonly shell: 
             label={words.title}
             description={kinSectionName(props.shell, "clients")}
             accessory={
-              <Text textRole="body" className="text-primary-text">
-                {words.rename}
-              </Text>
+              <SymbolView
+                name="pencil"
+                size={16}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
             }
           />
         </RowPressable>
@@ -230,7 +234,6 @@ export function KinSectionsSettings(props: KinWorkTarget) {
         shell={shell}
       />
       <KinListSectionsSettings {...props} held={held} shell={shell} />
-      <KinSetUpRow {...props} />
     </>
   );
 }
@@ -239,7 +242,7 @@ export function KinSectionsSettings(props: KinWorkTarget) {
  * "Set up for my kind of company…": sends the owner's own ask to their Chief of staff and opens
  * that chat. Nothing changes here; the Chief of staff proposes each change on its own card.
  */
-function KinSetUpRow(props: KinWorkTarget) {
+export function KinSetUpRow(props: KinWorkTarget) {
   const m = useMessages();
   const { environmentId, orgId } = props;
   const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));

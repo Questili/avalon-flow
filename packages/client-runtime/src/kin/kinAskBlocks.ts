@@ -5,6 +5,7 @@ import {
   KIN_ASK_BLOCKS_VERSION,
   KIN_CHOICE_DISMISS_ACTION,
   KIN_ASK_SUBMIT_ACTION,
+  kinIsPeopleChat,
   kinOwnerLevel,
   type KinAskBlock,
   type KinAskButton,
@@ -277,11 +278,15 @@ export const kinAskSharedShown = (direct: boolean | undefined, mayTap: boolean) 
   direct === false && mayTap;
 
 /**
- * Whether a card's chat is one person's own chat with the agent; undefined while that chat is not
- * read yet, so a card shows its neutral form instead of a guess.
+ * Whether a card's chat is a 1:1 chat (agent direct chat or 1:1 people chat); undefined while that
+ * chat is not read yet, so a card shows its neutral form instead of a guess.
  */
-export const kinChatDirect = (chat: { readonly kind: string } | null | undefined) =>
-  chat == null ? undefined : chat.kind === "direct";
+export const kinChatDirect = (
+  chat: { readonly kind: string; readonly teamId?: string | null } | null | undefined,
+) =>
+  chat == null
+    ? undefined
+    : chat.kind === "direct" || kinIsPeopleChat({ kind: chat.kind, teamId: chat.teamId ?? null });
 
 export const KIN_ASK_WORDS_COPY = {
   send: "Send",

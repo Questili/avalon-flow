@@ -70,7 +70,7 @@ export function KinRecoverScreen() {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={m(KIN_RECOVERY_COPY.entry)}
-        onClose={() => navigation.goBack()}
+        onBack={() => navigation.goBack()}
         confirm={
           link === null
             ? {

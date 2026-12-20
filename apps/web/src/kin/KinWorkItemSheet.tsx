@@ -593,6 +593,7 @@ function KinWorkNoticeLine(props: {
 function KinTaskSteps(props: {
   readonly steps: KinWorkStepsView;
   readonly saving: boolean;
+  readonly autoFocus?: boolean;
   readonly onAct: ((action: KinWorkAction) => void) | null;
 }) {
   const { steps, onAct } = props;
@@ -670,6 +671,7 @@ function KinTaskSteps(props: {
               <Input
                 id={fieldId}
                 value={draft}
+                autoFocus={props.autoFocus === true}
                 disabled={props.saving}
                 placeholder={KIN_WORK_STEPS.placeholder}
                 aria-label={KIN_WORK_STEPS.add}
@@ -770,6 +772,9 @@ function KinWorkItem(
   const { orgs, people, joined, invited, names } = props.directory;
   const opensClients = useKinOpensClients(environmentId);
   const [handingBack, setHandingBack] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+  const [showMilestone, setShowMilestone] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const activityRef = useRef<HTMLDivElement>(null);
   const [pinning, setPinning] = useState(false);
   const pinActions = useKinPinActions({ environmentId, orgId });
@@ -916,9 +921,16 @@ function KinWorkItem(
   });
   const giveMenu = controls.menu.give && !(holderOnCard && held.opens);
   const menu = { ...controls.menu, give: giveMenu };
+  const hasSteps = view.steps !== null && view.steps.items.length > 0;
+  const stepsVisible = view.steps !== null && (hasSteps || showSteps);
+  const canAddStep = view.steps !== null && !stepsVisible && change !== null && view.steps.editable;
+  const hasMilestone =
+    props.item.milestone !== undefined || props.item.tasks !== undefined || showMilestone;
+  const canLinkMilestone =
+    !hasMilestone && props.canChange && (props.item.milestoneChoices?.length ?? 0) > 0;
   const hasTopMenu = ask.agents.length > 0 || pinActions.canPin;
   const rename = reword !== null;
-  const hasOtherMenu = rename || Object.values(menu).some(Boolean);
+  const hasOtherMenu = true;
   const more = hasTopMenu || hasOtherMenu;
   const due = kinTaskDue({ view, edit: reword !== null });
   const setLine = kinTaskSetLine({ view, with: withView.people });
@@ -1026,14 +1038,37 @@ function KinWorkItem(
                     )}
                     {hasTopMenu && hasOtherMenu ? <MenuSeparator /> : null}
                     {!rename ? null : (
-                      <MenuItem
-                        aria-label={KIN_TASK_RECORD.renameTask}
-                        onClick={() => props.onStartEdit("title")}
-                      >
-                        <PencilIcon />
-                        {KIN_TASK_RECORD.rename}
+                      <>
+                        <MenuItem
+                          aria-label={KIN_TASK_RECORD.renameTask}
+                          onClick={() => props.onStartEdit("title")}
+                        >
+                          <PencilIcon />
+                          {KIN_TASK_RECORD.rename}
+                        </MenuItem>
+                        <MenuItem onClick={() => props.onStartEdit("brief")}>
+                          <NotebookTextIcon />
+                          {view.notes === null
+                            ? KIN_TASK_RECORD.addBrief
+                            : KIN_TASK_RECORD.editBrief}
+                        </MenuItem>
+                      </>
+                    )}
+                    {!canAddStep ? null : (
+                      <MenuItem onClick={() => setShowSteps(true)}>
+                        <ListChecksIcon />
+                        {KIN_WORK_STEPS.add}
                       </MenuItem>
                     )}
+                    {!canLinkMilestone ? null : (
+                      <MenuItem onClick={() => setShowMilestone(true)}>
+                        <FlagIcon />
+                        {m(KIN_WORK_MILESTONE.label)}
+                      </MenuItem>
+                    )}
+                    <MenuItem onClick={() => setShowMore((open) => !open)}>
+                      {showMore ? KIN_TASK_RECORD.hideDetails : KIN_TASK_RECORD.moreDetails}
+                    </MenuItem>
                     {!menu.give || givePicker === null || view.assignLabel === null ? null : (
                       <MenuItem onClick={() => setGiveFromMore(true)}>{view.assignLabel}</MenuItem>
                     )}
@@ -1173,8 +1208,9 @@ function KinWorkItem(
             )}
           </Section>
         )}
-        {props.item.milestone !== undefined ||
-        (props.canChange && (props.item.milestoneChoices?.length ?? 0) > 0) ? (
+        {hasMilestone &&
+        (props.item.milestone !== undefined ||
+          (props.canChange && (props.item.milestoneChoices?.length ?? 0) > 0)) ? (
           <MilestoneLinks
             key={props.item.key}
             target={props}
@@ -1331,151 +1367,7 @@ function KinWorkItem(
             />
           )}
         </div>
-        <KinRecordFields target={props} record={view.key} list="work" />
-        <KinTaskDiscussCard
-          environmentId={environmentId}
-          orgId={orgId}
-          item={shown}
-          names={names}
-          now={props.now}
-          teammates={withChoices}
-        />
-        {view.steps === null ? null : (
-          <KinTaskSteps
-            steps={view.steps}
-            saving={saving}
-            onAct={change !== null && view.steps.editable ? change : null}
-          />
-        )}
-        <Section title={KIN_TASK_RECORD.more} fold={{ summary: KIN_TASK_RECORD.moreHint }}>
-          <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
-            {withView.people.length === 0 && !withView.add ? null : (
-              <KinTaskWithLine
-                with={withView}
-                saving={saving}
-                picker={{
-                  choices: withChoices,
-                  me: names.me,
-                  suggest,
-                  agentLine: null,
-                  onPick: (to) => setWith("added", to.principal),
-                }}
-                onRemove={(key) => {
-                  const who = withView.people.find((one) => one.key === key);
-                  if (who !== undefined) setWith("removed", who.principal);
-                }}
-                onLeave={() => {
-                  const me = withView.people.find((one) => one.act === "leave");
-                  if (me !== undefined) setWith("left", me.principal);
-                }}
-              />
-            )}
-            {choices === null || (!view.can.project && view.project === null) ? null : (
-              <>
-                <dt className="text-muted-foreground">{KIN_WORK_NEW_COPY.projectLabel}</dt>
-                <dd className="flex min-w-0 items-center gap-2 text-foreground">
-                  <KinTaskPlaceMenu
-                    target={{ environmentId, orgId }}
-                    noun="project"
-                    label={KIN_WORK_NEW_COPY.projectLabel}
-                    value={view.project}
-                    choices={choices.projects}
-                    done={choices.doneProjects}
-                    saving={saving}
-                    clearable={view.can.clearProject}
-                    onPick={
-                      change === null || !view.can.project
-                        ? null
-                        : (project) => change({ type: "place", project })
-                    }
-                    onOpen={() => {
-                      if (view.project !== null) props.onOpenProject(view.project.key);
-                    }}
-                  />
-                </dd>
-              </>
-            )}
-            {choices === null || (!view.can.party && view.party === null) ? null : (
-              <>
-                <dt className="text-muted-foreground">{KIN_WORK_NEW_COPY.clientLabel}</dt>
-                <dd className="flex min-w-0 flex-wrap items-center gap-2 text-foreground">
-                  <KinTaskPlaceMenu
-                    target={{ environmentId, orgId }}
-                    noun="client"
-                    label={KIN_WORK_NEW_COPY.clientLabel}
-                    value={view.party}
-                    choices={choices.clients}
-                    saving={saving}
-                    onPick={
-                      change === null || !view.can.party
-                        ? null
-                        : (party) => change({ type: "place", party })
-                    }
-                    onOpen={
-                      opensClients
-                        ? () => {
-                            if (view.party !== null) props.onOpenClient(view.party.key);
-                          }
-                        : null
-                    }
-                    {...(reword === null || view.closed
-                      ? {}
-                      : {
-                          side: {
-                            value: view.side,
-                            onPick: (side) => reword({ type: "place", side }),
-                          },
-                        })}
-                  />
-                  {view.party === null || view.side !== "theirs" ? null : (
-                    <span className="text-xs text-muted-foreground">
-                      {KIN_WORK_NEW_COPY.sideTheirs}
-                    </span>
-                  )}
-                </dd>
-                {clientStays === null ? null : (
-                  <dd className="col-start-2 -mt-1 text-xs text-muted-foreground">{clientStays}</dd>
-                )}
-              </>
-            )}
-            {change === null || view.steps?.editable !== true || view.closed ? null : (
-              <>
-                <dt className="text-muted-foreground">{KIN_WORK_URGENT.label}</dt>
-                <dd className="flex min-w-0 items-center gap-2 text-foreground">
-                  <Switch
-                    checked={view.urgent}
-                    disabled={saving}
-                    onCheckedChange={(checked) => change({ type: "urgent", urgent: checked })}
-                    aria-label={KIN_WORK_URGENT.label}
-                  />
-                </dd>
-              </>
-            )}
-            {view.repeat === null && !(change !== null && view.can.repeat === true) ? null : (
-              <>
-                <dt className="text-muted-foreground">{KIN_WORK_REPEAT.label}</dt>
-                <dd className="flex min-w-0 items-center gap-2 text-foreground">
-                  {change === null || view.can.repeat !== true || view.closed ? (
-                    <span>{view.repeat?.text ?? KIN_WORK_REPEAT.never}</span>
-                  ) : (
-                    <RepeatMenu view={view} saving={saving} onAct={change} />
-                  )}
-                </dd>
-              </>
-            )}
-          </dl>
-          <KinWorkAudienceRow
-            environmentId={environmentId}
-            orgId={orgId}
-            itemKey={props.item.key}
-            view={view}
-            names={names}
-            disabled={saving}
-            onMark={change === null ? null : (on) => change({ type: "private", private: on })}
-          />
-          {origin === null ? null : <p className="text-xs text-muted-foreground">{origin}</p>}
-        </Section>
-        {(edit !== null && edit.part !== "brief") || brief === null ? null : edit !== null ? (
+        {edit !== null && edit.part === "brief" ? (
           <Section title={KIN_TASK_RECORD.brief}>
             <form
               className="flex flex-col gap-3"
@@ -1488,7 +1380,7 @@ function KinWorkItem(
               {editFoot}
             </form>
           </Section>
-        ) : (
+        ) : edit !== null || brief === null ? null : (
           <Section
             title={KIN_TASK_RECORD.brief}
             action={
@@ -1506,15 +1398,9 @@ function KinWorkItem(
               )
             }
           >
-            {brief.words ? (
-              <p
-                className={
-                  view.notes === null
-                    ? "text-sm text-muted-foreground"
-                    : "whitespace-pre-wrap wrap-break-word text-sm text-foreground"
-                }
-              >
-                {view.notes ?? KIN_TASK_RECORD.noBrief}
+            {brief.words && view.notes !== null ? (
+              <p className="whitespace-pre-wrap wrap-break-word text-sm text-foreground">
+                {view.notes}
               </p>
             ) : null}
             {briefBy === null ? null : (
@@ -1530,6 +1416,162 @@ function KinWorkItem(
               busy={saving}
               onRestore={change === null ? null : (notes) => change({ type: "edit", notes })}
             />
+          </Section>
+        )}
+        <KinRecordFields target={props} record={view.key} list="work" />
+        <KinTaskDiscussCard
+          environmentId={environmentId}
+          orgId={orgId}
+          item={shown}
+          names={names}
+          now={props.now}
+          teammates={withChoices}
+        />
+        {stepsVisible && view.steps !== null ? (
+          <KinTaskSteps
+            steps={view.steps}
+            saving={saving}
+            autoFocus={showSteps && view.steps.items.length === 0}
+            onAct={change !== null && view.steps.editable ? change : null}
+          />
+        ) : null}
+        {!showMore ? null : (
+          <Section
+            title={KIN_TASK_RECORD.details}
+            action={
+              <Button size="xs" variant="ghost" onClick={() => setShowMore(false)}>
+                {KIN_TASK_RECORD.hideDetails}
+              </Button>
+            }
+          >
+            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+              {withView.people.length === 0 && !withView.add ? null : (
+                <KinTaskWithLine
+                  with={withView}
+                  saving={saving}
+                  picker={{
+                    choices: withChoices,
+                    me: names.me,
+                    suggest,
+                    agentLine: null,
+                    onPick: (to) => setWith("added", to.principal),
+                  }}
+                  onRemove={(key) => {
+                    const who = withView.people.find((one) => one.key === key);
+                    if (who !== undefined) setWith("removed", who.principal);
+                  }}
+                  onLeave={() => {
+                    const me = withView.people.find((one) => one.act === "leave");
+                    if (me !== undefined) setWith("left", me.principal);
+                  }}
+                />
+              )}
+              {choices === null || (!view.can.project && view.project === null) ? null : (
+                <>
+                  <dt className="text-muted-foreground">{KIN_WORK_NEW_COPY.projectLabel}</dt>
+                  <dd className="flex min-w-0 items-center gap-2 text-foreground">
+                    <KinTaskPlaceMenu
+                      target={{ environmentId, orgId }}
+                      noun="project"
+                      label={KIN_WORK_NEW_COPY.projectLabel}
+                      value={view.project}
+                      choices={choices.projects}
+                      done={choices.doneProjects}
+                      saving={saving}
+                      clearable={view.can.clearProject}
+                      onPick={
+                        change === null || !view.can.project
+                          ? null
+                          : (project) => change({ type: "place", project })
+                      }
+                      onOpen={() => {
+                        if (view.project !== null) props.onOpenProject(view.project.key);
+                      }}
+                    />
+                  </dd>
+                </>
+              )}
+              {choices === null || (!view.can.party && view.party === null) ? null : (
+                <>
+                  <dt className="text-muted-foreground">{KIN_WORK_NEW_COPY.clientLabel}</dt>
+                  <dd className="flex min-w-0 flex-wrap items-center gap-2 text-foreground">
+                    <KinTaskPlaceMenu
+                      target={{ environmentId, orgId }}
+                      noun="client"
+                      label={KIN_WORK_NEW_COPY.clientLabel}
+                      value={view.party}
+                      choices={choices.clients}
+                      saving={saving}
+                      onPick={
+                        change === null || !view.can.party
+                          ? null
+                          : (party) => change({ type: "place", party })
+                      }
+                      onOpen={
+                        opensClients
+                          ? () => {
+                              if (view.party !== null) props.onOpenClient(view.party.key);
+                            }
+                          : null
+                      }
+                      {...(reword === null || view.closed
+                        ? {}
+                        : {
+                            side: {
+                              value: view.side,
+                              onPick: (side) => reword({ type: "place", side }),
+                            },
+                          })}
+                    />
+                    {view.party === null || view.side !== "theirs" ? null : (
+                      <span className="text-xs text-muted-foreground">
+                        {KIN_WORK_NEW_COPY.sideTheirs}
+                      </span>
+                    )}
+                  </dd>
+                  {clientStays === null ? null : (
+                    <dd className="col-start-2 -mt-1 text-xs text-muted-foreground">
+                      {clientStays}
+                    </dd>
+                  )}
+                </>
+              )}
+              {change === null || view.steps?.editable !== true || view.closed ? null : (
+                <>
+                  <dt className="text-muted-foreground">{KIN_WORK_URGENT.label}</dt>
+                  <dd className="flex min-w-0 items-center gap-2 text-foreground">
+                    <Switch
+                      checked={view.urgent}
+                      disabled={saving}
+                      onCheckedChange={(checked) => change({ type: "urgent", urgent: checked })}
+                      aria-label={KIN_WORK_URGENT.label}
+                    />
+                  </dd>
+                </>
+              )}
+              {view.repeat === null && !(change !== null && view.can.repeat === true) ? null : (
+                <>
+                  <dt className="text-muted-foreground">{KIN_WORK_REPEAT.label}</dt>
+                  <dd className="flex min-w-0 items-center gap-2 text-foreground">
+                    {change === null || view.can.repeat !== true || view.closed ? (
+                      <span>{view.repeat?.text ?? KIN_WORK_REPEAT.never}</span>
+                    ) : (
+                      <RepeatMenu view={view} saving={saving} onAct={change} />
+                    )}
+                  </dd>
+                </>
+              )}
+            </dl>
+            <KinWorkAudienceRow
+              environmentId={environmentId}
+              orgId={orgId}
+              itemKey={props.item.key}
+              view={view}
+              names={names}
+              disabled={saving}
+              onMark={change === null ? null : (on) => change({ type: "private", private: on })}
+            />
+            {origin === null ? null : <p className="text-xs text-muted-foreground">{origin}</p>}
           </Section>
         )}
         <div ref={activityRef}>

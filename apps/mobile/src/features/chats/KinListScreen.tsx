@@ -95,7 +95,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { AppBar } from "./components/KinAppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import type { AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
@@ -121,7 +121,6 @@ import {
   KinWorkLoading,
   KinWorkStaleNotice,
   KinWorkTextField,
-  KinWorkToggleRow,
 } from "./components/KinWorkPieces";
 import { KinWorkStateSymbol } from "./components/KinWorkStateSymbol";
 import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
@@ -1399,9 +1398,39 @@ function KinDatesBody(props: KinWorkTarget) {
   const events = calendar.state._tag === "ready" ? calendar.state.calendar : undefined;
   const eventsDim = calendar.state._tag === "ready" && calendar.state.refreshing;
   const calendarNotice = kinCalendarNotice(calendar.state, { connectionsInSettings: false });
+  const showCalendarToggle = deviceKey !== null && kinCalendarSwitchShown(calendar.state);
+  const filterItems: AppBarMenuItem[] = [
+    ...(showCalendarToggle
+      ? [
+          {
+            id: "calendar",
+            title: KIN_CALENDAR.toggle,
+            selected: calendarOn === true,
+            onPress: () => {
+              const next = calendarOn !== true;
+              saveCalendarShown({ key: deviceKey, shown: next });
+              setChosen({ key: deviceKey, on: next });
+            },
+          },
+        ]
+      : []),
+    {
+      id: "openOnly",
+      title: KIN_DATES.openOnly,
+      selected: openOnly,
+      onPress: () => setOpenOnly((prev) => !prev),
+    },
+  ];
   const frame = {
     title: KIN_DATES.title,
     onBack: () => navigation.goBack(),
+    menus: [
+      {
+        title: KIN_WORK_HOME.filter,
+        icon: "line.3.horizontal.decrease.circle" as const,
+        items: filterItems,
+      },
+    ],
     refresh: {
       accessibilityLabel: "Refresh",
       onPress: () => {
@@ -1410,21 +1439,6 @@ function KinDatesBody(props: KinWorkTarget) {
       },
     },
   };
-  const toggles = (
-    <ListSection>
-      {deviceKey !== null && kinCalendarSwitchShown(calendar.state) ? (
-        <KinWorkToggleRow
-          label={KIN_CALENDAR.toggle}
-          value={calendarOn === true}
-          onValueChange={(on) => {
-            saveCalendarShown({ key: deviceKey, shown: on });
-            setChosen({ key: deviceKey, on });
-          }}
-        />
-      ) : null}
-      <KinWorkToggleRow label={KIN_DATES.openOnly} value={openOnly} onValueChange={setOpenOnly} />
-    </ListSection>
-  );
   const openMailboxes = () =>
     navigation.navigate("KinMyMailbox", {
       environmentId: props.environmentId,
@@ -1503,7 +1517,6 @@ function KinDatesBody(props: KinWorkTarget) {
     return (
       <KinWorkFrame {...frame}>
         {modes}
-        {toggles}
         {calendarLine}
         <KinMonthGrid
           label={grid.label}
@@ -1550,7 +1563,6 @@ function KinDatesBody(props: KinWorkTarget) {
   return (
     <KinWorkFrame {...frame}>
       {modes}
-      {toggles}
       {calendarLine}
       {days.length === 0 ? (
         <EmptyState variant="plain" {...KIN_DATES.none} />

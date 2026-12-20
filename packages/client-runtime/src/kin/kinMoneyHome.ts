@@ -115,6 +115,9 @@ export const KIN_MONEY_HOME = {
   },
   /** The computer's wider home: the month and the next 30 days under one heading. */
   monthAndNext: "This month and next",
+  /** Discoverable shortcuts section on Money Overview. */
+  moreInMoney: "More in Money",
+  needsReview: "Needs review",
   /** The name of the row that opens Reports; its line is `setup`. */
   moreTitle: "Reports",
   sendOne: "Send a statement",

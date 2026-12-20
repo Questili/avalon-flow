@@ -298,7 +298,7 @@ describe("kinSettingsGroups", () => {
       notifications: false,
       rules: true,
     });
-    expect(owner[1]?.pages.slice(3, 5)).toEqual(["rules", "memory"]);
+    expect(owner[1]?.pages.slice(4, 6)).toEqual(["company", "rules"]);
     expect(kinSettingsPageOf("rules", owner)).toBe("rules");
     expect(kinSettingsPageOf("rules", groups("coOwner"))).toBe("profile");
     expect(kinSettingsPageOf("rules", groups("member"))).toBe("profile");
@@ -327,8 +327,8 @@ describe("kinSettingsGroups", () => {
       ["profile", "Profile", ["profile", "appearance"]],
       ["notifications", "Notifications", ["notifications"]],
       ["team", "Team", ["team"]],
-      ["agents", "Agents & automation", ["agents", "check-ins", "rules", "memory"]],
-      ["workspace", "Workspace", ["company", "sections", "deals"]],
+      ["agents", "Agents & automation", ["agents", "check-ins", "memory"]],
+      ["workspace", "Workspace", ["company", "rules", "sections", "deals"]],
       ["connections", "Connections", ["connections"]],
       ["activity", "Avalon Flow's computer", ["host"]],
     ]);
@@ -371,25 +371,15 @@ describe("kinSettingsGroups", () => {
   it("keeps the phone's Settings to the day's rows: Company for the owner level, mail rules for a teammate", () => {
     // Sections and Deals are the owner level's, for their switches; mail rules are paused,
     // resumed and looked into on the day, though a lead proposes each one in chat.
-    const owner = [
-      "team",
-      "agents",
-      "memory",
-      "company",
-      "sections",
-      "deals",
-      "mailRules",
-      "host",
-      "stop",
-    ];
+    const owner = ["team", "agents", "memory", "company", "mailRules", "host", "stop"];
     expect(kinPhoneSettingsRows(ROLES.owner)).toEqual({
       you: ["profile", "notifications", "appearance", "mailbox"],
       company: owner,
     });
     expect(kinPhoneSettingsRows(ROLES.coOwner).company).toEqual(owner);
-    // The standing rules row is the owner's alone, under Agents.
-    expect(kinPhoneSettingsRows({ ...ROLES.owner, rules: true }).company.slice(1, 3)).toEqual([
-      "agents",
+    // The standing rules row sits under Workspace, right after Company details.
+    expect(kinPhoneSettingsRows({ ...ROLES.owner, rules: true }).company.slice(3, 5)).toEqual([
+      "company",
       "rules",
     ]);
     // AI accounts sit under Agents for an owner-level session that may manage sign-ins.
@@ -434,8 +424,8 @@ describe("kinSettingsGroups", () => {
     expect(rowsFor(["people", "agents", "company", "connections"])).toEqual([
       "team",
       "agents",
-      "rules",
       "company",
+      "rules",
       "mailRules",
       "host",
       "stop",
@@ -487,8 +477,8 @@ describe("kinPrimaryLayout", () => {
   });
 });
 
-describe("Settings in four groups", () => {
-  it("lists an owner's web hubs and phone rows under Account, Team & Agents, Workspace, System", () => {
+describe("Settings in three groups", () => {
+  it("lists an owner's web hubs and phone rows under Account, Team & Agents, Workspace", () => {
     const groups = kinSettingsGroups({
       ownerLevel: true,
       computer: true,
@@ -500,8 +490,7 @@ describe("Settings in four groups", () => {
     expect(web.sections.map((one) => [one.id, one.items.map((hub) => hub.id)])).toEqual([
       ["account", ["profile", "notifications"]],
       ["teamAgents", ["team", "agents"]],
-      ["workspace", ["workspace", "connections"]],
-      ["system", ["activity"]],
+      ["workspace", ["workspace", "connections", "activity"]],
     ]);
     const phone = kinPhoneSettingsSections(kinPhoneSettingsRows({ ownerLevel: false }));
     expect(phone.map((one) => [one.id, one.items])).toEqual([
@@ -510,5 +499,7 @@ describe("Settings in four groups", () => {
     ]);
     // A deep link to an old page still lands, with its group known.
     expect(kinSettingsSectionOf("memory")).toBe("teamAgents");
+    expect(kinSettingsSectionOf("rules")).toBe("workspace");
+    expect(kinSettingsSectionOf("host")).toBe("workspace");
   });
 });

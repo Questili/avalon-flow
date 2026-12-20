@@ -82,7 +82,9 @@ export function KinSearchDialog(
       else if (said !== undefined) openMessage(said);
       return;
     }
-    const rows = Array.from(resultsRef.current?.querySelectorAll("button") ?? []);
+    const rows = Array.from(
+      resultsRef.current?.querySelectorAll<HTMLButtonElement>("button[data-kin-search-row]") ?? [],
+    );
     const at = rows.findIndex((row) => row === event.target);
     const typing =
       (event.key.length === 1 || event.key === "Backspace") &&

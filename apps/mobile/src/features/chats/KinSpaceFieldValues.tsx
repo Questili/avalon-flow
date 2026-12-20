@@ -17,7 +17,7 @@ import {
   type KinSpaceRow,
   type KinSpaceView,
 } from "@t3tools/contracts";
-import { msg, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useState, lazy, Suspense } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -126,13 +126,21 @@ export function KinSpaceFieldValues({
           field.name === "title" || (options !== undefined && !kinSpaceClearable(list, field.name));
         const stuck = field.name === "state" && row.can.states?.length === 0;
         const unpicked = field.kind === "person" && people === undefined;
+        if (headingField === field.name) return null;
         if (!field.writes || !row.can.edit || stuck || unpicked)
           return (
-            <View key={field.name} className="gap-1 px-4 py-2">
-              <Text textRole="footnote" className="text-foreground-muted">
+            <View
+              key={field.name}
+              className="flex-row items-baseline justify-between gap-4 border-t border-border-subtle px-4 py-2.5"
+            >
+              <Text textRole="footnote" className="shrink-0 text-foreground-muted">
                 {field.label}
               </Text>
-              {linked ?? <Text selectable>{shown || m(copy.none)}</Text>}
+              {linked ?? (
+                <Text textRole="body" selectable className="min-w-0 flex-1 text-right tabular-nums">
+                  {shown || m(copy.none)}
+                </Text>
+              )}
             </View>
           );
         if (draft?.name !== field.name)
@@ -140,10 +148,8 @@ export function KinSpaceFieldValues({
             <View key={field.name}>
               {linked}
               <ListActionRow
-                label={headingField === field.name ? m(msg("Rename")) : field.label}
-                {...(linked || headingField === field.name
-                  ? {}
-                  : { detail: shown || m(copy.none) })}
+                label={field.label}
+                {...(linked ? {} : { detail: shown || m(copy.none) })}
                 accessibilityLabel={field.label + ": " + (shown || m(copy.none))}
                 disabled={draft !== null}
                 onPress={() => {

@@ -2,7 +2,7 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinViewerScope } from "@t3tools/client-runtime/kin/kinViewerScope";
 import { KIN_MONEY_SEARCH_KINDS, type KinAccessMeResult } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Keyboard, ScrollView, type TextInputInstance, View } from "react-native";
 
@@ -75,8 +75,9 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
   const { inline } = props;
   const { state, search } = useKinSearch(props, inline ? KIN_MONEY_SEARCH_KINDS : null);
   const gt = useGT();
+  const m = useMessages();
   const overlap = useBarOverlap();
-  const placeholder = gt`Name or ID`;
+  const placeholder = inline ? m(KIN_SEARCH.moneyPlaceholder) : m(KIN_SEARCH.mobilePlaceholder);
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const place = useKinResultReturn(state.hits !== null && !state.loading);
@@ -130,7 +131,7 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
       {inline ? null : closedToggle}
       {!words ? (
         <Text textRole="footnote" className="px-1 text-foreground-muted">
-          {gt`Try a name, an ID like W-12, or words from a chat.`}
+          {m(KIN_SEARCH.emptyHint)}
         </Text>
       ) : (
         <View className="-mx-4">

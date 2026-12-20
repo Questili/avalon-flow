@@ -136,7 +136,7 @@ function FormFrame(props: {
           keyboardDismissMode="interactive"
           automaticallyAdjustKeyboardInsets
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}
         >
           {props.children}
         </KinScrollView>
@@ -364,7 +364,7 @@ function LeadForm(props: {
     >
       {problem?.field === null ? <ErrorBanner message={problem.text} /> : null}
       {firstAgent ? (
-        <View className="gap-2">
+        <View className="gap-1">
           <ListSection title={KIN_SET_UP.question}>
             <TextInput
               multiline
@@ -376,7 +376,7 @@ function LeadForm(props: {
               placeholder={KIN_SET_UP.example}
               placeholderTextColorClassName="accent-placeholder"
               textAlignVertical="top"
-              className="min-h-20 px-4 py-3 font-sans text-base leading-normal text-foreground"
+              className="min-h-14 px-4 py-2.5 font-sans text-base leading-normal text-foreground"
             />
           </ListSection>
           <Note problem={null} hint={KIN_SET_UP.hint} />
@@ -389,7 +389,7 @@ function LeadForm(props: {
             : "This phone isn't allowed to change agents on this server."}
         </Text>
       )}
-      <View className="gap-2">
+      <View className="gap-1">
         <ListSection>
           <Field
             label="Name"
@@ -405,6 +405,7 @@ function LeadForm(props: {
             <Field
               label="Area"
               value={draft.area}
+              placeholder="e.g. Growth, Finance"
               maxLength={40}
               editable={allowed && !saving}
               autoCapitalize="sentences"
@@ -418,13 +419,10 @@ function LeadForm(props: {
             <Note problem={nameProblem} hint={ready ?? ""} />
           )
         ) : (
-          <Note
-            problem={nameProblem}
-            hint="The area is what it looks after, such as growth or finance. Leave it blank to use the name."
-          />
+          <Note problem={nameProblem} hint="Leave blank to use the name." />
         )}
       </View>
-      <View className="gap-2">
+      <View className="gap-1">
         <ListSection title={KIN_AGENTS_COPY.charterLabel}>
           <TextInput
             multiline
@@ -433,24 +431,21 @@ function LeadForm(props: {
             editable={allowed && !saving}
             maxLength={KIN_LEAD_CHARTER_MAX}
             onChangeText={(charter) => set({ charter })}
+            placeholder={KIN_AGENTS_COPY.charterExample}
             placeholderTextColorClassName="accent-placeholder"
             textAlignVertical="top"
-            className="min-h-36 px-4 py-3 font-sans text-base leading-normal text-foreground"
+            className="min-h-24 px-4 py-2.5 font-sans text-base leading-normal text-foreground"
           />
         </ListSection>
         <Note
           problem={shown?.field === "charter" ? shown.text : null}
-          hint={
-            left <= 100
-              ? `${m(KIN_AGENTS_COPY.charterHint)} ${left} characters left.`
-              : `${m(KIN_AGENTS_COPY.charterHint)} Say what it owns and what it must never do on its own.`
-          }
+          hint={left <= 100 ? `${left} characters left.` : m(KIN_AGENTS_COPY.charterHint)}
         />
       </View>
       {creating && (AsyncResult.isInitial(leads) || (firstAgent && checking && model === null)) ? (
         <AppActivityIndicator />
       ) : firstAgent || (creating && !checking && model === null) ? (
-        <View className="gap-2">
+        <View className="gap-1">
           <ListSection title={KIN_LEAD_MODELS.title}>
             {model === null ? (
               noModel.signIn === null ? null : (
@@ -480,10 +475,10 @@ function LeadForm(props: {
             )}
           </ListSection>
           {model === null ? null : <KinAgentEffortAdvice value={model} options={modelOptions} />}
-          <Note problem={model === null ? m(noModel.detail) : null} hint={KIN_LEAD_MODELS.hint} />
+          {model === null ? <Note problem={m(noModel.detail)} hint="" /> : null}
         </View>
       ) : null}
-      <View className="gap-2">
+      <View className="gap-1">
         <ListSection title={KIN_AGENTS_COPY.introLabel}>
           <TextInput
             multiline
@@ -495,13 +490,10 @@ function LeadForm(props: {
             placeholder={KIN_AGENT_PAGE.introPlaceholder}
             placeholderTextColorClassName="accent-placeholder"
             textAlignVertical="top"
-            className="min-h-20 px-4 py-3 font-sans text-base leading-normal text-foreground"
+            className="min-h-14 px-4 py-2.5 font-sans text-base leading-normal text-foreground"
           />
         </ListSection>
-        <Note
-          problem={shown?.field === "intro" ? shown.text : null}
-          hint={KIN_AGENTS_COPY.teammateViewHint}
-        />
+        {shown?.field === "intro" ? <Note problem={shown.text} hint="" /> : null}
       </View>
     </FormFrame>
   );

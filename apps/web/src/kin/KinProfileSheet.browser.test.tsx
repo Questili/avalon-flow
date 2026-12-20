@@ -117,12 +117,19 @@ vi.mock("./kinClient", async (importOriginal) => {
   const people = Atom.make(() =>
     R.success({ people: [{ personId: "zoya", displayName: "Zoya" }], joined: ["zoya"] }),
   );
+  const github = Atom.make(() =>
+    R.success({
+      configured: true,
+      account: { login: "ambermill", repos: [], connectedAt: "2026-12-01T00:00:00.000Z" },
+    }),
+  );
   return {
     ...original,
     kinClient: {
       ...original.kinClient,
       leads: () => leads,
       people: () => people,
+      github: () => github,
       // Not one who hands out access, so New group reads no invites.
       inviteCreate: { ...original.kinClient.inviteCreate, permissionAtom: () => denied },
       personSetGithubLogin: {

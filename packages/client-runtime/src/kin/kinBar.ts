@@ -7,7 +7,7 @@ import {
   type KinDestination,
   type KinNavigationSpace,
 } from "./kinNavigation.ts";
-import { kinListSections, kinSectionName, kinSectionOn, kinSectionRenamed } from "./kinShell.ts";
+import { kinSectionName, kinSectionOn, kinSectionRenamed } from "./kinShell.ts";
 import { kinBarDefaults, kinBarOrder, type KinShell, type KinSpaceBar } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
@@ -103,7 +103,6 @@ export function kinBarLayout(input: {
 }) {
   const { destinations, shell, bar, seesClients } = input;
   const choices: KinBarChoice[] = [];
-  const listDefaults: `list:${string}`[] = [];
   const work = destinations.includes("tasks");
   const places = work ? kinSpaceDestinations(destinations, input, seesClients) : [];
   let collapseDeals = false;
@@ -154,16 +153,9 @@ export function kinBarLayout(input: {
         team: space.shared === true || ["projects", "prospects"].includes(space.id),
       });
     }
-    const names = new Map(input.lists.map((list) => [list.list, list.name]));
-    for (const section of kinListSections(shell)) {
-      const title = names.get(section.list);
-      if (!section.on || title === undefined) continue;
-      choices.push({ id: section.id, title, team: true });
-      if (section.dock) listDefaults.push(section.id);
-    }
   }
   const collapse = { deals: collapseDeals, clients: collapseClients };
-  const defaults = kinBarDefaults(places, shell, collapseClients, listDefaults);
+  const defaults = kinBarDefaults(places, shell, collapseClients, []);
   const selected = bar?.personal.tabs ?? bar?.team.tabs ?? defaults;
   const offered = new Map<string, KinBarChoice>(choices.map((choice) => [choice.id, choice]));
   const tabs: KinDockTab[] = ["chats"];

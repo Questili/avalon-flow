@@ -10,9 +10,7 @@ import {
   type KinDestination,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
-import { KIN_LISTS_PLACE_NAME } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
-import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { type ReactElement, useId, useState } from "react";
@@ -21,7 +19,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
-  ListIcon,
   type LucideIcon,
   MessagesSquareIcon,
   PlusIcon,
@@ -60,7 +57,6 @@ import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinSeesClients } from "./useKinOwnerLevel";
 import { useKinDestinations } from "./useKinDestinations";
-import { useKinListsReach, useKinNavLists } from "./useKinNavLists";
 import { useKinShell } from "./useKinShell";
 import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 
@@ -110,10 +106,7 @@ function KinNavList(props: KinWorkTarget) {
   const { spaces, bar, answered } = useKinNavDirectory(props);
   const seesClients = useKinSeesClients(environmentId);
   const destinations = kinSpaceDestinations(places.destinations, { spaces, bar }, seesClients);
-  const utilities = useKinNavUtilities(props, {
-    money: destinations.includes("money"),
-    pathname,
-  });
+  const utilities = useKinNavUtilities(props, { pathname });
   const current = kinListShownAt(pathname) === "kin" ? kinDestinationAt(pathname) : null;
   const openSpace = /^\/kin\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
 
@@ -428,85 +421,32 @@ function KinNewSpaceButton(props: KinWorkTarget & { readonly onOpen: () => void 
   );
 }
 
-/**
- * The utilities under the Spaces: Scheduled for whoever may read it, Lists for whoever reaches
- * them, and the company's own lists shown as sections, in the shell's order, each under the list's
- * own name once it is read.
- */
+/** The utilities under the Spaces: Scheduled for whoever may read it. */
 function useKinNavUtilities(
   target: KinWorkTarget,
-  input: { readonly money: boolean; readonly pathname: string },
+  input: { readonly pathname: string },
 ): ReadonlyArray<KinNavRow> {
   const { environmentId, orgId } = target;
   const { pathname } = input;
   const scheduled = useAtomValue(kinScheduled.listRead.permissionAtom(environmentId));
-  const lists = useKinListsReach(target, input.money);
-  const shell = useKinShell(environmentId);
-  const sections = kinListSections(shell).filter((section) => section.on);
-  const { lists: navLists } = useKinNavLists(target, sections.length > 0);
-  const names = new Map(navLists.map((def) => [def.list, def.name]));
-  const openList = /^\/kin\/[^/]+\/[^/]+\/list\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
   const m = useMessages();
-  return [
-    ...(scheduled
-      ? [
-          {
-            id: "scheduled",
-            icon: CalendarClockIcon,
-            name: m(KIN_SCHEDULED.title),
-            active: /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(pathname),
-            data: { "data-kin-page": "scheduled" },
-            link: (
-              <Link
-                activeOptions={ONLY_HERE}
-                to="/kin/$environmentId/$orgId/scheduled"
-                params={{ environmentId, orgId }}
-              />
-            ),
-            quiet: true,
-          } satisfies KinNavRow,
-        ]
-      : []),
-    ...(lists
-      ? [
-          {
-            id: "lists",
-            icon: ListIcon,
-            name: KIN_LISTS_PLACE_NAME,
-            active: /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(pathname),
-            data: { "data-kin-page": "lists" },
-            link: (
-              <Link
-                activeOptions={ONLY_HERE}
-                to="/kin/$environmentId/$orgId/lists"
-                params={{ environmentId, orgId }}
-              />
-            ),
-            quiet: true,
-          } satisfies KinNavRow,
-        ]
-      : []),
-    ...sections.flatMap((section): KinNavRow[] => {
-      const name = names.get(section.list);
-      return name === undefined
-        ? []
-        : [
-            {
-              id: `list:${section.id}`,
-              icon: ListIcon,
-              name,
-              active: openList === section.list,
-              data: { "data-kin-list-section": section.list },
-              link: (
-                <Link
-                  activeOptions={ONLY_HERE}
-                  to="/kin/$environmentId/$orgId/list/$list"
-                  params={{ environmentId, orgId, list: section.list }}
-                />
-              ),
-              quiet: true,
-            },
-          ];
-    }),
-  ];
+  return scheduled
+    ? [
+        {
+          id: "scheduled",
+          icon: CalendarClockIcon,
+          name: m(KIN_SCHEDULED.title),
+          active: /^\/kin\/[^/]+\/[^/]+\/scheduled(?:$|[/?#])/.test(pathname),
+          data: { "data-kin-page": "scheduled" },
+          link: (
+            <Link
+              activeOptions={ONLY_HERE}
+              to="/kin/$environmentId/$orgId/scheduled"
+              params={{ environmentId, orgId }}
+            />
+          ),
+          quiet: true,
+        },
+      ]
+    : [];
 }

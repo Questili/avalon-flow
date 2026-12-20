@@ -7,7 +7,14 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinMessageablePeople, kinNewChatList, kinPeopleChatWith } from "./kinPeopleChat.ts";
+import {
+  kinDefaultPeoplePickerTab,
+  kinFilterAgents,
+  kinFilterPeople,
+  kinMessageablePeople,
+  kinNewChatList,
+  kinPeopleChatWith,
+} from "./kinPeopleChat.ts";
 
 const zoya = KinPersonId.make("zoya");
 const arjun = KinPersonId.make("arjun");
@@ -98,5 +105,29 @@ describe("kinPeopleChat", () => {
     const older = kinNewChatList(people, arjun, { leads: [temp], contacts: [chief] });
     expect(older.agents).toEqual([{ agentId: "chief", name: "Chief of staff", intro: null }]);
     expect(kinNewChatList(people, arjun, null).agents).toEqual([]);
+  });
+
+  it("filters people and agents case-insensitively and defaults to Agents only when alone", () => {
+    expect(kinDefaultPeoplePickerTab(2, 3)).toBe("people");
+    expect(kinDefaultPeoplePickerTab(0, 2)).toBe("agents");
+    expect(kinDefaultPeoplePickerTab(0, 0)).toBe("people");
+    expect(
+      kinFilterPeople(
+        [
+          { displayName: "Zoya Sheikh", handle: "zoya" },
+          { displayName: "Arjun Patel", handle: "arjunp" },
+        ],
+        "PATEL",
+      ).map((p) => p.displayName),
+    ).toEqual(["Arjun Patel"]);
+    expect(
+      kinFilterAgents(
+        [
+          { name: "Chief of staff", intro: "Coordinates work" },
+          { name: "Finance", intro: "Tracks invoices" },
+        ],
+        "invoice",
+      ).map((a) => a.name),
+    ).toEqual(["Finance"]);
   });
 });

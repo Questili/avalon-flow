@@ -40,6 +40,8 @@ export interface KinSpaceRowContext {
   /** The field the rows are grouped by, which no row repeats. */
   readonly groupedBy: string | undefined;
   readonly parentField?: string | undefined;
+  /** True when the list has governed actions (e.g. Purchase Orders): rows never draw task circles. */
+  readonly governed?: boolean | undefined;
 }
 
 /** One Space row as the phone draws it: Tasks' row for anything with a status, a plain one otherwise. */
@@ -158,7 +160,18 @@ export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): 
   const timing = [dueText, waiting].filter(Boolean).join(" · ");
   const rest = timing && details ? timing + "\n" + details : timing || details || "";
   const title = cell(columns.name) ?? cell("title") ?? row.key;
+  const taskStateChoices =
+    stateField?.kind === "choice" &&
+    (stateField.options?.length ?? 0) > 0 &&
+    stateField.options!.every((option) => isRecordState(option.id));
+  const stated =
+    context.list !== "deals" &&
+    context.list !== "clients" &&
+    taskStateChoices &&
+    context.governed !== true &&
+    row.can.states === undefined;
   const tick =
+    !stated ||
     row.can.states !== undefined ||
     !row.can.edit ||
     owner?._tag === "agent" ||
@@ -167,14 +180,20 @@ export function kinSpaceRowLook(row: KinSpaceRow, context: KinSpaceRowContext): 
       : closed
         ? "reopen"
         : "done";
-  const chips = aside.map(cell).filter((one): one is string => !!one);
+  const stateChip =
+    !stated && stateField?.kind === "choice" && context.groupedBy !== "state"
+      ? cell("state")
+      : null;
+  const chips = [
+    ...(stateChip ? [stateChip] : []),
+    ...aside.map(cell).filter((one): one is string => !!one),
+  ];
   const amount = amountField === undefined ? null : cell(amountField);
   const parts = [holder, lead?.text ?? null, rest || null].filter((one): one is string => !!one);
   const mine = ownerRaw !== null && ownerRaw === context.me;
   const { move } = kinSpaceMoveRank({ state: raw, mine, days, dueMs });
   return {
-    // Deals and clients have no task status: their rows stay plain.
-    stated: context.list !== "deals" && context.list !== "clients" && stateField?.kind === "choice",
+    stated,
     row: {
       key: row.key,
       title,

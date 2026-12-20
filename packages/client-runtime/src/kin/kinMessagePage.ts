@@ -158,13 +158,14 @@ function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
     .sort((a, b) => b.link.text.length - a.link.text.length);
   for (const { link, index } of order) {
     const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(link.text)}(?![\\p{L}\\p{N}])`, "gu");
+    const all = link.to._tag === "record" && link.text === link.to.key;
     for (const match of body.matchAll(pattern)) {
       const end = match.index + link.text.length;
       // `@Name` is one thing: the link takes its `@` too, so both read in one style.
       const at = mentionAt(body, match.index);
       if (!free(at, end)) continue;
       taken.push({ at, end, index });
-      break;
+      if (!all) break;
     }
   }
   return taken.filter((one) => one.index >= 0).sort((a, b) => a.at - b.at);

@@ -2355,6 +2355,18 @@ features:
     proof: none
     walk: [phone]
 
+  - id: phone-notifications
+    name: Manage phone notifications and quiet hours
+    tab: settings
+    phone: [SettingsKin, KinNotifications]
+    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
+    note: >-
+      In-app notifications screen on phone combining notification status, OS settings shortcut,
+      and quiet hours.
+    proof:
+      - packages/client-runtime/src/kin/kinNavigation.test.ts
+    walk: [phone]
+
   - id: teammate-profile
     name: Change a teammate's profile
     tab: settings

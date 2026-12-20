@@ -37,9 +37,11 @@ import {
 } from "./components/KinWorkPieces";
 import { KinCountryPicker } from "./components/KinCountryPicker";
 import { KinLoadFailed, KinLoadFailedRow } from "./components/KinLoadFailed";
+import { KinSetUpRow } from "./components/KinSectionSwitch";
 import { KinBankSendersSection } from "./KinBankSenders";
 import { KinBillSendersSection } from "./KinBillSenders";
 import { KinCompanyExportSection } from "./KinCompanyExport";
+import { KinRulesSettingsRow } from "./KinRulesScreen";
 import { kinClient } from "./state/kinClient";
 import { kinHostConnected, useKinGate } from "./state/useKinHost";
 import { useKinCompanyProfile, useKinCountryNeeded } from "./state/useKinMoney";
@@ -125,6 +127,8 @@ function Profile(
   const gt = useGT();
   const { environmentId, orgId, profile } = props;
   const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
+  const canSetRules = useAtomValue(kinClient.memorySaveRules.permissionAtom(environmentId));
+  const canSetShell = useAtomValue(kinClient.shellSet.permissionAtom(environmentId));
   const m = useMessages();
   const waiting = useKinCountryNeeded(props);
   const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
@@ -236,6 +240,12 @@ function Profile(
           );
         })
       )}
+      {canSetShell ? <KinSetUpRow environmentId={environmentId} orgId={orgId} /> : null}
+      {canSetRules ? (
+        <ListSection>
+          <KinRulesSettingsRow environmentId={environmentId} orgId={orgId} />
+        </ListSection>
+      ) : null}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
       <MilestoneSetting environmentId={environmentId} orgId={orgId} />
       {props.bankFirst ? null : senders}

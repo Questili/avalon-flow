@@ -309,11 +309,14 @@ export function KinSpaceRecordBlock({
             </Text>
           ) : null}
           {details.map(({ field, value }) => (
-            <View key={field.name} className="gap-1">
-              <Text textRole="footnote" className="text-foreground-muted">
+            <View
+              key={field.name}
+              className="flex-row items-baseline justify-between gap-4 border-t border-border-subtle pt-2.5"
+            >
+              <Text textRole="footnote" className="shrink-0 text-foreground-muted">
                 {field.label}
               </Text>
-              <Text textRole="body" selectable>
+              <Text textRole="body" selectable className="min-w-0 flex-1 text-right tabular-nums">
                 {value}
               </Text>
             </View>
@@ -334,11 +337,14 @@ export function KinSpaceRecordBlock({
         />
       ) : null}
       {rollups.map((one) => (
-        <View className="gap-1 px-4 py-2" key={one.key}>
-          <Text textRole="footnote" className="text-foreground-muted">
+        <View
+          className="flex-row items-baseline justify-between gap-4 border-t border-border-subtle px-4 py-2.5"
+          key={one.key}
+        >
+          <Text textRole="footnote" className="shrink-0 text-foreground-muted">
             {one.label}
           </Text>
-          <Text selectable>
+          <Text textRole="body" selectable className="min-w-0 flex-1 text-right tabular-nums">
             {[m(KIN_SPACE_COPY.count) + ": " + one.count, ...one.totals].join(" · ")}
           </Text>
         </View>

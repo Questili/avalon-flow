@@ -111,8 +111,7 @@ function KinTurnReceiptList(props: {
                 onClick={props.onOpenEntry}
                 className="flex min-w-0 items-baseline gap-1.5 rounded-sm text-sm outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
               >
-                <span className="shrink-0 text-muted-foreground tabular-nums">{row.key}</span>
-                <span className="truncate text-foreground">{row.title}</span>
+                <span className="truncate text-foreground">{row.title.trim() || row.key}</span>
               </Link>
               <span className="text-xs text-muted-foreground">
                 {undone ? `${row.what} · ${KIN_AGENT_CHANGES.undone}` : row.what}

@@ -3,8 +3,6 @@ import {
   kinDocChangeItem,
   kinDocChangeLine,
   kinDocExport,
-  kinDocHasContents,
-  kinDocOutline,
   kinDocPieceKey,
   kinDocPieces,
   kinDocPrevious,
@@ -20,7 +18,6 @@ import {
   FileDownIcon,
   HistoryIcon,
   LinkIcon,
-  ListIcon,
   LockIcon,
   LockOpenIcon,
   MessageCircleQuestionIcon,
@@ -281,7 +278,6 @@ export function KinDocReader(
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const [article, setArticle] = useState<HTMLDivElement | null>(null);
   const [headings, setHeadings] = useState<ReadonlyMap<string, HTMLElement>>(new Map());
-  const outline = kinDocOutline(doc.outline);
   const sections = kinDocSections(doc.body, doc.outline);
   const copySection = (id: string) => {
     const text = sections?.find((section) => section.id === id)?.text;
@@ -348,10 +344,6 @@ export function KinDocReader(
     const top = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     scroller.scrollTo({ top: scroller.scrollTop + top - 12 });
   };
-  const jump = (id: string) => {
-    if (id === "top") scroller?.scrollTo({ top: 0 });
-    else reveal(headings.get(id));
-  };
   /** A link to another part of the doc, such as a footnote, goes there in this scroller. */
   const followFragment = (event: MouseEvent<HTMLElement>) => {
     const link = event.target instanceof Element ? event.target.closest("a") : null;
@@ -397,29 +389,6 @@ export function KinDocReader(
         ? null
         : createPortal(
             <>
-              {kinDocHasContents(doc.outline) ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button size="icon-sm" variant="ghost" aria-label={KIN_DOCS.contents} />
-                    }
-                  >
-                    <ListIcon />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    {outline.map((row) => (
-                      <MenuItem key={row.id} onClick={() => jump(row.id)}>
-                        <span
-                          className={row.depth === 0 ? "font-medium" : "text-muted-foreground"}
-                          style={{ paddingInlineStart: `${row.depth * 0.75}rem` }}
-                        >
-                          {row.title}
-                        </span>
-                      </MenuItem>
-                    ))}
-                  </MenuPopup>
-                </Menu>
-              ) : null}
               <DocChangeButton
                 onAsk={point(null)}
                 sections={onEdit === null ? null : sections}

@@ -36,12 +36,13 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from "react";
 import { TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
@@ -51,6 +52,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
+import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -60,7 +62,7 @@ import { pickKinPicture } from "./state/kinPicture";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
-import { KinAwaySection } from "./components/KinAway";
+import { KinAwayCompactRow } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinPageFold } from "./components/KinPageFold";
 import { KinTasksKeysSection } from "./components/KinTasksKeysSection";
@@ -118,15 +120,25 @@ function useTarget(params: KinProfileParams) {
   };
 }
 
+const noGithubAtom = Atom.make(AsyncResult.initial<never, never>());
+
 function Frame(props: {
   readonly title: string;
-  readonly onClose: () => void;
+  readonly onBack?: () => void;
+  readonly onClose?: () => void;
+  readonly actions?: ComponentProps<typeof AppBar>["actions"];
   readonly confirm?: ComponentProps<typeof AppBar>["confirm"];
   readonly children: ReactNode;
 }) {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={props.title} onClose={props.onClose} confirm={props.confirm} />
+      <AppBar
+        title={props.title}
+        {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+        {...(props.onClose === undefined ? {} : { onClose: props.onClose })}
+        actions={props.actions}
+        confirm={props.confirm}
+      />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
@@ -189,25 +201,50 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
   const navigation = useNavigation();
   const target = useTarget(route.params);
   const { profile } = target;
-  const locale = useLocale();
-  const close = () => navigation.goBack();
+  const back = () => navigation.goBack();
   const title = target.mine ? KIN_PROFILE_COPY.mine : KIN_PROFILE_COPY.title;
+  const checkGithub =
+    target.mine &&
+    target.environmentId !== null &&
+    target.orgId !== null &&
+    profile?.githubLogin === null;
+  const githubStatus = Option.getOrNull(
+    AsyncResult.value(
+      useAtomValue(
+        checkGithub
+          ? kinClient.github({
+              environmentId: target.environmentId!,
+              input: { orgId: target.orgId! },
+            })
+          : noGithubAtom,
+      ),
+    ),
+  );
+  const showGithub =
+    target.mine &&
+    profile !== null &&
+    ((typeof profile.githubLogin === "string" && profile.githubLogin !== "") ||
+      (profile.githubLogin === null &&
+        githubStatus !== null &&
+        (githubStatus.account !== null || githubStatus.agents?.as === "app")));
+
   if (profile === null || target.environmentId === null || target.orgId === null)
     return (
-      <Frame title={title} onClose={close}>
+      <Frame title={title} onBack={back}>
         <Missing loading={target.loading} failed={target.failed} />
       </Frame>
     );
-  const editButton = target.mayEdit ? (
-    <Button
-      tone="secondary"
-      fullWidth
-      label={KIN_PROFILE_COPY.edit}
-      onPress={() => navigation.navigate("KinProfileEdit", route.params)}
-    />
-  ) : null;
+  const editActions = target.mayEdit
+    ? [
+        {
+          accessibilityLabel: KIN_PROFILE_COPY.edit,
+          icon: "pencil" as const,
+          onPress: () => navigation.navigate("KinProfileEdit", route.params),
+        },
+      ]
+    : undefined;
   return (
-    <Frame title={title} onClose={close}>
+    <Frame title={title} onBack={back} actions={editActions}>
       <View className="items-center gap-3 pt-2">
         <KinAvatar
           avatar={{ kind: "person", seed: kinPersonSeed(profile.personId) }}
@@ -238,26 +275,15 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
           />
         )}
       </View>
-      {editButton}
-      <KinAwaySection
+      <AvailabilitySection
         environmentId={target.environmentId}
         orgId={target.orgId}
         profile={profile}
         mine={target.mine}
         mayEdit={target.mayEdit}
+        holding={target.holding}
       />
-      <KinPageFold
-        title={KIN_PROFILE_COPY.hoursLabel}
-        summary={kinHoursLine(profile.workHours, locale) ?? KIN_PROFILE_COPY.noHours}
-      >
-        <HoursSection
-          environmentId={target.environmentId}
-          orgId={target.orgId}
-          profile={profile}
-          holding={target.holding}
-        />
-      </KinPageFold>
-      {!target.mine || profile.githubLogin === undefined ? null : (
+      {!showGithub ? null : (
         <KinPageFold
           title={KIN_GITHUB_LOGIN.label}
           summary={profile.githubLogin ?? KIN_GITHUB_LOGIN.none}
@@ -463,36 +489,77 @@ function AboutSections(props: { readonly profile: KinPersonProfile }) {
   );
 }
 
-function HoursSection(
+/** Compact grouped Availability card: Away and Working hours together in one block. */
+function AvailabilitySection(
   props: KinWorkTarget & {
     readonly profile: KinPersonProfile;
+    readonly mine: boolean;
+    readonly mayEdit: boolean;
     readonly holding: KinProfileHolding;
   },
 ) {
   const locale = useLocale();
-  const { profile } = props;
   const m = useMessages();
+  const { profile } = props;
+  const [hoursOpen, setHoursOpen] = useState(false);
   const { zone } = useKinWorkZone(props, props.holding.isOwner || profile.timeZone === null);
+  const hoursSummary = kinHoursLine(profile.workHours, locale) ?? KIN_PROFILE_COPY.noHours;
+  const showAway = props.mayEdit || profile.awayUntil != null;
   return (
     <ListSection>
-      <ListRowLayout
-        label={KIN_PROFILE_COPY.hoursLabel}
-        description={kinHoursLine(profile.workHours, locale) ?? KIN_PROFILE_COPY.noHours}
+      <KinAwayCompactRow
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        profile={profile}
+        mine={props.mine}
+        mayEdit={props.mayEdit}
       />
-      {profile.timeZone === null ? null : (
-        <View className="border-t border-border-subtle">
+      <View className={showAway ? "border-t border-border-subtle" : undefined}>
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={`${KIN_PROFILE_COPY.hoursLabel}: ${hoursSummary}`}
+          accessibilityState={{ expanded: hoursOpen }}
+          onPress={() => setHoursOpen((open) => !open)}
+          className="bg-grouped-card"
+        >
           <ListRowLayout
-            label={KIN_PROFILE_COPY.timeZoneLabel}
-            description={kinZoneLabel(profile.timeZone)}
+            icon="clock"
+            label={KIN_PROFILE_COPY.hoursLabel}
+            detail={hoursSummary}
+            accessory={
+              <SymbolView
+                name={hoursOpen ? "chevron.up" : "chevron.down"}
+                size={13}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            }
           />
-        </View>
-      )}
-      <View className="border-t border-border-subtle">
-        <ListRowLayout
-          label={KIN_PROFILE_COPY.quietLabel}
-          description={kinQuietLine(profile, { ...props.holding, companyZone: zone }, locale, m)}
-        />
+        </RowPressable>
       </View>
+      {hoursOpen ? (
+        <>
+          {profile.timeZone === null ? null : (
+            <View className="border-t border-border-subtle">
+              <ListRowLayout
+                label={KIN_PROFILE_COPY.timeZoneLabel}
+                description={kinZoneLabel(profile.timeZone)}
+              />
+            </View>
+          )}
+          <View className="border-t border-border-subtle">
+            <ListRowLayout
+              label={KIN_PROFILE_COPY.quietLabel}
+              description={kinQuietLine(
+                profile,
+                { ...props.holding, companyZone: zone },
+                locale,
+                m,
+              )}
+            />
+          </View>
+        </>
+      ) : null}
     </ListSection>
   );
 }

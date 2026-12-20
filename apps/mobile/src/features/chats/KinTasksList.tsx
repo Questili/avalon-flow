@@ -17,6 +17,7 @@ import {
   KIN_TASK_GROUP_BY,
   kinTaskFilter,
   kinTaskFilterProjects,
+  kinTasksExcludeMine,
   kinTasksScope,
   kinTasksScoped,
   kinTasksScopeTotals,
@@ -394,7 +395,7 @@ export function KinTasksList(
     kinTasksOnCount(listState.records, names.me),
   );
   const counts = list.counts();
-  const scopeTotals = kinTasksScopeTotals(unnarrowed, counts);
+  const scopeTotals = kinTasksScopeTotals(unnarrowed, counts, names.me, live.summary);
   // A project's own list is always its project's, so only the rest of the filter is a chip.
   const sheet = kinTaskFilter({
     filter: props.within === undefined ? filter : { ...filter, party: null, project: null },
@@ -433,16 +434,26 @@ export function KinTasksList(
     within === undefined && !kinWorkByMove(filter)
       ? kinTasksDealFacts({ ownerLevel, names, now, pulse, filter })
       : [];
+  const excludeMine = within === undefined && kinTasksExcludeMine(filter);
+  const visibleRecords =
+    excludeMine && names.me !== null
+      ? records.filter(
+          (record) => !(record.owner._tag === "person" && record.owner.personId === names.me),
+        )
+      : records;
   // Team drops a whole heading with its last open row. Group by the row's original fields,
   // then draw the answer there until its check settles.
   const groupRows = (by: Exclude<typeof groupBy, "me">) => {
-    const missing = held.filter(({ item }) => !records.some((row) => row.key === item.key));
+    const missing = held.filter(({ item }) => !visibleRecords.some((row) => row.key === item.key));
     const grouped = kinTasksGroupedBy({
-      records: missing.length ? [...records, ...missing.map(({ item }) => item.record)] : records,
+      records: missing.length
+        ? [...visibleRecords, ...missing.map(({ item }) => item.record)]
+        : visibleRecords,
       groupBy: by,
       summary: live.summary,
       names,
       now,
+      excludeMine,
     });
     return missing.length
       ? grouped.map((item) =>
@@ -454,7 +465,7 @@ export function KinTasksList(
     within === undefined &&
     (kinWorkByMove(filter) || (!clientsOn && groupBy === "project" && !searching))
       ? kinTasksByMove({
-          records,
+          records: visibleRecords,
           moves: list.moves(),
           held,
           counts,
@@ -470,14 +481,14 @@ export function KinTasksList(
       : kinTasksWithFacts(
           within === undefined && groupBy !== "me" && !searching
             ? groupRows(groupBy)
-            : records.map((record, index) => ({
+            : visibleRecords.map((record, index) => ({
                 type: "task" as const,
                 key: record.key,
                 record,
                 move: null,
                 inProject: within !== undefined,
                 first: index === 0,
-                last: index === records.length - 1,
+                last: index === visibleRecords.length - 1,
               })),
           listState.seq === null ? [] : matchingFacts,
         );
@@ -770,7 +781,7 @@ export function KinTasksList(
             </View>
           }
           ListEmptyComponent={
-            records.length > 0 || items.length > 0 ? null : (
+            visibleRecords.length > 0 || items.length > 0 ? null : (
               <View className="px-4 pt-4">
                 {shown === "offline" ? (
                   <EmptyState variant="plain" {...kinWorkOffline("tasks")} />

@@ -107,12 +107,12 @@ export const KIN_MONEY = {
     totals.length === 0 ? "Nothing spent this month" : `${kinTotalsText(totals)} spent this month`,
 };
 
-/** Outstanding work stays above optional bank setup, including before the first statement. */
+/** Bank balance leads Money Overview, followed by Owed and To look at. */
 export const KIN_MONEY_BLOCKS = [
   "ledgers",
+  "bank",
   "owed",
   "look",
-  "bank",
   "recent",
   "partners",
   "folds",

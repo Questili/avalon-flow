@@ -3343,8 +3343,7 @@ it.effect("settles only the failure notices whose request ran again", () =>
       leadName: "Chief of staff",
     };
     yield* bridge.failed({ orgId, wakeupId, lane, outcome: "retrying", cause: "unknown" });
-    const original =
-      "Chief of staff couldn't start: something went wrong that Avalon Flow doesn't recognise.";
+    const original = "Chief of staff couldn't start.";
     const snapshot = (yield* posted).map((row) => row.body);
     assert.deepStrictEqual(snapshot, [`${original} Trying again in a moment.`]);
     const unrelated = KinWakeupId.make("unrelated");

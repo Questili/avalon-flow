@@ -333,8 +333,8 @@ describe("the Money summary", () => {
     expect(kinMoneyAgent(leads.slice(0, 2))?.name).toBe("Chief of staff");
   });
 
-  it("puts outstanding work before bank setup", () => {
-    expect(KIN_MONEY_BLOCKS.slice(0, 5)).toEqual(["ledgers", "owed", "look", "bank", "recent"]);
+  it("puts In the bank at the top ahead of Owed and To look at", () => {
+    expect(KIN_MONEY_BLOCKS.slice(0, 5)).toEqual(["ledgers", "bank", "owed", "look", "recent"]);
   });
 
   it("keeps the settings of Kin's own money lists for the computer", () => {

@@ -175,16 +175,17 @@ describe("KinHostStatusPart", () => {
         />
       </AppAtomRegistryProvider>,
     );
-    const section = page.getByRole("region", { name: "Recent notices" });
-    await section.getByText(/^Agents/).click();
-    await expect.element(section.getByText(body)).toBeVisible();
-    await expect.element(section.getByText("Now: Failing")).toBeVisible();
-    await expect.element(section.getByRole("button", { name: "Open Agents" })).toBeVisible();
+    await page.getByRole("button", { name: /Recent notices/ }).click();
+    await page
+      .getByText(/^Agents/)
+      .last()
+      .click();
+    await expect.element(page.getByText(body)).toBeVisible();
+    await expect.element(page.getByText("Now: Failing")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Open Agents" })).toBeVisible();
     answer({ rows: [fine("agents")] });
-    await expect.element(section.getByText("Now: Fine")).toBeVisible();
-    await expect
-      .element(section.getByRole("button", { name: "Open Agents" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Now: Fine")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Open Agents" })).not.toBeInTheDocument();
     expect(screen.container.querySelector("details[open]")).not.toBeNull();
   });
 

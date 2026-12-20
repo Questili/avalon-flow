@@ -31,24 +31,27 @@ import { useNavigation } from "@react-navigation/native";
 import { EnvironmentId, type KinLeadsListResult, type KinOrgId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { AppBar } from "../../components/ui/AppBar";
+import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListRow } from "../../components/ui/ListRow";
-import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
+import { RowPressable } from "../../components/ui/RowPressable";
+import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { KinInboxPage } from "./components/KinScreenState";
+import { KinScrollView } from "./components/KinScrollView";
+import { KinScreenState } from "./components/KinScreenState";
 import { KinStatusChip } from "./components/KinStatusChip";
 import { KinWaitingAsk } from "./components/KinWaitingAsk";
 import { KinWaitsForRow } from "./components/KinWaitsForRow";
@@ -62,11 +65,12 @@ type LeadsResult = AsyncResult.AsyncResult<KinLeadsListResult, unknown> | null;
 const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
 
 /**
- * Waiting on you, split into Needs you (oldest first: approvals, questions, decisions) and
- * Waiting on others (stalled elevated above covered, plus read-only teammate folds).
+ * Waiting on you: cohesive single-tap cards for approvals, questions and decisions, followed by
+ * Waiting on others when relevant. Count sits inline in the header; Dismiss all lives in `...`.
  */
 export function KinWaitingScreen() {
   const navigation = useNavigation();
+  const gt = useGT();
   const m = useMessages();
   const inbox = useKinInbox();
   const { host, retry, reread } = inbox;
@@ -95,6 +99,21 @@ export function KinWaitingScreen() {
   const [dismissDone, setDismissDone] = useState<string | null>(null);
   const [dismissProblem, setDismissProblem] = useState<string | null>(null);
   const nowMs = useNowMinuteMs();
+
+  const readyView = state._tag === "ready" ? selectKinInboxView(state.inbox.value) : null;
+  const waitingTotal = readyView?.waiting.length ?? 0;
+  const viewerPersonId = orgId === null ? null : kinMeIn(host, orgId);
+  // The questions Dismiss all would take: the viewer's own, not what waits on someone else.
+  const questions =
+    readyView === null || orgId === null || viewerPersonId === null
+      ? 0
+      : readyView.waiting.filter(
+          (item) =>
+            item.orgId === orgId && item.reason === "question" && item.personId === viewerPersonId,
+        ).length;
+  // One question has its own Dismiss on its card; two or more can go at once.
+  const offerDismiss = state._tag === "ready" && canDismissAll && orgId !== null && questions >= 2;
+
   const runDismissAll = async (targetEnvId: EnvironmentId, targetOrgId: KinOrgId) => {
     if (!appAtomRegistry.get(kinClient.asksDismissAll.permissionAtom(targetEnvId))) {
       setDismissProblem(m(KIN_DISMISS_ALL.refused));
@@ -119,305 +138,341 @@ export function KinWaitingScreen() {
       setDismissProblem(kinDismissAllProblem(squashAtomCommandFailure(result), m).text);
     }
   };
-  return (
-    <KinInboxPage title={KIN_WAITING_TITLE} state={state} onRetry={retry}>
-      {(ready) => {
-        const view = selectKinInboxView(ready.inbox.value);
-        const rows = kinChatListRows(view, directory, paused);
-        const chatGroups = kinChatListGroups(rows, view, nowMs);
-        const waitingOnOthersChats = chatGroups.waitingOnOthers.flatMap((row) => {
-          const status = chatGroups.statuses.get(row);
-          return status === "stalled" || status === "covered" ? [{ row, status }] : [];
-        });
-        const isWaitsForStalled = (group: KinWaitsForGroup) =>
-          group.items.some((item) => {
-            const createdAt = Date.parse(item.createdAt);
-            return !Number.isNaN(createdAt) && nowMs - createdAt >= KIN_WAITS_FOR_STALLED_MS;
-          });
-        const orderedWaitsFor = [...view.waitsFor].sort(
-          (a, b) => Number(isWaitsForStalled(b)) - Number(isWaitsForStalled(a)),
-        );
-        const viewerPersonId = orgId === null ? null : kinMeIn(host, orgId);
-        // The questions Dismiss all would take: the viewer's own, not what waits on someone else.
-        const questions =
-          orgId === null || viewerPersonId === null
-            ? 0
-            : view.waiting.filter(
-                (item) =>
-                  item.orgId === orgId &&
-                  item.reason === "question" &&
-                  item.personId === viewerPersonId,
-              ).length;
-        // One question has its own Dismiss on its card; two or more can go at once.
-        const offerDismiss = canDismissAll && orgId !== null && questions >= 2;
-        const askDismissAll = () => {
-          if (orgId === null) return;
-          if (kinHostLink(host) === "offline") {
-            Dialog.alert(m(KIN_DISMISS_ALL.title), m(KIN_DISMISS_ALL.offline));
-            return;
-          }
-          void Dialog.confirm({
-            title: m(KIN_DISMISS_ALL.title),
-            message: `${m(KIN_DISMISS_ALL.open(questions))} ${m(KIN_DISMISS_ALL.detail)}`,
-            cancelText: m(KIN_DISMISS_ALL.cancel),
-            confirmText: m(KIN_DISMISS_ALL.dismiss),
-            destructive: true,
-            onConfirm: () => {
-              void runDismissAll(ready.environmentId, orgId);
+
+  const askDismissAll = () => {
+    if (state._tag !== "ready" || orgId === null) return;
+    if (kinHostLink(host) === "offline") {
+      Dialog.alert(m(KIN_DISMISS_ALL.title), m(KIN_DISMISS_ALL.offline));
+      return;
+    }
+    void Dialog.confirm({
+      title: m(KIN_DISMISS_ALL.title),
+      message: `${m(KIN_DISMISS_ALL.open(questions))} ${m(KIN_DISMISS_ALL.detail)}`,
+      cancelText: m(KIN_DISMISS_ALL.cancel),
+      confirmText: m(KIN_DISMISS_ALL.dismiss),
+      destructive: true,
+      onConfirm: () => {
+        void runDismissAll(state.environmentId, orgId);
+      },
+    });
+  };
+
+  const headerTitle =
+    waitingTotal > 0 ? `${KIN_WAITING_TITLE} · ${waitingTotal}` : KIN_WAITING_TITLE;
+  const headerMenus: ReadonlyArray<AppBarMenu> = offerDismiss
+    ? [
+        {
+          title: gt`More actions`,
+          icon: "ellipsis",
+          items: [
+            {
+              id: "dismiss-all",
+              title: m(KIN_DISMISS_ALL.action),
+              icon: "xmark.circle",
+              destructive: true,
+              disabled: dismissing,
+              onPress: askDismissAll,
             },
-          });
-        };
-        const othersCount =
-          waitingOnOthersChats.length +
-          orderedWaitsFor.reduce((total, group) => total + group.items.length, 0);
-        const anyOthersStalled =
-          waitingOnOthersChats.some(({ status }) => status === "stalled") ||
-          orderedWaitsFor.some(isWaitsForStalled);
-        const othersSection =
-          othersCount === 0 ? null : (
-            <View className="gap-3 pt-2">
-              <View accessibilityRole="header" className="flex-row items-center gap-2 px-1">
-                <Text
-                  textRole="caption"
-                  className={cn(
-                    "min-w-0 flex-1 font-t3-semibold",
-                    anyOthersStalled ? "text-warning-foreground" : "text-foreground-muted",
+          ],
+        },
+      ]
+    : [];
+
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={headerTitle}
+        onBack={() => navigation.goBack()}
+        {...(headerMenus.length === 0 ? {} : { menus: headerMenus })}
+      />
+      <ScreenContent surface="screen">
+        <KinScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: 8,
+            paddingBottom: 28,
+            gap: 12,
+          }}
+        >
+          <KinScreenState state={state} onRetry={retry}>
+            {(ready) => {
+              const view = readyView ?? selectKinInboxView(ready.inbox.value);
+              const rows = kinChatListRows(view, directory, paused);
+              const chatGroups = kinChatListGroups(rows, view, nowMs);
+              const waitingOnOthersChats = chatGroups.waitingOnOthers.flatMap((row) => {
+                const status = chatGroups.statuses.get(row);
+                return status === "stalled" || status === "covered" ? [{ row, status }] : [];
+              });
+              const isWaitsForStalled = (group: KinWaitsForGroup) =>
+                group.items.some((item) => {
+                  const createdAt = Date.parse(item.createdAt);
+                  return !Number.isNaN(createdAt) && nowMs - createdAt >= KIN_WAITS_FOR_STALLED_MS;
+                });
+              const orderedWaitsFor = [...view.waitsFor].sort(
+                (a, b) => Number(isWaitsForStalled(b)) - Number(isWaitsForStalled(a)),
+              );
+              const othersCount =
+                waitingOnOthersChats.length +
+                orderedWaitsFor.reduce((total, group) => total + group.items.length, 0);
+              const anyOthersStalled =
+                waitingOnOthersChats.some(({ status }) => status === "stalled") ||
+                orderedWaitsFor.some(isWaitsForStalled);
+              const othersSection =
+                othersCount === 0 ? null : (
+                  <View className="gap-3 pt-2">
+                    <View accessibilityRole="header" className="flex-row items-center gap-2 px-1">
+                      <Text
+                        textRole="caption"
+                        className={cn(
+                          "min-w-0 flex-1 font-t3-semibold",
+                          anyOthersStalled ? "text-warning-foreground" : "text-foreground-muted",
+                        )}
+                      >
+                        {KIN_THREAD_GROUP_COPY.waitingOnOthers}
+                      </Text>
+                      <Text
+                        textRole="caption"
+                        className={cn(
+                          "tabular-nums",
+                          anyOthersStalled
+                            ? "font-t3-medium text-warning-foreground"
+                            : "text-foreground-muted",
+                        )}
+                      >
+                        {othersCount}
+                      </Text>
+                    </View>
+                    {waitingOnOthersChats.length === 0 ? null : (
+                      <ListSection>
+                        {waitingOnOthersChats.map(({ row, status }) => {
+                          const stalled = status === "stalled";
+                          const description = row.paused
+                            ? m(KIN_PAUSED_CHAT.label)
+                            : row.working
+                              ? "Working…"
+                              : row.author === null
+                                ? row.preview
+                                : `${row.author}: ${row.preview}`;
+                          return (
+                            <ListRow
+                              key={row.chat.chatId}
+                              leading={
+                                <SymbolView
+                                  name={stalled ? "exclamationmark.triangle" : "clock"}
+                                  size={20}
+                                  tintColorClassName={
+                                    stalled ? "accent-warning-foreground" : "accent-icon-muted"
+                                  }
+                                  type="monochrome"
+                                />
+                              }
+                              label={row.view.title ?? row.chat.title ?? ""}
+                              description={description}
+                              {...(stalled
+                                ? {
+                                    meta: (
+                                      <View className="flex-row pt-0.5">
+                                        <KinStatusChip
+                                          tone="warning"
+                                          label={KIN_THREAD_GROUP_COPY.stalled}
+                                        />
+                                      </View>
+                                    ),
+                                  }
+                                : { detail: KIN_THREAD_GROUP_COPY.covered })}
+                              onPress={() =>
+                                navigation.navigate("KinChat", {
+                                  environmentId: ready.environmentId,
+                                  orgId: row.chat.orgId,
+                                  chatId: row.chat.chatId,
+                                })
+                              }
+                            />
+                          );
+                        })}
+                      </ListSection>
+                    )}
+                    {orderedWaitsFor.map((group) => {
+                      const stalled = isWaitsForStalled(group);
+                      return (
+                        <KinFoldSection
+                          key={group.personId}
+                          title={KIN_WAITS_FOR_COPY.fold(group.name, group.items.length)}
+                          summary={
+                            stalled ? KIN_THREAD_GROUP_COPY.stalled : KIN_THREAD_GROUP_COPY.covered
+                          }
+                        >
+                          {group.items.map((item) => {
+                            const row = kinWaitingRowView(
+                              item,
+                              ready.inbox.value.chats,
+                              agentNames,
+                            );
+                            return (
+                              <KinWaitsForRow
+                                key={item.waitingId}
+                                row={row}
+                                detail={kinWaitsForDetail(item, row.asking !== null)}
+                                when={formatKinTime(new Date(item.createdAt))}
+                              />
+                            );
+                          })}
+                        </KinFoldSection>
+                      );
+                    })}
+                  </View>
+                );
+              const dismissFeedback = (
+                <>
+                  {dismissDone === null ? null : (
+                    <Text
+                      textRole="footnote"
+                      accessibilityLiveRegion="polite"
+                      className="px-1 text-foreground-muted"
+                    >
+                      {dismissDone}
+                    </Text>
                   )}
-                >
-                  {KIN_THREAD_GROUP_COPY.waitingOnOthers}
-                </Text>
-                <Text
-                  textRole="caption"
-                  className={cn(
-                    "tabular-nums",
-                    anyOthersStalled
-                      ? "font-t3-medium text-warning-foreground"
-                      : "text-foreground-muted",
-                  )}
-                >
-                  {othersCount}
-                </Text>
-              </View>
-              {waitingOnOthersChats.length === 0 ? null : (
-                <ListSection>
-                  {waitingOnOthersChats.map(({ row, status }) => {
-                    const stalled = status === "stalled";
-                    const description = row.paused
-                      ? m(KIN_PAUSED_CHAT.label)
-                      : row.working
-                        ? "Working…"
-                        : row.author === null
-                          ? row.preview
-                          : `${row.author}: ${row.preview}`;
-                    return (
-                      <ListRow
-                        key={row.chat.chatId}
-                        leading={
+                  {dismissProblem === null ? null : <ErrorBanner message={dismissProblem} />}
+                </>
+              );
+              if (view.waiting.length === 0) {
+                return (
+                  <>
+                    {dismissFeedback}
+                    <EmptyState
+                      variant="plain"
+                      title="Nothing is waiting on you."
+                      detail="Approvals and questions from your agents show up here."
+                    />
+                    {othersSection}
+                  </>
+                );
+              }
+              const openChat = (item: (typeof view.waiting)[number]) =>
+                navigation.navigate("KinChat", {
+                  environmentId: ready.environmentId,
+                  orgId: item.orgId,
+                  chatId: item.chatId,
+                  ...(item.messageId === null ? {} : { message: item.messageId }),
+                });
+              const waitingRows = view.waiting.map((item) => {
+                const row = kinWaitingRowView(item, ready.inbox.value.chats, agentNames);
+                const ask = row.asking === null ? kinWaitingAskView(item, nowMs) : null;
+                return { item, row, ask };
+              });
+              return (
+                <>
+                  {dismissFeedback}
+                  {waitingRows.map(({ item, row, ask }) => {
+                    if (ask !== null) {
+                      return (
+                        <ListSection key={item.waitingId}>
+                          <KinWaitingAsk
+                            ask={ask}
+                            row={row}
+                            item={item}
+                            viewerPersonId={kinMeIn(host, item.orgId)}
+                            environmentId={ready.environmentId}
+                            direct={kinChatDirect(
+                              ready.inbox.value.chats.find((chat) => chat.chatId === item.chatId),
+                            )}
+                            onReread={reread}
+                          />
+                        </ListSection>
+                      );
+                    }
+                    const when = formatKinTime(new Date(row.createdAt));
+                    const iconName =
+                      row.asking !== null ? "questionmark.bubble" : "exclamationmark.circle";
+                    const cardBody = (
+                      <>
+                        <View className="mt-0.5 self-start">
                           <SymbolView
-                            name={stalled ? "exclamationmark.triangle" : "clock"}
+                            name={iconName}
                             size={20}
                             tintColorClassName={
-                              stalled ? "accent-warning-foreground" : "accent-icon-muted"
+                              row.asking !== null
+                                ? "accent-icon-muted"
+                                : "accent-warning-foreground"
                             }
                             type="monochrome"
                           />
-                        }
-                        label={row.view.title ?? row.chat.title ?? ""}
-                        description={description}
-                        {...(stalled
-                          ? {
-                              meta: (
-                                <View className="flex-row pt-0.5">
-                                  <KinStatusChip
-                                    tone="warning"
-                                    label={KIN_THREAD_GROUP_COPY.stalled}
-                                  />
-                                </View>
-                              ),
-                            }
-                          : { detail: KIN_THREAD_GROUP_COPY.covered })}
-                        onPress={() =>
-                          navigation.navigate("KinChat", {
-                            environmentId: ready.environmentId,
-                            orgId: row.chat.orgId,
-                            chatId: row.chat.chatId,
-                          })
-                        }
-                      />
+                        </View>
+                        <View className="min-w-0 flex-1 gap-1">
+                          <View className="flex-row items-baseline gap-2">
+                            <Text
+                              textRole="caption"
+                              numberOfLines={1}
+                              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
+                            >
+                              {row.label} · {row.chatTitle}
+                            </Text>
+                            <Text
+                              textRole="caption"
+                              className="shrink-0 text-foreground-muted tabular-nums"
+                            >
+                              {when}
+                            </Text>
+                          </View>
+                          <Text
+                            textRole="body"
+                            numberOfLines={3}
+                            className="font-t3-medium text-foreground"
+                          >
+                            {row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
+                          </Text>
+                          {row.excerpt === null ? null : (
+                            <Text
+                              textRole="footnote"
+                              numberOfLines={3}
+                              className="text-foreground-secondary"
+                            >
+                              {row.excerpt}
+                            </Text>
+                          )}
+                          {row.asking === null ? null : (
+                            <Text textRole="caption" className="text-foreground-muted">
+                              {row.asking}
+                            </Text>
+                          )}
+                        </View>
+                      </>
+                    );
+                    return (
+                      <ListSection key={item.waitingId}>
+                        {row.opensChat ? (
+                          <RowPressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${row.label}, ${row.chatTitle}. ${row.text ?? ""}`}
+                            onPress={() => openChat(item)}
+                            className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
+                          >
+                            {cardBody}
+                            <SymbolView
+                              name="chevron.right"
+                              size={13}
+                              tintColorClassName="accent-icon-muted"
+                              type="monochrome"
+                            />
+                          </RowPressable>
+                        ) : (
+                          <View className="flex-row items-center gap-3 bg-grouped-card px-4 py-3">
+                            {cardBody}
+                          </View>
+                        )}
+                      </ListSection>
                     );
                   })}
-                </ListSection>
-              )}
-              {orderedWaitsFor.map((group) => {
-                const stalled = isWaitsForStalled(group);
-                return (
-                  <KinFoldSection
-                    key={group.personId}
-                    title={KIN_WAITS_FOR_COPY.fold(group.name, group.items.length)}
-                    summary={
-                      stalled ? KIN_THREAD_GROUP_COPY.stalled : KIN_THREAD_GROUP_COPY.covered
-                    }
-                  >
-                    {group.items.map((item) => {
-                      const row = kinWaitingRowView(item, ready.inbox.value.chats, agentNames);
-                      return (
-                        <KinWaitsForRow
-                          key={item.waitingId}
-                          row={row}
-                          detail={kinWaitsForDetail(item, row.asking !== null)}
-                          when={formatKinTime(new Date(item.createdAt))}
-                        />
-                      );
-                    })}
-                  </KinFoldSection>
-                );
-              })}
-            </View>
-          );
-        const needsHeader =
-          view.waiting.length === 0 && !offerDismiss ? null : (
-            <View accessibilityRole="header" className="flex-row items-center gap-2 px-1">
-              <Text
-                textRole="caption"
-                className="min-w-0 flex-1 font-t3-semibold text-warning-foreground"
-              >
-                {KIN_THREAD_GROUP_COPY.needsYou}
-              </Text>
-              {view.waiting.length === 0 ? null : (
-                <Text
-                  textRole="caption"
-                  className="font-t3-medium text-warning-foreground tabular-nums"
-                >
-                  {view.waiting.length}
-                </Text>
-              )}
-              {offerDismiss ? (
-                <Button
-                  tone="text"
-                  size="compact"
-                  label={m(KIN_DISMISS_ALL.action)}
-                  disabled={dismissing}
-                  loading={dismissing}
-                  onPress={askDismissAll}
-                />
-              ) : null}
-            </View>
-          );
-        const dismissFeedback = (
-          <>
-            {dismissDone === null ? null : (
-              <Text
-                textRole="footnote"
-                accessibilityLiveRegion="polite"
-                className="px-1 text-foreground-muted"
-              >
-                {dismissDone}
-              </Text>
-            )}
-            {dismissProblem === null ? null : <ErrorBanner message={dismissProblem} />}
-          </>
-        );
-        if (view.waiting.length === 0) {
-          return (
-            <>
-              {dismissFeedback}
-              <EmptyState
-                variant="plain"
-                title="Nothing is waiting on you."
-                detail="Approvals and questions from your agents show up here."
-              />
-              {othersSection}
-            </>
-          );
-        }
-        const openChat = (item: (typeof view.waiting)[number]) =>
-          navigation.navigate("KinChat", {
-            environmentId: ready.environmentId,
-            orgId: item.orgId,
-            chatId: item.chatId,
-            ...(item.messageId === null ? {} : { message: item.messageId }),
-          });
-        const waitingRows = view.waiting.map((item) => {
-          const row = kinWaitingRowView(item, ready.inbox.value.chats, agentNames);
-          const ask = row.asking === null ? kinWaitingAskView(item, nowMs) : null;
-          return { item, row, ask };
-        });
-        const asks = waitingRows.filter(({ row, ask }) => row.asking !== null || ask !== null);
-        const plain = waitingRows.filter(({ row, ask }) => row.asking === null && ask === null);
-        return (
-          <>
-            {needsHeader}
-            {dismissFeedback}
-            {asks.map(({ item, row, ask }) => (
-              <ListSection key={item.waitingId}>
-                {row.opensChat ? (
-                  <ListRow
-                    icon="questionmark.bubble"
-                    label={`${row.label} · ${row.chatTitle}`}
-                    description={row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
-                    detail={formatKinTime(new Date(row.createdAt))}
-                    meta={<KinWaitingExcerpt text={row.excerpt} />}
-                    onPress={() => openChat(item)}
-                  />
-                ) : (
-                  // A co-owner's owner-level ask lives in the owner's chat: answered here, not opened.
-                  <View className="bg-grouped-card">
-                    <ListRowLayout
-                      icon="questionmark.bubble"
-                      label={`${row.label} · ${row.chatTitle}`}
-                      description={row.text ?? undefined}
-                      detail={formatKinTime(new Date(row.createdAt))}
-                      meta={<KinWaitingExcerpt text={row.excerpt} />}
-                    />
-                  </View>
-                )}
-                {row.asking !== null ? (
-                  <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
-                    {row.asking}
-                  </Text>
-                ) : ask === null ? null : (
-                  <KinWaitingAsk
-                    ask={ask}
-                    item={item}
-                    viewerPersonId={kinMeIn(host, item.orgId)}
-                    environmentId={ready.environmentId}
-                    direct={kinChatDirect(
-                      ready.inbox.value.chats.find((chat) => chat.chatId === item.chatId),
-                    )}
-                    onReread={reread}
-                  />
-                )}
-              </ListSection>
-            ))}
-            {plain.length === 0 ? null : (
-              <ListSection>
-                {plain.map(({ item, row }) => (
-                  <ListRow
-                    key={item.waitingId}
-                    icon="exclamationmark.circle"
-                    label={`${row.label} · ${row.chatTitle}`}
-                    description={row.text ?? KIN_CHAT_COPY.openChatWith(row.chatTitle)}
-                    detail={formatKinTime(new Date(row.createdAt))}
-                    meta={<KinWaitingExcerpt text={row.excerpt} />}
-                    onPress={() => openChat(item)}
-                  />
-                ))}
-              </ListSection>
-            )}
-            {othersSection}
-          </>
-        );
-      }}
-    </KinInboxPage>
-  );
-}
-
-/** A draft's or doc's first lines under its row, so it can be read before the answer. */
-function KinWaitingExcerpt(props: { readonly text: string | null }) {
-  if (props.text === null) return null;
-  return (
-    <Text textRole="footnote" numberOfLines={3} className="text-foreground-secondary">
-      {props.text}
-    </Text>
+                  {othersSection}
+                </>
+              );
+            }}
+          </KinScreenState>
+        </KinScrollView>
+      </ScreenContent>
+    </View>
   );
 }

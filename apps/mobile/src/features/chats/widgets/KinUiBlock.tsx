@@ -255,7 +255,12 @@ function Rows({
           </View>
         ))
       ) : (
-        <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerClassName="grow">
+        <ScrollView
+          horizontal
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="grow"
+        >
           <View
             className="grow"
             style={{ minWidth: columns.length * 124 - 12 + (selectable ? 108 : 0) }}

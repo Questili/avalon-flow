@@ -23,6 +23,7 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
+import { IconButton } from "../../components/ui/IconButton";
 import { KinChangeReview } from "./KinChangeReview";
 import type { FieldSend } from "./KinSpaceFieldValues";
 import { KinSpaceInlineList } from "./KinSpaceInline";
@@ -72,10 +73,10 @@ function RegisterActions({ kit, commands }: { kit: RecordKit; commands: KinRegis
           }}
         />
       ) : (
-        commands.actions.map((action) => (
+        commands.actions.map((action, index) => (
           <Button
             fullWidth
-            tone="outline"
+            tone={index === 0 ? "primary" : "secondary"}
             key={action.id}
             label={action.label}
             disabled={state.busy || state.saved}
@@ -207,11 +208,9 @@ function ChildTable({ kit, table }: { kit: RecordKit; table: KinSpaceChildTable 
           {total}
         </Text>
         {child.can.add && writable.length > 0 && !adding ? (
-          <Button
-            tone="text"
-            size="compact"
+          <IconButton
             icon="plus"
-            label={kit.m(KIN_SPACE_COPY.addRow)}
+            accessibilityLabel={kit.m(KIN_SPACE_COPY.addRow)}
             disabled={child.busy !== null}
             onPress={() => {
               setEditing(null);
