@@ -228,7 +228,7 @@ export const kinChatsSettleAfterHours = (
   profile?.chatsSettleAfterHours ?? KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS;
 
 /** Whether a row is the viewer's direct chat with the company's main (Chief of staff) agent. */
-export function kinIsMainDeskChat(row: KinChatListRow, mainAgentId: KinAgentId | null): boolean {
+function kinIsMainDeskChat(row: KinChatListRow, mainAgentId: KinAgentId | null): boolean {
   if (row.company || mainAgentId === null || row.chat.kind !== "direct") return false;
   return row.chat.members.some(
     (member) =>
@@ -242,7 +242,7 @@ export function kinIsMainDeskChat(row: KinChatListRow, mainAgentId: KinAgentId |
  * Whether a row is a record-linked Discuss breakout (task, invoice, or record thread).
  * Company chat and plain human directs/groups are never classified as breakouts.
  */
-export function kinIsBreakoutChat(row: KinChatListRow): boolean {
+function kinIsBreakoutChat(row: KinChatListRow): boolean {
   if (row.company) return false;
   const { chat } = row;
   return (

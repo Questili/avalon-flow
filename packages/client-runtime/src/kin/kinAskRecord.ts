@@ -62,7 +62,7 @@ export function kinAskName(key: string, number: unknown) {
 }
 
 /** Infers the record sheet kind from a key's prefix when the caller didn't supply one. */
-export function kinAskRecordKind(key: string): KinAskRecordKind {
+function kinAskRecordKind(key: string): KinAskRecordKind {
   const prefix = key.trim().toUpperCase().split("-", 1)[0] ?? "";
   if (prefix === "W" || prefix === "D") return "task";
   if (prefix === "C") return "client";

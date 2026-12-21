@@ -60,7 +60,9 @@ describe("the hosted app's way to a recovery code", () => {
     );
     {
       await using screen = await render(connect);
-      await expect.element(screen.getByRole("button", { name: "Connect a server" })).toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: "Enter pairing code" }))
+        .toBeVisible();
       expect(screen.getByRole("button", { name: "Use a recovery code" }).elements()).toEqual([]);
     }
     using _hosted = hostedHere();

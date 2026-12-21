@@ -268,7 +268,7 @@ it("keeps a pairing link's bad-token message and mounts the pairing page only on
     await using screen = await render(<RouterProvider router={router} />, { router: false });
     await expect.element(screen.getByRole("alert")).toBeVisible();
     await expect
-      .element(screen.getByRole("textbox", { name: "Pairing token" }))
+      .element(screen.getByRole("textbox", { name: "Pairing code" }))
       .toHaveValue("expired-pairing-token");
     await expect.element(screen.getByRole("button", { name: "Use a recovery code" })).toBeVisible();
     expect(document.body.textContent).not.toContain("Your access");
