@@ -552,7 +552,7 @@ export function kinShareLink(
 }
 
 export const KIN_INVITE_PHONE_NOTE =
-  'It opens in a browser, or in the phone app: on its first screen they tap "Join a team".';
+  'It opens in a browser, or in the phone app: on its first screen they tap "Join with a link".';
 
 /** QR code, live join status, and expiry copy shared by web and mobile invite screens. */
 export const KIN_INVITE_QR_COPY = {

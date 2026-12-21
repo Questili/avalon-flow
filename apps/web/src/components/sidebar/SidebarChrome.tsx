@@ -2,6 +2,7 @@ import { KinSettingsIcon, useKinSettingsLabel } from "../../kin/KinSettingsIcon"
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  BookOpenIcon,
   ChartNoAxesColumnIcon,
   CircleDotIcon,
   SettingsIcon,
@@ -256,9 +257,13 @@ function SidebarUtilityItem({
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   openSettings,
+  openGuides,
+  guidesLabel,
   hostWarnings,
 }: {
   openSettings: (() => void) | undefined;
+  openGuides: (() => void) | undefined;
+  guidesLabel: string | undefined;
   hostWarnings: boolean;
 }) {
   const navigate = useNavigate();
@@ -297,6 +302,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
     void navigate({ to: "/settings" });
   };
 
+  const handleGuidesClick = () => {
+    closeMobileSidebar();
+    openGuides?.();
+  };
+
   const handleUsageClick = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -322,11 +332,20 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : noCoding ? (
-        <SidebarUtilityItem
-          icon={<KinSettingsIcon />}
-          label={kinSettingsLabel}
-          onClick={handleSettingsClick}
-        />
+        <>
+          <SidebarUtilityItem
+            icon={<KinSettingsIcon />}
+            label={kinSettingsLabel}
+            onClick={handleSettingsClick}
+          />
+          {openGuides !== undefined ? (
+            <SidebarUtilityItem
+              icon={<BookOpenIcon />}
+              label={guidesLabel ?? gt`Guides`}
+              onClick={handleGuidesClick}
+            />
+          ) : null}
+        </>
       ) : (
         <>
           <SidebarUtilityItem
@@ -377,11 +396,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
   openSettings,
+  openGuides,
+  guidesLabel,
   hostWarnings = true,
 }: {
   isElectron: boolean;
   /** For a list without coding threads: its own Settings, no pull requests, issues or usage. */
   openSettings?: () => void;
+  /** Optional Guides button beside Settings in Kin's sidebar footer. */
+  openGuides?: () => void;
+  guidesLabel?: string;
   /** False for a session that runs nothing on this host and doesn't update it. */
   hostWarnings?: boolean;
 }) {
@@ -393,7 +417,12 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         {hostWarnings ? <SidebarUpdateArchitectureWarning /> : null}
       </div>
       <div className={cn(isElectron && "drag-region")}>
-        <SidebarUtilityMenu openSettings={openSettings} hostWarnings={hostWarnings} />
+        <SidebarUtilityMenu
+          openSettings={openSettings}
+          openGuides={openGuides}
+          guidesLabel={guidesLabel}
+          hostWarnings={hostWarnings}
+        />
       </div>
     </SidebarFooter>
   );

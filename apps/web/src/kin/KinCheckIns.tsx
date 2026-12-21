@@ -39,6 +39,7 @@ import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
+import { KinGuideLink } from "./KinGuideLink";
 import { kinClient, refreshKinBriefs } from "./kinClient";
 import {
   KinSettingsField,
@@ -119,9 +120,12 @@ export function KinCheckInsPage(props: KinWorkTarget) {
   return (
     <KinSettingsPage
       purpose={
-        value === null
-          ? KIN_CHECK_INS.detail
-          : `${KIN_CHECK_INS.detail} ${KIN_CHECK_INS.zone(value.zone)}`
+        <>
+          {value === null
+            ? KIN_CHECK_INS.detail
+            : `${KIN_CHECK_INS.detail} ${KIN_CHECK_INS.zone(value.zone)}`}{" "}
+          <KinGuideLink context="check-ins" />
+        </>
       }
       action={
         canAdd ? (

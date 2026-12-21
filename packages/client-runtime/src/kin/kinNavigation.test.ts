@@ -370,12 +370,12 @@ describe("kinSettingsGroups", () => {
     expect(kinSettingsPageOf("team", delegated)).toBe("profile");
   });
 
-  it("keeps the phone's Settings to the day's rows: Company for the owner level, mail rules for a teammate", () => {
-    // Sections and Deals are the owner level's, for their switches; mail rules are paused,
-    // resumed and looked into on the day, though a lead proposes each one in chat.
-    const owner = ["team", "agents", "memory", "company", "mailRules", "host", "stop"];
+  it("keeps the phone's Settings to the day's rows: Company for the owner level, Connections for everyone", () => {
+    // Sections and Deals are the owner level's, for their switches; Connections holds each person's
+    // mailbox and mail rules in one place under Workspace, matching web.
+    const owner = ["team", "agents", "memory", "company", "mailbox", "host", "stop"];
     expect(kinPhoneSettingsRows(ROLES.owner)).toEqual({
-      you: ["profile", "notifications", "appearance", "mailbox"],
+      you: ["profile", "notifications", "appearance"],
       company: owner,
     });
     expect(kinPhoneSettingsRows(ROLES.coOwner).company).toEqual(owner);
@@ -390,12 +390,11 @@ describe("kinSettingsGroups", () => {
       "aiAccounts",
     ]);
     expect(kinPhoneSettingsRows({ ...ROLES.member, aiAccounts: true }).company).toEqual([
-      "mailRules",
+      "mailbox",
     ]);
-    // Clients on or off, a teammate's Company is their own mail rules (the row draws only for a
-    // mailbox holder): no read-only Deals.
-    expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["mailRules"]);
-    expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["mailRules"]);
+    // Clients on or off, a teammate's Workspace holds Connections (their own mailbox + mail rules).
+    expect(kinPhoneSettingsRows(ROLES.member).company).toEqual(["mailbox"]);
+    expect(kinPhoneSettingsRows(ROLES.lead).company).toEqual(["mailbox"]);
   });
 
   it("gives a teammate on the phone the Company rows of what an owner handed them", () => {
@@ -416,19 +415,19 @@ describe("kinSettingsGroups", () => {
         aiAccounts: true,
       }).company;
     };
-    expect(rowsFor([])).toEqual(["mailRules"]);
-    expect(rowsFor(["books", "files"])).toEqual(["mailRules"]);
-    expect(rowsFor(["people"])).toEqual(["team", "mailRules"]);
-    expect(rowsFor(["agents"])).toEqual(["agents", "rules", "mailRules"]);
-    expect(rowsFor(["company"])).toEqual(["company", "mailRules", "host", "stop"]);
-    // Connections are set up on the computer, for owners too: the phone lists no page for them.
-    expect(rowsFor(["connections"])).toEqual(["mailRules"]);
+    expect(rowsFor([])).toEqual(["mailbox"]);
+    expect(rowsFor(["books", "files"])).toEqual(["mailbox"]);
+    expect(rowsFor(["people"])).toEqual(["team", "mailbox"]);
+    expect(rowsFor(["agents"])).toEqual(["agents", "rules", "mailbox"]);
+    expect(rowsFor(["company"])).toEqual(["company", "mailbox", "host", "stop"]);
+    // Company connections are set up on the computer: the phone keeps the unified Connections row.
+    expect(rowsFor(["connections"])).toEqual(["mailbox"]);
     expect(rowsFor(["people", "agents", "company", "connections"])).toEqual([
       "team",
       "agents",
       "company",
       "rules",
-      "mailRules",
+      "mailbox",
       "host",
       "stop",
     ]);
@@ -496,9 +495,14 @@ describe("Settings in three groups", () => {
     ]);
     const phone = kinPhoneSettingsSections(kinPhoneSettingsRows({ ownerLevel: false }));
     expect(phone.map((one) => [one.id, one.items])).toEqual([
-      ["account", ["profile", "notifications", "appearance", "mailbox"]],
-      ["workspace", ["mailRules"]],
+      ["account", ["profile", "notifications", "appearance"]],
+      ["workspace", ["mailbox"]],
     ]);
+    // Help & guides is always reachable for any signed-in viewer.
+    expect(kinSettingsPageOf("guides", groups)).toBe("guides");
+    expect(
+      kinSettingsPageOf("guides", kinSettingsGroups({ ...ROLES.member, notifications: false })),
+    ).toBe("guides");
     // A deep link to an old page still lands, with its group known.
     expect(kinSettingsSectionOf("memory")).toBe("teamAgents");
     expect(kinSettingsSectionOf("rules")).toBe("workspace");

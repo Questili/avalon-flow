@@ -31,6 +31,7 @@ import { isMacPlatform } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinConfirm } from "../KinConfirm";
+import { KinGuideLink } from "../KinGuideLink";
 import { useKinLeaveGuard } from "../KinFormDiscard";
 import { useNowMinuteMs } from "../useKinClock";
 import { kinClient } from "../kinClient";
@@ -99,7 +100,13 @@ function KinRulesBody({ environmentId, orgId }: KinSettingsTarget) {
       ? kinRulesProblem(squashAtomCommandFailure(result), KIN_RULES_COPY.loadFailed, "browser")
       : null;
     return (
-      <KinSettingsPage purpose={KIN_RULES_COPY.purpose}>
+      <KinSettingsPage
+        purpose={
+          <>
+            {KIN_RULES_COPY.purpose} <KinGuideLink context="rules" />
+          </>
+        }
+      >
         <KinSettingsSection>
           {problem === null ? (
             <KinSettingsLoading rows={4} />
@@ -130,7 +137,13 @@ function KinRulesBody({ environmentId, orgId }: KinSettingsTarget) {
   };
   return (
     <div className="contents" onKeyDown={onKeyDown}>
-      <KinSettingsPage purpose={KIN_RULES_COPY.purpose}>
+      <KinSettingsPage
+        purpose={
+          <>
+            {KIN_RULES_COPY.purpose} <KinGuideLink context="rules" />
+          </>
+        }
+      >
         {view.changed === null ? null : (
           <KinRulesCurrent changed={view.changed} onTakeCurrent={() => editor.takeCurrent(read)} />
         )}

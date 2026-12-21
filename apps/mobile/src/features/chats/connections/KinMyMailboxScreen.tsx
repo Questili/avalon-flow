@@ -8,6 +8,7 @@ import {
   kinMyMailboxLine,
   kinOwnMailboxReads,
 } from "@t3tools/client-runtime/kin/kinConnections";
+import { KIN_SETTINGS_PAGE_TITLES } from "@t3tools/client-runtime/kin/kinNavigation";
 import type { KinConnectionId, KinConnectionPreset, KinOwnMailbox } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -22,6 +23,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { KinGuideLink } from "../components/KinGuideLink";
 import { KinFoldSection } from "../components/KinWorkPieces";
 import { KinScrollView } from "../components/KinScrollView";
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -29,6 +31,7 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import { kinConnectionBrandKind } from "@t3tools/client-runtime/kin/kinConnectionBrand";
 import { KinConnectionIcon } from "./KinConnectionIcon";
+import { KinMailRulesSettingsRow } from "./KinMailRules";
 import { kinSignInInApp, kinSignInReturn } from "./kinConnectionSignIn";
 import { KinOwnConnectionsSection } from "./KinOwnConnections";
 import {
@@ -46,7 +49,7 @@ export function KinMyMailboxScreen({ route }: StaticScreenProps<KinConnectionsPa
   const m = useMessages();
   const target = decodeConnectionsTarget(route.params);
   return target === null ? (
-    <KinConnectionsMissing title={m(COPY.title)} />
+    <KinConnectionsMissing title={m(KIN_SETTINGS_PAGE_TITLES.connections)} />
   ) : (
     <MyMailbox params={route.params} target={target} />
   );
@@ -166,13 +169,14 @@ function MyMailbox(props: {
   });
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={m(COPY.title)} onBack={() => navigation.goBack()} />
+      <AppBar title={m(KIN_SETTINGS_PAGE_TITLES.connections)} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
+          <KinGuideLink context="connections" environmentId={environmentId} orgId={orgId} />
           {problem === null ? null : <Notice tone="danger" message={problem} />}
           {view === null || line === null ? (
             AsyncResult.isFailure(result) ? (
@@ -230,6 +234,7 @@ function MyMailbox(props: {
               )}
             </>
           )}
+          <KinMailRulesSettingsRow environmentId={environmentId} orgId={orgId} sectionTitle="" />
           {view === null ? null : (
             <KinOwnConnectionsSection
               params={props.params}

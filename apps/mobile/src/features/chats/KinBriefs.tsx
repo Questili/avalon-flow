@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
+import { View } from "react-native";
 
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
@@ -34,6 +35,7 @@ import {
   KinWorkToggleRow,
   useKinAskBeforeDiscard,
 } from "./components/KinWorkPieces";
+import { KinGuideLink } from "./components/KinGuideLink";
 import { refreshScheduledCheckIn, KinCheckInRows, KinClockRow, useCheckIns } from "./KinCheckIns";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./KinWorkFormScreens";
 import { kinClient, refreshKinBriefs } from "./state/kinClient";
@@ -153,6 +155,9 @@ function Briefs(
           )}
         </>
       )}
+      <View className="px-4 py-2">
+        <KinGuideLink context="check-ins" environmentId={props.environmentId} orgId={props.orgId} />
+      </View>
     </SettingsSection>
   );
 }

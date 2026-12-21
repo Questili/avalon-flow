@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_SEARCH, KIN_SEARCH_LIMIT, kinSearchHit } from "@t3tools/client-runtime/kin/kinDocs";
+import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import {
   KIN_SETTINGS_PAGE_TITLES,
   kinSettingsGroups,
@@ -8,6 +9,7 @@ import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
+  BookOpenIcon,
   BotIcon,
   BrainIcon,
   FileTextIcon,
@@ -238,6 +240,19 @@ export function useKinPalette(input: {
         // As the list's Add teammate: the Team page opens with its form up.
         appAtomRegistry.set(kinTeamAddRequestAtom, true);
         openKinSettings(router.history, "team");
+      },
+    });
+  }
+
+  if (kinNewLead !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:kin-guides",
+      searchTerms: ["kin", "guides", "help", "how", "onboarding", "setup", "checklist", "support"],
+      title: m(KIN_GUIDE_COPY.helpAndGuides),
+      icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openKinSettings(router.history, "guides");
       },
     });
   }

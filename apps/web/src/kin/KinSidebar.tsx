@@ -1,4 +1,6 @@
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
+import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
+import { useMessages } from "gt-react";
 import { kinClient } from "./kinClient";
 import { kinHostTarget, useKinHost } from "./useKinHost";
 import { KinComputerAttention } from "./KinSettingsIcon";
@@ -15,6 +17,7 @@ import { KinNewLeadButton } from "./KinNewLeadButton";
 /** The app sidebar while Kin is the open list: the same chrome as threads, over Kin's chats. */
 export function KinSidebar() {
   const router = useRouter();
+  const m = useMessages();
   const attention = useKinComputerAttention(kinClient, kinHostTarget(useKinHost()));
   return (
     <>
@@ -41,6 +44,8 @@ export function KinSidebar() {
         <SidebarChromeFooter
           isElectron={hasDesktopWindowChrome}
           openSettings={() => openKinSettings(router.history)}
+          openGuides={() => openKinSettings(router.history, "guides")}
+          guidesLabel={m(KIN_GUIDE_COPY.title)}
           hostWarnings={!isChatOnlySession()}
         />
       </KinComputerAttention>

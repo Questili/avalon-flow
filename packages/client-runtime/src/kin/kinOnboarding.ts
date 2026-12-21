@@ -1,0 +1,154 @@
+/**
+ * First-run onboarding models shared by web and phone:
+ * - Owner live setup checklist derived from real workspace state.
+ * - Teammate role-aware welcome card with three everyday starting points.
+ */
+
+import { msg } from "gt-i18n";
+
+export type KinSetupStepId = "company" | "ai-account" | "chief-chat" | "teammate" | "connection";
+
+export type KinSetupStepAction =
+  | "settings:company"
+  | "settings:providers"
+  | "open:chief"
+  | "settings:team"
+  | "settings:connections";
+
+export interface KinSetupStep {
+  readonly id: KinSetupStepId;
+  readonly title: string;
+  readonly detail: string;
+  readonly done: boolean;
+  readonly action: KinSetupStepAction;
+  readonly actionLabel: string;
+}
+
+export interface KinOwnerSetupChecklist {
+  readonly steps: readonly KinSetupStep[];
+  readonly completed: number;
+  readonly total: number;
+  readonly allDone: boolean;
+}
+
+export interface KinOwnerSetupSignals {
+  readonly companyReady: boolean;
+  readonly aiSignedIn: boolean;
+  readonly chiefChatted: boolean;
+  readonly teammateInvited: boolean;
+  readonly connectionAdded: boolean;
+  /** False on surfaces that cannot open host provider sign-in directly. */
+  readonly canManageProviders?: boolean;
+}
+
+export interface KinTeammateWelcomeAction {
+  readonly id: "chief" | "tasks" | "notifications";
+  readonly title: string;
+  readonly detail: string;
+}
+
+export const KIN_ONBOARDING_COPY = {
+  ownerTitle: msg("Set up your workspace"),
+  ownerSubtitle: msg("Finish these steps to get your team and agents running smoothly."),
+  ownerAllDone: msg("Your workspace is all set up."),
+  chiefStarterPrompt: msg("Give me a quick overview of how you can help run our company here."),
+  hideFromHome: msg("Hide"),
+  reopenInGuides: msg("You can reopen this anytime in Guides."),
+  openGuides: msg("Open Guides"),
+  teammateTitle: msg("Welcome to Avalon Flow"),
+  teammateSubtitle: msg("Here are three quick ways to get started with your team."),
+  teammateDismiss: msg("Got it"),
+  stepDoneLabel: msg("Done"),
+  progress: (completed: number, total: number) => `${completed} / ${total}`,
+} as const;
+
+export function kinOwnerSetupChecklist(signals: KinOwnerSetupSignals): KinOwnerSetupChecklist {
+  const steps: KinSetupStep[] = [
+    {
+      id: "company",
+      title: msg("Company name & country"),
+      detail: msg("Sets your currency, timezone, and workspace identity."),
+      done: signals.companyReady,
+      action: "settings:company",
+      actionLabel: msg("Set up"),
+    },
+    ...(signals.canManageProviders === false
+      ? []
+      : [
+          {
+            id: "ai-account" as const,
+            title: msg("Sign in to an AI account"),
+            detail: msg("Powers your Chief of staff and specialist agents."),
+            done: signals.aiSignedIn,
+            action: "settings:providers" as const,
+            actionLabel: msg("Connect"),
+          },
+        ]),
+    {
+      id: "chief-chat",
+      title: msg("Say hello to your Chief of staff"),
+      detail: msg("Ask for a daily brief, a new task, or a quick draft."),
+      done: signals.chiefChatted,
+      action: "open:chief",
+      actionLabel: msg("Open chat"),
+    },
+    {
+      id: "teammate",
+      title: msg("Invite a teammate"),
+      detail: msg("Share chats and Spaces with only the access each person needs."),
+      done: signals.teammateInvited,
+      action: "settings:team",
+      actionLabel: msg("Invite"),
+    },
+    {
+      id: "connection",
+      title: msg("Connect mail or GitHub"),
+      detail: msg("Let agents read incoming mail, spot bills, and help in repos."),
+      done: signals.connectionAdded,
+      action: "settings:connections",
+      actionLabel: msg("Connect"),
+    },
+  ];
+  const completed = steps.filter((step) => step.done).length;
+  return {
+    steps,
+    completed,
+    total: steps.length,
+    allDone: completed === steps.length,
+  };
+}
+
+export function kinTeammateWelcomeActions(input: {
+  readonly hasTasks: boolean;
+}): readonly KinTeammateWelcomeAction[] {
+  return [
+    {
+      id: "chief",
+      title: msg("Message Chief of staff"),
+      detail: msg("Ask a question, draft an update, or hand off a task."),
+    },
+    ...(input.hasTasks
+      ? [
+          {
+            id: "tasks" as const,
+            title: msg("View your tasks"),
+            detail: msg("See what is assigned to you and what is due soon."),
+          },
+        ]
+      : []),
+    {
+      id: "notifications",
+      title: msg("Notifications & quiet hours"),
+      detail: msg("Choose when alerts reach you and when chats settle."),
+    },
+  ];
+}
+
+/** Per-person, per-company key so dismissing onboarding on one account never hides it on another. */
+export function kinOnboardingDismissKey(
+  environmentId: string,
+  orgId: string,
+  personId: string,
+): string {
+  return `${environmentId}:${orgId}:${personId}`;
+}

@@ -41,6 +41,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { KinMemoryEntry } from "./KinMemoryScreen";
+import { KinOnboardingCard } from "./KinOnboardingCard";
 import { KinTeamEntry } from "./KinTeamScreen";
 import { KinWorkEntry } from "./KinWorkScreen";
 import { KinAvatar } from "./components/KinAvatar";
@@ -245,6 +246,13 @@ function KinChatsForHost({
           <>
             {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
               <KinJoinedName
+                environmentId={state.environmentId}
+                orgId={orgId}
+                personId={myPersonId}
+              />
+            ) : null}
+            {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
+              <KinOnboardingCard
                 environmentId={state.environmentId}
                 orgId={orgId}
                 personId={myPersonId}

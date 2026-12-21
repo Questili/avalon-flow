@@ -468,6 +468,7 @@ export function KinWaitingBody(
     readonly showHeading?: boolean;
     readonly hideEmptyOnNarrow?: boolean;
     readonly emptyDescription?: string;
+    readonly above?: React.ReactNode;
     readonly below?: React.ReactNode;
     readonly hasBelowItems?: boolean;
   },
@@ -501,6 +502,7 @@ export function KinWaitingBody(
             caughtUp && "flex-1",
           )}
         >
+          {props.above}
           <KinWaitingContent
             environmentId={props.environmentId}
             view={view}

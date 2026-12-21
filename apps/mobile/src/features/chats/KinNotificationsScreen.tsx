@@ -15,6 +15,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { subscribeAppActive } from "../../lib/appState";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { KinScrollView } from "./components/KinScrollView";
+import { KinChatsSettleRows } from "./KinChatsSettleRows";
 import { KinQuietHoursRows } from "./KinQuietHoursRows";
 import { openKinNotificationSettings } from "./notifications/installKinNotifications";
 import { useKinInbox } from "./state/useKinInbox";
@@ -93,7 +94,10 @@ export function KinNotificationsScreen() {
             </View>
           </SettingsSection>
           {here !== null && profiles !== null && myPersonId !== null ? (
-            <KinQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
+            <>
+              <KinQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
+              <KinChatsSettleRows {...here} profiles={profiles} personId={myPersonId} />
+            </>
           ) : null}
         </KinScrollView>
       </ScreenContent>

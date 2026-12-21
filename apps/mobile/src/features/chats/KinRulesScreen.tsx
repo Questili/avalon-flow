@@ -46,6 +46,7 @@ import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
+import { KinGuideLink } from "./components/KinGuideLink";
 import {
   KinGateView,
   KinFoldSection,
@@ -212,6 +213,9 @@ function KinRulesBody({ environmentId, orgId }: KinRulesTarget) {
         )
       ) : (
         <>
+          <View className="px-2">
+            <KinGuideLink context="rules" environmentId={environmentId} orgId={orgId} />
+          </View>
           {view.empty ? (
             <Text textRole="footnote" className="px-2 text-foreground-muted">
               {KIN_RULES_COPY.empty}

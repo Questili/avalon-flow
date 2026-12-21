@@ -10,10 +10,10 @@ import { KIN_ONLY } from "../../lib/kinOnly";
 export const kinOnlyConnectCopy = (gt: GT) =>
   KIN_ONLY
     ? {
-        title: gt`Connect my computer`,
+        title: gt`Join with pairing code`,
         action: gt`Connect`,
-        caption: gt`Computer pairing QR code`,
-        footer: gt`On your computer, open Settings → Sharing & access → Authorized clients to get the address and pairing code.`,
+        caption: gt`Host pairing QR code`,
+        footer: gt`On the host computer, open Settings → Advanced → Sharing & access to get the address and pairing code.`,
       }
     : null;
 

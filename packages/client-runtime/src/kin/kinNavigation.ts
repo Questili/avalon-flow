@@ -206,7 +206,8 @@ export type KinSettingsPage =
   | "memory"
   | "rules"
   | "company"
-  | "host";
+  | "host"
+  | "guides";
 
 const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "profile",
@@ -222,6 +223,7 @@ const KIN_SETTINGS_PAGES: ReadonlyArray<KinSettingsPage> = [
   "rules",
   "company",
   "host",
+  "guides",
 ];
 
 export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>> = {
@@ -238,6 +240,7 @@ export const KIN_SETTINGS_PAGE_TITLES: Readonly<Record<KinSettingsPage, string>>
   rules: KIN_RULES_COPY.title,
   company: "Company details",
   host: "Avalon Flow's computer",
+  guides: msg("Help & guides"),
 };
 
 /**
@@ -431,7 +434,7 @@ export function kinPhoneSettingsRows(input: {
   readonly company: ReadonlyArray<KinPhoneSettingsRow>;
 } {
   return {
-    you: ["profile", "notifications", "appearance", "mailbox"],
+    you: ["profile", "notifications", "appearance"],
     company: input.ownerLevel
       ? [
           "team",
@@ -440,7 +443,7 @@ export function kinPhoneSettingsRows(input: {
           "memory",
           "company",
           ...(input.rules === true ? (["rules"] as const) : []),
-          "mailRules",
+          "mailbox",
           "host",
           "stop",
         ]
@@ -449,7 +452,7 @@ export function kinPhoneSettingsRows(input: {
           ...(input.agents === true ? (["agents"] as const) : []),
           ...(input.company === true ? (["company"] as const) : []),
           ...(input.rules === true ? (["rules"] as const) : []),
-          "mailRules",
+          "mailbox",
           ...(input.company === true ? (["host", "stop"] as const) : []),
         ],
   };
@@ -486,7 +489,6 @@ const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSec
   profile: "account",
   notifications: "account",
   appearance: "account",
-  mailbox: "account",
   team: "teamAgents",
   agents: "teamAgents",
   aiAccounts: "teamAgents",
@@ -495,6 +497,7 @@ const KIN_PHONE_ROW_SECTION: Readonly<Record<KinPhoneSettingsRow, KinSettingsSec
   rules: "workspace",
   sections: "workspace",
   deals: "workspace",
+  mailbox: "workspace",
   mailRules: "workspace",
   host: "workspace",
   stop: "workspace",
@@ -654,6 +657,7 @@ export function kinSettingsPageOf(
   raw: string | undefined,
   groups: ReadonlyArray<KinSettingsGroup>,
 ): KinSettingsPage {
+  if (raw === "guides") return "guides";
   // A hub's own address (`workspace`, `activity`) opens its first tab this person may open.
   if (isKinSettingsHub(raw) && !KIN_SETTINGS_PAGES.some((one) => one === raw)) {
     const first = groups.flatMap((group) => group.hubs).find((hub) => hub.id === raw)?.pages[0];

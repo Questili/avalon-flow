@@ -1,7 +1,7 @@
 import { msg } from "gt-react-native";
 
-export const CONNECT_TO_TEAM = msg("Connect my computer");
-export const KIN_JOIN_TEAM = msg("Join a team");
+export const CONNECT_TO_TEAM = msg("Join with pairing code");
+export const KIN_JOIN_TEAM = msg("Join with a link");
 
 /** What the owner reads at a dead end in a Kin-only app, where there are no environments to manage. */
 export const KIN_ONLY_NO_HOST = {

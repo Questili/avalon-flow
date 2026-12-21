@@ -26,6 +26,7 @@ import { KinFilePreviewHost } from "./KinFilePreview";
 import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { KinProfileSheetGate } from "./KinProfileSheetGate";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
+import { KinOnboardingCard } from "./KinOnboardingCard";
 import { KinTodayDueSection, useKinTodayDue } from "./KinToday";
 import { KinUpdatedLine } from "./KinUpdatedLine";
 import { KinWaitingBody } from "./KinWaitingPage";
@@ -168,6 +169,7 @@ function KinHomeLanding(props: KinWorkTarget) {
       {...props}
       showHeading
       hideEmptyOnNarrow
+      above={<KinOnboardingCard {...props} />}
       emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
       hasBelowItems={hasDue}
       below={
