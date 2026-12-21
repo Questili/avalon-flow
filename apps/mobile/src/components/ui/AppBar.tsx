@@ -78,16 +78,17 @@ function mailMenuItems(items: ReadonlyArray<AppBarMenuItem>): MailMenu["items"] 
 function KinAutoFitTitle(props: {
   readonly title: string;
   readonly style: ReturnType<typeof kinHeaderOptions>["headerTitleStyle"];
+  readonly reservedWidth: number;
 }) {
   const { width } = useWindowDimensions();
-  const itemsWidth = use(HeaderItemsWidthContext) ?? 160;
-  const maxWidth = Math.max(120, width - itemsWidth - 28);
+  const itemsWidth = use(HeaderItemsWidthContext) ?? 0;
+  const maxWidth = Math.max(112, width - Math.max(itemsWidth + 28, props.reservedWidth));
   return (
     <View
       accessible
       accessibilityRole="header"
       accessibilityLabel={props.title}
-      style={{ flexShrink: 1, maxWidth }}
+      style={{ width: maxWidth, overflow: "hidden" }}
     >
       <AppText
         numberOfLines={1}
@@ -95,7 +96,7 @@ function KinAutoFitTitle(props: {
         minimumFontScale={0.58}
         ellipsizeMode="tail"
         allowFontScaling={false}
-        style={props.style}
+        style={[props.style, { maxWidth }]}
         className="font-t3-bold text-foreground"
       >
         {props.title}
@@ -107,8 +108,9 @@ function KinAutoFitTitle(props: {
 function renderKinAutoFitTitle(
   title: string,
   style: ReturnType<typeof kinHeaderOptions>["headerTitleStyle"],
+  reservedWidth: number,
 ) {
-  return () => <KinAutoFitTitle title={title} style={style} />;
+  return () => <KinAutoFitTitle title={title} style={style} reservedWidth={reservedWidth} />;
 }
 
 export function AppBar(props: AppBarProps) {
@@ -248,6 +250,18 @@ export function AppBar(props: AppBarProps) {
     hasTitleMenu: Boolean(props.titleMenu?.items.length),
     hasTitleContent: props.titleContent !== undefined,
   });
+  const trailingCount =
+    entries.length +
+    (props.trailing ? 1 : 0) +
+    (props.confirm ? 1 : 0) +
+    (closeInspector ? 1 : 0) +
+    (search && search.placement === "top" ? 1 : 0);
+  const leadingCount =
+    (props.onClose || rootBack || splitBack || sidebarToggle || !listBeside ? 1 : 0) +
+    (splitBack && sidebarToggle ? 1 : 0);
+  const autoFitReservedWidth =
+    (leadingCount > 0 ? 16 + leadingCount * 48 + 8 : 16) +
+    (trailingCount > 0 ? 24 + trailingCount * 48 + 16 : 16);
   return (
     <>
       {headerSearch.observer}
@@ -257,6 +271,8 @@ export function AppBar(props: AppBarProps) {
           compactSearch ? menu : undefined,
           locale,
           screen.fontScale,
+          autoFitTitle,
+          autoFitReservedWidth,
         ]}
         options={{
           // The Duo needs its bar to dismiss the keyboard, and iPad may place search there.
@@ -273,7 +289,7 @@ export function AppBar(props: AppBarProps) {
           ...(isKinHeaderRoute(route?.name) && props.titleContent === undefined
             ? {
                 headerTitle: autoFitTitle
-                  ? renderKinAutoFitTitle(title, kinHeader.headerTitleStyle)
+                  ? renderKinAutoFitTitle(title, kinHeader.headerTitleStyle, autoFitReservedWidth)
                   : undefined,
               }
             : undefined),
