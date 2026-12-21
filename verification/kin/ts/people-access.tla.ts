@@ -1,7 +1,7 @@
 // People roles (owner/co_owner/member/removed), place permissions (clients/money/agents),
 // handover grants/revocations, and direct/group chat visibility.
-// Sources: KinPeople.ts (L436-451, L1652-1810, L2006-2312), KinAccess.ts (L29, L77-92),
-// KinHandovers.ts (L67-285), ChatSharing.ts (L85-137, L274-318).
+// Sources: apps/server/src/kin/people/KinPeople.ts (L432-447, L1648-1885, L1988-2111, L2166-2208),
+// KinAccess.ts, KinHandovers.ts, ChatSharing.ts.
 
 type Person = "p1" | "p2" | "p3";
 type Role = "owner" | "co_owner" | "member" | "removed";
@@ -21,11 +21,9 @@ let switchAgents: Record<Person, boolean> = { p1: true, p2: true, p3: false };
 let holdsBooks: Record<Person, boolean> = { p1: false, p2: false, p3: false };
 let holdsAgents: Record<Person, boolean> = { p1: false, p2: false, p3: false };
 
-// Chat memberships & visibility
-// - inOwnerTeamRoom: owner-level-only Team room (KinPeople.ts:2061-2112, 2164-2192)
-// - inPrivateOwnerChat: direct chat with an owner-only lead (KinPeople.ts:2115-2125, 2193)
-// - inSharedGroupChat: shared team group chat (ChatSharing.ts:85-137)
-let inOwnerTeamRoom: Record<Person, boolean> = { p1: true, p2: true, p3: false };
+// Chat memberships & visibility:
+// - inPrivateOwnerChat: direct chat with an owner-only lead (KinPeople.ts:2040-2050, 2088-2091)
+// - inSharedGroupChat: shared team group chat (ChatSharing.ts, KinPeople.ts:2055-2074)
 let inPrivateOwnerChat: Record<Person, boolean> = { p1: true, p2: true, p3: false };
 let inSharedGroupChat: Record<Person, boolean> = { p1: true, p2: true, p3: true };
 
@@ -51,55 +49,52 @@ const canKeepBooks = (p: Person): boolean =>
 const canManageTeam = (p: Person): boolean =>
   role[p] !== "removed" && hasLiveSession[p] && isOwnerLevel(p);
 
-const hasAnyChatAccess = (p: Person): boolean =>
-  inOwnerTeamRoom[p] || inPrivateOwnerChat[p] || inSharedGroupChat[p];
+const hasAnyChatAccess = (p: Person): boolean => inPrivateOwnerChat[p] || inSharedGroupChat[p];
 
 /**
- * KinPeople.setAccess promote (L2006-2125):
+ * KinPeople.setAccess promote (L1988-2050):
  * An owner-level caller promotes an active member to co_owner.
- * Calls Handovers.forget, joins Team room, and opens direct chats with leads.
+ * Calls Handovers.forget (L2022-2025) and opens direct chats with active leads (L2040-2050).
  */
 export const promoteMemberToCoOwner = (caller: Person, target: Person) => {
   if (!canManageTeam(caller)) return;
   if (role[target] !== "member") return;
   role[target] = "co_owner";
-  // Handovers.forget (KinPeople.ts:2044-2047): co_owner holds all at owner level, no leftover rows.
+  // Handovers.forget (KinPeople.ts:2022-2025): co_owner holds all at owner level, no leftover rows.
   holdsBooks[target] = false;
   holdsAgents[target] = false;
-  // Joins Team room & direct chats with leads (KinPeople.ts:2061-2125).
-  inOwnerTeamRoom[target] = true;
+  // Direct chats with leads open for the new co_owner (KinPeople.ts:2040-2050).
   inPrivateOwnerChat[target] = true;
 };
 
 /**
- * KinPeople.setAccess demote (L2030-2201):
+ * KinPeople.setAccess demote (L2012-2097):
  * An owner-level caller demotes an active co_owner to member.
- * Enforces keepOwner (L2034) and never demotes host owner (`access IS NOT 'owner'`, L2040).
- * Leaves Team room (L2164-2192) and closes ungranted direct lead chats (`closeUngranted`, L2193).
+ * Enforces keepOwner (L2016) and never demotes host owner (`access IS NOT 'owner'`, L2018).
+ * Advances shared floors on groups (L2055-2074) and closes ungranted direct lead chats (`closeUngranted`, L2088-2091).
  */
 export const demoteCoOwnerToMember = (caller: Person, target: Person) => {
   if (!canManageTeam(caller)) return;
   if (role[target] !== "co_owner") return;
-  // keepOwner (KinPeople.ts:436-451): at least one other active owner-level person must remain.
+  // keepOwner (KinPeople.ts:432-447): at least one other active owner-level person must remain.
   if (activeOwnerLevelCount() <= 1) return;
   role[target] = "member";
-  // Demoted co_owner returns to member switches without inheriting owner-only rooms/chats.
+  // Demoted co_owner returns to member switches without retaining owner-only direct lead chats.
   switchMoney[target] = false;
   switchAgents[target] = false;
-  inOwnerTeamRoom[target] = false;
   inPrivateOwnerChat[target] = false;
 };
 
 /**
- * KinPeople.removeAccess (L1652-1810):
+ * KinPeople.removeAccess (L1648-1885):
  * An owner-level caller removes an active person.
- * Enforces keepOwner (L1681: host owner p1 cannot be removed; last owner-level cannot be removed).
+ * Enforces keepOwner (host owner p1 cannot be removed; last owner-level cannot be removed).
  * Resets role, revokes sessions, forgets handovers, and removes from all direct & group chats.
  */
 export const removePersonAccess = (caller: Person, target: Person) => {
   if (!canManageTeam(caller)) return;
   if (role[target] === "removed") return;
-  // keepOwner (KinPeople.ts:436-451): host owner stays owner, and last owner-level cannot be removed.
+  // keepOwner (KinPeople.ts:432-447): host owner stays owner, and last owner-level cannot be removed.
   if (role[target] === "owner") return;
   if (isOwnerLevel(target) && activeOwnerLevelCount() <= 1) return;
 
@@ -110,15 +105,14 @@ export const removePersonAccess = (caller: Person, target: Person) => {
   switchAgents[target] = false;
   holdsBooks[target] = false;
   holdsAgents[target] = false;
-  inOwnerTeamRoom[target] = false;
   inPrivateOwnerChat[target] = false;
   inSharedGroupChat[target] = false;
 };
 
 /**
- * KinPeople.setPlaces + KinHandovers.switchPlaces (KinPeople.ts:2270-2312, KinHandovers.ts:80-128):
+ * KinPeople.setPlaces + KinHandovers.switchPlaces (KinPeople.ts:2166-2208, KinHandovers.ts):
  * An owner-level caller toggles clients, money, or agents access for an active member.
- * Turning money OFF also deletes the 'books' handover (KinHandovers.ts:110-112).
+ * Turning money OFF also deletes the 'books' handover.
  */
 export const setMemberPlace = (caller: Person, target: Person, place: Place, enabled: boolean) => {
   if (!canManageTeam(caller)) return;
@@ -132,7 +126,7 @@ export const setMemberPlace = (caller: Person, target: Person, place: Place, ena
     if (switchMoney[target] === enabled) return;
     switchMoney[target] = enabled;
     if (!enabled) {
-      // KinHandovers.switchPlaces (L110-112): Money taken back takes 'books' too.
+      // KinHandovers.switchPlaces: Money taken back takes 'books' too.
       holdsBooks[target] = false;
     }
     return;
@@ -142,9 +136,9 @@ export const setMemberPlace = (caller: Person, target: Person, place: Place, ena
 };
 
 /**
- * KinHandovers.give (L185-251):
+ * KinHandovers.give:
  * An owner-level caller grants a handover ('books' or 'agents') to an active member.
- * Granting 'books' automatically enables sees_money (L234-235).
+ * Granting 'books' automatically enables sees_money.
  */
 export const grantMemberHandover = (caller: Person, target: Person, thing: Handover) => {
   if (!canManageTeam(caller)) return;
@@ -160,7 +154,7 @@ export const grantMemberHandover = (caller: Person, target: Person, thing: Hando
 };
 
 /**
- * KinHandovers.takeBack (L185-251):
+ * KinHandovers.takeBack:
  * An owner-level caller revokes a handover from an active member.
  */
 export const revokeMemberHandover = (caller: Person, target: Person, thing: Handover) => {
@@ -176,7 +170,7 @@ export const revokeMemberHandover = (caller: Person, target: Person, thing: Hand
 };
 
 /**
- * Group chat membership change (ChatSharing.ts:85-137):
+ * Group chat membership change (ChatSharing.ts):
  * An owner-level caller adds or removes an active person in a shared group chat.
  */
 export const toggleSharedGroupMembership = (caller: Person, target: Person, joined: boolean) => {
@@ -221,15 +215,13 @@ export const ownerAndCoOwnerShareOwnerLevelAccess = () => {
       canSeeAgents(p) &&
       canKeepBooks(p) &&
       canManageTeam(p) &&
-      inOwnerTeamRoom[p] &&
       inPrivateOwnerChat[p]);
   return ok("p1") && ok("p2") && ok("p3");
 };
 
-/** Anyone below owner level (including a demoted co_owner) never retains private owner chats or Team room. */
+/** Anyone below owner level (including a demoted co_owner) never retains private owner direct lead chats. */
 export const demotedCoOwnerLosesPrivateOwnerChats = () => {
-  const ok = (p: Person): boolean =>
-    isOwnerLevel(p) || (!inOwnerTeamRoom[p] && !inPrivateOwnerChat[p]);
+  const ok = (p: Person): boolean => isOwnerLevel(p) || !inPrivateOwnerChat[p];
   return ok("p1") && ok("p2") && ok("p3");
 };
 

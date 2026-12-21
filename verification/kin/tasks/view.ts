@@ -4,14 +4,16 @@ type Vars = Record<string, Value>;
 export const title = "A task's life between people and agents";
 
 export const guide =
-  "Each box is who holds one task and where it stands. Each arrow is a hand-off or a step on it: you, Ana, Ben or the lead agent give it, its holder starts it or hands it back with a note, someone takes it back, it is marked done or reopened. Making it private, moving it into Ben's project, a change to its notes, and its late alert being held draw no arrow; the rules below say what each may change. Red boxes are where a rule below breaks.";
+  "Each box is who holds one task and where it stands. Each arrow is a hand-off or a step on it: you, Ana, Ben or the lead agent give it, its holder starts it, promotes the next teammate in alsoOn, or hands it back with a note, someone takes it back, it is marked done or reopened. Making it private, moving it into Ben's project, a change to its notes, and its late alert being held draw no arrow; the rules below say what each may change. Red boxes are where a rule below breaks.";
 
 export const rules: Record<string, string> = {
   HolderSees:
     "A task always has exactly one holder, who can always see it, whatever its alert, privacy or project.",
   NoPingPong:
     "The agent never gives a task back to someone who handed it back, unless something on it changed since or you said so.",
-  HelperSees: "A teammate also on a task can see it and is distinct from its holder.",
+  HelperSees: "Every teammate also on a task can see it and is distinct from its holder.",
+  NoDuplicateAlsoOn:
+    "A task's alsoOn list never names the same teammate twice and stays within its bound.",
   PrivateStaysPrivate:
     "A task you mark private can be seen by you, your co-owners, whoever holds it and anyone also on it.",
   DoneReversible: "A task marked done can always be reopened.",
@@ -41,6 +43,16 @@ export const variants = [
     name: "helper-cannot-see",
     breaks: "HelperSees",
     what: "someone also on the task cannot see it",
+  },
+  {
+    name: "holder-in-also-on",
+    breaks: "HelperSees",
+    what: "giving or promoting a task to someone in alsoOn leaves them in alsoOn alongside holding it",
+  },
+  {
+    name: "duplicate-also-on",
+    breaks: "NoDuplicateAlsoOn",
+    what: "adding a teammate already in alsoOn appends a duplicate entry",
   },
   {
     name: "hold-hides",
@@ -108,7 +120,12 @@ export const state = (vars: Vars) => {
     vars["state"] === "done" ? "done" : vars["state"] === "doing" ? "started" : "not started";
   const promised = String(vars["promised"] ?? "none");
   const owed = promised === "none" ? "" : `, promised to ${names[promised] ?? promised}`;
-  return `${holds[holder] ?? holder}, ${vars["kept"] === false ? "suggested" : where}${owed}`;
+  const rawAlsoOn = vars["alsoOn"];
+  const helpers = Array.isArray(rawAlsoOn)
+    ? rawAlsoOn.map((p) => names[String(p)] ?? String(p))
+    : [];
+  const withOthers = helpers.length === 0 ? "" : `, with ${helpers.join(" & ")}`;
+  return `${holds[holder] ?? holder}, ${vars["kept"] === false ? "suggested" : where}${withOthers}${owed}`;
 };
 
 export const step = (action: string, from: Vars, to: Vars) => {
@@ -127,14 +144,19 @@ export const step = (action: string, from: Vars, to: Vars) => {
       const giver = names[String(to["byPerson"])] ?? "Someone";
       return `${giver} ${giver === "You" ? "give" : "gives"} it to ${receiver}`;
     }
+    case "PromoteHelper": {
+      const receiver = names[String(to["holder"])] ?? String(to["holder"]);
+      return `${names[String(from["holder"])] ?? "Its holder"} steps off; ${receiver} becomes holder`;
+    }
     case "Keep":
       return "You keep it";
     case "HandBack":
       return `${names[String(from["holder"])] ?? "Its holder"} hands it back with a note`;
-    case "ChangeHelper":
-      return to["helper"] === "none"
-        ? "The teammate comes off the task"
-        : `${names[String(to["helper"])] ?? "A teammate"} is put on the task`;
+    case "SetAlsoOn": {
+      const raw = to["alsoOn"];
+      const list = Array.isArray(raw) ? raw.map((p) => names[String(p)] ?? String(p)) : [];
+      return list.length === 0 ? "Teammates come off alsoOn" : `${list.join(" & ")} set on alsoOn`;
+    }
     case "MakePrivate":
       return "You mark it private";
     case "Start":
@@ -159,7 +181,7 @@ export const charts = [
     guide:
       "Each box is who holds the task. Each arrow is a hand-off; each kept hand-off tells whoever receives it once. The agent never gives it straight back to someone who handed it back, unless something on it changed or you said so.",
     state: (vars: Vars) => holds[String(vars["holder"])] ?? String(vars["holder"]),
-    step: only(["Give", "HandBack"]),
+    step: only(["Give", "PromoteHelper", "HandBack"]),
   },
   {
     title: "Where it stands",
@@ -168,7 +190,7 @@ export const charts = [
     state: (vars: Vars) =>
       vars["state"] === "done" ? "Done" : vars["state"] === "doing" ? "Started" : "Not started",
     step: (action: string, from: Vars, to: Vars) =>
-      action === "Give" || action === "HandBack"
+      action === "Give" || action === "PromoteHelper" || action === "HandBack"
         ? "It changes hands"
         : only(["Start", "MarkDone", "Reopen"])(action, from, to),
   },

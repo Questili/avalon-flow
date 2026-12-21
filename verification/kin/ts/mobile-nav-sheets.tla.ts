@@ -1,7 +1,7 @@
 // The phone's Kin navigation on iOS and Android, checked with TLA-ts: the root stack, a chat's own
-// sheets, its approval dock and composer, and Back, a session end, a shell reset or a lost chat while
-// they are open. Two scenarios, chosen at the start so their states add: touch and teardown. Paths
-// are under apps/mobile/src/features/chats/ unless named.
+// sheets, inline cards (`widgets/KinChoiceCard.tsx`), composer, and Back, a session end, a shell
+// reset or a lost chat while they are open. Two scenarios, chosen at the start so their states add:
+// touch and teardown. Paths are under apps/mobile/src/features/chats/ unless named.
 
 // Every push needs the chat on top, so the stack is Home, then Settings or a chat, then at most one
 // details sheet over it: `settings`, `chat` and `above`. `routes()` names them as routes.tsx does.
@@ -12,18 +12,20 @@ type Env = "A" | "B";
 type ChatId = "c1" | "c2";
 type Msg = "m1" | "m2";
 type Card = "k1" | "k2";
+type CardState = "open" | "dismissed" | "settled";
 type Above = "none" | "KinGroup" | "KinLead";
 type Route = {
   name: "Home" | "KinChat" | "KinGroup" | "KinLead" | "SettingsKin";
   params?: { chatId: ChatId; environmentId: Env };
 };
 
-// Two chats in a row show a reply can't follow the person into the next one.
+// Two chats in a row show a reply or inline card edit can't follow the person into the next one.
 const MAX_OPENS = 2;
-// One thing done elsewhere per run (a deletion, a card answered, a session end, a reset, a loss).
+// One thing done elsewhere per run (a deletion, a card settled remotely, a session end, a reset, a loss).
 const MAX_OUTSIDE = 1;
-// c1 (on host A) holds m1, c2 (on host B) holds m2.
+// c1 (on host A) holds m1 and inline card k1; c2 (on host B) holds m2 and inline card k2.
 const CHAT_OF: Record<Msg, ChatId> = { m1: "c1", m2: "c2" };
+const CARD_CHAT: Record<Card, ChatId> = { k1: "c1", k2: "c2" };
 const HOST_OF: Record<ChatId, Env> = { c1: "A", c2: "B" };
 
 // oxlint-disable-next-line no-unassigned-vars -- TLA-ts starts an unassigned `let` at every value.
@@ -39,32 +41,31 @@ let ended: Record<Env, boolean> = { A: false, B: false };
 // Ghost: a lost chat's reset left something other than the list behind.
 let orphaned = false;
 
-// The mounted chat screen's own state: KinChatScreen.tsx L1192-1200 (`previewFile`, `actions`,
-// `receiptFor`, each its own useState), the composer (react/useKinComposerState.ts L137) and the
-// dock (components/KinApprovalDock.tsx L29). All of it lives in the KinChat route's screen, keyed
-// by `${environmentId}:${chatId}` (KinChatScreen.tsx L880-882), so it goes when the route goes.
+// Mounted chat screen state: KinChatScreen.tsx (`previewFile`, `actions`, `receiptFor`),
+// composer (useKinComposerState.ts), and inline cards (KinChoiceCard.tsx, kinChoicePresentation.ts).
+// Keyed by `${environmentId}:${chatId}` so all screen state unmounts cleanly with the route.
 let actionsFor: Msg | "none" = "none";
 let receiptFor: Msg | "none" = "none";
 let preview = false;
-let confirmOpen = false;
+let confirmFor: Card | "none" = "none";
+let editingCard: Card | "none" = "none";
 // The composer: empty, words typed, or answering a message (with or without words).
 let composer: Msg | "empty" | "draft" = "empty";
-let collapsed = true;
-let dockCurrent: Card | "none" = "none";
 
 let deleted: Record<Msg, boolean> = { m1: false, m2: false };
-let cardOpen: Record<Card, boolean> = { k1: true, k2: true };
+let cardState: Record<Card, CardState> = { k1: "open", k2: "open" };
 
 const sheetsOpen = () =>
   (actionsFor !== "none" ? 1 : 0) +
   (receiptFor !== "none" ? 1 : 0) +
   (preview ? 1 : 0) +
-  (confirmOpen ? 1 : 0);
+  (confirmFor !== "none" ? 1 : 0);
 const onChat = () => chat !== "none" && above === "none";
 // A presented sheet or alert takes every touch beneath it (KinPlainSheet.tsx `accessibilityViewIsModal`,
 // react-native-screens FormSheet; FilePreviewModal; Alert).
 const touchable = () => !backgrounded && onChat() && sheetsOpen() === 0;
 const inChat = (m: Msg) => chat === CHAT_OF[m];
+const cardInChat = (card: Card) => chat === CARD_CHAT[card];
 
 const routes = (): Array<Route> => {
   if (settings) return [{ name: "Home" }, { name: "SettingsKin" }];
@@ -74,7 +75,7 @@ const routes = (): Array<Route> => {
   return above === "none" ? shown : [...shown, { name: above, params }];
 };
 
-/** state/kinChatStack.ts L3-24, verbatim but for the route type. */
+/** state/kinChatStack.ts, verbatim but for the route type. */
 const CHAT_SCREENS = new Set(["KinChat", "KinGroup", "KinGroupForm"]);
 const kinStackWithoutChat = (
   state: { readonly routes: ReadonlyArray<Route> },
@@ -95,25 +96,9 @@ const unmountChat = () => {
   actionsFor = "none";
   receiptFor = "none";
   preview = false;
-  confirmOpen = false;
+  confirmFor = "none";
+  editingCard = "none";
   composer = "empty";
-  collapsed = true;
-  dockCurrent = "none";
-};
-
-/** Exact oldest-first dock order and position (client-runtime react/useKinChatDocks.ts L57-84). */
-const dockCards = (): Array<Card> => {
-  const out: Array<Card> = [];
-  if (cardOpen.k1) out.push("k1");
-  if (cardOpen.k2) out.push("k2");
-  return out;
-};
-const dockIndex = (): number => {
-  const items = dockCards();
-  if (items.length === 0) return -1;
-  if (dockCurrent === "none") return 0;
-  const found = items.indexOf(dockCurrent);
-  return found >= 0 ? found : 0;
 };
 
 // ── Navigation ─────────────────────────────────────────────────────────────────────────────
@@ -126,7 +111,7 @@ export const openChat = (id: ChatId) => {
   chat = id;
 };
 
-/** The app bar opens the agent's or group's details, a sheet route (routes.tsx L527-548). */
+/** The app bar opens the agent's or group's details, a sheet route (routes.tsx). */
 export const openDetails = (sheet: "KinGroup" | "KinLead") => {
   if (!touchable()) return;
   above = sheet;
@@ -145,7 +130,7 @@ export const openSettings = () => {
  * One run offers both platforms' Back, a superset of either phone.
  */
 export const back = (platform: Platform) => {
-  if (backgrounded || confirmOpen) return;
+  if (backgrounded || confirmFor !== "none") return;
   if (actionsFor !== "none") actionsFor = "none";
   else if (receiptFor !== "none") receiptFor = "none";
   else if (preview) preview = false;
@@ -161,41 +146,70 @@ export const resume = () => {
   backgrounded = false;
 };
 
-// ── The chat's sheets ──────────────────────────────────────────────────────────────────────
+// ── The chat's sheets & inline cards ───────────────────────────────────────────────────────
 
-/** Long-press opens the message's actions (KinChatScreen.tsx L1197-1198, L2341-2369). */
+/** Long-press opens the message's actions (KinChatScreen.tsx). */
 export const longPress = (m: Msg) => {
   if (!touchable() || !inChat(m) || deleted[m]) return;
   actionsFor = m;
 };
 
-/** A turn's receipt (L1791, L2370-2377). */
+/** A turn's receipt (KinChatScreen.tsx). */
 export const openReceipt = (m: Msg) => {
   if (!touchable() || !inChat(m)) return;
   receiptFor = m;
 };
 
-/** An attachment's preview (L2340). */
+/** An attachment's preview (KinChatScreen.tsx). */
 export const openPreview = () => {
   if (!touchable()) return;
   preview = true;
 };
 
-/** A confirm alert (components/ui/Dialog.tsx L17-27), here from the expanded docked card. */
-export const askConfirm = () => {
-  if (!touchable() || collapsed || dockIndex() < 0) return;
-  confirmOpen = true;
+/** Inline card edit on an open card in the current chat (`widgets/KinChoiceCard.tsx`). */
+export const startInlineCardEdit = (card: Card) => {
+  if (!touchable() || !cardInChat(card) || cardState[card] !== "open" || editingCard === card)
+    return;
+  editingCard = card;
 };
 
-/** The alert's buttons: Confirm settles the card shown, Cancel leaves it. */
+/** Discard inline card edit (`kinChoicePresentation.ts` `discardEdit`). */
+export const discardInlineCardEdit = () => {
+  if (!touchable() || editingCard === "none") return;
+  editingCard = "none";
+};
+
+/** Dismiss an open inline card in the current chat (`kinChoicePresentation.ts` `dismiss`). */
+export const dismissInlineCard = (card: Card) => {
+  if (!touchable() || !cardInChat(card) || cardState[card] !== "open") return;
+  cardState[card] = "dismissed";
+  if (editingCard === card) editingCard = "none";
+};
+
+/** Undo dismissal on a dismissed inline card in the current chat. */
+export const undismissInlineCard = (card: Card) => {
+  if (!touchable() || !cardInChat(card) || cardState[card] !== "dismissed") return;
+  cardState[card] = "open";
+};
+
+/** A confirm alert (apps/mobile/src/components/ui/Dialog.tsx), from an open inline card. */
+export const askConfirm = (card: Card) => {
+  if (!touchable() || !cardInChat(card) || cardState[card] !== "open") return;
+  confirmFor = card;
+};
+
+/** The alert's buttons: Confirm settles the open card (if not already settled remotely), Cancel leaves it. */
 export const answerConfirm = (yes: boolean) => {
-  if (!confirmOpen) return;
-  confirmOpen = false;
-  const shown = dockCards()[dockIndex()];
-  if (yes && shown !== undefined) cardOpen[shown] = false;
+  if (confirmFor === "none") return;
+  const target = confirmFor;
+  confirmFor = "none";
+  if (yes && cardState[target] === "open") {
+    cardState[target] = "settled";
+    if (editingCard === target) editingCard = "none";
+  }
 };
 
-/** Reply in the actions sheet closes it, then quotes the message (components/KinMessageSheet.tsx L203-211). */
+/** Reply in the actions sheet closes it, then quotes the message (components/KinMessageSheet.tsx). */
 export const sheetReply = () => {
   if (actionsFor === "none") return;
   const m = actionsFor;
@@ -203,14 +217,14 @@ export const sheetReply = () => {
   if (!deleted[m]) composer = m;
 };
 
-/** An "opens" row closes the sheet, then navigates (KinMessageSheet.tsx L229-237). */
+/** An "opens" row closes the sheet, then navigates (KinMessageSheet.tsx). */
 export const sheetOpensTarget = () => {
   if (actionsFor === "none") return;
   actionsFor = "none";
   above = "KinLead";
 };
 
-/** Swipe a posted message to reply (KinChatScreen.tsx L1785-1789). */
+/** Swipe a posted message to reply (KinChatScreen.tsx). */
 export const swipeReply = (m: Msg) => {
   if (!touchable() || !inChat(m) || deleted[m]) return;
   composer = m;
@@ -221,26 +235,10 @@ export const typeDraft = () => {
   composer = "draft";
 };
 
-/** Send or the reply chip's ×: the composer drops its reply (useKinComposerState.ts L209-248). */
+/** Send or the reply chip's ×: the composer drops its reply (useKinComposerState.ts). */
 export const sendOrClear = () => {
   if (!touchable() || composer === "empty") return;
   composer = "empty";
-};
-
-// ── The approval dock ──────────────────────────────────────────────────────────────────────
-
-export const toggleDock = () => {
-  if (!touchable() || dockIndex() < 0) return;
-  collapsed = !collapsed;
-};
-
-/** Next and Previous (useKinChatDocks.ts L104-127). */
-export const dockStep = (by: -1 | 1) => {
-  if (!touchable()) return;
-  const items = dockCards();
-  const next = dockIndex() + by;
-  if (next < 0 || next >= items.length) return;
-  dockCurrent = items[next]!;
 };
 
 // ── Elsewhere ──────────────────────────────────────────────────────────────────────────────
@@ -252,17 +250,18 @@ export const deletedElsewhere = (m: Msg) => {
   deleted[m] = true;
 };
 
-/** Another device answers a card: it leaves the dock (useKinChatDocks.ts L75). */
+/** Another device settles an inline card: closes any active inline editor on it (`KinChoiceCard.tsx`). */
 export const cardSettledElsewhere = (card: Card) => {
-  if (scenario !== "touch" || !cardOpen[card] || outside >= MAX_OUTSIDE) return;
+  if (scenario !== "touch" || cardState[card] === "settled" || outside >= MAX_OUTSIDE) return;
   outside += 1;
-  cardOpen[card] = false;
+  cardState[card] = "settled";
+  if (editingCard === card) editingCard = "none";
 };
 
 /**
  * A host ends this phone's session: its screens go, other hosts' stay (kinRevocationReset,
- * kinFormNavigation.ts L8-27, which keeps routes without a host such as Home and Settings), and
- * what the phone held of it with them (installKin.ts L64-77).
+ * kinFormNavigation.ts, which keeps routes without a host such as Home and Settings), and
+ * what the phone held of it with them (installKin.ts).
  */
 export const sessionEnds = (env: Env) => {
   if (scenario !== "teardown" || outside >= MAX_OUTSIDE) return;
@@ -273,7 +272,7 @@ export const sessionEnds = (env: Env) => {
   if (chat !== "none") unmountChat();
 };
 
-/** Kin becomes or stops being the whole app: Home afresh (kinHome.ts L78-85, kinShellReset). */
+/** Kin becomes or stops being the whole app: Home afresh (kinHome.ts, kinShellReset). */
 export const resetShell = () => {
   if (scenario !== "teardown" || outside >= MAX_OUTSIDE) return;
   outside += 1;
@@ -283,7 +282,7 @@ export const resetShell = () => {
 
 /**
  * The host says the chat is gone for this reader: rescue the draft, leave for the list
- * (KinChatScreen.tsx L958-973, `kinStackWithoutChat` with `kinListRoute()`).
+ * (KinChatScreen.tsx, `kinStackWithoutChat` with `kinListRoute()`).
  */
 export const chatLost = () => {
   if (scenario !== "teardown" || outside >= MAX_OUTSIDE || chat === "none") return;
@@ -308,20 +307,18 @@ export const backAlwaysUnwindsCleanly = () =>
   !(settings && chat !== "none") &&
   (!backgrounded || (chat === "none" && !settings));
 
-/** Nothing of a chat outlives its screen: no sheet, reply or draft for an ended host or a gone chat. */
+/** Nothing of a chat outlives its screen: no sheet, inline card edit, or draft for an ended host or a gone chat. */
 export const hostSwitchDismissesOpenSheetsAndDrafts = () =>
   chat === "none"
-    ? sheetsOpen() === 0 && composer === "empty" && dockCurrent === "none"
+    ? sheetsOpen() === 0 && composer === "empty" && editingCard === "none" && confirmFor === "none"
     : !ended[HOST_OF[chat]];
 
 /** The reply always quotes a message of the chat on screen. */
 export const swipeReplyTargetsValidMessageInCurrentChat = () =>
   composer === "empty" || composer === "draft" || chat === CHAT_OF[composer];
 
-/** The dock's position is -1 exactly when nothing waits, otherwise an open card. */
-export const approvalDockIndexAlwaysValid = () => {
-  const items = dockCards();
-  const index = dockIndex();
-  if (items.length === 0) return index === -1;
-  return index >= 0 && index < items.length && cardOpen[items[index]!];
-};
+/** Inline card editor and confirm dialog always target a card in the active chat, and never edit a closed card. */
+export const inlineCardStateMatchesActiveChat = () =>
+  (editingCard === "none" ||
+    (chat === CARD_CHAT[editingCard] && cardState[editingCard] === "open")) &&
+  (confirmFor === "none" || chat === CARD_CHAT[confirmFor]);

@@ -26,7 +26,10 @@ const MISE_JAVA = "java@temurin-21";
 
 const ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 
-/** The files each model stands for (its README's Covers), so a change to one asks to re-confirm it. */
+/**
+ * Files each TLC TLA+ model covers (matching its README's Covers).
+ * Wave 9 Space and client/UI TLA-ts specs live in `verification/kin/ts/*.tla.ts` (`scripts/kin-tla-ts.ts`).
+ */
 export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   send: [
     "apps/server/src/kin/connections/ConnectionsService.ts",
@@ -112,6 +115,8 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/work/teamView.ts",
     "apps/server/src/kin/pulse/senses/work.ts",
   ],
+  // Frozen: superseded by `ask` (see verification/kin/questions/README.md); retained here so
+  // historical re-confirmation coverage and check-changed tests remain consistent.
   questions: [
     "apps/server/src/kin/questions/openQuestions.ts",
     "apps/server/src/kin/questions/askPerson.ts",

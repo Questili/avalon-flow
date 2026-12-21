@@ -1,24 +1,25 @@
-// Send card lifecycle, Wave 3.3 inline edits ("Confirm edits"), ActionGateway claim/seal,
-// mid-send crash/resume, and Decline lesson refresh-and-append.
-// Sources: ConnectionsService.ts, Sending.ts, ActionGateway.ts, Operations.ts,
-// cardAnswers.ts, useKinChatDocks.ts, KinCards.tsx.
+// Send card lifecycle, inline edits ("Confirm edits"), viewer-scoped draft identity, dismissal,
+// ActionGateway claim/seal, mid-send crash/resume, and Decline lesson append.
+// Sources: ConnectionsService.ts, Sending.ts, ActionGateway.ts, Operations.ts, cardAnswers.ts,
+// kinChoicePresentation.ts, apps/web/src/kin/KinCards.tsx, KinChoiceCard.tsx.
 
 type Viewer = "owner" | "co_owner" | "member" | "removed";
 type Content = "draft" | "edited_a" | "edited_b";
 type AskState = "open" | "sending" | "sent" | "failed" | "declined" | "stale";
 type GatewayState = "held" | "claimed" | "ok" | "refused" | "error";
 type WorkerPhase = "idle" | "claimed" | "calling_provider" | "provider_accepted" | "done";
-type LessonPhase = "idle" | "asking" | "refreshed" | "saved";
+type LessonPhase = "idle" | "asking" | "saved";
 
-// Server ask & card state (kin_connection_asks + kin_widgets)
+// Server ask & inline card state (kin_connection_asks + kin_widgets)
 let askState: AskState = "open";
 let cardRevision = 1;
 let cardContent: Content = "draft";
 let sealedContent: Content = "draft";
 let confirmedContent: Content | "none" = "none";
 let confirmedBy: Viewer | "none" = "none";
+let dismissed = false;
 
-// ActionGateway seal & claim state (ActionGateway.ts:36-44, 227-233)
+// ActionGateway seal & claim state (ActionGateway.ts)
 let gatewayState: GatewayState = "held";
 let sealedCredGen = 1;
 let currentCredGen = 1;
@@ -30,33 +31,60 @@ let providerSendCount = 0;
 let providerSentContent: Content | "none" = "none";
 let crashCount = 0;
 
-// Client dock inline-editing state (useKinChatDocks.ts:95-144)
+// Inline card viewer-scoped editing state (kinChoicePresentation.ts `kinSendEditHeldKey`,
+// KinCards.tsx:973-1042, KinChoiceCard.tsx:792-873): held draft is keyed by (env, viewer, widgetId).
+let activeViewer: Viewer = "owner";
 let clientSeenRev = 1;
 let clientDraft: Content = "draft";
+let draftHolder: Viewer = "owner";
 
-// Decline optional instruction lesson state (KinCards.tsx:996-1030)
-// Server begins with an existing instruction; client cache begins stale (false).
+// Decline optional instruction lesson state (KinCards.tsx:985-1012 `instructionsAppendLine`):
+// Server appends atomically onto existing instructions without clobbering prior lines.
 let serverHasExistingInstruction = true;
 let serverHasDeclineLesson = false;
-let clientCachedExistingInstruction = false;
 let lessonPhase: LessonPhase = "idle";
 
 const isAuthorized = (viewer: Viewer): boolean => viewer === "owner" || viewer === "co_owner";
 
-/** Client edits draft in place; Confirm button switches to "Confirm edits" (useKinChatDocks.ts:102,132). */
-export const clientEditInline = (next: "edited_a" | "edited_b") => {
-  if (askState !== "open" || clientDraft === next) return;
-  clientDraft = next;
-};
-
-/** Client resets inline edits back to card's current words (useKinChatDocks.ts:135). */
-export const clientResetInline = () => {
-  if (askState !== "open" || clientDraft === cardContent) return;
+/**
+ * Active viewer switches (e.g. account/session switch or another authorized viewer opens the card).
+ * `kinSendEditHeldKey(env, viewerPersonId, widgetId)` isolates local drafts per viewer.
+ */
+export const switchViewer = (next: "owner" | "co_owner") => {
+  if (activeViewer === next) return;
+  activeViewer = next;
+  draftHolder = next;
+  clientSeenRev = cardRevision;
   clientDraft = cardContent;
 };
 
+/** Authorized active viewer edits draft inline; Confirm switches to "Confirm edits". */
+export const clientEditInline = (next: "edited_a" | "edited_b") => {
+  if (!isAuthorized(activeViewer)) return;
+  if (askState !== "open" || dismissed || clientDraft === next) return;
+  clientDraft = next;
+  draftHolder = activeViewer;
+};
+
+/** Active viewer discards local inline edits back to card's current words (`discardEdit`). */
+export const clientResetInline = () => {
+  if (askState !== "open" || clientDraft === cardContent) return;
+  clientDraft = cardContent;
+  draftHolder = activeViewer;
+};
+
+/** Authorized viewer dismisses an open inline card (`dismiss`); undo reopens while still open. */
+export const toggleDismiss = (viewer: Viewer, nextDismissed: boolean) => {
+  if (!isAuthorized(viewer) || askState !== "open" || dismissed === nextDismissed) return;
+  dismissed = nextDismissed;
+  if (dismissed) {
+    clientDraft = cardContent;
+    draftHolder = activeViewer;
+  }
+};
+
 /**
- * Another authorized viewer saves an inline edit on the card (ConnectionsService.saveEdited),
+ * Another authorized viewer saves an inline edit on the card (`ConnectionsService.saveEdited`),
  * bumping cardRevision and updating the card's shown words without sending yet.
  */
 export const saveCardEdit = (viewer: Viewer, next: "edited_a" | "edited_b") => {
@@ -71,17 +99,20 @@ export const saveCardEdit = (viewer: Viewer, next: "edited_a" | "edited_b") => {
 export const clientSyncCardRevision = () => {
   if (clientSeenRev === cardRevision) return;
   clientSeenRev = cardRevision;
-  if (askState === "open") clientDraft = cardContent;
+  if (askState === "open") {
+    clientDraft = cardContent;
+    draftHolder = activeViewer;
+  }
 };
 
 /**
- * Plain Confirm tap without unsaved local edits (ConnectionsService.answerAsk L7271-7403,
- * ActionGateway.confirm L297-368): confirms the card's currently shown/sealed words.
+ * Plain Confirm tap without unsaved local edits (`ConnectionsService.answerAsk`,
+ * `ActionGateway.confirm`): confirms the card's currently shown/sealed words.
  */
 /** @fair */
 export const confirmUnedited = (viewer: Viewer) => {
-  if (!isAuthorized(viewer)) return;
-  if (askState !== "open" || gatewayState !== "held") return;
+  if (!isAuthorized(viewer) || viewer !== activeViewer) return;
+  if (askState !== "open" || dismissed || gatewayState !== "held") return;
   if (clientDraft !== cardContent || clientSeenRev !== cardRevision) return;
 
   askState = "sending";
@@ -91,14 +122,14 @@ export const confirmUnedited = (viewer: Viewer) => {
 };
 
 /**
- * Wave 3.3 "Confirm edits" tap (ConnectionsService.sendEdited L7467-7644):
- * Requires authorized viewer, open ask, and matching card revision (L7528-7529);
+ * Inline "Confirm edits" tap (`ConnectionsService.sendEdited`):
+ * Requires authorized viewer, open non-dismissed ask, matching viewer draft identity and revision;
  * atomically seals the edited words, bumps revision, and transitions open -> sending.
  */
 /** @fair */
 export const confirmEdited = (viewer: Viewer) => {
-  if (!isAuthorized(viewer)) return;
-  if (askState !== "open" || gatewayState !== "held") return;
+  if (!isAuthorized(viewer) || viewer !== activeViewer || draftHolder !== viewer) return;
+  if (askState !== "open" || dismissed || gatewayState !== "held") return;
   if (clientDraft === cardContent) return;
   if (clientSeenRev !== cardRevision) return;
 
@@ -113,7 +144,7 @@ export const confirmEdited = (viewer: Viewer) => {
 };
 
 /**
- * Attachment or entry changed before confirm, or stale check fires in answerAsk (L7338-7368):
+ * Attachment or entry changed before confirm, or stale check fires in answerAsk:
  * transitions open -> stale without dispatching.
  */
 export const markStaleBeforeConfirm = (viewer: Viewer) => {
@@ -121,16 +152,17 @@ export const markStaleBeforeConfirm = (viewer: Viewer) => {
   if (askState !== "open" || gatewayState !== "held") return;
   askState = "stale";
   gatewayState = "refused";
+  dismissed = false;
 };
 
-/** OAuth sign-in rotates credential generation (ActionGateway.ts:336-342, ConnectionsService.ts:8438-8452). */
+/** OAuth sign-in rotates credential generation (`ActionGateway.ts`, `ConnectionsService.ts`). */
 export const rotateCredential = () => {
   if (currentCredGen >= 2) return;
   currentCredGen = 2;
 };
 
 /**
- * ConnectionsService.sendAsk step 1 (L8306-8410): transactional claim.
+ * ConnectionsService.sendAsk step 1: transactional claim.
  * Checks state==='sending' AND dispatched_at IS NULL, re-verifies auth and credentialGen,
  * then sets dispatched_at before releasing the SQLite transaction.
  */
@@ -159,10 +191,7 @@ export const sendAskClaim = () => {
   workerPhase = "claimed";
 };
 
-/**
- * ConnectionsService.sendAsk step 2 (L8432-8460): network egress begins outside tx.
- * Re-verifies credential generation (`readAsShown`) right before sending to the provider.
- */
+/** ConnectionsService.sendAsk step 2: network egress begins outside tx; re-checks credentialGen. */
 /** @fair */
 export const sendAskStartProviderCall = () => {
   if (workerPhase !== "claimed" || askState !== "sending" || !dispatched) return;
@@ -177,7 +206,7 @@ export const sendAskStartProviderCall = () => {
 
 /**
  * ConnectionsService.sendAsk step 3a: external mail provider accepts the email (network boundary).
- * Note: DB commit (`finish()`) has NOT happened yet — crash can interleave right here!
+ * DB commit (`finish()`) has NOT happened yet — crash can interleave right here.
  */
 /** @fair */
 export const providerAcceptsMail = () => {
@@ -187,9 +216,7 @@ export const providerAcceptsMail = () => {
   workerPhase = "provider_accepted";
 };
 
-/**
- * ConnectionsService.sendAsk step 4 (L8187-8293): finish() commits 'sent' in SQLite.
- */
+/** ConnectionsService.sendAsk step 4: finish() commits 'sent' in SQLite. */
 /** @fair */
 export const sendAskCommitSent = () => {
   if (workerPhase !== "provider_accepted" || askState !== "sending") return;
@@ -198,9 +225,7 @@ export const sendAskCommitSent = () => {
   workerPhase = "done";
 };
 
-/**
- * ConnectionsService.sendAsk step 3b (L8187-8293): provider rejects request before delivering.
- */
+/** ConnectionsService.sendAsk step 3b: provider rejects request before delivering. */
 export const providerRejectsMail = () => {
   if (workerPhase !== "calling_provider" || askState !== "sending") return;
   askState = "failed";
@@ -208,63 +233,43 @@ export const providerRejectsMail = () => {
   workerPhase = "done";
 };
 
-/**
- * Concurrent or retried sendAsk / ActionGateway.confirm call (ConnectionsService.ts:8310-8330,
- * ActionGateway.ts:320,365): once claimed/dispatched/terminal, never dispatches a second send.
- */
+/** Concurrent or retried sendAsk / ActionGateway.confirm call: once claimed/terminal, idempotent no-op. */
 export const duplicateConfirmOrRetrySendAsk = () => {
   if (askState === "open") return;
-  // Already claimed, sending, sent, failed, declined, or stale: idempotent no-op.
 };
 
 /**
- * Server crashes mid-send at ANY async point while askState==='sending' (before claim,
- * after claim before HTTP, during HTTP, or after provider accepted before DB commit),
- * and on restart resumeInterruptedSends -> interruptedSends (L8971-9034) marks sending -> failed
- * with unknown-delivery warning if dispatched_at IS NOT NULL, and NEVER resends automatically.
+ * Server crashes mid-send while askState==='sending', and on restart resumeInterruptedSends
+ * marks sending -> failed with unknown-delivery warning if dispatched_at IS NOT NULL, and NEVER resends.
  */
 export const crashAndResumeMidSend = () => {
   if (askState !== "sending" || crashCount >= 1) return;
   crashCount = 1;
-  // If crash happened mid-HTTP call, provider may have delivered or dropped the request.
   workerPhase = "done";
   askState = "failed";
   gatewayState = "error";
 };
 
-/**
- * Authorized viewer declines the card (ConnectionsService.answerAsk L7307-7321,
- * ActionGateway.cancel L387-428, KinCards.tsx:1079-1111).
- */
+/** Authorized viewer declines the card (`ConnectionsService.answerAsk`, `ActionGateway.cancel`). */
 /** @fair */
 export const declineCard = (viewer: Viewer, provideLesson: boolean) => {
   if (!isAuthorized(viewer)) return;
   if (askState !== "open" || gatewayState !== "held") return;
   askState = "declined";
   gatewayState = "refused";
+  dismissed = false;
   clientDraft = cardContent;
+  draftHolder = activeViewer;
   lessonPhase = provideLesson ? "asking" : "idle";
 };
 
 /**
- * KinCards.tsx saveLesson step 1 (L1012-1017):
- * Calls appAtomRegistry.refresh(instructions) and awaits latest server body before appending.
- */
-/** @fair */
-export const refreshInstructionsForLesson = () => {
-  if (askState !== "declined" || lessonPhase !== "asking") return;
-  clientCachedExistingInstruction = serverHasExistingInstruction;
-  lessonPhase = "refreshed";
-};
-
-/**
- * KinCards.tsx saveLesson step 2 (L1019-1026):
- * Appends the new decline lesson onto the refreshed prior instructions and persists.
+ * KinCards.tsx `saveLesson` (`instructionsAppendLine`, L985-1012):
+ * Server atomically appends the decline lesson line onto existing agent instructions.
  */
 /** @fair */
 export const saveDeclineLesson = () => {
-  if (askState !== "declined" || lessonPhase !== "refreshed") return;
-  serverHasExistingInstruction = clientCachedExistingInstruction;
+  if (askState !== "declined" || lessonPhase !== "asking") return;
   serverHasDeclineLesson = true;
   lessonPhase = "saved";
 };
@@ -282,7 +287,7 @@ export const editedMailSendsEditedContentNotStaleDraft = () =>
 export const declinedCardNeverExecutes = () =>
   askState !== "declined" || (!dispatched && providerSendCount === 0);
 
-/** Decline lesson refreshes and appends; pre-existing instructions are never clobbered. */
+/** Decline lesson appends atomically; pre-existing instructions are never clobbered. */
 export const declineLessonPreservesExistingInstructions = () =>
   serverHasExistingInstruction && (lessonPhase !== "saved" || serverHasDeclineLesson);
 
@@ -297,6 +302,10 @@ export const deliveredMailMatchesSealedConfirm = () =>
     isAuthorized(confirmedBy) &&
     confirmedContent === sealedContent &&
     providerSentContent === confirmedContent);
+
+/** Viewer-scoped inline edit identity: local draft always belongs to the active viewer, and dismissed cards cannot send. */
+export const viewerSwitchIsolatesInlineDraft = () =>
+  draftHolder === activeViewer && (!dismissed || (askState === "open" && !dispatched));
 
 /** @eventually */
 export const eventuallyTerminates = () =>

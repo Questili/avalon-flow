@@ -1,4 +1,4 @@
-// GitHub wakes checked with TLA-ts: `npx tla@0.0.21 github-routing.tla.ts`. Three independent scenarios,
+// GitHub wakes checked with TLA-ts: `npx --package tla-ts@0.0.21 tla github-routing.tla.ts`. Three independent scenarios,
 // chosen at the start so their states add: where a GitHub-started turn's words go, the loop caps on
 // a thread, and which GitHub reads mark a turn as outside-read. Paths are under apps/server/src/kin/.
 
